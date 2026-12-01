@@ -56,7 +56,10 @@ const TOP_INSET: f64 = (TAB_BAR_HEIGHT - BUTTON_SIZE) / 2.0;
 
 pub const BLUR_MIN: u8 = 1;
 pub const BLUR_MAX: u8 = 64;
-pub const BLUR_DEFAULT: u8 = 24;
+pub const BLUR_DEFAULT: u8 = 15;
+
+/// The opaque launch frame uses the frontend's default 25% gray.
+const LAUNCH_GRAY: u8 = 64;
 
 const GLASS_BACKING_ID: &str = "natsu.webview-glass-backing";
 const GLASS_TINT_ID: &str = "natsu.webview-glass-tint";
@@ -209,7 +212,7 @@ fn set_glass_enabled(window: &WebviewWindow, enabled: bool) {
 
 /// Solid field behind the dock bounce. Same colour as the HTML sheet.
 fn prepare_launch(window: &WebviewWindow) {
-    set_launch_background(window, 23, 23, 23);
+    set_launch_background(window, LAUNCH_GRAY, LAUNCH_GRAY, LAUNCH_GRAY);
     let Some(ns_window) = ns_window(window) else {
         return;
     };
@@ -286,7 +289,7 @@ pub fn prepare_floating_window(window: &WebviewWindow) {
     }
     content.addSubview_positioned_relativeTo(&tint, NSWindowOrderingMode::Above, Some(&glass));
     native.setHasShadow(true);
-    set_launch_background(window, 23, 23, 23);
+    set_launch_background(window, LAUNCH_GRAY, LAUNCH_GRAY, LAUNCH_GRAY);
 }
 
 fn floating_corner_mask() -> Retained<NSImage> {
