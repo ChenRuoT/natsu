@@ -1434,8 +1434,8 @@ fn exec_args_allowed(binary_provider: Option<&str>, args: &[String]) -> bool {
     let matches = |a: &&[&str]| a.len() == args.len() && a.iter().zip(args).all(|(x, y)| x == y);
     EXEC_ALLOWED_ARGS.iter().any(matches)
         || (binary_provider == Some("opencode") && OPENCODE_EXEC_ALLOWED_ARGS.iter().any(matches))
-        // Devin reads its login location from `auth status`.
-        || (binary_provider == Some("devin") && matches(&&["auth", "status"][..]))
+        // Read the effective CLI login for these providers.
+        || (matches!(binary_provider, Some("claude" | "devin")) && matches(&&["auth", "status"][..]))
         || (binary_provider == Some("grok")
             && args.len() == 4
             && args[0] == "--no-auto-update"

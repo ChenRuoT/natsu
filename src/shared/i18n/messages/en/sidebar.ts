@@ -79,6 +79,7 @@ export const sidebar = {
   "shell.usageChip.usageDetailsAria": "{provider} usage details",
   "shell.usageChip.notConnected": "Not connected",
   "shell.usageChip.notConnectedShort": "not connected",
+  "shell.usageChip.waitingForClaude": "Waiting for usage from a Claude session",
   "shell.usageChip.loadingUsage": "Loading usage…",
   "shell.usageChip.usageDetails": "Usage details",
   "shell.usageChip.usageTitle": "{provider} usage",

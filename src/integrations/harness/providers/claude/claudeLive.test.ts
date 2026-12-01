@@ -1438,6 +1438,31 @@ describe("claude subagents", () => {
     expect(settled).toBe(true);
   });
 
+  it.each([
+    [undefined, 1],
+    ["account-work", 0],
+  ] as const)("routes plan windows from the top-level default CLI only (%s)", async (providerAccountId, count) => {
+    const { turn } = await startTurn("s1", { providerAccountId });
+    const received = vi.fn();
+    const target = new EventTarget();
+    target.addEventListener("natsu:claude-usage-windows", received);
+    vi.stubGlobal("window", target);
+    try {
+      const event = {
+        type: "rate_limit_event",
+        rate_limit_info: { status: "allowed", rateLimitType: "five_hour", utilization: 0 },
+      };
+      emit({ ...event, parent_tool_use_id: "child" });
+      emit(event);
+      expect(received).toHaveBeenCalledTimes(count);
+      if (count) expect(received.mock.calls[0][0].detail.session.usedPercent).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      emitFollowUpTurn("OK");
+      await turn;
+    }
+  });
+
   it("drops a usage limit reported for a replayed background task", async () => {
     const { events, turn } = await startTurn("s1");
 

@@ -1,5 +1,6 @@
 import { TurnNotReadyError } from "../../core/types";
 import { nativeModelId } from "../../../../features/sessions/model/models";
+import { CLAUDE_USAGE_WINDOWS_EVENT } from "../../../../features/providers/model/rateLimits";
 import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
 import type {
   RuntimeMode,
@@ -68,6 +69,7 @@ import {
   tryParseJsonRecord,
   turnStatusFromResult,
   usageLimitFromRateLimitEvent,
+  claudeUsageWindows,
   type ClaudeAgentTaskNotification,
   type ClaudeCliSettings,
   type ClaudeControlRequest,
@@ -727,6 +729,13 @@ function handleLine(sessionId: string, live: Live, line: string): void {
     return;
   }
   if (type === "rate_limit_event") {
+    if (typeof window !== "undefined" && !isSubagentMessage(rec) &&
+        (live.providerAccountId ?? "default") === "default") {
+      const windows = claudeUsageWindows(rec);
+      if (windows.session || windows.weekly) {
+        window.dispatchEvent(new CustomEvent(CLAUDE_USAGE_WINDOWS_EVENT, { detail: windows }));
+      }
+    }
     live.usageLimit = usageLimitFromRateLimitEvent(rec);
     return;
   }

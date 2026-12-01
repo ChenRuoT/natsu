@@ -79,6 +79,7 @@ export const sidebarZh: Record<keyof typeof sidebar, string> = {
   "shell.usageChip.usageDetailsAria": "{provider} 用量详情",
   "shell.usageChip.notConnected": "未连接",
   "shell.usageChip.notConnectedShort": "未连接",
+  "shell.usageChip.waitingForClaude": "正在等待 Claude 会话报告用量",
   "shell.usageChip.loadingUsage": "正在加载用量…",
   "shell.usageChip.usageDetails": "用量详情",
   "shell.usageChip.usageTitle": "{provider} 用量",

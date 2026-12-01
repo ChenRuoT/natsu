@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
+  claudeAuthLabel,
   clampUsedPercent,
   exhaustedWindowResetAt,
   formatResetDuration,
@@ -72,6 +73,8 @@ export function accountStatus(
         detail: null,
       };
     }
+    const auth = claudeAuthLabel(limits.claudeAuthMethod, t);
+    if (auth) return { tone: "ready", label: auth, detail: null };
     return {
       tone: "unknown",
       label:
