@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
+  claudeAuthLabel,
   clampUsedPercent,
   DAILY_WINDOW_MINUTES,
   formatExtraUsageBalance,
@@ -158,7 +159,7 @@ export function UsageProviderChip({
     accounts,
     `${open}:${limits.updatedAt}:${reconnectState}`,
   );
-  const activeIdentity = activeAccount
+  const activeIdentity = activeAccount && !limits.claudeAuthMethod
     ? identities[identityKey(activeAccount)]
     : null;
   const accountProvider = supportsProviderAccounts(limits.provider)
@@ -398,6 +399,7 @@ export function UsageProviderChip({
                       <ProviderAccountSubtitle
                         key={activeAccount && identityKey(activeAccount)}
                         identity={activeIdentity}
+                        fallback={claudeAuthLabel(limits.claudeAuthMethod)}
                         className="text-content/35"
                       />
                       <ChevronRight
@@ -569,9 +571,9 @@ function ProviderAccountPicker({
       >
         {accounts.map((account) => {
           const selected = account.id === accountId;
-          const identity = identities[identityKey(account)];
-          const orgTag = identityOrganizationTag(identity);
           const usage = usageFor(account);
+          const identity = usage?.claudeAuthMethod ? null : identities[identityKey(account)];
+          const orgTag = identityOrganizationTag(identity);
           const meters = meterWindows(usage);
           return (
             <div
@@ -1135,9 +1137,11 @@ function EmptyUsageState({
       <p className="text-[11px] font-medium text-content/65">
         {loading
           ? "Loading usage…"
-          : limits.status === "unavailable"
-            ? "Not connected"
-            : "Usage unavailable"}
+          : limits.claudeAuthMethod === "oauth_token"
+            ? "Waiting for usage from a Claude session"
+            : limits.status === "unavailable"
+              ? "Not connected"
+              : "Usage unavailable"}
       </p>
       {limits.error ? (
         <p className="mx-auto mt-1 max-w-[15rem] text-[10px] leading-4 text-content/40">
@@ -1191,6 +1195,7 @@ function isResetOutcome(
 }
 
 function emptyUsageLabel(limits: ProviderRateLimits): string {
+  if (limits.claudeAuthMethod) return claudeAuthLabel(limits.claudeAuthMethod) ?? "—";
   if (limits.status !== "error") return "—";
   const text = limits.error?.toLowerCase() ?? "";
   if (text.includes("expired") || text.includes("sign-in")) return "expired";

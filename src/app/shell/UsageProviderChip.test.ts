@@ -91,6 +91,18 @@ function button(label: string): HTMLButtonElement {
 }
 
 describe("UsageProviderChip", () => {
+  it("shows a token login while waiting for its first CLI usage event", async () => {
+    const limits: ProviderRateLimits = {
+      ...codexLimits(), provider: "claude", session: null, weekly: null,
+      resetCredits: null, claudeAuthMethod: "oauth_token",
+    };
+    act(() => root.render(createElement(UsageProviderChip, { limits, now, onReconnect: vi.fn() })));
+    expect(button("Claude Code usage details").textContent).toContain("Signed in with Claude token");
+    await act(async () => button("Claude Code usage details").click());
+    expect(document.body.textContent).toContain("Waiting for usage from a Claude session");
+    expect(document.body.textContent).not.toContain("Sign in to Claude Code");
+  });
+
   it("offers the provider-owned login flow for an expired Claude session", async () => {
     const limits: ProviderRateLimits = {
       provider: "claude",

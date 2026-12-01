@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import {
+  CLAUDE_USAGE_WINDOWS_EVENT,
   errorRateLimits,
   fetchingRateLimits,
   idleRateLimits,
@@ -12,6 +13,8 @@ import {
   fetchDevinRateLimits,
   fetchOpencodeGoRateLimits,
 } from "./rateLimitsFetch";
+
+import type { ClaudeUsageWindows } from "../../../integrations/harness/providers/claude/claudeProtocol";
 
 const snapshots = new Map<string, ProviderRateLimits>();
 const pending = new Map<string, Promise<ProviderRateLimits>>();
@@ -27,6 +30,30 @@ function publish(key: string, value: ProviderRateLimits): void {
   snapshots.set(key, value);
   allSnapshots = { ...allSnapshots, [key]: value };
   for (const listener of listeners) listener();
+}
+
+// Only the default token login uses CLI windows. Keep events that arrive
+// during the auth probe, then reconcile against its effective credential.
+let tokenWindows: ClaudeUsageWindows = {};
+let tokenUpdatedAt = 0;
+if (typeof window !== "undefined") {
+  window.addEventListener(CLAUDE_USAGE_WINDOWS_EVENT, (event) => {
+    const current = getCachedRateLimits("claude");
+    if (current.status !== "idle" && current.status !== "fetching" && current.claudeAuthMethod !== "oauth_token") return;
+    tokenWindows = { ...tokenWindows, ...(event as CustomEvent<ClaudeUsageWindows>).detail };
+    tokenUpdatedAt = Date.now();
+    if (current.claudeAuthMethod === "oauth_token") {
+      publish("claude:default", withTokenWindows(current));
+    }
+  });
+}
+
+function withTokenWindows(result: ProviderRateLimits): ProviderRateLimits {
+  for (const key of ["session", "weekly"] as const) {
+    const reset = tokenWindows[key]?.resetsAt;
+    if (reset != null && reset <= Date.now()) delete tokenWindows[key];
+  }
+  return { ...result, session: null, weekly: null, ...tokenWindows, updatedAt: tokenUpdatedAt || result.updatedAt };
 }
 
 export function subscribeRateLimits(listener: () => void): () => void {
@@ -96,7 +123,7 @@ export function loadRateLimits(
   publish(key, fetchingRateLimits(provider, cached));
   const run = (async () => {
     try {
-      const result =
+      let result =
         provider === "claude"
           ? await fetchClaudeRateLimits(accountId)
           : provider === "codex"
@@ -104,6 +131,13 @@ export function loadRateLimits(
             : provider === "devin"
               ? await fetchDevinRateLimits()
               : await fetchOpencodeGoRateLimits();
+      if (key === "claude:default") {
+        if (result.claudeAuthMethod === "oauth_token") result = withTokenWindows(result);
+        else {
+          tokenWindows = {};
+          tokenUpdatedAt = 0;
+        }
+      }
       publish(key, result);
       return result;
     } catch (error) {
@@ -127,6 +161,10 @@ export function clearCachedRateLimits(
   provider?: RateLimitProvider,
   accountId?: string,
 ): void {
+  if (!provider || !accountId || (provider === "claude" && accountId === "default")) {
+    tokenWindows = {};
+    tokenUpdatedAt = 0;
+  }
   if (provider && accountId) {
     const key = keyFor(provider, accountId);
     snapshots.delete(key);

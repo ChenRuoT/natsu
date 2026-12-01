@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
+  claudeAuthLabel,
   clampUsedPercent,
   exhaustedWindowResetAt,
   formatResetDuration,
@@ -66,6 +67,8 @@ export function accountStatus(
     if (!limits || limits.status === "idle" || limits.status === "fetching") {
       return { tone: "checking", label: "Checking…", detail: null };
     }
+    const auth = claudeAuthLabel(limits.claudeAuthMethod);
+    if (auth) return { tone: "ready", label: auth, detail: null };
     return {
       tone: "unknown",
       label:

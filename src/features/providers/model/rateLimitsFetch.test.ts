@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const child = vi.hoisted(() => ({
@@ -11,6 +12,8 @@ vi.mock("../../../platform/tauri/fs", () => ({
   homeDir: async () => "/home/test",
 }));
 vi.mock("../../../integrations/harness/core/child", () => ({
+  execChild: vi.fn(),
+  resolveClaudeBinary: async () => ({ path: "/bin/claude" }),
   resolveCodexBinary: async () => ({ path: "/bin/codex" }),
   inspectHarnessBinary: async () => ({
     path: "/bin/devin",
@@ -55,6 +58,9 @@ vi.mock("../../../integrations/harness/core/jsonRpc", () => ({
   },
 }));
 
+import { execChild } from "../../../integrations/harness/core/child";
+import { claudeUsageWindows } from "../../../integrations/harness/providers/claude/claudeProtocol";
+import { clearCachedRateLimits, getCachedRateLimits, loadRateLimits } from "./rateLimitsCache";
 import { invoke } from "@tauri-apps/api/core";
 import {
   cachedDevinIdentity,
@@ -117,5 +123,48 @@ describe("fetchCodexRateLimits", () => {
     expect(results.map((result) => result.session?.usedPercent)).toEqual([
       10, 10, 10,
     ]);
+  });
+});
+
+describe("Claude CLI credentials and streamed usage", () => {
+  beforeEach(() => {
+    clearCachedRateLimits();
+    vi.mocked(invoke).mockReset();
+    vi.mocked(execChild).mockReset();
+  });
+
+  function report(info: Record<string, unknown>) {
+    const windows = claudeUsageWindows({ rate_limit_info: info });
+    window.dispatchEvent(new CustomEvent("natsu:claude-usage-windows", { detail: windows }));
+  }
+
+  it("keeps both live windows across partial events and a concurrent refresh", async () => {
+    const token = JSON.stringify({ loggedIn: true, authMethod: "oauth_token" });
+    vi.mocked(execChild).mockResolvedValue(token);
+    expect(await loadRateLimits("claude")).toMatchObject({ status: "ok", claudeAuthMethod: "oauth_token", session: null });
+    const refresh = loadRateLimits("claude", "default", true);
+    const reset = Math.floor(Date.now() / 1000) + 3600;
+    report({ unifiedWindows: { five_hour: { utilization: 0, resetsAt: reset }, seven_day: { utilization: 0.08 } } });
+    expect(await refresh).toMatchObject({ session: { usedPercent: 0, resetsAt: reset * 1000 }, weekly: { usedPercent: 8 } });
+    report({ rateLimitType: "five_hour", utilization: 0.25 });
+    report({ rateLimitType: "seven_day", utilization: 8 });
+    expect(getCachedRateLimits("claude")).toMatchObject({ session: { usedPercent: 25 }, weekly: { usedPercent: 8 } });
+    expect(getCachedRateLimits("claude", "work").session).toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+    vi.mocked(execChild).mockResolvedValue('{"loggedIn":true,"authMethod":"api_key"}');
+    expect(await loadRateLimits("claude", "default", true)).toMatchObject({ claudeAuthMethod: "api_key", weekly: null });
+    vi.mocked(execChild).mockResolvedValue(token);
+    expect((await loadRateLimits("claude", "default", true)).session).toBeNull();
+  });
+
+  it("distinguishes a failed probe from logged out and leaves named profiles isolated", async () => {
+    vi.mocked(invoke).mockResolvedValue({ status: "unavailable" });
+    vi.mocked(execChild).mockResolvedValue("unsupported");
+    expect((await loadRateLimits("claude")).status).toBe("error");
+    vi.mocked(execChild).mockResolvedValue('{"loggedIn":false,"authMethod":"none"}');
+    expect((await loadRateLimits("claude", "default", true)).status).toBe("unavailable");
+    await loadRateLimits("claude", "work");
+    expect(execChild).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenLastCalledWith("fetch_claude_usage", { accountId: "work" });
   });
 });
