@@ -14,6 +14,7 @@ mod cursor_store;
 mod devin_config;
 mod devin_usage;
 mod external_editor;
+mod first_launch;
 mod fs;
 mod gitlab;
 mod harness;
@@ -532,6 +533,8 @@ pub fn run() {
             pty::pty_kill_all,
             session_store::session_upsert,
             session_store::session_list_by_project,
+            first_launch::first_launch_discover_projects,
+            first_launch::first_launch_import_sessions,
             session_store::session_rebase_project,
             session_store::session_list_linked,
             session_store::session_search,

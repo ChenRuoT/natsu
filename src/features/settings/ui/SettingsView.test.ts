@@ -15,6 +15,7 @@ import {
   type SettingsSectionId,
 } from "../model/settings";
 import { loadInsetLayout } from "../model/appearance";
+import { initUiFont, saveUiFont } from "../model/uiFont";
 import {
   providerAccounts,
   saveProviderAccount,
@@ -754,6 +755,31 @@ describe("settings pages", () => {
     );
     expect(iconRail?.getAttribute("aria-checked")).toBe("false");
     expect(hidden?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("reflects the selected interface font and applies updates to the window", async () => {
+    saveUiFont("serif");
+    delete document.documentElement.dataset.uiFont;
+    initUiFont();
+    await render("appearance");
+    const [system, sans, serif] = container.querySelectorAll<HTMLButtonElement>(
+      '[data-setting-id="interface-font"] [role="radio"]',
+    );
+
+    expect(serif.getAttribute("aria-checked")).toBe("true");
+    expect(document.documentElement.dataset.uiFont).toBe("serif");
+
+    await act(async () => sans.click());
+    expect(sans.getAttribute("aria-checked")).toBe("true");
+    expect(localStorage.getItem("natsu.uiFont")).toBe("sans");
+    expect(document.documentElement.dataset.uiFont).toBe("sans");
+
+    await act(async () => {
+      localStorage.setItem("natsu.uiFont", "system");
+      window.dispatchEvent(new StorageEvent("storage", { key: "natsu.uiFont" }));
+    });
+    expect(system.getAttribute("aria-checked")).toBe("true");
+    expect(document.documentElement.dataset.uiFont).toBeUndefined();
   });
 
   it("sets interface scale from a menu instead of a live slider", async () => {

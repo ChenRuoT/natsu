@@ -169,6 +169,12 @@ import {
   removeChatBackground,
 } from "../../projects/model/chatBackground";
 import {
+  DEFAULT_UI_FONT,
+  saveUiFont,
+  UI_FONT_OPTIONS,
+  useUiFont,
+} from "../model/uiFont";
+import {
   applyUiScale,
   loadUiScale,
   saveUiScale,
@@ -2231,6 +2237,7 @@ function useAppearanceSettings(
     onDiffPalette(DIFF_PALETTE_DEFAULT);
     onNewThreadBackgroundEffect(NEW_THREAD_BACKGROUND_EFFECT_DEFAULT);
     if (chatBackgroundPath) void onClearChatBackground();
+    saveUiFont(DEFAULT_UI_FONT);
     onUiScale(Math.round(UI_SCALE_DEFAULT * 100));
     onCollapsedProjectRailMode(COLLAPSED_PROJECT_RAIL_MODE_DEFAULT);
   }, [
@@ -2312,6 +2319,7 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
   const inset = appearance.insetLayout;
   const t = useT();
   const locale = useLocale();
+  const uiFont = useUiFont();
 
   return (
     <>
@@ -2602,6 +2610,21 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
               },
             ]}
             onChange={appearance.onCollapsedProjectRailMode}
+          />
+        </Row>
+        <Row
+          id="interface-font"
+          label={t("settings.appearance.uiFont.label")}
+          description={t("settings.appearance.uiFont.description")}
+        >
+          <Segmented
+            label={t("settings.appearance.uiFont.label")}
+            value={uiFont}
+            options={UI_FONT_OPTIONS.map(({ value, labelKey }) => ({
+              value,
+              label: t(labelKey),
+            }))}
+            onChange={saveUiFont}
           />
         </Row>
         <Row

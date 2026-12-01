@@ -79,6 +79,11 @@ export const appearanceZh: Record<keyof typeof appearance, string> = {
     "将项目导航保留为紧凑的图标栏，或完全隐藏该栏。",
   "settings.appearance.projectRail.compact": "图标栏",
   "settings.appearance.projectRail.hidden": "隐藏",
+  "settings.appearance.uiFont.label": "界面字体",
+  "settings.appearance.uiFont.description": "设置界面和对话文本使用的字体。",
+  "settings.appearance.uiFont.system": "系统默认",
+  "settings.appearance.uiFont.sans": "无衬线",
+  "settings.appearance.uiFont.serif": "衬线",
   "settings.appearance.uiScale.label": "界面缩放",
   "settings.appearance.uiScale.description":
     "缩放整个界面。也可以使用 Ctrl+=、Ctrl+- 和 Ctrl+0（macOS 上为 Cmd）。",

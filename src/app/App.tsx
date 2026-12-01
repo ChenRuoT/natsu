@@ -63,7 +63,10 @@ import {
   workspaceIdentity,
   type ControlOutcome,
 } from "../features/orchestration/model/orchestration";
-import { modelsFor } from "../features/sessions/model/models";
+import {
+  isPickerProviderVisible,
+  modelsFor,
+} from "../features/sessions/model/models";
 import { isHarnessAvailable } from "../integrations/harness/core/availability";
 import {
   completeOrchestrationProposal,
@@ -2002,7 +2005,14 @@ function Workspace({
     // Only the harnesses already in this window. Probing every installed CLI
     // at boot left unused agents (especially Pi) running in the background.
     const harnesses = [
-      ...new Set(sessionsRef.current.map((session) => session.harness)),
+      ...new Set(
+        sessionsRef.current
+          .filter(
+            (session) =>
+              !isBlankSession(session) || isPickerProviderVisible(session.harness),
+          )
+          .map((session) => session.harness),
+      ),
     ];
     void refreshHarnessCatalogs(harnesses).then(() => {
       setSessions((prev) =>
@@ -2229,7 +2239,10 @@ function Workspace({
    * fresh session would otherwise show only the built-in fallback model
    * until the picker happened to be opened. Idempotent: refreshHarnessCatalogs
    * dedupes via hasLiveCatalog and its inflight map. */
-  const activeHarness = active?.harness;
+  const activeHarness =
+    active && (!isBlankSession(active) || isPickerProviderVisible(active.harness))
+      ? active.harness
+      : undefined;
   useEffect(() => {
     if (!activeHarness || !isLiveHarness(activeHarness)) return;
     void refreshHarnessCatalogs([activeHarness]);
