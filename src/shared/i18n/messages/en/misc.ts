@@ -54,6 +54,12 @@ export const misc = {
     "Devin CLI version unknown",
   "providers.rateLimitsFetch.devinUsageUnavailable": "Devin usage unavailable",
   "providers.rateLimitsFetch.devinNotSignedIn": "Devin not signed in",
+  "providers.claudeAuth.oauthToken": "Signed in with Claude token",
+  "providers.claudeAuth.apiKey": "Using API key",
+  "providers.claudeAuth.apiKeyHelper": "Using API key helper",
+  "providers.claudeAuth.thirdParty": "Using third-party provider",
+  "providers.claudeAuth.external": "Signed in through Claude CLI",
+  "providers.claudeAuth.unknown": "Claude CLI status unknown",
   "providers.rateLimitsFetch.claudeNotSignedIn": "Claude not signed in",
   "providers.rateLimitsFetch.claudeUsageUnavailable":
     "Claude usage unavailable",

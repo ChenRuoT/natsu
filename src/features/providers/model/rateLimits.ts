@@ -33,6 +33,8 @@ export type RateLimitResetCredits = {
 
 export type ProviderRateLimits = {
   provider: RateLimitProvider;
+  /** Effective external credential reported by the default Claude CLI. */
+  claudeAuthMethod?: "oauth_token" | "api_key" | "api_key_helper" | "third_party" | "external";
   session: RateLimitWindow | null;
   weekly: RateLimitWindow | null;
   monthly: RateLimitWindow | null;
@@ -44,6 +46,21 @@ export type ProviderRateLimits = {
   error: string | null;
   status: RateLimitStatus;
 };
+
+export const CLAUDE_USAGE_WINDOWS_EVENT = "natsu:claude-usage-windows";
+
+export function claudeAuthLabel(
+  method: ProviderRateLimits["claudeAuthMethod"],
+  t: TFunction = tNow,
+): string | undefined {
+  switch (method) {
+    case "oauth_token": return t("providers.claudeAuth.oauthToken");
+    case "api_key": return t("providers.claudeAuth.apiKey");
+    case "api_key_helper": return t("providers.claudeAuth.apiKeyHelper");
+    case "third_party": return t("providers.claudeAuth.thirdParty");
+    case "external": return t("providers.claudeAuth.external");
+  }
+}
 
 export const SESSION_WINDOW_MINUTES = 300;
 export const DAILY_WINDOW_MINUTES = 1_440;
@@ -75,7 +92,7 @@ export function fetchingRateLimits(
 ): ProviderRateLimits {
   if (
     previous &&
-    (previous.session ||
+    (previous.claudeAuthMethod || previous.session ||
       previous.weekly ||
       previous.monthly ||
       previous.resetCredits)

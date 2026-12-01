@@ -4047,9 +4047,9 @@ function ProviderAccountsSettings() {
                   editor?.provider === provider &&
                   editor.accountId === account.id;
                 const removing = working === `remove:${provider}:${account.id}`;
-                const identity = identities[identityKey(account)];
-                const orgTag = identityOrganizationTag(identity);
                 const limits = usage.usage[accountUsageKey(account)];
+                const identity = limits?.claudeAuthMethod ? null : identities[identityKey(account)];
+                const orgTag = identityOrganizationTag(identity);
                 return editing ? (
                   <ProviderAccountEditor
                     key={account.id}
