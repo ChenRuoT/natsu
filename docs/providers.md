@@ -9,7 +9,7 @@ Follow each provider’s linked installation guide for platform requirements and
 - [Cursor CLI](https://cursor.com/cli) - `agent login`
 - [Grok Build](https://docs.x.ai/build/overview) - `curl -fsSL https://x.ai/cli/install.sh | bash` then `grok login`
 - [OpenCode](https://opencode.ai) - `opencode auth login`
-- [Antigravity](https://antigravity.google/docs/cli-install) (macOS/Linux) - `curl -fsSL https://antigravity.google/cli/install.sh | bash`, then run `agy` once to sign in
+- [Antigravity](https://antigravity.google/docs/cli/getting-started/) (Windows, macOS, Linux). Install the official `agy` CLI, confirm `agy acp --help` works, and sign in with `agy acp --login` or interactive `agy`. For an old `.par` override, clear the binary path or point it to `agy` (`agy.exe` on Windows).
 - [Pi](https://pi.dev/) - `npm install -g @earendil-works/pi-coding-agent`
 - [omp](https://omp.sh) - `curl -fsSL https://omp.sh/install | sh`
 - [fx](https://fx.sh) - `curl -fsSL https://fx.sh/setup.sh | bash` then `fx login`
@@ -19,5 +19,7 @@ Follow each provider’s linked installation guide for platform requirements and
 One provider is enough. Natsu probes for each CLI at startup and disables the ones it can’t find, with a hint about how to install them, so a missing Codex doesn’t stop you from working on anything else.
 
 Once a provider is installed and signed in, open a project folder in Natsu, choose that agent, and send a message. For sessions on another machine, install and authenticate the providers on the host as described in [remote access](remote-access.md).
+
+For a local Antigravity session, open **Antigravity quota** in the desktop footer. The panel calls `agy -p "/usage" --output-format json` using your CLI login and shows the quota windows reported for each model group.
 
 To run Natsu from a checkout, see [building from source](building.md). Return to the [README](../README.md) for project overview and setup.

@@ -42,6 +42,8 @@ import {
   type UsageChipVariant,
 } from "./UsageProviderChip";
 import { PiUsage } from "./PiUsage";
+import { AntigravityUsage } from "./AntigravityUsage";
+import { isRemoteProjectPath } from "../../features/projects/model/recents";
 import {
   ProviderSignInPanel,
   type ProviderSignInState,
@@ -118,7 +120,8 @@ export function UsageFooter({
   const onTerminalClick = projectTerminalActive
     ? (onToggleProjectTerminal ?? onNewTerminal)
     : (onNewTerminal ?? onToggleProjectTerminal);
-  const ariaLabel = showUsage || session?.harness === "pi"
+  const ariaLabel = showUsage || session?.harness === "pi" ||
+      (session?.harness === "antigravity" && !isRemoteProjectPath(project ?? ""))
     ? t("shell.usageFooter.providerUsageRegion")
     : showTerminals || showTerminalButton
       ? t("shell.usageFooter.terminalsRegion")
@@ -466,6 +469,9 @@ export function UsageChips({
       }
     : {};
 
+  if (session?.harness === "antigravity" && !isRemoteProjectPath(project ?? "")) {
+    return <AntigravityUsage variant={variant} />;
+  }
   if (session?.harness === "pi") {
     return (
       <PiUsage

@@ -72,6 +72,7 @@ This repository houses **four** cooperating surfaces across **two separate Cargo
 - **GPUI Terminal** (`crates/natsu-gpui/src/terminal.rs`): uses `alacritty_terminal::tty::new`.
 - **CLI Harnesses** (`src-tauri/src/harness.rs`, `crates/natsu-core/src/provider.rs`, `host/process.ts`):
   - 11 providers supported: `claude`, `codex`, `cursor`, `opencode`, `omp`, `pi`, `fx`, `grok`, `hermes`, `devin`, `antigravity`.
+  - Antigravity runs the official `agy acp` command. The local desktop reads quota via `agy -p "/usage" --output-format json` and `agy` owns authentication.
   - **Windows `.cmd`/`.bat` note**: Rust checks `exe, cmd, bat, com` extensions to avoid bare npm shell shims; `host/process.ts` unwraps npm `.cmd`/`.bat` shims for `codex`/`claude` directly to `node` + JS entrypoint.
 
 ### 4.3 Git Worktree Management

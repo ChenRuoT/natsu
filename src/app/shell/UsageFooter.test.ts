@@ -3,6 +3,8 @@ import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { remotePath } from "../../features/connections/model/remoteProjects";
 import { UsageFooter } from "./UsageFooter";
 
 let container: HTMLDivElement;
@@ -21,6 +23,37 @@ afterEach(() => {
   }
   container.remove();
   vi.unstubAllGlobals();
+  clearMocks();
+});
+
+describe("Antigravity quota", () => {
+  const session = { harness: "antigravity", model: "antigravity:default" } as const;
+
+  it("queries only after opening the local quota panel and renders model groups", async () => {
+    const invoke = vi.fn((_command: string) => ({
+      status: "ok",
+      groups: [{ name: "Gemini Models", buckets: [{
+        id: "weekly", name: "Weekly quota", window: "weekly", remainingFraction: 0.8, resetTime: null,
+      }] }],
+    }));
+    mockIPC((command) => invoke(command));
+    root = createRoot(container);
+    act(() => root!.render(createElement(UsageFooter, { providers: [], project: "/repo", session })));
+    expect(invoke).not.toHaveBeenCalledWith("fetch_antigravity_usage");
+    const button = container.querySelector<HTMLButtonElement>('button[title="Antigravity quota"]');
+    expect(button).not.toBeNull();
+    await act(async () => button!.click());
+    expect(invoke).toHaveBeenCalledWith("fetch_antigravity_usage");
+    expect(document.body.textContent).toContain("Gemini Models");
+    expect(document.body.textContent).toContain("Weekly");
+  });
+
+  it("keeps the local account quota out of remote sessions", () => {
+    const markup = renderToStaticMarkup(createElement(UsageFooter, {
+      providers: [], project: remotePath("host", "/repo"), session,
+    }));
+    expect(markup).not.toContain("Antigravity quota");
+  });
 });
 
 describe("UsageFooter terminal control", () => {

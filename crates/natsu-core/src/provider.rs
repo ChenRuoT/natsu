@@ -155,6 +155,18 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
     .filter(|p| !p.as_os_str().is_empty())
     .map(|p| p.join(kind.binary_name()))
     .collect();
+    #[cfg(windows)]
+    if kind == Kind::Antigravity {
+        if let Some(local_app_data) =
+            std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("AppData/Local"))
+                })
+        {
+            candidates.push(local_app_data.join("agy/bin/agy"));
+        }
+    }
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
         let home = PathBuf::from(home);
         for dir in kind.install_dirs().iter().copied().chain([
@@ -209,6 +221,11 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
         candidates.extend(paths);
     }
     candidates.into_iter().find_map(|p| {
+        #[cfg(windows)]
+        if kind == Kind::Antigravity {
+            let path = p.with_extension("exe");
+            return executable(&path).then_some(path);
+        }
         #[cfg(windows)]
         for ext in ["exe", "cmd", "bat", "com"] {
             let candidate = p.with_extension(ext);
@@ -1564,11 +1581,7 @@ fn run_operation(
         _ => acp::configure(&mut command, &request)?,
     }
     command
-        .current_dir(if request.kind == Kind::Antigravity {
-            request.binary.parent().unwrap_or(&request.cwd)
-        } else {
-            &request.cwd
-        })
+        .current_dir(&request.cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -1587,6 +1600,9 @@ fn run_operation(
         protocol.previous_turn = cached.protocol.active_turn;
         (cached.wire, protocol, true)
     } else {
+        if request.kind == Kind::Antigravity {
+            crate::cli::require_antigravity_acp(&request.binary, &request.cwd)?;
+        }
         if eligible {
             // A new process supersedes older warm launch configurations and
             // any cancelled process still draining for this provider binding.
