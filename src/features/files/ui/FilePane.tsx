@@ -196,6 +196,7 @@ function FilePaneComponent({
                 <TerminalView
                   id={file.id}
                   cwd={file.cwd}
+                  shell={file.shell}
                   active={focused && file.id === pane.activeFileId}
                   onMetaChange={(patch) =>
                     onTerminalMetaChange?.(file.id, patch)

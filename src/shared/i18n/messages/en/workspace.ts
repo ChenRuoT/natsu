@@ -228,6 +228,8 @@ export const workspace = {
   "terminal.dock.moveTerminal": "Move Terminal",
   "terminal.dock.hideTerminal": "Hide Terminal ({shortcut})",
   "terminal.dock.moveTerminalMenu": "Move terminal",
+  "terminal.shellMenu.label": "New terminal shell",
+  "terminal.shellMenu.defaultHint": "Right-Click to set default",
   "artifacts.label.document": "Document",
   "artifacts.label.visual": "Visual",
   "artifacts.noun.document": "document",

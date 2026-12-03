@@ -210,7 +210,12 @@ import {
   loadProjectSidebarTab,
   saveProjectSidebarTab,
 } from "../features/settings/model/projectSidebarTab";
-import { HAS_NATIVE_GLASS, IS_MAC } from "../platform/tauri/platform";
+import { HAS_NATIVE_GLASS, IS_MAC, IS_WIN } from "../platform/tauri/platform";
+import {
+  saveDefaultTerminalShell,
+  shellForNewTerminal,
+  type TerminalShell,
+} from "../features/terminal/model/terminalShell";
 import {
   applyUiScale,
   loadUiScale,
@@ -3221,16 +3226,18 @@ function Workspace({
   }, []);
 
   const openProjectTerminal = useCallback(
-    (cwd: string) => {
+    (cwd: string, shell?: TerminalShell) => {
       const workdir = cwd || projectCwdRef.current;
       const projectPath = projectCwdRef.current;
       if (!isLocalProject(projectPath)) return false;
+      const terminalShell = shellForNewTerminal(shell);
       setProjectTerminals((prev) => {
         const existing = findProjectTerminal(prev, projectPath);
         const file = newTerminalFile(
           workdir,
           existing ? nextDockTerminalTitle(existing, workdir) : undefined,
           projectPath,
+          terminalShell,
         );
         if (!existing) {
           return [
@@ -3253,14 +3260,25 @@ function Workspace({
   );
 
   const onOpenTerminal = useCallback(
-    (cwd: string, asWorkspaceTab = false, occupySessionId?: string) => {
+    (
+      cwd: string,
+      asWorkspaceTab = false,
+      occupySessionId?: string,
+      shell?: TerminalShell,
+    ) => {
       const workdir = cwd || terminalCwd;
       if (!isLocalProject(projectCwdRef.current) || !isLocalProject(workdir))
         return;
-      if (openProjectTerminal(workdir)) return;
+      if (openProjectTerminal(workdir, shell)) return;
 
+      const terminalShell = shellForNewTerminal(shell);
       if (asWorkspaceTab || !activeTab) {
-        const file = newTerminalFile(workdir, undefined, sidebarCwd);
+        const file = newTerminalFile(
+          workdir,
+          undefined,
+          sidebarCwd,
+          terminalShell,
+        );
         const tab = newTerminalWorkspaceTab(file);
         appendTab(tab, sidebarCwd);
         setActiveTabId(tab.id);
@@ -3285,6 +3303,7 @@ function Workspace({
         workdir,
         nextTerminalTitle(activeTab, workdir),
         sidebarCwd,
+        terminalShell,
       );
       setTabs((prev) =>
         prev.map((tab) =>
@@ -3301,6 +3320,14 @@ function Workspace({
   const onNewTerminal = useCallback(() => {
     onOpenTerminal(terminalCwd);
   }, [terminalCwd, onOpenTerminal]);
+
+  const onNewTerminalWithShell = useCallback(
+    (shell: TerminalShell, makeDefault: boolean) => {
+      if (makeDefault) saveDefaultTerminalShell(shell);
+      onOpenTerminal(terminalCwd, false, undefined, shell);
+    },
+    [terminalCwd, onOpenTerminal],
+  );
 
   const onNewTerminalInSession = useCallback(
     (sessionId: string) => {
@@ -14335,6 +14362,9 @@ function Workspace({
                                     onSizePaint={paintDockSize}
                                     onSizeCommit={commitDockSize}
                                     onAddTerminal={onNewTerminal}
+                                    onAddTerminalWithShell={
+                                      IS_WIN ? onNewTerminalWithShell : undefined
+                                    }
                                     onSelectTerminal={onSelectProjectTerminal}
                                     onCloseTerminal={onCloseProjectTerminal}
                                     onCloseOtherTerminals={

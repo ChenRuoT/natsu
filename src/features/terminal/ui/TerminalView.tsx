@@ -20,6 +20,7 @@ import {
   scanOscCwd,
   type TerminalMetaPatch,
 } from "../model/terminalTab";
+import type { TerminalShell } from "../model/terminalShell";
 import { isLightScheme, SCHEME_CHANGE_EVENT } from "../../settings/model/appearance";
 import {
   applyTerminalChrome,
@@ -33,6 +34,8 @@ import "@xterm/xterm/css/xterm.css";
 type Props = {
   id: string;
   cwd: string;
+  /** Windows shell to start; unset keeps the system default. */
+  shell?: TerminalShell;
   active: boolean;
   onMetaChange?: (patch: TerminalMetaPatch) => void;
 };
@@ -156,7 +159,7 @@ function openTerminalLink(uri: string) {
   void openUrl(uri).catch(() => undefined);
 }
 
-export function TerminalView({ id, cwd, active, onMetaChange }: Props) {
+export function TerminalView({ id, cwd, shell, active, onMetaChange }: Props) {
   const outerRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -269,7 +272,7 @@ export function TerminalView({ id, cwd, active, onMetaChange }: Props) {
         },
       );
       didStart = true;
-      return spawnPty(id, cwd, term.cols, term.rows);
+      return spawnPty(id, cwd, term.cols, term.rows, shell);
     };
 
     const starting = (stoppingPtys.get(id) ?? Promise.resolve())
