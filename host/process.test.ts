@@ -12,6 +12,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveProvider } from "./process";
 
+it.runIf(process.platform === "win32")("finds agy.exe in the official install directory without PATH", async () => {
+  const local = mkdtempSync(join(tmpdir(), "natsu-agy-localappdata-"));
+  const bin = join(local, "agy", "bin");
+  const agy = join(bin, "agy.exe");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(agy, "fixture");
+  vi.stubEnv("LOCALAPPDATA", local);
+  vi.stubEnv("PATH", "");
+  try {
+    expect(await resolveProvider("antigravity")).toBe(agy);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(local, { recursive: true, force: true });
+  }
+});
+
 it.each(["cursor", "pi", "fx"] as const)(
   "does not execute an unrelated ambiguous %s binary while resolving providers",
   async (provider) => {

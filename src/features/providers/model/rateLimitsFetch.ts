@@ -1,17 +1,23 @@
 import { invoke } from "@tauri-apps/api/core";
 import { homeDir } from "../../../platform/tauri/fs";
+import { t as tNow } from "../../../shared/i18n/i18n";
 import {
   errorRateLimits,
+  idleRateLimits,
+  parseAntigravityUsage,
   parseClaudeOAuthUsage,
   parseCodexRateLimits,
   parseDevinUsage,
   parseOpencodeGoUsage,
   unavailableRateLimits,
+  type AntigravityQuota,
   type DevinUsage,
   type ProviderRateLimits,
 } from "./rateLimits";
 import type { ProviderAccountIdentity } from "./providerAccountIdentity";
 import {
+  execChild,
+  resolveClaudeBinary,
   inspectHarnessBinary,
   killChild,
   resolveCodexBinary,
@@ -46,7 +52,7 @@ export async function fetchOpencodeGoRateLimits(): Promise<ProviderRateLimits> {
       "opencode",
       error instanceof Error
         ? error.message
-        : "OpenCode Go usage unavailable",
+        : tNow("providers.rateLimitsFetch.opencodeUsageUnavailable"),
     );
   }
   if (result.status === "ok" && result.body) {
@@ -54,24 +60,24 @@ export async function fetchOpencodeGoRateLimits(): Promise<ProviderRateLimits> {
       const parsed = parseOpencodeGoUsage(JSON.parse(result.body));
       if (parsed.session || parsed.weekly || parsed.monthly) return parsed;
     } catch {
-      return errorRateLimits("opencode", "OpenCode Go response was not JSON");
+      return errorRateLimits("opencode", tNow("providers.rateLimitsFetch.opencodeNotJson"));
     }
     // A 200 with no usable windows is malformed: report an error so the
     // footer retries instead of sticking in "unavailable" forever.
     return errorRateLimits(
       "opencode",
-      "OpenCode Go usage response was unexpected",
+      tNow("providers.rateLimitsFetch.opencodeUnexpected"),
     );
   }
   if (result.status === "unavailable") {
     return unavailableRateLimits(
       "opencode",
-      result.error?.trim() || "OpenCode Go not connected",
+      result.error?.trim() || tNow("providers.rateLimitsFetch.opencodeNotConnected"),
     );
   }
   return errorRateLimits(
     "opencode",
-    result.error?.trim() || "OpenCode Go usage unavailable",
+    result.error?.trim() || tNow("providers.rateLimitsFetch.opencodeUsageUnavailable"),
   );
 }
 
@@ -99,16 +105,16 @@ export async function fetchDevinRateLimits(): Promise<ProviderRateLimits> {
     const inspected = await inspectHarnessBinary("devin");
     cliVersion = /\d+(?:\.\d+)+/.exec(inspected.version ?? "")?.[0];
   } catch {
-    return unavailableRateLimits("devin", "Devin CLI not found");
+    return unavailableRateLimits("devin", tNow("providers.rateLimitsFetch.devinCliNotFound"));
   }
-  if (!cliVersion) return errorRateLimits("devin", "Devin CLI version unknown");
+  if (!cliVersion) return errorRateLimits("devin", tNow("providers.rateLimitsFetch.devinCliVersionUnknown"));
   let result: DevinUsageFetch;
   try {
     result = await invoke<DevinUsageFetch>("fetch_devin_usage", { cliVersion });
   } catch (error) {
     return errorRateLimits(
       "devin",
-      error instanceof Error ? error.message : "Devin usage unavailable",
+      error instanceof Error ? error.message : tNow("providers.rateLimitsFetch.devinUsageUnavailable"),
     );
   }
   if (result.status === "ok" && result.usage) {
@@ -121,12 +127,63 @@ export async function fetchDevinRateLimits(): Promise<ProviderRateLimits> {
   }
   if (result.status === "unavailable") {
     devinIdentity = null;
-    return unavailableRateLimits("devin", result.error?.trim() || "Devin not signed in");
+    return unavailableRateLimits("devin", result.error?.trim() || tNow("providers.rateLimitsFetch.devinNotSignedIn"));
   }
   // A rejected key means that account is no longer signed in; a network
   // failure keeps the identity beside the last usage snapshot.
   if (result.httpStatus === 401 || result.httpStatus === 403) devinIdentity = null;
-  return errorRateLimits("devin", result.error?.trim() || "Devin usage unavailable");
+  return errorRateLimits("devin", result.error?.trim() || tNow("providers.rateLimitsFetch.devinUsageUnavailable"));
+}
+
+type AntigravityUsageFetch =
+  | ({ status: "ok" } & AntigravityQuota)
+  | { status: "cliUnavailable" | "signInRequired" | "timedOut" | "unavailable" | "error" };
+
+/**
+ * Antigravity's quota comes from the official CLI (`agy -p /usage`), so one
+ * machine login covers it and there are no per-account probes.
+ */
+export async function fetchAntigravityRateLimits(): Promise<ProviderRateLimits> {
+  let result: AntigravityUsageFetch;
+  try {
+    result = await invoke<AntigravityUsageFetch>("fetch_antigravity_usage");
+  } catch (error) {
+    return errorRateLimits(
+      "antigravity",
+      error instanceof Error
+        ? error.message
+        : tNow("providers.rateLimitsFetch.antigravityError"),
+    );
+  }
+  switch (result.status) {
+    case "ok":
+      return parseAntigravityUsage(result);
+    case "cliUnavailable":
+    case "signInRequired":
+      return unavailableRateLimits(
+        "antigravity",
+        tNow(
+          result.status === "cliUnavailable"
+            ? "providers.rateLimitsFetch.antigravityCliUnavailable"
+            : "providers.rateLimitsFetch.antigravitySignInRequired",
+        ),
+      );
+    case "timedOut":
+      return errorRateLimits(
+        "antigravity",
+        tNow("providers.rateLimitsFetch.antigravityTimedOut"),
+      );
+    case "unavailable":
+      return errorRateLimits(
+        "antigravity",
+        tNow("providers.rateLimitsFetch.antigravityUnavailable"),
+      );
+    default:
+      return errorRateLimits(
+        "antigravity",
+        tNow("providers.rateLimitsFetch.antigravityError"),
+      );
+  }
 }
 
 export type CodexRateLimitResetOutcome =
@@ -139,10 +196,45 @@ type ClaudeUsageFetch = {
   error?: string | null;
 };
 
+async function defaultClaudeAuthMethod(): Promise<
+  "none" | "claude.ai" | NonNullable<ProviderRateLimits["claudeAuthMethod"]> | null
+> {
+  try {
+    const { path } = await resolveClaudeBinary();
+    const stdout = await execChild(path, ["auth", "status"], undefined, "claude");
+    const status = asRecord(JSON.parse(stdout));
+    if (status?.loggedIn === false) return "none";
+    if (status?.loggedIn !== true) return null;
+    switch (status.authMethod) {
+      case "claude.ai":
+      case "oauth_token":
+      case "api_key":
+      case "api_key_helper":
+      case "third_party":
+        return status.authMethod;
+      default:
+        return "external";
+    }
+  } catch {
+    // Older CLIs may still have readable browser-login credentials.
+    return null;
+  }
+}
+
 export async function fetchClaudeRateLimits(
   accountId = "default",
 ): Promise<ProviderRateLimits> {
   try {
+    const method = accountId === "default" ? await defaultClaudeAuthMethod() : null;
+    if (method === "none") return unavailableRateLimits("claude", tNow("providers.rateLimitsFetch.claudeNotSignedIn"));
+    if (method && method !== "claude.ai") {
+      return {
+        ...idleRateLimits("claude"),
+        status: "ok",
+        updatedAt: Date.now(),
+        claudeAuthMethod: method,
+      };
+    }
     const result = await invoke<ClaudeUsageFetch>("fetch_claude_usage", {
       accountId,
     });
@@ -155,19 +247,22 @@ export async function fetchClaudeRateLimits(
       };
     }
     if (result.status === "unavailable") {
+      if (accountId === "default") {
+        return errorRateLimits("claude", method ? tNow("providers.rateLimitsFetch.claudeUsageUnavailable") : tNow("providers.claudeAuth.unknown"));
+      }
       return unavailableRateLimits(
         "claude",
-        result.error?.trim() || "Claude not signed in",
+        result.error?.trim() || tNow("providers.rateLimitsFetch.claudeNotSignedIn"),
       );
     }
     return errorRateLimits(
       "claude",
-      result.error?.trim() || "Claude usage unavailable",
+      result.error?.trim() || tNow("providers.rateLimitsFetch.claudeUsageUnavailable"),
     );
   } catch (error) {
     return errorRateLimits(
       "claude",
-      error instanceof Error ? error.message : "Claude usage unavailable",
+      error instanceof Error ? error.message : tNow("providers.rateLimitsFetch.claudeUsageUnavailable"),
     );
   }
 }
@@ -179,7 +274,7 @@ export async function fetchCodexRateLimits(
   try {
     path = (await resolveCodexBinary()).path;
   } catch {
-    return unavailableRateLimits("codex", "Codex CLI not found");
+    return unavailableRateLimits("codex", tNow("providers.rateLimitsFetch.codexCliNotFound"));
   }
 
   const cwd = await homeDir();
@@ -197,7 +292,7 @@ export async function fetchCodexRateLimits(
     }
     const rec = asRecord(result);
     if (rec && !parsed.session && !parsed.weekly) {
-      return unavailableRateLimits("codex", "No Codex usage data");
+      return unavailableRateLimits("codex", tNow("providers.rateLimitsFetch.codexNoUsageData"));
     }
     return parsed;
   } catch (error) {
@@ -207,10 +302,10 @@ export async function fetchCodexRateLimits(
         message,
       )
     ) {
-      return unavailableRateLimits("codex", "Codex not signed in");
+      return unavailableRateLimits("codex", tNow("providers.rateLimitsFetch.codexNotSignedIn"));
     }
     if (/ENOENT|not found|could not run/i.test(message)) {
-      return unavailableRateLimits("codex", "Codex CLI not found");
+      return unavailableRateLimits("codex", tNow("providers.rateLimitsFetch.codexCliNotFound"));
     }
     return errorRateLimits("codex", message);
   }
@@ -241,7 +336,7 @@ export async function consumeCodexRateLimitResetCredit(
   ) {
     return outcome;
   }
-  throw new Error("Codex returned an unknown reset result");
+  throw new Error(tNow("providers.rateLimitsFetch.codexUnknownReset"));
 }
 
 // Every probe reuses USAGE_CHILD_ID and kills whatever holds it first, so
@@ -291,7 +386,7 @@ async function runCodexAccountRequest<T>(
   watchChild(
     USAGE_CHILD_ID,
     (line) => rpc.pushLine(line),
-    () => rpc.close(new Error("Codex usage probe exited")),
+    () => rpc.close(new Error(tNow("providers.rateLimitsFetch.codexProbeExited"))),
   );
 
   try {
@@ -347,7 +442,7 @@ async function withTimeout<T>(
       new Promise<T>((_, reject) => {
         timer = setTimeout(() => {
           onTimeout();
-          reject(new Error("Codex usage probe timed out"));
+          reject(new Error(tNow("providers.rateLimitsFetch.codexProbeTimedOut")));
         }, ms);
       }),
     ]);

@@ -6,13 +6,16 @@ import * as antigravity from "./antigravityProtocol";
 const providers = [
   { id: "antigravity", protocol: antigravity, mode: antigravity.antigravityModeId,
     blocks: antigravity.antigravityPromptBlocks,
-    modes: ["default", "auto_edit", "default", "yolo"], plan: "default" },
+    modes: ["default", "accept-edits", "auto", "default"], plan: "plan" },
 ] as const;
 
 describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, modes, plan }) => {
   it("maps every runtime mode and overrides full access for planning", () => {
-    expect(RUNTIME_MODES.map((runtimeMode) => mode(runtimeMode))).toEqual(modes);
-    for (const runtimeMode of RUNTIME_MODES) expect(mode(runtimeMode, true)).toBe(plan);
+    const advertised = ["default", "accept-edits", "auto", "plan"];
+    expect(RUNTIME_MODES.map((runtimeMode) => mode(runtimeMode, false, advertised))).toEqual(modes);
+    for (const runtimeMode of RUNTIME_MODES) expect(mode(runtimeMode, true, advertised)).toBe(plan);
+    expect(mode("auto", false, ["default"])).toBe("default");
+    expect(mode("supervised", false, [])).toBeUndefined();
   });
 
   it("delivers image-only prompts and leaves attachments enabled", () => {

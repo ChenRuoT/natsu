@@ -32,8 +32,7 @@ export {
 } from "./availabilityState";
 
 /**
- * We only ever check whether the binary exists, never whether it is
- * authenticated, so the hint must not blame a login.
+ * Discovery checks for a usable CLI. Authentication happens when opening a session.
  */
 const CLI: Record<HarnessId, { name: string; install?: string }> = {
   claude: { name: "Claude Code CLI" },
@@ -52,7 +51,7 @@ const CLI: Record<HarnessId, { name: string; install?: string }> = {
     install:
       "Install from hermes-agent.nousresearch.com, then run hermes model",
   },
-  antigravity: { name: "Antigravity ACP server (agy_acp_server.par)" },
+  antigravity: { name: "Antigravity CLI (agy)" },
   devin: {
     name: "Devin CLI",
     install: IS_WIN

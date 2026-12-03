@@ -2,6 +2,7 @@ import { nativeModelId } from "../../../../features/sessions/model/models";
 import { AcpSubagents } from "../../core/acpSubagents";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpClient, type AcpHandlers } from "../../core/acp";
+import { JsonRpcError } from "../../core/jsonRpc";
 import {
   killChild,
   resolveAntigravityBinary,
@@ -16,10 +17,12 @@ import {
   extractModelConfigId,
   antigravityModeId,
   antigravityPromptBlocks,
-  antigravitySpawnCwd,
+  antigravitySessionCapabilities,
+  isMissingAntigravitySession,
   permissionOptionId,
   permissionRequestFromAcp,
   readConfigOptions,
+  readAntigravityModes,
   resolveSettingConfigId,
   sessionIdFromResult,
   type SessionConfigOption,
@@ -35,6 +38,7 @@ type SessionSetupResult = {
   sessionId?: string;
   session_id?: string;
   configOptions?: unknown;
+  modes?: unknown;
 };
 
 type Live = {
@@ -48,6 +52,7 @@ type Live = {
   cwd: string;
   modelConfigId: string;
   configOptions: SessionConfigOption[];
+  modes: ReturnType<typeof readAntigravityModes>;
   muteUpdates: boolean;
   cancelled: boolean;
   /** Server state is unknowable after a mid-prompt cancel; recycle before reuse. */
@@ -80,17 +85,13 @@ const PROMPT_TIMEOUT_MS = 30 * 60_000;
 // surface a status note instead of killing the turn.
 const STALL_NOTIFY_MS = 120_000;
 
-const AUTH_HELP = "Run `agy` once in Terminal to sign in.";
+const AUTH_HELP = "Run `agy acp --login` in a terminal to sign in.";
 
 function antigravityError(error: unknown): Error {
   const detail = error instanceof Error ? error.message : String(error);
   if (detail.includes(AUTH_HELP)) return new Error(detail);
   return new Error(/auth|login|sign.in|credential|api.key/i.test(detail)
     ? `${detail.trim()}\n\n${AUTH_HELP}` : detail);
-}
-
-function isTimeout(error: unknown): boolean {
-  return error instanceof Error && error.message.endsWith("timed out");
 }
 
 const CLIENT_CAPABILITIES = {
@@ -130,7 +131,7 @@ const pendingSetupByThread = new Map<
 const turnsByThread = new Map<string, Promise<void>>();
 let childSeq = 0;
 
-/** Live Antigravity adapter. Spawns `agy_acp_server.par`, not `agy acp`. */
+/** Live Antigravity adapter for the official `agy acp` server. */
 export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
   const epoch = cancelEpoch.get(input.sessionId) ?? 0;
   const cancelled = () => (cancelEpoch.get(input.sessionId) ?? 0) !== epoch;
@@ -466,83 +467,61 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
       childKey,
       path,
       args,
-      antigravitySpawnCwd(path, input.cwd),
+      input.cwd,
       undefined,
       "antigravity",
     );
     if (retired()) throw new Error("Antigravity session stopped during startup");
-    try {
-      await acp.request(
-        "initialize",
-        {
-          protocolVersion: 1,
-          clientCapabilities: CLIENT_CAPABILITIES,
-          clientInfo: { name: "natsu", version: "0.1.0" },
-        },
-        INIT_TIMEOUT_MS,
-      );
-    } catch (error) {
-      throw antigravityError(error);
-    }
+    const initialized = await acp.request(
+      "initialize",
+      {
+        protocolVersion: 1,
+        clientCapabilities: CLIENT_CAPABILITIES,
+        clientInfo: { name: "natsu", version: "0.1.0" },
+      },
+      INIT_TIMEOUT_MS,
+    );
 
     let setup: SessionSetupResult | undefined;
     let acpSessionId: string | undefined;
     let didLoad = false;
 
     if (canLoad && resume) {
-      try {
-        setup = await acp.request<SessionSetupResult>(
-          "session/resume",
-          { sessionId: resume.acpSessionId, cwd: input.cwd, mcpServers: [] },
-          SESSION_TIMEOUT_MS,
-        );
-        acpSessionId = sessionIdFromResult(setup) ?? resume.acpSessionId;
-        didLoad = true;
-      } catch (error) {
-        // User intent wins over the fallback ladder — a retired setup must not
-        // continue into session/load and wait out another timeout.
+      const capabilities = antigravitySessionCapabilities(initialized);
+      const params = { sessionId: resume.acpSessionId, cwd: input.cwd, mcpServers: [] };
+      const methods = [
+        ...(capabilities.resume ? ["session/resume"] : []),
+        ...(capabilities.load ? ["session/load"] : []),
+      ];
+      let missing = false;
+      for (const method of methods) {
         if (retired()) throw new Error("Antigravity session stopped during startup");
-        // A resume that timed out may still be executing server-side; never
-        // stack session/load or a fresh session on top of it — fail the send
-        // and let the next turn retry on a recycled transport.
-        if (isTimeout(error)) throw error;
         try {
-          setup = await acp.request<SessionSetupResult>(
-            "session/load",
-            {
-              sessionId: resume.acpSessionId,
-              cwd: input.cwd,
-              mcpServers: [],
-            },
-            SESSION_TIMEOUT_MS,
-          );
+          setup = await acp.request<SessionSetupResult>(method, params, SESSION_TIMEOUT_MS);
           acpSessionId = sessionIdFromResult(setup) ?? resume.acpSessionId;
           didLoad = true;
-        } catch (loadError) {
-          if (retired()) throw new Error("Antigravity session stopped during startup");
-          if (isTimeout(loadError)) throw loadError;
-          setup = undefined;
-          acpSessionId = undefined;
-          didLoad = false;
+          break;
+        } catch (error) {
+          const notFound = isMissingAntigravitySession(error);
+          if (!notFound && !(error instanceof JsonRpcError && error.code === -32601)) throw error;
+          missing ||= notFound;
         }
+      }
+      if (!acpSessionId) {
+        throw new Error(missing
+          ? "Antigravity could not find the saved conversation. Start a new Antigravity chat to continue."
+          : "This Antigravity CLI could not reopen the saved conversation. Update `agy` and retry.");
       }
     }
 
     if (!acpSessionId) {
       if (retired()) throw new Error("Antigravity session stopped during startup");
-      const droppedBinding = canLoad && resume != null;
       setup = await acp.request<SessionSetupResult>(
         "session/new",
         { cwd: input.cwd, mcpServers: [] },
         SESSION_TIMEOUT_MS,
       );
       acpSessionId = sessionIdFromResult(setup);
-      if (acpSessionId && droppedBinding) {
-        emit({
-          type: "status",
-          text: "Antigravity could not restore the previous conversation — starting a new session.",
-        });
-      }
     }
     if (!acpSessionId) throw new Error("Antigravity did not return a session id");
     if (retired()) throw new Error("Antigravity session stopped during startup");
@@ -557,6 +536,7 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
       cwd: input.cwd,
       modelConfigId: extractModelConfigId(configOptions),
       configOptions,
+      modes: readAntigravityModes(setup?.modes),
       muteUpdates: didLoad,
       cancelled: false,
       stale: false,
@@ -613,11 +593,18 @@ async function applyModelSelection(
   const modelConfigId =
     live.modelConfigId === "provider" ? "model" : live.modelConfigId;
 
-  await setConfigOption(live, modelConfigId, base);
+  if (base !== "default") {
+    const model = live.configOptions.find((option) => option.id === modelConfigId);
+    if (model?.choices && !model.choices.includes(base) && model.currentValue !== base) {
+      throw new Error(`Antigravity does not offer model "${base}". Pick a model from Antigravity's current list and retry.`);
+    }
+    await setConfigOption(live, modelConfigId, base);
+  }
 
   for (const [settingId, value] of Object.entries(settings)) {
     const configId = resolveSettingConfigId(live.configOptions, settingId);
-    if (!configId || configId === "provider") continue;
+    if (!configId || ["provider", modelConfigId, "mode"].includes(configId)
+      || live.configOptions.find((option) => option.id === configId)?.category === "mode") continue;
     await setConfigOption(live, configId, value);
   }
 }
@@ -627,16 +614,21 @@ async function applyRuntimeMode(
   runtimeMode: RuntimeMode,
   planning = false,
 ): Promise<void> {
-  // Fail closed: a rejected downgrade must not leave a prior yolo mode active.
-  await live.acp
-    .request(
-      "session/set_mode",
-      {
-        sessionId: live.acpSessionId,
-        modeId: antigravityModeId(runtimeMode, planning),
-      },
-      CONTROL_TIMEOUT_MS,
-    );
+  const config = live.configOptions.find((option) =>
+    option.choices && (option.category === "mode" || option.id === "mode"));
+  const modeId = antigravityModeId(runtimeMode, planning, [
+    ...(config?.choices ?? []), ...live.modes.available,
+  ]);
+  if (!modeId) return;
+  if (config?.choices?.includes(modeId)) {
+    await setConfigOption(live, config.id, modeId);
+  } else if (live.modes.current !== modeId) {
+    await live.acp.request("session/set_mode", {
+      sessionId: live.acpSessionId,
+      modeId,
+    }, CONTROL_TIMEOUT_MS);
+    live.modes.current = modeId;
+  }
 }
 
 async function setConfigOption(
@@ -667,6 +659,7 @@ async function setConfigOption(
     ? current.currentValue === boolValue
     : String(current.currentValue ?? "") === String(value);
   if (already) return;
+  if (current.choices && !current.choices.includes(String(value))) return;
 
   const params: Record<string, unknown> = {
     sessionId: live.acpSessionId,
@@ -741,6 +734,9 @@ function handleNotification(live: Live, method: string, params: unknown) {
   ) {
     live.configOptions = readConfigOptions(update.configOptions);
     live.modelConfigId = extractModelConfigId(live.configOptions);
+  }
+  if (update?.sessionUpdate === "current_mode_update" && typeof update.currentModeId === "string") {
+    live.modes.current = update.currentModeId;
   }
   if (live.muteUpdates) return;
   for (const event of live.subagents.route(params, eventsFromAcpUpdate(params))) {

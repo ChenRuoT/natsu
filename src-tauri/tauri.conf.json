@@ -22,7 +22,7 @@
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "transparent": true,
-        "backgroundColor": "#171717",
+        "backgroundColor": "#404040",
         "backgroundThrottling": "throttle",
         "shadow": true
       }

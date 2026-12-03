@@ -8,10 +8,7 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
-import {
-  antigravitySpawnCwd,
-  modelsFromSessionNew,
-} from "./antigravityProtocol";
+import { modelsFromSessionNew } from "./antigravityProtocol";
 
 const PROBE_ID = "natsu-antigravity-probe";
 const REQUEST_TIMEOUT_MS = 12_000;
@@ -59,7 +56,7 @@ export async function discoverAntigravityModels(workingDirectory?: string) {
       probeId,
       path,
       args,
-      antigravitySpawnCwd(path, cwd),
+      cwd,
       undefined,
       "antigravity",
     );

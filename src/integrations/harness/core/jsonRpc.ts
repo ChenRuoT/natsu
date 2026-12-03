@@ -7,6 +7,12 @@ type Pending = {
 
 export type JsonRpcId = number | string;
 
+export class JsonRpcError extends Error {
+  constructor(message: string, readonly code?: number) {
+    super(message);
+  }
+}
+
 export type JsonRpcMessage = {
   jsonrpc?: string;
   id?: JsonRpcId;
@@ -199,8 +205,9 @@ export class JsonRpcClient {
       this.pending.delete(key);
       if (msg.error) {
         pending.reject(
-          new Error(
+          new JsonRpcError(
             msg.error.message || `${this.label} error ${msg.error.code ?? ""}`,
+            msg.error.code,
           ),
         );
         return;

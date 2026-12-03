@@ -416,9 +416,9 @@ describe("dark theme lightness setting", () => {
     localStorage.removeItem(THEME_DARK_LIGHTNESS_KEY);
   });
 
-  it("defaults to the existing dark background lightness", () => {
-    expect(THEME_DARK_LIGHTNESS_DEFAULT).toBe(9);
-    expect(loadThemeDarkLightness()).toBe(9);
+  it("defaults to 25% dark background lightness", () => {
+    expect(THEME_DARK_LIGHTNESS_DEFAULT).toBe(25);
+    expect(loadThemeDarkLightness()).toBe(25);
   });
 
   it("persists true black and clamps overly light values", () => {

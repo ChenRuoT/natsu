@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Check } from "../../../shared/ui/icons";
+import { useT } from "../../../shared/i18n/i18n";
 import { Popover } from "../../../shared/ui/Popover";
 import { TERMINAL_SHELLS, type TerminalShell } from "../model/terminalShell";
 import { ShellIcon } from "./ShellIcon";
@@ -28,6 +29,7 @@ export function TerminalShellMenu({
   onSetDefault,
   onClose,
 }: Props) {
+  const t = useT();
   const [active, setActive] = useState(() =>
     Math.max(
       0,
@@ -62,7 +64,7 @@ export function TerminalShellMenu({
       autoFocus
       onDismiss={onClose}
       role="menu"
-      aria-label="New terminal shell"
+      aria-label={t("terminal.shellMenu.label")}
       aria-activedescendant={`terminal-shell-${TERMINAL_SHELLS[active].id}`}
       tabIndex={-1}
       onKeyDown={onKeyDown}
@@ -70,7 +72,7 @@ export function TerminalShellMenu({
       className="p-1 font-sans"
     >
       <div className="px-2 pb-1 pt-1.5 text-[11px] leading-none text-content/45">
-        Right-Click to set default
+        {t("terminal.shellMenu.defaultHint")}
       </div>
       {TERMINAL_SHELLS.map((shell, index) => (
         <button

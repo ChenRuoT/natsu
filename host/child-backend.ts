@@ -17,7 +17,7 @@ import {
   isRemoteProvider,
   type RemoteProvider,
 } from "../src/features/connections/model/protocol";
-import { providerLaunch, resolveProvider } from "./process";
+import { providerLaunch, requireAntigravityAcp, resolveProvider } from "./process";
 
 const exec = promisify(execFile);
 const ALLOWED_EXEC_ARGS: readonly (readonly string[])[] = [
@@ -103,6 +103,12 @@ export class HostChildBackend implements ChildBackend {
   private events = new EventEmitter();
   private children = new Map<string, ChildProcessWithoutNullStreams>();
   private streams = new Map<string, AbortController>();
+  private antigravityProbe?: {
+    path: string;
+    mtime: number;
+    size: number;
+    ready: Promise<void>;
+  };
   private closing = false;
 
   constructor(
@@ -113,7 +119,23 @@ export class HostChildBackend implements ChildBackend {
 
   async resolve(provider: RemoteProvider): Promise<string> {
     if (this.binaries[provider]) return this.binaries[provider]!;
-    return resolveProvider(provider);
+    const path = await resolveProvider(provider);
+    if (provider === "antigravity") {
+      const { mtimeMs: mtime, size } = await stat(path);
+      if (
+        this.antigravityProbe?.path !== path ||
+        this.antigravityProbe.mtime !== mtime ||
+        this.antigravityProbe.size !== size
+      ) {
+        const ready = requireAntigravityAcp(path).catch((error: unknown) => {
+          if (this.antigravityProbe?.ready === ready) this.antigravityProbe = undefined;
+          throw error;
+        });
+        this.antigravityProbe = { path, mtime, size, ready };
+      }
+      await this.antigravityProbe.ready;
+    }
+    return path;
   }
 
   async listen<T>(
@@ -141,9 +163,7 @@ export class HostChildBackend implements ChildBackend {
         throw new Error(`Unsupported provider: ${provider}`);
       return {
         path: await this.resolve(provider),
-        ...(provider === "antigravity"
-          ? { args: process.platform === "linux" ? ["--uid="] : [] }
-          : {}),
+        ...(provider === "antigravity" ? { args: ["acp"] } : {}),
       } as T;
     }
     switch (command) {

@@ -17,6 +17,7 @@ const mock = vi.hoisted(() => {
       exits.delete(id);
     }),
     fail: new Set<string>(),
+    failures: new Map<string, { code: number; message: string }>(),
     silent: new Set<string>(),
     autoPrompt: false,
     promptStop: "end_turn",
@@ -24,6 +25,7 @@ const mock = vi.hoisted(() => {
     resolveGates: null as Array<() => void> | null,
     setupConfigOptions: null as unknown[] | null,
     setConfigResult: null as unknown,
+    initializeCapabilities: null as unknown,
   };
 });
 vi.mock("../../../../platform/tauri/fs", () => ({ homeDir: async () => "/home/test" }));
@@ -32,7 +34,7 @@ vi.mock("../../core/child", () => ({
     if (mock.resolveGates) {
       await new Promise<void>((resolve) => mock.resolveGates.push(resolve));
     }
-    return { path: "/fake/agy_acp_server.par", args: ["--uid="] };
+    return { path: "/fake/agy", args: ["acp"] };
   },
   spawnChild: mock.spawn,
   killChild: mock.kill,
@@ -53,9 +55,10 @@ vi.mock("../../core/child", () => ({
     if (message.method === "session/prompt" && !mock.autoPrompt) return;
     queueMicrotask(() => {
       const method = message.method;
-      if (mock.fail.has(method)) {
+      const failure = mock.failures.get(method);
+      if (failure || mock.fail.has(method)) {
         mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", id: message.id,
-          error: { code: -32601, message: method === "session/new" ? "Authentication required" : "unsupported" },
+          error: failure ?? { code: -32601, message: method === "session/new" ? "Authentication required" : "unsupported" },
         }));
         return;
       }
@@ -66,6 +69,7 @@ vi.mock("../../core/child", () => ({
       }
       const setup = {
         sessionId: "provider-session",
+        modes: { currentModeId: "auto", availableModes: ["default", "accept-edits", "auto", "plan"].map((id) => ({ id })) },
         configOptions: mock.setupConfigOptions ?? [
           { id: "model", category: "model", currentValue: "m1", options: [
             { value: "m1", name: "Model One" }, { value: "m2", name: "Model Two" },
@@ -75,7 +79,9 @@ vi.mock("../../core/child", () => ({
           ] },
         ],
       };
-      const result = ["session/new", "session/load", "session/resume"].includes(method)
+      const result = method === "initialize"
+        ? { agentCapabilities: mock.initializeCapabilities ?? { loadSession: true, sessionCapabilities: { resume: {} } } }
+        : ["session/new", "session/load", "session/resume"].includes(method)
         ? setup
         : method === "session/prompt"
           ? { stopReason: mock.promptStop }
@@ -94,7 +100,7 @@ const providers = [
   { id: "antigravity", send: agy.sendAntigravityTurn, cancel: agy.cancelAntigravityTurn,
     stop: agy.stopAntigravitySession, forget: agy.forgetAntigravitySession,
     bind: agy.bindAntigravitySession, respond: agy.respondAntigravityApproval,
-    refresh: refreshAntigravityCatalog, path: "/fake/agy_acp_server.par", args: ["--uid="] as string[], plan: "default", auth: "agy` once" },
+    refresh: refreshAntigravityCatalog, path: "/fake/agy", args: ["acp"] as string[], plan: "plan", auth: "agy acp --login" },
 ] as const;
 
 // Each spawned generation registers under a scoped child key `thread#n`.
@@ -128,6 +134,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
   beforeEach(() => {
     mock.sent.length = 0;
     mock.fail.clear();
+    mock.failures.clear();
     mock.silent.clear();
     mock.autoPrompt = false;
     mock.promptStop = "end_turn";
@@ -135,6 +142,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     mock.resolveGates = null;
     mock.setupConfigOptions = null;
     mock.setConfigResult = null;
+    mock.initializeCapabilities = null;
     mock.spawn.mockClear();
     mock.kill.mockClear();
     events = [];
@@ -155,7 +163,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       genKey,
       provider.path,
       provider.args,
-      provider.id === "antigravity" ? "/fake/" : "/repo",
+      "/repo",
       undefined,
       provider.id,
     );
@@ -220,17 +228,55 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     expect(mock.kill).toHaveBeenCalledWith(genKey);
   });
 
-  it.each(["resume", "load", "new"])("uses the %s branch of session recovery without replay", async (branch) => {
+  it.each(["resume", "load"])("uses the %s branch of session recovery without replay", async (branch) => {
     provider.bind("thread", "saved-session", "/repo");
     if (branch !== "resume") mock.fail.add("session/resume");
-    if (branch === "new") mock.fail.add("session/load");
     mock.autoPrompt = true;
     await provider.send(input);
     const methods = mock.sent.map((m) => m.method);
     expect(methods).toContain("session/resume");
     expect(methods.includes("session/load")).toBe(branch !== "resume");
-    expect(methods.includes("session/new")).toBe(branch === "new");
+    expect(methods).not.toContain("session/new");
     expect(events.some((e) => e.type === "message.delta")).toBe(false);
+  });
+
+  it("starts with load when the agent does not advertise resume", async () => {
+    mock.initializeCapabilities = { loadSession: true };
+    provider.bind("thread", "saved-session", "/repo");
+    mock.autoPrompt = true;
+    await provider.send(input);
+    const methods = mock.sent.map((m) => m.method);
+    expect(methods).toContain("session/load");
+    expect(methods).not.toContain("session/resume");
+  });
+
+  it("keeps a saved conversation bound across login and missing-session errors", async () => {
+    provider.bind("thread", "saved-session", "/repo");
+    mock.failures.set("session/resume", { code: -32000, message: "Authentication required" });
+    await expect(provider.send(input)).rejects.toThrow(provider.auth);
+    expect(mock.sent.some((m) => m.method === "session/load")).toBe(false);
+
+    mock.failures.set("session/resume", { code: -32602, message: "Conversation not found" });
+    mock.failures.set("session/load", { code: -32602, message: "Conversation not found" });
+    await expect(provider.send(input)).rejects.toThrow("Start a new Antigravity chat");
+    expect(mock.sent.some((m) => m.method === "session/new")).toBe(false);
+
+    mock.failures.clear();
+    mock.sent.length = 0;
+    mock.autoPrompt = true;
+    await provider.send(input);
+    expect(mock.sent.find((m) => m.method === "session/resume")?.params?.sessionId).toBe("saved-session");
+  });
+
+  it("uses a mode config option when the server advertises one", async () => {
+    mock.setupConfigOptions = [{ id: "agent_mode", category: "mode", currentValue: "auto", options: [
+      { value: "plan", name: "Plan" }, { value: "default", name: "Default" },
+    ] }];
+    mock.autoPrompt = true;
+    await provider.send({ ...input, intent: "plan" });
+    expect(mock.sent.find((m) => m.method === "session/set_config_option")?.params)
+      .toMatchObject({ configId: "agent_mode", value: "plan" });
+    expect(mock.sent.some((m) => m.method === "session/set_mode")).toBe(false);
   });
 
   it("parks and resumes, then forgets the provider binding", async () => {
@@ -266,7 +312,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       probeId,
       provider.path,
       provider.args,
-      provider.id === "antigravity" ? "/fake/" : "/home/test",
+      "/home/test",
       undefined,
       provider.id,
     );
