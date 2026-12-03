@@ -156,6 +156,61 @@ function backgroundAlpha(element: Element) {
   return context.getImageData(0, 0, 1, 1).data[3];
 }
 
+function readGarden(canvas: HTMLCanvasElement) {
+  const { width, height } = canvas;
+  const pitch = Number(canvas.dataset.pitch);
+  const half = (pitch - Number(canvas.dataset.gutter)) >> 1;
+  const pixels = canvas
+    .getContext("2d")!
+    .getImageData(0, 0, width, height).data;
+  const columns = width / pitch;
+  const rows = height / pitch;
+  let fixedLattice = true;
+  let lights = "";
+  // Average red minus blue of the lit cells in two opposite corners.
+  const warmth = { lowerLeft: 0, upperRight: 0 };
+  const lit = { lowerLeft: 0, upperRight: 0 };
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < columns; col++) {
+      const x = col * pitch;
+      const y = row * pitch;
+      const face = ((y + half) * width + x + half) * 4;
+      const alpha = pixels[face + 3];
+      // Every cell is present, and no light spills into the gutters.
+      if (
+        alpha === 0 ||
+        pixels[((y + half) * width + x + pitch - 1) * 4 + 3] !== 0 ||
+        pixels[((y + pitch - 1) * width + x + half) * 4 + 3] !== 0
+      ) {
+        fixedLattice = false;
+      }
+      lights += alpha > 160 ? "1" : alpha < 96 ? "0" : ".";
+      if (alpha <= 160) continue;
+      const corner =
+        col < columns / 3 && row > rows / 2
+          ? "lowerLeft"
+          : col > (columns * 2) / 3 && row < rows / 2
+            ? "upperRight"
+            : null;
+      if (!corner) continue;
+      warmth[corner] += pixels[face] - pixels[face + 2];
+      lit[corner]++;
+    }
+  }
+  warmth.lowerLeft /= lit.lowerLeft;
+  warmth.upperRight /= lit.upperRight;
+  return {
+    fixedLattice,
+    lights,
+    bloom: lights.split("1").length - 1,
+    warmth,
+  };
+}
+
+function gardenImage(canvas: HTMLCanvasElement) {
+  return canvas.toDataURL();
+}
+
 test("uses glass behind the boot logo and lets the user pause the pixel garden", async ({
   page,
 }, testInfo) => {
@@ -181,6 +236,9 @@ test("uses glass behind the boot logo and lets the user pause the pixel garden",
   } finally {
     releaseMain();
   }
+  // The module script applies the window material. Keep provider discovery held
+  // while the browser loads that script and its imports on a cold dev server.
+  await page.waitForLoadState("domcontentloaded");
   await expect(root).toHaveClass(/has-native-glass/);
   await expect
     .poll(async () => (await splash.evaluate(backgroundAlpha)) / 255)
@@ -205,15 +263,54 @@ test("uses glass behind the boot logo and lets the user pause the pixel garden",
   const pane = page.locator(".first-launch-glass");
   expect((await pane.evaluate(backgroundAlpha)) / 255).toBeCloseTo(0.3, 2);
   await expect(pane).toHaveCSS("backdrop-filter", "blur(15px)");
-  const garden = page.locator(".first-launch-garden");
-  const position = () =>
+  const garden = page.locator(".first-launch-garden canvas");
+  // The garden blooms in after the page appears. Wait for the grown beds.
+  await expect
+    .poll(async () => (await garden.evaluate(readGarden)).bloom, {
+      timeout: 15_000,
+    })
+    .toBeGreaterThan(400);
+  const initial = await garden.evaluate(readGarden);
+  expect(initial.fixedLattice).toBe(true);
+  // Glacier blue gathers in the lower left and mist pink in the upper right.
+  expect(initial.warmth.lowerLeft).toBeLessThan(-40);
+  expect(initial.warmth.upperRight).toBeGreaterThan(
+    initial.warmth.lowerLeft + 60,
+  );
+  await expect
+    .poll(
+      async () => {
+        const next = await garden.evaluate(readGarden);
+        const cells = Array.from(next.lights);
+        return {
+          fixedLattice: next.fixedLattice,
+          turnedOn: cells.some(
+            (state, i) => state === "1" && initial.lights[i] === "0",
+          ),
+          turnedOff: cells.some(
+            (state, i) => state === "0" && initial.lights[i] === "1",
+          ),
+        };
+      },
+      { timeout: 15_000 },
+    )
+    .toEqual({ fixedLattice: true, turnedOn: true, turnedOff: true });
+  // In the open lattice above the panel, the cell under the pointer shines
+  // and one six cells away stays unlit.
+  const glowAt = (x: number, y: number) =>
     garden.evaluate(
-      (el) => getComputedStyle(el, "::before").backgroundPositionX,
+      (canvas, [x, y]) =>
+        canvas.getContext("2d")!.getImageData(x, y, 1, 1).data[3],
+      [x, y],
     );
-  const initial = await position();
-  await expect.poll(position).not.toBe(initial);
+  await expect.poll(() => glowAt(696, 141)).toBeLessThan(96);
+  await page.mouse.move(696, 141);
+  await expect.poll(() => glowAt(696, 141)).toBeGreaterThan(235);
+  await expect.poll(() => glowAt(606, 141)).toBeLessThan(96);
+  await page.mouse.move(640, 400);
+  await expect.poll(() => glowAt(696, 141)).toBeLessThan(96);
   await page.getByRole("button", { name: "Pause flower animation" }).click();
-  const paused = await position();
+  const paused = await garden.evaluate(gardenImage);
   await page.getByLabel("Language").selectOption("zh-CN");
   await page.screenshot({ path: testInfo.outputPath("hydrangea-dark.png") });
   await page.getByLabel("配色模式").selectOption("light");
@@ -223,9 +320,11 @@ test("uses glass behind the boot logo and lets the user pause the pixel garden",
     .toBe(255);
   expect(await pane.evaluate(backgroundAlpha)).toBeLessThan(255);
   await page.screenshot({ path: testInfo.outputPath("hydrangea-light.png") });
-  expect(await position()).toBe(paused);
+  expect(await garden.evaluate(gardenImage)).toBe(paused);
   await page.getByRole("button", { name: "播放绣球花动画" }).click();
-  await expect.poll(position).not.toBe(paused);
+  await expect
+    .poll(async () => (await garden.evaluate(gardenImage)) !== paused)
+    .toBe(true);
 });
 
 test("animates into setup, persists preferences, and imports only checked projects", async ({
@@ -315,6 +414,7 @@ test("skips a clean setup without importing or animating under reduced motion", 
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install();
   await mockDesktop(page);
   await page.addInitScript(() => localStorage.setItem("natsu.bodyGlass", "0"));
   await watchSplashMotion(page);
@@ -326,11 +426,12 @@ test("skips a clean setup without importing or animating under reduced motion", 
   expect(
     await page.locator("html").getAttribute("data-boot-logo-animated"),
   ).toBeNull();
-  expect(
-    await page
-      .locator(".first-launch-garden")
-      .evaluate((el) => getComputedStyle(el, "::before").animationName),
-  ).toBe("none");
+  const garden = page.locator(".first-launch-garden canvas");
+  // Reduced motion shows the grown garden at once, without the bloom.
+  expect((await garden.evaluate(readGarden)).bloom).toBeGreaterThan(200);
+  const still = await garden.evaluate(gardenImage);
+  await page.clock.runFor(500);
+  expect(await garden.evaluate(gardenImage)).toBe(still);
   await expect(
     page.getByRole("button", { name: "Pause flower animation" }),
   ).toHaveCount(0);

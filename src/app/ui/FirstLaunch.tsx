@@ -69,6 +69,7 @@ import {
 } from "../model/firstLaunch";
 import { WindowControls } from "../shell/WindowControls";
 import { GlassBackdrop } from "../shell/GlassBackdrop";
+import { HydrangeaGarden } from "./HydrangeaGarden";
 import "./FirstLaunch.css";
 
 const STEPS = [
@@ -379,11 +380,7 @@ export function FirstLaunch({
 
   return (
     <div className="first-launch body-glass">
-      <div
-        className="first-launch-garden"
-        aria-hidden="true"
-        data-paused={gardenPaused || undefined}
-      />
+      <HydrangeaGarden paused={gardenPaused} />
       <div className="first-launch-titlebar" data-tauri-drag-region>
         <div className="flex-1 self-stretch" data-tauri-drag-region />
         <button
