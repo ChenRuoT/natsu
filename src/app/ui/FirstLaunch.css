@@ -1,5 +1,6 @@
 .first-launch {
   --first-launch-accent: var(--user-accent-color, var(--color-accent));
+  --first-launch-titlebar-height: 34px;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -9,7 +10,7 @@
 }
 
 .first-launch-garden {
-  --garden-pixel: 3px;
+  --garden-pitch: 15px;
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -19,48 +20,20 @@
     radial-gradient(ellipse at 94% 12%, rgb(196 151 197 / 14%), transparent 44%);
 }
 
-/* Each strip contains twelve 144 × 116 pixel drawings, including the shade
-   and veins of the leaves. Keep whole art pixels at each window size. */
-.first-launch-garden::before,
-.first-launch-garden::after {
-  content: "";
-  position: absolute;
-  width: calc(144 * var(--garden-pixel));
-  height: calc(116 * var(--garden-pixel));
-  background-size: 1200% 100%;
-  background-repeat: no-repeat;
+.first-launch-garden canvas {
+  display: block;
+  max-width: none;
   image-rendering: pixelated;
-}
-
-.first-launch-garden::before {
-  bottom: 0;
-  left: 0;
-  background-image: url("../../../assets/first-launch/glacier.png");
-}
-
-.first-launch-garden::after {
-  top: 18px;
-  right: 0;
-  background-image: url("../../../assets/first-launch/mist.png");
 }
 
 @media (min-width: 1500px) and (min-height: 820px) {
   .first-launch-garden {
-    --garden-pixel: 4px;
+    --garden-pitch: 20px;
   }
 }
 @media (max-width: 860px), (max-height: 600px) {
   .first-launch-garden {
-    --garden-pixel: 2px;
-  }
-}
-
-@keyframes first-launch-breeze {
-  from {
-    background-position-x: 0%;
-  }
-  to {
-    background-position-x: 100%;
+    --garden-pitch: 10px;
   }
 }
 
@@ -82,23 +55,12 @@
   .first-launch-motion-toggle {
     display: grid;
   }
-  .first-launch-garden::before,
-  .first-launch-garden::after {
-    animation: first-launch-breeze 4.8s steps(12, jump-none) infinite;
-  }
-  .first-launch-garden::after {
-    animation-delay: -1.6s;
-  }
-  .first-launch-garden[data-paused]::before,
-  .first-launch-garden[data-paused]::after {
-    animation-play-state: paused;
-  }
 }
 
 .first-launch-titlebar {
   position: relative;
   display: flex;
-  flex: 0 0 34px;
+  flex: 0 0 var(--first-launch-titlebar-height);
   align-items: center;
 }
 
