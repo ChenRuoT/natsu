@@ -2258,8 +2258,15 @@ mod process_tests {
     #[test]
     fn cancellation_reaps_child_and_descendant_promptly() {
         for kind in Kind::ALL {
-            let (_tmp, mut request) =
-                fixture("#!/bin/sh\nsleep 30 &\nprintf ready > ready\nwait\n");
+            // Antigravity is probed with `acp --help` before it is launched.
+            let (_tmp, mut request) = fixture(concat!(
+                "#!/bin/sh\n",
+                "if [ \"$1\" = acp ] && [ \"$2\" = --help ]; then\n",
+                "  echo 'agy acp [flags]: serve the agent protocol over stdio'\n",
+                "  exit 0\n",
+                "fi\n",
+                "sleep 30 &\nprintf ready > ready\nwait\n"
+            ));
             request.kind = kind;
             request.settings.access = AccessMode::ReadOnly;
             let ready = request.cwd.join("ready");
