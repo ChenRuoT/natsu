@@ -453,7 +453,28 @@ export function UsageProviderChip({
                 </p>
               ) : null}
 
-              {windows.length > 0 ? (
+              {limits.groups?.length ? (
+                <div className="flex flex-col gap-2.5">
+                  {limits.groups.map((group, index) => (
+                    <section key={`${index}:${group.name}`}>
+                      <h3 className="px-1 pb-1 text-[11px] font-medium text-content/65">
+                        {group.name}
+                      </h3>
+                      <div className="flex flex-col gap-1.5">
+                        {group.windows.map((entry, windowIndex) => (
+                          <UsageWindowCard
+                            key={`${windowIndex}:${entry.key}`}
+                            kind={entry.key === "other" ? "session" : entry.key}
+                            title={entry.title ?? undefined}
+                            window={entry.window}
+                            now={now}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              ) : windows.length > 0 ? (
                 <div className="flex flex-col gap-1.5">
                   {windows.map((entry) => (
                     <UsageWindowCard
@@ -844,10 +865,13 @@ function usageWindows(limits: ProviderRateLimits): UsageWindowEntry[] {
 
 function UsageWindowCard({
   kind,
+  title: customTitle,
   window,
   now,
 }: {
   kind: UsageWindowEntry["key"];
+  /** Overrides the standard name for a window with no fixed length. */
+  title?: string;
   window: RateLimitWindow;
   now: number;
 }) {
@@ -857,7 +881,8 @@ function UsageWindowCard({
   const remaining = 100 - pct;
   const shown = showRemaining ? remaining : pct;
   const title =
-    kind === "session" && window.windowMinutes === DAILY_WINDOW_MINUTES
+    customTitle ??
+    (kind === "session" && window.windowMinutes === DAILY_WINDOW_MINUTES
       ? t("shell.usageChip.limitDaily")
       : kind === "session"
       ? t("shell.usageChip.limitFiveHour")
@@ -867,7 +892,7 @@ function UsageWindowCard({
           ? t("shell.usageChip.limitMonthly")
           : t("shell.usageChip.limitWindow", {
               window: formatWindowLabel(window.windowMinutes),
-            });
+            }));
   return (
     <section className="rounded-lg bg-content/[0.045] px-3 py-2.5 ring-1 ring-inset ring-content/[0.06]">
       <div className="flex items-baseline justify-between gap-3">
@@ -916,11 +941,13 @@ function UsageWindowCard({
               : new Date(window.resetsAt).toLocaleString()
           }
         >
-          {window.resetsAt == null
-            ? t("shell.usageChip.windowReset", {
-                window: formatWindowLabel(window.windowMinutes),
-              })
-            : formatResetCountdown(window.resetsAt - now, t)}
+          {window.resetsAt != null
+            ? formatResetCountdown(window.resetsAt - now, t)
+            : window.windowMinutes > 0
+              ? t("shell.usageChip.windowReset", {
+                  window: formatWindowLabel(window.windowMinutes),
+                })
+              : null}
         </span>
       </div>
     </section>

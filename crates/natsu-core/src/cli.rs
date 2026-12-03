@@ -32,6 +32,15 @@ pub fn output(
     cwd: &Path,
     timeout: Duration,
 ) -> Result<String, String> {
+    capture_output(binary, args, cwd, timeout).map(|(stdout, _)| stdout)
+}
+
+fn capture_output(
+    binary: &Path,
+    args: &[String],
+    cwd: &Path,
+    timeout: Duration,
+) -> Result<(String, String), String> {
     let mut command = Command::new(binary);
     crate::scm::shell::apply_gui_env(&mut command);
     command
@@ -74,7 +83,7 @@ pub fn output(
     let out = stdout.join().unwrap_or_default();
     let err = stderr.join().unwrap_or_default();
     if result?.success() {
-        Ok(out)
+        Ok((out, err))
     } else {
         Err(format!("{err} {out}").trim().to_owned())
     }
@@ -84,6 +93,27 @@ pub struct Inspection {
     pub path: PathBuf,
     pub version: String,
 }
+pub(crate) fn require_antigravity_acp(binary: &Path, cwd: &Path) -> Result<(), String> {
+    if binary
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.to_ascii_lowercase().starts_with("agy_acp_server"))
+    {
+        return Err(
+            "Set the Antigravity binary path to the official `agy` CLI or clear the override."
+                .into(),
+        );
+    }
+    let args = ["acp".into(), "--help".into()];
+    if capture_output(binary, &args, cwd, Duration::from_secs(5)).is_ok_and(|(stdout, stderr)| {
+        let help = (stdout + &stderr).to_ascii_lowercase();
+        help.contains(" acp [flags]") && help.contains("stdio")
+    }) {
+        return Ok(());
+    }
+    Err("Update the Antigravity CLI to a version that supports `agy acp`.".into())
+}
+
 pub fn inspect(kind: Kind, path: Option<&str>) -> Result<Inspection, String> {
     let path = match path.filter(|s| !s.trim().is_empty()) {
         Some(p) => {
@@ -101,6 +131,9 @@ pub fn inspect(kind: Kind, path: Option<&str>) -> Result<Inspection, String> {
     let cwd = crate::scm::shell::dirs_home()
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
+    if kind == Kind::Antigravity {
+        require_antigravity_acp(&path, &cwd)?;
+    }
     let version = output(&path, &["--version".into()], &cwd, Duration::from_secs(10))?;
     if kind == Kind::Codex
         && !regex::Regex::new(r"^codex-cli\s+\d+\.\d+\.\d+")
