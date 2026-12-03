@@ -676,6 +676,34 @@ describe("hydrateWorkspaceSnapshot", () => {
     expect(workspace?.tabs[0]?.terminalPanes[0]?.files[0]?.terminal).toBe(true);
   });
 
+  it("restores the shell a project terminal was opened with", () => {
+    const pwsh = newTerminalFile("/tmp/a", "pwsh", undefined, "pwsh");
+    const plain = newTerminalFile("/tmp/a", "plain");
+    const bogus = { ...newTerminalFile("/tmp/a", "bogus"), shell: "fish" };
+    const dock = {
+      ...createProjectTerminal("/tmp/a", pwsh),
+      pane: {
+        ...createProjectTerminal("/tmp/a", pwsh).pane,
+        files: [pwsh, plain, bogus as never],
+      },
+    };
+    const snapshot = collectWorkspaceSnapshot(
+      [{ ...newTab("s1"), id: "t1" }],
+      [],
+      "t1",
+      "/tmp/a",
+      new Map(),
+      [dock],
+    );
+    const files = hydrateWorkspaceSnapshot(snapshot, new Map())
+      ?.projectTerminals?.[0]?.pane.files;
+    expect(files?.map((file) => file.shell)).toEqual([
+      "pwsh",
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("restores a project terminal dock", () => {
     const term = { ...newTerminalFile("/tmp/a"), foreground: "vite" };
     const dock = {

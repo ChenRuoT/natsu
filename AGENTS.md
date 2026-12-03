@@ -69,6 +69,7 @@ This repository houses **four** cooperating surfaces across **two separate Cargo
 - **Tauri PTY** (`src-tauri/src/pty.rs`, `src-tauri/src/windows.rs`):
   - Windows uses `vendor/portable-pty` ConPTY + `KILL_ON_JOB_CLOSE` Windows Job Object (`spawn_pty`, `spawn_managed`) so child trees terminate cleanly on close.
   - Unix uses `libc::openpty` + `setsid`.
+  - **Windows shell choice**: `pty_spawn` takes an optional `shell` (`cmd` | `pwsh`), resolved by `windows_shell` in `pty.rs` (`pwsh` → `pwsh.exe` on `PATH`, else `powershell.exe`; no request → `COMSPEC`). The dock's `+` button right-click menu picks it (left-click item = once, right-click item = open and set default); the default lives in `localStorage` key `natsu.terminalShell`, and each terminal tab records its own `shell` in the workspace snapshot.
 - **GPUI Terminal** (`crates/natsu-gpui/src/terminal.rs`): uses `alacritty_terminal::tty::new`.
 - **CLI Harnesses** (`src-tauri/src/harness.rs`, `crates/natsu-core/src/provider.rs`, `host/process.ts`):
   - 11 providers supported: `claude`, `codex`, `cursor`, `opencode`, `omp`, `pi`, `fx`, `grok`, `hermes`, `devin`, `antigravity`.
