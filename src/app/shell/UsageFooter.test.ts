@@ -28,31 +28,44 @@ afterEach(() => {
 
 describe("Antigravity quota", () => {
   const session = { harness: "antigravity", model: "antigravity:default" } as const;
+  const quota = {
+    status: "ok",
+    groups: [
+      { name: "Gemini Models", buckets: [
+        { id: "short", name: "5-hour quota", window: "five_hour", remainingFraction: 0.9, resetTime: null },
+        { id: "weekly", name: "Weekly quota", window: "weekly", remainingFraction: 0.8, resetTime: null },
+      ] },
+      { name: "Other models", buckets: [
+        { id: "other-weekly", name: "Weekly quota", window: "weekly", remainingFraction: 0.25, resetTime: null },
+      ] },
+    ],
+  };
 
-  it("queries only after opening the local quota panel and renders model groups", async () => {
-    const invoke = vi.fn((_command: string) => ({
-      status: "ok",
-      groups: [{ name: "Gemini Models", buckets: [{
-        id: "weekly", name: "Weekly quota", window: "weekly", remainingFraction: 0.8, resetTime: null,
-      }] }],
-    }));
+  it("shows the tightest usage in the footer chip and per-group cards in its panel", async () => {
+    const invoke = vi.fn((_command: string) => quota);
     mockIPC((command) => invoke(command));
     root = createRoot(container);
-    act(() => root!.render(createElement(UsageFooter, { providers: [], project: "/repo", session })));
-    expect(invoke).not.toHaveBeenCalledWith("fetch_antigravity_usage");
-    const button = container.querySelector<HTMLButtonElement>('button[title="Antigravity quota"]');
-    expect(button).not.toBeNull();
-    await act(async () => button!.click());
+    await act(async () =>
+      root!.render(createElement(UsageFooter, { providers: ["antigravity"], project: "/repo", session })),
+    );
     expect(invoke).toHaveBeenCalledWith("fetch_antigravity_usage");
+    const chip = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+    expect(chip?.textContent).toMatch(/10%\s*5h/);
+    expect(chip?.textContent).toMatch(/75%\s*wk/);
+    await act(async () => chip!.click());
     expect(document.body.textContent).toContain("Gemini Models");
-    expect(document.body.textContent).toContain("Weekly");
+    expect(document.body.textContent).toContain("Other models");
   });
 
   it("keeps the local account quota out of remote sessions", () => {
+    const invoke = vi.fn(() => quota);
+    mockIPC(invoke);
     const markup = renderToStaticMarkup(createElement(UsageFooter, {
-      providers: [], project: remotePath("host", "/repo"), session,
+      providers: ["antigravity"], project: remotePath("host", "/repo"), session,
     }));
-    expect(markup).not.toContain("Antigravity quota");
+    expect(markup).not.toContain("aria-haspopup");
+    expect(markup).not.toContain("Refresh usage");
+    expect(invoke).not.toHaveBeenCalled();
   });
 });
 

@@ -4,11 +4,13 @@ import { t as tNow } from "../../../shared/i18n/i18n";
 import {
   errorRateLimits,
   idleRateLimits,
+  parseAntigravityUsage,
   parseClaudeOAuthUsage,
   parseCodexRateLimits,
   parseDevinUsage,
   parseOpencodeGoUsage,
   unavailableRateLimits,
+  type AntigravityQuota,
   type DevinUsage,
   type ProviderRateLimits,
 } from "./rateLimits";
@@ -131,6 +133,57 @@ export async function fetchDevinRateLimits(): Promise<ProviderRateLimits> {
   // failure keeps the identity beside the last usage snapshot.
   if (result.httpStatus === 401 || result.httpStatus === 403) devinIdentity = null;
   return errorRateLimits("devin", result.error?.trim() || tNow("providers.rateLimitsFetch.devinUsageUnavailable"));
+}
+
+type AntigravityUsageFetch =
+  | ({ status: "ok" } & AntigravityQuota)
+  | { status: "cliUnavailable" | "signInRequired" | "timedOut" | "unavailable" | "error" };
+
+/**
+ * Antigravity's quota comes from the official CLI (`agy -p /usage`), so one
+ * machine login covers it and there are no per-account probes.
+ */
+export async function fetchAntigravityRateLimits(): Promise<ProviderRateLimits> {
+  let result: AntigravityUsageFetch;
+  try {
+    result = await invoke<AntigravityUsageFetch>("fetch_antigravity_usage");
+  } catch (error) {
+    return errorRateLimits(
+      "antigravity",
+      error instanceof Error
+        ? error.message
+        : tNow("providers.rateLimitsFetch.antigravityError"),
+    );
+  }
+  switch (result.status) {
+    case "ok":
+      return parseAntigravityUsage(result);
+    case "cliUnavailable":
+    case "signInRequired":
+      return unavailableRateLimits(
+        "antigravity",
+        tNow(
+          result.status === "cliUnavailable"
+            ? "providers.rateLimitsFetch.antigravityCliUnavailable"
+            : "providers.rateLimitsFetch.antigravitySignInRequired",
+        ),
+      );
+    case "timedOut":
+      return errorRateLimits(
+        "antigravity",
+        tNow("providers.rateLimitsFetch.antigravityTimedOut"),
+      );
+    case "unavailable":
+      return errorRateLimits(
+        "antigravity",
+        tNow("providers.rateLimitsFetch.antigravityUnavailable"),
+      );
+    default:
+      return errorRateLimits(
+        "antigravity",
+        tNow("providers.rateLimitsFetch.antigravityError"),
+      );
+  }
 }
 
 export type CodexRateLimitResetOutcome =

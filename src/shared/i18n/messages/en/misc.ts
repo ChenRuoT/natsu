@@ -53,6 +53,11 @@ export const misc = {
   "providers.rateLimitsFetch.devinCliVersionUnknown":
     "Devin CLI version unknown",
   "providers.rateLimitsFetch.devinUsageUnavailable": "Devin usage unavailable",
+  "providers.rateLimitsFetch.antigravityCliUnavailable": "Install or update the Antigravity CLI, then refresh.",
+  "providers.rateLimitsFetch.antigravitySignInRequired": "Run agy acp --login in your terminal, then refresh.",
+  "providers.rateLimitsFetch.antigravityTimedOut": "Quota check timed out. Check your sign-in with agy acp --login and try again.",
+  "providers.rateLimitsFetch.antigravityUnavailable": "The CLI did not report quota for this account.",
+  "providers.rateLimitsFetch.antigravityError": "Could not check Antigravity quota. Try refreshing.",
   "providers.rateLimitsFetch.devinNotSignedIn": "Devin not signed in",
   "providers.claudeAuth.oauthToken": "Signed in with Claude token",
   "providers.claudeAuth.apiKey": "Using API key",

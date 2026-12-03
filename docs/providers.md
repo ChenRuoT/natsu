@@ -20,6 +20,6 @@ One provider is enough. Natsu probes for each CLI at startup and disables the on
 
 Once a provider is installed and signed in, open a project folder in Natsu, choose that agent, and send a message. For sessions on another machine, install and authenticate the providers on the host as described in [remote access](remote-access.md).
 
-For a local Antigravity session, open **Antigravity quota** in the desktop footer. The panel calls `agy -p "/usage" --output-format json` using your CLI login and shows the quota windows reported for each model group.
+For a local Antigravity session, the desktop footer shows the tightest 5-hour and weekly usage as a chip, like Codex. Open it for the quota windows of each model group. The chip loads once per window and the refresh button re-queries; it runs `agy -p "/usage" --output-format json` with your CLI login. Remote Antigravity sessions show no quota chip, since the local login says nothing about the remote account.
 
 To run Natsu from a checkout, see [building from source](building.md). Return to the [README](../README.md) for project overview and setup.

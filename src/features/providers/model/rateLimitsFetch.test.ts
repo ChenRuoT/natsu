@@ -64,6 +64,7 @@ import { clearCachedRateLimits, getCachedRateLimits, loadRateLimits } from "./ra
 import { invoke } from "@tauri-apps/api/core";
 import {
   cachedDevinIdentity,
+  fetchAntigravityRateLimits,
   fetchCodexRateLimits,
   fetchDevinRateLimits,
 } from "./rateLimitsFetch";
@@ -97,6 +98,32 @@ describe("fetchDevinRateLimits", () => {
     const limits = await fetchDevinRateLimits();
     expect(limits.status).toBe("error");
     expect(cachedDevinIdentity()).toBeNull();
+  });
+});
+
+describe("fetchAntigravityRateLimits", () => {
+  it("maps the CLI quota report onto rate-limit windows", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce({
+      status: "ok",
+      groups: [{ name: "Gemini", buckets: [
+        { id: "w", name: "Weekly", window: "weekly", remainingFraction: 0.6, resetTime: null },
+      ] }],
+    });
+    const limits = await fetchAntigravityRateLimits();
+    expect(invoke).toHaveBeenLastCalledWith("fetch_antigravity_usage");
+    expect(limits.status).toBe("ok");
+    expect(limits.weekly?.usedPercent).toBe(40);
+  });
+
+  it("separates a missing CLI or sign-in from a transient failure", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce({ status: "cliUnavailable" });
+    expect((await fetchAntigravityRateLimits()).status).toBe("unavailable");
+    vi.mocked(invoke).mockResolvedValueOnce({ status: "signInRequired" });
+    expect((await fetchAntigravityRateLimits()).status).toBe("unavailable");
+    vi.mocked(invoke).mockResolvedValueOnce({ status: "timedOut" });
+    expect((await fetchAntigravityRateLimits()).status).toBe("error");
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("boom"));
+    expect(await fetchAntigravityRateLimits()).toMatchObject({ status: "error", error: "boom" });
   });
 });
 
