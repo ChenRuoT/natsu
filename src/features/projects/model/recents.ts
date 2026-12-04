@@ -7,7 +7,7 @@ const RAIL_PINNED_KEY = "natsu.projectRailPinned";
 const ARCHIVED_KEY = "natsu.archivedProjects";
 const ARCHIVED_CHANGED = "natsu:archived-projects-changed";
 const PROJECT_PATHS_CHANGED = "natsu:project-paths-changed";
-const MAX = 20;
+export const MAX_RECENT_PROJECTS = 20;
 
 export type RecentProject = {
   path: string;
@@ -69,7 +69,7 @@ export function rememberProject(path: string): RecentProject[] {
   const prev = loadRecents().filter((p) => !sameProjectPath(p.path, normalized));
   const next = [{ path: normalized, openedAt: Date.now() }, ...prev].slice(
     0,
-    MAX,
+    MAX_RECENT_PROJECTS,
   );
   save(next);
   return next;

@@ -1,9 +1,13 @@
+import { execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { access, readFile, realpath, readlink, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, extname, join, basename } from "node:path";
+import { promisify } from "node:util";
 import type { RemoteProvider } from "../src/features/connections/model/protocol";
+
+const exec = promisify(execFile);
 
 const npmEntries: Record<string, string> = {
   codex: "node_modules/@openai/codex/bin/codex.js",
@@ -20,7 +24,7 @@ const binaryNames: Record<RemoteProvider, string[]> = {
   omp: ["omp"],
   fx: ["fx"],
   hermes: ["hermes"],
-  antigravity: ["agy_acp_server.par"],
+  antigravity: ["agy"],
   devin: ["devin"],
 };
 
@@ -38,7 +42,9 @@ const providerDirectories = (provider: RemoteProvider): string[] => {
       join(home, ".hermes", "hermes-agent", "venv", "bin"),
       join(home, ".hermes", "hermes-agent", ".venv", "bin"),
     ],
-    antigravity: [join(home, ".local", "share", "agy-acp")],
+    antigravity: process.platform === "win32"
+      ? [join(process.env.LOCALAPPDATA || join(home, "AppData", "Local"), "agy", "bin")]
+      : [],
     devin: [
       process.platform === "win32"
         ? join(
@@ -171,14 +177,12 @@ export async function resolveProvider(
   provider: RemoteProvider,
 ): Promise<string> {
   const windows = process.platform === "win32";
-  if (windows && provider === "antigravity")
-    throw new Error("Antigravity ACP is not available on Windows");
+  const extensions = !windows ? [""] : provider === "antigravity"
+    ? [".exe"] : [".exe", ".cmd", ".bat", ".com"];
   for (const directory of providerDirectories(provider)) {
     if (!directory) continue;
     for (const name of binaryNames[provider]) {
-      for (const extension of windows
-        ? [".exe", ".cmd", ".bat", ".com"]
-        : [""]) {
+      for (const extension of extensions) {
         const candidate = join(
           directory.replace(/^"|"$/g, ""),
           name + extension,
@@ -198,6 +202,24 @@ export async function resolveProvider(
   throw new Error(
     `${provider} is not installed on this host or is missing from its PATH. Install its native CLI or standard npm package.`,
   );
+}
+
+// Since older agy versions can treat a positional argument as a prompt,
+// check that `acp` really is a subcommand before starting a session.
+export async function requireAntigravityAcp(path: string): Promise<void> {
+  try {
+    const { stdout, stderr } = await exec(path, ["acp", "--help"], {
+      cwd: homedir(),
+      timeout: 5_000,
+      maxBuffer: 64 * 1024,
+      windowsHide: true,
+    });
+    const help = (stdout + stderr).toLowerCase();
+    if (help.includes(" acp [flags]") && help.includes("stdio")) return;
+  } catch {
+    // Report the documented entry point even when the help probe cannot launch.
+  }
+  throw new Error("Update the Antigravity CLI on this host to a version that supports `agy acp`.");
 }
 
 /** npm's Windows .cmd wrappers cannot be spawned directly. Run their known

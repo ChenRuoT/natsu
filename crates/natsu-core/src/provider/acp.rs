@@ -46,15 +46,15 @@ pub(super) struct State {
     notices: Vec<Event>,
     stale_model: Option<String>,
     mode: Option<&'static str>,
+    antigravity_resume: bool,
+    antigravity_load: bool,
 }
 
 pub(super) fn configure(command: &mut Command, request: &Request) -> Result<(), String> {
     let settings = &request.settings;
     match request.kind {
         Kind::Antigravity => {
-            if cfg!(target_os = "linux") {
-                command.arg("--uid=");
-            }
+            command.arg("acp");
         }
         Kind::Grok => {
             command.arg("--no-auto-update");
@@ -252,11 +252,20 @@ impl Protocol {
         let mut params = json!({"cwd":self.request.cwd,"mcpServers":self.mcp_servers()});
         if let Some(id) = &self.request.provider_id {
             params["sessionId"] = id.clone().into();
-            if matches!(self.request.kind, Kind::Grok | Kind::Fx | Kind::Antigravity) {
-                if self.request.kind != Kind::Antigravity {
-                    params = json!({"sessionId":id});
+            if self.request.kind == Kind::Antigravity {
+                if self.acp.antigravity_resume {
+                    return self.acp_send(Stage::Resume, "session/resume", params, stdin);
                 }
-                return self.acp_send(Stage::Resume, "session/resume", params, stdin);
+                if !self.acp.antigravity_load {
+                    return Err("This Antigravity CLI cannot reopen the saved conversation. Update `agy` and retry.".into());
+                }
+            } else if matches!(self.request.kind, Kind::Grok | Kind::Fx) {
+                return self.acp_send(
+                    Stage::Resume,
+                    "session/resume",
+                    json!({"sessionId":id}),
+                    stdin,
+                );
             }
             return self.acp_send(Stage::Load, "session/load", params, stdin);
         }
@@ -332,15 +341,35 @@ impl Protocol {
         let planning = settings.plan || settings.access == AccessMode::ReadOnly;
         let mode = match kind {
             Kind::Antigravity => {
-                if planning {
-                    "default"
+                let preferred = if planning {
+                    "plan"
                 } else {
                     match settings.access {
-                        AccessMode::FullAccess => "yolo",
-                        AccessMode::AutoAcceptEdits => "auto_edit",
+                        AccessMode::AutoAcceptEdits => "accept-edits",
+                        AccessMode::Auto => "auto",
                         _ => "default",
                     }
+                };
+                let (config, choices) = antigravity_mode_option(setup);
+                let modes = setup["modes"]["availableModes"].as_array();
+                for mode in [preferred, "default"] {
+                    if let Some(option) =
+                        config.filter(|_| choices.iter().any(|value| value == mode))
+                    {
+                        self.acp.options.push_back((
+                            "session/set_config_option",
+                            json!({"sessionId":self.acp.session,"configId":config_id(option),"value":mode}),
+                        ));
+                        break;
+                    }
+                    if modes.is_some_and(|modes| modes.iter().any(|value| value["id"] == mode)) {
+                        if setup["modes"]["currentModeId"] != mode {
+                            self.acp.mode = Some(mode);
+                        }
+                        break;
+                    }
                 }
+                ""
             }
             Kind::Hermes => {
                 if planning {
@@ -386,10 +415,7 @@ impl Protocol {
         let modes = setup["modes"]["availableModes"].as_array();
         if !mode.is_empty()
             && (modes.is_some_and(|modes| modes.iter().any(|m| m["id"] == mode))
-                || matches!(
-                    kind,
-                    Kind::Antigravity | Kind::Hermes | Kind::Devin | Kind::Fx
-                ))
+                || matches!(kind, Kind::Hermes | Kind::Devin | Kind::Fx))
         {
             self.acp.mode = Some(mode);
         }
@@ -409,7 +435,8 @@ impl Protocol {
         if let Some(model) = selected_model
             .as_ref()
             .filter(|model| {
-                !matches!(kind, Kind::Hermes | Kind::Devin) || model.as_str() != "default"
+                !matches!(kind, Kind::Antigravity | Kind::Hermes | Kind::Devin)
+                    || model.as_str() != "default"
             })
             .filter(|model| {
                 !matches!(kind, Kind::Hermes | Kind::Grok)
@@ -423,6 +450,13 @@ impl Protocol {
             }) {
                 let mut choices = Vec::new();
                 config_choices(&option["options"], &mut choices);
+                if kind == Kind::Antigravity
+                    && !choices.is_empty()
+                    && !choices.contains(model)
+                    && option["currentValue"] != model.as_str()
+                {
+                    return Err(format!("Antigravity does not offer model \"{model}\". Pick a model from Antigravity's current list and retry."));
+                }
                 if kind != Kind::Devin
                     || choices.is_empty()
                     || choices.iter().any(|choice| choice == model)
@@ -509,7 +543,10 @@ impl Protocol {
                 continue;
             };
             let config_id = config_id(option);
-            if matches!(config_id, "provider" | "model" | "mode") || !resolved.insert(config_id) {
+            if matches!(config_id, "provider" | "model" | "mode")
+                || (kind == Kind::Antigravity && option["category"] == "mode")
+                || !resolved.insert(config_id)
+            {
                 continue;
             }
             if kind == Kind::Devin {
@@ -524,6 +561,13 @@ impl Protocol {
                         continue;
                     };
                     value = nearest;
+                }
+            }
+            if kind == Kind::Antigravity {
+                let mut choices = Vec::new();
+                config_choices(&option["options"], &mut choices);
+                if !choices.is_empty() && !choices.contains(&value) {
+                    continue;
                 }
             }
             let mut params =
@@ -567,7 +611,20 @@ impl Protocol {
             Stage::Authenticate if matches!(kind, Kind::Cursor | Kind::Grok) => {
                 return self.acp_session(stdin);
             }
-            Stage::Resume if !(kind == Kind::Antigravity && timed_out) => {
+            Stage::Resume | Stage::Load if kind == Kind::Antigravity => {
+                let missing = !timed_out && missing_antigravity_session(detail);
+                if !timed_out
+                    && self.acp.stage == Stage::Resume
+                    && self.acp.antigravity_load
+                    && (missing || error["code"] == -32601)
+                {
+                    return self.acp_send(Stage::Load, "session/load", json!({"sessionId":self.request.provider_id,"cwd":self.request.cwd,"mcpServers":self.mcp_servers()}), stdin);
+                }
+                if missing {
+                    return Err("Antigravity could not find the saved conversation. Start a new Antigravity chat to continue.".into());
+                }
+            }
+            Stage::Resume => {
                 return self.acp_send(Stage::Load, "session/load", json!({"sessionId":self.request.provider_id,"cwd":self.request.cwd,"mcpServers":self.mcp_servers()}), stdin);
             }
             Stage::Load => {
@@ -577,7 +634,6 @@ impl Protocol {
                     || (lower.contains("session") && lower.contains("not found"));
                 let replace = match kind {
                     Kind::Cursor | Kind::Grok | Kind::Fx | Kind::Hermes => true,
-                    Kind::Antigravity => !timed_out,
                     Kind::Devin => !timed_out && devin_missing,
                     _ => false,
                 };
@@ -622,6 +678,11 @@ impl Protocol {
             _ => {}
         }
         // A JSON-RPC failure is not evidence that the user needs to log in.
+        if kind == Kind::Antigravity && error["code"] == -32000 {
+            return Err(format!(
+                "Antigravity: {detail}. Run `agy acp --login` in a terminal to sign in."
+            ));
+        }
         Err(format!("{}: {detail}", kind.label()))
     }
     pub(super) fn acp_frame(
@@ -778,6 +839,14 @@ impl Protocol {
         };
         match self.acp.stage {
             Stage::Initialize => {
+                if self.request.kind == Kind::Antigravity {
+                    let capabilities = &result["agentCapabilities"];
+                    let session = &capabilities["sessionCapabilities"];
+                    let supports = |value: &Value| value.is_object() || value == true;
+                    self.acp.antigravity_resume = supports(&session["resume"]);
+                    self.acp.antigravity_load =
+                        capabilities["loadSession"] == true || supports(&session["load"]);
+                }
                 if self.probe && self.request.kind == Kind::Cursor {
                     self.acp_send(
                         Stage::ListModels,
@@ -891,6 +960,12 @@ impl Protocol {
                 if result["configOptions"].is_array() {
                     self.acp.setup["configOptions"] = result["configOptions"].clone();
                 }
+                if self.request.kind == Kind::Antigravity
+                    && self.acp.pending_method == "session/set_mode"
+                {
+                    self.acp.setup["modes"]["currentModeId"] =
+                        self.acp.pending_params["modeId"].clone();
+                }
                 self.acp_next(stdin)?;
             }
             Stage::Prompt => {
@@ -930,6 +1005,17 @@ impl Protocol {
         Ok(events)
     }
     fn acp_update(&mut self, update: &Value, events: &mut Vec<Event>) {
+        if self.request.kind == Kind::Antigravity {
+            match update["sessionUpdate"].as_str() {
+                Some("current_mode_update") if update["currentModeId"].is_string() => {
+                    self.acp.setup["modes"]["currentModeId"] = update["currentModeId"].clone();
+                }
+                Some("config_option_update") if update["configOptions"].is_array() => {
+                    self.acp.setup["configOptions"] = update["configOptions"].clone();
+                }
+                _ => {}
+            }
+        }
         if self.request.kind == Kind::Hermes {
             if let Some(dispatch) = background_dispatch(update) {
                 self.acp
@@ -1145,6 +1231,29 @@ fn config_id(option: &Value) -> &str {
         .or_else(|| option["configId"].as_str())
         .unwrap_or("")
 }
+
+fn antigravity_mode_option(setup: &Value) -> (Option<&Value>, Vec<String>) {
+    let option = setup["configOptions"].as_array().and_then(|options| {
+        options.iter().find(|option| {
+            !config_id(option).is_empty()
+                && (option["category"] == "mode" || config_id(option) == "mode")
+                && option["options"].is_array()
+        })
+    });
+    let mut choices = Vec::new();
+    if let Some(option) = option {
+        config_choices(&option["options"], &mut choices);
+    }
+    (option, choices)
+}
+
+fn missing_antigravity_session(detail: &str) -> bool {
+    static MISSING: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    MISSING.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:(?:unknown|no such|could not find) (?:session|conversation)|(?:session|conversation)(?:\s+\S+){0,3}\s+(?:not found|does not exist))\b").unwrap()
+    }).is_match(detail)
+}
+
 fn setting_option<'a>(options: &'a [Value], setting: &str) -> Option<&'a Value> {
     let setting = setting.trim().to_lowercase();
     options
@@ -1598,6 +1707,28 @@ mod tests {
         let events = p.frame(json!({"id":"permission","method":"session/request_permission","params":{"toolCall":{"kind":"execute"},"options":[{"kind":"allow_once","optionId":"yes"},{"kind":"reject_once","optionId":"no"}]}}),&mut out).unwrap();
         assert!(events.is_empty());
         assert_eq!(last(&mut out)["result"]["outcome"]["optionId"], "no");
+    }
+    #[test]
+    fn antigravity_negotiates_load_and_plan_mode_from_the_server() {
+        let mut p = protocol(Kind::Antigravity);
+        p.request.provider_id = Some("saved".into());
+        p.request.settings.plan = true;
+        let mut out = Vec::new();
+        p.acp_start(&mut out).unwrap();
+        let init = last(&mut out);
+        p.acp_frame(
+            json!({"id":init["id"],"result":{"agentCapabilities":{"loadSession":true}}}),
+            &mut out,
+        )
+        .unwrap();
+        let load = last(&mut out);
+        assert_eq!(load["method"], "session/load");
+        assert_eq!(load["params"]["sessionId"], "saved");
+
+        p.acp_frame(json!({"id":load["id"],"result":{"modes":{"currentModeId":"default","availableModes":[{"id":"default"},{"id":"plan"}]}}}), &mut out).unwrap();
+        let plan = last(&mut out);
+        assert_eq!(plan["method"], "session/set_mode");
+        assert_eq!(plan["params"]["modeId"], "plan");
     }
     #[test]
     fn sparse_permission_requests_keep_the_tool_preview() {

@@ -152,7 +152,10 @@ export function placePopover(
     options.maxHeight ?? Infinity,
     Math.max(0, viewport.height - padding * 2),
   );
-  const height = Math.min(popover.height, capped);
+  // Honour the wanted height as the vertical sides do. A flyout is measured
+  // after it was last squeezed against the window's edge, so trusting that
+  // measurement alone would pin it small even once there is room to slide up.
+  const height = Math.min(Math.max(popover.height, options.minHeight ?? 0), capped);
   const top = clamp(
     crossAxisStart(align, anchor.top, anchor.bottom, height),
     padding,

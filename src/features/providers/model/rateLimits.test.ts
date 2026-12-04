@@ -9,6 +9,7 @@ import {
   formatWindowLabel,
   idleRateLimits,
   mapUsageWindow,
+  parseAntigravityUsage,
   parseClaudeOAuthUsage,
   parseCodexRateLimits,
   formatExtraUsageBalance,
@@ -43,6 +44,45 @@ describe("parseDevinUsage", () => {
     expect(limits.session).toBeNull();
     expect(limits.weekly).toEqual({ usedPercent: 20, windowMinutes: 10_080, resetsAt: null });
     expect(limits.extraUsageBalance).toBeNull();
+  });
+});
+
+describe("parseAntigravityUsage", () => {
+  const bucket = (id: string, window: string | null, remainingFraction: number, resetTime: string | null = null) => ({
+    id, name: `${id} quota`, window, remainingFraction, resetTime,
+  });
+
+  it("keeps every group and summarises the tightest window per kind", () => {
+    const limits = parseAntigravityUsage({
+      groups: [
+        { name: "Gemini", buckets: [
+          bucket("a", "five_hour", 0, "2026-12-02T13:00:00Z"),
+          bucket("b", "weekly", 0.8),
+        ] },
+        { name: "Other", buckets: [bucket("c", "weekly", 0.25), bucket("d", "5h", 0.5)] },
+      ],
+    });
+    expect(limits).toMatchObject({ provider: "antigravity", status: "ok", monthly: null });
+    expect(limits.groups?.map((group) => group.name)).toEqual(["Gemini", "Other"]);
+    expect(limits.session).toEqual({
+      usedPercent: 100,
+      windowMinutes: 300,
+      resetsAt: Date.parse("2026-12-02T13:00:00Z"),
+    });
+    expect(limits.weekly).toEqual({ usedPercent: 75, windowMinutes: 10_080, resetsAt: null });
+  });
+
+  it("lists windows it cannot name without feeding the summary", () => {
+    const limits = parseAntigravityUsage({
+      groups: [{ name: "Gemini", buckets: [bucket("x", null, 0.5)] }],
+    });
+    expect(limits.session).toBeNull();
+    expect(limits.weekly).toBeNull();
+    expect(limits.groups?.[0]?.windows[0]).toMatchObject({
+      key: "other",
+      title: "x quota",
+      window: { usedPercent: 50, windowMinutes: 0 },
+    });
   });
 });
 

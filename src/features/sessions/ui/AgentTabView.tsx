@@ -1,3 +1,4 @@
+import { useT } from "../../../shared/i18n/i18n";
 import {
   useCallback,
   useEffect,
@@ -49,6 +50,7 @@ export function AgentTabView({
   focused?: boolean;
   onOpenFile?: (path: string) => void;
 }) {
+  const t = useT();
   const session = useSessionSnapshot(initialSession, visible);
   const swarms = useSyncExternalStore(
     swarmEngine.subscribe,
@@ -125,7 +127,7 @@ export function AgentTabView({
     return (
       <div className="grid h-full place-items-center px-6 text-center">
         <p className="max-w-sm text-[12px] leading-5 text-content/45">
-          This agent is no longer running. Its work is summarised in the lead conversation.
+          {t("sessions.agentTabView.noLongerRunning")}
         </p>
       </div>
     );
@@ -161,7 +163,7 @@ export function AgentTabView({
           {model} · {HARNESS_TITLE[session.harness]}
         </span>
         <span className="ml-auto shrink-0">
-          {swarm ? "Swarm member · read-only" : "Run by the orchestrator · read-only"}
+          {t(swarm ? "sessions.agentTabView.swarmReadOnly" : "sessions.agentTabView.orchestratorReadOnly")}
         </span>
       </footer>
     </div>

@@ -267,16 +267,26 @@ function WebPopover({
     const el = frame.current;
     const rect = anchorRect(anchorRef.current);
     if (!el || !rect) return;
+    // The frame's own height is whatever the last placement capped it to, so a
+    // flyout that was once squeezed against the window edge would measure
+    // small forever. Its content's height is what it actually wants.
+    const sideways = side === "left" || side === "right";
+    const wanted = sideways
+      ? Math.min(
+          (surface.current?.scrollHeight ?? 0) + (bare ? 0 : 2),
+          window.innerHeight,
+        )
+      : 0;
     const next = placePopover(
       rect,
-      { width: el.offsetWidth, height: el.offsetHeight },
+      { width: el.offsetWidth, height: Math.max(el.offsetHeight, wanted) },
       { width: window.innerWidth, height: window.innerHeight },
       { side, align, gap, padding, width, minHeight, maxHeight },
     );
     setPosition((prev) => (samePosition(prev, next) ? prev : next));
     // `key` stands in for the anchor, which is read through a ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, side, align, gap, padding, width, minHeight, maxHeight]);
+  }, [key, side, align, gap, padding, width, minHeight, maxHeight, bare]);
 
   useLayoutEffect(() => {
     place();

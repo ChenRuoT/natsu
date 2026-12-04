@@ -6,6 +6,7 @@ import {
   type TerminalMetaPatch,
 } from "../../terminal/model/terminalTab";
 import type { HarnessId } from "../../sessions/model/session";
+import type { TerminalShell } from "../../terminal/model/terminalShell";
 import { pathKey } from "../../../shared/lib/paths";
 
 /**
@@ -75,6 +76,8 @@ export type FilePaneTab = {
   /** Read-only transcript of an orchestration worker. Live only — not persisted. */
   agent?: AgentTabSource;
   terminal?: boolean;
+  /** Windows shell this terminal runs; unset means the system default. */
+  shell?: TerminalShell;
   /** Foreground command when it isn't the shell. Live only — not persisted. */
   foreground?: string;
   /** Temporary tab: the next preview open in its pane replaces it. */
@@ -311,6 +314,7 @@ export function newTerminalFile(
   cwd: string,
   title?: string,
   projectCwd?: string,
+  shell?: TerminalShell,
 ): FilePaneTab {
   return {
     id: crypto.randomUUID(),
@@ -318,6 +322,7 @@ export function newTerminalFile(
     cwd,
     ...(projectCwd && projectCwd !== cwd ? { projectCwd } : {}),
     terminal: true,
+    ...(shell ? { shell } : {}),
   };
 }
 

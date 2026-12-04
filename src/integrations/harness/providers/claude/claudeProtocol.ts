@@ -9,7 +9,7 @@ import {
   attachmentPathText,
   promptText,
 } from "../../../../features/sessions/model/attachments";
-import { parseResetTimestamp } from "../../../../features/providers/model/rateLimits";
+import { parseResetTimestamp, SESSION_WINDOW_MINUTES, WEEKLY_WINDOW_MINUTES, type RateLimitWindow } from "../../../../features/providers/model/rateLimits";
 import {
   isTaskListToolName,
   normalizeTaskListStatus,
@@ -498,6 +498,24 @@ export function turnStatusFromResult(rec: Record<string, unknown>): {
   if (joined.includes("cancel")) return { status: "cancelled" };
   const error = errors.find((item) => !item.startsWith("[ede_diagnostic]"));
   return { status: "failed", error: error ?? "Claude turn failed." };
+}
+
+export type ClaudeUsageWindows = Partial<Record<"session" | "weekly", RateLimitWindow>>;
+
+export function claudeUsageWindows(rec: Record<string, unknown>): ClaudeUsageWindows {
+  const info = asRecord(rec.rate_limit_info);
+  const unified = asRecord(info?.unifiedWindows);
+  const windows: ClaudeUsageWindows = {};
+  for (const [key, type, windowMinutes] of [
+    ["session", "five_hour", SESSION_WINDOW_MINUTES],
+    ["weekly", "seven_day", WEEKLY_WINDOW_MINUTES],
+  ] as const) {
+    const window = asRecord(unified?.[type]) ?? (info?.rateLimitType === type ? info : null);
+    const fraction = window?.utilization;
+    if (typeof fraction !== "number" || !Number.isFinite(fraction) || fraction < 0 || fraction > 1) continue;
+    windows[key] = { windowMinutes, usedPercent: fraction * 100, resetsAt: parseResetTimestamp(window?.resetsAt) };
+  }
+  return windows;
 }
 
 /**

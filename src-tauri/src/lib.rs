@@ -1,6 +1,7 @@
 use tauri::Manager;
 
 mod account_identity;
+mod antigravity_usage;
 mod artifacts;
 mod automations;
 mod azure_devops;
@@ -14,6 +15,7 @@ mod cursor_store;
 mod devin_config;
 mod devin_usage;
 mod external_editor;
+mod first_launch;
 mod fs;
 mod gitlab;
 mod harness;
@@ -529,6 +531,7 @@ pub fn run() {
             rate_limits::fetch_claude_usage,
             rate_limits::fetch_opencode_go_usage,
             devin_usage::fetch_devin_usage,
+            antigravity_usage::fetch_antigravity_usage,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,
@@ -537,6 +540,8 @@ pub fn run() {
             pty::pty_kill_all,
             session_store::session_upsert,
             session_store::session_list_by_project,
+            first_launch::first_launch_discover_projects,
+            first_launch::first_launch_import_sessions,
             session_store::session_rebase_project,
             session_store::session_list_linked,
             session_store::session_search,
@@ -585,8 +590,12 @@ pub fn run() {
             set_window_background_blur,
             set_dock_badge,
             set_trackpad_zoom_enabled,
+            #[cfg(target_os = "windows")]
+            tray::tray_set_language,
             #[cfg(target_os = "macos")]
             menu::keybindings_set_overrides,
+            #[cfg(target_os = "macos")]
+            menu::menu_set_language,
             #[cfg(target_os = "macos")]
             menu::autosave_set_enabled,
             open_new_window,

@@ -10,10 +10,12 @@ import {
   SETTINGS_INDEX,
   CLASSIC_LAYOUT_HIDDEN_SETTINGS,
   INSET_LAYOUT_HIDDEN_SETTINGS,
+  KEYBINDINGS,
   SETTINGS_SECTIONS,
   type SettingsSectionId,
 } from "../model/settings";
 import { loadInsetLayout } from "../model/appearance";
+import { initUiFont, saveUiFont } from "../model/uiFont";
 import {
   providerAccounts,
   saveProviderAccount,
@@ -689,6 +691,39 @@ describe("settings pages", () => {
     expect(localStorage.getItem("natsu.tabAnimationsEnabled")).toBe("1");
   });
 
+  it("puts the language switch first and translates the page live", async () => {
+    await render("appearance");
+    expect(container.querySelector("h2")?.textContent).toBe("Language");
+
+    const english = container.querySelector<HTMLButtonElement>("#language-en")!;
+    const chinese =
+      container.querySelector<HTMLButtonElement>("#language-zh-cn")!;
+    expect(english.getAttribute("aria-checked")).toBe("true");
+
+    await act(async () => chinese.click());
+    expect(localStorage.getItem("natsu.language")).toBe("zh-CN");
+    expect(chinese.getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector("h2")?.textContent).toBe("语言");
+    expect(container.textContent).toContain("跟随系统");
+    expect(document.documentElement.lang).toBe("zh-CN");
+
+    await act(async () => english.click());
+    expect(container.querySelector("h2")?.textContent).toBe("Language");
+  });
+
+  it("shows no raw command names or when-expressions in Chinese", async () => {
+    localStorage.setItem("natsu.language", "zh-CN");
+    await render("keybindings");
+    const text = container.textContent ?? "";
+    for (const row of KEYBINDINGS) {
+      expect(text, row.command).not.toContain(row.command);
+      // A when-clause is shown as words; expressions like "!editorFocus" are code.
+      if (/[&|!]|Focus|Busy|overlay/.test(row.when)) {
+        expect(text, row.when).not.toContain(row.when);
+      }
+    }
+  });
+
   it("defaults to the icon rail and lets users hide it", async () => {
     await render("appearance");
     let control = container.querySelector<HTMLElement>(
@@ -720,6 +755,31 @@ describe("settings pages", () => {
     );
     expect(iconRail?.getAttribute("aria-checked")).toBe("false");
     expect(hidden?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("reflects the selected interface font and applies updates to the window", async () => {
+    saveUiFont("serif");
+    delete document.documentElement.dataset.uiFont;
+    initUiFont();
+    await render("appearance");
+    const [system, sans, serif] = container.querySelectorAll<HTMLButtonElement>(
+      '[data-setting-id="interface-font"] [role="radio"]',
+    );
+
+    expect(serif.getAttribute("aria-checked")).toBe("true");
+    expect(document.documentElement.dataset.uiFont).toBe("serif");
+
+    await act(async () => sans.click());
+    expect(sans.getAttribute("aria-checked")).toBe("true");
+    expect(localStorage.getItem("natsu.uiFont")).toBe("sans");
+    expect(document.documentElement.dataset.uiFont).toBe("sans");
+
+    await act(async () => {
+      localStorage.setItem("natsu.uiFont", "system");
+      window.dispatchEvent(new StorageEvent("storage", { key: "natsu.uiFont" }));
+    });
+    expect(system.getAttribute("aria-checked")).toBe("true");
+    expect(document.documentElement.dataset.uiFont).toBeUndefined();
   });
 
   it("sets interface scale from a menu instead of a live slider", async () => {

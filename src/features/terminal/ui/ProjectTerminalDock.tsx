@@ -27,6 +27,12 @@ import {
 } from "../../projects/model/projectTerminal";
 import { MOD } from "../../../platform/tauri/platform";
 import type { TerminalMetaPatch } from "../model/terminalTab";
+import {
+  loadDefaultTerminalShell,
+  type TerminalShell,
+} from "../model/terminalShell";
+import { TerminalShellMenu } from "./TerminalShellMenu";
+import { useT, type MessageKey } from "../../../shared/i18n/i18n";
 import { lazySurface } from "../../../shared/ui/lazySurface";
 
 const TerminalView = lazySurface(async () => {
@@ -43,6 +49,12 @@ type Props = {
   onSizePaint: (size: number) => void;
   onSizeCommit: (size: number) => void;
   onAddTerminal: () => void;
+  /**
+   * Open a terminal in a specific shell, optionally remembering it as the
+   * default. Provided only where the shell is selectable (Windows); it also
+   * enables the right-click menu on the + button.
+   */
+  onAddTerminalWithShell?: (shell: TerminalShell, makeDefault: boolean) => void;
   onSelectTerminal: (fileId: string) => void;
   onCloseTerminal: (fileId: string) => void;
   onCloseOtherTerminals: (fileId: string) => void;
@@ -50,11 +62,11 @@ type Props = {
   onTerminalMetaChange?: (fileId: string, patch: TerminalMetaPatch) => void;
 };
 
-const SIDE_ITEMS: { id: DockSide; label: string }[] = [
-  { id: "bottom", label: "Dock Bottom" },
-  { id: "top", label: "Dock Top" },
-  { id: "left", label: "Dock Left" },
-  { id: "right", label: "Dock Right" },
+const SIDE_ITEMS: { id: DockSide; labelKey: MessageKey }[] = [
+  { id: "bottom", labelKey: "terminal.dock.sideBottom" },
+  { id: "top", labelKey: "terminal.dock.sideTop" },
+  { id: "left", labelKey: "terminal.dock.sideLeft" },
+  { id: "right", labelKey: "terminal.dock.sideRight" },
 ];
 
 function sideIcon(side: DockSide) {
@@ -80,15 +92,22 @@ export function ProjectTerminalDock({
   onSizePaint,
   onSizeCommit,
   onAddTerminal,
+  onAddTerminalWithShell,
   onSelectTerminal,
   onCloseTerminal,
   onCloseOtherTerminals,
   onReorderTerminals,
   onTerminalMetaChange,
 }: Props) {
+  const t = useT();
   const vertical = isVerticalDock(dock.side);
   const [dragging, setDragging] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [shellMenu, setShellMenu] = useState<{
+    x: number;
+    y: number;
+    current: TerminalShell;
+  } | null>(null);
   const sideButton = useRef<HTMLDivElement>(null);
   const drag = useRef<{ start: number; size: number } | null>(null);
   const sizeRef = useRef(dock.size);
@@ -194,7 +213,7 @@ export function ProjectTerminalDock({
       <div
         role="separator"
         aria-orientation={vertical ? "horizontal" : "vertical"}
-        aria-label="Resize terminal"
+        aria-label={t("terminal.dock.resize")}
         aria-valuenow={dock.size}
         className={`${sash} ${dragging ? "bg-content/15" : "hover:bg-content/10"}`}
         onPointerDown={onResizePointerDown}
@@ -211,7 +230,7 @@ export function ProjectTerminalDock({
         activeFileId={dock.pane.activeFileId}
         dirtyFileIds={EMPTY_IDS}
         fileErrorCounts={EMPTY_ERRORS}
-        label="Terminals"
+        label={t("terminal.dock.terminalsLabel")}
         onSelectFile={onSelectTerminal}
         onCloseFile={onCloseTerminal}
         onCloseOtherFiles={onCloseOtherTerminals}
@@ -219,14 +238,25 @@ export function ProjectTerminalDock({
         trailing={
           <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
             <IconButton
-              label={`New Terminal (${MOD}\`)`}
+              label={t("terminal.dock.newTerminal", { shortcut: `${MOD}\`` })}
               onClick={onAddTerminal}
+              onOpenContextMenu={
+                onAddTerminalWithShell
+                  ? (x, y) =>
+                      setShellMenu({
+                        x,
+                        y,
+                        // Unset means the system default, which is cmd.
+                        current: loadDefaultTerminalShell() ?? "cmd",
+                      })
+                  : undefined
+              }
             >
               <Plus className="size-3.5" strokeWidth={1.75} />
             </IconButton>
             <div ref={sideButton}>
             <IconButton
-              label="Move Terminal"
+              label={t("terminal.dock.moveTerminal")}
               onClick={() => {
                 const rect = sideButton.current?.getBoundingClientRect();
                 if (!rect) return;
@@ -237,7 +267,7 @@ export function ProjectTerminalDock({
             </IconButton>
             </div>
             <IconButton
-              label={`Hide Terminal (${MOD}J)`}
+              label={t("terminal.dock.hideTerminal", { shortcut: `${MOD}J` })}
               onClick={onHide}
             >
               <HideIcon className="size-3.5" strokeWidth={1.75} />
@@ -259,6 +289,7 @@ export function ProjectTerminalDock({
             <TerminalView
               id={file.id}
               cwd={file.cwd}
+              shell={file.shell}
               active={focused && file.id === dock.pane.activeFileId}
               onMetaChange={(patch) => onTerminalMetaChange?.(file.id, patch)}
             />
@@ -269,11 +300,11 @@ export function ProjectTerminalDock({
         <ExplorerMenu
           x={menu.x}
           y={menu.y}
-          ariaLabel="Move terminal"
+          ariaLabel={t("terminal.dock.moveTerminalMenu")}
           items={SIDE_ITEMS.map((item) => ({
             kind: "item" as const,
             id: item.id,
-            label: item.label,
+            label: t(item.labelKey),
             checked: item.id === dock.side,
           }))}
           onPick={(id) => {
@@ -283,6 +314,22 @@ export function ProjectTerminalDock({
             setMenu(null);
           }}
           onClose={() => setMenu(null)}
+        />
+      ) : null}
+      {shellMenu && onAddTerminalWithShell ? (
+        <TerminalShellMenu
+          x={shellMenu.x}
+          y={shellMenu.y}
+          current={shellMenu.current}
+          onOpen={(shell) => {
+            setShellMenu(null);
+            onAddTerminalWithShell(shell, false);
+          }}
+          onSetDefault={(shell) => {
+            setShellMenu(null);
+            onAddTerminalWithShell(shell, true);
+          }}
+          onClose={() => setShellMenu(null)}
         />
       ) : null}
     </section>

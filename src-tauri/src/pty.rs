@@ -132,6 +132,7 @@ pub fn pty_spawn(
     cwd: String,
     cols: u16,
     rows: u16,
+    shell: Option<String>,
 ) -> Result<(), String> {
     let workdir = working_dir(&cwd);
     let _reservation = crate::worktree_lifecycle::reserve_spawn(&workdir)?;
@@ -143,17 +144,27 @@ pub fn pty_spawn(
 
     #[cfg(unix)]
     {
+        // `$SHELL` decides on Unix; the choice is only offered on Windows.
+        let _ = shell;
         spawn_unix(app, host, id, workdir, cols.max(2), rows.max(2))
     }
 
     #[cfg(windows)]
     {
-        spawn_windows(app, host, id, workdir, cols.max(2), rows.max(2))
+        spawn_windows(
+            app,
+            host,
+            id,
+            workdir,
+            cols.max(2),
+            rows.max(2),
+            shell.as_deref(),
+        )
     }
 
     #[cfg(not(any(unix, windows)))]
     {
-        let _ = (app, cwd, cols, rows);
+        let _ = (app, cwd, cols, rows, shell);
         Err("Terminals are not supported on this platform.".into())
     }
 }
@@ -255,7 +266,7 @@ fn spawn_unix(
     use std::os::unix::process::CommandExt;
     use std::process::Command;
 
-    let (shell, args) = default_shell();
+    let (shell, args) = default_shell(None);
     let (master, slave) = open_pty(cols, rows)?;
 
     let mut cmd = Command::new(&shell);
@@ -378,10 +389,11 @@ fn spawn_windows(
     workdir: std::path::PathBuf,
     cols: u16,
     rows: u16,
+    requested_shell: Option<&str>,
 ) -> Result<(), String> {
     use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 
-    let (shell, args) = default_shell();
+    let (shell, args) = default_shell(requested_shell);
     let pty_system = native_pty_system();
     let pair = pty_system
         .openpty(PtySize {
@@ -469,18 +481,20 @@ fn working_dir(cwd: &str) -> std::path::PathBuf {
     dirs_home().map(std::path::PathBuf::from).unwrap_or(path)
 }
 
-fn default_shell() -> (String, Vec<String>) {
+/// The shell and arguments for a new terminal. `requested` (`cmd` or `pwsh`)
+/// only applies on Windows; anything else keeps the platform default.
+fn default_shell(requested: Option<&str>) -> (String, Vec<String>) {
     #[cfg(windows)]
     {
-        if let Ok(comspec) = std::env::var("COMSPEC") {
-            if !comspec.is_empty() {
-                return (comspec, Vec::new());
-            }
-        }
-        ("powershell.exe".into(), vec!["-NoLogo".into()])
+        windows_shell(
+            requested,
+            std::env::var("COMSPEC").ok().as_deref(),
+            find_on_path("pwsh.exe"),
+        )
     }
     #[cfg(not(windows))]
     {
+        let _ = requested;
         let shell = std::env::var("SHELL")
             .ok()
             .filter(|shell| !shell.is_empty())
@@ -497,6 +511,44 @@ fn default_shell() -> (String, Vec<String>) {
             .collect();
         (shell, args)
     }
+}
+
+/// Picks the Windows shell. `cmd` is `COMSPEC`; `pwsh` is PowerShell 7 when it
+/// is installed and the inbox Windows PowerShell otherwise. No request keeps
+/// the long-standing default: `COMSPEC`, then Windows PowerShell.
+///
+/// Takes its inputs instead of reading the environment so it can be tested on
+/// any host.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_shell(
+    requested: Option<&str>,
+    comspec: Option<&str>,
+    pwsh: Option<String>,
+) -> (String, Vec<String>) {
+    let comspec = comspec.filter(|path| !path.is_empty());
+    match requested {
+        Some("pwsh") => (
+            pwsh.unwrap_or_else(|| "powershell.exe".into()),
+            vec!["-NoLogo".into()],
+        ),
+        Some("cmd") => (comspec.unwrap_or("cmd.exe").into(), Vec::new()),
+        _ => match comspec {
+            Some(path) => (path.into(), Vec::new()),
+            None => ("powershell.exe".into(), vec!["-NoLogo".into()]),
+        },
+    }
+}
+
+/// First `PATH` entry holding `name`. Looks at the entry itself rather than
+/// following it: Store installs expose `pwsh.exe` as an app-execution alias
+/// whose target `metadata()` cannot open.
+#[cfg(windows)]
+fn find_on_path(name: &str) -> Option<String> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| std::fs::symlink_metadata(candidate).is_ok())
+        .map(|found| found.to_string_lossy().into_owned())
 }
 
 #[cfg(not(windows))]
@@ -816,6 +868,51 @@ mod label_tests {
     fn shell_names_are_ignored() {
         assert!(is_shell_name("zsh"));
         assert!(!is_shell_name("npm"));
+    }
+}
+
+#[cfg(test)]
+mod shell_choice_tests {
+    use super::*;
+
+    const COMSPEC: &str = r"C:\Windows\system32\cmd.exe";
+    const PWSH: &str = r"C:\Program Files\PowerShell\7\pwsh.exe";
+
+    #[test]
+    fn no_request_keeps_the_comspec_default() {
+        assert_eq!(
+            windows_shell(None, Some(COMSPEC), Some(PWSH.into())),
+            (COMSPEC.to_string(), Vec::new())
+        );
+        assert_eq!(
+            windows_shell(None, None, None),
+            ("powershell.exe".to_string(), vec!["-NoLogo".to_string()])
+        );
+        // An empty COMSPEC is as good as none.
+        assert_eq!(windows_shell(None, Some(""), None).0, "powershell.exe");
+        // An unknown request is not a reason to fail the spawn.
+        assert_eq!(windows_shell(Some("fish"), Some(COMSPEC), None).0, COMSPEC);
+    }
+
+    #[test]
+    fn cmd_uses_comspec_or_falls_back_to_cmd_exe() {
+        assert_eq!(
+            windows_shell(Some("cmd"), Some(COMSPEC), Some(PWSH.into())),
+            (COMSPEC.to_string(), Vec::new())
+        );
+        assert_eq!(windows_shell(Some("cmd"), None, None).0, "cmd.exe");
+    }
+
+    #[test]
+    fn pwsh_prefers_powershell_7_then_inbox_powershell() {
+        assert_eq!(
+            windows_shell(Some("pwsh"), Some(COMSPEC), Some(PWSH.into())),
+            (PWSH.to_string(), vec!["-NoLogo".to_string()])
+        );
+        assert_eq!(
+            windows_shell(Some("pwsh"), Some(COMSPEC), None),
+            ("powershell.exe".to_string(), vec!["-NoLogo".to_string()])
+        );
     }
 }
 

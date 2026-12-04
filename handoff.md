@@ -6,6 +6,7 @@
 - **Upstream Remote (`upstream`)**: `https://github.com/hardbeat920/monocode`
 - **Origin & License**: `Natsu` is an independent continuation and enhanced fork based on `hardbeat920/monocode` under the **MIT License**.
 - **Target OS / Primary Environment**: Windows 11 (Developer machine), with cross-platform build compatibility preserved where applicable.
+- **Antigravity provider**: Tauri, Host and GPUI launch `agy acp`. Sign in with `agy acp --login` on the machine running the CLI. The Tauri footer queries local quota with the same `agy` binary. See [provider setup](docs/providers.md).
 
 ## 2. Git Workflow & Compliance Rules (STRICT)
 1. **Preserve History**: Never squash, rebase away, or alter existing upstream commit history or contributor metadata.

@@ -2,6 +2,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { hslToRgb, isHexColor, type Rgb } from "../../../shared/lib/colorUtils";
 import { IS_LINUX, IS_MAC } from "../../../platform/tauri/platform";
 import { readFlag, writeFlag } from "./storageFlags";
+import { initUiFont } from "./uiFont";
 import { applyUiScale, loadUiScale } from "./uiScale";
 import {
   WORKSPACE_THEME_DEFAULT,
@@ -15,6 +16,8 @@ import {
   applyPreparedNewThreadBackground,
   clearPreparedNewThreadBackground,
 } from "./newThreadBackgroundEffects";
+
+import type { MessageKey } from "../../../shared/i18n/i18n";
 
 const ACCENT_COLOR_KEY = "natsu.accentColor";
 const THEME_HUE_KEY = "natsu.themeHue";
@@ -82,6 +85,31 @@ export const NEW_THREAD_BACKGROUND_EFFECT_LABELS: Record<
   "gradient-blur": "Haze",
 };
 
+export const NEW_THREAD_BACKGROUND_EFFECT_LABEL_KEYS: Record<
+  NewThreadBackgroundEffect,
+  MessageKey
+> = {
+  none: "settings.appearance.backgroundEffect.none.label",
+  dither: "settings.appearance.backgroundEffect.dither.label",
+  ascii: "settings.appearance.backgroundEffect.ascii.label",
+  halftone: "settings.appearance.backgroundEffect.halftone.label",
+  scanlines: "settings.appearance.backgroundEffect.scanlines.label",
+  "gradient-blur": "settings.appearance.backgroundEffect.gradientBlur.label",
+};
+
+export const NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTION_KEYS: Record<
+  NewThreadBackgroundEffect,
+  MessageKey
+> = {
+  none: "settings.appearance.backgroundEffect.none.description",
+  dither: "settings.appearance.backgroundEffect.dither.description",
+  ascii: "settings.appearance.backgroundEffect.ascii.description",
+  halftone: "settings.appearance.backgroundEffect.halftone.description",
+  scanlines: "settings.appearance.backgroundEffect.scanlines.description",
+  "gradient-blur":
+    "settings.appearance.backgroundEffect.gradientBlur.description",
+};
+
 export const NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTIONS: Record<
   NewThreadBackgroundEffect,
   string
@@ -140,15 +168,15 @@ export const THEME_SATURATION_DEFAULT = 0;
 
 export const THEME_DARK_LIGHTNESS_MIN = 0;
 export const THEME_DARK_LIGHTNESS_MAX = 30;
-export const THEME_DARK_LIGHTNESS_DEFAULT = 9;
+export const THEME_DARK_LIGHTNESS_DEFAULT = 25;
 
 export const SIDEBAR_OPACITY_MIN = 0.15;
 export const SIDEBAR_OPACITY_MAX = 1;
-export const SIDEBAR_OPACITY_DEFAULT = 0.85;
+export const SIDEBAR_OPACITY_DEFAULT = 0.3;
 
 export const SIDEBAR_BLUR_MIN = 1;
 export const SIDEBAR_BLUR_MAX = 64;
-export const SIDEBAR_BLUR_DEFAULT = 24;
+export const SIDEBAR_BLUR_DEFAULT = 15;
 
 export const PROJECT_RAIL_WIDTH_MIN = 180;
 export const PROJECT_RAIL_WIDTH_MAX = 360;
@@ -172,6 +200,7 @@ export const INSET_LAYOUT_CHANGE_EVENT = "natsu:inset-layout-change";
  * settings don't apply. */
 const INSET_GLASS_OPACITY = 0.8;
 const INSET_BLUR_RADIUS = 60;
+const INSET_DARK_LIGHTNESS = 9;
 
 function insetLayoutActive(): boolean {
   return document.documentElement.classList.contains("layout-inset");
@@ -329,7 +358,7 @@ export function applyThemeDarkLightness(value: number) {
   );
   document.documentElement.style.setProperty(
     "--theme-dark-lightness",
-    `${insetLayoutApplied() ? THEME_DARK_LIGHTNESS_DEFAULT : next}%`,
+    `${insetLayoutApplied() ? INSET_DARK_LIGHTNESS : next}%`,
   );
   refreshNativeTint();
   return next;
@@ -421,6 +450,7 @@ function applyStoredTheme() {
 
 export function initAppearance() {
   document.documentElement.classList.toggle("is-mac", IS_MAC);
+  initUiFont();
   applyStoredTheme();
   watchSystemColorScheme();
   // Settings applies a theme change only to its own window. Other windows
@@ -604,7 +634,7 @@ function refreshNativeTint() {
   }
 }
 
-/** Applies native transparency once the opaque launch cover can be removed. */
+/** Applies the native material when the first themed launch surface is ready. */
 export function activateWindowAppearance() {
   nativeGlassReady = true;
   syncNativeGlass(isLightScheme() ? "light" : "dark");
@@ -661,6 +691,10 @@ export function saveSidebarBlur(value: number) {
 
 export function applySidebarBlur(value: number) {
   const next = Math.round(clamp(value, SIDEBAR_BLUR_MIN, SIDEBAR_BLUR_MAX));
+  document.documentElement.style.setProperty(
+    "--sidebar-blur-radius",
+    `${next}px`,
+  );
   void invoke("set_window_background_blur", {
     radius: insetLayoutActive() ? INSET_BLUR_RADIUS : next,
   });

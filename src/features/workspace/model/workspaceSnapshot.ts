@@ -24,6 +24,7 @@ import {
   type ProjectTerminalDock,
 } from "../../projects/model/projectTerminal";
 import { normalizeProjectPath } from "../../projects/model/recents";
+import { parseTerminalShell } from "../../terminal/model/terminalShell";
 import { pathKey } from "../../../shared/lib/paths";
 import { parseRemotePath, remotePath } from "../../connections/model/remoteProjects";
 import {
@@ -634,6 +635,9 @@ function sanitizeFile(raw: unknown): FilePaneTab | null {
       ? { changeKind: value.changeKind }
       : {}),
     ...(value.terminal === true ? { terminal: true } : {}),
+    ...(value.terminal === true && parseTerminalShell(value.shell)
+      ? { shell: parseTerminalShell(value.shell) }
+      : {}),
     ...(value.preview === true ? { preview: true } : {}),
   };
 }
