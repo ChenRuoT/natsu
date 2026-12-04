@@ -6,6 +6,7 @@ import type { InboxComposerCard } from "../../inbox/model/githubTasks";
 import type { InboxAskContext } from "../../inbox/model/inboxAsk";
 import type { NoteCardMeta, NoteComposerCard } from "../../notes";
 import type { OrchestrationProposal } from "../../orchestration/model/orchestrationPlan";
+import type { SwarmProposal } from "../../swarm/model/plan";
 import type { LinkedWorkItemUpdateCard } from "../../inbox/model/linkedWorkItemActivity";
 import {
   defaultSessionChoice,
@@ -84,7 +85,7 @@ export type TaskListMeta = {
 };
 
 /** One-shot behavior selected in the composer for the next harness turn. */
-export type TurnIntent = "default" | "plan" | "build" | "orchestrate";
+export type TurnIntent = "default" | "plan" | "build" | "orchestrate" | "swarm";
 export type EditedResendRejection = {
   /** The provider removed the old turn, so retry as a normal unsent prompt. */
   providerRewound: boolean;
@@ -336,7 +337,7 @@ export type Block = {
   /** This user turn activated Natsu app access for its thread. */
   natsu?: boolean;
   /** The Plan or Orchestrator mode this user turn was sent in. */
-  intent?: Extract<TurnIntent, "plan" | "orchestrate">;
+  intent?: Extract<TurnIntent, "plan" | "orchestrate" | "swarm">;
   /** Stable CLI request that submitted this turn, for safe retries. */
   appRequestId?: string;
   /** Provider-reported token metrics for this user turn, when available. */
@@ -364,6 +365,8 @@ export type Block = {
   taskList?: TaskListMeta;
   plan?: PlanBlockMeta;
   orchestration?: OrchestrationProposal;
+  /** A Swarm plan card; after approval it also hosts the live board. */
+  swarm?: SwarmProposal;
   /** Parent conversation for an internal orchestration worker. */
   orchestrationLeadId?: string;
   /**

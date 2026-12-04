@@ -4,13 +4,14 @@ import {
   CursorMagicSelection,
   MessageSquare,
   Share,
+  Swarm,
   X,
 } from "../../../shared/ui/icons";
 import { useT, type MessageKey } from "../../../shared/i18n/i18n";
 import { BTW_COMMAND } from "../model/btw";
 import { DRAFT_COMMAND } from "../model/draftCommand";
 import { OPERATOR_COMMAND } from "../model/operatorCommand";
-import { ORCHESTRATOR_COMMAND } from "../model/orchestratorCommand";
+import { ORCHESTRATOR_COMMAND, SWARM_COMMAND } from "../model/orchestratorCommand";
 import { PLAN_COMMAND } from "../model/plan";
 
 type ModeCommandStyle = {
@@ -24,6 +25,8 @@ type ModeCommandStyle = {
     labelKey: MessageKey;
     descriptionKey: MessageKey;
     iconClassName: string;
+    /** A small tag after the label, such as a version or "WIP". */
+    badge?: { labelKey: MessageKey; titleKey?: MessageKey; className: string };
   };
 };
 
@@ -58,6 +61,26 @@ export const MODE_COMMAND_STYLES: Record<string, ModeCommandStyle> = {
       iconClassName: "text-sky-300/80",
     },
   },
+  [SWARM_COMMAND.name]: {
+    Icon: Swarm,
+    className: "text-green-700 dark:text-green-200/90",
+    pill: {
+      labelKey: "sessions.modeCommands.swarmPill",
+      titleKey: "sessions.modeCommands.swarmPillTitle",
+      className:
+        "bg-green-500/15 font-medium text-green-700 hover:bg-green-500/20 dark:bg-green-400/10 dark:text-green-200/90 dark:hover:bg-green-400/15",
+    },
+    menu: {
+      labelKey: "sessions.modeCommands.swarmMenuLabel",
+      descriptionKey: "sessions.modeCommands.swarmMenuDescription",
+      iconClassName: "text-green-300/75",
+      badge: {
+        labelKey: "sessions.modeCommands.swarmMenuBadge",
+        titleKey: "sessions.modeCommands.swarmMenuBadgeTitle",
+        className: "bg-green-300/10 text-green-200/60",
+      },
+    },
+  },
   [ORCHESTRATOR_COMMAND.name]: {
     Icon: Share,
     className: "text-fuchsia-700 dark:text-fuchsia-200/90",
@@ -71,6 +94,10 @@ export const MODE_COMMAND_STYLES: Record<string, ModeCommandStyle> = {
       labelKey: "sessions.modeCommands.orchestratorMenuLabel",
       descriptionKey: "sessions.modeCommands.orchestratorMenuDescription",
       iconClassName: "text-fuchsia-300/65",
+      badge: {
+        labelKey: "sessions.modeCommands.orchestratorMenuBadge",
+        className: "bg-fuchsia-300/10 text-fuchsia-200/55",
+      },
     },
   },
   [DRAFT_COMMAND.name]: {
@@ -144,6 +171,21 @@ export function ModeCommandText({
       <span key={mode.name} className="composer-mode-shimmer">
         {text.slice(1, mode.end)}
       </span>
+    </span>
+  );
+}
+
+/** The tag a mode carries in menus, such as Orchestrator's "v1". */
+export function ModeMenuBadge({ name }: { name: string }) {
+  const t = useT();
+  const badge = MODE_COMMAND_STYLES[name]?.menu?.badge;
+  if (!badge) return null;
+  return (
+    <span
+      title={badge.titleKey ? t(badge.titleKey) : undefined}
+      className={`mb-px rounded-full px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide ${badge.className}`}
+    >
+      {t(badge.labelKey)}
     </span>
   );
 }

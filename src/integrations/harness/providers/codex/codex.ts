@@ -92,6 +92,7 @@ type Live = {
   providerAccountId?: string;
   /** Thread-level network policy used when this app-server opened the thread. */
   controlsAgents: boolean;
+  swarmEpoch?: string;
   ephemeral: boolean;
   codexStore?: "mono";
   runtimeMode: RuntimeMode;
@@ -516,6 +517,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       input.providerAccountId,
     ) &&
     existing.controlsAgents === controlsAgents &&
+    existing.swarmEpoch === input.swarmControl?.epoch &&
     existing.ephemeral === ephemeral &&
     existing.codexStore === codexStore
   ) {
@@ -650,7 +652,11 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   await spawnChild(
     input.sessionId,
     path,
-    ["app-server"],
+    input.swarmControl
+      ? ["app-server", "-c", "mcp_servers.natsu_swarm.command=" + JSON.stringify(input.swarmControl.cli),
+         "-c", 'mcp_servers.natsu_swarm.args=["swarm","mcp"]',
+         "-c", 'mcp_servers.natsu_swarm.env_vars=["NATSU_CONTROL_ENDPOINT","NATSU_CONTROL_TOKEN"]']
+      : ["app-server"],
     input.cwd,
     {
       provider: "codex",
@@ -761,6 +767,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       cwd: input.cwd,
       providerAccountId: input.providerAccountId,
       controlsAgents,
+      swarmEpoch: input.swarmControl?.epoch,
       ephemeral,
       codexStore,
       runtimeMode: input.runtimeMode,

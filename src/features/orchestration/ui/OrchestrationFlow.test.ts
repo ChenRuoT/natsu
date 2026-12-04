@@ -37,7 +37,9 @@ vi.mock("../model/orchestration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../model/orchestration")>()),
   orchestrator: {
     subscribe: () => () => {},
-    snapshot: () => emptyRuns,
+    // Tests edit emptyRuns in place; the real store replaces its array on
+    // every change, so hand out a new array whenever the contents differ.
+    snapshot: () => runsSnapshot(),
     hydrate: async () => {},
     waitingFor: () => undefined,
     resumeBlocker: vi.fn(() => undefined),
@@ -71,6 +73,12 @@ import type { OrchestrationProposal } from "../model/orchestrationPlan";
 import { invoke } from "@tauri-apps/api/core";
 
 const emptyRuns: OrchestrationRun[] = [];
+let lastRuns: { key: string; runs: OrchestrationRun[] } = { key: "[]", runs: [] };
+function runsSnapshot() {
+  const key = JSON.stringify(emptyRuns);
+  if (key !== lastRuns.key) lastRuns = { key, runs: [...emptyRuns] };
+  return lastRuns.runs;
+}
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {

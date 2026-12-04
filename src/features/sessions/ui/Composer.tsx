@@ -7,6 +7,7 @@ import {
   FilePlus,
   Plus,
   Share,
+  Swarm,
   Square,
   StickyNote,
   X,
@@ -154,12 +155,14 @@ import {
 import {
   consumeOrchestratorCommand,
   ORCHESTRATOR_COMMAND,
+  SWARM_COMMAND,
 } from "../model/orchestratorCommand";
 import { consumeDraftCommand, DRAFT_COMMAND } from "../model/draftCommand";
 import {
   leadingModeCommand,
   MODE_COMMAND_INDENT,
   ModeCommandPill,
+  ModeMenuBadge,
   ModeCommandText,
   type ModeCommandToken,
 } from "./modeCommands";
@@ -567,14 +570,14 @@ export function Composer({
             SESSION_FOLDER_COMMAND,
             MCP_COMMAND,
             OPERATOR_COMMAND,
-            ...(hideTopBar ? [] : [ORCHESTRATOR_COMMAND]),
+            ...(hideTopBar ? [] : [ORCHESTRATOR_COMMAND, SWARM_COMMAND]),
             PLAN_COMMAND,
             ...(canSaveDraft && onSaveDraft ? [DRAFT_COMMAND] : []),
             COMPACT_COMMAND,
             ...(supportsBtwHarness(harness) ? [BTW_COMMAND] : []),
             ...skills.filter(
               (skill) =>
-                ![OPERATOR_COMMAND.name, "mono", "natsu"].includes(
+                ![OPERATOR_COMMAND.name, ...(!hideTopBar ? [SWARM_COMMAND.name] : []), "mono", "natsu"].includes(
                   skill.name,
                 ) &&
                 (skill.kind === "native" ||
@@ -1405,9 +1408,11 @@ export function Composer({
       !remote && !hideTopBar && !command.planning
         ? consumeOrchestratorCommand(command.text)
         : { text: command.text, matched: false };
-    const text = isNativeCommandPrompt(orchestratorCommand.text, harness)
-      ? orchestratorCommand.text
-      : composeInboxMessage(inboxCard, orchestratorCommand.text);
+    const swarm = !remote && !hideTopBar && !command.planning && /^\s*\/swarm(?=\s|$)/i.test(command.text);
+    const body = swarm ? command.text.replace(/^\s*\/swarm\s*/i, "") : orchestratorCommand.text;
+    const text = isNativeCommandPrompt(body, harness)
+      ? body
+      : composeInboxMessage(inboxCard, body);
     const submittedText =
       operatorSelected && !consumeOperatorCommand(text).matched
         ? `/operator ${text}`
@@ -1434,6 +1439,7 @@ export function Composer({
         intent:
           planSelected || command.planning
             ? "plan"
+            : swarm ? "swarm"
             : orchestrationSelected || orchestratorCommand.matched
               ? "orchestrate"
               : "default",
@@ -1442,7 +1448,7 @@ export function Composer({
               resendEdited: true,
               onResendRejected: ({ providerRewound }) => {
                 if (draftRevisionRef.current !== resendDraftRevision) return;
-                restoreDraft(text, files, resendBorrowedAttachmentIds);
+                restoreDraft(swarm ? value : text, files, resendBorrowedAttachmentIds);
                 setSelectedMcp(resendSelectedMcp);
                 setResendEdited(!providerRewound);
                 onEditingLastTurnChange?.(!providerRewound);
@@ -1455,7 +1461,7 @@ export function Composer({
     // orchestration is paused). Keep the user's text, files and selected mode
     // intact so resolving the blocker never destroys their work.
     if (accepted === false) {
-      restoreDraft(text, files);
+      restoreDraft(swarm ? value : text, files);
       return;
     }
     pasteGenerationRef.current += 1;
@@ -2224,6 +2230,7 @@ export function Composer({
                       aria-pressed={planActive}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
+                        clearLeadingMode(SWARM_COMMAND.name);
                         setPlanSelected(!planActive);
                         if (planActive) clearLeadingMode(PLAN_COMMAND.name);
                         setOperatorSelected(false);
@@ -2254,6 +2261,7 @@ export function Composer({
                       aria-pressed={operatorActive}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
+                        clearLeadingMode(SWARM_COMMAND.name);
                         setOperatorSelected(!operatorActive);
                         if (operatorActive) {
                           clearLeadingMode(OPERATOR_COMMAND.name);
@@ -2283,9 +2291,49 @@ export function Composer({
                   {!remote && !hideTopBar && (
                     <button
                       type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        const el = ref.current;
+                        if (!el) return;
+                        const body = el.value.replace(/^\/(swarm|orchestrator|plan|operator|draft)(?=\s|$)\s*/i, "");
+                        const next = leadingMode?.name === "swarm" ? body : "/swarm " + body;
+                        el.value = next;
+                        setDraft(next);
+                        onDraftChange?.(next);
+                        resizeComposer(el);
+                        syncHasValue(next, attachmentsRef.current);
+                        setPlanSelected(false);
+                        setOrchestrationSelected(false);
+                        setOperatorSelected(false);
+                        setDraftSelected(false);
+                        setPlusOpen(false);
+                        el.focus();
+                      }}
+                      aria-pressed={leadingMode?.name === "swarm"}
+                      aria-label={t("sessions.composer.swarm")}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-content hover:bg-content/10"
+                    >
+                      <Swarm className="mt-0.5 size-4 shrink-0 text-green-300/75" />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="text-[13px]">
+                            {t("sessions.composer.swarm")}
+                          </span>
+                          <ModeMenuBadge name={SWARM_COMMAND.name} />
+                        </span>
+                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
+                          {t("sessions.composer.swarmHint")}
+                        </span>
+                      </span>
+                      {leadingMode?.name === "swarm" && <Check className="mt-0.5 size-3.5 shrink-0 text-green-300/80" />}
+                    </button>
+                  )}
+                  {!remote && !hideTopBar && (
+                    <button type="button"
                       aria-pressed={orchestrationActive}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
+                        clearLeadingMode(SWARM_COMMAND.name);
                         setOrchestrationSelected(!orchestrationActive);
                         if (orchestrationActive) {
                           clearLeadingMode(ORCHESTRATOR_COMMAND.name);
@@ -2304,9 +2352,7 @@ export function Composer({
                           <span className="text-[13px]">
                             {t("sessions.composer.orchestrator")}
                           </span>
-                          <span className="rounded-full bg-fuchsia-300/10 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-fuchsia-200/55 mb-px">
-                            v1
-                          </span>
+                          <ModeMenuBadge name={ORCHESTRATOR_COMMAND.name} />
                         </span>
                         <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
                           {t("sessions.composer.orchestratorHint")}
@@ -2323,6 +2369,7 @@ export function Composer({
                       aria-pressed={draftActive}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
+                        clearLeadingMode(SWARM_COMMAND.name);
                         setDraftSelected(!draftActive);
                         if (draftActive) clearLeadingMode(DRAFT_COMMAND.name);
                         setPlanSelected(false);
@@ -2360,6 +2407,9 @@ export function Composer({
                 }}
               />
             ) : null}
+            {!compact && leadingMode?.name === SWARM_COMMAND.name && (
+              <ModeCommandPill name="swarm" onClear={() => clearLeadingMode("swarm")} />
+            )}
             {!compact && orchestrationActive ? (
               <ModeCommandPill
                 name={ORCHESTRATOR_COMMAND.name}

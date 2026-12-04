@@ -6,7 +6,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import type { OrchestrationRun } from "../../features/orchestration/model/orchestration";
+import type { AgentTeam } from "../../features/sessions/model/agentTeam";
 import { rememberLoadedSession } from "../../features/sessions/data/sessionCache";
 import { shouldPersistSession } from "../../features/sessions/data/sessionStore";
 import { sessionChildHarnesses } from "../../features/sessions/model/handoff";
@@ -39,7 +39,7 @@ export function useIdleSessionDetach({
   sessionsRef: RefObject<Session[]>;
   tabs: WorkspaceTab[];
   tabsRef: RefObject<WorkspaceTab[]>;
-  orchestrationRuns: OrchestrationRun[];
+  orchestrationRuns: readonly AgentTeam[];
   liveAgentsEnabled: boolean;
   unseenFinishedIds: ReadonlySet<string>;
   openingSessionIds: RefObject<Set<string>>;

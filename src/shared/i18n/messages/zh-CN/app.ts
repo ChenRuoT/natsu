@@ -103,6 +103,7 @@ export const appZh: Record<keyof typeof app, string> = {
   "app.App.selectedSessionRunFailed": "所选 Agent 会话无法启动此次运行。",
   "app.App.monitoredSessionStartFailed": "被监控的会话无法启动。",
   "app.App.deliveryUnavailable": "投递不可用，请在 Agent 就绪后重试。",
+  "app.App.swarmPlanningQueued": "Swarm 规划将在当前回合结束后开始。",
   "app.App.orchestrationPlanningQueued": "编排规划将在当前回合结束后开始。",
   "app.App.accountHandoffFallback":
     "无法将会话转移到另一个账号，已改为通过交接继续",
@@ -129,6 +130,10 @@ export const appZh: Record<keyof typeof app, string> = {
     "任务运行期间，Worker 或主导的分支已移动。已保留 Worker 的工作树以供人工检查。",
   "app.App.workerBranchMovedCleanup":
     "清理前，Worker 或主导的分支已移动。已保留 Worker 的工作树以供人工检查。",
+  "app.App.swarmStopRunFirst": "请先停止当前的 Swarm，再准备新的方案。",
+  "app.App.swarmConfirmWait": "请等方案生成完再开始。",
+  "app.App.swarmLeadModelChanged": "主会话的模型已更改。请切回此卡片上显示的模型，或重新规划。",
+  "app.App.swarmAutoStartFailed": "无法自动开始：{error}",
   "app.App.proposalConfirmWait": "请等待方案完成后再确认。",
   "app.App.leadModelChanged":
     "主导模型已更改。请切换回此卡片显示的模型，或生成新的方案。",

@@ -118,6 +118,7 @@ async function startTurn(
     beforeThreadReply?: () => Promise<void>;
     onAccepted?: () => void;
     controlsAgents?: boolean;
+    swarmControl?: { cli: string; epoch: string };
     ephemeral?: boolean;
     codexStore?: "mono";
   } = {},
@@ -139,6 +140,7 @@ async function startTurn(
     providerAccountId: options.providerAccountId,
     runtimeMode: options.runtimeMode ?? "supervised",
     controlsAgents: options.controlsAgents,
+    swarmControl: options.swarmControl,
     ephemeral: options.ephemeral,
     codexStore: options.codexStore,
     intent: options.intent,
@@ -192,6 +194,23 @@ describe("codex live turn sequence", () => {
     vi.restoreAllMocks();
     await stopCodexSession("codex-live");
     __codexTestReset();
+  });
+
+  it("reconnects the Swarm control client for a renewed grant and removes it on return to chat", async () => {
+    const cli = "C:/Natsu Preview/natsu.exe";
+    for (const [index, epoch] of ["first", "renewed", undefined].entries()) {
+      sent.length = 0;
+      const { turn } = await startTurn("swarm-lead", {
+        controlsAgents: true, expectResume: index > 0,
+        swarmControl: epoch ? { cli, epoch } : undefined,
+      });
+      const args = spawnChild.mock.lastCall?.[2] as string[];
+      expect(args.includes('mcp_servers.natsu_swarm.command=' + JSON.stringify(cli))).toBe(!!epoch);
+      expect(args.includes('mcp_servers.natsu_swarm.args=["swarm","mcp"]')).toBe(!!epoch);
+      expect(spawnChild).toHaveBeenCalledTimes(index + 1);
+      notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
+      await turn;
+    }
   });
 
   it("reports when the provider accepts a turn", async () => {

@@ -95,4 +95,7 @@ Use these terms consistently. Tone: concise, neutral, developer-tool register; n
 | account                         | 账号 (not 账户)                     |
 | release notes                   | 发布说明                            |
 | Orchestrator                    | 编排器                              |
+| Swarm                           | Swarm (keep English)                |
+| Swarm lead                      | 主会话                              |
+| Swarm member                    | 成员                                |
 | the project rail                | 项目栏 (not 侧边栏)                 |

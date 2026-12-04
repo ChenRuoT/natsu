@@ -49,6 +49,7 @@ import type {
 import { HARNESSES, RUNTIME_MODES } from "../model/session";
 
 import { restoreOrchestrationProposal } from "../../orchestration/model/orchestrationPlan";
+import { restoreSwarmProposal } from "../../swarm/model/plan";
 
 import type { OrchestrationSummary } from "../../orchestration/model/orchestrationSummary";
 
@@ -288,7 +289,7 @@ function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
         ...(noteCard ? { noteCard } : {}),
         ...(handoffCard ? { handoffCard } : {}),
         ...(completion ? { monoSessionCompletion: completion } : {}),
-        ...(["default", "plan", "build", "orchestrate"].includes(
+        ...(["default", "plan", "build", "orchestrate", "swarm"].includes(
           message.intent ?? "",
         )
           ? { intent: message.intent }
@@ -985,7 +986,7 @@ function sanitizeBlock(
   if (block.role === "user" && block.natsu) next.natsu = true;
   if (
     block.role === "user" &&
-    (block.intent === "plan" || block.intent === "orchestrate")
+    (block.intent === "plan" || block.intent === "orchestrate" || block.intent === "swarm")
   )
     next.intent = block.intent;
   if (
@@ -1035,6 +1036,7 @@ function sanitizeBlock(
   const plan = sanitizePlan(block.plan, block.text);
   if (block.orchestration)
     next.orchestration = restoreOrchestrationProposal(block.orchestration);
+  if (block.swarm?.kind === "swarm") next.swarm = restoreSwarmProposal(block.swarm);
   if (plan) next.plan = plan;
   else if (block.role === "plan") {
     next.plan = { status: "ready", originalText: block.text };

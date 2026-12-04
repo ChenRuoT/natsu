@@ -128,6 +128,7 @@ export const app = {
     "The monitored session could not start.",
   "app.App.deliveryUnavailable":
     "Delivery is unavailable. Retry when the agent is ready.",
+  "app.App.swarmPlanningQueued": "Swarm planning will start after the current turn finishes.",
   "app.App.orchestrationPlanningQueued":
     "Orchestration planning will start after the current turn finishes.",
   "app.App.accountHandoffFallback":
@@ -158,6 +159,10 @@ export const app = {
     "The worker or lead branch moved while this task was running. The worker worktree was kept for manual review.",
   "app.App.workerBranchMovedCleanup":
     "The worker or lead branch moved before cleanup. The worker worktree was kept for manual review.",
+  "app.App.swarmStopRunFirst": "Stop the current swarm before preparing another plan.",
+  "app.App.swarmConfirmWait": "Wait for the plan to finish before starting.",
+  "app.App.swarmLeadModelChanged": "The lead model has changed. Switch back to the model shown on this card, or plan again.",
+  "app.App.swarmAutoStartFailed": "Could not start automatically: {error}",
   "app.App.proposalConfirmWait":
     "Wait for the proposal to finish before confirming.",
   "app.App.leadModelChanged":

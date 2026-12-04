@@ -1,4 +1,6 @@
 //! The desktop executable also provides a small, JSON-only control client.
+mod swarm_stdio;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
@@ -268,6 +270,101 @@ Use --input - to pass JSON on stdin. Never print Natsu credentials.
 Keep the same --request-id when retrying a call after an uncertain result.
 "#;
 
+const SWARM_USAGE: &str = r#"Natsu Swarm — act on the swarm you lead.
+
+Usage: {exe} swarm ACTION [--json JSON | --input FILE|-] [--request-id ID]
+
+Your members are agents with their own sessions; the board is how the swarm
+talks. Everything a member says at the end of a turn is a post. A post reaches
+the members it names with @name (or @all), plus anyone who watches its author,
+and wakes them; a post that names nobody wakes no one and waits for their next
+turn.
+A post that names @lead reaches you. You are woken when one does, when Natsu
+has something to tell you (a member stopped, an approval waits, the budget is
+spent), and when the swarm goes quiet with posts you have not read.
+
+Actions, with the JSON object each one takes:
+  board    {"after":0}
+           Members (state, checkout, pending approvals or questions), the
+           posts after #after, and the harness/model IDs you may add. The
+           whole board is also a Markdown file whose path every turn shows.
+  post     {"to":["parser","all"],"text":"...","quiet":false}
+           Post as the lead. It wakes the members it reaches unless quiet;
+           a member Natsu or you stopped wakes again only for your post.
+  add      {"name":"tests","role":"One line","brief":"First post",
+            "harness":"<id>","model":"<id>","files":["tests"],
+            "watches":["parser"],"wake":true}
+           A new member. "files" is its write scope relative to the checkout
+           ([] for read-only); no two members write the same file. A writer
+           gets its own checkout; a read-only member reads yours.
+  merge    {"member":"parser","force":false}
+           Bring a member's checkout into yours. Refused while someone who
+           watches it has not finished a turn since its latest post, unless
+           force is true.
+  steer    {"member":"parser","text":"..."}
+           Redirect a member during its turn. Between turns, post instead.
+  stop     {"member":"parser"}   End a member's current turn.
+  retire   {"member":"parser"}   Remove a member. Unmerged changes stay in
+           its checkout, which the result names.
+  respond  {"member":"parser","requestId":7,"decision":"allow"|"deny"}
+  answer   {"member":"parser","requestId":9,"answers":{"<id>":["<option>"]}}
+           Members never prompt the user. Approvals and questions they hit
+           show as needsInput on the board, and wait for you.
+  finish   {}
+           End the swarm, once no member is in a turn and every writer's
+           checkout is merged or unchanged.
+
+Only you merge, and only into your own checkout. The user set how many
+members run at once and the turn budget (member turns and your wakes); you
+see both on the status line each turn starts with.
+
+Output is one JSON line: {"ok":true,"result":...} or {"ok":false,"error":"..."}.
+Input must be a JSON object; unknown fields are rejected. --json takes it
+inline, --input FILE reads a file, --input - reads stdin. Every call has a
+request ID applied at most once: after an uncertain result, retry the same
+call with --request-id ID.
+
+Natsu sets NATSU_CONTROL_ENDPOINT and NATSU_CONTROL_TOKEN for your process
+only. They are already in your environment; never print them.
+"#;
+
+const SWARM_ACTIONS: [&str; 10] = [
+    "board", "post", "add", "merge", "steer", "stop", "retire", "respond", "answer", "finish",
+];
+
+/// Which client this invocation is: each has its own actions and help, and
+/// tells the app which engine its requests are for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Mode {
+    Control,
+    App,
+    Swarm,
+}
+
+impl Mode {
+    fn actions(self) -> &'static [&'static str] {
+        match self {
+            Mode::Control => &ACTIONS,
+            Mode::App => &APP_ACTIONS,
+            Mode::Swarm => &SWARM_ACTIONS,
+        }
+    }
+    fn namespace(self) -> &'static str {
+        match self {
+            Mode::Control => "control",
+            Mode::App => "app",
+            Mode::Swarm => "swarm",
+        }
+    }
+    fn help(self) -> String {
+        match self {
+            Mode::Control => help(),
+            Mode::App => app_help(),
+            Mode::Swarm => swarm_help(),
+        }
+    }
+}
+
 /// Quote for the shell the lead agent actually runs commands in, and only when
 /// the path needs it. The path is absolute, so a leading slash means a POSIX
 /// shell — where a backslash escapes rather than separates, and so is never
@@ -290,18 +387,22 @@ fn quoted(value: &str) -> String {
     }
 }
 
-pub fn help() -> String {
-    let exe = std::env::current_exe()
+fn exe() -> String {
+    std::env::current_exe()
         .map(|path| quoted(&path.to_string_lossy()))
-        .unwrap_or_else(|_| "natsu".into());
-    USAGE.replace("{exe}", &exe)
+        .unwrap_or_else(|_| "natsu".into())
+}
+
+pub fn help() -> String {
+    USAGE.replace("{exe}", &exe())
 }
 
 pub fn app_help() -> String {
-    let exe = std::env::current_exe()
-        .map(|path| quoted(&path.to_string_lossy()))
-        .unwrap_or_else(|_| "natsu".into());
-    APP_USAGE.replace("{exe}", &exe)
+    APP_USAGE.replace("{exe}", &exe())
+}
+
+pub fn swarm_help() -> String {
+    SWARM_USAGE.replace("{exe}", &exe())
 }
 
 enum Parsed {
@@ -310,15 +411,30 @@ enum Parsed {
 }
 
 pub fn run(args: Vec<String>) -> i32 {
-    run_mode(args, false)
+    run_mode(args, Mode::Control)
 }
 
 pub fn run_app(args: Vec<String>) -> i32 {
-    run_mode(args, true)
+    run_mode(args, Mode::App)
 }
 
-fn run_mode(args: Vec<String>, app_mode: bool) -> i32 {
-    let parsed = match parse_args_for(&args, app_mode) {
+/// `swarm mcp` serves the same actions over MCP stdio, for a codex lead.
+pub fn run_swarm(args: Vec<String>) -> i32 {
+    if args.first().map(String::as_str) == Some("mcp") {
+        let stdin = std::io::stdin();
+        return match swarm_stdio::serve(stdin.lock(), std::io::stdout()) {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("{error}");
+                1
+            }
+        };
+    }
+    run_mode(args, Mode::Swarm)
+}
+
+fn run_mode(args: Vec<String>, mode: Mode) -> i32 {
+    let parsed = match parse_args_for(&args, mode) {
         Ok(parsed) => parsed,
         Err(error) => {
             println!("{}", json!({"ok": false, "error": error}));
@@ -327,12 +443,12 @@ fn run_mode(args: Vec<String>, app_mode: bool) -> i32 {
     };
     let (action, input, request_id) = match parsed {
         Parsed::Help => {
-            println!("{}", if app_mode { app_help() } else { help() });
+            println!("{}", mode.help());
             return 0;
         }
         Parsed::Call(action, input, request_id) => (action, input, request_id),
     };
-    match send(&action, &input, &request_id, app_mode) {
+    match send(&action, &input, &request_id, mode) {
         Ok(mut value) => {
             if value.get("ok").and_then(Value::as_bool) == Some(true) {
                 println!("{value}");
@@ -391,7 +507,8 @@ fn sent(error: impl Into<String>) -> Failure {
     }
 }
 
-fn send(action: &str, input: &Value, request_id: &str, app_mode: bool) -> Result<Value, Failure> {
+fn send(action: &str, input: &Value, request_id: &str, mode: Mode) -> Result<Value, Failure> {
+    let app_mode = mode == Mode::App;
     let endpoint_key = if app_mode {
         "NATSU_APP_ENDPOINT"
     } else {
@@ -403,10 +520,12 @@ fn send(action: &str, input: &Value, request_id: &str, app_mode: bool) -> Result
         "NATSU_CONTROL_TOKEN"
     };
     let endpoint = std::env::var(endpoint_key).map_err(|_| {
-        unsent(if app_mode {
-            "No Natsu app connection. Start this agent turn in Natsu."
-        } else {
-            "No Natsu connection. Confirm the Orchestrator proposal in Natsu first."
+        unsent(match mode {
+            Mode::App => "No Natsu app connection. Start this agent turn in Natsu.",
+            Mode::Control => {
+                "No Natsu connection. Confirm the Orchestrator proposal in Natsu first."
+            }
+            Mode::Swarm => "No Natsu connection. Start the Swarm from its card in Natsu first.",
         })
     })?;
     let token = std::env::var(token_key)
@@ -432,7 +551,7 @@ fn send(action: &str, input: &Value, request_id: &str, app_mode: bool) -> Result
     writeln!(
         stream,
         "{}",
-        json!({"token":token,"action":action,"input":input,"requestId":request_id,"namespace":if app_mode { "app" } else { "control" }})
+        json!({"token":token,"action":action,"input":input,"requestId":request_id,"namespace":mode.namespace()})
     )
     .map_err(|e| sent(e.to_string()))?;
     let mut line = String::new();
@@ -462,10 +581,10 @@ fn read_capped(mut source: impl Read) -> Result<String, String> {
 
 #[cfg(test)]
 fn parse_args(args: &[String]) -> Result<Parsed, String> {
-    parse_args_for(args, false)
+    parse_args_for(args, Mode::Control)
 }
 
-fn parse_args_for(args: &[String], app_mode: bool) -> Result<Parsed, String> {
+fn parse_args_for(args: &[String], mode: Mode) -> Result<Parsed, String> {
     let is_help = |value: &str| matches!(value, "help" | "--help" | "-h");
     let Some(action) = args.first() else {
         return Ok(Parsed::Help);
@@ -474,20 +593,11 @@ fn parse_args_for(args: &[String], app_mode: bool) -> Result<Parsed, String> {
         return Ok(Parsed::Help);
     }
     let action = action.clone();
-    let allowed = if app_mode {
-        APP_ACTIONS.contains(&action.as_str())
-    } else {
-        ACTIONS.contains(&action.as_str())
-    };
-    if !allowed {
-        let names = if app_mode {
-            APP_ACTIONS.join(", ")
-        } else {
-            ACTIONS.join(", ")
-        };
+    if !mode.actions().contains(&action.as_str()) {
         return Err(format!(
-            "Unknown action: {action}. Use one of: {names}. Run {} --help.",
-            if app_mode { "app" } else { "control" }
+            "Unknown action: {action}. Use one of: {}. Run {} --help.",
+            mode.actions().join(", "),
+            mode.namespace()
         ));
     }
     let mut input = None;
@@ -541,7 +651,7 @@ fn parse_args_for(args: &[String], app_mode: bool) -> Result<Parsed, String> {
     if request_id.is_empty() || request_id.len() > 128 {
         return Err("Invalid request ID".into());
     }
-    if app_mode
+    if mode == Mode::App
         && !request_id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
@@ -631,7 +741,7 @@ mod tests {
     #[test]
     fn app_mode_exposes_only_app_actions_and_safe_request_ids() {
         assert!(matches!(
-            parse_args_for(&args(&["notes.list"]), true),
+            parse_args_for(&args(&["notes.list"]), Mode::App),
             Ok(Parsed::Call(_, _, _))
         ));
         for action in [
@@ -643,18 +753,23 @@ mod tests {
             "sessions.delete",
         ] {
             assert!(matches!(
-                parse_args_for(&args(&[action, "--json", r#"{"sessionId":"other"}"#]), true),
+                parse_args_for(
+                    &args(&[action, "--json", r#"{"sessionId":"other"}"#]),
+                    Mode::App
+                ),
                 Ok(Parsed::Call(_, _, _))
             ));
             assert!(app_help().contains(action));
-            assert!(parse_args_for(&args(&[action]), false).is_err());
+            assert!(parse_args_for(&args(&[action]), Mode::Control).is_err());
         }
         assert!(app_help().contains("draft:true"));
         assert!(app_help().contains("inherit this"));
-        assert!(parse_args_for(&args(&["delegate"]), true).is_err());
-        assert!(
-            parse_args_for(&args(&["sessions.start", "--request-id", "bad/id"]), true).is_err()
-        );
+        assert!(parse_args_for(&args(&["delegate"]), Mode::App).is_err());
+        assert!(parse_args_for(
+            &args(&["sessions.start", "--request-id", "bad/id"]),
+            Mode::App
+        )
+        .is_err());
         assert!(app_help().contains("notes.read"));
         assert!(app_help().contains("notes.write"));
         for action in [
@@ -665,13 +780,28 @@ mod tests {
             "artifacts.write",
         ] {
             assert!(matches!(
-                parse_args_for(&args(&[action]), true),
+                parse_args_for(&args(&[action]), Mode::App),
                 Ok(Parsed::Call(_, _, _))
             ));
             assert!(app_help().contains(action));
         }
         assert!(app_help().contains(r#""kind":"document""#));
         assert!(app_help().contains("Artifacts are separate from Notes"));
+    }
+
+    #[test]
+    fn swarm_mode_has_its_own_actions_and_help() {
+        for action in SWARM_ACTIONS {
+            assert!(swarm_help().contains(action), "swarm help omits {action}");
+            assert!(matches!(
+                parse_args_for(&args(&[action, "--json", "{}"]), Mode::Swarm),
+                Ok(Parsed::Call(_, _, _))
+            ));
+        }
+        assert!(!swarm_help().contains("{exe}"));
+        assert!(parse_args_for(&args(&["delegate"]), Mode::Swarm).is_err());
+        assert!(parse_args_for(&args(&["board"]), Mode::Control).is_err());
+        assert_eq!(Mode::Swarm.namespace(), "swarm");
     }
 
     #[test]
@@ -692,13 +822,13 @@ mod tests {
             r#"{"type":"habit","name":"Check CI","instructions":"Check CI","schedule":{"kind":"daily","time":"09:00"}}"#,
         ] {
             assert!(matches!(
-                parse_args_for(&args(&["chat.card", "--json", input]), true),
+                parse_args_for(&args(&["chat.card", "--json", input]), Mode::App),
                 Ok(Parsed::Call(action, parsed_input, _))
                     if action == "chat.card"
                         && parsed_input == serde_json::from_str::<Value>(input).unwrap()
             ));
         }
-        assert!(parse_args_for(&args(&["chat.card"]), false).is_err());
+        assert!(parse_args_for(&args(&["chat.card"]), Mode::Control).is_err());
         let help = app_help();
         assert!(help.contains("chat.card"));
         for kind in ["pr", "session", "choices", "habit"] {
@@ -716,12 +846,12 @@ mod tests {
             ),
         ] {
             assert!(matches!(
-                parse_args_for(&args(&[action, "--json", input]), true),
+                parse_args_for(&args(&[action, "--json", input]), Mode::App),
                 Ok(Parsed::Call(parsed_action, parsed_input, _))
                     if parsed_action == action
                         && parsed_input == serde_json::from_str::<Value>(input).unwrap()
             ));
-            assert!(parse_args_for(&args(&[action]), false).is_err());
+            assert!(parse_args_for(&args(&[action]), Mode::Control).is_err());
             assert!(app_help().contains(action));
         }
         assert!(app_help().contains("only when the user asks"));

@@ -35,6 +35,7 @@ import {
   Plus,
   Search,
   Share,
+  Swarm,
   Settings,
   StickyNote,
   Zap,
@@ -4997,17 +4998,25 @@ export const SessionCard = memo(function SessionCard({
       (startedCount > 0 && !startedOpen));
   const markHover = expandable ? " group-hover:hidden" : "";
   // Marked on the right like a linked issue or PR, in its mode's colour.
+  // An identifier for tests and styling, not display text.
+  const teamMode = orchestration?.swarm ? "swarm" : "orchestrator";
   const modeStyle = orchestration
-    ? MODE_COMMAND_STYLES[ORCHESTRATOR_COMMAND.name]
+    ? MODE_COMMAND_STYLES[orchestration.swarm ? "swarm" : ORCHESTRATOR_COMMAND.name]
     : startedCount > 0
       ? MODE_COMMAND_STYLES[OPERATOR_COMMAND.name]
       : undefined;
   const modeLabel = orchestration
-    ? orchestration.tasks.length === 1
-      ? t("shell.sidebar.orchestratorAgents.one", { count: 1 })
-      : t("shell.sidebar.orchestratorAgents.other", {
-          count: orchestration.tasks.length,
-        })
+    ? orchestration.swarm
+      ? orchestration.tasks.length === 1
+        ? t("shell.sidebar.swarmAgents.one", { count: 1 })
+        : t("shell.sidebar.swarmAgents.other", {
+            count: orchestration.tasks.length,
+          })
+      : orchestration.tasks.length === 1
+        ? t("shell.sidebar.orchestratorAgents.one", { count: 1 })
+        : t("shell.sidebar.orchestratorAgents.other", {
+            count: orchestration.tasks.length,
+          })
     : startedCount === 1
       ? t("shell.sidebar.operatorSessions.one", { count: 1 })
       : t("shell.sidebar.operatorSessions.other", { count: startedCount });
@@ -5017,7 +5026,7 @@ export const SessionCard = memo(function SessionCard({
         role="img"
         title={modeLabel}
         aria-label={modeLabel}
-        data-session-mode={orchestration ? "orchestrator" : "operator"}
+        data-session-mode={orchestration ? teamMode : "operator"}
         className={`grid size-4 shrink-0 place-items-center ${modeStyle.className}`}
       >
         <modeStyle.Icon className="size-3" strokeWidth={1.75} />
@@ -5660,15 +5669,19 @@ export const SessionCard = memo(function SessionCard({
                       data-tauri-drag-region="false"
                       data-orchestration-icon
                       aria-label={
-                        orchestration.tasks.length === 1
-                          ? t("shell.sidebar.orchestratorIconAria.one", {
-                              count: 1,
-                              done: orchestrationDone,
-                            })
-                          : t("shell.sidebar.orchestratorIconAria.other", {
-                              count: orchestration.tasks.length,
-                              done: orchestrationDone,
-                            })
+                        t(
+                          orchestration.swarm
+                            ? orchestration.tasks.length === 1
+                              ? "shell.sidebar.swarmIconAria.one"
+                              : "shell.sidebar.swarmIconAria.other"
+                            : orchestration.tasks.length === 1
+                              ? "shell.sidebar.orchestratorIconAria.one"
+                              : "shell.sidebar.orchestratorIconAria.other",
+                          {
+                            count: orchestration.tasks.length,
+                            done: orchestrationDone,
+                          },
+                        )
                       }
                       aria-describedby={
                         orchestrationTooltipOpen
@@ -5683,9 +5696,17 @@ export const SessionCard = memo(function SessionCard({
                         setOrchestrationTooltipOpen(false);
                         onSelect(session.id, event);
                       }}
-                      className="grid size-5 shrink-0 place-items-center rounded-md text-fuchsia-300/65 hover:bg-content/10 hover:text-fuchsia-200/90"
+                      className={`grid size-5 shrink-0 place-items-center rounded-md hover:bg-content/10 ${
+                        orchestration.swarm
+                          ? "text-green-300/75 hover:text-green-200/90"
+                          : "text-fuchsia-300/65 hover:text-fuchsia-200/90"
+                      }`}
                     >
-                      <Share className="size-3" />
+                      {orchestration.swarm ? (
+                        <Swarm className="size-3" />
+                      ) : (
+                        <Share className="size-3" />
+                      )}
                     </button>
                   </div>
                 ) : null}
