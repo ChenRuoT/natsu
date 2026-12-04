@@ -949,6 +949,22 @@ describe("Composer question focus", () => {
     });
   });
 
+  it("submits /swarm through the local Swarm planning entry", async () => {
+    const onSubmit = vi.fn().mockReturnValue(true);
+    await act(async () => root.render(createElement(Composer, {
+      focused: true, executionCwd: "/repo", harness: "claude", model: "claude-sonnet", runtimeMode: "supervised",
+      hideProjectPicker: true, hideBranchPicker: true, onFocus: vi.fn(), onCwdChange: vi.fn(),
+      onModelChange: vi.fn(), onRuntimeModeChange: vi.fn(), onSubmit,
+    })));
+    const textarea = container.querySelector("textarea")!;
+    await act(async () => {
+      textarea.value = "/swarm investigate changes";
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click());
+    expect(onSubmit).toHaveBeenCalledWith("investigate changes", [], { intent: "swarm" });
+  });
+
   it("offers Operator above Orchestrator and sends the /operator command", async () => {
     const onSubmit = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
     await act(async () =>

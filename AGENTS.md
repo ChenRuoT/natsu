@@ -84,6 +84,9 @@ This repository houses **four** cooperating surfaces across **two separate Cargo
 
 ---
 
+### 4.4 Swarm
+- **Swarm (local Tauri)**: `/swarm` is its own feature, parallel to the Orchestrator: `src/features/swarm/` (pure core `model/core.ts`, plan `model/plan.ts`, engine `model/engine.ts`, card `ui/SwarmCard.tsx` + `ui/SwarmBoard.tsx`), Rust storage `src-tauri/src/swarm.rs` (`swarm_runs` table, board file in `%TEMP%/natsu-swarm-<id>/board.md`), and the lead's control client `natsu swarm ACTION` / `natsu swarm mcp` (namespace `swarm`, sharing the lead's control grant). Natsu keeps only boundaries (exclusive write scopes in separate worktrees, lead-only merges, `limits.active`, `limits.turns`); outside a Git repository with a commit (`swarm_isolation` → `"shared"`) writers edit the lead's folder directly within their scopes and there is nothing to merge; a member's final reply is its post and `@name` routes it. `src/features/sessions/model/agentTeam.ts` projects Orchestrator runs and swarms into one shape for the sidebar, tabs and history. See [Swarm](docs/swarm.md); `scripts/swarm-live/` runs a real-CLI Swarm end to end (manual, never in `npm run check`).
+
 ## 5. Development, Build & Verification Commands
 
 ### Prerequisites (Windows 11)
@@ -113,6 +116,15 @@ npm run native:test         # Core + GPUI cargo tests (--test-threads=1 for gpui
 npm run native:check        # Script tests + fmt + clippy + native:test
 ```
 > For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npx expo lint`).
+
+### Git worktrees (`E:\natsu-worktrees\<slug>`)
+A new worktree has no `node_modules`. Do not run `npm install` there; link it to the main checkout's install with a directory junction (it is gitignored):
+
+```powershell
+New-Item -ItemType Junction -Path "E:\natsu-worktrees\<slug>\node_modules" -Target "E:\natsu\node_modules"
+```
+
+This is valid only while the worktree's `package.json` and `package-lock.json` match `E:\natsu`'s. If a branch changes dependencies, run `npm install` in `E:\natsu` on a matching lockfile first, or give that worktree its own install.
 
 ---
 

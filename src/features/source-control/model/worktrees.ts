@@ -84,6 +84,13 @@ export function orchestrationWorktreeBranchName(id: string): string {
   return `natsu/orch-${token || Date.now().toString(36)}`;
 }
 
+/** A swarm member's temporary branch; removed with its checkout. */
+export function swarmWorktreeBranchName(name: string, id: string): string {
+  const slug = name.replace(/[^a-z0-9-]+/gi, "-").toLowerCase().slice(0, 24);
+  const token = id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toLowerCase();
+  return `natsu/swarm-${slug || "member"}-${token || Date.now().toString(36)}`;
+}
+
 export function namedWorktreeBranch(fragment: string): string | null {
   const clean = fragment
     .trim()

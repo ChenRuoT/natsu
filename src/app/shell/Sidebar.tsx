@@ -36,6 +36,7 @@ import {
   Plus,
   Search,
   Share,
+  Swarm,
   Settings,
   StickyNote,
   Zap,
@@ -4921,13 +4922,14 @@ export const SessionCard = memo(function SessionCard({
       (startedCount > 0 && !startedOpen));
   const markHover = expandable ? " group-hover:hidden" : "";
   // Marked on the right like a linked issue or PR, in its mode's colour.
+  const teamMode = orchestration?.swarm ? "Swarm" : "Orchestrator";
   const modeStyle = orchestration
-    ? MODE_COMMAND_STYLES[ORCHESTRATOR_COMMAND.name]
+    ? MODE_COMMAND_STYLES[orchestration.swarm ? "swarm" : ORCHESTRATOR_COMMAND.name]
     : startedCount > 0
       ? MODE_COMMAND_STYLES[OPERATOR_COMMAND.name]
       : undefined;
   const modeLabel = orchestration
-    ? `Orchestrator, ${orchestration.tasks.length} ${
+    ? `${teamMode}, ${orchestration.tasks.length} ${
         orchestration.tasks.length === 1 ? "agent" : "agents"
       }`
     : `Operator, started ${startedCount} ${
@@ -4939,7 +4941,7 @@ export const SessionCard = memo(function SessionCard({
         role="img"
         title={modeLabel}
         aria-label={modeLabel}
-        data-session-mode={orchestration ? "orchestrator" : "operator"}
+        data-session-mode={orchestration ? teamMode.toLowerCase() : "operator"}
         className={`grid size-4 shrink-0 place-items-center ${modeStyle.className}`}
       >
         <modeStyle.Icon className="size-3" strokeWidth={1.75} />
@@ -5547,7 +5549,7 @@ export const SessionCard = memo(function SessionCard({
                       data-no-drag
                       data-tauri-drag-region="false"
                       data-orchestration-icon
-                      aria-label={`Orchestrator, ${orchestration.tasks.length} ${
+                      aria-label={`${teamMode}, ${orchestration.tasks.length} ${
                         orchestration.tasks.length === 1
                           ? "subagent"
                           : "subagents"
@@ -5565,9 +5567,17 @@ export const SessionCard = memo(function SessionCard({
                         setOrchestrationTooltipOpen(false);
                         onSelect(session.id, event);
                       }}
-                      className="grid size-5 shrink-0 place-items-center rounded-md text-fuchsia-300/65 hover:bg-content/10 hover:text-fuchsia-200/90"
+                      className={`grid size-5 shrink-0 place-items-center rounded-md hover:bg-content/10 ${
+                        orchestration.swarm
+                          ? "text-green-300/75 hover:text-green-200/90"
+                          : "text-fuchsia-300/65 hover:text-fuchsia-200/90"
+                      }`}
                     >
-                      <Share className="size-3" />
+                      {orchestration.swarm ? (
+                        <Swarm className="size-3" />
+                      ) : (
+                        <Share className="size-3" />
+                      )}
                     </button>
                   </div>
                 ) : null}

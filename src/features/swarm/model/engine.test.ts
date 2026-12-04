@@ -1,0 +1,245 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Session } from "../../sessions/model/session";
+import type { HarnessEvent } from "../../../integrations/harness/core/types";
+import { SwarmEngine, type SwarmHost, type SwarmStore } from "./engine";
+import { DEFAULT_LIMITS, type SwarmProposal } from "./plan";
+import type { SwarmRun, TurnOutcome } from "./types";
+
+const choices = [
+  { harness: "codex" as const, model: "gpt", name: "GPT" },
+  { harness: "claude" as const, model: "haiku", name: "Haiku" },
+];
+
+const proposal: SwarmProposal = {
+  version: 1,
+  kind: "swarm",
+  leadId: "lead",
+  cwd: "/repo",
+  request: "Rewrite the parser",
+  author: choices[0],
+  choices,
+  limits: DEFAULT_LIMITS,
+  status: "ready",
+  title: "Parser rewrite",
+  summary: "A writer and a reviewer",
+  members: [
+    {
+      name: "parser",
+      role: "Writes the parser",
+      brief: "Rewrite src/parse.ts",
+      harness: "codex",
+      model: "gpt",
+      files: ["src/parse.ts"],
+      watches: [],
+      wake: true,
+    },
+    {
+      name: "review",
+      role: "Reviews the parser",
+      brief: "Review what parser posts",
+      harness: "claude",
+      model: "haiku",
+      files: [],
+      watches: ["parser"],
+      wake: false,
+    },
+  ],
+};
+
+const flush = async () => {
+  for (let index = 0; index < 20; index++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "shared" } = {}) {
+  const sessions = new Map<string, Session>();
+  const session = (id: string) =>
+    sessions.get(id) ??
+    ({ id, cwd: "/repo", title: id, harness: "codex", blocks: [], busy: false } as unknown as Session);
+  sessions.set("lead", session("lead"));
+  const turns: { id: string; text: string; done: (outcome: TurnOutcome) => void }[] = [];
+  const saved: SwarmRun[] = [];
+  const host: SwarmHost = {
+    session: (id) => session(id),
+    sessions: () => [...sessions.values()],
+    choices: () => choices.map((choice) => ({ harness: choice.harness, models: [{ id: choice.model, name: choice.name }] })),
+    prepare: vi.fn(async (run, member) => ({
+      workspace:
+        member.files.length && run.isolation !== "shared"
+          ? { id: `wt-${member.name}`, projectCwd: "/repo", checkoutCwd: `/wt/${member.name}`, kind: "worktree" as const }
+          : run.workspace,
+    })),
+    merge: vi.fn(async () => ({ files: ["src/parse.ts"] })),
+    discard: vi.fn(async () => true),
+    submit: vi.fn((id, text, done) => {
+      turns.push({ id, text, done });
+    }),
+    stop: vi.fn(async () => {}),
+    steer: vi.fn(async () => {}),
+    respondApproval: vi.fn(),
+    answerQuestion: vi.fn(),
+  };
+  const store: SwarmStore = {
+    save: vi.fn(async (run) => {
+      if (options.failSave?.()) throw new Error("disk full");
+      saved.push(run);
+    }),
+    list: vi.fn(async () => []),
+    board: vi.fn(async (id) => `/tmp/natsu-swarm-${id}/board.md`),
+    enable: vi.fn(async () => "natsu"),
+    disable: vi.fn(async () => {}),
+    scopes: vi.fn(async (cwd, files) => files.map((file) => `${cwd}/${file}`)),
+    resolvePath: vi.fn(async (path) => path),
+    isolation: vi.fn(async () => options.isolation ?? "worktree"),
+  };
+  let now = 1_000;
+  const engine = new SwarmEngine(store, () => (now += 1000));
+  engine.bind(host);
+  const run = () => engine.run("plan")!;
+  const pending = (id: string) => turns.filter((turn) => turn.id === id);
+  const finish = (id: string, text: string) => {
+    const turn = pending(id).at(-1)!;
+    turns.splice(turns.indexOf(turn), 1);
+    turn.done({ status: "completed", text });
+  };
+  return { engine, host, store, turns, saved, run, pending, finish, session: sessions };
+}
+
+describe("Swarm engine", () => {
+  beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
+
+  it("runs a swarm from briefs to posts, wakes, a guarded merge and finish", async () => {
+    const swarm = fixture();
+    await swarm.engine.start("lead", "plan", proposal);
+    await flush();
+    const parserId = swarm.run().members[0].sessionId;
+    const reviewId = swarm.run().members[1].sessionId;
+    expect(swarm.run().posts.map((post) => [post.from, post.to, !!post.quiet])).toEqual([
+      ["lead", ["parser"], false],
+      ["lead", ["review"], true],
+    ]);
+    // Only parser starts; review waits for a post that reaches it.
+    expect(swarm.pending(parserId)).toHaveLength(1);
+    expect(swarm.pending(reviewId)).toHaveLength(0);
+    expect(swarm.pending(parserId)[0].text).toContain("Rewrite src/parse.ts");
+    expect(swarm.pending(parserId)[0].text).toContain("/tmp/natsu-swarm-plan/board.md");
+
+    swarm.finish(parserId, "The lexer is rewritten. @lead please look.");
+    await flush();
+    expect(swarm.run().posts.at(-1)).toMatchObject({ n: 3, from: "parser", to: ["lead"] });
+    // review watches parser, so the post wakes it; the lead was mentioned.
+    expect(swarm.pending(reviewId)).toHaveLength(1);
+    expect(swarm.pending(reviewId)[0].text).toContain("#2 lead → review");
+    expect(swarm.pending(reviewId)[0].text).toContain("#3 parser → lead");
+    expect(swarm.pending("lead")).toHaveLength(1);
+    expect(swarm.pending("lead")[0].text).toContain("Posts to you:");
+
+    await expect(swarm.engine.act("plan", "merge", { member: "parser" })).rejects.toThrow(
+      /review watches parser and has not/,
+    );
+    swarm.finish(reviewId, "Looks right. @lead");
+    await flush();
+    // A closing note that mentions nobody wakes no watcher, so it does not
+    // hold the merge either.
+    await swarm.engine.post("plan", ["parser"], "Anything left?");
+    await flush();
+    swarm.finish(parserId, "No open items.");
+    await flush();
+    expect(swarm.run().posts.at(-1)).toMatchObject({ from: "parser", to: [] });
+    expect(swarm.pending(reviewId)).toHaveLength(0);
+    await expect(swarm.engine.act("plan", "merge", { member: "parser" })).resolves.toMatchObject({
+      merged: true,
+    });
+    expect(swarm.host.merge).toHaveBeenCalledOnce();
+    expect(swarm.run().members[0].workspace).toBeUndefined();
+    await expect(swarm.engine.act("plan", "finish", {})).resolves.toEqual({ finished: true });
+    expect(swarm.run().status).toBe("finished");
+    expect(swarm.store.disable).toHaveBeenCalledWith("lead");
+    // Members' and the lead's turns all count against the budget.
+    expect(swarm.run().turns).toBeGreaterThanOrEqual(3);
+  });
+
+  it("outside Git, writers share the lead's folder and nothing is merged", async () => {
+    const swarm = fixture({ isolation: "shared" });
+    await swarm.engine.start("lead", "plan", proposal);
+    await flush();
+    expect(swarm.run().isolation).toBe("shared");
+    const parser = swarm.run().members[0];
+    expect(parser.workspace?.checkoutCwd).toBe("/repo");
+    expect(parser.writeScopes).toEqual(["/repo/src/parse.ts"]);
+    const prompt = swarm.pending(parser.sessionId)[0].text;
+    expect(prompt).toContain("You write only src/parse.ts in the project folder /repo");
+    expect(prompt).toContain("your writes land in the project as you make them");
+    swarm.finish(parser.sessionId, "Done. @lead");
+    await flush();
+    expect(swarm.pending("lead")[0].text).toContain("the folder every writer edits");
+    await expect(swarm.engine.act("plan", "merge", { member: "parser" })).resolves.toMatchObject({
+      merged: false,
+    });
+    expect(swarm.host.merge).not.toHaveBeenCalled();
+    // review watches parser and is still in its turn; finish waits for it.
+    const reviewId = swarm.run().members[1].sessionId;
+    swarm.finish(reviewId, "Fine. @lead");
+    await flush();
+    await expect(swarm.engine.act("plan", "finish", {})).resolves.toEqual({ finished: true });
+    expect(swarm.host.discard).not.toHaveBeenCalled();
+  });
+
+  it("applies a lead request once and rejects unknown fields", async () => {
+    const swarm = fixture();
+    await swarm.engine.start("lead", "plan", proposal);
+    await flush();
+    const post = { to: ["review"], text: "Start reviewing" };
+    const first = await swarm.engine.handle("lead", "req-1", "post", post);
+    expect(await swarm.engine.handle("lead", "req-1", "post", post)).toEqual(first);
+    expect(swarm.run().posts.filter((entry) => entry.text === "Start reviewing")).toHaveLength(1);
+    await expect(swarm.engine.handle("lead", "req-1", "post", { ...post, text: "other" })).rejects.toThrow(
+      /different input/,
+    );
+    expect(() => swarm.engine.handle("lead", "req-2", "post", { ...post, urgent: true })).toThrow(
+      /Unknown post field/,
+    );
+  });
+
+  it("stops a member that writes outside its files and tells the lead", async () => {
+    const swarm = fixture();
+    await swarm.engine.start("lead", "plan", proposal);
+    await flush();
+    const parser = swarm.run().members[0];
+    swarm.engine.observe(parser.sessionId, {
+      type: "tool.started",
+      callId: "c1",
+      title: "Edit",
+      paths: ["README.md"],
+      preview: { kind: "write", path: "README.md" },
+    } as unknown as HarnessEvent);
+    await flush();
+    expect(swarm.run().members[0]).toMatchObject({ state: "stopped", stoppedBy: "boundary" });
+    expect(swarm.run().members[0].note).toMatch(/README\.md/);
+    expect(swarm.host.stop).toHaveBeenCalledWith(parser.sessionId);
+    const wake = swarm.pending("lead").at(-1)!.text;
+    expect(wake).toContain("parser was stopped at a boundary");
+    // The brief it was already given does not restart it: it waits for the lead.
+    expect(swarm.run().members[0].seen).toBe(2);
+    expect(swarm.pending(parser.sessionId)).toHaveLength(1);
+    await swarm.engine.handle("lead", "fix", "post", { to: ["parser"], text: "Keep to src/parse.ts" });
+    await flush();
+    expect(swarm.pending(parser.sessionId)).toHaveLength(2);
+    expect(swarm.pending(parser.sessionId)[1].text).toContain("Keep to src/parse.ts");
+    expect(swarm.pending(parser.sessionId)[1].text).not.toContain("#1 lead");
+  });
+
+  it("raises the budget only by the user's hand and pauses when saving fails", async () => {
+    let fail = false;
+    const swarm = fixture({ failSave: () => fail });
+    await swarm.engine.start("lead", "plan", { ...proposal, limits: { active: 1, turns: 4 } });
+    await flush();
+    await swarm.engine.extend("plan", 20);
+    expect(swarm.run().limits.turns).toBe(24);
+    await expect(swarm.engine.extend("plan", 0)).rejects.toThrow(/between/);
+    fail = true;
+    await expect(swarm.engine.post("plan", ["parser"], "hello")).rejects.toThrow(/disk full/);
+    expect(swarm.run().status).toBe("paused");
+    expect(swarm.run().error).toMatch(/Could not save/);
+    expect(swarm.run().members[0]).toMatchObject({ state: "stopped", stoppedBy: "interrupt" });
+  });
+});

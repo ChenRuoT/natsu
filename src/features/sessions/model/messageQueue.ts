@@ -68,7 +68,8 @@ export function canSteerQueuedHead(session: Session): boolean {
     !isEditingQueuedHead(session) &&
     !isPreparingHandoff(session) &&
     head.intent !== "plan" &&
-    head.intent !== "orchestrate"
+    head.intent !== "orchestrate" &&
+    head.intent !== "swarm"
   );
 }
 

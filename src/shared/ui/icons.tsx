@@ -160,6 +160,13 @@ const UnfoldVerticalIcon: IconSvgElement = [
   ["path", { d: "M7 17L12 22L17 17", ...stroke, key: "5" }],
 ];
 
+/** Swarm: three separate cells of a honeycomb, peers side by side with no root. */
+const SwarmIcon: IconSvgElement = [
+  ["path", { d: "M11.1 3.3Q12 2.78 12.9 3.3L15.21 4.63Q16.11 5.15 16.11 6.2L16.11 8.86Q16.11 9.9 15.21 10.43L12.9 11.76Q12 12.28 11.1 11.76L8.79 10.43Q7.89 9.9 7.89 8.86L7.89 6.2Q7.89 5.15 8.79 4.63Z", ...stroke, key: "0" }],
+  ["path", { d: "M5.93 12.24Q6.84 11.72 7.74 12.24L10.05 13.57Q10.95 14.1 10.95 15.14L10.95 17.8Q10.95 18.85 10.05 19.37L7.74 20.7Q6.84 21.22 5.93 20.7L3.63 19.37Q2.72 18.85 2.72 17.8L2.72 15.14Q2.72 14.1 3.63 13.57Z", ...stroke, key: "1" }],
+  ["path", { d: "M16.26 12.24Q17.16 11.72 18.07 12.24L20.37 13.57Q21.28 14.1 21.28 15.14L21.28 17.8Q21.28 18.85 20.37 19.37L18.07 20.7Q17.16 21.22 16.26 20.7L13.95 19.37Q13.05 18.85 13.05 17.8L13.05 15.14Q13.05 14.1 13.95 13.57Z", ...stroke, key: "2" }],
+];
+
 export const AlertCircle = wrap(AlertCircleIcon, "AlertCircle");
 export const AppWindow = wrap(AppWindowIcon, "AppWindow");
 export const Archive = wrap(Archive02Icon, "Archive");
@@ -276,6 +283,7 @@ export const Square = wrap(SquareIcon, "Square");
 export const SquarePlus = wrap(AddSquareIcon, "SquarePlus");
 export const Star = wrap(StarIcon, "Star");
 export const StickyNote = wrap(Note01Icon, "StickyNote");
+export const Swarm = wrap(SwarmIcon, "Swarm");
 export const Terminal = wrap(ComputerTerminal01Icon, "Terminal");
 export const Trash2 = wrap(Delete02Icon, "Trash2");
 export const Undo2 = wrap(UndoIcon, "Undo2");

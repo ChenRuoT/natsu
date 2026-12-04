@@ -55,7 +55,7 @@ import { QuickModelSelector } from "./QuickModelSelector";
 import { QuickPermissionIcon, QuickPermissions } from "./QuickPermissions";
 import { useQuickPickerMotion } from "./useQuickPickerMotion";
 import { OPERATOR_COMMAND } from "../../sessions/model/operatorCommand";
-import { ORCHESTRATOR_COMMAND } from "../../sessions/model/orchestratorCommand";
+import { ORCHESTRATOR_COMMAND, SWARM_COMMAND } from "../../sessions/model/orchestratorCommand";
 import { PLAN_COMMAND } from "../../sessions/model/plan";
 import { DRAFT_COMMAND } from "../../sessions/model/draftCommand";
 import {
@@ -91,6 +91,7 @@ const MODE_COMMANDS = [
   PLAN_COMMAND,
   OPERATOR_COMMAND,
   ORCHESTRATOR_COMMAND,
+  SWARM_COMMAND,
   DRAFT_COMMAND,
 ];
 const MODE_NAMES: ReadonlySet<string> = new Set(
@@ -373,7 +374,9 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           ? { intent: "plan" as const }
           : launchMode.mode === ORCHESTRATOR_COMMAND.name
             ? { intent: "orchestrate" as const }
-            : {}),
+            : launchMode.mode === SWARM_COMMAND.name
+              ? { intent: "swarm" as const }
+              : {}),
         cwd,
         ...picked,
         modelSettings: settings,

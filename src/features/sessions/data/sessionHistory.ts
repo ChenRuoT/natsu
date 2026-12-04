@@ -1,4 +1,4 @@
-import type { OrchestrationRun } from "../../orchestration/model/orchestration";
+import type { AgentTeam } from "../model/agentTeam";
 import { summarizeOrchestration } from "../../orchestration/model/orchestrationSummary";
 import { fuzzyMatch } from "../../../shared/lib/fuzzy";
 import { projectName } from "../../../shared/lib/paths";
@@ -179,7 +179,7 @@ export function historyWithLiveSessions(
   sessions: Session[],
   cwd: string,
   git?: SessionGitHint,
-  runs: readonly OrchestrationRun[] = [],
+  runs: readonly AgentTeam[] = [],
 ): SessionSummary[] {
   const workerIds = new Set([
     ...sessions

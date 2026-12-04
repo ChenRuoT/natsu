@@ -53,6 +53,7 @@ mod search;
 mod session_store;
 mod skills;
 pub mod ssh_askpass;
+mod swarm;
 mod tool_detail;
 #[cfg(target_os = "macos")]
 mod trackpad_zoom;
@@ -335,6 +336,10 @@ pub fn run() {
             control::control_load,
             control::control_scopes,
             control::control_write_path,
+            swarm::swarm_save,
+            swarm::swarm_list,
+            swarm::swarm_board,
+            swarm::swarm_isolation,
             control::control_attach_worker,
             control::control_authorize_turn,
             control::control_turn_finished,

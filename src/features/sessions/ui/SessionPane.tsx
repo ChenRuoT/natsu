@@ -14,10 +14,11 @@ import {
 import { Composer } from "./Composer";
 import type { Worktree } from "../../source-control/model/worktrees";
 import {
-  orchestrationCheckoutCwd,
   orchestrator,
   sameCheckout,
 } from "../../orchestration/model/orchestration";
+import { swarm } from "../../swarm/model/engine";
+import { teamCheckoutCwd, useAgentTeams } from "../model/agentTeam";
 import { DiscussionEmpty } from "./DiscussionEmpty";
 import { LinkedWorkItemUpdateNotice } from "../../inbox/ui/LinkedWorkItemUpdateNotice";
 import { SessionReview } from "./SessionReview";
@@ -377,15 +378,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
   onPaneDragStart,
   transcriptPool,
 }: Props) {
-  const orchestrationRuns = useSyncExternalStore(
-    orchestrator.subscribe,
-    orchestrator.snapshot,
-    orchestrator.snapshot,
-  );
+  const orchestrationRuns = useAgentTeams();
   const managed = orchestrationRuns.some(
     (run) =>
       (run.status === "active" || run.status === "paused") &&
-      sameCheckout(orchestrationCheckoutCwd(run), sessionWorkCwd(session)),
+      sameCheckout(teamCheckoutCwd(run), sessionWorkCwd(session)),
   );
   const title = sessionDisplayTitle(session.title, session.harness);
   const isEmpty = session.blocks.length === 0;
@@ -489,8 +486,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
   }, [visible]);
   // Restore a saved run for this lead; its agents render on the sidebar card.
   useEffect(() => {
-    if (!remote && !session.inboxAsk && !session.worktreeRemoved)
+    if (!remote && !session.inboxAsk && !session.worktreeRemoved) {
       void orchestrator.hydrate(session.id).catch(console.error);
+      void swarm.hydrate(session.id).catch(console.error);
+    }
   }, [remote, session.id, session.inboxAsk, session.worktreeRemoved]);
   const [quoteRequest, setQuoteRequest] = useState<QuoteRequest>();
   const btw = useBtwConversation({

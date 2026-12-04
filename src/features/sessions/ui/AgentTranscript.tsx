@@ -56,6 +56,7 @@ import { FileTypeIcon } from "../../files/ui/FileTypeIcon";
 import { ToolDiffPreview } from "./ToolDiffPreview";
 import { PlanPreview } from "./PlanPreview";
 import { OrchestrationPreview } from "../../orchestration/ui/OrchestrationPreview";
+import { SwarmCard } from "../../swarm/ui/SwarmCard";
 import { TaskListPreview } from "./TaskListPreview";
 import { HandoffButton, SecondOpinionButton } from "./SecondOpinionButton";
 import { SecondOpinionCard } from "./SecondOpinionCard";
@@ -285,6 +286,7 @@ type Props = {
   onScrollerChange?: (el: HTMLDivElement | null) => void;
   /** A worker's transcript: show the orchestrator's turns instead of hiding them. */
   managed?: boolean;
+  swarmManaged?: boolean;
   /** Saved session that omitted tool output is fetched from. */
   sessionId?: string;
 };
@@ -344,6 +346,7 @@ function AgentTranscriptComponent({
   parked = false,
   onScrollerChange,
   managed = false,
+  swarmManaged = false,
 }: Props) {
   const isMonoChat = !!agentMascot;
   const blocks = useMemo(() => {
@@ -1208,7 +1211,9 @@ function AgentTranscriptComponent({
             !standaloneReply &&
             firstVisibleTurn + turnIndex === activeTurnIndex
           );
-          const proposals = turn.filter((block) => block.orchestration);
+          const proposals = turn.filter(
+            (block) => block.orchestration || block.swarm,
+          );
           const artifacts = artifactCards(turn);
           // Proposals are turn results, like the changes card. Keep them out
           // of the live work and append them after all of the lead's output.
@@ -1316,7 +1321,7 @@ function AgentTranscriptComponent({
                 paused={waitingForApproval}
                 waitingLabel={
                   managed && waitingForApproval
-                    ? "Waiting for orchestrator"
+                    ? (swarmManaged ? "Waiting for the Swarm lead" : "Waiting for orchestrator")
                     : pendingQuestion
                       ? "Waiting for answers"
                       : undefined
@@ -1674,14 +1679,21 @@ function AgentTranscriptComponent({
                 .concat(foldLineAt >= items.length ? [foldLineRow] : [])}
               {settled &&
                 proposals
-                  .filter((block) => block.orchestration?.status !== "planning")
+                  .filter(
+                    (block) =>
+                      (block.orchestration ?? block.swarm)?.status !== "planning",
+                  )
                   .map((block) => (
                     <div
                       key={block.id}
                       className="px-4 pt-1 pb-2"
                       data-orchestration-result
                     >
-                      <OrchestrationPreview block={block} busy={!!busy} />
+                      {block.swarm ? (
+                        <SwarmCard block={block} busy={!!busy} />
+                      ) : (
+                        <OrchestrationPreview block={block} busy={!!busy} />
+                      )}
                     </div>
                   ))}
               {/* Launches no reply followed wait for the turn to end. */}
@@ -2433,7 +2445,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
   }
 
   if (block.role === "plan") {
-    if (block.orchestration) return null;
+    if (block.orchestration || block.swarm) return null;
     const legacyTasks = legacyTaskListFromText(block.text);
     if (legacyTasks) {
       return (
@@ -2891,7 +2903,7 @@ function UserMessageBlock({
                   blockId={block.id}
                   startedAt={block.startedAt}
                 />
-              ) : block.intent === "orchestrate" ? (
+              ) : block.intent === "orchestrate" || block.intent === "swarm" ? (
                 <OrchestratorConstellation
                   blockId={block.id}
                   startedAt={block.startedAt}

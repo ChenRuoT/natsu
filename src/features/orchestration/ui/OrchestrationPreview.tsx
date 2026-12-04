@@ -36,12 +36,13 @@ import {
   Search,
 } from "../../../shared/ui/icons";
 
-function AssignmentModel({
+/** Harness, model and effort picker for one assignment; Swarm members use it too. */
+export function AssignmentModel({
   task,
   choices,
   onChange,
 }: {
-  task: ProposedTask;
+  task: Pick<ProposedTask, "title" | "harness" | "model" | "modelSettings">;
   choices: OrchestrationChoice[];
   onChange(
     choice: OrchestrationChoice,
@@ -410,7 +411,7 @@ function WorkerHelp() {
   );
 }
 
-function InstructionsField({
+export function InstructionsField({
   label,
   value,
   className,

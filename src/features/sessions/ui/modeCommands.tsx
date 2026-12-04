@@ -4,12 +4,13 @@ import {
   CursorMagicSelection,
   MessageSquare,
   Share,
+  Swarm,
   X,
 } from "../../../shared/ui/icons";
 import { BTW_COMMAND } from "../model/btw";
 import { DRAFT_COMMAND } from "../model/draftCommand";
 import { OPERATOR_COMMAND } from "../model/operatorCommand";
-import { ORCHESTRATOR_COMMAND } from "../model/orchestratorCommand";
+import { ORCHESTRATOR_COMMAND, SWARM_COMMAND } from "../model/orchestratorCommand";
 import { PLAN_COMMAND } from "../model/plan";
 
 type ModeCommandStyle = {
@@ -19,7 +20,13 @@ type ModeCommandStyle = {
   /** Mode pill shown under the prompt while the mode is on. */
   pill?: { label: string; title: string; className: string };
   /** Rows that list the mode, such as a + menu or command list. */
-  menu?: { label: string; description: string; iconClassName: string };
+  menu?: {
+    label: string;
+    description: string;
+    iconClassName: string;
+    /** A small tag after the label, such as a version or "WIP". */
+    badge?: { label: string; title?: string; className: string };
+  };
 };
 
 export const MODE_COMMAND_STYLES: Record<string, ModeCommandStyle> = {
@@ -53,6 +60,26 @@ export const MODE_COMMAND_STYLES: Record<string, ModeCommandStyle> = {
       iconClassName: "text-sky-300/80",
     },
   },
+  [SWARM_COMMAND.name]: {
+    Icon: Swarm,
+    className: "text-green-700 dark:text-green-200/90",
+    pill: {
+      label: "Swarm",
+      title: "Swarm",
+      className:
+        "bg-green-500/15 font-medium text-green-700 hover:bg-green-500/20 dark:bg-green-400/10 dark:text-green-200/90 dark:hover:bg-green-400/15",
+    },
+    menu: {
+      label: "Swarm",
+      description: "Agents that talk on a shared board",
+      iconClassName: "text-green-300/75",
+      badge: {
+        label: "WIP",
+        title: "Work in progress: a prototype",
+        className: "bg-green-300/10 text-green-200/60",
+      },
+    },
+  },
   [ORCHESTRATOR_COMMAND.name]: {
     Icon: Share,
     className: "text-fuchsia-700 dark:text-fuchsia-200/90",
@@ -66,6 +93,7 @@ export const MODE_COMMAND_STYLES: Record<string, ModeCommandStyle> = {
       label: "Orchestrator",
       description: "Plan and coordinate agent work",
       iconClassName: "text-fuchsia-300/65",
+      badge: { label: "v1", className: "bg-fuchsia-300/10 text-fuchsia-200/55" },
     },
   },
   [DRAFT_COMMAND.name]: {
@@ -139,6 +167,20 @@ export function ModeCommandText({
       <span key={mode.name} className="composer-mode-shimmer">
         {text.slice(1, mode.end)}
       </span>
+    </span>
+  );
+}
+
+/** The tag a mode carries in menus, such as Orchestrator's "v1". */
+export function ModeMenuBadge({ name }: { name: string }) {
+  const badge = MODE_COMMAND_STYLES[name]?.menu?.badge;
+  if (!badge) return null;
+  return (
+    <span
+      title={badge.title}
+      className={`mb-px rounded-full px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide ${badge.className}`}
+    >
+      {badge.label}
     </span>
   );
 }

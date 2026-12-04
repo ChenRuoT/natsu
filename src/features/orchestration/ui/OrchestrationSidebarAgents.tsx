@@ -116,7 +116,7 @@ export function OrchestrationSidebarAgents({
         a second scroll region here made rows clip mid-line.
       */}
       <div
-        aria-label="Orchestrated agents"
+        aria-label={summary.swarm ? "Swarm members" : "Orchestrated agents"}
         className={`flex touch-pan-y flex-col${tree ? "" : " -mx-2 gap-px"}`}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
@@ -245,7 +245,7 @@ export function OrchestrationSidebarAgents({
                     {workers.openDetails && (
                       <button
                         type="button"
-                        title="Open this agent beside the orchestrator"
+                        title={summary.swarm ? "Open this member beside the Swarm lead" : "Open this agent beside the orchestrator"}
                         className={solidAction}
                         onClick={() =>
                           workers.openDetails?.({
@@ -302,7 +302,12 @@ export function OrchestrationSidebarAgents({
               in this project.
             </p>
           )}
-          <div className="-mr-1.5 flex items-center justify-end gap-1">
+          <div
+            className="-mr-1.5 flex items-center justify-end gap-1"
+            // The draggable session card captures pointers outside the agent list.
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
             {resumeBlocker && actions && (
               <button
                 type="button"
@@ -336,7 +341,7 @@ export function OrchestrationSidebarAgents({
                 )
               }
             >
-              Resume
+              {pending ? "Resuming…" : "Resume"}
             </button>
           </div>
         </div>
