@@ -148,6 +148,7 @@ const fixtureInvoke = async (
   )
     return;
   if (command === "session_checkpoint_status") return { files: [] };
+  if (command === "swarm_list") return [];
   if (command === "plugin:window|set_title") return;
   if (command === "set_window_background_blur") return;
   if (
