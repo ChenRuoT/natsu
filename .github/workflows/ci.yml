@@ -9,6 +9,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # CI builds every dependency from a cold or restored cache, never
+  # incrementally, and nobody attaches a debugger to a runner. Dropping
+  # incremental state and debuginfo shortens compile and link time (most on
+  # Windows) and shrinks the cache.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
 jobs:
   release-channel:
     name: Release channel isolation
@@ -95,7 +103,31 @@ jobs:
           key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('host/package.mjs') }}
       - run: npm run host:package
 
+  web:
+    name: web (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
+
   check:
+    name: check (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -122,21 +154,20 @@ jobs:
         if: runner.os == 'Linux'
         run: bash scripts/install-linux-deps-debian.sh --sources /etc/apt/sources.list.d/ubuntu.sources
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
-      - run: npm ci
-      - run: npm test
-      - run: npx tsc --noEmit
+      # Only main writes the cache. Pull requests restore it, which keeps
+      # per-PR caches from crowding out main's inside the 10 GB repo limit.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+
       - run: cargo fmt --check
+      # --all-targets covers what `cargo check` would build.
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo check
       - run: cargo test
 
   appimage:
@@ -234,6 +265,14 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+
+      # Same policy as the check job; the image is part of the key because
+      # fedora:43 and almalinux:10 link against different system libraries.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.image }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
 
       - run: npm ci
       - run: npm run build:fedora
