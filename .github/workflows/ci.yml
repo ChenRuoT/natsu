@@ -58,6 +58,13 @@ jobs:
       - run: npx vitest run --config mobile/vitest.config.ts
 
   browser:
+    name: browser (${{ matrix.project }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # One job per Playwright project: workers stay at 1 inside each job,
+        # so timing-sensitive specs are not run any more concurrently.
+        project: [chromium, webkit]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -70,13 +77,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
-      - run: npm run test:browser
+      - run: npx playwright install --with-deps ${{ matrix.project }}
+      - run: npm run test:browser -- --project=${{ matrix.project }}
       - name: Upload browser failure traces
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-test-results
+          name: browser-test-results-${{ matrix.project }}
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
