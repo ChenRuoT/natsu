@@ -247,6 +247,7 @@ function mergeTurnMetrics(
   const current = session.blocks[userIndex];
   const metrics = {
     ...(current.turnMetrics ?? {}),
+    ...(event.costUsd != null ? { costUsd: event.costUsd } : {}),
     ...(event.inputTokens != null ? { inputTokens: event.inputTokens } : {}),
     ...(event.outputTokens != null ? { outputTokens: event.outputTokens } : {}),
     ...(event.cacheReadTokens != null

@@ -1867,6 +1867,7 @@ describe("collapsed rail Inbox actions", () => {
       "Notes",
       "Automations",
       "Settings",
+      "Statistics",
     ]);
     const workspaceTabs = rail.querySelector<HTMLElement>(
       '[role="tablist"][aria-label="Workspace"]',

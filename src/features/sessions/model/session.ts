@@ -307,6 +307,7 @@ export type TurnModel = {
 
 /** Provider-reported token accounting for one user turn. */
 export type TurnMetrics = {
+  costUsd?: number;
   inputTokens?: number;
   outputTokens?: number;
   cacheReadTokens?: number;

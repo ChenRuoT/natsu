@@ -303,7 +303,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Handoff", "交接"),
     ("Second opinion", "第二意见"),
     ("Turn metrics", "回合指标"),
-    ("Turn tokens", "回合令牌"),
+    ("Turn tokens", "回合 tokens"),
     ("This visual could not be loaded.", "无法加载此图示。"),
     ("Blocker", "阻塞"),
     ("Concern", "关注点"),

@@ -16,6 +16,11 @@ export const SETTINGS_TEXT_ZH: {
     workspace: "工作区",
   },
   sections: {
+    statistics: {
+      label: "用量统计（WIP）",
+      description: "查看此设备上已保存会话的 tokens 用量和费用。",
+      keywords: "统计 分析 tokens 用量 计费 费用 缓存 活动",
+    },
     general: {
       label: "通用",
       description: "当前运行的构建版本、Natsu 如何通知你，以及显示哪些面板。",
@@ -66,7 +71,7 @@ export const SETTINGS_TEXT_ZH: {
     inbox: {
       label: "收件箱",
       description: "管理收件箱服务，以及每个项目的通知偏好。",
-      keywords: "集成 通知 连接 令牌 GitHub GitLab Jira Linear",
+      keywords: "集成 通知 连接 tokens GitHub GitLab Jira Linear",
     },
     archive: {
       label: "归档",
@@ -290,7 +295,7 @@ export const SETTINGS_TEXT_ZH: {
     },
     gitlab: {
       label: "GitLab",
-      keywords: "令牌 自托管 合并请求 连接",
+      keywords: "tokens 自托管 合并请求 连接",
     },
     azuredevops: {
       label: "ADO",
@@ -298,7 +303,7 @@ export const SETTINGS_TEXT_ZH: {
     },
     jira: {
       label: "Jira",
-      keywords: "Atlassian 云 站点 邮箱 令牌 议题 项目",
+      keywords: "Atlassian 云 站点 邮箱 tokens 议题 项目",
     },
     linear: {
       label: "Linear",

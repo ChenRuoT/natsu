@@ -170,7 +170,7 @@ export const automationsZh: Record<keyof typeof automations, string> = {
   "automations.templates.dependencyAudit.trigger": "周一 09:30",
   "automations.templates.secretScan.name": "扫描机密信息",
   "automations.templates.secretScan.description":
-    "在工作树和近期历史中搜索已提交的凭据、令牌和密钥",
+    "在工作树和近期历史中搜索已提交的凭据、tokens 和密钥",
   "automations.templates.secretScan.trigger": "周一 09:30",
   "automations.templates.triageGithubIssues.name": "分类 GitHub 议题",
   "automations.templates.triageGithubIssues.description":

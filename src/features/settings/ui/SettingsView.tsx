@@ -1,3 +1,4 @@
+import { StatisticsPage } from "./StatisticsPage";
 import { invoke } from "@tauri-apps/api/core";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -661,6 +662,7 @@ export function SettingsView({
                 title={settingsSectionLabel(section)}
                 description={settingsSectionDescription(section)}
               />
+              {section === "statistics" ? <StatisticsPage /> : null}
               {section === "general" ? (
                 <GeneralPage onOpenWhatsNew={onOpenWhatsNew} />
               ) : null}

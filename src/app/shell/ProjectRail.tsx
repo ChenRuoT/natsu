@@ -11,6 +11,7 @@ import {
   File,
   Plus,
   Search,
+  ChartBreakoutSquare,
   Settings,
   Zap,
 } from "../../shared/ui/icons";
@@ -81,7 +82,7 @@ import { SidebarUpdateFooter } from "./SidebarUpdate";
 import type { InstalledUpdate } from "../model/updateNotice";
 import { SettingsNav } from "./SettingsRail";
 import { Shimmer } from "../../shared/ui/Shimmer";
-import type { SettingsSectionId } from "../../features/settings/model/settings";
+import { settingsSectionLabel, type SettingsSectionId } from "../../features/settings/model/settings";
 import { InboxNotificationMenu } from "../../features/inbox/ui/InboxNotificationMenu";
 import { notificationMuteStatus } from "../../features/notifications/ui/notificationMuteActions";
 import { useProjectNotificationPreferences } from "../../features/notifications/hooks/useProjectNotificationPreferences";
@@ -138,6 +139,7 @@ type Props = {
   onSelectAgent?: (sessionId: string) => void;
   settingsOpen?: boolean;
   settingsSection?: SettingsSectionId;
+  onOpenStatistics?: () => void;
   onOpenSettings?: () => void;
   onOpenNotificationSettings?: (projectPath?: string) => void;
   onSelectSettingsSection?: (section: SettingsSectionId) => void;
@@ -179,6 +181,7 @@ export function ProjectRail({
   onSelectAgent,
   settingsOpen = false,
   settingsSection = "general",
+  onOpenStatistics,
   onOpenSettings,
   onOpenNotificationSettings,
   onSelectSettingsSection,
@@ -590,6 +593,7 @@ export function ProjectRail({
                 shortcut: `${MOD},`,
               })}
             />
+            <RailAction label={settingsSectionLabel("statistics")} icon={ChartBreakoutSquare} onClick={onOpenStatistics} />
           </div>
         </>
       )}

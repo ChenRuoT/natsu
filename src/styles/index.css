@@ -66,6 +66,9 @@
     transparent
   );
   --color-accent: hsl(211 92% 62%);
+  /* Fixed product accents from docs/brand.md. */
+  --color-brand-glacier: #83c5fe;
+  --color-brand-mist: #f3a1c2;
   --color-skill: #e8c547;
   --color-mention: #38bdf8;
   --font-mono:
@@ -206,6 +209,9 @@ html {
 }
 
 html.theme-light {
+  /* Deepen the petal rim tones for marks drawn on a pale surface. */
+  --color-brand-glacier: color-mix(in srgb, #57a5e6 82%, black);
+  --color-brand-mist: color-mix(in srgb, #d97da4 82%, black);
   --background-lightness: 97%;
   --content-lightness: 18%;
   --link-color: hsl(211 92% 40%);

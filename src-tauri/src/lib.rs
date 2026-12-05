@@ -544,6 +544,7 @@ pub fn run() {
             first_launch::first_launch_import_sessions,
             session_store::session_rebase_project,
             session_store::session_list_linked,
+            session_store::session_usage_turns,
             session_store::session_search,
             session_store::cancel_session_search,
             session_store::session_get,

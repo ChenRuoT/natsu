@@ -1,3 +1,4 @@
+import { PercentageBar } from "../../../shared/ui/PercentageBar";
 import {
   clampUsedPercent,
   DAILY_WINDOW_MINUTES,
@@ -217,24 +218,11 @@ export function UsageMeter({
               : formatUsagePercent(pct)}
         </span>
       </div>
-      <div
-        className="mt-1.5 h-1 overflow-hidden rounded-full bg-content/10"
-        role="progressbar"
-        aria-label={t(
-          showRemaining
-            ? "providers.accountUsage.limitRemaining"
-            : "providers.accountUsage.limitUsed",
-          { title: titleText },
-        )}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(shown)}
-      >
-        <span
-          className={`block h-full rounded-full transition-[width] duration-300 ${barClass(pct)}`}
-          style={{ width: `${shown}%` }}
-        />
-      </div>
+      <PercentageBar
+        value={shown}
+        fillClassName={barClass(pct)}
+        label={t(showRemaining ? "providers.accountUsage.limitRemaining" : "providers.accountUsage.limitUsed", {title: titleText})}
+      />
     </div>
   );
 }

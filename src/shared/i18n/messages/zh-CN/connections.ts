@@ -58,7 +58,7 @@ export const connectionsZh: Record<keyof typeof connections, string> = {
   "settings.connections.cancelConnection": "取消连接",
   "settings.connections.byUrlSummary": "通过 URL 连接到现有主机",
   "settings.connections.hostUrl": "主机 URL",
-  "settings.connections.deviceToken": "设备令牌",
+  "settings.connections.deviceToken": "设备 tokens",
   "settings.connections.connectByUrl": "通过 URL 连接",
   "settings.connections.updatedNotice": "{name} 已更新并重新连接。",
   "settings.connections.connectedNotice":

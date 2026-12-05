@@ -539,6 +539,7 @@ export function turnMetricsFromMessageInfo(
   const cacheableInput = inputTokens + cacheReadTokens + cacheWriteTokens;
   if (!inputTokens && !outputTokens && !cacheableInput) return undefined;
   return {
+    ...(typeof info?.cost === "number" && Number.isFinite(info.cost) && info.cost >= 0 ? { costUsd: info.cost } : {}),
     ...(inputTokens ? { inputTokens } : {}),
     ...(outputTokens ? { outputTokens } : {}),
     ...(cacheReadTokens ? { cacheReadTokens } : {}),

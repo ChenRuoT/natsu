@@ -1092,6 +1092,9 @@ function emitContext(live: Live, info: Record<string, unknown> | null): void {
     ...live.turnMetricsByMessageId.values(),
   ].reduce<TurnMetrics>(
     (total, current) => ({
+      ...(current.costUsd != null || total.costUsd != null
+        ? { costUsd: (total.costUsd ?? 0) + (current.costUsd ?? 0) }
+        : {}),
       inputTokens: (total.inputTokens ?? 0) + (current.inputTokens ?? 0),
       outputTokens: (total.outputTokens ?? 0) + (current.outputTokens ?? 0),
       cacheReadTokens:
