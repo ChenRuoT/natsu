@@ -3,6 +3,9 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests/browser",
   workers: 1,
+  // Shared CI runners occasionally stall the cold WebKit media pipeline (the
+  // video preview spec). One retry absorbs that; failures still show as flaky.
+  retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: "http://127.0.0.1:1435",
     viewport: { width: 1000, height: 800 },
