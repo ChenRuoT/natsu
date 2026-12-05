@@ -70,7 +70,9 @@ Prerelease tags such as `v0.9.1-beta.1` publish to `beta/latest.json`, and beta 
 
 To trial AppImage updates, install a beta AppImage in a writable directory, publish a newer beta, and verify the update downloads, installs, and relaunches successfully before publishing a stable version.
 
-The [release workflow](../.github/workflows/release.yml) packages the platform builds and publishes the updater feed. [scripts/release-channel.cjs](../scripts/release-channel.cjs) selects the stable or beta feed.
+The [release workflow](../.github/workflows/release.yml) needs no secrets. Run it manually from a tag such as `v0.1.0-alpha.1` whose version matches `package.json`, `Cargo.toml`, `tauri.conf.json` and a `CHANGELOG.md` section. It builds macOS DMGs (Apple Silicon and Intel, ad-hoc signed and not notarized), a Windows NSIS installer, Linux `.deb`, `.rpm` and AppImage packages and the standalone host archives, then publishes them to a GitHub Release. A tag with a suffix is a prerelease. No updater artifacts or feed are produced, so these builds do not self-update.
+
+Updater artifacts, Developer ID signing and notarization, and the R2 feed are not wired up yet; [scripts/release-channel.cjs](../scripts/release-channel.cjs) still selects the stable or beta feed for that future work.
 
 Read [CONTRIBUTING.md](../CONTRIBUTING.md) for contribution guidelines and checks. The experimental remote host has its own [build and packaging instructions](remote-access.md#release-packaging).
 
