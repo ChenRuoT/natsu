@@ -105,7 +105,9 @@ fn every_translated_text_has_a_chinese_entry() {
     let mut missing = Vec::new();
     let mut total = 0;
     for file in files {
-        let source = fs::read_to_string(&file).expect("read source");
+        let source = fs::read_to_string(&file)
+            .expect("read source")
+            .replace("\r\n", "\n");
         // Test modules are not UI.
         let source = ui_source(&source);
         for text in translated_literals(source) {

@@ -35,6 +35,7 @@ import {
   Plus,
   Search,
   Share,
+  ChartBreakoutSquare,
   Settings,
   StickyNote,
   Zap,
@@ -151,6 +152,7 @@ import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import {
   keybindingShortcutLabel,
+  settingsSectionLabel,
   subscribeKeybindings,
   type SettingsSectionId,
 } from "../../features/settings/model/settings";
@@ -409,6 +411,7 @@ type Props = {
   linkedSessionUpdateIds?: ReadonlySet<string>;
   settingsOpen?: boolean;
   settingsSection?: SettingsSectionId;
+  onOpenStatistics?: () => void;
   onOpenSettings?: () => void;
   onOpenNotificationSettings?: (projectPath?: string) => void;
   onSelectSettingsSection?: (section: SettingsSectionId) => void;
@@ -506,6 +509,7 @@ function SidebarComponent({
   linkedSessionUpdateIds = new Set(),
   settingsOpen = false,
   settingsSection = "general",
+  onOpenStatistics,
   onOpenSettings,
   onOpenNotificationSettings,
   onSelectSettingsSection,
@@ -3139,6 +3143,13 @@ function SidebarComponent({
                   })}
                 />
               ) : null}
+              {inset || !compactProjectRail ? (
+                <RailAction
+                  label={settingsSectionLabel("statistics")}
+                  icon={ChartBreakoutSquare}
+                  onClick={onOpenStatistics}
+                />
+              ) : null}
             </div>
           </>
         ) : null}
@@ -3271,6 +3282,7 @@ function SidebarComponent({
           notesActive={notesActive}
           onOpenAutomations={onOpenAutomations}
           automationsActive={automationsActive}
+          onOpenStatistics={onOpenStatistics}
           onOpenSettings={onOpenSettings}
           onTogglePanel={onToggleProjectRail}
           onLeaveActive={onGoBack}
@@ -3311,6 +3323,7 @@ function SidebarComponent({
           onRemoveProject={onRemoveProject}
           settingsOpen={settingsOpen}
           settingsSection={settingsSection}
+          onOpenStatistics={onOpenStatistics}
           onOpenSettings={onOpenSettings}
           onOpenNotificationSettings={onOpenNotificationSettings}
           onSelectSettingsSection={onSelectSettingsSection}
@@ -3598,6 +3611,7 @@ function CompactProjectRail({
   notesActive,
   onOpenAutomations,
   automationsActive,
+  onOpenStatistics,
   onOpenSettings,
   onTogglePanel,
   onLeaveActive,
@@ -3631,6 +3645,7 @@ function CompactProjectRail({
   notesActive: boolean;
   onOpenAutomations?: () => void;
   automationsActive: boolean;
+  onOpenStatistics?: () => void;
   onOpenSettings?: () => void;
   onTogglePanel?: () => void;
   onLeaveActive?: () => void;
@@ -3838,6 +3853,7 @@ function CompactProjectRail({
           icon={Settings}
           onClick={onOpenSettings}
         />
+        <CompactRailAction label={settingsSectionLabel("statistics")} icon={ChartBreakoutSquare} onClick={onOpenStatistics} />
       </div>
       {inboxMenu ? (
         <InboxNotificationMenu

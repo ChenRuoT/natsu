@@ -129,6 +129,8 @@ npm run native:check        # Script tests + fmt + clippy + native:test
    - **Native app metadata**: the mobile iOS/Android permission texts are localized through `mobile/locales/zh-Hans.json` (`locales` in `app.json`); the macOS menu bar and Mono chat popup are translated in `src-tauri/src/menu.rs` (macOS-only code, verified only by unit tests and a temporary Windows-cfg compile).
    - Provider-supplied option labels (Reasoning, Effort, ...) are data; the model picker translates the known ones through `settingText` in `src/features/sessions/model/models.ts`.
 
+7. For fixed product accents, prefer Glacier and Mist from [the brand guide](docs/brand.md). Use shared theme tokens in the desktop frontend. User-selected colours, provider marks, and semantic status colours take precedence.
+
 ---
 
 ## 7. Roadmap Summary

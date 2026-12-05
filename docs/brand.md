@@ -55,6 +55,12 @@
 | 提示符 Prompt | `#FFFFFF` | — | — |
 | 光标 Cursor | `#FF99C0` | — | — |
 
+### 界面用色
+
+固定配色的图表和产品强调元素优先复用冰川蓝与柔雾粉。桌面前端通过 `brand-glacier` 和 `brand-mist` 共享颜色：深色背景使用花冠色，浅色背景以外缘色为基础加深，以便辨认细线和数据点。用量面板用蓝色表示用量与占比，粉色表示费用。四种花瓣色的色相彼此相邻，适合做渐变，不适合用来区分类别：长春花蓝与薰衣草紫在红绿色觉异常下几乎无法分辨。因此图表不按模型上色，被选中的模型用强调色突出，其余部分用中性灰，模型名称直接标注在数据旁。正文与坐标轴使用主题文字色。
+
+已有自定义配色的工作区、提供方标志，以及错误、警告和 Git 差异等状态色，遵循各自的配色规则。
+
 ### 设计演进
 
 - **v1**：沿用上游的八元素加载环骨架，把方块换成小花。和上游标志太接近，被否决。
@@ -135,6 +141,12 @@ Petal colours are sampled continuously; these are representative values.
 - **v2**: a round mophead of ✤ florets on a dark gradient plate.
 - **v3**: loose, stacked petals on a transparent background, with a white `>_` in a deep centre.
 - **v4 (current)**: petal shadows removed, the centre lightened, and the `>_` keyline replaced by a white glow.
+
+### Interface colours
+
+Prefer Glacier and Mist for charts and product accents with a fixed palette. The desktop frontend exposes them as `brand-glacier` and `brand-mist`. Dark surfaces use the crown colours. Light surfaces deepen the rim colours for thin lines and small marks. Usage charts use Glacier for volume and proportions and Mist for cost. The four petal hues are neighbours, which suits a gradient and not a set of categories: Periwinkle and Lavender are nearly indistinguishable with red-green colour blindness. Charts therefore do not colour by model. A selected model takes the accent, the rest stays neutral grey, and model names are written beside the data. Body and axis text use the theme foreground.
+
+Workspace colour choices, provider marks, and semantic colours for errors, warnings and Git diffs follow their own palettes.
 
 ### Usage
 

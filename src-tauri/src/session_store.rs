@@ -299,6 +299,41 @@ fn rebase_project(conn: &Connection, from_cwd: &str, to_cwd: &str) -> rusqlite::
     Ok(())
 }
 
+/// Project only accounting fields so transcript text never crosses IPC.
+#[tauri::command(async)]
+pub fn session_usage_turns(
+    store: State<'_, SessionStore>,
+    since: i64,
+) -> Result<Vec<Value>, String> {
+    let guard = store
+        .read_conn
+        .lock()
+        .map_err(|_| "Session read store is locked")?;
+    let conn = guard.as_ref().ok_or("Session read store unavailable")?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT json_object(
+            'id', b.value ->> '$.id', 'at', b.value ->> '$.startedAt',
+            'duration', b.value ->> '$.durationMs',
+            'provider', coalesce(b.value ->> '$.turnModel.harness', s.harness),
+            'model', b.value ->> '$.turnModel.id',
+            'metrics', json_extract(b.value, '$.turnMetrics'))
+         FROM sessions s, json_each(s.blocks_json) b
+         WHERE s.updated_at >= ?1 AND b.value ->> '$.role' = 'user'
+           AND b.value ->> '$.startedAt' >= ?1
+           AND json_type(b.value, '$.turnMetrics') = 'object'
+         ORDER BY s.updated_at",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([since], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    rows.map(|row| {
+        serde_json::from_str(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    })
+    .collect()
+}
+
 #[tauri::command(async)]
 pub fn session_list_linked(store: State<'_, SessionStore>) -> Result<Vec<SessionSummary>, String> {
     let conn = store.conn.lock().map_err(|_| "Session store is locked")?;

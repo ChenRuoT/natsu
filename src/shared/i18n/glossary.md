@@ -25,7 +25,7 @@ Use these terms consistently. Tone: concise, neutral, developer-tool register; n
 | inbox                             | 收件箱                                                       |
 | archive / archived                | 归档 / 已归档                                                |
 | keybinding / shortcut             | 快捷键                                                       |
-| token                             | 令牌                                                         |
+| model tokens                      | tokens                                                         |
 | account                           | 账号                                                         |
 | sign in / sign out                | 登录 / 退出登录                                              |
 | notification                      | 通知                                                         |
@@ -66,7 +66,7 @@ Use these terms consistently. Tone: concise, neutral, developer-tool register; n
 | pull request / merge request      | 拉取请求 / 合并请求  |
 | issue                             | 议题                 |
 | organization / team               | 组织 / 团队          |
-| personal access token             | 个人访问令牌         |
+| personal access token             | 个人访问 tokens         |
 | colorblind / high contrast        | 色盲友好 / 高对比度  |
 | transparent window / translucency | 透明窗口 / 半透明    |
 | hue / saturation / lightness      | 色相 / 饱和度 / 亮度 |

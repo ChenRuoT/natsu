@@ -1271,6 +1271,7 @@ function sanitizeTurnMetrics(value: unknown): TurnMetrics | undefined {
       : undefined;
   };
   const metrics: TurnMetrics = {
+    ...(number("costUsd") != null ? { costUsd: number("costUsd") } : {}),
     ...(number("inputTokens") != null
       ? { inputTokens: number("inputTokens") }
       : {}),

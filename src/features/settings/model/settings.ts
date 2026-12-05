@@ -20,6 +20,7 @@ import { readFlag, writeFlag } from "./storageFlags";
 const SECTION_KEY = "natsu.settingsSection";
 
 export type SettingsSectionId =
+  | "statistics"
   | "general"
   | "connections"
   | "appearance"
@@ -59,6 +60,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     description:
       "The build you are running, how Natsu reaches you, and the panels it shows.",
     keywords: "version update sounds notifications notes rail",
+  },
+  {
+    id: "statistics",
+    group: "app",
+    label: "Statistics (WIP)",
+    description: "Token usage and costs across saved conversations on this device.",
+    keywords: "analytics tokens billing cost cache activity",
   },
   {
     id: "connections",

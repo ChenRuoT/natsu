@@ -12410,6 +12410,7 @@ function Workspace({
     [],
   );
 
+  const onOpenStatistics = useCallback(() => openSettings("statistics"), [openSettings]);
   const onOpenSettings = useCallback(() => openSettings(), [openSettings]);
   useEffect(() => {
     const openConnections = () => openSettings("connections");
@@ -14129,6 +14130,7 @@ function Workspace({
       linkedSessionUpdateIds={linkedSessionUpdateIds}
       settingsOpen={settingsOpen}
       settingsSection={settingsSection}
+      onOpenStatistics={onOpenStatistics}
       onOpenSettings={onOpenSettings}
       onOpenNotificationSettings={onOpenNotificationSettings}
       onSelectSettingsSection={onSelectSettingsSection}

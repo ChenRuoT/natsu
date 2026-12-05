@@ -1,5 +1,6 @@
 import {
   Archive,
+  ChartBreakoutSquare,
   ArrowLeft,
   Bot,
   Inbox,
@@ -22,6 +23,7 @@ import {
 } from "../../features/settings/model/settings";
 
 const SECTION_ICONS: Record<SettingsSectionId, IconComponent> = {
+  statistics: ChartBreakoutSquare,
   general: SlidersHorizontal,
   connections: Internet,
   appearance: Palette,
