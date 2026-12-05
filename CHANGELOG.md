@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-alpha.1] - 2026-12-05
+
+First prerelease of Natsu, an independent continuation of Monocode. The version restarts at 0.1.0; the entries below this one are the upstream Monocode history.
+
+### Added
+
+- **Natsu** branding with the hydrangea icon set on every surface.
+- English and 简体中文 for the desktop app, the native preview and the mobile companion.
+- A first-launch onboarding and welcome garden.
+- **Swarm**: a lead agent can run a team of members in separate worktrees with exclusive write scopes and lead-only merges.
+- A Windows terminal shell picker (`cmd` or PowerShell) on the dock's `+` button.
+- Antigravity as a standard provider, driven through `agy acp`.
+- A usage statistics page, still work in progress.
+
+### Changed
+
+- Data, worktrees and protocols use Natsu names: `natsu.db`, `~/.natsu-host`, `natsu/*` worktree branches, `natsuartifact:` and `natsu://pair`.
+
 ## [0.16.0] - 2026-10-19
 
 ### Added

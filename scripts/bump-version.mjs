@@ -4,8 +4,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const version = process.argv[2];
-if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
-  console.error("usage: npm run set-version -- 0.1.1");
+// X.Y.Z, optionally with a prerelease suffix such as -alpha.1. The release
+// workflow treats a tag with a suffix as a prerelease and requires the tag to
+// match these files exactly.
+if (
+  !version ||
+  !/^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(version)
+) {
+  console.error("usage: npm run set-version -- 0.1.1 (or 0.1.1-alpha.1)");
   process.exit(1);
 }
 
@@ -13,12 +19,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 function replaceFirst(path, pattern, replacement) {
   const text = readFileSync(path, "utf8");
-  const next = text.replace(pattern, replacement);
-  if (next === text) {
+  // Windows checkouts may use CRLF, so the multi-line patterns below accept
+  // either line ending. Re-running with the same version is not an error.
+  if (!pattern.test(text)) {
     console.error(`failed to update ${path}`);
     process.exit(1);
   }
-  writeFileSync(path, next);
+  writeFileSync(path, text.replace(pattern, replacement));
 }
 
 replaceFirst(
@@ -32,12 +39,12 @@ replaceFirst(
 // top-level object repeats the same name/version pair.
 replaceFirst(
   join(root, "package-lock.json"),
-  /^(\{\n\s*"name": "natsu-desktop",\n\s*"version": ")[^"]+(")/,
+  /^(\{\r?\n\s*"name": "natsu-desktop",\r?\n\s*"version": ")[^"]+(")/,
   `$1${version}$2`,
 );
 replaceFirst(
   join(root, "package-lock.json"),
-  /("packages": \{\n\s*"": \{\n\s*"name": "natsu-desktop",\n\s*"version": ")[^"]+(")/,
+  /("packages": \{\r?\n\s*"": \{\r?\n\s*"name": "natsu-desktop",\r?\n\s*"version": ")[^"]+(")/,
   `$1${version}$2`,
 );
 replaceFirst(
@@ -52,7 +59,7 @@ replaceFirst(
 );
 replaceFirst(
   join(root, "Cargo.lock"),
-  /(name = "natsu"\nversion = ")[^"]+(")/,
+  /(name = "natsu"\r?\nversion = ")[^"]+(")/,
   `$1${version}$2`,
 );
 
