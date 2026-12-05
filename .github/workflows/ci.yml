@@ -177,73 +177,98 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test
 
-  appimage:
-    name: AppImage host libraries
-    runs-on: ubuntu-22.04
+  changes:
+    name: Packaging changes
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-    # A full tauri release build is too expensive for every PR. Run when
-    # packaging inputs change; the release linux job still always asserts.
+    outputs:
+      appimage: ${{ steps.diff.outputs.appimage }}
+      rpm: ${{ steps.diff.outputs.rpm }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Skip unless packaging files changed
-        id: packaging
+      # Full tauri release builds are too expensive for every PR. Build the
+      # AppImage and rpm only when their packaging inputs change; the release
+      # workflow still builds and asserts both every time.
+      - name: Detect packaging changes
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
         run: |
           set -euo pipefail
-          pattern='^(scripts/repack-appimage\.sh|scripts/assert-appimage-host-libs\.sh|scripts/install-linux-deps-debian\.sh|package\.json|package-lock\.json|Cargo\.lock|src-tauri/tauri\.conf\.json|src-tauri/tauri\.linux\.conf\.json|src-tauri/Cargo\.toml|\.github/workflows/(ci|release)\.yml)$'
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            base="${{ github.event.pull_request.base.sha }}"
+          shared='package\.json|package-lock\.json|Cargo\.toml|Cargo\.lock|src-tauri/tauri\.conf\.json|src-tauri/tauri\.linux\.conf\.json|src-tauri/Cargo\.toml|\.github/workflows/(ci|release)\.yml'
+          appimage="^(scripts/repack-appimage\.sh|scripts/assert-appimage-host-libs\.sh|scripts/install-linux-deps-debian\.sh|${shared})$"
+          rpm="^(scripts/install-linux-deps-fedora\.sh|${shared})$"
+          all() { echo "appimage=true" >> "$GITHUB_OUTPUT"; echo "rpm=true" >> "$GITHUB_OUTPUT"; }
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$PR_BASE"
           else
-            base="${{ github.event.before }}"
+            # Every push to main still builds the rpm, so a break shows up
+            # one merge later at most.
+            echo "rpm=true" >> "$GITHUB_OUTPUT"
+            base="$PUSH_BEFORE"
             if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]]; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
+              echo "appimage=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           fi
           if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "Could not resolve $base; building AppImage."
+            echo "Could not resolve $base; building all packages."
+            all
             exit 0
           fi
-          changed="$(mktemp)"
-          git diff --name-only --no-renames "$base" "${{ github.sha }}" > "$changed"
-          if grep -Eq "$pattern" "$changed"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Packaging files unchanged; skipping AppImage build."
-          fi
+          changed="$(git diff --name-only --no-renames "$base" "$HEAD")"
+          for kind in appimage rpm; do
+            if [ "$EVENT" != "pull_request" ] && [ "$kind" = rpm ]; then continue; fi
+            if grep -Eq "${!kind}" <<<"$changed"; then
+              echo "$kind=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$kind=false" >> "$GITHUB_OUTPUT"
+              echo "No $kind packaging inputs changed; skipping its build."
+            fi
+          done
+
+  appimage:
+    name: AppImage host libraries
+    needs: changes
+    if: needs.changes.outputs.appimage == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
-        if: steps.packaging.outputs.run == 'true'
         with:
           node-version: 20
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.packaging.outputs.run == 'true'
 
       - name: Install Linux system dependencies
-        if: steps.packaging.outputs.run == 'true'
         run: bash scripts/install-linux-deps-debian.sh
 
       - run: npm ci
-        if: steps.packaging.outputs.run == 'true'
 
       - name: Build Linux packages
-        if: steps.packaging.outputs.run == 'true'
         run: npm run build:linux
 
       - name: Assert AppImage uses host libraries
-        if: steps.packaging.outputs.run == 'true'
         run: bash scripts/assert-appimage-host-libs.sh
 
   rpm:
     name: RPM build (${{ matrix.image }})
+    needs: changes
+    if: needs.changes.outputs.rpm == 'true'
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     strategy:
