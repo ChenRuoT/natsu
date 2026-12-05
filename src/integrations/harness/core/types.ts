@@ -176,6 +176,7 @@ export type HarnessSessionInput = {
    * that socket cannot supervise its agents at all.
    */
   controlsAgents?: boolean;
+  swarmControl?: { cli: string; epoch: string };
   /** Grants this normal turn access to Natsu's scoped app CLI. */
   appAccess?: boolean;
   onEvent: (event: HarnessEvent) => void;

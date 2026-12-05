@@ -9,6 +9,13 @@ export const ORCHESTRATOR_COMMAND: BuiltinSkill = {
   source: "natsu",
 };
 
+export const SWARM_COMMAND: BuiltinSkill = {
+  ...ORCHESTRATOR_COMMAND,
+  name: "swarm",
+  invocation: "swarm",
+  description: "Coordinate CLI agents on a shared board.",
+};
+
 /** Consume `/orchestrator` when it is used as the leading composer command. */
 export function consumeOrchestratorCommand(text: string): {
   text: string;

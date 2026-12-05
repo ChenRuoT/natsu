@@ -45,6 +45,7 @@ export const sessionsAZh: Record<keyof typeof sessionsA, string> = {
   "sessions.agentTranscript.copyMessage": "复制消息",
   "sessions.agentTranscript.modelTitle": "模型：{model}",
   "sessions.agentTranscript.waitingForOrchestrator": "等待编排器",
+  "sessions.agentTranscript.waitingForSwarmLead": "等待 Swarm 主会话",
   "sessions.agentTranscript.waitingForAnswers": "等待回答",
   "sessions.agentTranscript.waitingForAnswersEllipsis": "等待回答…",
   "sessions.agentTranscript.waitingForBackgroundTask": "等待后台任务…",
@@ -113,6 +114,8 @@ export const sessionsAZh: Record<keyof typeof sessionsA, string> = {
   "sessions.composer.planModeHint": "在构建前审阅计划",
   "sessions.composer.operator": "Operator",
   "sessions.composer.operatorHint": "让此会话访问 Natsu",
+  "sessions.composer.swarm": "Swarm",
+  "sessions.composer.swarmHint": "多个 Agent 在共享看板上交流",
   "sessions.composer.orchestrator": "编排器",
   "sessions.composer.orchestratorHint": "规划并协调 Agent 的工作",
   "sessions.composer.draft": "草稿",
@@ -142,8 +145,10 @@ export const sessionsAZh: Record<keyof typeof sessionsA, string> = {
   "sessions.agentMarkdown.copyCode": "复制代码",
   "sessions.agentMarkdown.markdownPreview": "Markdown 预览",
   "sessions.agentMarkdown.markdownSource": "Markdown 源码",
+  "sessions.agentTabView.swarmReadOnly": "Swarm 成员 · 只读",
+  "sessions.agentTabView.orchestratorReadOnly": "由编排器运行 · 只读",
   "sessions.agentTabView.noLongerRunning":
-    "该 Agent 已停止运行，其工作摘要保存在编排器的对话中。",
+    "该 Agent 已停止运行，其工作摘要保存在主会话的对话中。",
   "sessions.deleteSessionDialog.title": "删除会话？",
   "sessions.deleteSessionDialog.alsoDeleteWorktree": "同时删除未使用的工作树",
   "sessions.deleteSessionDialog.worktreeKeptHint":

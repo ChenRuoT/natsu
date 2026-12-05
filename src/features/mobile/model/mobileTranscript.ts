@@ -405,7 +405,7 @@ function blockItem(block: Block, cwd: string): MobileTurnItem | null {
       text: block.text,
       ...(block.streaming ? { streaming: true } : {}),
     };
-  if (block.role === "plan" && !block.orchestration && block.text.trim())
+  if (block.role === "plan" && !block.orchestration && !block.swarm && block.text.trim())
     return { type: "text", id: block.id, text: block.text };
   if (block.role === "tasks" && block.taskList?.items.length)
     return {

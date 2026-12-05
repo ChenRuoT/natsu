@@ -1,7 +1,8 @@
 import { asRecord } from "../../../integrations/harness/providers/codex/codexProtocol";
 import { t as tNow, type TFunction } from "../../../shared/i18n/i18n";
 
-export type RateLimitProvider = "claude" | "codex" | "opencode" | "devin";
+export type RateLimitProvider =
+  "claude" | "codex" | "opencode" | "devin" | "antigravity";
 
 export type RateLimitStatus =
   "idle" | "fetching" | "ok" | "error" | "unavailable";
@@ -31,8 +32,24 @@ export type RateLimitResetCredits = {
   credits: RateLimitResetCredit[] | null;
 };
 
+/** One quota bucket of a model group; `other` is a window Natsu has no name for. */
+export type RateLimitGroupWindow = {
+  key: "session" | "weekly" | "other";
+  /** The provider's own name for the bucket, shown when `key` is `other`. */
+  title: string | null;
+  window: RateLimitWindow;
+};
+
+/** Antigravity meters each model family on its own; the chip shows the tightest. */
+export type RateLimitGroup = {
+  name: string;
+  windows: RateLimitGroupWindow[];
+};
+
 export type ProviderRateLimits = {
   provider: RateLimitProvider;
+  /** Effective external credential reported by the default Claude CLI. */
+  claudeAuthMethod?: "oauth_token" | "api_key" | "api_key_helper" | "third_party" | "external";
   session: RateLimitWindow | null;
   weekly: RateLimitWindow | null;
   monthly: RateLimitWindow | null;
@@ -40,10 +57,27 @@ export type ProviderRateLimits = {
   resetCredits: RateLimitResetCredits | null;
   /** Devin-only extra (overage) usage balance in US dollars; negative once billed. */
   extraUsageBalance?: number | null;
+  /** Antigravity-only per-model-group quota behind the `session`/`weekly` summary. */
+  groups?: RateLimitGroup[] | null;
   updatedAt: number;
   error: string | null;
   status: RateLimitStatus;
 };
+
+export const CLAUDE_USAGE_WINDOWS_EVENT = "natsu:claude-usage-windows";
+
+export function claudeAuthLabel(
+  method: ProviderRateLimits["claudeAuthMethod"],
+  t: TFunction = tNow,
+): string | undefined {
+  switch (method) {
+    case "oauth_token": return t("providers.claudeAuth.oauthToken");
+    case "api_key": return t("providers.claudeAuth.apiKey");
+    case "api_key_helper": return t("providers.claudeAuth.apiKeyHelper");
+    case "third_party": return t("providers.claudeAuth.thirdParty");
+    case "external": return t("providers.claudeAuth.external");
+  }
+}
 
 export const SESSION_WINDOW_MINUTES = 300;
 export const DAILY_WINDOW_MINUTES = 1_440;
@@ -75,10 +109,11 @@ export function fetchingRateLimits(
 ): ProviderRateLimits {
   if (
     previous &&
-    (previous.session ||
+    (previous.claudeAuthMethod || previous.session ||
       previous.weekly ||
       previous.monthly ||
-      previous.resetCredits)
+      previous.resetCredits ||
+      previous.groups?.length)
   ) {
     return { ...previous, status: "fetching" };
   }
@@ -120,7 +155,8 @@ export function errorRateLimits(
     (previous.session ||
       previous.weekly ||
       previous.monthly ||
-      previous.resetCredits)
+      previous.resetCredits ||
+      previous.groups?.length)
   ) {
     return {
       ...previous,
@@ -390,6 +426,79 @@ export function parseDevinUsage(usage: DevinUsage): ProviderRateLimits {
     error: null,
     status: "ok",
   };
+}
+
+/** What the `fetch_antigravity_usage` command reads from `agy /usage`. */
+export type AntigravityQuota = {
+  groups: {
+    name: string;
+    buckets: {
+      id: string;
+      name: string;
+      window: string | null;
+      /** Share of the bucket still available, 0–1. */
+      remainingFraction: number;
+      resetTime: string | null;
+    }[];
+  }[];
+};
+
+/**
+ * Antigravity reports remaining quota per model group. Every group keeps its
+ * own windows for the usage panel; the footer summary takes the group closest
+ * to its limit for each window so a spent family is never hidden.
+ */
+export function parseAntigravityUsage(quota: AntigravityQuota): ProviderRateLimits {
+  const groups: RateLimitGroup[] = quota.groups
+    .map((group) => ({
+      name: group.name,
+      windows: group.buckets.map((bucket): RateLimitGroupWindow => {
+        const window = antigravityWindowKey(bucket.window);
+        return {
+          key: window,
+          title: window === "other" ? bucket.name : null,
+          window: {
+            usedPercent: clampUsedPercent(
+              Math.round((1 - bucket.remainingFraction) * 10_000) / 100,
+            ),
+            windowMinutes:
+              window === "session"
+                ? SESSION_WINDOW_MINUTES
+                : window === "weekly"
+                  ? WEEKLY_WINDOW_MINUTES
+                  : 0,
+            resetsAt: parseResetTimestamp(bucket.resetTime),
+          },
+        };
+      }),
+    }))
+    .filter((group) => group.windows.length > 0);
+  const tightest = (key: RateLimitGroupWindow["key"]): RateLimitWindow | null =>
+    groups
+      .flatMap((group) => group.windows)
+      .filter((entry) => entry.key === key)
+      .reduce<RateLimitWindow | null>(
+        (best, entry) =>
+          !best || entry.window.usedPercent > best.usedPercent ? entry.window : best,
+        null,
+      );
+  return {
+    provider: "antigravity",
+    session: tightest("session"),
+    weekly: tightest("weekly"),
+    monthly: null,
+    resetCredits: null,
+    groups,
+    updatedAt: Date.now(),
+    error: null,
+    status: "ok",
+  };
+}
+
+function antigravityWindowKey(window: string | null): RateLimitGroupWindow["key"] {
+  if (window === "weekly") return "weekly";
+  if (window === "five_hour" || /^(5h|5-hour)$/i.test(window ?? "")) return "session";
+  return "other";
 }
 
 /**

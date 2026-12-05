@@ -1045,6 +1045,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     crate::reminders::ensure_table(conn)?;
     crate::automations::ensure_tables(conn)?;
     ensure_orchestration_history(conn)?;
+    crate::swarm::ensure_table(conn)?;
     crate::mono_transcript::ensure_tables(conn)?;
     Ok(())
 }
@@ -1923,6 +1924,7 @@ fn delete_session(conn: &Connection, session_id: &str) -> rusqlite::Result<()> {
             )?;
         }
     }
+    crate::swarm::forget_session(&tx, session_id)?;
     tx.execute(
         "DELETE FROM orchestration_workers WHERE session_id = ?1 OR lead_id = ?1",
         [session_id],

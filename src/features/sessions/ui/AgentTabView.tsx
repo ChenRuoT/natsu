@@ -6,6 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { swarm as swarmEngine } from "../../swarm/model/engine";
 import { AgentTranscript } from "./AgentTranscript";
 import { useSessionSnapshot } from "../model/sessionStateStore";
 import { TranscriptFind } from "./TranscriptFind";
@@ -51,6 +52,14 @@ export function AgentTabView({
 }) {
   const t = useT();
   const session = useSessionSnapshot(initialSession, visible);
+  const swarms = useSyncExternalStore(
+    swarmEngine.subscribe,
+    swarmEngine.snapshot,
+    swarmEngine.snapshot,
+  );
+  const swarm = swarms.some((run) =>
+    run.members.some((member) => member.sessionId === session?.id),
+  );
   const navigateBlockRef = useRef<
     ((blockId: string | null, query?: string) => boolean) | null
   >(null);
@@ -139,6 +148,7 @@ export function AgentTabView({
           onSaveSelectionNote={notesEnabled ? saveSelectionNote : undefined}
           onNavigateReady={onNavigateReady}
           managed
+          swarmManaged={swarm}
         />
         <TranscriptFind
           blocks={session.blocks}
@@ -153,7 +163,7 @@ export function AgentTabView({
           {model} · {HARNESS_TITLE[session.harness]}
         </span>
         <span className="ml-auto shrink-0">
-          Run by the orchestrator · read-only
+          {t(swarm ? "sessions.agentTabView.swarmReadOnly" : "sessions.agentTabView.orchestratorReadOnly")}
         </span>
       </footer>
     </div>

@@ -79,6 +79,12 @@ fn list(root: &Path) -> Result<Vec<Worktree>, String> {
     )?))
 }
 
+/// Whether agent worktrees can be made here: a Git work tree with a commit.
+pub(crate) fn can_isolate(root: &Path) -> bool {
+    git(root, &["rev-parse", "--is-inside-work-tree"]).is_ok_and(|out| out.trim() == "true")
+        && git(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok()
+}
+
 fn same_path(a: &Path, b: &Path) -> bool {
     let a = a.canonicalize().unwrap_or_else(|_| a.to_path_buf());
     let b = b.canonicalize().unwrap_or_else(|_| b.to_path_buf());
@@ -725,6 +731,13 @@ pub fn git_worktree_remove(
     )
 }
 
+/// Temporary branches Natsu creates for orchestration workers and swarm members.
+fn is_agent_branch(branch: &str) -> bool {
+    ["natsu/orch-", "mc/orch-", "natsu/swarm-"]
+        .iter()
+        .any(|prefix| branch.starts_with(prefix))
+}
+
 #[tauri::command(async)]
 pub fn git_orchestration_worktree_remove(
     cwd: String,
@@ -744,7 +757,7 @@ pub fn git_orchestration_worktree_remove(
     let conn = store.lock_conn()?;
     let removed = remove_with_sessions(&conn, &root, &path, true, true)?;
     if let Some(branch) = branch {
-        if branch.starts_with("natsu/orch-") || branch.starts_with("mc/orch-") {
+        if is_agent_branch(&branch) {
             if let Err(error) = git(Path::new(&removed.project_cwd), &["branch", "-D", &branch]) {
                 eprintln!("Orchestration worktree removed; temporary branch cleanup will need a retry: {error}");
             }
@@ -758,8 +771,10 @@ pub async fn git_orchestration_branch_remove(cwd: String, branch: String) -> Res
     tauri::async_runtime::spawn_blocking(move || {
         let root = expand_home(&cwd);
         let branch = branch.trim();
-        if !branch.starts_with("natsu/orch-") && !branch.starts_with("mc/orch-") {
-            return Err("Only orchestration temporary branches can be removed here".into());
+        if !is_agent_branch(branch) {
+            return Err(
+                "Only orchestration and swarm temporary branches can be removed here".into(),
+            );
         }
         git(&root, &["check-ref-format", "--branch", branch])?;
         let branch_ref = format!("refs/heads/{branch}");
@@ -809,6 +824,19 @@ mod tests {
         )
         .unwrap();
         Repo(dir)
+    }
+
+    #[test]
+    fn isolation_needs_a_git_work_tree_with_a_commit() {
+        let repo = repo();
+        assert!(can_isolate(&repo.0.join("repo")));
+        let plain = repo.0.join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert!(!can_isolate(&plain));
+        let empty = repo.0.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        git_checked(&empty, &["init", "-b", "main"]).unwrap();
+        assert!(!can_isolate(&empty));
     }
 
     #[test]

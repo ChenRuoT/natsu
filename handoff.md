@@ -6,6 +6,7 @@
 - **Upstream Remote (`upstream`)**: `https://github.com/hardbeat920/monocode`
 - **Origin & License**: `Natsu` is an independent continuation and enhanced fork based on `hardbeat920/monocode` under the **MIT License**.
 - **Target OS / Primary Environment**: Windows 11 (Developer machine), with cross-platform build compatibility preserved where applicable.
+- **Antigravity provider**: Tauri, Host and GPUI launch `agy acp`. Sign in with `agy acp --login` on the machine running the CLI. The Tauri footer queries local quota with the same `agy` binary. See [provider setup](docs/providers.md).
 
 ## 2. Git Workflow & Compliance Rules (STRICT)
 1. **Preserve History**: Never squash, rebase away, or alter existing upstream commit history or contributor metadata.
@@ -45,3 +46,7 @@ Once Phase 1 builds and passes smoke tests cleanly, future tasks will include:
 1. Inspect the directory tree and core config files in `E:\natsu`.
 2. Output a concise **Architecture & Rebranding Checklist** listing every file that contains `monocode` references (distinguishing between functional identifiers/paths vs. historical attribution comments).
 3. Wait for confirmation before modifying files or creating the `feat/rebrand-natsu` branch.
+
+## Swarm exploration
+
+`/swarm` is an independent feature beside the Orchestrator (`src/features/swarm/`, `src-tauri/src/swarm.rs`, `natsu swarm` control client). The plan card becomes the live board; every swarm is saved in the `swarm_runs` table by id (the plan block id) and lead, and members read the full board from a file. Design: the host keeps boundaries only, and a member's final reply is its post. A ready plan starts without confirmation when the lead is in Full access, or in Auto with worktree isolation (`startsWithoutConfirmation` in `plan.ts`); other modes, and Auto in a shared folder, wait for **Start swarm**. In the + menu Swarm has a green honeycomb icon and a `WIP` tag. See [Swarm](docs/swarm.md) and [Swarm UI](docs/swarm-design.md).

@@ -201,6 +201,10 @@ export const SETTINGS_TEXT_ZH: {
       label: "布局",
       keywords: "经典 聚焦 预览 侧边栏 导航 卡片 圆角 悬浮",
     },
+    "interface-font": {
+      label: "界面字体",
+      keywords: "字体 字体家族 排版 无衬线 衬线",
+    },
     "interface-scale": {
       label: "界面缩放",
       keywords: "缩放 字体大小 放大 缩小 UI",

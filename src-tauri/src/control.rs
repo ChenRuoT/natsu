@@ -160,7 +160,9 @@ struct Event {
 
 fn request_grant(host: &Inner, namespace: &str, token: &str) -> Result<Grant, String> {
     let grant = match namespace {
-        "control" => host.grants.values().find(|grant| grant.token == token),
+        // A Swarm lead holds the same grant; the namespace only routes the
+        // request to the Swarm engine instead of the Orchestrator.
+        "control" | "swarm" => host.grants.values().find(|grant| grant.token == token),
         "app" => host.app_grants.values().find(|grant| grant.token == token),
         _ => return Err("Unknown control namespace".into()),
     }
@@ -650,6 +652,7 @@ mod tests {
         );
         assert!(request_grant(&inner, "app", "app-token").is_ok());
         assert!(request_grant(&inner, "control", "app-token").is_err());
+        assert!(request_grant(&inner, "swarm", "app-token").is_err());
         inner.active.get_mut("ordinary").unwrap().app_allowed = false;
         assert!(request_grant(&inner, "app", "app-token").is_err());
         inner.active.remove("ordinary");

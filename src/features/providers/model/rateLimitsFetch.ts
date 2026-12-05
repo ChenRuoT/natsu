@@ -3,16 +3,21 @@ import { homeDir } from "../../../platform/tauri/fs";
 import { t as tNow } from "../../../shared/i18n/i18n";
 import {
   errorRateLimits,
+  idleRateLimits,
+  parseAntigravityUsage,
   parseClaudeOAuthUsage,
   parseCodexRateLimits,
   parseDevinUsage,
   parseOpencodeGoUsage,
   unavailableRateLimits,
+  type AntigravityQuota,
   type DevinUsage,
   type ProviderRateLimits,
 } from "./rateLimits";
 import type { ProviderAccountIdentity } from "./providerAccountIdentity";
 import {
+  execChild,
+  resolveClaudeBinary,
   inspectHarnessBinary,
   killChild,
   resolveCodexBinary,
@@ -130,6 +135,57 @@ export async function fetchDevinRateLimits(): Promise<ProviderRateLimits> {
   return errorRateLimits("devin", result.error?.trim() || tNow("providers.rateLimitsFetch.devinUsageUnavailable"));
 }
 
+type AntigravityUsageFetch =
+  | ({ status: "ok" } & AntigravityQuota)
+  | { status: "cliUnavailable" | "signInRequired" | "timedOut" | "unavailable" | "error" };
+
+/**
+ * Antigravity's quota comes from the official CLI (`agy -p /usage`), so one
+ * machine login covers it and there are no per-account probes.
+ */
+export async function fetchAntigravityRateLimits(): Promise<ProviderRateLimits> {
+  let result: AntigravityUsageFetch;
+  try {
+    result = await invoke<AntigravityUsageFetch>("fetch_antigravity_usage");
+  } catch (error) {
+    return errorRateLimits(
+      "antigravity",
+      error instanceof Error
+        ? error.message
+        : tNow("providers.rateLimitsFetch.antigravityError"),
+    );
+  }
+  switch (result.status) {
+    case "ok":
+      return parseAntigravityUsage(result);
+    case "cliUnavailable":
+    case "signInRequired":
+      return unavailableRateLimits(
+        "antigravity",
+        tNow(
+          result.status === "cliUnavailable"
+            ? "providers.rateLimitsFetch.antigravityCliUnavailable"
+            : "providers.rateLimitsFetch.antigravitySignInRequired",
+        ),
+      );
+    case "timedOut":
+      return errorRateLimits(
+        "antigravity",
+        tNow("providers.rateLimitsFetch.antigravityTimedOut"),
+      );
+    case "unavailable":
+      return errorRateLimits(
+        "antigravity",
+        tNow("providers.rateLimitsFetch.antigravityUnavailable"),
+      );
+    default:
+      return errorRateLimits(
+        "antigravity",
+        tNow("providers.rateLimitsFetch.antigravityError"),
+      );
+  }
+}
+
 export type CodexRateLimitResetOutcome =
   "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed";
 
@@ -140,10 +196,45 @@ type ClaudeUsageFetch = {
   error?: string | null;
 };
 
+async function defaultClaudeAuthMethod(): Promise<
+  "none" | "claude.ai" | NonNullable<ProviderRateLimits["claudeAuthMethod"]> | null
+> {
+  try {
+    const { path } = await resolveClaudeBinary();
+    const stdout = await execChild(path, ["auth", "status"], undefined, "claude");
+    const status = asRecord(JSON.parse(stdout));
+    if (status?.loggedIn === false) return "none";
+    if (status?.loggedIn !== true) return null;
+    switch (status.authMethod) {
+      case "claude.ai":
+      case "oauth_token":
+      case "api_key":
+      case "api_key_helper":
+      case "third_party":
+        return status.authMethod;
+      default:
+        return "external";
+    }
+  } catch {
+    // Older CLIs may still have readable browser-login credentials.
+    return null;
+  }
+}
+
 export async function fetchClaudeRateLimits(
   accountId = "default",
 ): Promise<ProviderRateLimits> {
   try {
+    const method = accountId === "default" ? await defaultClaudeAuthMethod() : null;
+    if (method === "none") return unavailableRateLimits("claude", tNow("providers.rateLimitsFetch.claudeNotSignedIn"));
+    if (method && method !== "claude.ai") {
+      return {
+        ...idleRateLimits("claude"),
+        status: "ok",
+        updatedAt: Date.now(),
+        claudeAuthMethod: method,
+      };
+    }
     const result = await invoke<ClaudeUsageFetch>("fetch_claude_usage", {
       accountId,
     });
@@ -156,6 +247,9 @@ export async function fetchClaudeRateLimits(
       };
     }
     if (result.status === "unavailable") {
+      if (accountId === "default") {
+        return errorRateLimits("claude", method ? tNow("providers.rateLimitsFetch.claudeUsageUnavailable") : tNow("providers.claudeAuth.unknown"));
+      }
       return unavailableRateLimits(
         "claude",
         result.error?.trim() || tNow("providers.rateLimitsFetch.claudeNotSignedIn"),

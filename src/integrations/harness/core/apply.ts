@@ -682,6 +682,16 @@ function stopBlockProgress(block: Block): Block {
       },
     };
   }
+  if (stopped.swarm?.status === "planning") {
+    stopped = {
+      ...stopped,
+      swarm: {
+        ...stopped.swarm,
+        status: "invalid",
+        error: "Planning was interrupted. Plan the swarm again.",
+      },
+    };
+  }
   if (stopped.role === "plan" && stopped.plan?.status === "streaming") {
     stopped = {
       ...stopped,

@@ -58,6 +58,13 @@ export const sessionsB = {
   "sessions.modeCommands.draftMenuLabel": "Draft",
   "sessions.modeCommands.draftMenuDescription":
     "Save this message without starting the agent",
+  "sessions.modeCommands.swarmPill": "Swarm",
+  "sessions.modeCommands.swarmPillTitle": "Swarm",
+  "sessions.modeCommands.swarmMenuLabel": "Swarm",
+  "sessions.modeCommands.swarmMenuDescription": "Agents that talk on a shared board",
+  "sessions.modeCommands.swarmMenuBadge": "WIP",
+  "sessions.modeCommands.swarmMenuBadgeTitle": "Work in progress: a prototype",
+  "sessions.modeCommands.orchestratorMenuBadge": "v1",
   "sessions.modeCommands.turnOff": "Turn off {name}",
   "sessions.planPreview.building": "Building…",
   "sessions.planPreview.built": "Built",

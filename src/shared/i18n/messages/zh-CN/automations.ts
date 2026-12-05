@@ -252,6 +252,9 @@ export const automationsZh: Record<keyof typeof automations, string> = {
   "orchestration.sidebarAgents.anotherConversation": "另一个会话",
   "orchestration.sidebarAgents.otherConversation": "另一个会话",
   "orchestration.sidebarAgents.openBlocker": "打开占用会话",
+  "orchestration.sidebarAgents.swarmListLabel": "Swarm 成员",
+  "orchestration.sidebarAgents.openBesideSwarmTitle": "在 Swarm 主会话旁打开此成员",
+  "orchestration.sidebarAgents.resuming": "正在恢复…",
   "orchestration.sidebarAgents.resume": "恢复",
   "orchestration.sidebarAgents.waitStopping": "等待已中断的 Agent 停止",
   "orchestration.sidebarAgents.waitLeadBusy": "等待主导方中断的回合结束",
@@ -269,4 +272,6 @@ export const automationsZh: Record<keyof typeof automations, string> = {
   "orchestration.summary.needsReview": "需要审查",
   "orchestration.summary.interrupted": "已中断",
   "orchestration.summary.cancelled": "已取消",
+  "orchestration.summary.idle": "空闲",
+  "orchestration.summary.retired": "已退役",
 };

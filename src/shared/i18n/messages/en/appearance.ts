@@ -80,6 +80,11 @@ export const appearance = {
     "Keep project navigation available as a compact icon rail, or hide the rail completely.",
   "settings.appearance.projectRail.compact": "Icon rail",
   "settings.appearance.projectRail.hidden": "Hidden",
+  "settings.appearance.uiFont.label": "Interface font",
+  "settings.appearance.uiFont.description": "Set the font for the interface and conversation text.",
+  "settings.appearance.uiFont.system": "System",
+  "settings.appearance.uiFont.sans": "Sans serif",
+  "settings.appearance.uiFont.serif": "Serif",
   "settings.appearance.uiScale.label": "Interface scale",
   "settings.appearance.uiScale.description":
     "Zoom the whole interface. You can also use Ctrl+=, Ctrl+-, and Ctrl+0 (Cmd on macOS).",

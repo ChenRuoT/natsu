@@ -130,6 +130,19 @@ describe("placePopover", () => {
     ).toMatchObject({ side: "left", left: 8 });
   });
 
+  it("slides a flyout up to its minimum height even if measured squeezed", () => {
+    // Measured at 118px because an earlier placement capped it against the
+    // window's bottom edge; it still wants its full 474px.
+    expect(
+      placePopover(
+        anchor(100, 600, 200, 36),
+        { width: 310, height: 118 },
+        { width: 1000, height: 726 },
+        { side: "right", gap: -4, minHeight: 474, maxHeight: 474 },
+      ),
+    ).toMatchObject({ side: "right", top: 244, maxHeight: 474 });
+  });
+
   it("clamps a flyout that would hang below the viewport", () => {
     expect(
       placePopover(

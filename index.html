@@ -23,12 +23,12 @@
             var s = Math.max(0, Math.min(100, Number(sat) || 0));
             root.style.setProperty("--theme-saturation", s + "%");
           }
-          if (darkLightness != null) {
-            var l = Math.max(0, Math.min(30, Number(darkLightness) || 0));
+          if (darkLightness != null && Number.isFinite(Number(darkLightness))) {
+            var l = Math.round(Math.max(0, Math.min(30, Number(darkLightness))));
             root.style.setProperty("--theme-dark-lightness", l + "%");
           }
-          if (opacity != null) {
-            var o = Math.max(0.15, Math.min(1, Number(opacity) || 0.85));
+          if (opacity != null && Number.isFinite(Number(opacity))) {
+            var o = Math.max(0.15, Math.min(1, Number(opacity)));
             root.style.setProperty("--sidebar-opacity", String(o));
           }
           var scheme = localStorage.getItem("natsu.colorScheme");
@@ -57,8 +57,8 @@
       :root {
         --theme-hue: 240;
         --theme-saturation: 0%;
-        --theme-dark-lightness: 9%;
-        --sidebar-opacity: 0.85;
+        --theme-dark-lightness: 25%;
+        --sidebar-opacity: 0.3;
         --background-lightness: var(--theme-dark-lightness);
         --color-background-base: hsl(
           var(--theme-hue) var(--theme-saturation) var(--background-lightness)
@@ -71,13 +71,13 @@
 
       html,
       body,
-      #boot-splash {
+      #boot-splash:not(.body-glass) {
         margin: 0;
         background: var(--color-background-base);
       }
 
-      /* Opaque cover until React paints. The logo is in HTML so it is
-         visible during the Dock bounce, before the bundle runs. */
+      /* The logo can paint before JS. A clean first launch adopts the shared
+         window material as soon as the desktop profile is known. */
       #boot-splash {
         position: fixed;
         inset: 0;

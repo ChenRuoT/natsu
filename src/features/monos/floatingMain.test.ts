@@ -50,7 +50,7 @@ it("uses the main app's native glass settings and follows changes from other win
   });
   expect(native.invoke).toHaveBeenCalledWith("set_window_glass_enabled", {
     enabled: true,
-    background: { r: 23, g: 23, b: 23 },
+    background: { r: 64, g: 64, b: 64 },
     opacity: 0.7,
   });
   await vi.waitFor(() =>
@@ -66,7 +66,7 @@ it("uses the main app's native glass settings and follows changes from other win
   );
   expect(native.invoke).toHaveBeenLastCalledWith("set_window_glass_enabled", {
     enabled: true,
-    background: { r: 23, g: 23, b: 23 },
+    background: { r: 64, g: 64, b: 64 },
     opacity: 0.76,
   });
 

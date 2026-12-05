@@ -1,6 +1,47 @@
 import type { app } from "../en/app";
 
 export const appZh: Record<keyof typeof app, string> = {
+  "onboarding.navAppearance": "外观",
+  "onboarding.navAgents": "Agent",
+  "onboarding.navProjects": "项目",
+  "onboarding.title": "设置 Natsu",
+  "onboarding.pauseGarden": "暂停绣球花动画",
+  "onboarding.playGarden": "播放绣球花动画",
+  "onboarding.progress": "设置进度",
+  "onboarding.appearance": "设置界面",
+  "onboarding.appearanceHint": "选择语言、字体和配色，预览会即时更新。",
+  "onboarding.language": "语言",
+  "onboarding.theme": "配色模式",
+  "onboarding.agents": "连接本地 Agent",
+  "onboarding.agentsHint": "选择要在 Natsu 中使用的已安装命令行 Agent。",
+  "onboarding.scanningAgents": "正在检测本地 Agent…",
+  "onboarding.noAgents":
+    "未检测到支持的本地 Agent。你可以安装后重新检测，也可以稍后在「设置 → Provider」中配置。",
+  "onboarding.agentScanError": "暂时无法检测本地 Agent。",
+  "onboarding.checkAgain": "重新检测",
+  "onboarding.signIn": "登录…",
+  "onboarding.projects": "导入项目",
+  "onboarding.projectsHint":
+    "选择要打开的目录。Natsu 可以找回已保存的 Natsu 会话，并导入所选目录下的本地 Codex 和 Claude Code 历史。",
+  "onboarding.scanningProjects": "正在从本地会话记录查找项目…",
+  "onboarding.noProjects": "本地会话记录中未找到项目。你可以在下方添加目录。",
+  "onboarding.projectScanError": "暂时无法查找历史项目，你仍可手动添加目录。",
+  "onboarding.addFolder": "选择文件夹…",
+  "onboarding.folderError": "无法打开文件夹选择器。",
+  "onboarding.sessionCount": "{provider} · {count}",
+  "onboarding.projectLimit": "一次设置最多可选 {count} 个项目。",
+  "onboarding.importError":
+    "会话导入未完成。可以重试，或带着当前可用的历史打开所选目录。",
+  "onboarding.importSummary":
+    "已导入 {imported} 条会话，另有 {skipped} 条未能恢复。",
+  "onboarding.importing": "正在恢复会话…",
+  "onboarding.import": "导入并打开",
+  "onboarding.openAvailable": "打开所选目录",
+  "onboarding.finish": "进入 Natsu",
+  "onboarding.retry": "重试",
+  "onboarding.back": "上一步",
+  "onboarding.continue": "继续",
+  "onboarding.skip": "跳过设置",
   "app.App.whatsNewUnavailable": "此版本在当前构建中没有更新说明。",
   "app.App.closeTabUnsaved": "此标签页中有未保存的文件，仍要关闭吗？",
   "app.App.closeTabsUnsaved": "这些标签页中有未保存的文件，仍要关闭吗？",
@@ -62,6 +103,7 @@ export const appZh: Record<keyof typeof app, string> = {
   "app.App.selectedSessionRunFailed": "所选 Agent 会话无法启动此次运行。",
   "app.App.monitoredSessionStartFailed": "被监控的会话无法启动。",
   "app.App.deliveryUnavailable": "投递不可用，请在 Agent 就绪后重试。",
+  "app.App.swarmPlanningQueued": "Swarm 规划将在当前回合结束后开始。",
   "app.App.orchestrationPlanningQueued": "编排规划将在当前回合结束后开始。",
   "app.App.accountHandoffFallback":
     "无法将会话转移到另一个账号，已改为通过交接继续",
@@ -88,6 +130,10 @@ export const appZh: Record<keyof typeof app, string> = {
     "任务运行期间，Worker 或主导的分支已移动。已保留 Worker 的工作树以供人工检查。",
   "app.App.workerBranchMovedCleanup":
     "清理前，Worker 或主导的分支已移动。已保留 Worker 的工作树以供人工检查。",
+  "app.App.swarmStopRunFirst": "请先停止当前的 Swarm，再准备新的方案。",
+  "app.App.swarmConfirmWait": "请等方案生成完再开始。",
+  "app.App.swarmLeadModelChanged": "主会话的模型已更改。请切回此卡片上显示的模型，或重新规划。",
+  "app.App.swarmAutoStartFailed": "无法自动开始：{error}",
   "app.App.proposalConfirmWait": "请等待方案完成后再确认。",
   "app.App.leadModelChanged":
     "主导模型已更改。请切换回此卡片显示的模型，或生成新的方案。",

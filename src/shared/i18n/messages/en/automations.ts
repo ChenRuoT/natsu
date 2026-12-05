@@ -257,6 +257,9 @@ export const automations = {
   "orchestration.sidebarAgents.anotherConversation": "Another conversation",
   "orchestration.sidebarAgents.otherConversation": "the other conversation",
   "orchestration.sidebarAgents.openBlocker": "Open blocker",
+  "orchestration.sidebarAgents.swarmListLabel": "Swarm members",
+  "orchestration.sidebarAgents.openBesideSwarmTitle": "Open this member beside the Swarm lead",
+  "orchestration.sidebarAgents.resuming": "Resuming…",
   "orchestration.sidebarAgents.resume": "Resume",
   "orchestration.sidebarAgents.waitStopping":
     "Wait for interrupted agents to stop",
@@ -277,4 +280,6 @@ export const automations = {
   "orchestration.summary.needsReview": "Needs review",
   "orchestration.summary.interrupted": "Interrupted",
   "orchestration.summary.cancelled": "Cancelled",
+  "orchestration.summary.idle": "Idle",
+  "orchestration.summary.retired": "Retired",
 } as const;

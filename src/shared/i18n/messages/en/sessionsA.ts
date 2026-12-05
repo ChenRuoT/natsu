@@ -45,6 +45,7 @@ export const sessionsA = {
   "sessions.agentTranscript.copyMessage": "Copy message",
   "sessions.agentTranscript.modelTitle": "Model: {model}",
   "sessions.agentTranscript.waitingForOrchestrator": "Waiting for orchestrator",
+  "sessions.agentTranscript.waitingForSwarmLead": "Waiting for the Swarm lead",
   "sessions.agentTranscript.waitingForAnswers": "Waiting for answers",
   "sessions.agentTranscript.waitingForAnswersEllipsis": "Waiting for answers…",
   "sessions.agentTranscript.waitingForBackgroundTask":
@@ -119,6 +120,8 @@ export const sessionsA = {
   "sessions.composer.planModeHint": "Review a plan before building",
   "sessions.composer.operator": "Operator",
   "sessions.composer.operatorHint": "Give this thread access to Natsu",
+  "sessions.composer.swarm": "Swarm",
+  "sessions.composer.swarmHint": "Agents that talk on a shared board",
   "sessions.composer.orchestrator": "Orchestrator",
   "sessions.composer.orchestratorHint": "Plan and coordinate agent work",
   "sessions.composer.draft": "Draft",
@@ -151,8 +154,10 @@ export const sessionsA = {
   "sessions.agentMarkdown.copyCode": "Copy code",
   "sessions.agentMarkdown.markdownPreview": "Markdown preview",
   "sessions.agentMarkdown.markdownSource": "Markdown source",
+  "sessions.agentTabView.swarmReadOnly": "Swarm member · read-only",
+  "sessions.agentTabView.orchestratorReadOnly": "Run by the orchestrator · read-only",
   "sessions.agentTabView.noLongerRunning":
-    "This agent is no longer running. Its work is summarised in the orchestrator's conversation.",
+    "This agent is no longer running. Its work is summarised in the lead conversation.",
   "sessions.deleteSessionDialog.title": "Delete session?",
   "sessions.deleteSessionDialog.alsoDeleteWorktree":
     "Also delete the unused worktree",

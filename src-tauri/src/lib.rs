@@ -1,6 +1,7 @@
 use tauri::Manager;
 
 mod account_identity;
+mod antigravity_usage;
 mod artifacts;
 mod automations;
 mod azure_devops;
@@ -14,6 +15,7 @@ mod cursor_store;
 mod devin_config;
 mod devin_usage;
 mod external_editor;
+mod first_launch;
 mod fs;
 mod gitlab;
 mod harness;
@@ -53,6 +55,7 @@ mod search;
 mod session_store;
 mod skills;
 pub mod ssh_askpass;
+mod swarm;
 mod tool_detail;
 #[cfg(target_os = "macos")]
 mod trackpad_zoom;
@@ -335,6 +338,10 @@ pub fn run() {
             control::control_load,
             control::control_scopes,
             control::control_write_path,
+            swarm::swarm_save,
+            swarm::swarm_list,
+            swarm::swarm_board,
+            swarm::swarm_isolation,
             control::control_attach_worker,
             control::control_authorize_turn,
             control::control_turn_finished,
@@ -524,6 +531,7 @@ pub fn run() {
             rate_limits::fetch_claude_usage,
             rate_limits::fetch_opencode_go_usage,
             devin_usage::fetch_devin_usage,
+            antigravity_usage::fetch_antigravity_usage,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,
@@ -532,6 +540,8 @@ pub fn run() {
             pty::pty_kill_all,
             session_store::session_upsert,
             session_store::session_list_by_project,
+            first_launch::first_launch_discover_projects,
+            first_launch::first_launch_import_sessions,
             session_store::session_rebase_project,
             session_store::session_list_linked,
             session_store::session_usage_turns,

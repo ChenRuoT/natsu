@@ -75,7 +75,7 @@ function scopePath(value: string): string {
   return `${prefix}${parts.join("/")}` || ".";
 }
 
-function projectRelativeScope(
+export function projectRelativeScope(
   value: string,
   cwd: string | undefined,
   assignmentId: string,

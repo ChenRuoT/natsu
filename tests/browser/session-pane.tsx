@@ -29,6 +29,7 @@ Object.assign(window, {
       if (command === "plugin:event|listen") return 0;
       if (command === "plugin:event|unlisten") return;
       if (command === "control_load") return null;
+      if (command === "swarm_list") return [];
       if (command === "session_checkpoint_status") return { files: [] };
       throw new Error(`Unexpected fixture command: ${command}`);
     },

@@ -14,5 +14,10 @@ fn main() {
             std::env::args().skip(2).collect(),
         ));
     }
+    if std::env::args().nth(1).as_deref() == Some("swarm") {
+        std::process::exit(natsu_lib::control_cli::run_swarm(
+            std::env::args().skip(2).collect(),
+        ));
+    }
     natsu_lib::run()
 }

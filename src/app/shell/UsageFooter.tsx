@@ -42,6 +42,7 @@ import {
   type UsageChipVariant,
 } from "./UsageProviderChip";
 import { PiUsage } from "./PiUsage";
+import { isRemoteProjectPath } from "../../features/projects/model/recents";
 import {
   ProviderSignInPanel,
   type ProviderSignInState,
@@ -59,6 +60,19 @@ import {
 
 const CLOCK_MS = 30_000;
 
+/**
+ * Antigravity's quota is read from the local CLI login, which says nothing
+ * about the account a remote host's Antigravity runs under.
+ */
+function localUsageProviders(
+  providers: RateLimitProvider[],
+  project: string | undefined,
+): RateLimitProvider[] {
+  return providers.includes("antigravity") && isRemoteProjectPath(project ?? "")
+    ? providers.filter((provider) => provider !== "antigravity")
+    : providers;
+}
+
 export type UsageFooterSession = {
   id?: string;
   harness: HarnessId;
@@ -68,7 +82,7 @@ export type UsageFooterSession = {
 };
 
 export function UsageFooter({
-  providers,
+  providers: allProviders,
   session,
   project,
   terminals = [],
@@ -104,6 +118,7 @@ export function UsageFooter({
   pressureSlot?: (element: HTMLSpanElement | null) => void;
 }) {
   const t = useT();
+  const providers = localUsageProviders(allProviders, project);
   const opencode = useCachedRateLimits("opencode");
   const showUsage =
     providers.some((provider) => provider !== "opencode") ||
@@ -203,7 +218,7 @@ export function UsageFooter({
  * the tool buttons under a Mono's composer instead of the footer.
  */
 export function UsageChips({
-  providers,
+  providers: allProviders,
   session,
   project,
   onSelectAccount,
@@ -225,10 +240,12 @@ export function UsageChips({
   fallback?: ReactNode;
   variant?: UsageChipVariant;
 }) {
+  const providers = localUsageProviders(allProviders, project);
   const wantClaude = providers.includes("claude");
   const wantCodex = providers.includes("codex");
   const wantOpencode = providers.includes("opencode");
   const wantDevin = providers.includes("devin");
+  const wantAntigravity = providers.includes("antigravity");
   const t = useT();
   const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
@@ -253,6 +270,7 @@ export function UsageChips({
   const cachedCodex = useCachedRateLimits("codex", codexAccountId);
   const opencode = useCachedRateLimits("opencode");
   const devin = useCachedRateLimits("devin");
+  const antigravity = useCachedRateLimits("antigravity");
   const claude = claudeAccountAvailable
     ? cachedClaude
     : unavailableRateLimits("claude", t("shell.usageFooter.removedAccount"));
@@ -275,6 +293,7 @@ export function UsageChips({
       void loadRateLimits("codex", codexAccountId);
     if (wantOpencode) void loadRateLimits("opencode");
     if (wantDevin) void loadRateLimits("devin");
+    if (wantAntigravity) void loadRateLimits("antigravity");
   }, [
     claudeAccountAvailable,
     claudeAccountId,
@@ -284,6 +303,7 @@ export function UsageChips({
     wantCodex,
     wantOpencode,
     wantDevin,
+    wantAntigravity,
   ]);
 
   const refresh = useCallback(() => {
@@ -296,6 +316,8 @@ export function UsageChips({
       jobs.push(loadRateLimits("codex", codexAccountId, true));
     if (wantOpencode) jobs.push(loadRateLimits("opencode", "default", true));
     if (wantDevin) jobs.push(loadRateLimits("devin", "default", true));
+    if (wantAntigravity)
+      jobs.push(loadRateLimits("antigravity", "default", true));
     const run = Promise.allSettled(jobs)
       .then(() => undefined)
       .finally(() => {
@@ -313,6 +335,7 @@ export function UsageChips({
     wantCodex,
     wantOpencode,
     wantDevin,
+    wantAntigravity,
   ]);
 
   useEffect(() => {
@@ -440,7 +463,8 @@ export function UsageChips({
   );
 
   const showOpencodeChip = wantOpencode && opencode.status !== "unavailable";
-  const showUsage = wantClaude || wantCodex || showOpencodeChip || wantDevin;
+  const showUsage =
+    wantClaude || wantCodex || showOpencodeChip || wantDevin || wantAntigravity;
   const claudeAccountProps = accountPicker
     ? {
         accounts: claudeAccounts,
@@ -515,6 +539,15 @@ export function UsageChips({
           project={project}
           variant={variant}
           onReconnect={reconnectDevin}
+        />
+      ) : null}
+      {wantAntigravity ? (
+        // One `agy` login per machine, so there is no account picker either.
+        <UsageProviderChip
+          limits={antigravity}
+          now={now}
+          project={project}
+          variant={variant}
         />
       ) : null}
       <button

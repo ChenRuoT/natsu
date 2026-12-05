@@ -1,4 +1,51 @@
 export const app = {
+  "onboarding.navAppearance": "Appearance",
+  "onboarding.navAgents": "Agents",
+  "onboarding.navProjects": "Projects",
+  "onboarding.title": "Set up Natsu",
+  "onboarding.pauseGarden": "Pause flower animation",
+  "onboarding.playGarden": "Play flower animation",
+  "onboarding.progress": "Setup progress",
+  "onboarding.appearance": "Make it yours",
+  "onboarding.appearanceHint":
+    "Choose your language, font, and colors. Changes appear as you make them.",
+  "onboarding.language": "Language",
+  "onboarding.theme": "Color mode",
+  "onboarding.agents": "Connect local agents",
+  "onboarding.agentsHint":
+    "Choose which installed command-line agents to show in Natsu.",
+  "onboarding.scanningAgents": "Looking for local agents…",
+  "onboarding.noAgents":
+    "No supported local agents were found. You can install one and check again, or set it up later in Settings → Providers.",
+  "onboarding.agentScanError": "Could not check for local agents.",
+  "onboarding.checkAgain": "Check again",
+  "onboarding.signIn": "Sign in…",
+  "onboarding.projects": "Bring your projects",
+  "onboarding.projectsHint":
+    "Choose folders to open. Natsu can recover saved Natsu conversations and import local Codex and Claude Code history for the selected folders.",
+  "onboarding.scanningProjects":
+    "Looking for projects in local conversation history…",
+  "onboarding.noProjects":
+    "No projects were found in local conversation history. You can add a folder below.",
+  "onboarding.projectScanError":
+    "Could not look for past projects. You can still add folders.",
+  "onboarding.addFolder": "Choose folders…",
+  "onboarding.folderError": "Could not open the folder picker.",
+  "onboarding.sessionCount": "{provider} · {count}",
+  "onboarding.projectLimit":
+    "Choose up to {count} projects to open in one setup.",
+  "onboarding.importError":
+    "Conversation import did not complete. Try again or open your folders with the history currently available.",
+  "onboarding.importSummary":
+    "Imported {imported} conversations. {skipped} could not be restored.",
+  "onboarding.importing": "Restoring conversations…",
+  "onboarding.import": "Import and open",
+  "onboarding.openAvailable": "Open folders",
+  "onboarding.finish": "Open Natsu",
+  "onboarding.retry": "Retry",
+  "onboarding.back": "Back",
+  "onboarding.continue": "Continue",
+  "onboarding.skip": "Skip setup",
   "app.App.whatsNewUnavailable":
     "Release notes for this version are not available in this build.",
   "app.App.closeTabUnsaved": "Close this tab with unsaved files?",
@@ -81,6 +128,7 @@ export const app = {
     "The monitored session could not start.",
   "app.App.deliveryUnavailable":
     "Delivery is unavailable. Retry when the agent is ready.",
+  "app.App.swarmPlanningQueued": "Swarm planning will start after the current turn finishes.",
   "app.App.orchestrationPlanningQueued":
     "Orchestration planning will start after the current turn finishes.",
   "app.App.accountHandoffFallback":
@@ -111,6 +159,10 @@ export const app = {
     "The worker or lead branch moved while this task was running. The worker worktree was kept for manual review.",
   "app.App.workerBranchMovedCleanup":
     "The worker or lead branch moved before cleanup. The worker worktree was kept for manual review.",
+  "app.App.swarmStopRunFirst": "Stop the current swarm before preparing another plan.",
+  "app.App.swarmConfirmWait": "Wait for the plan to finish before starting.",
+  "app.App.swarmLeadModelChanged": "The lead model has changed. Switch back to the model shown on this card, or plan again.",
+  "app.App.swarmAutoStartFailed": "Could not start automatically: {error}",
   "app.App.proposalConfirmWait":
     "Wait for the proposal to finish before confirming.",
   "app.App.leadModelChanged":

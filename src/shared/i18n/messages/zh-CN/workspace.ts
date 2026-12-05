@@ -220,6 +220,8 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "terminal.dock.moveTerminal": "移动终端",
   "terminal.dock.hideTerminal": "隐藏终端（{shortcut}）",
   "terminal.dock.moveTerminalMenu": "移动终端",
+  "terminal.shellMenu.label": "新终端使用的 Shell",
+  "terminal.shellMenu.defaultHint": "右键设为默认",
   "artifacts.label.document": "文档",
   "artifacts.label.visual": "可视内容",
   "artifacts.noun.document": "文档",

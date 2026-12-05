@@ -284,7 +284,41 @@ it("does not hold a different terminal behind another one's teardown", async () 
       );
     });
     expect(pty.spawnPty).toHaveBeenCalledTimes(2);
-    expect(pty.spawnPty).toHaveBeenLastCalledWith("second", "/tmp", 80, 24);
+    expect(pty.spawnPty).toHaveBeenLastCalledWith(
+      "second",
+      "/tmp",
+      80,
+      24,
+      undefined,
+    );
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    host.remove();
+  }
+});
+
+it("starts the shell the tab asked for", async () => {
+  const { host, root } = setup();
+  try {
+    await act(async () => {
+      root.render(
+        createElement(TerminalView, {
+          id: "shelled",
+          cwd: "C:/repo",
+          shell: "pwsh",
+          active: true,
+        }),
+      );
+    });
+    expect(pty.spawnPty).toHaveBeenLastCalledWith(
+      "shelled",
+      "C:/repo",
+      80,
+      24,
+      "pwsh",
+    );
   } finally {
     await act(async () => {
       root.unmount();

@@ -62,19 +62,43 @@ import {
   shellPath,
   workspaceIdentity,
   type ControlOutcome,
+  type OrchestrationRun,
+  type OrchestrationTask,
+  type WorkerPreparation,
 } from "../features/orchestration/model/orchestration";
-import { modelsFor } from "../features/sessions/model/models";
+import type { WorkerSpec } from "./model/workerSpec";
+import type { SwarmHost } from "../features/swarm/model/engine";
+import type { SwarmMember, SwarmRun } from "../features/swarm/model/types";
+import {
+  isPickerProviderVisible,
+  modelsFor,
+} from "../features/sessions/model/models";
 import { isHarnessAvailable } from "../integrations/harness/core/availability";
 import {
-  completeOrchestrationProposal,
-  completeOrRepairOrchestrationProposal,
-  orchestrationPlanningPrompt,
-  orchestrationRepairPrompt,
-  proposalBlock,
   validateOrchestrationSettings,
   withOrchestrationProposal,
   type OrchestrationProposal,
 } from "../features/orchestration/model/orchestrationPlan";
+import {
+  completeOrRepairTeamProposal,
+  completeTeamProposal,
+  teamPlanningPrompt,
+  isSwarmProposal,
+  teamProposalBlock,
+  teamRepairPrompt,
+  withCatalog,
+  withTeamProposal,
+  type TeamProposal,
+} from "./model/teamProposal";
+import { swarm } from "../features/swarm/model/engine";
+import { sharedFolder } from "../features/swarm/model/core";
+import {
+  DEFAULT_LIMITS,
+  startsWithoutConfirmation,
+  type SwarmProposal,
+} from "../features/swarm/model/plan";
+import { SwarmActions } from "../features/swarm/ui/SwarmActions";
+import { useAgentTeams } from "../features/sessions/model/agentTeam";
 import { discoverOrchestrationSettings } from "../features/orchestration/model/orchestrationCatalog";
 import {
   attachOrchestrationWorkers,
@@ -169,6 +193,7 @@ import {
   listWorktrees,
   namedWorktreeBranch,
   orchestrationWorktreeBranchName,
+  swarmWorktreeBranchName,
   removeOrchestrationBranch,
   removeOrchestrationWorktree,
   removeWorktree,
@@ -207,7 +232,12 @@ import {
   loadProjectSidebarTab,
   saveProjectSidebarTab,
 } from "../features/settings/model/projectSidebarTab";
-import { HAS_NATIVE_GLASS, IS_MAC } from "../platform/tauri/platform";
+import { HAS_NATIVE_GLASS, IS_MAC, IS_WIN } from "../platform/tauri/platform";
+import {
+  saveDefaultTerminalShell,
+  shellForNewTerminal,
+  type TerminalShell,
+} from "../features/terminal/model/terminalShell";
 import {
   applyUiScale,
   loadUiScale,
@@ -910,7 +940,7 @@ type SubmitOptions = ComposerTurnOptions & {
   planBlockId?: string;
   buildTarget?: PlanBuildTarget;
   managed?: boolean;
-  orchestrationRetry?: OrchestrationProposal;
+  orchestrationRetry?: TeamProposal;
   appRequestId?: string;
   /** An app request that may arrive mid-turn, steering or queuing as one typed here would. */
   followsUp?: boolean;
@@ -1343,11 +1373,8 @@ function Workspace({
     leadId: string;
     workers: OrchestrationWorkerDetail[];
   } | null>(null);
-  const orchestrationRuns = useSyncExternalStore(
-    orchestrator.subscribe,
-    orchestrator.snapshot,
-    orchestrator.snapshot,
-  );
+  // Orchestrator runs and swarms, as the sessions, tabs and sidebar see them.
+  const orchestrationRuns = useAgentTeams();
   const notesEnabled = useSyncExternalStore(
     subscribeNotesEnabled,
     loadNotesEnabled,
@@ -1778,6 +1805,10 @@ function Workspace({
     canForward: false,
   });
   const turnGen = useRef(new Map<string, number>());
+  /** Starts a just-planned swarm when the lead's permission mode allows it. */
+  const autoStartSwarm = useRef<(leadId: string, blockId: string) => void>(
+    () => {},
+  );
   const editedResends = useRef(createEditedResendCoordinator()).current;
   const lastPersisted = useRef(new Map<string, string>());
   const lastBoundProvider = useRef(new Map<string, string>());
@@ -1890,7 +1921,8 @@ function Workspace({
 
   const stopSessionForRemoval = useCallback(
     async (sessionId: string): Promise<Session | undefined> => {
-      await orchestrator.stopForSession(sessionId);
+      await (swarm.stopForSession(sessionId) ??
+        orchestrator.stopForSession(sessionId));
       const open = sessionsRef.current.find(
         (session) => session.id === sessionId,
       );
@@ -2002,7 +2034,14 @@ function Workspace({
     // Only the harnesses already in this window. Probing every installed CLI
     // at boot left unused agents (especially Pi) running in the background.
     const harnesses = [
-      ...new Set(sessionsRef.current.map((session) => session.harness)),
+      ...new Set(
+        sessionsRef.current
+          .filter(
+            (session) =>
+              !isBlankSession(session) || isPickerProviderVisible(session.harness),
+          )
+          .map((session) => session.harness),
+      ),
     ];
     void refreshHarnessCatalogs(harnesses).then(() => {
       setSessions((prev) =>
@@ -2229,7 +2268,10 @@ function Workspace({
    * fresh session would otherwise show only the built-in fallback model
    * until the picker happened to be opened. Idempotent: refreshHarnessCatalogs
    * dedupes via hasLiveCatalog and its inflight map. */
-  const activeHarness = active?.harness;
+  const activeHarness =
+    active && (!isBlankSession(active) || isPickerProviderVisible(active.harness))
+      ? active.harness
+      : undefined;
   useEffect(() => {
     if (!activeHarness || !isLiveHarness(activeHarness)) return;
     void refreshHarnessCatalogs([activeHarness]);
@@ -2244,7 +2286,8 @@ function Workspace({
       usageSource?.harness === "claude" ||
       usageSource?.harness === "codex" ||
       usageSource?.harness === "opencode" ||
-      usageSource?.harness === "devin"
+      usageSource?.harness === "devin" ||
+      usageSource?.harness === "antigravity"
     ) {
       return [usageSource.harness];
     }
@@ -3207,16 +3250,18 @@ function Workspace({
   }, []);
 
   const openProjectTerminal = useCallback(
-    (cwd: string) => {
+    (cwd: string, shell?: TerminalShell) => {
       const workdir = cwd || projectCwdRef.current;
       const projectPath = projectCwdRef.current;
       if (!isLocalProject(projectPath)) return false;
+      const terminalShell = shellForNewTerminal(shell);
       setProjectTerminals((prev) => {
         const existing = findProjectTerminal(prev, projectPath);
         const file = newTerminalFile(
           workdir,
           existing ? nextDockTerminalTitle(existing, workdir) : undefined,
           projectPath,
+          terminalShell,
         );
         if (!existing) {
           return [
@@ -3239,14 +3284,25 @@ function Workspace({
   );
 
   const onOpenTerminal = useCallback(
-    (cwd: string, asWorkspaceTab = false, occupySessionId?: string) => {
+    (
+      cwd: string,
+      asWorkspaceTab = false,
+      occupySessionId?: string,
+      shell?: TerminalShell,
+    ) => {
       const workdir = cwd || terminalCwd;
       if (!isLocalProject(projectCwdRef.current) || !isLocalProject(workdir))
         return;
-      if (openProjectTerminal(workdir)) return;
+      if (openProjectTerminal(workdir, shell)) return;
 
+      const terminalShell = shellForNewTerminal(shell);
       if (asWorkspaceTab || !activeTab) {
-        const file = newTerminalFile(workdir, undefined, sidebarCwd);
+        const file = newTerminalFile(
+          workdir,
+          undefined,
+          sidebarCwd,
+          terminalShell,
+        );
         const tab = newTerminalWorkspaceTab(file);
         appendTab(tab, sidebarCwd);
         setActiveTabId(tab.id);
@@ -3271,6 +3327,7 @@ function Workspace({
         workdir,
         nextTerminalTitle(activeTab, workdir),
         sidebarCwd,
+        terminalShell,
       );
       setTabs((prev) =>
         prev.map((tab) =>
@@ -3287,6 +3344,14 @@ function Workspace({
   const onNewTerminal = useCallback(() => {
     onOpenTerminal(terminalCwd);
   }, [terminalCwd, onOpenTerminal]);
+
+  const onNewTerminalWithShell = useCallback(
+    (shell: TerminalShell, makeDefault: boolean) => {
+      if (makeDefault) saveDefaultTerminalShell(shell);
+      onOpenTerminal(terminalCwd, false, undefined, shell);
+    },
+    [terminalCwd, onOpenTerminal],
+  );
 
   const onNewTerminalInSession = useCallback(
     (sessionId: string) => {
@@ -5175,8 +5240,10 @@ function Workspace({
             const imagePaths = stopped.blocks.flatMap((block) =>
               block.role === "image" && block.image ? [block.image.path] : [],
             );
-            await orchestrator.deleteSession(sessionId, () =>
-              deleteSession(sessionId, imagePaths),
+            await swarm.deleteSession(sessionId, () =>
+              orchestrator.deleteSession(sessionId, () =>
+                deleteSession(sessionId, imagePaths),
+              ),
             );
           },
           replace: (fresh) => {
@@ -5223,6 +5290,7 @@ function Workspace({
       }
       const parentId =
         session.orchestrationLeadId ??
+        swarm.forSession(sessionId)?.leadId ??
         orchestrator.forSession(sessionId)?.leadId;
       if (parentId && parentId !== sessionId) {
         setInspectedWorkerId(sessionId);
@@ -6371,7 +6439,10 @@ function Workspace({
         );
       }
       const run = orchestrator.forSession(sessionId);
-      if (run && ["active", "paused"].includes(run.status)) {
+      if (
+        (run && ["active", "paused"].includes(run.status)) ||
+        swarm.forSession(sessionId)
+      ) {
         throw new Error(
           tNow("app.App.workingCopyOrchestration"),
         );
@@ -7188,10 +7259,9 @@ function Workspace({
       // Output already received belongs before the submitted user message.
       // Flush before reading the session too, since pending errors can settle it.
       flushHarnessEvents();
-      const controlError = orchestrator.submissionError(
-        sessionId,
-        options?.managed,
-      );
+      const controlError =
+        swarm.submissionError(sessionId, options?.managed) ??
+        orchestrator.submissionError(sessionId, options?.managed);
       if (controlError) {
         enqueueHarnessEvent(sessionId, { type: "status", text: controlError });
         flushHarnessEvents();
@@ -7268,12 +7338,17 @@ function Workspace({
         current = { ...current, blocks: editedResend.blocks };
       }
       const intent = options?.intent ?? "default";
-      if (intent === "orchestrate") {
+      const orchestrating = intent === "orchestrate" || intent === "swarm";
+      if (orchestrating) {
         try {
           const run = orchestrator.forSession(sessionId);
           if (run && ["active", "paused"].includes(run.status))
             throw new Error(
               tNow("app.App.proposalStopRunFirst"),
+            );
+          if (swarm.forSession(sessionId))
+            throw new Error(
+              tNow("app.App.swarmStopRunFirst"),
             );
         } catch (error) {
           enqueueHarnessEvent(sessionId, {
@@ -7344,7 +7419,8 @@ function Workspace({
         (intent !== "default" ||
           current.orchestrationLeadId ||
           current.inboxAsk ||
-          orchestrator.run(sessionId))
+          orchestrator.run(sessionId) ||
+          swarm.forLead(sessionId))
       ) {
         enqueueHarnessEvent(sessionId, {
           type: "status",
@@ -7509,7 +7585,7 @@ function Workspace({
         const followUpBehavior =
           current.worktreePreparing ||
           intent === "plan" ||
-          intent === "orchestrate" ||
+          orchestrating ||
           operatorCommand.matched
             ? "queue"
             : // The agent has yielded and only background work is left, which
@@ -7698,26 +7774,38 @@ function Workspace({
       const gen = (turnGen.current.get(sessionId) ?? 0) + 1;
       turnGen.current.set(sessionId, gen);
       const proposalId =
-        intent === "orchestrate" ? crypto.randomUUID() : undefined;
-      let proposalDraft: OrchestrationProposal | undefined = proposalId
-        ? {
-            version: 1,
-            leadId: sessionId,
-            cwd: current.cwd,
-            checkoutCwd: initialWorkCwd,
-            request: harnessText,
-            author: {
-              harness: current.harness,
-              model: current.model,
-              name: resolveModel(current.harness, current.model).name,
-            },
-            settings: { choices: [], maxWorkers: 2 },
-            status: "planning",
-            title: "Orchestration plan",
-            summary: "",
-            tasks: [],
-          }
-        : undefined;
+        orchestrating ? crypto.randomUUID() : undefined;
+      const proposalBase = {
+        version: 1 as const,
+        leadId: sessionId,
+        cwd: current.cwd,
+        checkoutCwd: initialWorkCwd,
+        request: harnessText,
+        author: {
+          harness: current.harness,
+          model: current.model,
+          name: resolveModel(current.harness, current.model).name,
+        },
+        status: "planning" as const,
+        summary: "",
+      };
+      let proposalDraft: TeamProposal | undefined = !proposalId
+        ? undefined
+        : intent === "swarm"
+          ? ({
+              ...proposalBase,
+              kind: "swarm",
+              title: "Swarm plan",
+              choices: [],
+              limits: DEFAULT_LIMITS,
+              members: [],
+            } satisfies SwarmProposal)
+          : ({
+              ...proposalBase,
+              settings: { choices: [], maxWorkers: 2 },
+              title: "Orchestration plan",
+              tasks: [],
+            } satisfies OrchestrationProposal);
       const isFirstTurn = current.blocks.length === 0;
       const placeholderTitle =
         canReplaceSessionTitle(
@@ -7751,7 +7839,7 @@ function Workspace({
         ...(rawCommand ? undefined : userTurnCards(noteCard, card)),
         ...(ciContext ? { ciContext } : {}),
         ...(operatorCommand.matched ? { natsu: true } : {}),
-        ...(intent === "plan" || intent === "orchestrate" ? { intent } : {}),
+        ...(intent === "plan" || orchestrating ? { intent } : {}),
         ...(options?.appRequestId
           ? { appRequestId: options.appRequestId }
           : {}),
@@ -7985,7 +8073,7 @@ function Workspace({
             session.id === sessionId
               ? {
                   ...session,
-                  blocks: [...session.blocks, proposalBlock(proposalId, draft)],
+                  blocks: [...session.blocks, teamProposalBlock(proposalId, draft)],
                 }
               : session,
           ),
@@ -8000,7 +8088,7 @@ function Workspace({
       let controlText = "";
       let proposalText = "";
       let nativeProposalText = "";
-      let completedProposal: OrchestrationProposal | undefined;
+      let completedProposal: TeamProposal | undefined;
       void (async () => {
         let workCwd = initialWorkCwd;
         if (createDraftWorktree) {
@@ -8061,12 +8149,18 @@ function Workspace({
         if (proposalDraft && proposalId) {
           const settings = await discoverOrchestrationSettings();
           if (turnGen.current.get(sessionId) !== gen) return;
-          proposalDraft = { ...proposalDraft, settings };
+          proposalDraft = withCatalog(proposalDraft, settings);
+          if (isSwarmProposal(proposalDraft)) {
+            const cwd = proposalDraft.checkoutCwd ?? proposalDraft.cwd;
+            const isolation = await swarm.isolation(cwd).catch(() => undefined);
+            if (turnGen.current.get(sessionId) !== gen) return;
+            proposalDraft = { ...proposalDraft, isolation };
+          }
           const discovering = proposalDraft;
           setSessions((prev) =>
             prev.map((session) =>
               session.id === sessionId
-                ? withOrchestrationProposal(session, proposalId, discovering)
+                ? withTeamProposal(session, proposalId, discovering)
                 : session,
             ),
           );
@@ -8150,6 +8244,7 @@ function Workspace({
         const pendingEditedEvents: HarnessEvent[] = [];
         const applyTurnEvent = (event: HarnessEvent) => {
           orchestrator.observe(sessionId, event);
+          swarm.observe(sessionId, event);
           if (options?.onSettled && event.type === "message.delta")
             controlText = (controlText + event.text).slice(-20_000);
           if (options?.onSettled && event.type === "message.completed")
@@ -8164,7 +8259,7 @@ function Workspace({
             revealHandoff(wrap.text);
           }
           nudgeOpenEditors(event, workCwd);
-          if (!orchestrator.forSession(sessionId))
+          if (!orchestrator.forSession(sessionId) && !swarm.forSession(sessionId))
             trackSessionEdits(sessionId, workCwd, event);
           const routed = routePlanEvent(event);
           if (routed) enqueueHarnessEvent(sessionId, routed);
@@ -8203,7 +8298,9 @@ function Workspace({
         };
 
         const checkpointTurnId =
-          !current.inboxAsk && !orchestrator.forSession(sessionId)
+          !current.inboxAsk &&
+          !orchestrator.forSession(sessionId) &&
+          !swarm.forSession(sessionId)
             ? await beginSessionTurn(
                 sessionId,
                 workCwd,
@@ -8231,16 +8328,11 @@ function Workspace({
                 });
           const turnPrompt = proposalDraft
             ? options?.orchestrationRetry?.response
-              ? orchestrationRepairPrompt({
-                  ...proposalDraft,
+              ? teamRepairPrompt(proposalDraft, {
                   error: options.orchestrationRetry.error,
                   response: options.orchestrationRetry.response,
                 })
-              : orchestrationPlanningPrompt(
-                  prompt,
-                  proposalDraft.settings,
-                  proposalDraft.checkoutCwd ?? proposalDraft.cwd,
-                )
+              : teamPlanningPrompt(proposalDraft, prompt)
             : intent === "plan" && !rawCommand
               ? planTurnPrompt(prompt)
               : prompt;
@@ -8259,9 +8351,11 @@ function Workspace({
                 runtimeMode: current.runtimeMode,
                 ephemeral: current.ephemeral === true,
                 codexStore: mono ? "mono" : undefined,
+                swarmControl: swarm.control(sessionId),
                 controlsAgents:
                   operatorAccess ||
-                  orchestrator.run(sessionId)?.status === "active",
+                  orchestrator.run(sessionId)?.status === "active" ||
+                  swarm.leads(sessionId),
                 ...(editedProviderTurnId
                   ? { providerTurnId: editedProviderTurnId }
                   : {}),
@@ -8313,19 +8407,21 @@ function Workspace({
               runtimeMode: current.runtimeMode,
               ephemeral: current.ephemeral === true,
               codexStore: mono ? "mono" : undefined,
-              intent: intent === "orchestrate" ? "plan" : intent,
+              intent: orchestrating ? "plan" : intent,
               // A /operator user turn enables app access for this thread;
               // orchestration leads retain their separate control access.
+              swarmControl: swarm.control(sessionId),
               controlsAgents:
                 operatorAccess ||
-                orchestrator.run(sessionId)?.status === "active",
+                orchestrator.run(sessionId)?.status === "active" ||
+                swarm.leads(sessionId),
               appAccess: operatorAccess,
               text,
               attachments: turnAttachments,
               ...(editedResend ? { onAccepted: acceptEditedResend } : {}),
               onEvent: routeTurnEvent,
             });
-          let sendText = orchestrator.prompt(
+          let sendText = swarm.prompt(sessionId, orchestrator.prompt(
             sessionId,
             inboxAskPrompt(
               rawCommand ? undefined : current.inboxAsk,
@@ -8338,7 +8434,7 @@ function Workspace({
                   )
                 : turnPrompt,
             ),
-          );
+          ));
           if (monoRotation) {
             if (current.harness === "codex" && current.providerSessionId) {
               await migrateMonoCodexSession({
@@ -8427,7 +8523,7 @@ function Workspace({
           }
           acceptEditedResend();
           if (proposalDraft && !providerFailureSeen) {
-            completedProposal = await completeOrRepairOrchestrationProposal(
+            completedProposal = await completeOrRepairTeamProposal(
               proposalDraft,
               nativeProposalText || proposalText,
               async (repairPrompt) => {
@@ -8513,12 +8609,12 @@ function Workspace({
                 isProviderFailureText(lastAssistantTextInTurn(stopped));
               const finalized =
                 proposalDraft && proposalId
-                  ? withOrchestrationProposal(
+                  ? withTeamProposal(
                       stopped,
                       proposalId,
                       completedProposal && !providerFailed && buildSucceeded
                         ? completedProposal
-                        : completeOrchestrationProposal(
+                        : completeTeamProposal(
                             proposalDraft,
                             nativeProposalText || proposalText,
                             providerFailed || !buildSucceeded
@@ -8571,6 +8667,14 @@ function Workspace({
             if (finished && !isHabitRun(sessionId))
               void announceSessionFinished(finished, visible);
           }, 0);
+          if (proposalId && proposalDraft && isSwarmProposal(proposalDraft)) {
+            const blockId = proposalId;
+            // After the finished card has rendered into sessionsRef.
+            window.setTimeout(
+              () => autoStartSwarm.current(sessionId, blockId),
+              0,
+            );
+          }
           notifyReviewChanged(sessionId);
           notifyGitChanged();
           nudgeWorkspace(workCwd);
@@ -8598,10 +8702,10 @@ function Workspace({
                   worktreePreparing: undefined,
                 };
                 return proposalId && proposalDraft
-                  ? withOrchestrationProposal(
+                  ? withTeamProposal(
                       stopped,
                       proposalId,
-                      completeOrchestrationProposal(
+                      completeTeamProposal(
                         proposalDraft,
                         "",
                         controlOutcome.error,
@@ -9329,6 +9433,7 @@ function Workspace({
         session.busy ||
         block?.role !== "plan" ||
         !!block.orchestration ||
+        !!block.swarm ||
         !block.text.trim() ||
         block.plan?.status === "streaming" ||
         block.plan?.status === "building" ||
@@ -9566,10 +9671,14 @@ function Workspace({
         ? queuedMessageForSubmit(session, messageId, "steer")
         : undefined;
       if (!session || !message) return;
-      if (message.intent === "orchestrate" && session.busy) {
+      if ((message.intent === "orchestrate" || message.intent === "swarm") && session.busy) {
         enqueueHarnessEvent(sessionId, {
           type: "status",
-          text: tNow("app.App.orchestrationPlanningQueued"),
+          text: tNow(
+            message.intent === "swarm"
+              ? "app.App.swarmPlanningQueued"
+              : "app.App.orchestrationPlanningQueued",
+          ),
         });
         flushHarnessEvents();
         return;
@@ -10619,10 +10728,12 @@ function Workspace({
             runtimeMode: current.runtimeMode,
             ephemeral: current.ephemeral === true,
             codexStore: isMonoSession(sessionId) ? "mono" : undefined,
+            swarmControl: swarm.control(sessionId),
             controlsAgents:
               isMonoSession(sessionId) ||
               operatorEnabledInThread(current.blocks) ||
-              orchestrator.run(sessionId)?.status === "active",
+              orchestrator.run(sessionId)?.status === "active" ||
+              swarm.leads(sessionId),
             onEvent: (event) => {
               if (turnGen.current.get(sessionId) !== gen) return;
               enqueueHarnessEvent(sessionId, event);
@@ -10666,7 +10777,9 @@ function Workspace({
         return;
       }
       if (!managed) {
-        const stopping = orchestrator.stopForSession(sessionId);
+        const stopping =
+          swarm.stopForSession(sessionId)?.then(() => undefined) ??
+          orchestrator.stopForSession(sessionId);
         if (stopping) {
           void stopping.catch(console.error);
           return stopping;
@@ -10836,7 +10949,9 @@ function Workspace({
     (sessionId: string) => {
       const parentId =
         sessionsRef.current.find((session) => session.id === sessionId)
-          ?.orchestrationLeadId ?? orchestrator.forSession(sessionId)?.leadId;
+          ?.orchestrationLeadId ??
+        swarm.forSession(sessionId)?.leadId ??
+        orchestrator.forSession(sessionId)?.leadId;
       if (parentId && parentId !== sessionId) {
         setInspectedWorkerId(sessionId);
         if (!focusOpenSession(parentId)) void onSelectHistorySession(parentId);
@@ -10862,373 +10977,431 @@ function Workspace({
   }, [tabs, activeTabId, orchestrationRuns]);
 
   useLayoutEffect(() => {
-    orchestrator.bind({
-      session: (id) => sessionsRef.current.find((session) => session.id === id),
+    // Worker primitives both team engines share: checkouts and turns.
+    const prepareWorker = async (task: WorkerSpec): Promise<WorkerPreparation> => {
+      const projectCwd = task.projectCwd;
+      const leadCheckoutCwd = task.leadCheckoutCwd;
+      const lead = sessionsRef.current.find(
+        (session) => session.id === task.leadId,
+      );
+      if (!lead) throw new Error(tNow("app.App.leadSessionMissing"));
+      const workspace =
+        task.shared
+          ? workspaceIdentity(projectCwd, leadCheckoutCwd)
+          : task.workspace
+            ? await listWorktrees(leadCheckoutCwd).then((listed) => {
+                const tree = listed.worktrees.find(
+                  (entry) =>
+                    pathKey(entry.path) ===
+                    pathKey(task.workspace!.checkoutCwd),
+                );
+                if (!tree)
+                  throw new Error(
+                    tNow("app.App.workerWorktreeMissing"),
+                  );
+                return workspaceIdentity(
+                  projectCwd,
+                  tree.path,
+                  tree.branch ?? task.workspace!.branch,
+                );
+              })
+            : await createOrchestrationWorktree(
+                leadCheckoutCwd,
+                task.branch,
+              ).then((tree) =>
+                workspaceIdentity(
+                  projectCwd,
+                  tree.path,
+                  tree.branch ?? undefined,
+                ),
+              );
+      const checkoutCwd = workspace.checkoutCwd;
+      const scratchDir = await invoke<string>("control_attach_worker", {
+        leadId: task.leadId,
+        sessionId: task.sessionId,
+      });
+      const existing = sessionsRef.current.find(
+        (session) => session.id === task.sessionId,
+      );
+      if (existing) {
+        if (
+          existing.harness !== task.harness ||
+          existing.model !== task.model ||
+          !sameProjectPath(existing.cwd, projectCwd) ||
+          (!existing.worktreeRemoved &&
+            !sameProjectPath(sessionWorkCwd(existing), checkoutCwd))
+        )
+          throw new Error(
+            tNow("app.App.workerConfigChanged"),
+          );
+        // The lead's runtime mode governs its agents, including across a
+        // change mid-run: auto stays auto, supervised asks the lead.
+        const synced = {
+          ...existing,
+          cwd: projectCwd,
+          worktreeCwd: sameProjectPath(projectCwd, checkoutCwd)
+            ? undefined
+            : checkoutCwd,
+          branch: workspace.branch,
+          worktreeRemoved: false,
+          runtimeMode: lead.runtimeMode,
+          orchestrationLeadId: task.leadId,
+        };
+        await upsertSession(synced);
+        const next = sessionsRef.current.map((session) =>
+          session.id === synced.id ? synced : session,
+        );
+        sessionsRef.current = next;
+        setSessions(next);
+        return { scratchDir, workspace };
+      }
+      const restored = await getSession(task.sessionId);
+      if (
+        restored &&
+        (restored.harness !== task.harness || restored.model !== task.model)
+      )
+        throw new Error(
+          tNow("app.App.workerModelMismatch"),
+        );
+      const fresh = {
+        ...newSession(task.harness, projectCwd, task.model, lead.runtimeMode),
+        ...(sameProjectPath(projectCwd, checkoutCwd)
+          ? {}
+          : { worktreeCwd: checkoutCwd, branch: workspace.branch }),
+        ...(task.modelSettings
+          ? {
+              modelSettings: mergeModelSettings(
+                resolveModel(task.harness, task.model),
+                task.modelSettings,
+              ),
+            }
+          : {}),
+      };
+      const base = restored
+        ? {
+            ...restored,
+            busy: false,
+            cwd: projectCwd,
+            worktreeCwd: sameProjectPath(projectCwd, checkoutCwd)
+              ? undefined
+              : checkoutCwd,
+            branch: sameProjectPath(projectCwd, checkoutCwd)
+              ? undefined
+              : workspace.branch,
+            worktreeRemoved: false,
+            runtimeMode: lead.runtimeMode,
+          }
+        : {
+            ...fresh,
+            id: task.sessionId,
+            title: task.title,
+          };
+      const worker = { ...base, orchestrationLeadId: task.leadId };
+      if (worker.providerSessionId)
+        bindHarnessSession(
+          worker.harness,
+          worker.id,
+          worker.providerSessionId,
+          sessionWorkCwd(worker),
+          worker.providerAccountId,
+          worker.blocks,
+        );
+      await upsertSession(worker);
+      const next = [...sessionsRef.current, worker];
+      sessionsRef.current = next;
+      setSessions(next);
+      // Workers belong to the lead's agent panel; no workspace tab is created.
+      return { scratchDir, workspace };
+    };
+
+    const integrateWorker = async (task: WorkerSpec) => {
+      const fromCwd = task.workspace?.checkoutCwd;
+      if (!fromCwd)
+        throw new Error(tNow("app.App.workerCheckoutMissing"));
+      const session = sessionsRef.current.find(
+        (entry) => entry.id === task.sessionId,
+      );
+      if (session)
+        await Promise.all(
+          sessionChildHarnesses(session).map((harness) =>
+            stopHarnessSession(harness, task.sessionId),
+          ),
+        );
+      await invoke("harness_kill", { sessionId: task.sessionId });
+      await invoke("control_turn_finished", { sessionId: task.sessionId });
+      await flushSessionCheckpoint(task.sessionId);
+      const listed = await listWorktrees(task.leadCheckoutCwd);
+      const workerTree = listed.worktrees.find((tree) =>
+        sameProjectPath(tree.path, fromCwd),
+      );
+      const leadTree = listed.worktrees.find((tree) =>
+        sameProjectPath(tree.path, task.leadCheckoutCwd),
+      );
+      if (!workerTree || !leadTree)
+        throw new Error(
+          tNow("app.App.workerCheckoutUnregistered"),
+        );
+      if (workerTree.head !== leadTree.head)
+        throw new Error(
+          tNow("app.App.workerBranchMovedRunning"),
+        );
+      return applySessionCheckpoint(
+        task.sessionId,
+        fromCwd,
+        task.leadCheckoutCwd,
+      );
+    };
+
+    const cleanupWorker = async (task: WorkerSpec, onlyIfUnchanged: boolean) => {
+      const workspace = task.workspace;
+      if (!workspace || workspace.kind !== "worktree") return true;
+      const path = workspace.checkoutCwd;
+      await flushSessionCheckpoint(task.sessionId);
+      const listed = await listWorktrees(task.leadCheckoutCwd);
+      const exists = listed.worktrees.some(
+        (tree) => pathKey(tree.path) === pathKey(path),
+      );
+      if (!exists && onlyIfUnchanged) return false;
+      const workerTree = listed.worktrees.find(
+        (tree) => pathKey(tree.path) === pathKey(path),
+      );
+      const leadTree = listed.worktrees.find((tree) =>
+        sameProjectPath(tree.path, task.leadCheckoutCwd),
+      );
+      if (
+        exists &&
+        (!workerTree || !leadTree || workerTree.head !== leadTree.head)
+      ) {
+        if (onlyIfUnchanged) return false;
+        throw new Error(
+          tNow("app.App.workerBranchMovedCleanup"),
+        );
+      }
+      if (onlyIfUnchanged) {
+        const safe = await sessionCheckpointCleanupSafe(task.sessionId, path);
+        if (!safe) return false;
+      } else if (exists) {
+        // Re-verify immediately before destructive cleanup. The operation is
+        // idempotent, so this also finishes a partially applied integration.
+        await applySessionCheckpoint(
+          task.sessionId,
+          path,
+          task.leadCheckoutCwd,
+        );
+      }
+
+      if (exists) {
+        onStop(task.sessionId, true);
+        const session = sessionsRef.current.find(
+          (entry) => entry.id === task.sessionId,
+        );
+        if (session) {
+          await Promise.all(
+            sessionChildHarnesses(session).map((harness) =>
+              stopHarnessSession(harness, task.sessionId),
+            ),
+          );
+        }
+        await invoke("harness_kill", { sessionId: task.sessionId });
+        await invoke("control_turn_finished", {
+          sessionId: task.sessionId,
+        });
+        await flushSessionWrites();
+        checkOpenWorktreeFiles(path);
+        const removed = await removeOrchestrationWorktree(
+          task.leadCheckoutCwd,
+          path,
+        );
+        const affected = new Set([task.sessionId, ...removed.sessionIds]);
+        sessionsRef.current = sessionsRef.current.map((session) =>
+          affected.has(session.id)
+            ? detachSessionWorktree(session, removed.projectCwd, path)
+            : session,
+        );
+        setSessions(sessionsRef.current);
+        const detachSummary = (entry: SessionSummary) =>
+          affected.has(entry.id)
+            ? detachSessionWorktree(entry, removed.projectCwd, path)
+            : entry;
+        setHistory((current) => current.map(detachSummary));
+        setStoredLinkedSessions((current) => current.map(detachSummary));
+        if (session)
+          await Promise.allSettled(
+            sessionChildHarnesses(session).map((harness) =>
+              forgetHarnessSession(harness, task.sessionId),
+            ),
+          );
+      } else {
+        const detached = sessionsRef.current.find(
+          (entry) => entry.id === task.sessionId,
+        );
+        if (detached && !detached.worktreeRemoved) {
+          const next = detachSessionWorktree(
+            detached,
+            task.projectCwd,
+            path,
+          );
+          sessionsRef.current = sessionsRef.current.map((entry) =>
+            entry.id === task.sessionId ? next : entry,
+          );
+          setSessions(sessionsRef.current);
+          if (shouldPersistSession(next)) await upsertSession(next);
+        }
+      }
+      if (workspace.branch)
+        await removeOrchestrationBranch(
+          task.leadCheckoutCwd,
+          workspace.branch,
+        );
+      await forgetSessionCheckpoint(task.sessionId);
+      notifyReviewChanged(task.sessionId);
+      return true;
+    };
+
+    const turns: Pick<
+      SwarmHost,
+      "submit" | "steer" | "respondApproval" | "answerQuestion" | "stop"
+    > = {
+    submit: (id, text, done) => {
+      void submitWithSettlement({
+        submit: (onSettled) => {
+          let acceptance: SubmissionAcceptance = false;
+          // Commit an immediate turn before another scheduler update. A
+          // deferred submission flushes its own turn after synchronization.
+          flushSync(() => {
+            acceptance = submitSession(id, text, [], {
+              managed: true,
+              onSettled,
+            });
+          });
+          return acceptance;
+        },
+        onSettled: done,
+        rejectionMessage:
+          "The selected agent session could not accept this turn.",
+      }).catch(console.error);
+    },
+    steer: async (id, text) => {
+      flushHarnessEvents();
+      const session = sessionsRef.current.find((entry) => entry.id === id);
+      if (!session) throw new Error("This agent is no longer available");
+      if (!session.busy)
+        throw new Error(
+          "This agent is not running a turn; send it a fresh one with message.",
+        );
+      if (
+        !isLiveHarness(session.harness) ||
+        !canSteerHarness(session.harness)
+      )
+        throw new Error(
+          `${session.harness} cannot take guidance mid-turn. Wait for the turn to finish, then use message.`,
+        );
+      // Record it on the worker before dispatch, so its own transcript shows
+      // why it changed course even if the harness call then fails.
+      const next = sessionsRef.current.map((entry) =>
+        entry.id === id ? appendSteerUser(entry, text) : entry,
+      );
+      sessionsRef.current = next;
+      setSessions(next);
+      await steerHarnessTurn({
+        harness: session.harness,
+        sessionId: id,
+        cwd: sessionWorkCwd(session),
+        model: session.model,
+        modelSettings: session.modelSettings,
+        text,
+      });
+    },
+    respondApproval: (id, requestId, decision) => {
+      const session = sessionsRef.current.find((entry) => entry.id === id);
+      if (session)
+        respondHarnessApproval(session.harness, id, requestId, decision);
+    },
+    answerQuestion: (id, requestId, reply) => {
+      const session = sessionsRef.current.find((entry) => entry.id === id);
+      if (session)
+        respondHarnessQuestion(session.harness, id, requestId, reply);
+    },
+    stop: async (id) => {
+      const session = sessionsRef.current.find((entry) => entry.id === id);
+      onStop(id, true);
+      try {
+        if (session)
+          await Promise.all(
+            sessionChildHarnesses(session).map((harness) =>
+              stopHarnessSession(harness, id),
+            ),
+          );
+      } finally {
+        // Also reap processes left behind by a renderer reload, before the
+        // corresponding session has been restored in this window.
+        await invoke("harness_kill", { sessionId: id });
+        await invoke("control_turn_finished", { sessionId: id });
+      }
+    },
+    };
+
+    const taskSpec = (
+      run: OrchestrationRun,
+      task: OrchestrationTask,
+    ): WorkerSpec => ({
+      leadId: run.leadId,
+      projectCwd: orchestrationProjectCwd(run),
+      leadCheckoutCwd: orchestrationCheckoutCwd(run),
+      branch: orchestrationWorktreeBranchName(task.id),
+      sessionId: task.sessionId,
+      title: task.title,
+      harness: task.harness,
+      model: task.model,
+      modelSettings: task.modelSettings,
+      shared: task.workspacePolicy === "shared",
+      workspace: task.workspace,
+    });
+    const memberSpec = (run: SwarmRun, member: SwarmMember): WorkerSpec => ({
+      leadId: run.leadId,
+      projectCwd: run.workspace.projectCwd,
+      leadCheckoutCwd: run.workspace.checkoutCwd,
+      branch: swarmWorktreeBranchName(member.name, member.sessionId),
+      sessionId: member.sessionId,
+      title: member.name,
+      harness: member.harness,
+      model: member.model,
+      modelSettings: member.modelSettings,
+      // Read-only members, and every member of a swarm outside Git, use the
+      // lead's folder.
+      shared: member.files.length === 0 || sharedFolder(run),
+      workspace: member.workspace,
+    });
+    const sessions = {
+      session: (id: string) => sessionsRef.current.find((session) => session.id === id),
       sessions: () => sessionsRef.current,
       choices: () =>
         HARNESSES.filter(isHarnessAvailable).map((harness) => ({
           harness,
           models: modelsFor(harness).map(({ id, name }) => ({ id, name })),
         })),
-      createWorker: async (run, task) => {
-        const projectCwd = orchestrationProjectCwd(run);
-        const leadCheckoutCwd = orchestrationCheckoutCwd(run);
-        const lead = sessionsRef.current.find(
-          (session) => session.id === run.leadId,
-        );
-        if (!lead) throw new Error(tNow("app.App.leadSessionMissing"));
-        const workspace =
-          task.workspacePolicy === "shared"
-            ? workspaceIdentity(projectCwd, leadCheckoutCwd)
-            : task.workspace
-              ? await listWorktrees(leadCheckoutCwd).then((listed) => {
-                  const tree = listed.worktrees.find(
-                    (entry) =>
-                      pathKey(entry.path) ===
-                      pathKey(task.workspace!.checkoutCwd),
-                  );
-                  if (!tree)
-                    throw new Error(
-                      tNow("app.App.workerWorktreeMissing"),
-                    );
-                  return workspaceIdentity(
-                    projectCwd,
-                    tree.path,
-                    tree.branch ?? task.workspace!.branch,
-                  );
-                })
-              : await createOrchestrationWorktree(
-                  leadCheckoutCwd,
-                  orchestrationWorktreeBranchName(task.id),
-                ).then((tree) =>
-                  workspaceIdentity(
-                    projectCwd,
-                    tree.path,
-                    tree.branch ?? undefined,
-                  ),
-                );
-        const checkoutCwd = workspace.checkoutCwd;
-        const scratchDir = await invoke<string>("control_attach_worker", {
-          leadId: run.leadId,
-          sessionId: task.sessionId,
-        });
-        const existing = sessionsRef.current.find(
-          (session) => session.id === task.sessionId,
-        );
-        if (existing) {
-          if (
-            existing.harness !== task.harness ||
-            existing.model !== task.model ||
-            !sameProjectPath(existing.cwd, projectCwd) ||
-            (!existing.worktreeRemoved &&
-              !sameProjectPath(sessionWorkCwd(existing), checkoutCwd))
-          )
-            throw new Error(
-              tNow("app.App.workerConfigChanged"),
-            );
-          // The lead's runtime mode governs its agents, including across a
-          // change mid-run: auto stays auto, supervised asks the lead.
-          const synced = {
-            ...existing,
-            cwd: projectCwd,
-            worktreeCwd: sameProjectPath(projectCwd, checkoutCwd)
-              ? undefined
-              : checkoutCwd,
-            branch: workspace.branch,
-            worktreeRemoved: false,
-            runtimeMode: lead.runtimeMode,
-            orchestrationLeadId: run.leadId,
-          };
-          await upsertSession(synced);
-          const next = sessionsRef.current.map((session) =>
-            session.id === synced.id ? synced : session,
-          );
-          sessionsRef.current = next;
-          setSessions(next);
-          return { scratchDir, workspace };
-        }
-        const restored = await getSession(task.sessionId);
-        if (
-          restored &&
-          (restored.harness !== task.harness || restored.model !== task.model)
-        )
-          throw new Error(
-            tNow("app.App.workerModelMismatch"),
-          );
-        const fresh = {
-          ...newSession(task.harness, projectCwd, task.model, lead.runtimeMode),
-          ...(sameProjectPath(projectCwd, checkoutCwd)
-            ? {}
-            : { worktreeCwd: checkoutCwd, branch: workspace.branch }),
-          ...(task.modelSettings
-            ? {
-                modelSettings: mergeModelSettings(
-                  resolveModel(task.harness, task.model),
-                  task.modelSettings,
-                ),
-              }
-            : {}),
-        };
-        const base = restored
-          ? {
-              ...restored,
-              busy: false,
-              cwd: projectCwd,
-              worktreeCwd: sameProjectPath(projectCwd, checkoutCwd)
-                ? undefined
-                : checkoutCwd,
-              branch: sameProjectPath(projectCwd, checkoutCwd)
-                ? undefined
-                : workspace.branch,
-              worktreeRemoved: false,
-              runtimeMode: lead.runtimeMode,
-            }
-          : {
-              ...fresh,
-              id: task.sessionId,
-              title: task.title,
-            };
-        const worker = { ...base, orchestrationLeadId: run.leadId };
-        if (worker.providerSessionId)
-          bindHarnessSession(
-            worker.harness,
-            worker.id,
-            worker.providerSessionId,
-            sessionWorkCwd(worker),
-            worker.providerAccountId,
-            worker.blocks,
-          );
-        await upsertSession(worker);
-        const next = [...sessionsRef.current, worker];
-        sessionsRef.current = next;
-        setSessions(next);
-        // Workers belong to the lead's agent panel; no workspace tab is created.
-        return { scratchDir, workspace };
-      },
-      integrateWorker: async (run, task) => {
-        const fromCwd = task.workspace?.checkoutCwd;
-        if (!fromCwd)
-          throw new Error(tNow("app.App.workerCheckoutMissing"));
-        const session = sessionsRef.current.find(
-          (entry) => entry.id === task.sessionId,
-        );
-        if (session)
-          await Promise.all(
-            sessionChildHarnesses(session).map((harness) =>
-              stopHarnessSession(harness, task.sessionId),
-            ),
-          );
-        await invoke("harness_kill", { sessionId: task.sessionId });
-        await invoke("control_turn_finished", { sessionId: task.sessionId });
-        await flushSessionCheckpoint(task.sessionId);
-        const listed = await listWorktrees(orchestrationCheckoutCwd(run));
-        const workerTree = listed.worktrees.find((tree) =>
-          sameProjectPath(tree.path, fromCwd),
-        );
-        const leadTree = listed.worktrees.find((tree) =>
-          sameProjectPath(tree.path, orchestrationCheckoutCwd(run)),
-        );
-        if (!workerTree || !leadTree)
-          throw new Error(
-            tNow("app.App.workerCheckoutUnregistered"),
-          );
-        if (workerTree.head !== leadTree.head)
-          throw new Error(
-            tNow("app.App.workerBranchMovedRunning"),
-          );
-        return applySessionCheckpoint(
-          task.sessionId,
-          fromCwd,
-          orchestrationCheckoutCwd(run),
-        );
-      },
-      cleanupWorker: async (run, task, onlyIfUnchanged) => {
-        const workspace = task.workspace;
-        if (!workspace || workspace.kind !== "worktree") return true;
-        const path = workspace.checkoutCwd;
-        await flushSessionCheckpoint(task.sessionId);
-        const listed = await listWorktrees(orchestrationCheckoutCwd(run));
-        const exists = listed.worktrees.some(
-          (tree) => pathKey(tree.path) === pathKey(path),
-        );
-        if (!exists && onlyIfUnchanged) return false;
-        const workerTree = listed.worktrees.find(
-          (tree) => pathKey(tree.path) === pathKey(path),
-        );
-        const leadTree = listed.worktrees.find((tree) =>
-          sameProjectPath(tree.path, orchestrationCheckoutCwd(run)),
-        );
-        if (
-          exists &&
-          (!workerTree || !leadTree || workerTree.head !== leadTree.head)
-        ) {
-          if (onlyIfUnchanged) return false;
-          throw new Error(
-            tNow("app.App.workerBranchMovedCleanup"),
-          );
-        }
-        if (onlyIfUnchanged) {
-          const safe = await sessionCheckpointCleanupSafe(task.sessionId, path);
-          if (!safe) return false;
-        } else if (exists) {
-          // Re-verify immediately before destructive cleanup. The operation is
-          // idempotent, so this also finishes a partially applied integration.
-          await applySessionCheckpoint(
-            task.sessionId,
-            path,
-            orchestrationCheckoutCwd(run),
-          );
-        }
-
-        if (exists) {
-          onStop(task.sessionId, true);
-          const session = sessionsRef.current.find(
-            (entry) => entry.id === task.sessionId,
-          );
-          if (session) {
-            await Promise.all(
-              sessionChildHarnesses(session).map((harness) =>
-                stopHarnessSession(harness, task.sessionId),
-              ),
-            );
-          }
-          await invoke("harness_kill", { sessionId: task.sessionId });
-          await invoke("control_turn_finished", {
-            sessionId: task.sessionId,
-          });
-          await flushSessionWrites();
-          checkOpenWorktreeFiles(path);
-          const removed = await removeOrchestrationWorktree(
-            orchestrationCheckoutCwd(run),
-            path,
-          );
-          const affected = new Set([task.sessionId, ...removed.sessionIds]);
-          sessionsRef.current = sessionsRef.current.map((session) =>
-            affected.has(session.id)
-              ? detachSessionWorktree(session, removed.projectCwd, path)
-              : session,
-          );
-          setSessions(sessionsRef.current);
-          const detachSummary = (entry: SessionSummary) =>
-            affected.has(entry.id)
-              ? detachSessionWorktree(entry, removed.projectCwd, path)
-              : entry;
-          setHistory((current) => current.map(detachSummary));
-          setStoredLinkedSessions((current) => current.map(detachSummary));
-          if (session)
-            await Promise.allSettled(
-              sessionChildHarnesses(session).map((harness) =>
-                forgetHarnessSession(harness, task.sessionId),
-              ),
-            );
-        } else {
-          const detached = sessionsRef.current.find(
-            (entry) => entry.id === task.sessionId,
-          );
-          if (detached && !detached.worktreeRemoved) {
-            const next = detachSessionWorktree(
-              detached,
-              orchestrationProjectCwd(run),
-              path,
-            );
-            sessionsRef.current = sessionsRef.current.map((entry) =>
-              entry.id === task.sessionId ? next : entry,
-            );
-            setSessions(sessionsRef.current);
-            if (shouldPersistSession(next)) await upsertSession(next);
-          }
-        }
-        if (workspace.branch)
-          await removeOrchestrationBranch(
-            orchestrationCheckoutCwd(run),
-            workspace.branch,
-          );
-        await forgetSessionCheckpoint(task.sessionId);
-        notifyReviewChanged(task.sessionId);
-        return true;
-      },
-      submit: (id, text, done) => {
-        void submitWithSettlement({
-          submit: (onSettled) => {
-            let acceptance: SubmissionAcceptance = false;
-            // Commit an immediate turn before another scheduler update. A
-            // deferred submission flushes its own turn after synchronization.
-            flushSync(() => {
-              acceptance = submitSession(id, text, [], {
-                managed: true,
-                onSettled,
-              });
-            });
-            return acceptance;
-          },
-          onSettled: done,
-          rejectionMessage:
-            "The selected agent session could not accept this turn.",
-        }).catch(console.error);
-      },
-      steer: async (id, text) => {
-        flushHarnessEvents();
-        const session = sessionsRef.current.find((entry) => entry.id === id);
-        if (!session) throw new Error("This agent is no longer available");
-        if (!session.busy)
-          throw new Error(
-            "This agent is not running a turn; send it a fresh one with message.",
-          );
-        if (
-          !isLiveHarness(session.harness) ||
-          !canSteerHarness(session.harness)
-        )
-          throw new Error(
-            `${session.harness} cannot take guidance mid-turn. Wait for the turn to finish, then use message.`,
-          );
-        // Record it on the worker before dispatch, so its own transcript shows
-        // why it changed course even if the harness call then fails.
-        const next = sessionsRef.current.map((entry) =>
-          entry.id === id ? appendSteerUser(entry, text) : entry,
-        );
-        sessionsRef.current = next;
-        setSessions(next);
-        await steerHarnessTurn({
-          harness: session.harness,
-          sessionId: id,
-          cwd: sessionWorkCwd(session),
-          model: session.model,
-          modelSettings: session.modelSettings,
-          text,
-        });
-      },
-      respondApproval: (id, requestId, decision) => {
-        const session = sessionsRef.current.find((entry) => entry.id === id);
-        if (session)
-          respondHarnessApproval(session.harness, id, requestId, decision);
-      },
-      answerQuestion: (id, requestId, reply) => {
-        const session = sessionsRef.current.find((entry) => entry.id === id);
-        if (session)
-          respondHarnessQuestion(session.harness, id, requestId, reply);
-      },
-      stop: async (id) => {
-        const session = sessionsRef.current.find((entry) => entry.id === id);
-        onStop(id, true);
-        try {
-          if (session)
-            await Promise.all(
-              sessionChildHarnesses(session).map((harness) =>
-                stopHarnessSession(harness, id),
-              ),
-            );
-        } finally {
-          // Also reap processes left behind by a renderer reload, before the
-          // corresponding session has been restored in this window.
-          await invoke("harness_kill", { sessionId: id });
-          await invoke("control_turn_finished", { sessionId: id });
-        }
-      },
+    };
+    orchestrator.bind({
+      ...sessions,
+      ...turns,
+      createWorker: (run, task) => prepareWorker(taskSpec(run, task)),
+      integrateWorker: (run, task) => integrateWorker(taskSpec(run, task)),
+      cleanupWorker: (run, task, onlyIfUnchanged) =>
+        cleanupWorker(taskSpec(run, task), onlyIfUnchanged),
+    });
+    swarm.bind({
+      ...sessions,
+      ...turns,
+      prepare: (run, member) => prepareWorker(memberSpec(run, member)),
+      merge: (run, member) => integrateWorker(memberSpec(run, member)),
+      discard: (run, member, onlyIfUnchanged) =>
+        cleanupWorker(memberSpec(run, member), onlyIfUnchanged),
     });
   }, [checkOpenWorktreeFiles, submitSession, onStop, flushHarnessEvents]);
 
   useEffect(() => {
     orchestrator.sync();
+    swarm.sync();
   }, [sessions]);
 
   const stopSessionRef = useRef(onStop);
@@ -11246,6 +11419,13 @@ function Workspace({
       input: Record<string, unknown>;
     }>("natsu-control-request", ({ payload }) => {
       const handle = async () => {
+        if (payload.namespace === "swarm")
+          return swarm.handle(
+            payload.sessionId,
+            payload.requestId,
+            payload.action,
+            payload.input,
+          );
         if (payload.namespace === "control") {
           return orchestrator.handle(
             payload.sessionId,
@@ -11263,7 +11443,8 @@ function Workspace({
           !source ||
           source.inboxAsk ||
           source.orchestrationLeadId ||
-          orchestrator.run(source.id)
+          orchestrator.run(source.id) ||
+          swarm.forLead(source.id)
         )
           throw new Error("This session cannot use the Natsu app CLI");
         const key = `${source.id}:${payload.requestId}`;
@@ -11480,7 +11661,8 @@ function Workspace({
                 !target ||
                 target.orchestrationLeadId ||
                 !canAccessProject(target.cwd) ||
-                orchestrator.run(id)
+                orchestrator.run(id) ||
+                swarm.forLead(id)
               )
                 throw new Error("Session is unavailable in this project");
               const rememberFollowUp = () => {
@@ -11551,7 +11733,8 @@ function Workspace({
                 !target ||
                 target.orchestrationLeadId ||
                 !canAccessProject(target.cwd) ||
-                orchestrator.run(id)
+                orchestrator.run(id) ||
+                swarm.forLead(id)
               )
                 throw new Error("Session is unavailable in this project");
               const previous = target.blocks.find(
@@ -11914,6 +12097,123 @@ function Workspace({
       updateOrchestrationCard,
     ],
   );
+  const swarmCard = (leadId: string, blockId: string) =>
+    sessionsRef.current
+      .find((entry) => entry.id === leadId)
+      ?.blocks.find((block) => block.id === blockId)?.swarm;
+  const updateSwarmCard = useCallback(
+    (leadId: string, blockId: string, proposal: SwarmProposal) => {
+      const next = sessionsRef.current.map((session) =>
+        session.id === leadId
+          ? withTeamProposal(session, blockId, proposal)
+          : session,
+      );
+      sessionsRef.current = next;
+      setSessions(next);
+      return next.find((session) => session.id === leadId);
+    },
+    [],
+  );
+  const swarmActions = useMemo(
+    () => ({
+      openAgents: queueWorkerPanes,
+      update: (leadId: string, blockId: string, edited: SwarmProposal) => {
+        const session = sessionsRef.current.find((entry) => entry.id === leadId);
+        const proposal = swarmCard(leadId, blockId);
+        if (
+          !session ||
+          session.busy ||
+          proposal?.status !== "ready" ||
+          confirmingOrchestration.current.has(leadId)
+        )
+          return;
+        // The discovered catalog stays authoritative; members and limits are the user's.
+        updateSwarmCard(leadId, blockId, {
+          ...proposal,
+          limits: edited.limits,
+          members: edited.members,
+        });
+      },
+      confirm: async (leadId: string, blockId: string, auto?: RuntimeMode) => {
+        if (confirmingOrchestration.current.has(leadId)) return;
+        confirmingOrchestration.current.add(leadId);
+        let proposal: SwarmProposal | undefined;
+        try {
+          await swarm.hydrate(leadId);
+          const session = sessionsRef.current.find((entry) => entry.id === leadId);
+          proposal = swarmCard(leadId, blockId);
+          if (!session || session.busy || proposal?.status !== "ready")
+            throw new Error(tNow("app.App.swarmConfirmWait"));
+          if (
+            session.harness !== proposal.author.harness ||
+            session.model !== proposal.author.model
+          )
+            throw new Error(
+              tNow("app.App.swarmLeadModelChanged"),
+            );
+          proposal = {
+            ...proposal,
+            error: undefined,
+            ...(auto ? { autoStarted: auto } : {}),
+          };
+          const starting = updateSwarmCard(leadId, blockId, {
+            ...proposal,
+            status: "starting",
+          })!;
+          // Save the edited card before anything can execute.
+          await upsertSession(starting);
+          await swarm.start(leadId, blockId, proposal);
+          updateSwarmCard(leadId, blockId, { ...proposal, status: "approved" });
+        } catch (error) {
+          if (proposal)
+            updateSwarmCard(leadId, blockId, {
+              ...proposal,
+              status: "ready",
+              autoStarted: undefined,
+            });
+          throw error;
+        } finally {
+          confirmingOrchestration.current.delete(leadId);
+        }
+      },
+      retry: (leadId: string, blockId: string) => {
+        const session = sessionsRef.current.find((entry) => entry.id === leadId);
+        const proposal = swarmCard(leadId, blockId);
+        if (!session || session.busy || !proposal) return;
+        onSubmit(leadId, proposal.request, [], {
+          intent: "swarm",
+          orchestrationRetry: proposal,
+        });
+      },
+    }),
+    [queueWorkerPanes, onSubmit, updateSwarmCard],
+  );
+
+  autoStartSwarm.current = (leadId, blockId) => {
+    const lead = sessionsRef.current.find((entry) => entry.id === leadId);
+    const proposal = swarmCard(leadId, blockId);
+    // The mode the lead is in now, when the plan is ready; a switch back to a
+    // confirming mode during planning shows the card.
+    if (
+      !lead ||
+      lead.busy ||
+      proposal?.status !== "ready" ||
+      !startsWithoutConfirmation(lead.runtimeMode, proposal.isolation)
+    )
+      return;
+    void swarmActions
+      .confirm(leadId, blockId, lead.runtimeMode)
+      .catch((error: unknown) => {
+        const card = swarmCard(leadId, blockId);
+        if (card?.status === "ready")
+          updateSwarmCard(leadId, blockId, {
+            ...card,
+            error: tNow("app.App.swarmAutoStartFailed", {
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          });
+      });
+  };
 
   const onSelectLiveAgent = useCallback(
     (sessionId: string) => {
@@ -14176,6 +14476,7 @@ function Workspace({
   return (
     <SessionStateContext.Provider value={sessionState}>
     <OrchestrationActions.Provider value={orchestrationActions}>
+    <SwarmActions.Provider value={swarmActions}>
       <OrchestrationWorkers.Provider value={orchestrationWorkers}>
         <div
           className={`workspace-background flex h-full flex-col text-content ${
@@ -14323,6 +14624,9 @@ function Workspace({
                                     onSizePaint={paintDockSize}
                                     onSizeCommit={commitDockSize}
                                     onAddTerminal={onNewTerminal}
+                                    onAddTerminalWithShell={
+                                      IS_WIN ? onNewTerminalWithShell : undefined
+                                    }
                                     onSelectTerminal={onSelectProjectTerminal}
                                     onCloseTerminal={onCloseProjectTerminal}
                                     onCloseOtherTerminals={
@@ -14817,6 +15121,7 @@ function Workspace({
         </div>
         <TranscriptPoolOutlet pool={transcriptPool} />
       </OrchestrationWorkers.Provider>
+    </SwarmActions.Provider>
     </OrchestrationActions.Provider>
     </SessionStateContext.Provider>
   );

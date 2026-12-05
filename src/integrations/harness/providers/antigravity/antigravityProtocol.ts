@@ -12,8 +12,6 @@ import {
 } from "../../core/preview";
 import { acpAgentInfo } from "../../core/acpSubagents";
 
-export type AntigravityModeId = "default" | "auto_edit" | "yolo";
-
 export type AntigravityPermissionRequest = {
   title: string;
   kind?: string;
@@ -39,21 +37,43 @@ export function antigravityPromptBlocks(
   return promptBlocks(text, attachments);
 }
 
-/** The raw .par locates sibling resources relative to its process directory. */
-export function antigravitySpawnCwd(binary: string, fallback: string): string {
-  const separator = Math.max(binary.lastIndexOf("/"), binary.lastIndexOf("\\"));
-  return separator >= 0 ? binary.slice(0, separator + 1) : fallback;
-}
-
 export function antigravityModeId(
   runtimeMode: RuntimeMode,
-  planning = false,
-): AntigravityModeId {
-  // No native plan mode. Use default and deny non-read permissions on the client.
-  if (planning) return "default";
-  if (runtimeMode === "full-access") return "yolo";
-  if (runtimeMode === "auto-accept-edits") return "auto_edit";
-  return "default";
+  planning: boolean,
+  advertised: string[],
+): string | undefined {
+  const preferred = planning ? "plan" : runtimeMode === "auto-accept-edits"
+    ? "accept-edits" : runtimeMode === "auto" ? "auto" : "default";
+  return [preferred, "default"].find((mode) => advertised.includes(mode));
+}
+
+export function readAntigravityModes(raw: unknown) {
+  const modes = asRecord(raw);
+  return {
+    current: typeof modes?.currentModeId === "string" ? modes.currentModeId : undefined,
+    available: Array.isArray(modes?.availableModes)
+      ? modes.availableModes.flatMap((mode) => {
+          const id = asRecord(mode)?.id;
+          return typeof id === "string" ? [id] : [];
+        })
+      : [],
+  };
+}
+
+export function antigravitySessionCapabilities(raw: unknown) {
+  const capabilities = asRecord(asRecord(raw)?.agentCapabilities);
+  const session = asRecord(capabilities?.sessionCapabilities);
+  return {
+    resume: session?.resume === true || asRecord(session?.resume) != null,
+    load: capabilities?.loadSession === true || session?.load === true || asRecord(session?.load) != null,
+  };
+}
+
+export function isMissingAntigravitySession(error: unknown): boolean {
+  return error instanceof Error && (
+    /\b(?:unknown|no such|could not find) (?:session|conversation)\b/i.test(error.message) ||
+    /\b(?:session|conversation)(?:\s+\S+){0,3}\s+(?:not found|does not exist)\b/i.test(error.message)
+  );
 }
 
 export function autoPermissionOption(

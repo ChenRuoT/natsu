@@ -14,6 +14,7 @@ import {
   loadThemePreference,
   loadThemeSaturation,
 } from "../settings/model/appearance";
+import { initUiFont } from "../settings/model/uiFont";
 import { QuickGitPopup } from "./ui/QuickGitPopup";
 import { QuickComposer } from "./ui/QuickComposer";
 import "../../styles/index.css";
@@ -37,6 +38,7 @@ function applyAppearance() {
 }
 
 applyAppearance();
+initUiFont();
 installNativeContextMenuGuard();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

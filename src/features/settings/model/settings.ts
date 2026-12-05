@@ -398,6 +398,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
       "classic focused new preview sidebar navigation tabs inset workspace card rounded floating linear frame",
   },
   {
+    id: "interface-font",
+    section: "appearance",
+    label: "Interface font",
+    keywords: "font family typography sans serif typeface",
+  },
+  {
     id: "interface-scale",
     section: "appearance",
     label: "Interface scale",
