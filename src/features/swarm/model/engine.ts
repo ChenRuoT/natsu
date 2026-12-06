@@ -8,8 +8,10 @@ import { pendingApprovalForSession } from "../../notifications/model/approvalToa
 import type { UserQuestionReply } from "../../sessions/model/userQuestion";
 import {
   orchestrationPathKey,
+  pathsOutsideScopes,
   sameCheckout,
   scopesOverlap,
+  shellNote,
   shellPath,
 } from "../../orchestration/model/orchestration";
 import { projectRelativeScope } from "../../orchestration/model/orchestrationPlan";
@@ -68,6 +70,11 @@ export type SwarmHost = {
     member: SwarmMember,
     onlyIfUnchanged: boolean,
   ): Promise<boolean>;
+  /**
+   * Record a writer's own checkout as it is now and list the absolute paths
+   * it changed there, whichever tool or shell command changed them.
+   */
+  changes(run: SwarmRun, member: SwarmMember): Promise<string[]>;
   submit(id: string, text: string, done: (outcome: TurnOutcome) => void): void;
   stop(id: string): Promise<void>;
   steer(id: string, text: string): Promise<void>;
@@ -588,15 +595,49 @@ export class SwarmEngine {
     }
   }
 
+  /**
+   * Files a writer changed in its own checkout outside its write scope. Tool
+   * events only report structured edits; this sees shell writes as well.
+   */
+  private async strayChanges(run: SwarmRun, found: SwarmMember): Promise<string[]> {
+    if (readOnly(found) || sharedFolder(run) || !found.workspace || !found.writeScopes)
+      return [];
+    try {
+      const outside = await pathsOutsideScopes(
+        await this.requireHost().changes(run, found),
+        found.writeScopes,
+        (path) => this.store.resolvePath(path),
+      );
+      const root = `${orchestrationPathKey(found.workspace.checkoutCwd)}/`;
+      return outside.map((path) => {
+        const key = orchestrationPathKey(path);
+        return key.startsWith(root) ? path.slice(root.length - key.length) : path;
+      });
+    } catch (error) {
+      // The merge checks again and refuses what it cannot verify.
+      console.error("Could not check a swarm member's checkout", error);
+      return [];
+    }
+  }
+
   private async settle(runId: string, name: string, turnId: string, outcome: TurnOutcome) {
-    // A turn settles while paused too, so its reply is never lost.
-    const before = this.run(runId);
-    const turn = before && member(before, name);
-    if (turn?.state !== "running" || turn.turn?.id !== turnId) return;
+    // Only the turn still in flight settles; a stopped or paused one does not.
+    const inFlight = () => {
+      const run = this.run(runId);
+      const found = run && member(run, name);
+      return run && found?.state === "running" && found.turn?.id === turnId
+        ? { run, found, turn: found.turn }
+        : undefined;
+    };
+    if (!inFlight()) return;
     await Promise.all(this.writeChecks.get(turnId) ?? []);
-    const run = this.run(runId);
-    const found = run && member(run, name);
-    if (!run || found?.state !== "running" || found.turn?.id !== turnId) return;
+    const ended = inFlight();
+    if (!ended) return;
+    const stray =
+      outcome.status === "completed" ? await this.strayChanges(ended.run, ended.found) : [];
+    const at = inFlight();
+    if (!at) return;
+    const { run, found } = at;
     this.writeChecks.delete(turnId);
     const now = this.clock();
     let next: SwarmRun;
@@ -608,9 +649,18 @@ export class SwarmEngine {
         );
       next = withMember(addPost(run, name, replyPost(run, found, outcome.text), now), name, {
         state: "idle",
-        seen: found.turn.through,
+        seen: at.turn.through,
         turn: undefined,
         turns: found.turns + 1,
+        // Its reply is posted either way; the lead hears why it is stopped.
+        ...(stray.length
+          ? {
+              state: "stopped" as const,
+              stoppedBy: "boundary" as const,
+              stoppedAt: now,
+              note: `its checkout changes ${stray.slice(0, 8).join(", ")}, outside its files (${found.files.join(", ")}). Its checkout was kept as it is.`,
+            }
+          : {}),
       });
     } catch (error) {
       next = withMember(run, name, {
@@ -619,7 +669,7 @@ export class SwarmEngine {
         stoppedAt: now,
         note: messageOf(error),
         // Posts already in its conversation are not new mail next time.
-        seen: Math.max(found.seen, found.turn.through),
+        seen: Math.max(found.seen, at.turn.through),
         turn: undefined,
       });
     }
@@ -953,8 +1003,10 @@ export class SwarmEngine {
   prompt(id: string, text: string): string {
     const run = this.forLead(id);
     if (run?.status !== "active") return text;
+    const command = `${shellPath(run.cli)} swarm`;
     return `${text}\n\n${leadRuntime(run, {
-      command: `${shellPath(run.cli)} swarm`,
+      command,
+      note: shellNote(command),
       mcp: this.host?.session(id)?.harness === "codex",
     })}`;
   }

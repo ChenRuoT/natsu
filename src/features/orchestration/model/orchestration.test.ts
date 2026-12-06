@@ -8,6 +8,7 @@ import {
   type ControlOutcome,
   type OrchestrationHost,
   type OrchestrationRun,
+  shellNote,
   shellPath,
 } from "./orchestration";
 import { newSession } from "../../sessions/model/session";
@@ -1221,9 +1222,16 @@ describe("local orchestration", () => {
     expect(shellPath("C:/Program Files/Natsu/natsu.exe")).toBe(
       '"C:/Program Files/Natsu/natsu.exe"',
     );
-    expect(shellPath("C:\\Tools\\natsu.exe")).toBe(
-      "C:\\Tools\\natsu.exe",
+    // Git Bash would eat the backslashes of a bare Windows path.
+    expect(shellPath("C:\\Tools\\natsu.exe")).toBe("C:/Tools/natsu.exe");
+    expect(shellPath("C:\\Program Files\\Natsu\\natsu.exe")).toBe(
+      '"C:/Program Files/Natsu/natsu.exe"',
     );
+    expect(shellNote("C:/Tools/natsu.exe control")).toContain("Out-String");
+    expect(shellNote('"C:/Program Files/Natsu/natsu.exe" control')).toContain(
+      "& before",
+    );
+    expect(shellNote("/Applications/Natsu.app/Contents/MacOS/natsu")).toBe("");
     // A backslash escapes in a POSIX shell, so bare would rewrite the path.
     expect(shellPath("/Users/a\\b/Natsu")).toBe("'/Users/a\\b/Natsu'");
     expect(shellPath("/Users/it's/Natsu")).toBe(

@@ -6,6 +6,8 @@ import {
   leadRuntime,
   leadWake,
   leadWakeText,
+  MAX_BOARD,
+  MAX_POST,
   memberTurn,
   mentions,
   meter,
@@ -76,6 +78,31 @@ describe("Swarm core", () => {
     ).toEqual(["parser", "lead"]);
   });
 
+  it("does not read code or longer tokens as mentions", () => {
+    const known = new Set(["types", "app", "param", "lead", "parser"]);
+    expect(
+      mentions(
+        [
+          "Installed @types/node and kept @app.route as it was.",
+          "```py\n@app\ndef handler(): ...\n```",
+          "The `@param` tag is documented. Over to you, @parser.",
+          "@lead请看一下",
+        ].join("\n"),
+        known,
+      ),
+    ).toEqual(["parser", "lead"]);
+  });
+
+  it("refuses a post that would outgrow what the swarm can save", () => {
+    let run = swarmOf([mate("parser")]);
+    const long = "x".repeat(MAX_POST);
+    for (let index = 0; index < MAX_BOARD / MAX_POST; index++)
+      run = addPost(run, "lead", { to: ["parser"], text: long }, at);
+    expect(() => addPost(run, "lead", { to: ["parser"], text: "one more" }, at)).toThrow(
+      /at most 2000000 characters/,
+    );
+  });
+
   it("delivers posts by mention, to all, and to watchers, never back to the author", () => {
     let run = swarmOf([mate("parser"), mate("tests", { watches: ["parser"] }), mate("docs")]);
     run = addPost(run, "parser", { to: ["lead"], text: "Done with the lexer" }, at);
@@ -115,6 +142,10 @@ describe("Swarm core", () => {
     expect(wanted(run, parser)).toBe(false);
     expect(wanted(run, docs)).toBe(false);
     expect(wanted(run, tests)).toBe(false);
+    // A post to everyone is not a decision to restart a stopped member.
+    run = addPost(run, "lead", { to: ["all"], text: "Status?" }, at);
+    expect(wanted(run, run.members[1])).toBe(false);
+    expect(wanted(run, run.members[2])).toBe(true);
     run = addPost(run, "user", { to: ["tests"], text: "Try again" }, at);
     expect(wanted(run, run.members[1])).toBe(true);
     expect(wanted(run, mate("x", { retry: "resume" }))).toBe(true);

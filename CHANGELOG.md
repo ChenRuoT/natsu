@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Swarm and Orchestrator**: merging an agent's worktree failed with "This worker has no recoverable change checkpoint", so a swarm could not merge or finish and its worktrees were never removed. An agent's checkout is now recorded when it is created and compared as a whole before a merge.
+- **Swarm**: changes outside a member's write scope are found when its turn ends and refused at merge, including ones made by shell commands; a post to `@all` no longer restarts a stopped member; `@` inside code or longer tokens (`@types/node`) is no longer read as a mention.
+- On Windows, the lead's control command is given with forward slashes, which Git Bash needs, with a note on reading its output from PowerShell.
+
 ## [0.1.0-alpha.1] - 2026-12-05
 
 First prerelease of Natsu, an independent continuation of Monocode. The version restarts at 0.1.0; the entries below this one are the upstream Monocode history.

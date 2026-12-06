@@ -58,6 +58,8 @@ function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "
   sessions.set("lead", session("lead"));
   const turns: { id: string; text: string; done: (outcome: TurnOutcome) => void }[] = [];
   const saved: SwarmRun[] = [];
+  /** What a writer's checkout holds when its turn ends. */
+  const changed: string[] = [];
   const host: SwarmHost = {
     session: (id) => session(id),
     sessions: () => [...sessions.values()],
@@ -70,6 +72,7 @@ function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "
     })),
     merge: vi.fn(async () => ({ files: ["src/parse.ts"] })),
     discard: vi.fn(async () => true),
+    changes: vi.fn(async () => changed),
     submit: vi.fn((id, text, done) => {
       turns.push({ id, text, done });
     }),
@@ -101,7 +104,7 @@ function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "
     turns.splice(turns.indexOf(turn), 1);
     turn.done({ status: "completed", text });
   };
-  return { engine, host, store, turns, saved, run, pending, finish, session: sessions };
+  return { engine, host, store, turns, saved, run, pending, finish, changed, session: sessions };
 }
 
 describe("Swarm engine", () => {
@@ -226,6 +229,30 @@ describe("Swarm engine", () => {
     expect(swarm.pending(parser.sessionId)).toHaveLength(2);
     expect(swarm.pending(parser.sessionId)[1].text).toContain("Keep to src/parse.ts");
     expect(swarm.pending(parser.sessionId)[1].text).not.toContain("#1 lead");
+  });
+
+  it("stops a writer whose checkout holds changes outside its files when its turn ends", async () => {
+    const swarm = fixture();
+    await swarm.engine.start("lead", "plan", proposal);
+    await flush();
+    const parser = swarm.run().members[0];
+    // No tool event reported this one: a shell command wrote it.
+    swarm.changed.push("/wt/parser/src/parse.ts", "/wt/parser/package.json");
+    swarm.finish(parser.sessionId, "Done. @lead");
+    await flush();
+    expect(swarm.host.changes).toHaveBeenCalledOnce();
+    expect(swarm.run().posts.at(-1)).toMatchObject({ from: "parser", to: ["lead"] });
+    expect(swarm.run().members[0]).toMatchObject({ state: "stopped", stoppedBy: "boundary", turns: 1 });
+    expect(swarm.run().members[0].note).toMatch(/changes package\.json, outside its files \(src\/parse\.ts\)/);
+    expect(swarm.pending("lead").at(-1)!.text).toContain("parser was stopped at a boundary");
+    await expect(swarm.engine.act("plan", "merge", { member: "parser" })).rejects.toThrow(
+      /stopped at a boundary/,
+    );
+    // The read-only reviewer has no checkout of its own to check.
+    const reviewId = swarm.run().members[1].sessionId;
+    swarm.finish(reviewId, "Seen.");
+    await flush();
+    expect(swarm.host.changes).toHaveBeenCalledOnce();
   });
 
   it("raises the budget only by the user's hand and pauses when saving fails", async () => {

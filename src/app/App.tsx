@@ -59,6 +59,7 @@ import {
   orchestrationCheckoutCwd,
   orchestrationProjectCwd,
   orchestrator,
+  pathsOutsideScopes,
   shellPath,
   workspaceIdentity,
   type ControlOutcome,
@@ -437,12 +438,14 @@ import {
   finishSessionTurn,
   applySessionCheckpoint,
   captureSessionCheckpoint,
+  ensureSessionCheckpoint,
   forgetSessionCheckpoint,
   flushSessionCheckpoint,
   keepSessionChanges,
   notifyReviewChanged,
   prepareSessionCheckpoint,
   sessionCheckpointCleanupSafe,
+  syncWorkerCheckpoint,
 } from "../features/sessions/model/checkpoint";
 import { notifyDirsChanged } from "../features/files/model/fileTree";
 import {
@@ -11008,13 +11011,21 @@ function Workspace({
             : await createOrchestrationWorktree(
                 leadCheckoutCwd,
                 task.branch,
-              ).then((tree) =>
-                workspaceIdentity(
+              ).then(async (tree) => {
+                const created = workspaceIdentity(
                   projectCwd,
                   tree.path,
                   tree.branch ?? undefined,
-                ),
-              );
+                );
+                // The baseline every later change in this checkout is
+                // measured against: without it nothing can be integrated.
+                await forgetSessionCheckpoint(task.sessionId);
+                await ensureSessionCheckpoint(
+                  task.sessionId,
+                  created.checkoutCwd,
+                );
+                return created;
+              });
       const checkoutCwd = workspace.checkoutCwd;
       const scratchDir = await invoke<string>("control_attach_worker", {
         leadId: task.leadId,
@@ -11145,6 +11156,20 @@ function Workspace({
         throw new Error(
           tNow("app.App.workerBranchMovedRunning"),
         );
+      // The checkout is this agent's alone: record all of it, whichever tool
+      // or shell command wrote it, and let only its own files through.
+      const changed = await syncWorkerCheckpoint(task.sessionId, fromCwd);
+      const outside = task.scopes
+        ? await pathsOutsideScopes(changed, task.scopes, (path) =>
+            invoke<string>("control_write_path", { path }),
+          )
+        : [];
+      if (outside.length)
+        throw new Error(
+          tNow("app.App.workerChangedOutsideScope", {
+            files: outside.slice(0, 8).join(", "),
+          }),
+        );
       return applySessionCheckpoint(
         task.sessionId,
         fromCwd,
@@ -11178,6 +11203,11 @@ function Workspace({
         );
       }
       if (onlyIfUnchanged) {
+        // A failed sync leaves the checkpoint unverifiable, which keeps it.
+        if (exists)
+          await syncWorkerCheckpoint(task.sessionId, path).catch(
+            () => undefined,
+          );
         const safe = await sessionCheckpointCleanupSafe(task.sessionId, path);
         if (!safe) return false;
       } else if (exists) {
@@ -11356,6 +11386,7 @@ function Workspace({
       modelSettings: task.modelSettings,
       shared: task.workspacePolicy === "shared",
       workspace: task.workspace,
+      scopes: task.writeScopes,
     });
     const memberSpec = (run: SwarmRun, member: SwarmMember): WorkerSpec => ({
       leadId: run.leadId,
@@ -11371,6 +11402,7 @@ function Workspace({
       // lead's folder.
       shared: member.files.length === 0 || sharedFolder(run),
       workspace: member.workspace,
+      scopes: member.writeScopes,
     });
     const sessions = {
       session: (id: string) => sessionsRef.current.find((session) => session.id === id),
@@ -11396,6 +11428,13 @@ function Workspace({
       merge: (run, member) => integrateWorker(memberSpec(run, member)),
       discard: (run, member, onlyIfUnchanged) =>
         cleanupWorker(memberSpec(run, member), onlyIfUnchanged),
+      changes: async (run, member) =>
+        member.workspace && !memberSpec(run, member).shared
+          ? syncWorkerCheckpoint(
+              member.sessionId,
+              member.workspace.checkoutCwd,
+            )
+          : [],
     });
   }, [checkOpenWorktreeFiles, submitSession, onStop, flushHarnessEvents]);
 

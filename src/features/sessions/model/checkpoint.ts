@@ -191,6 +191,19 @@ export function applySessionCheckpoint(
   );
 }
 
+/**
+ * Record an isolated worker's checkout as it is now, however its files were
+ * changed. Resolves to the absolute paths the worker changed.
+ */
+export function syncWorkerCheckpoint(
+  sessionId: string,
+  cwd: string,
+): Promise<string[]> {
+  return enqueueCheckpoint(sessionId, () =>
+    invoke<string[]>("session_checkpoint_sync_worker", { sessionId, cwd }),
+  );
+}
+
 /** True only when the checkout still matches its seeded, pre-worker state. */
 export function sessionCheckpointCleanupSafe(
   sessionId: string,

@@ -287,6 +287,10 @@ test("a real Swarm implements and verifies the durations spec", async () => {
       if (workingPatch(from, file).trim()) git(repo, ["apply", "--whitespace=nowarn", join(ROOT, file)]);
       return { files: changedFiles(repo) };
     },
+    async changes(_run, member) {
+      const checkout = member.workspace!.checkoutCwd;
+      return changedFiles(checkout).map((file) => `${checkout}/${file}`);
+    },
     async discard(_run, member, onlyIfUnchanged) {
       const checkout = member.workspace!.checkoutCwd;
       if (onlyIfUnchanged && changedFiles(checkout).length) return false;
