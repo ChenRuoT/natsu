@@ -290,7 +290,8 @@ Actions, with the JSON object each one takes:
            whole board is also a Markdown file whose path every turn shows.
   post     {"to":["parser","all"],"text":"...","quiet":false}
            Post as the lead. It wakes the members it reaches unless quiet;
-           a member Natsu or you stopped wakes again only for your post.
+           a member Natsu or you stopped wakes again only when your post
+           names it.
   add      {"name":"tests","role":"One line","brief":"First post",
             "harness":"<id>","model":"<id>","files":["tests"],
             "watches":["parser"],"wake":true}

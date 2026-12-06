@@ -138,6 +138,25 @@ export function orchestrationPathKey(value: string): string {
 const scopeContains = (scope: string, path: string) =>
   path === scope || path.startsWith(scope.endsWith("/") ? scope : `${scope}/`);
 
+/**
+ * The paths that lie outside every scope. `resolve` canonicalizes a reported
+ * path as the scopes were; one that cannot be resolved counts as outside.
+ */
+export async function pathsOutsideScopes(
+  paths: string[],
+  scopes: string[],
+  resolve: (path: string) => Promise<string>,
+): Promise<string[]> {
+  const keys = scopes.map(orchestrationPathKey);
+  const outside: string[] = [];
+  for (const path of paths) {
+    const key = await resolve(path).then(orchestrationPathKey, () => undefined);
+    if (!key || !keys.some((scope) => scopeContains(scope, key)))
+      outside.push(path);
+  }
+  return outside;
+}
+
 export function scopesOverlap(a: string[], b: string[]): boolean {
   return a.some((left) => {
     const leftKey = orchestrationPathKey(left);
@@ -233,7 +252,18 @@ export function shellPath(path: string): string {
     return /^[A-Za-z0-9._/:-]+$/.test(path)
       ? path
       : `'${path.replace(/'/g, `'\\''`)}'`;
-  return /[\s"]/.test(path) ? `"${path.replace(/"/g, "")}"` : path;
+  // Forward slashes: a POSIX shell on Windows (Git Bash) eats backslashes.
+  const slashed = path.replace(/\\/g, "/");
+  return /[\s"]/.test(slashed) ? `"${slashed.replace(/"/g, "")}"` : slashed;
+}
+
+/**
+ * The desktop app is not a console program on Windows: started bare from
+ * PowerShell it prints nothing and sets no exit code.
+ */
+export function shellNote(command: string): string {
+  if (!/^"?[A-Za-z]:\//.test(command)) return "";
+  return ` From PowerShell, pipe each call to Out-String to read its output${command.startsWith('"') ? ", and put & before the quoted path" : ""}.`;
 }
 /** Map the lead's chosen option IDs onto the worker's own question shape. */
 function questionAnswers(
@@ -830,7 +860,7 @@ export class Orchestrator {
     const run = this.run(id);
     if (!run || run.status !== "active") return prompt;
     const cli = `${shellPath(run.cli)} control`;
-    return `${prompt}\n\n<natsu_orchestration>\nYou are the lead of a local Natsu run. Coordinate the user's task using ${cli}. Run \`${cli} --help\` before your first command; it documents every action, its exact JSON fields and the retry rule. Credentials are already in your environment; never print them.\nEach call prints one JSON line and exits non-zero unless "ok" is true; read the "error" text, it says what to do next. Unknown JSON fields are rejected rather than ignored, so fix the field name instead of guessing. If a call fails before reaching Natsu, retry it with the "requestId" from that response so the work is never queued twice.\nUse list to discover allowed harness/model IDs. Delegate bounded tasks with project-relative files (directories reserve their descendants), self-contained prompts and dependsOn task IDs. Use the checkout selected for this run. You may read and plan; leave project file edits to workers. Never start workers outside this CLI. Workers with overlapping files are queued. For project-wide validation, generators or broad formatting, assign a separate task with files ["."] and wait for other workers to finish. Workers must never commit, push, switch branches or write outside the selected checkout. If the user requested those final operations, review and integrate every worker, call finish, then perform the explicitly authorized finalization yourself from the lead checkout.\nAgents never prompt the user. When one needs an approval or answers a question, list, get and wait report it as needsInput on that task, and you decide with respond or answer; it stays stopped until you do. Judge the request against the task you assigned, and put it to the user in this conversation only when the call is genuinely theirs.\nSteer a running agent with steer to correct its course without losing its work; use message only once it has stopped. Read results with get or wait; completed means a turn finished, not that the work passed review. Review the actual changes, message a worker for fixes, and use review to accept each completed task. A scope-blocked worker is isolated to that task: use message if it should stay within its existing scope, retry with corrected project-relative files if the assignment was too narrow, or cancel it if no longer needed. Never expand scope merely to excuse an unexpected write. Call finish only when required work and combined validation are complete. You receive worker results automatically when idle; use bounded wait calls while supervising. If the run is paused, list/get/wait remain readable and explain the reason. Stop polling, report that reason, and ask the user to click Resume; Resume automatically continues interrupted workers from their retained checkouts. Do not expose credentials, create worktrees, switch branches or silently escalate worker permissions.\n</natsu_orchestration>`;
+    return `${prompt}\n\n<natsu_orchestration>\nYou are the lead of a local Natsu run. Coordinate the user's task using ${cli}. Run \`${cli} --help\` before your first command; it documents every action, its exact JSON fields and the retry rule.${shellNote(cli)} Credentials are already in your environment; never print them.\nEach call prints one JSON line and exits non-zero unless "ok" is true; read the "error" text, it says what to do next. Unknown JSON fields are rejected rather than ignored, so fix the field name instead of guessing. If a call fails before reaching Natsu, retry it with the "requestId" from that response so the work is never queued twice.\nUse list to discover allowed harness/model IDs. Delegate bounded tasks with project-relative files (directories reserve their descendants), self-contained prompts and dependsOn task IDs. Use the checkout selected for this run. You may read and plan; leave project file edits to workers. Never start workers outside this CLI. Workers with overlapping files are queued. For project-wide validation, generators or broad formatting, assign a separate task with files ["."] and wait for other workers to finish. Workers must never commit, push, switch branches or write outside the selected checkout. If the user requested those final operations, review and integrate every worker, call finish, then perform the explicitly authorized finalization yourself from the lead checkout.\nAgents never prompt the user. When one needs an approval or answers a question, list, get and wait report it as needsInput on that task, and you decide with respond or answer; it stays stopped until you do. Judge the request against the task you assigned, and put it to the user in this conversation only when the call is genuinely theirs.\nSteer a running agent with steer to correct its course without losing its work; use message only once it has stopped. Read results with get or wait; completed means a turn finished, not that the work passed review. Review the actual changes, message a worker for fixes, and use review to accept each completed task. A scope-blocked worker is isolated to that task: use message if it should stay within its existing scope, retry with corrected project-relative files if the assignment was too narrow, or cancel it if no longer needed. Never expand scope merely to excuse an unexpected write. Call finish only when required work and combined validation are complete. You receive worker results automatically when idle; use bounded wait calls while supervising. If the run is paused, list/get/wait remain readable and explain the reason. Stop polling, report that reason, and ask the user to click Resume; Resume automatically continues interrupted workers from their retained checkouts. Do not expose credentials, create worktrees, switch branches or silently escalate worker permissions.\n</natsu_orchestration>`;
   }
   async handle(
     leadId: string,

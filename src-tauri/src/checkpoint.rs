@@ -18,6 +18,7 @@ use crate::fs::{
 const MAX_SNAPSHOT_FILES: usize = 500;
 
 mod turn;
+mod worker;
 
 #[derive(Clone)]
 pub struct CheckpointStore {
@@ -84,6 +85,7 @@ impl CheckpointStore {
                 after: BTreeMap::new(),
                 stats: BTreeMap::new(),
                 diverged: BTreeSet::new(),
+                from_head: BTreeSet::new(),
             },
         )
     }
@@ -258,7 +260,10 @@ impl CheckpointStore {
             let after_state = stored_snapshot(&dir, relative, after, true);
             if target == after_state {
                 already_applied += 1;
-            } else if target != before_state {
+            } else if target != before_state
+                && !(manifest.from_head.contains(relative)
+                    && worker::unchanged_since_head(&to_root, relative))
+            {
                 return Err(format!(
                     "Cannot integrate {relative}: the lead checkout changed since this worker started. The worker worktree was kept."
                 ));
@@ -517,6 +522,10 @@ struct Manifest {
     /// Paths whose contents changed between two edits by this session.
     #[serde(default)]
     diverged: BTreeSet<String>,
+    /// Paths whose original state was read from HEAD, not the working tree:
+    /// an isolated worker changed a file that was clean when it started.
+    #[serde(default)]
+    from_head: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -717,6 +726,23 @@ pub async fn session_checkpoint_apply(
     let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         store.exclusive(|store| store.apply(&session_id, &from_cwd, &to_cwd))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Record an isolated worker's checkout before it is checked, integrated or
+/// removed. Returns the absolute paths the worker changed.
+#[tauri::command]
+pub async fn session_checkpoint_sync_worker(
+    store: State<'_, CheckpointStore>,
+    session_id: String,
+    cwd: String,
+) -> Result<Vec<String>, String> {
+    validate_id(&session_id, "session")?;
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        store.exclusive(|store| store.sync_worker(&session_id, &cwd))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1167,6 +1193,7 @@ fn release_path(manifest: &mut Manifest, relative: &str) {
     manifest.after.remove(relative);
     manifest.stats.remove(relative);
     manifest.diverged.remove(relative);
+    manifest.from_head.remove(relative);
 }
 
 fn restore_one(dir: &Path, root: &Path, manifest: &Manifest, relative: &str) -> Result<(), String> {
@@ -1467,14 +1494,14 @@ mod tests {
 
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-    struct Tmp(PathBuf);
+    pub(super) struct Tmp(pub(super) PathBuf);
     impl Drop for Tmp {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
-    fn tmp(label: &str) -> Tmp {
+    pub(super) fn tmp(label: &str) -> Tmp {
         loop {
             let stamp = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -1493,7 +1520,7 @@ mod tests {
         }
     }
 
-    fn git(dir: &Path, args: &[&str]) -> bool {
+    pub(super) fn git(dir: &Path, args: &[&str]) -> bool {
         Command::new("git")
             .args(args)
             .current_dir(dir)
@@ -1506,7 +1533,7 @@ mod tests {
             .unwrap_or(false)
     }
 
-    fn init_git_commit(dir: &Path, files: &[(&str, &str)]) -> bool {
+    pub(super) fn init_git_commit(dir: &Path, files: &[(&str, &str)]) -> bool {
         if !git(dir, &["init", "-b", "main"]) && !git(dir, &["init"]) {
             return false;
         }
@@ -1527,7 +1554,7 @@ mod tests {
         git(dir, &["add", "."]) && git(dir, &["commit", "-m", "init"])
     }
 
-    fn store() -> (Tmp, CheckpointStore) {
+    pub(super) fn store() -> (Tmp, CheckpointStore) {
         let dir = tmp("store");
         let store = CheckpointStore::new(dir.0.clone());
         (dir, store)

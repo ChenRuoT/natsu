@@ -626,7 +626,7 @@ fn checked_output(command: &mut Command) -> Result<Vec<u8>, String> {
     Ok(output.stdout)
 }
 
-fn run_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+pub(super) fn run_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     checked_output(&mut git_command(root, args))
 }
 

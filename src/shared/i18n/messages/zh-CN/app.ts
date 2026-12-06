@@ -128,6 +128,8 @@ export const appZh: Record<keyof typeof app, string> = {
     "Worker 或主导的检出已不再注册。已保留 Worker 的工作树。",
   "app.App.workerBranchMovedRunning":
     "任务运行期间，Worker 或主导的分支已移动。已保留 Worker 的工作树以供人工检查。",
+  "app.App.workerChangedOutsideScope":
+    "它的检出改动了写入范围之外的文件：{files}。未合并任何内容，检出已保留。请让它撤销这些改动，或将其退役。",
   "app.App.workerBranchMovedCleanup":
     "清理前，Worker 或主导的分支已移动。已保留 Worker 的工作树以供人工检查。",
   "app.App.swarmStopRunFirst": "请先停止当前的 Swarm，再准备新的方案。",

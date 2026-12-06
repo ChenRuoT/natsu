@@ -28,6 +28,8 @@ export const MAX_MEMBERS = 12;
 export const MAX_POSTS = 1000;
 /** A post is kept in full up to this size; the board file holds it all. */
 export const MAX_POST = 20_000;
+/** All posts together; the run is saved whole, and this keeps it saveable. */
+export const MAX_BOARD = 2_000_000;
 /** Characters of one post shown inside a turn prompt. */
 const SHOWN = 6_000;
 
@@ -103,9 +105,12 @@ export const wakes = (post: SwarmPost) => !post.quiet && post.to.length > 0;
 export function wanted(run: SwarmRun, to: SwarmMember): boolean {
   if (to.state === "idle")
     return !!to.retry || inbox(run, to).some(wakes);
-  // Natsu or the lead stopped it, so only the lead or the user restarts it.
+  // Natsu or the lead stopped it, so only the lead or the user restarts it,
+  // and only by naming it: a post to everyone is not a decision about it.
   if (to.state === "stopped")
-    return inbox(run, to).some((post) => wakes(post) && fromLead(post));
+    return inbox(run, to).some(
+      (post) => wakes(post) && fromLead(post) && post.to.includes(to.name),
+    );
   return false;
 }
 
@@ -138,12 +143,15 @@ export function quiet(run: SwarmRun): boolean {
   return !run.members.some(busy) && !nextTurns(run).length;
 }
 
-const MENTION = /(^|[^\w@./\\-])@([a-z0-9][a-z0-9_-]*)/gi;
+// Not part of a longer token: @types/node and @app.route name nobody.
+const MENTION = /(^|[^\w@./\\-])@([a-z0-9][a-z0-9_-]*)(?![\w/\\]|\.\w)/gi;
+/** Fenced and inline code, where @ is syntax (decorators, scoped packages). */
+const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
 
 /** Known handles mentioned with @ in a text, in order of first mention. */
 export function mentions(text: string, known: ReadonlySet<string>): string[] {
   const found: string[] = [];
-  for (const match of text.matchAll(MENTION)) {
+  for (const match of text.replace(CODE, " ").matchAll(MENTION)) {
     const name = match[2].toLowerCase();
     if (known.has(name) && !found.includes(name)) found.push(name);
   }
@@ -186,6 +194,11 @@ export function addPost(
     );
   const text = input.text.trim();
   if (!text) throw new Error("Write some text to post.");
+  const size = run.posts.reduce((total, post) => total + post.text.length, 0);
+  if (size + Math.min(text.length, MAX_POST) > MAX_BOARD)
+    throw new Error(
+      `The board holds at most ${MAX_BOARD} characters. Finish this swarm and start another.`,
+    );
   const to = [
     ...new Set(input.to.map((name) => name.trim().replace(/^@/, "").toLowerCase())),
   ];
@@ -370,11 +383,11 @@ export function memberTurn(
 /** What a lead turn is told about the swarm while it is active. */
 export function leadRuntime(
   run: SwarmRun,
-  control: { command: string; mcp: boolean },
+  control: { command: string; mcp: boolean; note?: string },
 ): string {
   const act = control.mcp
     ? `Act through the natsu_swarm MCP tool "swarm" with {"action": ..., "input": {...}}; {"action":"help"} lists every field.`
-    : `Act with ${control.command} ACTION --json '{...}'; ${control.command} help lists every field. Each call prints one JSON line; if it failed after reaching Natsu, retry with the requestId it returned.`;
+    : `Act with ${control.command} ACTION --json '{...}'; ${control.command} help lists every field. Each call prints one JSON line; if it failed after reaching Natsu, retry with the requestId it returned.${control.note ?? ""}`;
   return [
     "<natsu_swarm>",
     `You lead the Natsu Swarm "${run.title}". Members are CLI agents, ${sharedFolder(run) ? "all working in your folder" : "each in its own checkout"}, talking on a shared board. You decide how the work is divided, who talks to whom, when a result is good enough and when the swarm is done. Nothing else is decided for you.`,

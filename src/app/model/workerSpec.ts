@@ -21,4 +21,6 @@ export type WorkerSpec = {
   shared: boolean;
   /** Its retained checkout, if it already has one. */
   workspace?: OrchestrationWorkspace;
+  /** Its write scopes resolved in its own checkout; only these integrate. */
+  scopes?: string[];
 };

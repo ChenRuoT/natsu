@@ -582,6 +582,7 @@ pub fn run() {
             checkpoint::session_checkpoint_capture,
             checkpoint::session_checkpoint_status,
             checkpoint::session_checkpoint_apply,
+            checkpoint::session_checkpoint_sync_worker,
             checkpoint::session_checkpoint_cleanup_safe,
             checkpoint::session_checkpoint_forget,
             checkpoint::session_checkpoint_file_diff,
