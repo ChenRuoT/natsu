@@ -28,7 +28,7 @@ Swarm 是与 Orchestrator 并列的独立功能：一组 CLI Agent 围绕一个�
 
 ## 从请求到结束
 
-1. 在本地 Git 项目的会话里选 Swarm，或输入 `/swarm <目标>`。主会话做一次只读的方案回合，产出成员表：名字、角色、首条简报、CLI 与模型、写入范围、关注谁、是否立即开始。
+1. 在本地 Git 项目的会话里选 Swarm，或输入 `/swarm <目标>`。主会话做一次只读的方案回合，产出成员表：名字、角色、首条简报、CLI 与模型、写入范围、关注谁、是否立即开始。用户可在 **Settings → Providers → Swarm 偏好模型**（`localStorage` 键 `natsu.swarm.modelPreferences`）配置偏好模型：上层为默认角色（决策 `decide`、调查 `investigate`、执行 `execute`），下层为按领域覆盖（前端开发 `frontend`、后端开发 `backend`、文本与文档 `text`，任务匹配时优先于执行偏好）；规划时将当前可用项快照进方案卡并通过 `<user_model_preferences>` 提示给主会话，仅作引导不强制。
 2. 方案卡里可以改每个成员的模型、角色和简报，并设定"同时运行"和"回合预算"。点击 **Start swarm** 后才会执行。
    - **自动开始**：成员继承主会话的权限模式。方案就绪那一刻主会话若处于 **Full access**，或处于 **Auto** 且是 worktree 模式，Swarm 不经确认直接开始，用方案里的成员和默认上限（同时 3 个、40 回合）。卡片注明"Started without confirmation"，页脚显示"Started automatically"，Stop 照常可用。**Supervised**、**Auto-accept edits**，以及共享目录模式下的 Auto，仍需点击确认。方案无效、被中断，或自动开始失败（失败原因显示在卡片上）时，卡片保持待确认。
 3. 运行中卡片显示看板：左边是成员（状态、模型、写入范围、关注关系、停止原因），右边是帖子（按成员筛选、长帖折叠）。帖子按**回合**分段：主会话或用户在成员发言之后再次发言时开启新一回合，成员的回复和成员之间的交流都归在这一回合里。每位作者有固定的颜色（成员名与帖子左侧色条一致，颜色只是名字之外的辅助线索）。帖子正文和收件人里的 `@成员` 是蓝色链接，点击跳到对方的下一条帖子（通常就是回复），没有则跳到它最近的一条，并短暂高亮；成员还没发过帖子时只显示蓝色、不可点击。用户可以向主会话、所有人或某个成员发帖，对成员执行合并或退役，追加回合（**+20 turns**），**Finish** 或 **Stop**。**View members** 把成员会话作为标签页打开。
@@ -74,7 +74,7 @@ Swarm 是与 Orchestrator 并列的独立功能：一组 CLI Agent 围绕一个�
 
 ## 源码与验证
 
-- 核心是纯函数：[core.ts](../src/features/swarm/model/core.ts)（投递、唤醒、调度、计量表、提示词、看板文件）、[plan.ts](../src/features/swarm/model/plan.ts)（方案校验与提示词）、[types.ts](../src/features/swarm/model/types.ts)。
+- 核心是纯函数：[core.ts](../src/features/swarm/model/core.ts)（投递、唤醒、调度、计量表、提示词、看板文件）、[plan.ts](../src/features/swarm/model/plan.ts)（方案校验与提示词）、[preferences.ts](../src/features/swarm/model/preferences.ts)（角色偏好模型存储与快照解析）、[types.ts](../src/features/swarm/model/types.ts)。
 - 引擎 [engine.ts](../src/features/swarm/model/engine.ts)：回合循环、边界检查、主会话唤醒、控制动作、持久化；[team.ts](../src/features/swarm/model/team.ts) 把 Swarm 投影成侧栏和标签页共用的 `AgentTeam`。
 - 界面：[SwarmCard.tsx](../src/features/swarm/ui/SwarmCard.tsx)（方案编辑与运行卡）和 [SwarmBoard.tsx](../src/features/swarm/ui/SwarmBoard.tsx)（看板）。
 - Rust：[swarm.rs](../src-tauri/src/swarm.rs)（`swarm_runs` 表、侧栏索引、看板文件；删除主会话时一并删除，删除成员会话时将其退役）、[control_cli.rs](../src-tauri/src/control_cli.rs)（`swarm` 模式）、[swarm_stdio.rs](../src-tauri/src/control_cli/swarm_stdio.rs)（MCP）。`swarm` 命名空间复用主会话的控制授权。
@@ -82,3 +82,10 @@ Swarm 是与 Orchestrator 并列的独立功能：一组 CLI Agent 围绕一个�
 - [真实模型测试](../scripts/swarm-live/swarm.live.ts) 用生产 `SwarmEngine`、真实 CLI 成员、脚本化主会话和临时 Git 项目跑一轮：两位作者按[规格](../scripts/swarm-live/fixture.ts)并行实现，一位只读 verifier 关注两者并对照规格检查，通过后主会话合并并结束，最后用成员看不到的检查项评估结果。它不在常规测试中运行，见该目录的 README。
 
 界面说明见 [Swarm 界面设计](swarm-design.md)。
+
+## 偏好模型演进备忘（备选方案 C）
+
+当前采用 **方案 A**（默认角色 3 项 `decide / investigate / execute` + 预置领域覆盖 3 项 `frontend / backend / text`）。保留 **方案 C** 作为后续演进备选：
+
+- **方案 C（基础 3 项 + 带一键快捷标签的纯自定义规则列表）**：保留 `decide / investigate / execute` 作为默认角色，下方改为可增删的自由规则列表（`{ label / match, harness, model, modelSettings? }`），初始为空并提供一键快捷标签（如 `+ 前端开发`、`+ 后端开发`、`+ 文本与文档`）与 `+ 自定义`（如测试、Rust、SQL、脚本）。
+- **适用时机**：当用户需要超出前后端/文本的长尾领域路由，或希望默认设置面板保持极简紧凑时，可在保持 `natsu.swarm.modelPreferences` 向后兼容的前提下平滑迁移到方案 C。

@@ -282,4 +282,13 @@ export const automations = {
   "orchestration.summary.cancelled": "Cancelled",
   "orchestration.summary.idle": "Idle",
   "orchestration.summary.retired": "Retired",
+
+  "swarm.card.preferences": "Preferences",
+  "swarm.card.preferencesHint":
+    "The lead considered these when planning. Changes apply after planning again.",
+  "swarm.card.preferenceUnavailable": "unavailable",
+  "swarm.card.preferencesOpen": "Open settings",
+  "swarm.card.specialty.frontend": "Frontend",
+  "swarm.card.specialty.backend": "Backend",
+  "swarm.card.specialty.text": "Text",
 } as const;

@@ -100,4 +100,40 @@ export const providers = {
   "settings.providers.row.showInPicker": "Show in picker",
   "settings.providers.row.pickerToggleLabel":
     "Show {provider} in the model picker",
+  "settings.swarmModels.title": "Swarm preferred models",
+  "settings.swarmModels.description":
+    "Models the lead should prefer when planning members, by kind of work. A guide, not a rule.",
+  "settings.swarmModels.rolesHeading": "By role",
+  "settings.swarmModels.specialtiesHeading": "By specialty",
+  "settings.swarmModels.specialtiesHint":
+    "Takes precedence over execution when a member's work matches.",
+  "settings.swarmModels.decide": "Decision",
+  "settings.swarmModels.decideHint":
+    "Planning, design, review, judging results",
+  "settings.swarmModels.investigate": "Investigation",
+  "settings.swarmModels.investigateHint":
+    "Read-only research of code, docs and logs",
+  "settings.swarmModels.execute": "Execution",
+  "settings.swarmModels.executeHint": "Default for members that write files",
+  "settings.swarmModels.frontend": "Frontend coding",
+  "settings.swarmModels.frontendHint":
+    "UI, components, styling and interactions",
+  "settings.swarmModels.backend": "Backend coding",
+  "settings.swarmModels.backendHint":
+    "Business logic, APIs, data and systems code",
+  "settings.swarmModels.text": "Text work",
+  "settings.swarmModels.textHint":
+    "Documentation, copy, translation and prose",
+  "settings.swarmModels.leadDecides": "Lead decides",
+  "settings.swarmModels.followDefault": "Follow default",
+  "settings.swarmModels.clear": "Clear",
+  "settings.swarmModels.unavailable":
+    "Unavailable now; the lead chooses for this kind of work.",
+  "settings.swarmModels.singleModel":
+    "Only one model is available, so every kind of work will use it.",
+  "settings.swarmModels.noModels":
+    "No agent CLI was detected. Configure one in Agent CLIs first.",
+  "settings.swarmModels.openAgentClis": "Agent CLIs",
+  "settings.swarmModels.checking": "Checking available models…",
+  "settings.swarmModels.effortLabel": "{kind} effort",
 } as const;

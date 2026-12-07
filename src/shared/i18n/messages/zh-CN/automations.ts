@@ -274,4 +274,13 @@ export const automationsZh: Record<keyof typeof automations, string> = {
   "orchestration.summary.cancelled": "已取消",
   "orchestration.summary.idle": "空闲",
   "orchestration.summary.retired": "已退役",
+
+  "swarm.card.preferences": "偏好",
+  "swarm.card.preferencesHint":
+    "主会话规划时参考了这些偏好。修改后需重新规划才会生效。",
+  "swarm.card.preferenceUnavailable": "当前不可用",
+  "swarm.card.preferencesOpen": "打开设置",
+  "swarm.card.specialty.frontend": "前端",
+  "swarm.card.specialty.backend": "后端",
+  "swarm.card.specialty.text": "文本",
 };
