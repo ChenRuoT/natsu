@@ -232,7 +232,7 @@ export function isExecuteTool(kind?: string, title?: string): boolean {
 /** The argv / script a shell tool is about to run, if the harness sent it. */
 export function extractShellCommand(...values: unknown[]): string | undefined {
   for (const raw of inputRecords(...values)) {
-    for (const key of ["command", "cmd", "script"]) {
+    for (const key of ["command", "cmd", "script", "CommandLine"]) {
       const found = commandField(raw[key]);
       if (found) return found;
     }
@@ -588,9 +588,11 @@ function firstNumber(
 function inputPath(rawInput: Record<string, unknown>): string | undefined {
   const keys = [
     "path",
+    "Path",
     "filePath",
     "file_path",
     "targetFile",
+    "TargetFile",
     "target_file",
     "relative_workspace_path",
     "relativeWorkspacePath",
@@ -612,7 +614,7 @@ function pathFromTitle(title?: string): string | undefined {
   );
   const rest = match?.[1]?.trim();
   if (!rest) return undefined;
-  return looksLikeToolPath(rest) ? rest : undefined;
+  return looksLikeToolPath(rest) ? normalizePath(rest) : undefined;
 }
 
 function locationPath(locations: unknown): string | undefined {
@@ -955,14 +957,19 @@ function capLine(text: string): string {
 }
 
 function normalizePath(path: string): string {
+  let plain = path;
   if (path.startsWith("file://")) {
+    const stripped = path.startsWith("file://localhost/")
+      ? path.slice("file://localhost".length)
+      : path.slice("file://".length);
     try {
-      return decodeURIComponent(path.slice("file://".length));
+      plain = decodeURIComponent(stripped);
     } catch {
-      return path.slice("file://".length);
+      plain = stripped;
     }
   }
-  return path;
+  // `file:///E:/a` and Antigravity's `/E:/a` name the Windows path `E:/a`.
+  return /^\/[A-Za-z]:[\\/]/.test(plain) ? plain.slice(1) : plain;
 }
 
 function basename(path: string): string {

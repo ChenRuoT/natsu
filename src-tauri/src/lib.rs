@@ -344,6 +344,7 @@ pub fn run() {
             swarm::swarm_board,
             swarm::swarm_isolation,
             control::control_attach_worker,
+            control::control_release_worker_checkout,
             control::control_authorize_turn,
             control::control_turn_finished,
             control::app_cli_path,

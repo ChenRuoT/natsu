@@ -435,6 +435,7 @@ describe("local orchestration", () => {
     expect(f.store.enable).toHaveBeenCalledWith(
       "lead",
       "/repo-worktrees/feature",
+      false,
     );
     await f.delegate(["src/a"]);
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("running"));
@@ -1462,15 +1463,35 @@ describe("local orchestration", () => {
       f.call("steer", { taskId: task.id, text: "Too late" }),
     ).rejects.toThrow(/Only a running agent can be steered.*message/s);
   });
-  it("blocks ordinary sessions while a run owns their checkout", async () => {
+  it("allows independent work in the lead checkout while keeping isolated worker worktrees exclusive", async () => {
     const f = setup();
     await f.start();
-    f.sessions.push({
-      ...newSession("claude", "/repo"),
-      id: "other",
-      busy: false,
-    });
-    expect(f.manager.submissionError("other")).toContain("active orchestrator");
+    const delegated = (await f.delegate(["src/a.ts"])) as { taskId: string };
+    await vi.waitFor(() =>
+      expect(
+        f.tasks().find((task) => task.id === delegated.taskId)?.workspace?.checkoutCwd,
+      ).toBeTruthy(),
+    );
+    const workerCwd = f
+      .tasks()
+      .find((task) => task.id === delegated.taskId)!
+      .workspace!.checkoutCwd;
+    f.sessions.push(
+      {
+        ...newSession("claude", "/repo"),
+        id: "other",
+        busy: false,
+      },
+      {
+        ...newSession("claude", "/repo"),
+        worktreeCwd: workerCwd,
+        id: "other-wt",
+        busy: false,
+      },
+    );
+    expect(f.manager.submissionError("other")).toBeNull();
+    expect(f.manager.submissionError("other-wt")).toContain("active orchestration worker");
+    expect(f.manager.submissionError("other-wt", false, true)).toContain("active orchestration worker");
     expect(f.manager.submissionError("lead")).toBeNull();
   });
 });

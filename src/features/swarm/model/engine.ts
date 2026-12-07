@@ -7,6 +7,7 @@ import type {
 import { pendingApprovalForSession } from "../../notifications/model/approvalToast";
 import type { UserQuestionReply } from "../../sessions/model/userQuestion";
 import {
+  checkoutsOverlap,
   orchestrationPathKey,
   pathsOutsideScopes,
   sameCheckout,
@@ -87,7 +88,7 @@ export type SwarmStore = {
   list(leadId: string): Promise<SwarmRun[]>;
   /** Write the board file; returns its path. */
   board(id: string, text: string): Promise<string>;
-  enable(leadId: string, cwd: string): Promise<string>;
+  enable(leadId: string, cwd: string, exclusiveLead?: boolean): Promise<string>;
   disable(leadId: string): Promise<void>;
   scopes(cwd: string, files: string[]): Promise<string[]>;
   resolvePath(path: string): Promise<string>;
@@ -113,7 +114,13 @@ const tauriStore: SwarmStore = {
   list: async (leadId) =>
     (await invoke<string[]>("swarm_list", { leadId })).map(parseRun),
   board: (id, text) => invoke<string>("swarm_board", { id, text }),
-  enable: (leadId, cwd) => invoke<string>("control_enable", { sessionId: leadId, cwd }),
+  enable: (leadId, cwd, exclusiveLead) =>
+    invoke<string>("control_enable", {
+      sessionId: leadId,
+      cwd,
+      kind: "swarm",
+      exclusiveLead,
+    }),
   disable: (leadId) => invoke("control_disable", { sessionId: leadId }),
   scopes: (cwd, files) => invoke<string[]>("control_scopes", { cwd, files }),
   resolvePath: (path) => invoke<string>("control_write_path", { path }),
@@ -397,21 +404,23 @@ export class SwarmEngine {
       throw new Error("Return to the plan's checkout before starting");
     if (this.forLead(leadId)) throw new Error("Stop the current swarm before starting another");
     if (this.run(blockId)) throw new Error("This plan has already run");
-    const blocker = host
-      .sessions()
-      .find(
-        (session) =>
-          session.id !== leadId &&
-          session.busy &&
-          sameCheckout(session.worktreeCwd ?? session.cwd, checkout),
-      );
-    if (blocker)
-      throw new Error(
-        `"${blocker.title.trim() || blocker.id}" is still running in this checkout. Stop it before starting the swarm.`,
-      );
     const limits = validateLimits(proposal.limits);
     // Detected again here: the folder may have changed since planning.
     const isolation = await this.store.isolation(checkout);
+    if (isolation === "shared") {
+      const blocker = host
+        .sessions()
+        .find(
+          (session) =>
+            session.id !== leadId &&
+            session.busy &&
+            sameCheckout(session.worktreeCwd ?? session.cwd, checkout),
+        );
+      if (blocker)
+        throw new Error(
+          `"${blocker.title.trim() || blocker.id}" is still running in this checkout. Stop it before starting the swarm.`,
+        );
+    }
     const available = host.choices();
     const choices = proposal.choices.filter((choice) =>
       available.some(
@@ -437,7 +446,7 @@ export class SwarmEngine {
         turns: 0,
       })),
     );
-    const cli = await this.store.enable(leadId, checkout);
+    const cli = await this.store.enable(leadId, checkout, isolation === "shared");
     try {
       // The lead's next process starts with its control grant.
       await host.stop(leadId);
@@ -853,7 +862,11 @@ export class SwarmEngine {
       throw new Error("Return the lead to its checkout before resuming");
     if (run.members.some((entry) => entry.state === "running" || entry.state === "stopping"))
       throw new Error("Wait for members to stop before resuming");
-    const cli = await this.store.enable(run.leadId, run.workspace.checkoutCwd);
+    const cli = await this.store.enable(
+      run.leadId,
+      run.workspace.checkoutCwd,
+      sharedFolder(run),
+    );
     try {
       await this.requireHost().stop(run.leadId);
       const latest = this.run(runId)!;
@@ -972,7 +985,7 @@ export class SwarmEngine {
     return result;
   }
 
-  submissionError(id: string, managed = false): string | null {
+  submissionError(id: string, managed = false, readOnly = false): string | null {
     if (managed) return null;
     const session = this.host?.session(id);
     if (!session) return null;
@@ -985,17 +998,36 @@ export class SwarmEngine {
       )
     )
       return "This agent is a Swarm member. Post to it on the Swarm board, or stop the swarm first.";
+    if (
+      this.runs.some(
+        (run) =>
+          live(run) &&
+          run.members.some(
+            (entry) =>
+              entry.state !== "retired" &&
+              entry.sessionId !== id &&
+              entry.workspace?.kind === "worktree" &&
+              checkoutsOverlap(entry.workspace.checkoutCwd, checkout),
+          ),
+      )
+    )
+      return "This worktree belongs to an active swarm member. Stop or finish the swarm before starting independent work here.";
     const own = this.forLead(id);
     if (own?.status === "paused")
       return "Resume or stop the swarm before sending the lead another turn.";
     if (own && !sameCheckout(own.workspace.checkoutCwd, checkout))
       return "Return the lead to its checkout or stop the swarm first.";
     if (
+      !readOnly &&
       this.runs.some(
-        (run) => live(run) && run.leadId !== id && sameCheckout(run.workspace.checkoutCwd, checkout),
+        (run) =>
+          live(run) &&
+          sharedFolder(run) &&
+          run.leadId !== id &&
+          checkoutsOverlap(run.workspace.checkoutCwd, checkout),
       )
     )
-      return "This checkout has an active swarm. Stop it before starting independent work.";
+      return "This checkout has an active swarm in shared-folder mode. Stop it or switch to Plan mode before starting independent work.";
     return null;
   }
 

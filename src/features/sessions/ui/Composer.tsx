@@ -252,6 +252,10 @@ type Props = {
   queuedMessages?: QueuedMessage[];
   queueStatus?: MessageQueueStatus;
   usageLimit?: UsageLimit;
+  /** Pre-send notice when another active run controls this checkout. */
+  submissionBlocked?: string | null;
+  /** Pre-send notice that still applies even in read-only Plan mode. */
+  planSubmissionBlocked?: string | null;
   hotkeys?: boolean;
   onFocus: () => void;
   onCwdChange: (cwd: string) => void;
@@ -379,6 +383,8 @@ export function Composer({
   queuedMessages = [],
   queueStatus,
   usageLimit,
+  submissionBlocked,
+  planSubmissionBlocked,
   onFocus,
   onCwdChange,
   onBranchChange,
@@ -660,6 +666,14 @@ export function Composer({
     orchestrationSelected || leadingMode?.name === ORCHESTRATOR_COMMAND.name;
   const draftActive = draftSelected || leadingMode?.name === DRAFT_COMMAND.name;
   const planActive = planSelected || leadingMode?.name === PLAN_COMMAND.name;
+  const activeBlockNotice = planActive
+    ? planSubmissionBlocked
+    : submissionBlocked;
+  const canSwitchToPlan =
+    !planActive &&
+    !!submissionBlocked &&
+    !planSubmissionBlocked &&
+    !hideTopBar;
 
   /** Turning a mode off also drops its leading command from the text. */
   const clearLeadingMode = (name: string) => {
@@ -1866,6 +1880,27 @@ export function Composer({
             ) : undefined
           }
         />
+      ) : null}
+      {activeBlockNotice ? (
+        <div
+          role="status"
+          data-composer-block-notice
+          className="mb-1.5 flex items-center justify-between gap-2 rounded-lg border border-content/10 bg-content/[0.03] px-3 py-1.5 text-[12px] leading-snug text-content/75"
+        >
+          <span className="min-w-0 flex-1">{activeBlockNotice}</span>
+          {canSwitchToPlan ? (
+            <button
+              type="button"
+              onClick={() => {
+                setPlanSelected(true);
+                ref.current?.focus();
+              }}
+              className="shrink-0 rounded-md border border-content/12 bg-content/[0.04] px-2 py-0.5 text-[11px] font-medium text-content/85 transition-colors hover:bg-content/[0.09] hover:text-content"
+            >
+              {t("sessions.composer.planMode")}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       <MessageQueue
         messages={queuedMessages}
