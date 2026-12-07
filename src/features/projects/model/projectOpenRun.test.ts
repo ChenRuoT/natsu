@@ -154,7 +154,7 @@ describe("planning a run of folders", () => {
 
       const steps = planProjectOpenRun({
         ...restored,
-        memory: restored.projectReturnMemory,
+        memory: restored.projectReturnMemory!,
         paths: [local],
       });
       expect(steps).toHaveLength(1);

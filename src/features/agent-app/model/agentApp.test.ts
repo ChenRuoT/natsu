@@ -12,7 +12,7 @@ import {
 import type { Note } from "../../notes";
 import type { Artifact } from "../../artifacts/artifacts";
 import type { Worktree } from "../../source-control/model/worktrees";
-import { handleAgentApp, notePreview, canAccessAgentAppProject, type AgentAppHost } from "./agentApp";
+import { handleAgentApp, notePreview, canAccessAgentAppProject, type AgentAppHost, type AppSessionListing } from "./agentApp";
 
 vi.mock("../../../integrations/harness/core/availability", () => ({
   isHarnessAvailable: (id: string) => id === "codex",
@@ -89,7 +89,7 @@ function fixture() {
   source.id = "lead";
   const host: AgentAppHost = {
     start: vi.fn(async () => {}),
-    sessions: vi.fn(async () => [
+    sessions: vi.fn(async (): Promise<AppSessionListing[]> => [
       {
         id: "other",
         title: "Other",
@@ -118,6 +118,16 @@ function fixture() {
     notes: vi.fn(async () => [note]),
     note: vi.fn(async (id) => (id === note.id ? note : null)),
     saveNote: vi.fn(async (input) => ({ ...note, ...input })),
+    // Tests that touch the agent files install their own stubs.
+    agentFiles: vi.fn<AgentAppHost["agentFiles"]>(async () => {
+      throw new Error("agentFiles is not stubbed");
+    }),
+    readAgentFile: vi.fn<AgentAppHost["readAgentFile"]>(async () => {
+      throw new Error("readAgentFile is not stubbed");
+    }),
+    writeAgentFile: vi.fn<AgentAppHost["writeAgentFile"]>(async () => {
+      throw new Error("writeAgentFile is not stubbed");
+    }),
     isMono: () => false,
   };
   return { source, host };
@@ -1038,7 +1048,7 @@ describe("agent app commands", () => {
       expect.objectContaining({ prompt: "Test prompt", draft: true }),
       result.id,
     );
-    host.sessions = vi.fn(async () => [
+    host.sessions = vi.fn(async (): Promise<AppSessionListing[]> => [
       {
         id: result.id,
         title: "Test prompt",
@@ -1046,6 +1056,7 @@ describe("agent app commands", () => {
         model: "codex:test",
         busy: false,
         hasDraft: true,
+        archived: false,
       },
     ]);
     const moved = await handleAgentApp(
@@ -1171,7 +1182,7 @@ describe("agent app commands", () => {
     const { source, host } = fixture();
     let created: Note | null = null;
     host.note = vi.fn(async (id) => (id === created?.id ? created : null));
-    host.saveNote = vi.fn(async (input) => {
+    host.saveNote = vi.fn<AgentAppHost["saveNote"]>(async (input) => {
       created = { ...note, ...input };
       return created;
     });
@@ -1213,7 +1224,7 @@ describe("agent app commands", () => {
     host.isMono = () => true;
     let created: Artifact | null = null;
     host.artifact = vi.fn(async (id) => (id === created?.id ? created : null));
-    host.saveArtifact = vi.fn(async (input) => {
+    host.saveArtifact = vi.fn<NonNullable<AgentAppHost["saveArtifact"]>>(async (input) => {
       created = { ...artifact, ...input };
       return created;
     });
@@ -1307,7 +1318,7 @@ describe("agent app commands", () => {
     host.isHabitRun = () => true;
     let created: Artifact | null = null;
     host.artifact = vi.fn(async () => created);
-    host.saveArtifact = vi.fn(async (input) => {
+    host.saveArtifact = vi.fn<NonNullable<AgentAppHost["saveArtifact"]>>(async (input) => {
       created = { ...artifact, ...input };
       return created;
     });

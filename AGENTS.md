@@ -102,7 +102,7 @@ This repository houses **four** cooperating surfaces across **two separate Cargo
 npm install
 npm run tauri dev           # Start Vite + Tauri dev app
 npm run check               # Full CI check: vitest + tsc + cargo fmt/clippy/test
-npm run check:web           # vitest run && tsc --noEmit
+npm run check:web           # vitest run && tsc --noEmit (app) && tsc -p tsconfig.test.json (tests)
 npm run check:rust          # cargo fmt --check && clippy (-D warnings) && cargo test
 npm run test:browser        # Playwright browser geometry tests (port 1435)
 npm run build:windows       # Build Windows NSIS installer (stable-x86_64-pc-windows-msvc)

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { launchReceiver } from "./launchDelivery";
+import type { QuickLaunch } from "./quickComposer";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -13,7 +14,7 @@ function setup() {
     { id: "first", request },
     { id: "second", request },
   ];
-  const accept = vi.fn(async () => {});
+  const accept = vi.fn(async (_launch: QuickLaunch, _id: string) => {});
   const ack = vi.fn(async (id: string) => {
     const index = queue.findIndex((item) => item.id === id);
     if (index >= 0) queue.splice(index, 1);

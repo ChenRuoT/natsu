@@ -151,13 +151,14 @@ it("opens only HTTP(S) URLs dispatched by the OSC 8 link handler", async () => {
       );
     });
     const handler = xterm.options[0].linkHandler!;
+    const linkRange = { start: { x: 1, y: 1 }, end: { x: 1, y: 1 } };
     const urls = [
       "http://example.com",
       "https://example.com/path",
       "HTTPS://example.com",
     ];
     for (const uri of urls) {
-      handler.activate(new MouseEvent("click"), uri, undefined);
+      handler.activate(new MouseEvent("click"), uri, linkRange);
     }
     expect(vi.mocked(openUrl).mock.calls).toEqual(urls.map((url) => [url]));
     vi.mocked(openUrl).mockClear();
@@ -167,7 +168,7 @@ it("opens only HTTP(S) URLs dispatched by the OSC 8 link handler", async () => {
       "mailto:test@example.com",
       "ftp://example.com",
     ]) {
-      handler.activate(new MouseEvent("click"), uri, undefined);
+      handler.activate(new MouseEvent("click"), uri, linkRange);
     }
     expect(openUrl).not.toHaveBeenCalled();
   } finally {

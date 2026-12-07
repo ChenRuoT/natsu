@@ -408,11 +408,9 @@ describe("claude task tools", () => {
       { id: "1", text: "Write tests", status: "completed" },
       { id: "2", text: "Ship it", status: "pending" },
     ]);
-    expect(
-      session.blocks.some(
-        (block) => block.tool?.kind === "agent" || block.agent !== undefined,
-      ),
-    ).toBe(false);
+    expect(session.blocks.some((block) => block.tool?.kind === "agent")).toBe(
+      false,
+    );
   });
 
   it("keeps earlier tasks updatable after a restart resumes the conversation", async () => {

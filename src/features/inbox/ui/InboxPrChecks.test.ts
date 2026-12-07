@@ -661,7 +661,7 @@ const checksAnswer = {
 
 function mockBackend() {
   invoke.mockImplementation(
-    (command: string, args: Record<string, unknown>) => {
+    (command: string) => {
       if (command === "git_github_pr_checks") {
         return Promise.resolve(checksAnswer);
       }

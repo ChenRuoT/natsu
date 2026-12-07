@@ -31,12 +31,15 @@ describe("FilePreviewSearch", () => {
       root.render(
         createElement(
           FilePreviewSearch,
-          { active: true, contentVersion: "Alpha" },
-          createElement(
-            "div",
-            { className: "markdown-preview", "aria-label": "Markdown preview" },
-            createElement("p", null, "Alpha"),
-          ),
+          {
+            active: true,
+            contentVersion: "Alpha",
+            children: createElement(
+              "div",
+              { className: "markdown-preview", "aria-label": "Markdown preview" },
+              createElement("p", null, "Alpha"),
+            ),
+          },
         ),
       ),
     );
@@ -85,18 +88,21 @@ describe("FilePreviewSearch", () => {
       root.render(
         createElement(
           FilePreviewSearch,
-          { active: true, contentVersion: "Alpha beta alpha" },
-          createElement(
-            "div",
-            { className: "markdown-preview", "aria-label": "Markdown preview" },
-            createElement(
-              "p",
-              null,
-              "Alpha ",
-              createElement("strong", null, "beta"),
+          {
+            active: true,
+            contentVersion: "Alpha beta alpha",
+            children: createElement(
+              "div",
+              { className: "markdown-preview", "aria-label": "Markdown preview" },
+              createElement(
+                "p",
+                null,
+                "Alpha ",
+                createElement("strong", null, "beta"),
+              ),
+              createElement("p", null, "alpha"),
             ),
-            createElement("p", null, "alpha"),
-          ),
+          },
         ),
       ),
     );

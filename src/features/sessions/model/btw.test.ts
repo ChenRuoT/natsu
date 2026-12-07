@@ -100,7 +100,7 @@ describe("consumeBtwPrefix", () => {
 
 describe("btwOpenTargetTurnId", () => {
   it("targets the latest completed turn while the current turn is still running", () => {
-    const blocks = [
+    const blocks: Block[] = [
       { id: "u1", role: "user" as const, text: "first", durationMs: 1000 },
       { id: "a1", role: "assistant" as const, text: "done" },
       { id: "u2", role: "user" as const, text: "second" },
@@ -119,7 +119,7 @@ describe("btwOpenTargetTurnId", () => {
   });
 
   it("skips the latest completed turn when its provider cannot run BTW", () => {
-    const blocks = [
+    const blocks: Block[] = [
       { id: "u1", role: "user" as const, text: "first", durationMs: 1000 },
       { id: "a1", role: "assistant" as const, text: "done" },
       {
@@ -141,11 +141,11 @@ describe("btwOpenTargetTurnId", () => {
 
 describe("btwTurnHarness", () => {
   it("keeps BTW available on pre-handoff turns after the session moves on", () => {
-    const first = [
+    const first: Block[] = [
       { id: "u1", role: "user" as const, text: "first", durationMs: 1000 },
       { id: "a1", role: "assistant" as const, text: "done" },
     ];
-    const blocks = [
+    const blocks: Block[] = [
       ...first,
       {
         id: "h",

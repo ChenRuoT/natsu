@@ -36,6 +36,7 @@ const initial: FloatingMonoView = {
       mascot: "crab",
       color: "#aaf",
       sessionId: "motion-chat",
+      status: "idle",
     },
   ],
   monoId: "first",
@@ -80,23 +81,23 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
-    function () {
+    function (this: HTMLElement) {
       return this.classList.contains("agent-transcript") ? height : 400;
     },
   );
   vi.spyOn(HTMLElement.prototype, "scrollTop", "get").mockImplementation(
-    function () {
+    function (this: HTMLElement) {
       return this.classList.contains("agent-transcript") ? top : 0;
     },
   );
   vi.spyOn(HTMLElement.prototype, "scrollTop", "set").mockImplementation(
-    function (value) {
+    function (this: HTMLElement, value: number) {
       if (this.classList.contains("agent-transcript"))
         top = Math.max(0, Math.min(value, height - 400));
     },
   );
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function () {
+    function (this: HTMLElement) {
       const content = this.closest<HTMLElement>("[data-transcript-content]");
       const offset = Number.parseFloat(
         content?.style.transform.match(/translateY\((.*)px\)/)?.[1] ?? "0",

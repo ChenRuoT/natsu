@@ -132,6 +132,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx tsc --noEmit
+      - run: npx tsc --noEmit -p tsconfig.test.json
 
   check:
     name: check (${{ matrix.os }})

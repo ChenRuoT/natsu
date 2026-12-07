@@ -368,7 +368,7 @@ it("shows sent images above the bubble, and alone without one", () => {
     ...image,
     id: "doc",
     name: "notes.txt",
-    kind: "text" as const,
+    kind: "file" as const,
     previewUrl: undefined,
   };
   render([
