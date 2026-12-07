@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-alpha.2] - 2026-12-07
+
+### Added
+
+- **Antigravity**: token and cache usage is counted, and saved sessions are backfilled.
+- **Swarm**: each turn gets its own send burst, and a cut-off reply says what it lost and where Swarm work comes together.
+
 ### Fixed
 
 - **Swarm and Orchestrator**: merging an agent's worktree failed with "This worker has no recoverable change checkpoint", so a swarm could not merge or finish and its worktrees were never removed. An agent's checkout is now recorded when it is created and compared as a whole before a merge.
