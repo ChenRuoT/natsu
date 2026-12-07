@@ -29,5 +29,7 @@ describe("message catalog usage", () => {
       (key) => !source.includes(`"${key}"`),
     );
     expect(unused).toEqual([]);
-  });
+    // Reading every source file synchronously can take several seconds
+    // while the rest of the suite runs in parallel.
+  }, 30_000);
 });
