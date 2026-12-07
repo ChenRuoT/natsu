@@ -54,12 +54,15 @@ beforeEach(() => {
       constructor(private callback: (entries: ResizeObserverEntry[]) => void) {}
       observe(target: Element) {
         const rect = target.getBoundingClientRect();
+        const size = [{ inlineSize: rect.width, blockSize: rect.height }];
         this.callback([
           {
             target,
-            borderBoxSize: [{ inlineSize: rect.width, blockSize: rect.height }],
+            borderBoxSize: size,
+            contentBoxSize: size,
+            devicePixelContentBoxSize: size,
             contentRect: rect,
-          } as ResizeObserverEntry,
+          },
         ]);
       }
       unobserve() {}

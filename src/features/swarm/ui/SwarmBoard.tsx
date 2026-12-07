@@ -1,8 +1,20 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { HARNESS_TITLE } from "../../sessions/model/session";
 import { findModel } from "../../sessions/model/models";
-import { ALL, LEAD, busy, live, readOnly, remainingTurns, sharedFolder } from "../model/core";
+import {
+  ALL,
+  LEAD,
+  USER,
+  busy,
+  jumpTarget,
+  live,
+  mentionSegments,
+  readOnly,
+  remainingTurns,
+  rounds,
+  sharedFolder,
+} from "../model/core";
 import type { SwarmMember, SwarmPost, SwarmRun } from "../model/types";
 
 const STATE: Record<SwarmMember["state"], string> = {
@@ -23,10 +35,59 @@ const DOT: Record<SwarmMember["state"], string> = {
   retired: "bg-content/15",
 };
 
+const HUES = 6;
+
+/** A stable colour slot per author: the lead and the user have their own, members cycle. */
+function hueOf(members: readonly SwarmMember[], name: string) {
+  if (name === LEAD) return "swarm-hue-lead";
+  if (name === USER) return "swarm-hue-user";
+  const index = members.findIndex((entry) => entry.name === name);
+  return index < 0 ? "" : `swarm-hue-${index % HUES}`;
+}
+
+/** An @name that leads to the member's post; plain blue when there is nowhere to go. */
+function Mention({
+  text,
+  target,
+  jump,
+}: {
+  text: string;
+  target?: number;
+  jump: (n: number) => void;
+}) {
+  if (target === undefined)
+    return (
+      <span className="swarm-mention" title="No post to show yet">
+        {text}
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      className="swarm-mention swarm-mention-link"
+      title={`Go to post #${target}`}
+      onClick={() => jump(target)}
+    >
+      {text}
+    </button>
+  );
+}
+
 /** Long posts start folded; the board file and the full text stay one click away. */
-function PostText({ post }: { post: SwarmPost }) {
+function PostText({
+  post,
+  handles,
+  target,
+  jump,
+}: {
+  post: SwarmPost;
+  handles: ReadonlySet<string>;
+  target: (name: string) => number | undefined;
+  jump: (n: number) => void;
+}) {
   const long = post.text.length > 600 || post.text.split("\n").length > 10;
   const [open, setOpen] = useState(false);
+  const segments = useMemo(() => mentionSegments(post.text, handles), [post.text, handles]);
   return (
     <div className="mt-1">
       <p
@@ -34,7 +95,13 @@ function PostText({ post }: { post: SwarmPost }) {
           long && !open ? "line-clamp-6" : ""
         }`}
       >
-        {post.text}
+        {segments.map((part, index) =>
+          part.mention ? (
+            <Mention key={index} text={part.text} target={target(part.mention)} jump={jump} />
+          ) : (
+            <Fragment key={index}>{part.text}</Fragment>
+          ),
+        )}
       </p>
       {long && (
         <button
@@ -78,6 +145,9 @@ export function SwarmBoard({
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [flash, setFlash] = useState<number | null>(null);
+  const [goto, setGoto] = useState<{ n: number; tick: number } | null>(null);
+  const list = useRef<HTMLOListElement>(null);
   const active = run.status === "active";
   const members = run.members;
   const posts = filter
@@ -86,6 +156,41 @@ export function SwarmBoard({
           entry.from === filter || entry.to.includes(filter) || entry.to.includes(ALL),
       )
     : run.posts;
+  const roundOf = useMemo(() => rounds(run.posts), [run.posts]);
+  const roundSize = useMemo(() => {
+    const sizes = new Map<number, number>();
+    for (const round of roundOf) sizes.set(round, (sizes.get(round) ?? 0) + 1);
+    return sizes;
+  }, [roundOf]);
+  const handles = useMemo(
+    () => new Set([LEAD, ALL, ...members.map((entry) => entry.name)]),
+    [members],
+  );
+  // Show the post even when a member filter would hide it, then scroll to it.
+  const jump = (n: number) => {
+    const target = run.posts.find((entry) => entry.n === n);
+    if (
+      filter &&
+      target &&
+      target.from !== filter &&
+      !target.to.includes(filter) &&
+      !target.to.includes(ALL)
+    )
+      setFilter("");
+    setGoto((previous) => ({ n, tick: (previous?.tick ?? 0) + 1 }));
+  };
+  useEffect(() => {
+    if (!goto) return;
+    list.current
+      ?.querySelector(`[data-post="${goto.n}"]`)
+      ?.scrollIntoView({
+        block: "nearest",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      });
+    setFlash(goto.n);
+    const timer = setTimeout(() => setFlash(null), 1600);
+    return () => clearTimeout(timer);
+  }, [goto]);
   const perform = async (action: () => Promise<unknown>) => {
     if (pending) return;
     setPending(true);
@@ -111,7 +216,7 @@ export function SwarmBoard({
     name === LEAD ? "Lead" : name === "user" ? "You" : name === ALL ? "All members" : name;
   const quiet = "h-6 rounded-md px-2 text-[11px] text-content/50 hover:bg-content/8 hover:text-content disabled:opacity-35";
   return (
-    <section aria-label="Swarm board" className="@container border-t border-stroke">
+    <section aria-label="Swarm board" className="swarm-board @container border-t border-stroke">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-[11px] tabular-nums text-content/45">
         <span>
           Turn {run.turns}/{run.limits.turns}
@@ -179,7 +284,9 @@ export function SwarmBoard({
                     />
                     <span
                       className={`truncate text-[12px] font-medium ${
-                        live(entry) ? "text-content/85" : "text-content/40 line-through"
+                        live(entry)
+                          ? `swarm-author ${hueOf(members, entry.name)}`
+                          : "text-content/40 line-through"
                       }`}
                     >
                       {entry.name}
@@ -236,26 +343,58 @@ export function SwarmBoard({
           })}
         </nav>
         <div className="min-w-0">
-          <ol aria-label="Posts" className="max-h-96 overflow-y-auto px-3">
-            {posts.map((entry) => (
-              <li key={entry.n} className="border-b border-content/5 py-2 last:border-0">
-                <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-content/45">
-                  <span className="font-medium text-content/80">{label(entry.from)}</span>
-                  <span aria-hidden>→</span>
-                  <span className="truncate">
-                    {entry.to.length ? entry.to.map(label).join(", ") : "Board"}
-                  </span>
-                  {entry.quiet && <span title="Read at the next turn; does not wake">· quiet</span>}
-                  <span className="ml-auto tabular-nums">
-                    #{entry.n} ·{" "}
-                    <time dateTime={new Date(entry.at).toISOString()}>
-                      {new Date(entry.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    </time>
-                  </span>
-                </div>
-                <PostText post={entry} />
-              </li>
-            ))}
+          <ol ref={list} aria-label="Posts" className="max-h-96 overflow-y-auto px-3">
+            {posts.map((entry, index) => {
+              const round = roundOf[entry.n - 1];
+              const opens = index === 0 || round !== roundOf[posts[index - 1].n - 1];
+              const target = (name: string) =>
+                name === ALL || name === entry.from ? undefined : jumpTarget(run.posts, name, entry.n);
+              return (
+                <Fragment key={entry.n}>
+                  {opens && (
+                    <li
+                      role="separator"
+                      aria-label={`Round ${round}`}
+                      className="swarm-round flex items-center gap-2 pt-3 pb-1 text-[10px] font-medium uppercase tracking-wide text-content/40"
+                    >
+                      <span>Round {round}</span>
+                      <span aria-hidden className="h-px flex-1 bg-content/10" />
+                      <span className="normal-case tracking-normal tabular-nums">
+                        {roundSize.get(round)} {roundSize.get(round) === 1 ? "post" : "posts"}
+                      </span>
+                    </li>
+                  )}
+                  <li
+                    data-post={entry.n}
+                    data-flash={flash === entry.n ? "" : undefined}
+                    className={`swarm-post my-1 rounded-r-md border-l-2 py-1.5 pr-2 pl-2.5 ${hueOf(members, entry.from)}`}
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-content/45">
+                      <span className="swarm-author font-medium">{label(entry.from)}</span>
+                      <span aria-hidden>→</span>
+                      <span className="truncate">
+                        {entry.to.length
+                          ? entry.to.map((name, position) => (
+                              <Fragment key={name}>
+                                {position > 0 && ", "}
+                                <Mention text={label(name)} target={target(name)} jump={jump} />
+                              </Fragment>
+                            ))
+                          : "Board"}
+                      </span>
+                      {entry.quiet && <span title="Read at the next turn; does not wake">· quiet</span>}
+                      <span className="ml-auto tabular-nums">
+                        #{entry.n} ·{" "}
+                        <time dateTime={new Date(entry.at).toISOString()}>
+                          {new Date(entry.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </time>
+                      </span>
+                    </div>
+                    <PostText post={entry} handles={handles} target={target} jump={jump} />
+                  </li>
+                </Fragment>
+              );
+            })}
           </ol>
           {!posts.length && (
             <p className="px-3 py-3 text-[12px] text-content/45">

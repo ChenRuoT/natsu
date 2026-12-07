@@ -23,13 +23,43 @@ test("post, filter by member, fold long posts and act on a narrow board", async 
   await members.getByRole("button", { name: /^docs/ }).click();
   await expect(board.getByText("No posts from or to docs")).toBeVisible();
   await members.getByRole("button", { name: /^docs/ }).click();
-  await expect(board.getByRole("list", { name: "Posts" }).getByRole("listitem")).toHaveCount(3);
+  await expect(board.getByRole("list", { name: "Posts" }).getByRole("listitem")).toHaveCount(5);
 
   await board.getByRole("button", { name: "+20 turns" }).click();
   await expect(board).toContainText("Turn 11/32");
   await members.getByRole("button", { name: "Retire" }).first().click();
   await expect(members).toContainText("Retired");
   await noOverflow(page, 390);
+});
+
+test("rounds divide the board and @mentions of members lead to their posts", async ({ page }) => {
+  await page.setViewportSize({ width: 560, height: 900 });
+  await page.goto("/tests/browser/swarm-board.html", { waitUntil: "domcontentloaded" });
+  const board = page.getByRole("region", { name: "Swarm board" });
+  const posts = board.getByRole("list", { name: "Posts" });
+  await expect(posts.getByRole("separator")).toHaveCount(2);
+  await expect(posts.getByRole("separator", { name: "Round 2" })).toContainText("1 post");
+
+  // Only members and the lead are links; paths, code and strangers are plain text.
+  const link = (name: string) => posts.getByRole("button", { name, exact: true });
+  await expect(link("@tests")).toHaveCount(1);
+  await expect(posts.getByText("@nobody")).not.toHaveClass(/swarm-mention/);
+  await expect(posts.getByText("@types/node", { exact: false })).not.toHaveClass(/swarm-mention/);
+
+  // @tests in post #2 leads to tests' reply, post #3.
+  await link("@tests").click();
+  await expect(posts.locator("[data-post='3']")).toHaveAttribute("data-flash", "");
+  await expect(posts.locator("[data-post='3']")).toBeInViewport();
+  // A member with no post is blue but not a link.
+  await expect(board.getByText("@docs")).toHaveClass(/swarm-mention/);
+  await expect(link("@docs")).toHaveCount(0);
+
+  // A jump out of a filter that hides the target clears the filter.
+  await board.getByRole("navigation", { name: "Members" }).getByRole("button", { name: /^tests/ }).click();
+  await expect(posts.locator("[data-post='4']")).toHaveCount(0);
+  await posts.getByRole("button", { name: "@lead", exact: true }).first().click();
+  await expect(posts.locator("[data-post='4']")).toHaveCount(1);
+  await board.screenshot({ path: "test-results/swarm-board-rounds.png" });
 });
 
 test("the board puts posts beside members when the card is wide, and below when narrow", async ({ page }) => {
@@ -79,4 +109,44 @@ test("a swarm started under Full access says so instead of asking", async ({ pag
   await expect(card.getByRole("button", { name: "Start swarm" })).toHaveCount(0);
   await expect(card.getByRole("radiogroup", { name: "Turn budget" })).toHaveCount(0);
   await noOverflow(page, 390);
+});
+
+test("proposal cards show preference snapshots, unavailable warnings, and stay immutable when settings change", async ({ page }) => {
+  await page.setViewportSize({ width: 560, height: 900 });
+  await page.goto("/tests/browser/swarm-board.html", { waitUntil: "domcontentloaded" });
+
+  // Card without a preference snapshot renders no summary line.
+  const plainCard = page.getByLabel("Swarm", { exact: true }).first();
+  await expect(plainCard.locator("[data-swarm-preferences]")).toHaveCount(0);
+
+  // Mixed snapshot shows available and unavailable entries and opens Settings.
+  const mixedSummary = page.locator("[data-pref-card] [data-swarm-preferences]");
+  await expect(mixedSummary).toContainText("Preferences");
+  await expect(mixedSummary).toContainText("Decision Claude test");
+  await expect(mixedSummary).toContainText("Investigation Codex test");
+  await expect(mixedSummary).toContainText("Frontend Claude test");
+  await expect(mixedSummary).toContainText("Backend Codex test");
+  await expect(mixedSummary).toContainText("Execution cursor:legacy (unavailable)");
+  await mixedSummary.getByRole("button", { name: "Open settings" }).click();
+  await expect(page.locator("[data-opened-prefs]")).toHaveText("1");
+
+  // Changing global preferences later does not alter an existing proposal snapshot.
+  await page.locator("[data-mutate-global-prefs]").click();
+  await expect(mixedSummary).toContainText("Decision Claude test");
+
+  // Unavailable-only snapshot still renders the warning summary.
+  const unavailableSummary = page.locator("[data-unavailable-card] [data-swarm-preferences]");
+  await expect(unavailableSummary).toContainText("Execution cursor:legacy (unavailable)");
+  await noOverflow(page, 560);
+
+  // Verify zh-CN rendering as well.
+  await page.goto("/tests/browser/swarm-board.html?lang=zh-CN", { waitUntil: "domcontentloaded" });
+  const zhSummary = page.locator("[data-pref-card] [data-swarm-preferences]");
+  await expect(zhSummary).toContainText("偏好");
+  await expect(zhSummary).toContainText("决策 Claude test");
+  await expect(zhSummary).toContainText("调查 Codex test");
+  await expect(zhSummary).toContainText("前端 Claude test");
+  await expect(zhSummary).toContainText("后端 Codex test");
+  await expect(zhSummary).toContainText("执行 cursor:legacy (当前不可用)");
+  await expect(zhSummary.getByRole("button", { name: "打开设置" })).toBeVisible();
 });

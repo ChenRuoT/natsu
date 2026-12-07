@@ -12,4 +12,6 @@ export const SwarmActions = createContext<{
   retry(leadId: string, blockId: string): void;
   /** Open members as tabs beside the lead. */
   openAgents?(workers: OrchestrationWorkerDetail[]): void;
+  /** Open Swarm preferred model settings. */
+  openPreferences?(): void;
 } | null>(null);

@@ -10,6 +10,7 @@ import {
   seedInboxSeenIfNeeded,
 } from "../model/inboxSeen";
 import { updateNotificationPreferences } from "../../notifications/model/notificationPreferences";
+import type { RecentProject } from "../../projects/model/recents";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { markLinkedSessionUpdateSeen } from "../model/linkedSessionSeen";
 import {
@@ -64,7 +65,7 @@ const session: SessionSummary = {
 let root: Root;
 let container: HTMLDivElement;
 let activity: InboxActivity;
-const recents = [];
+const recents: RecentProject[] = [];
 const sessions = [session];
 
 function Harness({

@@ -90,7 +90,7 @@ function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "
     board: vi.fn(async (id) => `/tmp/natsu-swarm-${id}/board.md`),
     enable: vi.fn(async () => "natsu"),
     disable: vi.fn(async () => {}),
-    scopes: vi.fn(async (cwd, files) => files.map((file) => `${cwd}/${file}`)),
+    scopes: vi.fn(async (cwd: string, files: string[]) => files.map((file) => `${cwd}/${file}`)),
     resolvePath: vi.fn(async (path) => path),
     isolation: vi.fn(async () => options.isolation ?? "worktree"),
   };

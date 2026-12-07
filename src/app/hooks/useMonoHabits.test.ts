@@ -178,7 +178,7 @@ function makeHost(reply: string, approve?: { wait: Promise<void> }) {
 function mountHost(
   host: ReturnType<typeof makeHost>,
   target = root,
-  surface = originalWindow,
+  surface: Window & typeof globalThis = originalWindow,
 ) {
   function Probe() {
     useMonoHabits(host);
@@ -190,7 +190,7 @@ function mountHost(
 }
 
 /** Separate native windows have separate owner slots and share the file store. */
-function isolatedWindow(): Window {
+function isolatedWindow(): Window & typeof globalThis {
   let owner: unknown;
   return new Proxy(originalWindow, {
     get(target, key) {
@@ -373,7 +373,7 @@ it(
       timeout: 5_000,
     });
     const [monoId, habit, runId, block] = host.askApproval.mock.calls[0];
-    expect([monoId, habit.id, block.approval.requestId]).toEqual([
+    expect([monoId, habit.id, block.approval?.requestId]).toEqual([
       "mono",
       "h1",
       7,

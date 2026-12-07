@@ -87,6 +87,7 @@ it("uses the main app's native glass settings and follows changes from other win
   expect(native.setTheme).toHaveBeenLastCalledWith("light");
 
   for (const [event, handler] of listen.mock.calls) {
-    if (event === "storage") window.removeEventListener(event, handler);
+    const type: string = event;
+    if (type === "storage") window.removeEventListener(type, handler);
   }
 });

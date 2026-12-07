@@ -142,6 +142,77 @@ export function mentions(text: string, known: ReadonlySet<string>): string[] {
   return found;
 }
 
+/** A stretch of post text; `mention` is set when it is an @handle of a known name. */
+export type TextSegment = { text: string; mention?: string };
+
+/**
+ * A post's text cut into plain stretches and @mentions of `known` handles,
+ * under the same rules as `mentions`: code and longer tokens name nobody. The
+ * segments always join back to the original text.
+ */
+export function mentionSegments(text: string, known: ReadonlySet<string>): TextSegment[] {
+  const out: TextSegment[] = [];
+  const push = (chunk: string, mention?: string) => {
+    if (chunk) out.push(mention ? { text: chunk, mention } : { text: chunk });
+  };
+  const plain = (chunk: string) => {
+    let last = 0;
+    for (const match of chunk.matchAll(MENTION)) {
+      const name = match[2].toLowerCase();
+      if (!known.has(name)) continue;
+      const start = (match.index ?? 0) + match[1].length;
+      const end = start + 1 + match[2].length;
+      push(chunk.slice(last, start));
+      push(chunk.slice(start, end), name);
+      last = end;
+    }
+    push(chunk.slice(last));
+  };
+  let last = 0;
+  for (const match of text.matchAll(CODE)) {
+    const start = match.index ?? 0;
+    plain(text.slice(last, start));
+    push(match[0]);
+    last = start + match[0].length;
+  }
+  plain(text.slice(last));
+  return out;
+}
+
+/**
+ * The round each post belongs to (1-based, index-aligned with `posts`). A
+ * round is one dispatch and what it set off: it opens when the lead or the
+ * user speaks after members have, and the members' replies and their talk
+ * among themselves stay in it. Consecutive lead or user posts (the opening
+ * briefs, a person adding a line) share a round.
+ */
+export function rounds(posts: readonly SwarmPost[]): number[] {
+  let round = 0;
+  let previousMember = true;
+  return posts.map((post) => {
+    const dispatch = fromLead(post);
+    if (dispatch && previousMember) round += 1;
+    else if (!round) round = 1;
+    previousMember = !dispatch;
+    return round;
+  });
+}
+
+/**
+ * The post an @name in post `from` should lead to: that member's next post
+ * (usually the reply), else its latest earlier one. Undefined if it has not
+ * posted.
+ */
+export function jumpTarget(
+  posts: readonly SwarmPost[],
+  name: string,
+  from: number,
+): number | undefined {
+  const mine = posts.filter((post) => post.from === name);
+  const earlier = mine.filter((post) => post.n < from);
+  return (mine.find((post) => post.n > from) ?? earlier[earlier.length - 1])?.n;
+}
+
 /**
  * A text cut to `max` characters by dropping its middle. The cut is stated
  * where it happened, with its size: a reader must be able to tell a short post

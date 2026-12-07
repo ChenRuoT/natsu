@@ -56,7 +56,7 @@ describe("transcript turn cache", () => {
         id: "interjection",
         role: "system",
         text: "Review note",
-        interjection: { source: "omp-advisor", severity: "concern" },
+        interjection: { customType: "omp-advisor", severity: "concern" },
       },
     ];
     const live = cache.turnItems(turn, false);

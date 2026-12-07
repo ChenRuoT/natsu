@@ -98,4 +98,8 @@ Use these terms consistently. Tone: concise, neutral, developer-tool register; n
 | Swarm                           | Swarm (keep English)                |
 | Swarm lead                      | 主会话                              |
 | Swarm member                    | 成员                                |
+| preferred model                 | 偏好模型                            |
+| Decision / Investigation / Execution | 决策 / 调查 / 执行              |
+| Lead decides                    | 由主会话决定                        |
+| unavailable                     | 当前不可用                          |
 | the project rail                | 项目栏 (not 侧边栏)                 |

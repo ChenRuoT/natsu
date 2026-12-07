@@ -645,7 +645,10 @@ describe("orchestration composer and card", () => {
     const reply = vi.fn();
     const open = vi.fn();
     const noop = () => {};
-    function LeadPane({ id = lead.id, undoLocked = false } = {}) {
+    function LeadPane({
+      id = lead.id,
+      undoLocked = false,
+    }: { id?: string; undoLocked?: boolean }) {
       const [selectedId, inspect] = useState<string | null>(null);
       return createElement(
         OrchestrationActions.Provider,
@@ -665,10 +668,14 @@ describe("orchestration composer and card", () => {
             onClose: noop,
             onCwdChange: noop,
             onBranchChange: noop,
+            onWorkspaceModeChange: noop,
+            onWorktreeBaseChange: noop,
             onModelChange: noop,
             onModelSettingsChange: noop,
             onRuntimeModeChange: noop,
             onSubmit: submit,
+            onSaveDraft: noop,
+            onRemoveDraft: noop,
             onStop: noop,
             onCompactContext: () => false,
             onPlaceSessionInFolder: noop,
@@ -677,6 +684,9 @@ describe("orchestration composer and card", () => {
             onQueuedMessageEditingChange: noop,
             onSteerQueuedMessage: noop,
             onResumeQueue: noop,
+            onUsageLimitResume: noop,
+            onUsageLimitResumeAtReset: noop,
+            onUsageLimitDismiss: noop,
             onApproval: approve,
             onQuestionReply: reply,
             onOpenFile: noop,
@@ -688,7 +698,7 @@ describe("orchestration composer and card", () => {
         ),
       );
     }
-    await act(async () => root.render(createElement(LeadPane)));
+    await act(async () => root.render(createElement(LeadPane, {})));
     // Agents live on the sidebar card now; nothing narrows the lead's pane.
     expect(container.querySelector("[data-orchestration-agents]")).toBeNull();
     expect(container.textContent).toContain("I am coordinating the work.");

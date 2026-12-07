@@ -1674,6 +1674,100 @@ html.theme-light .swarm-comb {
   animation: swarm-ripple var(--ripple) var(--delay) ease-out;
 }
 
+/* Swarm board: one colour slot per author (a second cue beside the name), and
+   @mentions in the same blue as the composer's. */
+.swarm-board {
+  --swarm-l: 66%;
+  --swarm-s: 55%;
+}
+
+html.theme-light .swarm-board {
+  --swarm-l: 34%;
+  --swarm-s: 62%;
+}
+
+.swarm-hue-lead {
+  --swarm-hue: var(--color-brand-glacier);
+}
+
+.swarm-hue-user {
+  --swarm-hue: var(--color-brand-mist);
+}
+
+.swarm-hue-0 {
+  --swarm-hue: hsl(165 var(--swarm-s) var(--swarm-l));
+}
+
+.swarm-hue-1 {
+  --swarm-hue: hsl(275 var(--swarm-s) var(--swarm-l));
+}
+
+.swarm-hue-2 {
+  --swarm-hue: hsl(28 var(--swarm-s) var(--swarm-l));
+}
+
+.swarm-hue-3 {
+  --swarm-hue: hsl(95 var(--swarm-s) var(--swarm-l));
+}
+
+.swarm-hue-4 {
+  --swarm-hue: hsl(52 var(--swarm-s) var(--swarm-l));
+}
+
+.swarm-hue-5 {
+  --swarm-hue: hsl(318 var(--swarm-s) var(--swarm-l));
+}
+
+.swarm-author {
+  color: var(--swarm-hue, color-mix(in srgb, var(--color-content) 80%, transparent));
+}
+
+.swarm-post {
+  border-left-color: color-mix(in srgb, var(--swarm-hue, var(--color-content)) 55%, transparent);
+}
+
+.swarm-post[data-flash] {
+  animation: swarm-post-flash 1600ms ease-out;
+}
+
+@keyframes swarm-post-flash {
+  from {
+    background-color: color-mix(in srgb, var(--color-mention) 22%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swarm-post[data-flash] {
+    animation: none;
+    background-color: color-mix(in srgb, var(--color-mention) 14%, transparent);
+  }
+}
+
+.swarm-mention {
+  color: var(--color-mention);
+  font-weight: 500;
+}
+
+.swarm-mention-link {
+  display: inline;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+  border-radius: 2px;
+}
+
+.swarm-mention-link:hover {
+  text-decoration: underline;
+}
+
+.swarm-mention-link:focus-visible {
+  outline: 1px solid var(--color-mention);
+  outline-offset: 1px;
+}
+
 .swarm-post-head,
 .swarm-post-tail {
   fill: none;

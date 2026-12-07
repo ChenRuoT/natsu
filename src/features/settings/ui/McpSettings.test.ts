@@ -6,7 +6,7 @@ import { McpSettings } from "./McpSettings";
 import { clearMcpSettingsCache } from "../model/mcpSettingsCache";
 
 const invoke = vi.fn();
-const ask = vi.fn(async () => true);
+const ask = vi.fn(async (..._args: unknown[]) => true);
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invoke(...args),
 }));

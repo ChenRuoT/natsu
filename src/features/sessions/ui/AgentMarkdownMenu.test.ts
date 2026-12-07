@@ -164,7 +164,7 @@ describe("AgentMarkdown file link context menu", () => {
     async (text, selector, navigation) => {
       props = { ...props, text };
       render();
-      const link = container.querySelector(selector)!;
+      const link = container.querySelector<HTMLAnchorElement>(selector)!;
 
       await pick("Open in Natsu", link);
       expect(props.onOpenFile).toHaveBeenCalledWith(

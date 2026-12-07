@@ -51,8 +51,10 @@ vi.mock("../../core/child", async () => {
       if (!child) throw new Error(`no child for ${id}`);
       const message = JSON.parse(line) as { method?: string; id?: number };
       live.sent.push({ key: id, method: message.method, id: message.id });
+      const stdin = child.stdin;
+      if (!stdin) throw new Error(`child ${id} has no stdin`);
       await new Promise<void>((resolve, reject) =>
-        child.stdin.write(line + "\n", (error) =>
+        stdin.write(line + "\n", (error) =>
           error ? reject(error) : resolve(),
         ),
       );

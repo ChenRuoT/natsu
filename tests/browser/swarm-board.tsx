@@ -1,13 +1,22 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Block } from "../../src/features/sessions/model/session";
+import { setLocale } from "../../src/shared/i18n/i18n";
 import { swarm } from "../../src/features/swarm/model/engine";
 import type { SwarmProposal } from "../../src/features/swarm/model/plan";
+import { setSwarmModelPreference } from "../../src/features/swarm/model/preferences";
 import type { SwarmMember, SwarmRun } from "../../src/features/swarm/model/types";
 import { SwarmActions } from "../../src/features/swarm/ui/SwarmActions";
 import { SwarmBoard } from "../../src/features/swarm/ui/SwarmBoard";
 import { SwarmCard } from "../../src/features/swarm/ui/SwarmCard";
 import "../../src/styles/index.css";
+
+const params = new URLSearchParams(window.location.search);
+if (params.get("lang") === "zh-CN") {
+  setLocale("zh-CN");
+} else {
+  setLocale("en");
+}
 
 // The card restores saved swarms through Tauri; there is none in a browser.
 swarm.hydrate = async () => {};
@@ -45,10 +54,12 @@ const initial: SwarmRun = {
   ],
   posts: [
     { n: 1, from: "lead", to: ["api"], text: "Type every handler in src/api.", at: started },
-    { n: 2, from: "api", to: ["lead"], text: `Handlers typed.\n${"Detail line.\n".repeat(14)}`, at: started + 60_000 },
+    { n: 2, from: "api", to: ["lead", "tests"], text: `Handlers typed. @tests please review the error types, @lead FYI.\n${"Detail line.\n".repeat(14)}`, at: started + 60_000 },
+    { n: 3, from: "tests", to: ["api"], text: "Reviewed. @api two handlers still return any; @types/node and `@lead` are untouched, @nobody is not a member.", at: started + 120_000 },
+    { n: 4, from: "lead", to: ["api"], text: "@api remove the last any returns; @docs waits for that.", at: started + 180_000 },
   ],
   turns: 11,
-  leadSeen: 2,
+  leadSeen: 4,
   announced: [],
   startedAt: started,
   cli: "natsu",
@@ -80,7 +91,33 @@ const proposal: SwarmProposal = {
 function Fixture() {
   const [run, setRun] = useState(initial);
   const [plan, setPlan] = useState(proposal);
+  const [openedPrefs, setOpenedPrefs] = useState(0);
   const block: Block = { id: "plan", role: "plan", text: "", swarm: plan };
+  const mixedPrefProposal: SwarmProposal = {
+    ...proposal,
+    preferences: {
+      kinds: {
+        decide: { harness: "claude", model: "claude:test", name: "Claude test" },
+        investigate: { harness: "codex", model: "codex:test", name: "Codex test" },
+      },
+      specialties: {
+        frontend: { harness: "claude", model: "claude:test", name: "Claude test" },
+        backend: { harness: "codex", model: "codex:test", name: "Codex test" },
+      },
+      unavailable: {
+        execute: { harness: "cursor", model: "cursor:legacy" },
+      },
+    },
+  };
+  const unavailableOnlyProposal: SwarmProposal = {
+    ...proposal,
+    preferences: {
+      kinds: {},
+      unavailable: {
+        execute: { harness: "cursor", model: "cursor:legacy" },
+      },
+    },
+  };
   return (
     <div className="mx-auto max-w-3xl space-y-3 p-3 text-content">
       <div className="overflow-hidden rounded-xl border border-content/10" data-board>
@@ -111,9 +148,30 @@ function Fixture() {
           update: (_lead, _block, next) => setPlan(next),
           confirm: async () => {},
           retry: () => {},
+          openPreferences: () => setOpenedPrefs((count) => count + 1),
         }}
       >
         <SwarmCard block={block} />
+        <div data-pref-card>
+          <SwarmCard
+            block={{
+              id: "pref-mixed",
+              role: "plan",
+              text: "",
+              swarm: mixedPrefProposal,
+            }}
+          />
+        </div>
+        <div data-unavailable-card>
+          <SwarmCard
+            block={{
+              id: "pref-unavailable",
+              role: "plan",
+              text: "",
+              swarm: unavailableOnlyProposal,
+            }}
+          />
+        </div>
         <div data-auto-card>
           <SwarmCard
             block={{
@@ -125,6 +183,19 @@ function Fixture() {
           />
         </div>
       </SwarmActions.Provider>
+      <button
+        type="button"
+        data-mutate-global-prefs
+        onClick={() =>
+          setSwarmModelPreference("decide", {
+            harness: "codex",
+            model: "codex:test",
+          })
+        }
+      >
+        Mutate global prefs
+      </button>
+      <output data-opened-prefs>{openedPrefs}</output>
       <output data-plan>
         {plan.limits.active} at once · {plan.limits.turns} turns · {plan.members[1].brief}
       </output>

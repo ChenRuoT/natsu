@@ -14,7 +14,6 @@ import {
   flushSessionWrites,
   getSession,
   upsertSession,
-  type SessionRecord,
 } from "../../features/sessions/data/sessionStore";
 import { useUnseenFinishedSessions } from "../../features/sessions/hooks/useUnseenFinishedSessions";
 import { liveAgentsFromSessions } from "../../features/sessions/model/liveAgents";
@@ -44,6 +43,8 @@ vi.mock("../../integrations/harness/core/registry", () => ({
 
 let root: Root | undefined;
 let container: HTMLDivElement;
+// The store's own record type is private; the test only reads id and blocks.
+type SessionRecord = Pick<Session, "id" | "blocks">;
 let stored: Map<string, SessionRecord>;
 
 beforeEach(() => {
@@ -404,7 +405,10 @@ describe("orchestration worker detachment", () => {
 
   it("keeps inbox discussions mounted without marking them unseen", async () => {
     const workspace = mountWorkspace({
-      sessions: [chat("inbox", { inboxAsk: true, busy: true }), chat("other")],
+      sessions: [chat("inbox", {
+          inboxAsk: { key: "github:example.test:/o/r/issues/1", title: "Issue", url: "https://example.test/o/r/issues/1", provider: "github" },
+          busy: true,
+        }), chat("other")],
       tabs: [newTab("other")],
       orchestrationRuns: [],
       busySessionIds: new Set(["inbox"]),

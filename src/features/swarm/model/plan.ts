@@ -5,6 +5,13 @@ import {
 } from "../../orchestration/model/orchestrationPlan";
 import { scopesOverlap } from "../../orchestration/model/orchestration";
 import { MAX_MEMBERS, validHandle } from "./core";
+import {
+  SWARM_SPECIALTY_KINDS,
+  SWARM_WORK_KINDS,
+  type SwarmPreferenceSnapshot,
+  type SwarmSpecialtyKind,
+  type SwarmWorkKind,
+} from "./preferences";
 import type { SwarmIsolation, SwarmLimits } from "./types";
 
 /** One member as the lead planned it and the user may edit it. */
@@ -44,6 +51,8 @@ export type SwarmProposal = {
   error?: string;
   /** Detected before planning; the swarm detects it again when it starts. */
   isolation?: SwarmIsolation;
+  /** Snapshot of user model preferences resolved when planning started. */
+  preferences?: SwarmPreferenceSnapshot;
   /** Kept on an invalid card so a retry repairs the response directly. */
   response?: string;
   /** Started without confirmation, under the lead's permission mode at the time. */
@@ -184,17 +193,105 @@ export function validateSwarmMembers(
   return members;
 }
 
+const KIND_PROMPT_LABEL: Record<SwarmWorkKind, string> = {
+  decide: "decision (planning, design, review, judging results)",
+  investigate: "investigation (read-only research: reading code, docs and logs)",
+  execute: "execution (default for members that write files)",
+};
+
+const SPECIALTY_PROMPT_LABEL: Record<SwarmSpecialtyKind, string> = {
+  frontend: "frontend coding (UI, components, styling, client interactions)",
+  backend: "backend coding (business logic, APIs, data, systems code)",
+  text: "text work (documentation, copy, translation, prose and summaries)",
+};
+
+function preferencePayload(entry: {
+  harness: HarnessId;
+  model: string;
+  modelSettings?: Record<string, string>;
+}): { json: string; hasSettings: boolean } {
+  const settingsEntries = entry.modelSettings
+    ? Object.entries(entry.modelSettings)
+    : [];
+  const payload: Record<string, unknown> = {
+    harness: entry.harness,
+    model: entry.model,
+  };
+  if (settingsEntries.length > 0) {
+    payload.modelSettings = entry.modelSettings;
+    return { json: JSON.stringify(payload), hasSettings: true };
+  }
+  return { json: JSON.stringify(payload), hasSettings: false };
+}
+
+function preferencePromptBlock(
+  preferences: SwarmPreferenceSnapshot | undefined,
+): { block?: string; hasModelSettings: boolean } {
+  if (!preferences) return { hasModelSettings: false };
+  const roleLines: string[] = [];
+  const specialtyLines: string[] = [];
+  let hasModelSettings = false;
+
+  for (const kind of SWARM_WORK_KINDS) {
+    const entry = preferences.kinds[kind];
+    if (!entry) continue;
+    const { json, hasSettings } = preferencePayload(entry);
+    if (hasSettings) hasModelSettings = true;
+    roleLines.push(`- ${KIND_PROMPT_LABEL[kind]}: ${json}`);
+  }
+  for (const specialty of SWARM_SPECIALTY_KINDS) {
+    const entry = preferences.specialties?.[specialty];
+    if (!entry) continue;
+    const { json, hasSettings } = preferencePayload(entry);
+    if (hasSettings) hasModelSettings = true;
+    specialtyLines.push(`- ${SPECIALTY_PROMPT_LABEL[specialty]}: ${json}`);
+  }
+
+  if (roleLines.length === 0 && specialtyLines.length === 0) {
+    return { hasModelSettings: false };
+  }
+  const sections: string[] = [];
+  if (roleLines.length > 0) {
+    sections.push(...roleLines);
+  }
+  if (specialtyLines.length > 0) {
+    sections.push(
+      "By specialty (takes precedence over execution when a member's work matches):",
+      ...specialtyLines,
+    );
+  }
+  return {
+    hasModelSettings,
+    block: [
+      "<user_model_preferences>",
+      "The user prefers these models by kind of work. They are preferences, not rules: use them for members whose work fits a kind or specialty, and choose otherwise when the work calls for it, for example a reviewer on a different model from the author it checks. Kinds or specialties not listed are yours to choose from the available models.",
+      ...sections,
+      "</user_model_preferences>",
+    ].join("\n"),
+  };
+}
+
 export function swarmPlanningPrompt(
   request: string,
-  proposal: Pick<SwarmProposal, "choices" | "limits" | "checkoutCwd" | "cwd" | "isolation">,
+  proposal: Pick<
+    SwarmProposal,
+    "choices" | "limits" | "checkoutCwd" | "cwd" | "isolation" | "preferences"
+  >,
 ): string {
   const cwd = proposal.checkoutCwd ?? proposal.cwd;
+  const { block: prefBlock, hasModelSettings } = preferencePromptBlock(
+    proposal.preferences,
+  );
+  const schemaLine = hasModelSettings
+    ? 'Return one JSON object inside <natsu_proposal>...</natsu_proposal>, with no Markdown in its fields: {"title":"Short title","summary":"How the work fits together","members":[{"name":"parser","role":"One line","brief":"...","harness":"exact harness ID","model":"exact model ID","modelSettings":{"id":"value"},"files":["src/parse.ts"],"watches":[],"wake":true}]}. "modelSettings" is optional; copy it from a preference when you use that model.'
+    : 'Return one JSON object inside <natsu_proposal>...</natsu_proposal>, with no Markdown in its fields: {"title":"Short title","summary":"How the work fits together","members":[{"name":"parser","role":"One line","brief":"...","harness":"exact harness ID","model":"exact model ID","files":["src/parse.ts"],"watches":[],"wake":true}]}';
   return [
     "Plan a Natsu Swarm for the request below. Investigate what you need, but do not edit files, start agents or call the Natsu control CLI: Natsu shows your plan to the user as a card and starts the swarm from it.",
     `How a Swarm runs. Each member is a CLI agent with its own conversation and, ${proposal.isolation === "shared" ? `when it writes, edits ${JSON.stringify(cwd)} directly: it is not a Git repository with a commit, so there are no separate checkouts and members' writes land as they make them` : `when it writes, its own checkout of ${JSON.stringify(cwd)}`}. Members talk on a shared board: a member's final reply each turn is its post, and @name delivers it. A post that reaches a member wakes it for a turn, unless it mentions nobody. A member that watches another receives all of its posts. You lead: you read the board, post, add or retire members${proposal.isolation === "shared" ? "" : ", and merge members' checkouts into yours"}. Natsu enforces only boundaries: each file has one owner, at most ${proposal.limits.active} members run at once, and the swarm has ${proposal.limits.turns} turns, yours included. The user can change these limits on the card.`,
     `Decide the members: how many, what each owns, who watches whom, and which CLI and model each runs. "name" is a short lowercase handle. "files" is the member's write scope relative to the checkout root ("." for everything, [] for a read-only member). "brief" is the member's first post from you and all it starts with. "wake": false holds a member until a post reaches it, for example one that watches others.`,
-    'Return one JSON object inside <natsu_proposal>...</natsu_proposal>, with no Markdown in its fields: {"title":"Short title","summary":"How the work fits together","members":[{"name":"parser","role":"One line","brief":"...","harness":"exact harness ID","model":"exact model ID","files":["src/parse.ts"],"watches":[],"wake":true}]}',
+    schemaLine,
     `<available_models>\n${JSON.stringify(proposal.choices)}\n</available_models>`,
+    ...(prefBlock ? [prefBlock] : []),
     `<user_request>\n${request}\n</user_request>`,
   ].join("\n\n");
 }

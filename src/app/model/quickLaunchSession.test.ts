@@ -200,14 +200,23 @@ it.each([false, true])(
     const { state, request, workspace } = setup();
     request.sidebarHidden = true;
     request.draft = draft;
-    const save = draft ? workspace.saveDraft : workspace.submit;
-    const original = save.getMockImplementation()!;
-    save.mockImplementation((...args) => {
+    const expectHidden = (id: string) =>
       expect(
-        state.sessions.find((session) => session.id === args[0])?.sidebarHidden,
+        state.sessions.find((session) => session.id === id)?.sidebarHidden,
       ).toBe(true);
-      return original(...args);
-    });
+    if (draft) {
+      const original = workspace.saveDraft.getMockImplementation()!;
+      workspace.saveDraft.mockImplementation((...args) => {
+        expectHidden(args[0]);
+        return original(...args);
+      });
+    } else {
+      const original = workspace.submit.getMockImplementation()!;
+      workspace.submit.mockImplementation((...args) => {
+        expectHidden(args[0]);
+        return original(...args);
+      });
+    }
     await acceptQuickLaunch(request, "quick-session", workspace);
     expect(
       state.sessions.find((session) => session.id === "quick-session"),
@@ -218,7 +227,9 @@ it.each([false, true])(
       state.sessions.find((session) => session.id === "quick-session")
         ?.sidebarHidden,
     ).toBe(true);
-    expect(save).toHaveBeenCalledOnce();
+    expect(
+      draft ? workspace.saveDraft : workspace.submit,
+    ).toHaveBeenCalledOnce();
   },
 );
 
