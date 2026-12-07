@@ -9,7 +9,6 @@ import {
   prepareEditedResend,
   replaceEditedResend,
   truncateBeforeLastEditableTurn,
-  truncateBeforeLastUserTurn,
 } from "./editLastTurn";
 import { newSession, type Block } from "./session";
 
@@ -33,20 +32,6 @@ describe("editLastTurn", () => {
     expect(prepareEditedResend(session)).toBeNull();
   });
 
-  it("finds the latest user turn", () => {
-    const blocks: Block[] = [
-      { id: "u1", role: "user", text: "first" },
-      { id: "a1", role: "assistant", text: "ok" },
-      { id: "u2", role: "user", text: "second" },
-      { id: "a2", role: "assistant", text: "done" },
-    ];
-    expect(lastUserTurnStartIndex(blocks)).toBe(2);
-    expect(truncateBeforeLastUserTurn(blocks).map((block) => block.id)).toEqual([
-      "u1",
-      "a1",
-    ]);
-  });
-
   it("ignores draft user blocks when selecting the editable turn", () => {
     const blocks: Block[] = [
       { id: "submitted", role: "user", text: "keep this" },
@@ -56,28 +41,6 @@ describe("editLastTurn", () => {
     const session = chat(blocks);
 
     expect(lastUserTurnStartIndex(blocks)).toBe(0);
-    expect(lastTurnRecall(session)).toEqual({
-      text: "keep this",
-      attachments: [],
-    });
-    expect(canEditLastTurn(session)).toBe(true);
-  });
-
-  it("ignores internal user turns when selecting the editable turn", () => {
-    const blocks: Block[] = [
-      { id: "visible", role: "user", text: "keep this" },
-      { id: "reply", role: "assistant", text: "answer" },
-      {
-        id: "internal",
-        role: "user",
-        text: "hidden orchestration prompt",
-        internal: true,
-      },
-    ];
-    const session = chat(blocks);
-
-    expect(lastUserTurnStartIndex(blocks)).toBe(0);
-    expect(truncateBeforeLastUserTurn(blocks)).toEqual([]);
     expect(lastTurnRecall(session)).toEqual({
       text: "keep this",
       attachments: [],

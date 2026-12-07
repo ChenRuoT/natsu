@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   blocksFromLines,
   buildUnifiedFile,
-  expandFold,
   foldUnifiedLines,
-  revealedFold,
   type UnifiedLine,
 } from "./unifiedDiff";
 
@@ -120,33 +118,6 @@ describe("blocksFromLines", () => {
       1,
     );
     expect(blocks[0]?.kind).toBe("hunk");
-  });
-});
-
-describe("fold expansion", () => {
-  it("reveals from the start when expanding down", () => {
-    expect(revealedFold(10, expandFold(undefined, 10, "down", 3))).toEqual({
-      head: 3,
-      tail: 0,
-      hidden: 7,
-    });
-  });
-
-  it("reveals from the end when expanding up", () => {
-    const next = expandFold({ start: 2, end: 0 }, 10, "up", 3);
-    expect(revealedFold(10, next)).toEqual({
-      head: 2,
-      tail: 3,
-      hidden: 5,
-    });
-  });
-
-  it("expands the whole fold at once", () => {
-    expect(revealedFold(12, expandFold(undefined, 12, "all"))).toEqual({
-      head: 12,
-      tail: 0,
-      hidden: 0,
-    });
   });
 });
 

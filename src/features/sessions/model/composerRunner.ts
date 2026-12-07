@@ -117,17 +117,6 @@ export type RunnerPose = {
   airborne: boolean;
 };
 
-export function pingPong(
-  distance: number,
-  length: number,
-): { t: number; facing: 1 | -1 } {
-  if (length <= 0) return { t: 0, facing: 1 };
-  const cycle = length * 2;
-  const d = ((distance % cycle) + cycle) % cycle;
-  if (d <= length) return { t: d, facing: 1 };
-  return { t: cycle - d, facing: -1 };
-}
-
 function arc(
   x: number,
   left: number,
@@ -169,20 +158,6 @@ export function jumpHeight(
     );
   }
   return height;
-}
-
-export function runnerPose(
-  distance: number,
-  boxWidth: number,
-  obstacle: Obstacle | null,
-  coins: readonly Coin[] = [],
-  inset = RUNNER_INSET,
-): RunnerPose {
-  const trackWidth = Math.max(0, boxWidth - inset * 2);
-  const { t, facing } = pingPong(distance, trackWidth);
-  const x = inset + t;
-  const y = jumpHeight(x, obstacle, coins);
-  return { x, y, facing, airborne: y > 0.5 };
 }
 
 /** Keep a position in the same relative spot when the composer width changes. */

@@ -225,27 +225,6 @@ function clip(text: string): string {
     : paragraph;
 }
 
-/**
- * Sends the banner when policy allows. Resolves true once the OS accepted it
- * so callers can skip the in-app cue: the OS sound stands in for it. A
- * rejected dispatch resolves false so the cue still plays.
- */
-export async function notifySession(
-  session: Session,
-  event: NotificationEvent,
-  sessionVisible: boolean,
-): Promise<boolean> {
-  if (session.inboxAsk) return false;
-  const occurredAt = Date.now();
-  const project = knownNotificationProject(session.cwd);
-  if (!project) return false;
-  return notifyProjectSession(session, event, sessionVisible, {
-    projectId: project.id,
-    category: event === "finished" ? "agentFinished" : "agentInput",
-    occurredAt,
-  });
-}
-
 export function announceSessionFinished(
   session: Session,
   sessionVisible: boolean,

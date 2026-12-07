@@ -668,21 +668,6 @@ export function saveLastModelSettings(
   }
 }
 
-/** Compound launch id, e.g. `claude-opus-4-8[effort=high,fast=false]`. */
-export function encodeModelLaunchId(
-  modelId: string,
-  settings?: Record<string, string>,
-): string {
-  const model = lookupModel(modelId);
-  const native = nativeModelId(model ?? modelId);
-  const defs = model?.settings ?? [];
-  if (!native || defs.length === 0) return native;
-  const parts = defs.map(
-    (setting) => `${setting.id}=${settings?.[setting.id] ?? setting.value}`,
-  );
-  return `${native}[${parts.join(",")}]`;
-}
-
 export function loadFavoriteModels(): string[] {
   try {
     const raw = localStorage.getItem(FAVORITES_KEY);
@@ -807,18 +792,6 @@ export function coerceModelPickerTab(
 ): ModelPickerTab {
   const tabs = modelPickerTabs(available);
   return tabs.includes(tab) ? tab : "favorites";
-}
-
-export function stepModelPickerTab(
-  tab: ModelPickerTab,
-  delta: -1 | 1,
-  available: (id: HarnessId) => boolean,
-): ModelPickerTab {
-  const tabs = modelPickerTabs(available);
-  if (tabs.length === 0) return tab;
-  const index = tabs.indexOf(tab);
-  const from = index < 0 ? 0 : index;
-  return tabs[(from + delta + tabs.length) % tabs.length] ?? tab;
 }
 
 export function loadDefaultModels(): Partial<Record<HarnessId, string>> {

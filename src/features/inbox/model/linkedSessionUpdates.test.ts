@@ -4,7 +4,6 @@ import type { GithubWorkItem } from "./githubTasks";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import {
   linkedSessionUpdateIds,
-  linkedWorkItemTargets,
   linkedWorkItemUpdateKey,
 } from "./linkedSessionUpdates";
 
@@ -73,20 +72,6 @@ describe("linked session updates", () => {
       snapshots,
     );
     expect([...ids]).toEqual(["stale"]);
-  });
-
-  it("normalizes repository case and deduplicates lookup targets", () => {
-    const lower = { ...linked, repo: "acme/app" };
-    const snapshots = new Map([[linkedWorkItemUpdateKey(lower), remote(200)]]);
-    expect(
-      linkedSessionUpdateIds([session("same", 100)], snapshots).has("same"),
-    ).toBe(true);
-    expect(
-      linkedWorkItemTargets([
-        session("first", 100),
-        session("second", 150, { linkedWorkItem: lower }),
-      ]),
-    ).toHaveLength(1);
   });
 
   it("uses the acknowledged snapshot as the next activity baseline", () => {

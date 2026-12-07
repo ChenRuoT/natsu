@@ -4,7 +4,6 @@ import {
   knownInboxEntries,
   rememberInboxItems,
   inboxHasUnseenItems,
-  inboxSeenIsSeeded,
   isInboxEntryUnseen,
   markInboxItemSeen,
   markInboxItemsSeen,
@@ -151,15 +150,8 @@ describe("inbox seen items", () => {
     );
   });
 
-  it("is seeded after the first snapshot", () => {
-    expect(inboxSeenIsSeeded()).toBe(false);
-    seedInboxSeenIfNeeded([entry("linear:ENG-1", "2026-08-27T10:00:00Z")]);
-    expect(inboxSeenIsSeeded()).toBe(true);
-  });
-
   it("does not treat existing items as new if a card is opened before seed", () => {
     markInboxItemSeen(entry("linear:ENG-2", "2026-08-27T10:01:00Z"));
-    expect(inboxSeenIsSeeded()).toBe(false);
     seedInboxSeenIfNeeded([
       entry("linear:ENG-1", "2026-08-27T10:00:00Z"),
       entry("linear:ENG-2", "2026-08-27T10:01:00Z"),

@@ -1,9 +1,4 @@
-import {
-  revealedFold,
-  type FoldReveal,
-  type UnifiedBlock,
-  type UnifiedLine,
-} from "./unifiedDiff";
+import type { UnifiedLine } from "./unifiedDiff";
 
 export const UNIFIED_LINE_PX = 20;
 export const UNIFIED_FOLD_PX = 28;
@@ -26,56 +21,6 @@ export type RowLayout = {
   offsets: number[];
   totalHeight: number;
 };
-
-export function flattenVisibleRows(
-  blocks: readonly UnifiedBlock[],
-  revealFor: (foldId: string) => FoldReveal | undefined,
-  canStageHunk = false,
-): DiffViewRow[] {
-  const rows: DiffViewRow[] = [];
-  for (const block of blocks) {
-    if (block.kind === "fold") {
-      const split = revealedFold(block.lines.length, revealFor(block.id));
-      pushLines(rows, block.lines.slice(0, split.head), false);
-      if (split.hidden > 0) {
-        rows.push({
-          type: "fold",
-          id: block.id,
-          hidden: split.hidden,
-          height: UNIFIED_FOLD_PX,
-        });
-      }
-      if (split.tail > 0) {
-        pushLines(
-          rows,
-          block.lines.slice(block.lines.length - split.tail),
-          false,
-        );
-      }
-      continue;
-    }
-    for (const line of block.lines) {
-      const pos = line.pos ?? block.pos;
-      const stage =
-        canStageHunk &&
-        (line.kind === "add" || line.kind === "del") &&
-        pos != null;
-      rows.push({
-        type: "line",
-        line: stage && line.pos == null && pos != null ? { ...line, pos } : line,
-        stage,
-        height: line.kind === "hunk" ? UNIFIED_HUNK_PX : UNIFIED_LINE_PX,
-      });
-    }
-  }
-  return rows;
-}
-
-export function rowsHeight(rows: readonly { height: number }[]): number {
-  let height = 0;
-  for (const row of rows) height += row.height;
-  return height;
-}
 
 export function layoutRows(rows: readonly { height: number }[]): RowLayout {
   const offsets = new Array<number>(rows.length + 1);
@@ -147,21 +92,4 @@ function upperBound(values: readonly number[], target: number): number {
     else high = middle;
   }
   return low;
-}
-
-function pushLines(
-  rows: DiffViewRow[],
-  lines: readonly UnifiedLine[],
-  canStage: boolean,
-) {
-  for (const line of lines) {
-    const stage =
-      canStage && (line.kind === "add" || line.kind === "del") && line.pos != null;
-    rows.push({
-      type: "line",
-      line,
-      stage,
-      height: line.kind === "hunk" ? UNIFIED_HUNK_PX : UNIFIED_LINE_PX,
-    });
-  }
 }

@@ -4,7 +4,6 @@ import type { Block } from "../../sessions/model/session";
 import {
   HABIT_RUNS_KEPT,
   habitsToday,
-  nextHabitAfterToday,
   habitStarting,
   setHabitRunning,
   afterRun,
@@ -222,9 +221,6 @@ it("lays out today: live first, then the day in order, nothing from other days",
     ["later", "upcoming"],
   ]);
   expect(today[2].outcome).toBe("posted");
-  expect(nextHabitAfterToday([tomorrow, paused], now)?.habit.id).toBe(
-    "tomorrow",
-  );
 });
 
 it("starts a new habit enabled and due at its next time", () => {

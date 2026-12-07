@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  appendNoteReference,
   composeNoteMessage,
   injectNotePrompt,
   isNoteMentionPath,
@@ -152,17 +151,6 @@ describe("noteCardMeta", () => {
       title: "Overview",
       sourceCwd: "/tmp/project",
     });
-  });
-});
-
-describe("appendNoteReference", () => {
-  it("separates from existing draft text", () => {
-    expect(appendNoteReference("hello", "Auth", "Use a cookie.")).toBe(
-      "hello\n\nNote: Auth\n\nUse a cookie.\n\n",
-    );
-    expect(appendNoteReference("", "Auth", "Use a cookie.")).toBe(
-      "Note: Auth\n\nUse a cookie.\n\n",
-    );
   });
 });
 

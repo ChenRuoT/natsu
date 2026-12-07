@@ -3,49 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleEditorFindKey } from "../editor/editorSearch";
-import { FilePreviewSearch, findPreviewTextMatches } from "./FilePreviewSearch";
+import { FilePreviewSearch } from "./FilePreviewSearch";
 import { saveKeybindingOverride } from "../../settings/model/settings";
-
-const options = {
-  caseSensitive: false,
-  wholeWord: false,
-  regexp: false,
-};
-
-describe("findPreviewTextMatches", () => {
-  it("finds literal text case-insensitively", () => {
-    expect(
-      findPreviewTextMatches("Alpha beta ALPHA", "alpha", options).matches,
-    ).toEqual([
-      { from: 0, to: 5 },
-      { from: 11, to: 16 },
-    ]);
-  });
-
-  it("supports whole-word and regular-expression searches", () => {
-    expect(
-      findPreviewTextMatches("cat scatter cat", "cat", {
-        ...options,
-        wholeWord: true,
-      }).matches,
-    ).toEqual([
-      { from: 0, to: 3 },
-      { from: 12, to: 15 },
-    ]);
-    expect(
-      findPreviewTextMatches("item-12 item-aa", "item-\\d+", {
-        ...options,
-        regexp: true,
-      }).matches,
-    ).toEqual([{ from: 0, to: 7 }]);
-  });
-
-  it("reports an invalid regular expression", () => {
-    expect(
-      findPreviewTextMatches("text", "[", { ...options, regexp: true }),
-    ).toMatchObject({ matches: [], invalid: true });
-  });
-});
 
 describe("FilePreviewSearch", () => {
   let root: Root;

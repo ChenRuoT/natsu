@@ -22,9 +22,6 @@ export const KNOWN_HIDDEN_AGENTS = new Set(["compaction", "summary", "title"]);
 
 export type OpenCodeApiGeneration = "v1" | "v2";
 
-const OPENCODE_DEFAULT_TITLE_PATTERN =
-  /^(New session - |Child session - )\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-
 export type ParsedOpenCodeModelSlug = {
   providerID: string;
   modelID: string;
@@ -150,10 +147,6 @@ export function assertSupportedOpenCodeVersion(
   throw new Error(
     `OpenCode v${version} is not supported. Natsu supports OpenCode v1 and v2.`,
   );
-}
-
-export function isOpenCodeDefaultTitle(title: string): boolean {
-  return OPENCODE_DEFAULT_TITLE_PATTERN.test(title);
 }
 
 export function sameDirectory(left: string, right: string): boolean {

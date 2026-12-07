@@ -421,34 +421,6 @@ export function canJoinTabGroup<T extends GroupedTab>(
   return sameProject(project, groupScopeKey(projectOf(tabId)));
 }
 
-/** Whether dropping one tab onto another may form or extend a group. */
-export function canJoinTabOnto<T extends GroupedTab>(
-  tabs: T[],
-  draggedId: string,
-  targetId: string,
-  projectOf?: TabProjectLookup,
-): boolean {
-  if (draggedId === targetId) return false;
-  if (!projectOf) return true;
-  const dragged = tabs.find((tab) => tab.id === draggedId);
-  const target = tabs.find((tab) => tab.id === targetId);
-  if (!dragged || !target) return false;
-  if (target.groupId) {
-    return canJoinTabGroup(tabs, draggedId, target.groupId, projectOf);
-  }
-  if (dragged.groupId) {
-    return canJoinTabGroup(tabs, targetId, dragged.groupId, projectOf);
-  }
-  return sameProject(
-    groupScopeKey(projectOf(draggedId)),
-    groupScopeKey(projectOf(targetId)),
-  );
-}
-
-export function newTabGroupId(): string {
-  return crypto.randomUUID();
-}
-
 export function sharedGroupProject(tabs: { project: string }[]): string | null {
   if (tabs.length === 0) return null;
   const first = tabs[0].project.trim();
@@ -495,36 +467,6 @@ export function segmentTabs(tabs: Tab[]): TabGroupSegment[] {
   }
 
   return segments;
-}
-
-/** Move a whole segment (group or single tab) to a new position. */
-export function reorderTabSegments(
-  tabs: Tab[],
-  fromSegmentIndex: number,
-  toSegmentIndex: number,
-): string[] | null {
-  const segments = segmentTabs(tabs);
-  if (
-    fromSegmentIndex < 0 ||
-    toSegmentIndex < 0 ||
-    fromSegmentIndex >= segments.length ||
-    toSegmentIndex >= segments.length
-  ) {
-    return null;
-  }
-  if (fromSegmentIndex === toSegmentIndex) {
-    return tabs.map((tab) => tab.id);
-  }
-
-  const nextSegments = segments.slice();
-  const [moved] = nextSegments.splice(fromSegmentIndex, 1);
-  nextSegments.splice(toSegmentIndex, 0, moved);
-
-  return nextSegments.flatMap((segment) =>
-    segment.kind === "group"
-      ? segment.tabs.map((tab) => tab.id)
-      : [segment.tab.id],
-  );
 }
 
 function permutationOf<T extends GroupedTab>(
@@ -603,86 +545,6 @@ export function applyGroupedReorder<T extends GroupedTab>(
   );
 }
 
-export function addTabToGroup<T extends GroupedTab>(
-  tabs: T[],
-  tabId: string,
-  groupId: string,
-  projectOf?: TabProjectLookup,
-): T[] {
-  const tab = tabs.find((entry) => entry.id === tabId);
-  if (!tab) return tabs;
-  if (!canJoinTabGroup(tabs, tabId, groupId, projectOf)) return tabs;
-  const without = tabs.filter((entry) => entry.id !== tabId);
-  const lastInGroup = without.reduce(
-    (last, entry, index) => (entry.groupId === groupId ? index : last),
-    -1,
-  );
-  const insertAt = lastInGroup >= 0 ? lastInGroup + 1 : without.length;
-  const next = without.slice();
-  next.splice(insertAt, 0, withGroup(tab, groupId));
-  return next;
-}
-
-export function addTabsToNewGroup<T extends GroupedTab>(
-  tabs: T[],
-  tabIds: string[],
-  groupId: string,
-): T[] {
-  const idSet = new Set(tabIds);
-  const members = tabs
-    .filter((tab) => idSet.has(tab.id))
-    .map((tab) => withGroup(tab, groupId));
-  if (members.length === 0) return tabs;
-  const firstIndex = tabs.findIndex((tab) => idSet.has(tab.id));
-  const rest = tabs.filter((tab) => !idSet.has(tab.id));
-  rest.splice(Math.max(0, firstIndex), 0, ...members);
-  return rest;
-}
-
-export function joinTabOnto<T extends GroupedTab>(
-  tabs: T[],
-  draggedId: string,
-  targetId: string,
-  createGroupId: () => string = newTabGroupId,
-  projectOf?: TabProjectLookup,
-): { tabs: T[]; groupId: string; created: boolean } | null {
-  if (draggedId === targetId) return null;
-  const dragged = tabs.find((tab) => tab.id === draggedId);
-  const target = tabs.find((tab) => tab.id === targetId);
-  if (!dragged || !target) return null;
-  if (!canJoinTabOnto(tabs, draggedId, targetId, projectOf)) return null;
-
-  const created = !target.groupId && !dragged.groupId;
-  const groupId = target.groupId ?? dragged.groupId ?? createGroupId();
-
-  const next = tabs.map((tab) => {
-    if (tab.id === draggedId) return withGroup(tab, groupId);
-    if (!target.groupId && tab.id === targetId) return withGroup(tab, groupId);
-    return tab;
-  });
-
-  let dest = next.findIndex((tab) => tab.id === targetId);
-  while (
-    dest + 1 < next.length &&
-    next[dest + 1].groupId === groupId &&
-    next[dest + 1].id !== draggedId
-  ) {
-    dest += 1;
-  }
-
-  const from = next.findIndex((tab) => tab.id === draggedId);
-  const [item] = next.splice(from, 1);
-  if (from < dest) dest -= 1;
-  next.splice(dest + 1, 0, item);
-  return { tabs: next, groupId, created };
-}
-
-export function ungroupTabs<T extends GroupedTab>(tabs: T[], groupId: string): T[] {
-  return tabs.map((tab) =>
-    tab.groupId === groupId ? withGroup(tab, undefined) : tab,
-  );
-}
-
 export function removeTabFromGroup<T extends GroupedTab>(
   tabs: T[],
   tabId: string,
@@ -710,15 +572,6 @@ export function insertTabBesideActive<T extends GroupedTab>(
   const next = tabs.slice();
   next.splice(activeIndex + 1, 0, incoming);
   return next;
-}
-
-export function insertTabInGroup<T extends GroupedTab>(
-  tabs: T[],
-  tab: T,
-  groupId: string,
-): T[] {
-  const without = tabs.filter((entry) => entry.id !== tab.id);
-  return addTabToGroup([...without, tab], tab.id, groupId);
 }
 
 const COLLAPSED_KEY = "natsu:tab-groups:collapsed";

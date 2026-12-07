@@ -128,11 +128,6 @@ export function parseJsonLine(line: string): Record<string, unknown> | null {
   }
 }
 
-export function parsePiVersion(output: string): string | null {
-  const match = output.match(/\d+\.\d+\.\d+/);
-  return match?.[0] ?? null;
-}
-
 /**
  * Spawn args for a live session. Intentionally omits `--no-extensions` so the
  * user's global Pi packages (todos, subagents, custom tools) still load.

@@ -235,16 +235,6 @@ export function selectProviderAccount(
   announceChange();
 }
 
-export function providerAccountLabel(
-  provider: ProviderAccountProvider,
-  accountId: string | undefined,
-): string {
-  return (
-    providerAccounts(provider).find((account) => account.id === accountId)
-      ?.label ?? "Default account"
-  );
-}
-
 export function subscribeProviderAccounts(listener: () => void): () => void {
   const local = () => listener();
   const storage = (event: StorageEvent) => {

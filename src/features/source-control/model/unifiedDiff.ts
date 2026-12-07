@@ -2,9 +2,7 @@ import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
 import { LINE_DIFF_CONFIG } from "./lineDiff";
 
-
 export const UNIFIED_CONTEXT_DEFAULT = 3;
-export const UNIFIED_FOLD_STEP = 20;
 
 export type UnifiedLineKind = "add" | "del" | "context" | "hunk";
 
@@ -116,20 +114,6 @@ export function revealedFold(
     tail: end,
     hidden: total - start - end,
   };
-}
-
-export function expandFold(
-  reveal: FoldReveal | undefined,
-  total: number,
-  direction: "up" | "down" | "all",
-  step = UNIFIED_FOLD_STEP,
-): FoldReveal {
-  if (direction === "all" || total <= 0) return { start: total, end: 0 };
-  const current = reveal ?? { start: 0, end: 0 };
-  if (direction === "down") {
-    return { start: current.start + step, end: current.end };
-  }
-  return { start: current.start, end: current.end + step };
 }
 
 function unifiedLinesFromTexts(original: string, current: string): UnifiedLine[] {

@@ -21,18 +21,6 @@ export function linkedWorkItemUpdateKey(
   return `${item.repo.trim().toLowerCase()}:${item.kind}:${item.number}`;
 }
 
-export function linkedWorkItemTargets(
-  sessions: readonly SessionSummary[],
-): LinkedWorkItemTarget[] {
-  const targets = new Map<string, LinkedWorkItem>();
-  for (const session of sessions) {
-    if (!session.linkedWorkItem || session.archived) continue;
-    const key = linkedWorkItemUpdateKey(session.linkedWorkItem);
-    if (!targets.has(key)) targets.set(key, session.linkedWorkItem);
-  }
-  return [...targets].map(([key, item]) => ({ key, item }));
-}
-
 /** Sessions whose GitHub item changed after the last local turn/read snapshot. */
 export function linkedSessionUpdates(
   sessions: readonly SessionSummary[],

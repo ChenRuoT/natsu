@@ -138,15 +138,6 @@ export function btwSurfaceHarness(
   );
 }
 
-export function sessionHasBtwEligibleTurn(
-  blocks: Block[],
-  sessionHarness: HarnessId,
-  managed = false,
-): boolean {
-  const turns = groupTurns(blocks, managed);
-  return btwOpenTargetTurnId(turns, blocks, sessionHarness, managed) != null;
-}
-
 /** Completed turn that should receive a composer `/btw` open request. */
 export function btwOpenTargetTurnId(
   turns: Block[][],

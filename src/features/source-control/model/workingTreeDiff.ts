@@ -37,12 +37,6 @@ export function workingTreeDiffEntries(
   return entries;
 }
 
-export function workingTreeDiffEntryLabel(entry: WorkingTreeDiffEntry): string {
-  return workingTreeDiffEntryLabelWith(entry, (kind) =>
-    kind === "staged" ? "Staged" : "Unstaged",
-  );
-}
-
 /** Same label with the side name supplied by the caller, for translation. */
 export function workingTreeDiffEntryLabelWith(
   entry: WorkingTreeDiffEntry,

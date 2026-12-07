@@ -31,14 +31,6 @@ const RETRY_STORAGE_KEY = "natsu.automation-inbox-retries.v1";
 const MAX_RETRY_ITEMS = 500;
 let retryItems: Map<string, InboxItem> | undefined;
 
-export const SUPPORTED_INBOX_TRIGGER_EVENTS = {
-  github: ["draft_opened", "pull_request_opened", "issue_opened"],
-  gitlab: ["merge_request_opened", "issue_opened"],
-  linear: ["issue_created"],
-  jira: ["issue_created"],
-  azuredevops: ["pull_request_appeared", "work_item_appeared"],
-} as const;
-
 export function inboxAppearedEvent(
   item: InboxItem,
 ): { kind: AutomationTriggerKind; event: string } | null {
