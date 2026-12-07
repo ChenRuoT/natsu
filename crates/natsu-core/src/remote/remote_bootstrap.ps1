@@ -76,7 +76,15 @@ try {
     $actual = & (Join-Path $unpacked 'node.exe') (Join-Path $unpacked 'host.mjs') --version
     if ($LASTEXITCODE -ne 0 -or $actual -ne $version) { throw 'Natsu Host version mismatch.' }
     $runtime = Join-Path $runtimeRoot ("$version-$target-" + [Guid]::NewGuid().ToString('N'))
-    Move-Item -LiteralPath $unpacked -Destination $runtime
+    # The node.exe that just reported its version, or an antivirus scan of
+    # it, can hold the new files for a moment after it exits.
+    for ($attempt = 0; ; $attempt++) {
+      try { [IO.Directory]::Move($unpacked, $runtime); break }
+      catch [IO.IOException] {
+        if ($attempt -ge 40) { throw }
+        Start-Sleep -Milliseconds 250
+      }
+    }
     $bin = Join-Path $base 'bin'
     New-Item -ItemType Directory -Force -Path $bin | Out-Null
     $runtimeName = Split-Path -Leaf $runtime

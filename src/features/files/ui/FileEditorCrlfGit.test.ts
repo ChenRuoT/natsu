@@ -23,7 +23,11 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
     bridge.invoke(command, args),
 }));
 
-describe("CRLF editor Git boundaries", () => {
+// Every native call here runs a real git process, and Windows process startup
+// under a parallel suite can take seconds, so allow for it.
+const GIT_WAIT = { timeout: 15_000 };
+
+describe("CRLF editor Git boundaries", { timeout: 60_000 }, () => {
   let directory: string;
   let root: Root;
   let container: HTMLDivElement;
@@ -130,8 +134,9 @@ describe("CRLF editor Git boundaries", () => {
       ),
     );
     await act(async () =>
-      vi.waitFor(() =>
-        expect(container.querySelector(".cm-editor")).not.toBeNull(),
+      vi.waitFor(
+        () => expect(container.querySelector(".cm-editor")).not.toBeNull(),
+        GIT_WAIT,
       ),
     );
     return EditorView.findFromDOM(
@@ -149,7 +154,10 @@ describe("CRLF editor Git boundaries", () => {
     git(["add", "--", filename]);
     const view = await render();
     await act(async () =>
-      vi.waitFor(() => expect(diffNavigablePositions(view)).toHaveLength(2)),
+      vi.waitFor(
+        () => expect(diffNavigablePositions(view)).toHaveLength(2),
+        GIT_WAIT,
+      ),
     );
     expect(view.state.doc.toString()).toBe(changed);
     await act(async () => expect(await stageChunkAt(view, 0)).toBe(false));
@@ -164,8 +172,9 @@ describe("CRLF editor Git boundaries", () => {
     write("new\r\nline\r\n");
     const view = await render();
     await act(async () =>
-      vi.waitFor(() =>
-        expect(container.querySelector('[role="status"]')).not.toBeNull(),
+      vi.waitFor(
+        () => expect(container.querySelector('[role="status"]')).not.toBeNull(),
+        GIT_WAIT,
       ),
     );
     expect(diffNavigablePositions(view)).toEqual([]);
@@ -182,7 +191,10 @@ describe("CRLF editor Git boundaries", () => {
     write(changed.replaceAll("\n", "\r\n"));
     const view = await render();
     await act(async () =>
-      vi.waitFor(() => expect(diffNavigablePositions(view)).toHaveLength(2)),
+      vi.waitFor(
+        () => expect(diffNavigablePositions(view)).toHaveLength(2),
+        GIT_WAIT,
+      ),
     );
     await act(async () => expect(await stageChunkAt(view, 0)).toBe(true));
     expect(index()).toBe(original.replace("old first", "new first"));
@@ -196,7 +208,10 @@ describe("CRLF editor Git boundaries", () => {
     write("first\r\nsecond\r\n");
     const view = await render();
     await act(async () =>
-      vi.waitFor(() => expect(diffNavigablePositions(view)).toHaveLength(1)),
+      vi.waitFor(
+        () => expect(diffNavigablePositions(view)).toHaveLength(1),
+        GIT_WAIT,
+      ),
     );
     await act(async () => expect(await stageChunkAt(view, 0)).toBe(true));
     expect(index()).toBe("first\r\nsecond\r\n");

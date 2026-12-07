@@ -31,7 +31,7 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
   invoke,
 }));
 
-describe("file pane source navigation", () => {
+describe("file pane source navigation", { timeout: 30_000 }, () => {
   let root: Root;
   let container: HTMLDivElement;
   let paneProps: ComponentProps<typeof FilePane>;
@@ -80,12 +80,14 @@ describe("file pane source navigation", () => {
       editorNavigation: { path, line, column: 2, token: 1 },
     };
     await act(async () => root.render(createElement(FilePane, paneProps)));
+    // The editor loads lazily; a cold import in a busy parallel run can take
+    // several seconds.
     await vi.waitFor(async () => {
       await act(async () => {
         await vi.dynamicImportSettled();
       });
       expect(container.querySelector(".cm-editor")).not.toBeNull();
-    });
+    }, { timeout: 15_000 });
     return EditorView.findFromDOM(
       container.querySelector<HTMLElement>(".cm-editor")!,
     )!;
