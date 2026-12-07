@@ -1239,12 +1239,13 @@ html.theme-light .natsu-sparkles {
 }
 
 /*
- * Plan and Orchestrator turns share the /operator bloom and upward exit.
- * Numbered plan marks and a small agent network keep their own shapes and
- * colors as they travel from the bottom of the bubble past its top edge.
+ * Plan, Orchestrator and Swarm turns share the /operator bloom and upward
+ * exit. Numbered plan marks, a small agent network and a strip of honeycomb
+ * cells keep their own shapes and colors on the way past the bubble's top edge.
  */
 .plan-steps,
-.orchestrator-constellation {
+.orchestrator-constellation,
+.swarm-comb {
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -1254,7 +1255,8 @@ html.theme-light .natsu-sparkles {
 }
 
 .plan-steps::before,
-.orchestrator-constellation::before {
+.orchestrator-constellation::before,
+.swarm-comb::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -1269,7 +1271,8 @@ html.theme-light .natsu-sparkles {
 }
 
 .plan-steps::after,
-.orchestrator-constellation::after {
+.orchestrator-constellation::after,
+.swarm-comb::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -1632,9 +1635,245 @@ html.theme-light .orchestrator-constellation {
   }
 }
 
+/*
+ * Swarm has no lead in the picture: separate cells of one honeycomb appear
+ * together, posts cross the gaps between them in both directions, and each
+ * cell that wakes ripples through the cells around it. Nothing stays drawn
+ * between two cells once a post has landed.
+ */
+.swarm-comb {
+  --mode-color: #86efac;
+  --mode-glow: rgb(74 222 128 / 0.85);
+  --mode-spark: #f0fdf4;
+}
+
+html.theme-light .swarm-comb {
+  --mode-color: #16a34a;
+  --mode-glow: rgb(22 163 74 / 0.5);
+  --mode-spark: #4ade80;
+}
+
+.swarm-comb::before {
+  animation: turn-mode-sheen 1100ms 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+.swarm-field {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: visible;
+}
+
+/* A cell beside a waking one lights for a moment; --peak fades with distance. */
+.swarm-ripple {
+  fill: color-mix(in srgb, var(--mode-color) 30%, transparent);
+  stroke: var(--mode-color);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  opacity: 0;
+  animation: swarm-ripple var(--ripple) var(--delay) ease-out;
+}
+
+.swarm-post-head,
+.swarm-post-tail {
+  fill: none;
+  stroke-linecap: round;
+  opacity: 0;
+}
+
+/* A bright head with a dimmer tail behind it shows which way a post went. */
+.swarm-post-tail {
+  stroke: color-mix(in srgb, var(--mode-color) 70%, transparent);
+  stroke-width: 1.5;
+  stroke-dasharray: 14 var(--gap);
+  animation: swarm-post-tail var(--travel) var(--delay)
+    cubic-bezier(0.45, 0.05, 0.4, 1);
+}
+
+.swarm-post-head {
+  stroke: var(--mode-spark);
+  stroke-width: 2.5;
+  stroke-dasharray: 4 var(--gap);
+  filter: drop-shadow(0 0 3px var(--mode-glow));
+  animation: swarm-post-head var(--travel) var(--delay)
+    cubic-bezier(0.45, 0.05, 0.4, 1);
+}
+
+.swarm-cell {
+  position: absolute;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  animation: swarm-cell-lift var(--flight) var(--lift)
+    cubic-bezier(0.5, 0, 0.8, 0.5) both;
+}
+
+.swarm-cell-body {
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  width: 18px;
+  height: 18px;
+  filter: drop-shadow(0 0 3px var(--mode-glow));
+  animation:
+    swarm-cell-wake 360ms var(--wake) ease-out,
+    swarm-cell-sync 380ms var(--sync) ease-in-out;
+}
+
+.swarm-cell-hex {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.swarm-cell-edge {
+  fill: none;
+  stroke: var(--mode-color);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.25;
+  stroke-dasharray: 1;
+  animation:
+    swarm-cell-draw 320ms var(--delay) cubic-bezier(0.3, 0.6, 0.4, 1) both,
+    swarm-cell-lit 300ms var(--wake) ease-out both;
+}
+
+.swarm-cell-fill {
+  fill: var(--mode-color);
+  fill-opacity: 0;
+  animation:
+    swarm-cell-fill 420ms var(--wake) ease-out both,
+    swarm-cell-flash 380ms var(--sync) ease-in-out;
+}
+
+@keyframes swarm-post-head {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 4;
+  }
+  12%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: var(--head-end);
+  }
+}
+
+@keyframes swarm-post-tail {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 14;
+  }
+  12%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: var(--tail-end);
+  }
+}
+
+@keyframes swarm-cell-draw {
+  0% {
+    stroke-dashoffset: 1;
+    stroke-opacity: 0;
+  }
+  15% {
+    stroke-opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    stroke-opacity: 1;
+  }
+}
+
+@keyframes swarm-cell-lit {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes swarm-cell-fill {
+  0% {
+    fill-opacity: 0;
+  }
+  35% {
+    fill-opacity: 0.6;
+  }
+  100% {
+    fill-opacity: 0.26;
+  }
+}
+
+@keyframes swarm-cell-flash {
+  0%,
+  100% {
+    fill-opacity: 0.26;
+  }
+  45% {
+    fill-opacity: 0.6;
+  }
+}
+
+@keyframes swarm-cell-wake {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.22);
+  }
+}
+
+@keyframes swarm-cell-sync {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.16);
+  }
+}
+
+@keyframes swarm-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  30% {
+    opacity: var(--peak);
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+@keyframes swarm-cell-lift {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift), var(--rise));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .plan-steps,
-  .orchestrator-constellation {
+  .orchestrator-constellation,
+  .swarm-comb {
     display: none;
   }
 }

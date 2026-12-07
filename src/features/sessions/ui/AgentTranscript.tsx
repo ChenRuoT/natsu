@@ -42,6 +42,7 @@ import { GeneratedImage } from "./GeneratedImage";
 import { NatsuSparkles } from "./NatsuSparkles";
 import { OrchestratorConstellation } from "./OrchestratorConstellation";
 import { PlanStepsBurst } from "./PlanStepsBurst";
+import { SwarmComb } from "./SwarmComb";
 import { settleCatchUpFades } from "./wordFade";
 import { revealMeasuredTurn, useMeasuredHistory } from "./useMeasuredHistory";
 import {
@@ -2970,11 +2971,13 @@ function UserMessageBlock({
                   blockId={block.id}
                   startedAt={block.startedAt}
                 />
-              ) : block.intent === "orchestrate" || block.intent === "swarm" ? (
+              ) : block.intent === "orchestrate" ? (
                 <OrchestratorConstellation
                   blockId={block.id}
                   startedAt={block.startedAt}
                 />
+              ) : block.intent === "swarm" ? (
+                <SwarmComb blockId={block.id} startedAt={block.startedAt} />
               ) : null}
               {block.monoReaction ? (
                 <MonoReactionBadge

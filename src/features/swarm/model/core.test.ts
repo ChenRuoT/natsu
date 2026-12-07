@@ -130,6 +130,24 @@ describe("Swarm core", () => {
     expect(replyPost(run, run.members[0], "  ").text).toMatch(/without a reply/);
   });
 
+  it("says where and how much it cut from a reply longer than a post", () => {
+    const run = swarmOf([mate("parser")]);
+    const exact = "a".repeat(MAX_POST);
+    expect(replyPost(run, run.members[0], exact).text).toBe(exact);
+    const reply = `HEAD${"a".repeat(15_000)} @lead ${"b".repeat(15_000)}TAIL`;
+    const { text, to } = replyPost(run, run.members[0], reply);
+    expect(text.length).toBeLessThanOrEqual(MAX_POST);
+    expect(text.startsWith("HEADaaa")).toBe(true);
+    expect(text.endsWith("bbbTAIL")).toBe(true);
+    // The mention sat in the part that was cut; it is read from the whole reply.
+    expect(text).not.toContain("@lead");
+    expect(to).toEqual(["lead"]);
+    const [note, omitted] = text.match(
+      /\n… \((\d+) characters omitted here: a post holds at most 20000\)\n/,
+    )!;
+    expect(Number(omitted)).toBe(reply.length - (text.length - note.length));
+  });
+
   it("wakes members for mail, holds quiet posts, and restarts stopped members only for the lead", () => {
     let run = swarmOf([
       mate("parser"),
@@ -224,5 +242,23 @@ describe("Swarm core", () => {
     expect(runtime).toContain("nothing to merge");
     expect(runtime).not.toContain("merge, steer");
     expect(leadRuntime(run, { command: "natsu swarm", mcp: false })).toContain("merge, steer");
+  });
+
+  it("tells the lead and every member where the members' work exists together", () => {
+    const run = swarmOf([mate("parser"), mate("review", { files: [], watches: ["parser"] })]);
+    const together = "The members' work exists together only in";
+    const writer = memberTurn(run, run.members[0], { now: at, checkout: "/wt/parser" });
+    expect(writer).toContain("Yours started from the lead's checkout as it was when yours was created");
+    expect(writer).toContain(`${together} the lead's checkout, once the lead has merged it.`);
+    const reader = memberTurn(run, run.members[1], { now: at });
+    expect(reader).toContain("You work in the lead's checkout, which holds only what the lead has merged");
+    expect(reader).toContain(together);
+    expect(writer).toContain("A post holds 20000 characters");
+    const lead = leadRuntime(run, { command: "natsu swarm", mcp: false });
+    expect(lead).toContain(`${together} your checkout, once you have merged it`);
+    // In one shared folder the work is together all along.
+    const shared = { ...run, isolation: "shared" as const };
+    expect(memberTurn(shared, shared.members[0], { now: at })).not.toContain(together);
+    expect(leadRuntime(shared, { command: "natsu swarm", mcp: false })).not.toContain(together);
   });
 });

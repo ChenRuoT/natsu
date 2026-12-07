@@ -149,8 +149,10 @@ describe("Swarm engine", () => {
     await flush();
     expect(swarm.run().posts.at(-1)).toMatchObject({ from: "parser", to: [] });
     expect(swarm.pending(reviewId)).toHaveLength(0);
+    // review is read-only: it works in the lead's checkout and has none of its own.
     await expect(swarm.engine.act("plan", "merge", { member: "parser" })).resolves.toMatchObject({
       merged: true,
+      note: "/repo now holds parser's changes with everything merged before. No other member has a checkout of its own.",
     });
     expect(swarm.host.merge).toHaveBeenCalledOnce();
     expect(swarm.run().members[0].workspace).toBeUndefined();
@@ -159,6 +161,34 @@ describe("Swarm engine", () => {
     expect(swarm.store.disable).toHaveBeenCalledWith("lead");
     // Members' and the lead's turns all count against the budget.
     expect(swarm.run().turns).toBeGreaterThanOrEqual(3);
+  });
+
+  it("tells the lead which checkouts a merge did not reach", async () => {
+    const swarm = fixture();
+    await swarm.engine.start("lead", "plan", {
+      ...proposal,
+      members: [
+        proposal.members[0],
+        {
+          ...proposal.members[0],
+          name: "format",
+          role: "Writes the formatter",
+          brief: "Write src/format.ts",
+          files: ["src/format.ts"],
+        },
+      ],
+    });
+    await flush();
+    const [parser, format] = swarm.run().members;
+    swarm.finish(parser.sessionId, "Parser done. @lead");
+    swarm.finish(format.sessionId, "Formatter done. @lead");
+    await flush();
+    await expect(swarm.engine.act("plan", "merge", { member: "parser" })).resolves.toMatchObject({
+      note: "/repo now holds parser's changes. format has a checkout created before this merge, which does not hold them.",
+    });
+    await expect(swarm.engine.act("plan", "merge", { member: "format" })).resolves.toMatchObject({
+      note: "/repo now holds format's changes with everything merged before. No other member has a checkout of its own.",
+    });
   });
 
   it("outside Git, writers share the lead's folder and nothing is merged", async () => {

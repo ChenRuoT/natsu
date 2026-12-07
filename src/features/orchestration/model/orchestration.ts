@@ -193,6 +193,16 @@ export function workerTurnPrompt(
   return `${prompt}\n\n<natsu_assignment>\nYou are a worker managed by a Natsu lead. Work only in the checkout selected for this run. The workspace, scope and Git rules in this assignment envelope override any contradictory wording in the task text above. Your assigned write scope is: ${files.join(", ")}.${scratch} Read other files as needed, but do not edit outside your scope. If another file or shared operation is needed, report the blocker and stop so the lead can expand or create a new assignment. Do not spawn agents, create worktrees, switch branches, stage, commit, push, install dependencies or run broad formatters/generators. A task owning '.' may run explicitly requested project-wide validation or generation, but Git finalization remains the lead's responsibility after integration. Other workers may be working concurrently in separate checkouts; do not rely on their work until the lead has accepted it. Report focused checks, changed files, remaining issues and a concise final result.\n</natsu_assignment>`;
 }
 
+/**
+ * The end of a worker's reply, `max` characters of it. A longer reply starts by
+ * saying how much is missing: the lead must be able to tell a short result from
+ * a shortened one.
+ */
+export function replyEnd(text: string, max: number, where = ""): string {
+  if (text.length <= max) return text;
+  return `… (${text.length - max} earlier characters omitted${where})\n${text.slice(-max)}`;
+}
+
 /** Task text a person should see: the assignment envelope stays in the send. */
 export function visibleUserPrompt(text: string): string {
   return text.replace(ASSIGNMENT_BLOCK, "").trimEnd();
@@ -1662,7 +1672,7 @@ export class Orchestrator {
     if (task?.status === "cancelling") {
       if (outcome.text)
         await this.patchTask(leadId, taskId, {
-          result: outcome.text.slice(-20_000),
+          result: replyEnd(outcome.text, 20_000),
         });
       return;
     }
@@ -1685,7 +1695,7 @@ export class Orchestrator {
           ? {
               ...entry,
               status: outcome.status,
-              result: outcome.text.slice(-20_000),
+              result: replyEnd(outcome.text, 20_000),
               error: outcome.error,
               recoveryPrompt: undefined,
               delivered: false,
@@ -1702,7 +1712,7 @@ export class Orchestrator {
               state: outcome.status,
               stage: "settled",
               updatedAt: Date.now(),
-              result: outcome.text.slice(-20_000),
+              result: replyEnd(outcome.text, 20_000),
               error: outcome.error,
             }
           : dispatch,
@@ -2069,7 +2079,7 @@ export class Orchestrator {
             const summary = results
               .map(
                 (task) =>
-                  `${task.id} — ${task.title}: ${task.status}\n${task.error ?? ""}\n${task.result.slice(-4000)}`,
+                  `${task.id} — ${task.title}: ${task.status}\n${task.error ?? ""}\n${replyEnd(task.result, 4000, "; get returns what was saved")}`,
               )
               .join("\n\n");
             const asks = waiting
