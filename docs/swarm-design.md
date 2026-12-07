@@ -14,6 +14,21 @@
 - **颜色**：绿色（`green`），与 Plan 的黄、Operator 的天蓝、Orchestrator 的紫红并列，也和 `/btw` 的 `emerald` 区分开。提示词里的 `/swarm`、模式胶囊和侧栏的团队标记取自 [modeCommands.tsx](../src/features/sessions/ui/modeCommands.tsx) 的 `MODE_COMMAND_STYLES.swarm`，+ 菜单行用同一图标和 `menu.iconClassName` 的颜色。
 - **WIP 标记**：+ 菜单里 Swarm 行的名字后面有一个 `WIP` 小标签，样式与 Orchestrator 的 `v1` 相同（`menu.badge`，由 `ModeMenuBadge` 渲染），表示它目前还是原型。
 
+## 发送特效
+
+![Swarm 发送特效逐帧](swarm-preview/burst.png)
+
+刚发出的 Swarm 消息在气泡里播放一次自己的特效（[SwarmComb.tsx](../src/features/sessions/ui/SwarmComb.tsx)）。光晕和扫光与 Plan、Orchestrator 共用，颜色用 Swarm 的绿色，形状取自图标的蜂巢格子：
+
+- 3–7 个分开的六边形格子同时描边出现，相邻格子上下错开，没有哪一个在中心。它们都落在同一张蜂巢网格上。数量只取决于气泡宽度：发送时方案还没生成，它不代表成员数。
+- 两个不相邻的格子先亮起，光点跨过格子之间的空隙传给邻居，落到的格子随之亮起。至少有一对格子互相回复；四个以上时还有光点越过邻居。格子之间不留连线。
+- 格子亮起时像水波一样带起周围的格子：紧邻的一圈先亮，再外一圈更淡，随后消退。之后每有光点落到它身上，紧邻的一圈再淡淡地亮一次。
+- 全部亮起后一起闪一下，各自紧邻的一圈也跟着亮一次，然后这些格子各自向上飘出气泡顶边。
+
+整段不超过 3.2 秒，只在消息刚发出时播放；系统开启“减少动态效果”时不显示。Orchestrator 的消息仍然播放它的星座。
+
+预览页 `tests/browser/swarm-comb.html` 并排放了三种长度的 Swarm 消息和一条 Orchestrator 消息，可以重播；`?theme=light` 换浅色主题，`?layout=full` 换文档布局。
+
 ## 两种状态
 
 - **方案**：标题行显示"Swarm · Lead · 作者模型 · N members"。每个成员一行：名字、角色、`waits`（不立即开始）标记和模型选择；展开后编辑角色和"First post from the lead"，并显示写入范围或 Read-only、关注关系。页脚设定"Running at once"（1–4）和"Turn budget"（20/40/80/160）。
@@ -31,5 +46,6 @@
 1. 390 px 宽度下发帖、按成员筛选、展开长帖、追加回合、退役成员，没有水平溢出。
 2. 宽卡片中帖子位于成员栏右侧；卡片缩到 350 px 时帖子位于成员栏下方。
 3. 方案卡修改并发数、预算和简报后立即反映在方案中，Start swarm 可用。
+4. Swarm 消息播放蜂巢特效，格子都在气泡之内；Orchestrator 消息仍是星座；特效结束后从页面移除，减少动态效果时隐藏。
 
-以上场景由 [tests/browser/swarm-board.spec.ts](../tests/browser/swarm-board.spec.ts) 覆盖。
+场景 1–3 由 [tests/browser/swarm-board.spec.ts](../tests/browser/swarm-board.spec.ts) 覆盖，场景 4 由 [tests/browser/swarm-comb.spec.ts](../tests/browser/swarm-comb.spec.ts) 覆盖。
