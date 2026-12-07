@@ -25,6 +25,7 @@ import {
   collectWorkspaceSnapshot,
   hydrateWorkspaceSnapshot,
   parseWorkspaceSnapshot,
+  type WorkspaceSnapshot,
 } from "./workspaceSnapshot";
 
 function chat(id: string, cwd: string): Session {
@@ -59,7 +60,9 @@ describe("project return snapshots", () => {
       path: "remote://env/repo/src/index.ts",
       cwd: project,
     });
-    expect(restored?.tabs[0].editorPanes[0].files[0].remoteFile).toBeUndefined();
+    expect(restored?.tabs[0].editorPanes[0].files[0]).not.toHaveProperty(
+      "remoteFile",
+    );
     const malformed = JSON.parse(JSON.stringify(snapshot));
     malformed.tabs[0].editorPanes[0].files[0].remoteFile = { machineId: 42 };
     expect(parseWorkspaceSnapshot(malformed)).toBeNull();
@@ -187,7 +190,8 @@ describe("project return snapshots", () => {
     "ignores a malformed choice list: %j",
     (projectReturnTargets) => {
       const restored = hydrateWorkspaceSnapshot(
-        { ...saved(), projectReturnTargets },
+        // Deliberately malformed: the parser must drop what is not a list.
+        { ...saved(), projectReturnTargets } as WorkspaceSnapshot,
         new Map(),
       );
       expect(restored?.tabs).toHaveLength(4);

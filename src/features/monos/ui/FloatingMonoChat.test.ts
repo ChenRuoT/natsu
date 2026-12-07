@@ -56,6 +56,7 @@ const monos = [
     mascot: "crab",
     color: "#aaf",
     sessionId: "chat-a",
+    status: "idle" as const,
   },
   {
     id: "second",
@@ -63,6 +64,7 @@ const monos = [
     mascot: "ghost",
     color: "#faa",
     sessionId: "chat-b",
+    status: "idle" as const,
   },
 ];
 function snapshot(index: number): FloatingMonoView {

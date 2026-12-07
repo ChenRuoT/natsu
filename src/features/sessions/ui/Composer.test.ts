@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { InvokeArgs } from "@tauri-apps/api/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mcpInvoke = vi.hoisted(() => vi.fn());
@@ -10,7 +11,7 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => {
     await importOriginal<typeof import("@tauri-apps/api/core")>();
   return {
     ...original,
-    invoke: (command: string, args?: unknown) =>
+    invoke: (command: string, args?: InvokeArgs) =>
       command === "mcp_discover" || command === "claude_mcp_list"
         ? mcpInvoke(command, args)
         : original.invoke(command, args),
@@ -695,6 +696,7 @@ describe("Composer question focus", () => {
   it("keeps drafts and blocks sending until a working copy is selected", async () => {
     const onSubmit = vi.fn();
     const props = {
+      focused: false,
       harness: "claude" as const,
       model: "claude-sonnet",
       runtimeMode: "supervised" as const,

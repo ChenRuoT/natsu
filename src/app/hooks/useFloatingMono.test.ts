@@ -6,10 +6,7 @@ import {
   newSession,
   type Session,
 } from "../../features/sessions/model/session";
-import type {
-  FloatingMonoHost,
-  FloatingMonoRequest,
-} from "../../features/monos/model/floatingMono";
+import type { FloatingMonoRequest } from "../../features/monos/model/floatingMono";
 import { useFloatingMono } from "./useFloatingMono";
 import { saveMonoMenuBarIcon } from "../../features/settings/model/settings";
 
@@ -39,7 +36,7 @@ let container: HTMLDivElement;
 let root: Root;
 let requests: FloatingMonoRequest[];
 let sessions: Session[];
-let host: FloatingMonoHost;
+let host: Parameters<typeof useFloatingMono>[3];
 
 function Harness({
   sessions,
@@ -74,6 +71,7 @@ beforeEach(() => {
     reveal: vi.fn(),
     openFile: vi.fn(),
     resume: vi.fn(),
+    create: vi.fn(() => "new-mono"),
   };
   native.listen.mockReset().mockResolvedValue(() => {});
   native.invoke.mockReset().mockImplementation(async (command) => {

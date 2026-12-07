@@ -586,7 +586,6 @@ describe("local orchestration", () => {
     await f.delegate(["src/a"]);
     await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledOnce());
     const task = f.tasks()[0];
-    const firstDispatchId = task.activeDispatchId!;
     const late = f.completions.get(task.sessionId)!;
 
     await f.call("cancel", { taskId: task.id });

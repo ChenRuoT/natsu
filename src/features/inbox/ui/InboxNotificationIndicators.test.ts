@@ -59,6 +59,7 @@ it("reports a failed mark-all write in Inbox and clears the error after retry", 
     gitlab: false,
     linear: false,
     azuredevops: false,
+    jira: false,
   });
   saveInboxSource("github");
   listInboxItems.mockResolvedValue({ items: [item], errors: {} });
@@ -149,6 +150,7 @@ it.each([
       gitlab: true,
       linear: true,
       azuredevops: true,
+      jira: true,
     });
     saveInboxSource(provider);
     listInboxItems.mockResolvedValue({ items: [item], errors: {} });

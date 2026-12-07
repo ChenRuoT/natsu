@@ -1,5 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionRecord } from "./sessionStore";
+import type { Session } from "../model/session";
+
+/** The saved row's fields this file exercises (the store's own type is private). */
+type SessionRecord = Pick<
+  Session,
+  | "id"
+  | "harness"
+  | "model"
+  | "cwd"
+  | "providerSessionId"
+  | "blocks"
+  | "sidebarHidden"
+>;
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -35,7 +47,7 @@ function codexRecord(): SessionRecord {
         },
       },
     ],
-  } as unknown as SessionRecord;
+  };
 }
 
 describe("restoring a session whose repair cannot be persisted", () => {

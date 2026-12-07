@@ -127,6 +127,17 @@ it("keeps the cached review while checking for changes after returning to its ta
   expect(state.models[0].emptyMessage).toBeUndefined();
   await act(async () =>
     resolveIndex({
+      branch: null,
+      head: null,
+      additions: 1,
+      deletions: 1,
+      remote: null,
+      upstream: null,
+      defaultBranch: null,
+      ahead: 0,
+      behind: 0,
+      aheadOfDefault: 0,
+      headPushed: false,
       files: [
         {
           path: "/repo/a.ts",

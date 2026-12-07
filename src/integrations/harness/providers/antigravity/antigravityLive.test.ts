@@ -9,7 +9,7 @@ const mock = vi.hoisted(() => {
     listeners,
     exits,
     sent: [] as { thread: string; id?: number; method?: string; params?: Record<string, unknown>; result?: unknown }[],
-    spawn: vi.fn(async () => undefined),
+    spawn: vi.fn(async (_id: string, ..._rest: unknown[]): Promise<void> => undefined),
     // killChild unwatches in the real bridge; mirror that so a killed
     // generation can never deliver output again.
     kill: vi.fn(async (id: string) => {
@@ -31,8 +31,9 @@ const mock = vi.hoisted(() => {
 vi.mock("../../../../platform/tauri/fs", () => ({ homeDir: async () => "/home/test" }));
 vi.mock("../../core/child", () => ({
   resolveAntigravityBinary: async () => {
-    if (mock.resolveGates) {
-      await new Promise<void>((resolve) => mock.resolveGates.push(resolve));
+    const gates = mock.resolveGates;
+    if (gates) {
+      await new Promise<void>((resolve) => gates.push(resolve));
     }
     return { path: "/fake/agy", args: ["acp"] };
   },
@@ -119,10 +120,10 @@ function permission(kind = "execute", id = 100) {
   }));
 }
 function finishPrompt() {
-  const prompt = mock.sent.findLast((message) => message.method === "session/prompt")!;
+  const prompt = [...mock.sent].reverse().find((message) => message.method === "session/prompt")!;
   childListener()(JSON.stringify({ jsonrpc: "2.0", id: prompt.id, result: { stopReason: mock.promptStop } }));
 }
-const response = (id = 100) => mock.sent.findLast((message) => message.id === id && message.result)?.result;
+const response = (id = 100) => [...mock.sent].reverse().find((message) => message.id === id && message.result)?.result;
 const waitPrompt = () => vi.waitFor(() => expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true));
 const flush = async () => {
   for (let i = 0; i < 100; i++) await Promise.resolve();
@@ -865,7 +866,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     const send = provider.send(input);
     await vi.waitFor(() => expect(mock.resolveGates?.length).toBe(1));
     const release = () => {
-      const gates = mock.resolveGates;
+      const gates = mock.resolveGates!;
       mock.resolveGates = null;
       gates.forEach((open) => open());
     };

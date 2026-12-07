@@ -106,6 +106,14 @@ const cursor: AgentModel = {
   settings: [],
 };
 
+/** The union of every field the fake host reads from a request. */
+type RpcParams = {
+  sessionId?: string;
+  branch?: string;
+  name?: string;
+  size?: number;
+};
+
 let root: Root;
 let container: HTMLDivElement;
 let host: HostSession | undefined;
@@ -149,7 +157,7 @@ beforeEach(() => {
     if (command !== "remote_request") return undefined;
     const { method, params } = input as {
       method: string;
-      params: HostCommand & { sessionId?: string };
+      params: RpcParams;
     };
     const workspace = method === "workspace.run"
       ? params as unknown as { command: string; args: Record<string, unknown> }
@@ -214,7 +222,7 @@ beforeEach(() => {
       };
     if (method === "git.worktreeCreate") {
       createdBranch = params.branch;
-      createdWorktree = `/home/me/repo-worktrees/wt-${params.branch.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+      createdWorktree = `/home/me/repo-worktrees/wt-${params.branch!.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
       return {
         path: createdWorktree,
         branch: createdBranch,
@@ -239,10 +247,10 @@ beforeEach(() => {
       return { kind: "snapshot", value: host };
     }
     if (method === "attachments.upload")
-      return { offset: (params as { size: number }).size };
+      return { offset: params.size };
     if (method === "commands.dispatch") {
       if (dispatchDelay) await dispatchDelay;
-      return dispatch(params);
+      return dispatch(params as HostCommand);
     }
     if (method === "sessions.delete") {
       deletedSessions.push(params.sessionId!);

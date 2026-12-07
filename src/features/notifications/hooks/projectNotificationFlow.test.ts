@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { inboxItemKey, type InboxItem } from "../../inbox/model/githubTasks";
 import {
   isInboxEntryUnseen,
@@ -42,7 +43,7 @@ const recents = [
   { path: "/one", openedAt: 1 },
   { path: "/two", openedAt: 2 },
 ];
-const sessions = [];
+const sessions: SessionSummary[] = [];
 let items: InboxItem[];
 let root: Root;
 let container: HTMLDivElement;

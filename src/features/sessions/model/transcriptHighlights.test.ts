@@ -70,10 +70,12 @@ describe("transcriptMutationNeedsRepaint", () => {
     const item = document.createElement("div");
     item.setAttribute("data-transcript-search-item", "");
     root.append(item);
+    const removed = document.createElement("div");
+    removed.append(document.createTextNode("needle"));
 
     expect(
       transcriptMutationNeedsRepaint(
-        [record(item, { type: "childList", removedNodes: [document.createTextNode("needle")] })],
+        [record(item, { type: "childList", removedNodes: removed.childNodes })],
         "needle",
       ),
     ).toBe(true);

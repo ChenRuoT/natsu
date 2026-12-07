@@ -2,6 +2,7 @@
 import { act, createElement, type CSSProperties, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HarnessId } from "../model/session";
 
 vi.mock("../../../integrations/harness/core/availability", () => ({
   getHarnessAvailabilitySnapshot: () => 0,
@@ -840,7 +841,13 @@ describe("model picker", () => {
     expect(serviceTierPill.querySelectorAll("svg")).toHaveLength(2);
   });
 
-  it.each([
+  it.each<{
+    harness: HarnessId;
+    modelId: string;
+    settingId: string;
+    settingLabel: string;
+    values: Record<string, string>;
+  }>([
     {
       harness: "codex" as const,
       modelId: "codex:gpt-5.6",

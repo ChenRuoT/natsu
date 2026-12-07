@@ -87,7 +87,7 @@ describe("orchestration proposals", () => {
       ...payload,
       tasks: [{ ...task, model: "unknown" }],
     });
-    const repair = vi.fn(async () => JSON.stringify(payload));
+    const repair = vi.fn(async (_prompt: string) => JSON.stringify(payload));
     const result = await completeOrRepairOrchestrationProposal(
       draft,
       invalid,

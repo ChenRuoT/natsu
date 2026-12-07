@@ -63,7 +63,7 @@ function chat(
   cwd = project,
   workingCopy?: string,
   started = false,
-) {
+): Session {
   return {
     ...newSession("codex", cwd),
     id,

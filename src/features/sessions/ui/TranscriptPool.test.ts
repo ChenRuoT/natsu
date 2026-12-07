@@ -56,8 +56,12 @@ function render(
               { key: shown, "data-pane": shown },
               createElement(
                 PooledTranscript,
-                { pool, sessionId: shown, onMouseDown: onFocus },
-                createElement(Probe, { id: shown, visible: true }),
+                {
+                  pool,
+                  sessionId: shown,
+                  onMouseDown: onFocus,
+                  children: createElement(Probe, { id: shown, visible: true }),
+                },
               ),
             )
           : null,
@@ -250,8 +254,10 @@ describe("transcript pool", () => {
       root.render(
         createElement(
           PooledTranscript,
-          { sessionId: "a" },
-          createElement(Probe, { id: "a", visible: true }),
+          {
+            sessionId: "a",
+            children: createElement(Probe, { id: "a", visible: true }),
+          },
         ),
       ),
     );

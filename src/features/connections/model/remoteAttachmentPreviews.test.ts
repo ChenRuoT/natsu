@@ -12,6 +12,7 @@ const snapshot = (): HostSession => ({
     cwd: "/repo",
     harness: "codex",
     model: "codex:test",
+    modelSettings: {},
     runtimeMode: "supervised",
     title: "Image",
     blocks: [

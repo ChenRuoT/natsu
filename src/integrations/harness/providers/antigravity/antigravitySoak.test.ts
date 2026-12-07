@@ -56,7 +56,7 @@ vi.mock("../../core/child", async () => {
       const message = JSON.parse(line) as { method?: string; id?: number };
       live.sent.push({ key: id, method: message.method, id: message.id, raw: line });
       await new Promise<void>((resolve, reject) =>
-        child.stdin.write(line + "\n", (error) =>
+        child.stdin!.write(line + "\n", (error) =>
           error ? reject(error) : resolve(),
         ),
       );
