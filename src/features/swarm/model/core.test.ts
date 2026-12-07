@@ -3,20 +3,23 @@ import {
   addPost,
   boardMarkdown,
   inbox,
+  jumpTarget,
   leadRuntime,
   leadWake,
   leadWakeText,
   MAX_BOARD,
   MAX_POST,
   memberTurn,
+  mentionSegments,
   mentions,
   meter,
   nextTurns,
   quiet,
   replyPost,
+  rounds,
   wanted,
 } from "./core";
-import type { SwarmMember, SwarmRun } from "./types";
+import type { SwarmMember, SwarmPost, SwarmRun } from "./types";
 
 const at = 1_000_000;
 
@@ -68,6 +71,47 @@ describe("Swarm core", () => {
     expect(
       mentions("@parser please. cc mail@parser.dev, see ./@parser and @nobody; @LEAD @parser", known),
     ).toEqual(["parser", "lead"]);
+  });
+
+  it("cuts a text into mentions that join back to the original", () => {
+    const known = new Set(["parser", "lead", "all"]);
+    const text = "@parser see `@lead` and mail@parser.dev, then ping @Lead, @nobody.";
+    const segments = mentionSegments(text, known);
+    expect(segments.map((entry) => entry.text).join("")).toBe(text);
+    expect(segments.filter((entry) => entry.mention)).toEqual([
+      { text: "@parser", mention: "parser" },
+      { text: "@Lead", mention: "lead" },
+    ]);
+    expect(mentionSegments("no one here", known)).toEqual([{ text: "no one here" }]);
+    expect(mentionSegments("", known)).toEqual([]);
+  });
+
+  it("opens a round when the lead or user speaks after members", () => {
+    const post = (n: number, from: string): SwarmPost => ({ n, from, to: [], text: "x", at });
+    expect(rounds([])).toEqual([]);
+    expect(
+      rounds([
+        post(1, "lead"),
+        post(2, "lead"),
+        post(3, "parser"),
+        post(4, "docs"),
+        post(5, "user"),
+        post(6, "lead"),
+        post(7, "parser"),
+        post(8, "lead"),
+      ]),
+    ).toEqual([1, 1, 1, 1, 2, 2, 2, 3]);
+    // A board that starts with a member's post still has a first round.
+    expect(rounds([post(1, "parser"), post(2, "lead")])).toEqual([1, 2]);
+  });
+
+  it("leads an @name to the member's reply, else its latest earlier post", () => {
+    const post = (n: number, from: string): SwarmPost => ({ n, from, to: [], text: "x", at });
+    const posts = [post(1, "parser"), post(2, "lead"), post(3, "parser"), post(4, "parser")];
+    expect(jumpTarget(posts, "parser", 2)).toBe(3);
+    expect(jumpTarget(posts, "parser", 4)).toBe(3);
+    expect(jumpTarget(posts, "lead", 1)).toBe(2);
+    expect(jumpTarget(posts, "docs", 2)).toBeUndefined();
   });
 
   it("does not read code or longer tokens as mentions", () => {
