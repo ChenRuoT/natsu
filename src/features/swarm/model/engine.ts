@@ -1276,12 +1276,26 @@ export class SwarmEngine {
         try {
           const merged = await host.merge(now(), member(now(), found.name)!);
           const cleaned = await host.discard(now(), member(now(), found.name)!, false).catch(() => false);
+          // Checks a member ran in its own checkout say nothing about the
+          // combination, so say which checkouts this merge did not reach.
+          const apart = now()
+            .members.filter(
+              (entry) => live(entry) && entry.name !== found.name && !readOnly(entry) && entry.workspace,
+            )
+            .map((entry) => entry.name);
           return record(
             withMember(now(), found.name, {
               state: previous,
               ...(cleaned ? { workspace: undefined, writeScopes: undefined } : {}),
             }),
-            { merged: true, files: merged.files, ...(cleaned ? {} : { kept: found.workspace.checkoutCwd }) },
+            {
+              merged: true,
+              files: merged.files,
+              ...(cleaned ? {} : { kept: found.workspace.checkoutCwd }),
+              note: apart.length
+                ? `${now().workspace.checkoutCwd} now holds ${found.name}'s changes. ${apart.join(", ")} ${apart.length === 1 ? "has a checkout" : "have checkouts"} created before this merge, which ${apart.length === 1 ? "does" : "do"} not hold them.`
+                : `${now().workspace.checkoutCwd} now holds ${found.name}'s changes with everything merged before. No other member has a checkout of its own.`,
+            },
           );
         } catch (error) {
           await this.commit(withMember(now(), found.name, { state: previous }));

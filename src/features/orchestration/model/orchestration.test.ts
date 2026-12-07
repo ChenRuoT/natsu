@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   Orchestrator,
   orchestrationPathKey,
+  replyEnd,
   scopesOverlap,
   visibleUserPrompt,
   workerTurnPrompt,
@@ -1104,6 +1105,30 @@ describe("local orchestration", () => {
     expect(f.tasks()[0].delivered).toBe(false);
     f.manager.sync();
     expect(f.host.submit).toHaveBeenCalledTimes(2);
+  });
+  it("says so when a worker's reply was longer than what is kept or shown", async () => {
+    const f = setup();
+    await f.start();
+    await f.delegate(["a"]);
+    await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(1));
+    f.lead.busy = false;
+    const reply = `START${"x".repeat(30_000)}END`;
+    f.completions.get(f.tasks()[0].sessionId)!({
+      status: "completed",
+      text: reply,
+    });
+    await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(2));
+    const kept = f.tasks()[0].result;
+    expect(kept.startsWith("… (10008 earlier characters omitted)\n")).toBe(true);
+    expect(kept.endsWith(reply.slice(-20_000))).toBe(true);
+    const shown = vi.mocked(f.host.submit).mock.calls[1][1];
+    expect(shown).toContain(
+      `… (${kept.length - 4000} earlier characters omitted; get returns what was saved)\n${reply.slice(-4000)}`,
+    );
+    expect(shown).not.toContain("START");
+    expect(replyEnd("Short result", 4000, "; get returns what was saved")).toBe(
+      "Short result",
+    );
   });
   it("recovers interrupted tasks without claiming completion and continues them on Resume", async () => {
     const f = setup();

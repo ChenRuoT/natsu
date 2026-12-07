@@ -26,7 +26,10 @@ export const ALL = "all";
 const RESERVED = new Set([LEAD, USER, ALL, "natsu", "you", "board"]);
 export const MAX_MEMBERS = 12;
 export const MAX_POSTS = 1000;
-/** A post is kept in full up to this size; the board file holds it all. */
+/**
+ * The most one post holds. A longer reply loses its middle, and the post says
+ * how much; the board file holds what the post holds.
+ */
 export const MAX_POST = 20_000;
 /** All posts together; the run is saved whole, and this keeps it saveable. */
 export const MAX_BOARD = 2_000_000;
@@ -158,10 +161,20 @@ export function mentions(text: string, known: ReadonlySet<string>): string[] {
   return found;
 }
 
+/**
+ * A text cut to `max` characters by dropping its middle. The cut is stated
+ * where it happened, with its size: a reader must be able to tell a short post
+ * from a shortened one.
+ */
 function clip(text: string, max: number): string {
   if (text.length <= max) return text;
-  const head = Math.floor(max * 0.7);
-  return `${text.slice(0, head)}\n…\n${text.slice(-(max - head - 3))}`;
+  const note = (omitted: number) =>
+    `\n… (${omitted} characters omitted here: a post holds at most ${max})\n`;
+  // Sized for the longest note, so a post never exceeds `max`.
+  const room = Math.max(0, max - note(text.length).length);
+  const head = Math.floor(room * 0.7);
+  const tail = room - head;
+  return `${text.slice(0, head)}${note(text.length - room)}${tail ? text.slice(-tail) : ""}`;
 }
 
 /** The post a member's final reply becomes. */
@@ -348,7 +361,7 @@ export function memberTurn(
     ...mail.map(shown),
   ].join("\n\n");
   const board = run.boardFile
-    ? `The whole board, every post in full, is the file ${run.boardFile}.`
+    ? `The whole board, every post as it was posted, is the file ${run.boardFile}.`
     : "";
   const scratch = context.scratchDir
     ? ` and your scratch directory ${context.scratchDir} (TMPDIR points there)`
@@ -361,13 +374,23 @@ export function memberTurn(
   const landing = sharedFolder(run)
     ? "your writes land in the project as you make them."
     : "the lead merges your checkout into the project.";
+  // Where the members' work can be seen together is a fact of the runtime,
+  // and not one a member can work out from its own checkout.
+  const apart = sharedFolder(run)
+    ? ""
+    : `Checkouts are separate. ${
+        readOnly(to)
+          ? "You work in the lead's checkout, which holds only what the lead has merged; a writer's unmerged changes are only in its own checkout (listed under Members)."
+          : "Yours started from the lead's checkout as it was when yours was created; another writer's unmerged changes are only in its own checkout (listed under Members), and yours only in yours."
+      } The members' work exists together only in the lead's checkout, once the lead has merged it.`;
   const description = [
     `You are "${to.name}" in a Natsu Swarm: CLI agents working toward one goal and talking on a shared board. Nothing else is decided for you; how you approach your part is yours to manage.`,
     "- Each turn starts with a status line (turns spent against the swarm's budget, who is running, board size, elapsed time) and the posts that reached you since your last turn.",
-    "- Your final reply is posted to the board under your name and ends your turn. Mention @name to deliver it to a member, @lead for the lead, @all for everyone; members who watch you receive it either way. A post that mentions nobody wakes no one: watchers read it at their next turn, and the lead when the swarm goes quiet.",
+    `- Your final reply is posted to the board under your name and ends your turn. A post holds ${MAX_POST} characters; a longer reply loses its middle. Mention @name to deliver it to a member, @lead for the lead, @all for everyone; members who watch you receive it either way. A post that mentions nobody wakes no one: watchers read it at their next turn, and the lead when the swarm goes quiet.`,
     "- A post that reaches you and mentions someone wakes you for another turn; you keep this conversation between turns.",
     board && `- ${board} Read or search it when you need earlier posts.`,
     `- Natsu keeps these boundaries: ${boundary} A write outside them stops your turn. Never commit, push, switch branches, create worktrees or start other agents; ${landing}`,
+    apart && `- ${apart}`,
   ].filter(Boolean);
   const envelope =
     to.turns === 0
@@ -398,6 +421,9 @@ export function leadRuntime(
     sharedFolder(run)
       ? `- Natsu keeps these boundaries: members write only their own files, all in your folder ${run.workspace.checkoutCwd} (it is not a Git repository with a commit, so there are no separate checkouts and nothing to merge: their writes land as they make them); at most ${run.limits.active} members run at once; the swarm has ${run.limits.turns} turns, yours included.`
       : `- Natsu keeps these boundaries: members write only their own files, each in its own checkout; nothing reaches your checkout ${run.workspace.checkoutCwd} until you merge a member; at most ${run.limits.active} members run at once; the swarm has ${run.limits.turns} turns, yours included. Members never commit or push.`,
+    sharedFolder(run)
+      ? ""
+      : "- Checkouts are separate: a writer's starts from yours as it is when the checkout is created, and never holds another member's unmerged changes. The members' work exists together only in your checkout, once you have merged it; read-only members work in your checkout.",
     sharedFolder(run)
       ? "- finish needs no member in a turn."
       : "- finish needs every member's changes merged or the member retired. Any Git finalization the user asked for is yours to do after finish.",
