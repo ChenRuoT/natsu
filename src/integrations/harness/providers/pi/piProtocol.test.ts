@@ -19,7 +19,6 @@ import {
   parseExtensionUiRequest,
   parseJsonLine,
   parsePiModelRef,
-  parsePiVersion,
   parseRpcResponse,
   previewFromTool,
   providerSessionIdFromState,
@@ -114,15 +113,6 @@ describe("parsePiModelRef", () => {
     });
     expect(parsePiModelRef("")).toBeNull();
     expect(parsePiModelRef("sonnet")).toBeNull();
-  });
-});
-
-describe("parsePiVersion", () => {
-  it("reads a semver from CLI output", () => {
-    expect(parsePiVersion("0.49.2")).toBe("0.49.2");
-    expect(parsePiVersion("@earendil-works/pi-coding-agent/0.30.1")).toBe(
-      "0.30.1",
-    );
   });
 });
 

@@ -12,7 +12,6 @@ import {
   type PaneEdge,
   type WorkspaceTab,
 } from "./layout";
-import { projectName } from "../../../shared/lib/paths";
 import { sameProjectPath } from "../../projects/model/recents";
 import {
   sessionWorkCwd,
@@ -49,16 +48,6 @@ export function workspaceTabWorktree(
   return cwd && cwd !== "~" ? cwd : null;
 }
 
-/** Tabs without a working copy show in every worktree. */
-export function tabInWorktree(
-  tab: WorkspaceTab,
-  sessions: readonly Pick<Session, "id" | "cwd" | "worktreeCwd">[],
-  worktree: string,
-): boolean {
-  const cwd = workspaceTabWorktree(tab, sessions);
-  return !cwd || sameProjectPath(cwd, worktree);
-}
-
 export function focusedWorkspaceTabCwd(
   tab: WorkspaceTab,
   sessions: readonly Pick<Session, "id" | "cwd">[],
@@ -68,27 +57,6 @@ export function focusedWorkspaceTabCwd(
   return (
     session?.cwd ?? file?.projectCwd ?? file?.cwd ?? workspaceTabCwd(tab, sessions)
   );
-}
-
-export function workspaceTabProject(
-  tab: WorkspaceTab,
-  sessions: Session[],
-): string | null {
-  const cwd = workspaceTabCwd(tab, sessions);
-  if (!cwd) return null;
-  const name = projectName(cwd);
-  return name === "~" ? null : name;
-}
-
-export function findTabForProject(
-  tabs: WorkspaceTab[],
-  sessions: Session[],
-  path: string,
-): WorkspaceTab | undefined {
-  return tabs.find((tab) => {
-    const cwd = workspaceTabCwd(tab, sessions);
-    return cwd ? sameProjectPath(cwd, path) : false;
-  });
 }
 
 /** A tab is only openable as a chat when its session object is also mounted. */

@@ -264,26 +264,6 @@ export function notePreview(text: string, title: string): string {
   return preview.length > 120 ? `${preview.slice(0, 119)}…` : preview;
 }
 
-export function appendNoteReference(
-  draft: string,
-  title: string,
-  body: string,
-): string {
-  const content = body.replace(/\r\n?/g, "\n").trim();
-  if (!content) return draft;
-  const heading = title.trim() || "Untitled";
-  const block = `Note: ${heading}\n\n${content}`;
-  const separator =
-    draft.length === 0
-      ? ""
-      : draft.endsWith("\n\n")
-        ? ""
-        : draft.endsWith("\n")
-          ? "\n"
-          : "\n\n";
-  return `${draft}${separator}${block}\n\n`;
-}
-
 export function noteSlugsInText(text: string): string[] {
   const found: string[] = [];
   const seen = new Set<string>();

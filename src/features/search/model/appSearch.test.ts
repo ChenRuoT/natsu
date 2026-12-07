@@ -3,7 +3,6 @@ import { newSession } from "../../sessions/model/session";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import {
   conversationRowsFrom,
-  filterHitsByProject,
   flattenGrouped,
   groupHits,
   hitsFromContentMatches,
@@ -245,37 +244,5 @@ describe("conversationRowsFrom", () => {
     expect(rows).toEqual([
       expect.objectContaining({ id: "s1", title: "cursor · Live title" }),
     ]);
-  });
-});
-
-describe("filterHitsByProject", () => {
-  it("keeps current-project conversations", () => {
-    const hits: AppSearchHit[] = [
-      {
-        id: "conversation:s1",
-        kind: "conversation",
-        sessionId: "s1",
-        cwd: "/tmp/a",
-        harness: "cursor",
-        title: "A",
-        updatedAt: 1,
-        score: 1,
-        positions: [],
-      },
-      {
-        id: "conversation:s2",
-        kind: "conversation",
-        sessionId: "s2",
-        cwd: "/tmp/b",
-        harness: "cursor",
-        title: "B",
-        updatedAt: 1,
-        score: 1,
-        positions: [],
-      },
-    ];
-    expect(
-      filterHitsByProject(hits, "/tmp/a").map((hit) => hit.id),
-    ).toEqual(["conversation:s1"]);
   });
 });

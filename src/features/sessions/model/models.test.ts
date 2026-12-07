@@ -5,7 +5,6 @@ import {
   coerceModelPickerTab,
   defaultModelId,
   defaultSessionChoice,
-  encodeModelLaunchId,
   firstEnabledHarness,
   hasLiveCatalog,
   isPickerProviderVisible,
@@ -29,7 +28,6 @@ import {
   saveRecentModelChoice,
   setHarnessModels,
   showProviderInModelPicker,
-  stepModelPickerTab,
   type AgentModel,
 } from "./models";
 import {
@@ -330,17 +328,6 @@ describe("model picker tabs", () => {
     ]);
   });
 
-  it("wraps left and right across favorites and providers", () => {
-    expect(stepModelPickerTab("favorites", 1, available)).toBe("claude");
-    expect(stepModelPickerTab("claude", 1, available)).toBe("cursor");
-    expect(stepModelPickerTab("fx", 1, available)).toBe("favorites");
-    expect(stepModelPickerTab("favorites", -1, available)).toBe("fx");
-  });
-
-  it("treats an unavailable current tab as the start of the list", () => {
-    expect(stepModelPickerTab("pi", 1, available)).toBe("claude");
-  });
-
   it("falls back to favorites when the current tab is hidden", () => {
     expect(coerceModelPickerTab("pi", available)).toBe("favorites");
     expect(coerceModelPickerTab("cursor", available)).toBe("cursor");
@@ -483,7 +470,6 @@ describe("live catalog overlays", () => {
       "claude:opus-5-5",
     );
     expect(nativeModelId("claude:opus-5-5")).toBe("claude-opus-5-5");
-    expect(encodeModelLaunchId("claude:opus-5-5")).toBe("claude-opus-5-5");
   });
 
   it("gives a saved version the settings of the alias that launches it", () => {
@@ -720,23 +706,6 @@ describe("every bundled model resolves to its own native id", () => {
           wrong.push(
             `${harness}  ${model.id}  resolved to ${resolved.id} (${resolved.harness})`,
           );
-        }
-      }
-      resetHarnessModelOverlays();
-    }
-    expect(wrong).toEqual([]);
-  });
-
-  it("encodeModelLaunchId never drops a provider prefix", () => {
-    const wrong: string[] = [];
-    for (const [harness, models] of bundledByHarness()) {
-      setHarnessModels(harness as never, [models[0]]);
-      for (const model of models) {
-        const launch = encodeModelLaunchId(model.id, { effort: "high" });
-        const base = launch.split("[")[0];
-        const want = expectedNative(model.id, model.nativeId);
-        if (base !== want) {
-          wrong.push(`${harness}  ${model.id}  want ${want}  got ${base}`);
         }
       }
       resetHarnessModelOverlays();

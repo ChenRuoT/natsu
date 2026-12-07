@@ -12,7 +12,6 @@ import {
   runtimeModeToCodexConfig,
   toCodexApprovalDecision,
 } from "./codexProtocol";
-import { parseCodexModelList } from "./codexCatalog";
 
 describe("runtimeModeToCodexConfig", () => {
   it("maps supervised to untrusted read-only", () => {
@@ -915,41 +914,6 @@ describe("approvals", () => {
   it("translates UI decisions to Codex wire decisions", () => {
     expect(toCodexApprovalDecision("allow", "command")).toBe("accept");
     expect(toCodexApprovalDecision("deny", "file-change")).toBe("decline");
-  });
-});
-
-describe("parseCodexModelList", () => {
-  it("builds models with reasoning and service tier settings", () => {
-    const models = parseCodexModelList([
-      {
-        model: "gpt-5.6-luna",
-        displayName: "gpt-5.6-luna",
-        defaultReasoningEffort: "medium",
-        supportedReasoningEfforts: [
-          { reasoningEffort: "low" },
-          { reasoningEffort: "medium" },
-          { reasoningEffort: "high" },
-        ],
-        serviceTiers: [{ id: "fast", name: "Fast" }],
-        defaultServiceTier: "default",
-      },
-      {
-        model: "gpt-5.6-terra",
-        displayName: "gpt-5.6-terra",
-        isDefault: true,
-        supportedReasoningEfforts: [],
-      },
-    ]);
-    expect(models.map((m) => m.nativeId)).toEqual([
-      "gpt-5.6-terra",
-      "gpt-5.6-luna",
-    ]);
-    const luna = models.find((m) => m.nativeId === "gpt-5.6-luna");
-    expect(luna?.settings?.some((s) => s.id === "reasoningEffort")).toBe(true);
-    expect(luna?.settings?.some((s) => s.id === "serviceTier")).toBe(true);
-    expect(luna?.settings?.find((s) => s.id === "reasoningEffort")?.value).toBe(
-      "medium",
-    );
   });
 });
 

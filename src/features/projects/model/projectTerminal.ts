@@ -4,18 +4,15 @@ import {
   nextTerminalTitleFromFiles,
   type EditorPane,
   type FilePaneTab,
-  type WorkspaceTab,
 } from "../../workspace/model/layout";
 import {
   normalizeProjectPath,
   sameProjectPath,
 } from "./recents";
-import type { Session } from "../../sessions/model/session";
 import {
   applyTerminalMeta,
   type TerminalMetaPatch,
 } from "../../terminal/model/terminalTab";
-import { workspaceTabCwd } from "../../workspace/model/workspaceTabGroups";
 
 export type DockSide = "top" | "bottom" | "left" | "right";
 
@@ -297,41 +294,4 @@ export function applyDockGridStyle(
   el.style.gridTemplateRows = String(style.gridTemplateRows ?? "");
   el.style.gridTemplateColumns = String(style.gridTemplateColumns ?? "");
   el.style.gridTemplateAreas = String(style.gridTemplateAreas ?? "");
-}
-
-/**
- * A dock follows the tabs of its project into a new window only when
- * every remaining tab of that project is leaving too — otherwise the
- * original window keeps the running terminals.
- */
-export function splitProjectTerminalsForMove(
-  docks: ProjectTerminalDock[],
-  movingTabs: WorkspaceTab[],
-  remainingTabs: WorkspaceTab[],
-  sessions: Session[],
-): { moving: ProjectTerminalDock[]; remaining: ProjectTerminalDock[] } {
-  const remainingProjects = projectPathsOf(remainingTabs, sessions);
-  const movingProjects = projectPathsOf(movingTabs, sessions);
-  const moving: ProjectTerminalDock[] = [];
-  const remaining: ProjectTerminalDock[] = [];
-  for (const dock of docks) {
-    const path = normalizeProjectPath(dock.projectPath);
-    const stays = remainingProjects.has(path);
-    const follows = movingProjects.has(path) && !stays;
-    if (follows) moving.push(dock);
-    else remaining.push(dock);
-  }
-  return { moving, remaining };
-}
-
-function projectPathsOf(
-  tabs: WorkspaceTab[],
-  sessions: Session[],
-): Set<string> {
-  const paths = new Set<string>();
-  for (const tab of tabs) {
-    const cwd = workspaceTabCwd(tab, sessions);
-    if (cwd) paths.add(normalizeProjectPath(cwd));
-  }
-  return paths;
 }

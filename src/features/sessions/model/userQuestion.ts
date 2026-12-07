@@ -70,17 +70,6 @@ export function questionIsComplete(
   });
 }
 
-export function questionAnswersComplete(
-  questions: UserQuestion[],
-  answers: Record<string, string[]>,
-  custom: Record<string, string> = {},
-): boolean {
-  if (questions.length === 0) return false;
-  return questions.every((question) =>
-    questionIsComplete(question, answers, custom),
-  );
-}
-
 /** Skip every question → skipped. Any answered question → answered with those only. */
 export function buildQuestionReply(
   questions: UserQuestion[],

@@ -1,6 +1,6 @@
 import { fuzzyMatch } from "../../../shared/lib/fuzzy";
 import { projectName } from "../../../shared/lib/paths";
-import { sameProjectPath, type RecentProject } from "../../projects/model/recents";
+import type { RecentProject } from "../../projects/model/recents";
 import {
   HARNESSES,
   sessionDisplayTitle,
@@ -373,18 +373,6 @@ export function mergeHits(...lists: AppSearchHit[][]): AppSearchHit[] {
     }
   }
   return [...byId.values()];
-}
-
-export function filterHitsByProject(
-  hits: AppSearchHit[],
-  cwd: string | undefined,
-): AppSearchHit[] {
-  if (!cwd || cwd === "~") return hits;
-  return hits.filter((hit) => {
-    if (hit.kind === "file" || hit.kind === "content") return true;
-    if (hit.kind === "project") return sameProjectPath(hit.path, cwd);
-    return sameProjectPath(hit.cwd, cwd);
-  });
 }
 
 export function groupHits(

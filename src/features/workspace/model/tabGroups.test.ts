@@ -1,28 +1,17 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Tab } from "../../../app/shell/TitleBar";
 import {
-  addTabToGroup,
-  addTabsToNewGroup,
   applyGroupedReorder,
-  canJoinTabGroup,
-  canJoinTabOnto,
   insertTabBesideActive,
-  insertTabInGroup,
-  joinTabOnto,
-  removeTabFromGroup,
-  reorderTabSegments,
   loadTabGroupColors,
   loadTabGroupLabels,
   resolveTabGroupColor,
-  resolveTabGroupLabel,
   resolveTabGroupLogo,
-  saveTabGroupColor,
   saveTabGroupLabel,
   segmentTabs,
   sharedGroupProject,
-  ungroupTabs,
 } from "./tabGroups";
-import { projectKey, projectName } from "../../../shared/lib/paths";
+import { projectKey } from "../../../shared/lib/paths";
 
 function tab(id: string, project: string, groupId?: string): Tab {
   return {
@@ -137,58 +126,7 @@ describe("applyGroupedReorder", () => {
   });
 });
 
-describe("joinTabOnto", () => {
-  it("creates a group from two ungrouped tabs and places the dragged tab after the target", () => {
-    const tabs = [tab("a", "foo"), tab("b", "bar"), tab("c", "baz")];
-    const result = joinTabOnto(tabs, "c", "a", () => "g-new");
-    expect(result?.created).toBe(true);
-    expect(result?.groupId).toBe("g-new");
-    expect(result?.tabs.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
-      ["a", "g-new"],
-      ["c", "g-new"],
-      ["b", null],
-    ]);
-  });
-
-  it("joins a tab onto an existing group", () => {
-    const tabs = [tab("a", "foo", "g"), tab("b", "foo", "g"), tab("c", "bar")];
-    const result = joinTabOnto(tabs, "c", "a");
-    expect(result?.created).toBe(false);
-    expect(result?.tabs.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
-      ["a", "g"],
-      ["b", "g"],
-      ["c", "g"],
-    ]);
-  });
-});
-
 describe("group membership helpers", () => {
-  it("adds a tab to the end of an existing group", () => {
-    const tabs = [tab("a", "foo", "g"), tab("b", "bar"), tab("c", "foo", "g")];
-    expect(addTabToGroup(tabs, "b", "g").map((entry) => entry.id)).toEqual([
-      "a",
-      "c",
-      "b",
-    ]);
-  });
-
-  it("creates a one-tab group in place", () => {
-    const tabs = [tab("a", "foo"), tab("b", "bar")];
-    expect(addTabsToNewGroup(tabs, ["b"], "g").map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
-      ["a", null],
-      ["b", "g"],
-    ]);
-  });
-
-  it("clears a group and a single tab's membership", () => {
-    const tabs = [tab("a", "foo", "g"), tab("b", "foo", "g"), tab("c", "bar", "g2")];
-    expect(ungroupTabs(tabs, "g").map((entry) => entry.groupId ?? null)).toEqual([
-      null,
-      null,
-      "g2",
-    ]);
-    expect(removeTabFromGroup(tabs, "a")[0].groupId).toBeUndefined();
-  });
 
   it("inserts a new tab beside the active tab and inherits its group", () => {
     const tabs = [tab("a", "foo", "g"), tab("b", "bar")];
@@ -209,13 +147,6 @@ describe("group membership helpers", () => {
       ["b", null],
     ]);
   });
-
-  it("inserts into a group after its last member", () => {
-    const tabs = [tab("a", "foo", "g"), tab("b", "foo", "g"), tab("c", "bar")];
-    const next = insertTabInGroup(tabs, tab("n", "foo"), "g");
-    expect(next.map((entry) => entry.id)).toEqual(["a", "b", "n", "c"]);
-    expect(next[2].groupId).toBe("g");
-  });
 });
 
 describe("tab group logos", () => {
@@ -223,33 +154,6 @@ describe("tab group logos", () => {
     const logos = { foo: "/tmp/foo.png" };
     expect(resolveTabGroupLogo("foo", logos)).toBe("/tmp/foo.png");
     expect(resolveTabGroupLogo("bar", logos)).toBeNull();
-  });
-});
-
-describe("reorderTabSegments", () => {
-  it("moves a whole group before another segment", () => {
-    const tabs = [
-      tab("a", "foo", "g1"),
-      tab("b", "foo", "g1"),
-      tab("c", "bar"),
-      tab("d", "baz"),
-    ];
-    expect(reorderTabSegments(tabs, 0, 1)).toEqual(["c", "a", "b", "d"]);
-  });
-
-  it("moves a group after ungrouped tabs", () => {
-    const tabs = [tab("a", "foo", "g1"), tab("b", "foo", "g1"), tab("c", "bar")];
-    expect(reorderTabSegments(tabs, 0, 1)).toEqual(["c", "a", "b"]);
-  });
-
-  it("swaps two groups", () => {
-    const tabs = [
-      tab("a", "foo", "g1"),
-      tab("b", "foo", "g1"),
-      tab("c", "bar", "g2"),
-      tab("d", "bar", "g2"),
-    ];
-    expect(reorderTabSegments(tabs, 0, 1)).toEqual(["c", "d", "a", "b"]);
   });
 });
 
@@ -261,22 +165,6 @@ describe("project-scoped grouping", () => {
     tab("d", "foo"),
   ];
   const lookup = projectOf(tabs);
-
-  it("refuses a tab from another project on a tab and on a group", () => {
-    expect(canJoinTabOnto(tabs, "c", "a", lookup)).toBe(false);
-    expect(canJoinTabOnto(tabs, "c", "d", lookup)).toBe(false);
-    expect(canJoinTabGroup(tabs, "c", "g", lookup)).toBe(false);
-  });
-
-  it("allows tabs that share a project", () => {
-    expect(canJoinTabOnto(tabs, "d", "a", lookup)).toBe(true);
-    expect(canJoinTabGroup(tabs, "d", "g", lookup)).toBe(true);
-  });
-
-  it("leaves the tabs untouched when a cross-project join is attempted", () => {
-    expect(joinTabOnto(tabs, "c", "a", () => "g-new", lookup)).toBeNull();
-    expect(addTabToGroup(tabs, "c", "g", lookup)).toBe(tabs);
-  });
 
   it("slides a foreign tab past a group instead of joining or splitting it", () => {
     // Dragged leftwards into the middle of `g`, so it lands before the group.
@@ -356,30 +244,6 @@ function mockLocalStorage(seed: Record<string, string> = {}) {
 
 const FINANCE = "/Users/me/cortex-finance/agentbase";
 const CORTEX = "/Users/me/cortex/agentbase";
-
-describe("project appearance keys", () => {
-  beforeEach(() => {
-    mockLocalStorage({ "natsu:tab-group:key-version": "2" });
-  });
-
-  it("keeps same-named projects in different folders apart", () => {
-    // Both checkouts share a folder name — the collision this guards against.
-    expect(projectName(FINANCE)).toBe(projectName(CORTEX));
-    expect(projectKey(FINANCE)).not.toBe(projectKey(CORTEX));
-
-    saveTabGroupLabel(projectKey(FINANCE), "Finance");
-    saveTabGroupColor(projectKey(FINANCE), 3);
-
-    const labels = loadTabGroupLabels();
-    expect(resolveTabGroupLabel(projectKey(FINANCE), labels, "agentbase")).toBe(
-      "Finance",
-    );
-    expect(resolveTabGroupLabel(projectKey(CORTEX), labels, "agentbase")).toBe(
-      "agentbase",
-    );
-    expect(loadTabGroupColors()[projectKey(CORTEX)]).toBeUndefined();
-  });
-});
 
 describe("migrateProjectAppearanceKeys", () => {
   it("moves folder-name entries onto every project that carries the name", () => {

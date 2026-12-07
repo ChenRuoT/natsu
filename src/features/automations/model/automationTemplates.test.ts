@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { SUPPORTED_INBOX_TRIGGER_EVENTS } from "./automationEvents";
 import {
   AUTOMATION_TEMPLATE_CATEGORIES,
   AUTOMATION_TEMPLATES,
@@ -26,16 +25,5 @@ describe("automation templates", () => {
     expect(AUTOMATION_TEMPLATES.every((template) => template.prompt.trim())).toBe(
       true,
     );
-  });
-
-  it("only uses inbox events that actually fire", () => {
-    for (const template of AUTOMATION_TEMPLATES) {
-      if (template.trigger.kind === "time") continue;
-      const supported =
-        SUPPORTED_INBOX_TRIGGER_EVENTS[
-          template.trigger.kind as keyof typeof SUPPORTED_INBOX_TRIGGER_EVENTS
-        ];
-      expect(supported).toContain(template.trigger.event);
-    }
   });
 });

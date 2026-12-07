@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leaf, newTab, newTerminalFile } from "../../workspace/model/layout";
+import { newTerminalFile } from "../../workspace/model/layout";
 import {
   addTerminalToDock,
   applyDockGridStyle,
@@ -14,25 +14,9 @@ import {
   patchProjectTerminals,
   projectTerminalFileIds,
   selectDockTerminal,
-  splitProjectTerminalsForMove,
   withDockOpen,
   withDockSide,
 } from "./projectTerminal";
-import type { Session } from "../../sessions/model/session";
-
-function chat(id: string, cwd: string): Session {
-  return {
-    id,
-    cwd,
-    harness: "cursor",
-    title: "",
-    blocks: [],
-    busy: false,
-    model: "",
-    modelSettings: {},
-    runtimeMode: "default",
-  };
-}
 
 describe("createProjectTerminal", () => {
   it("opens a bottom dock with the first terminal focused", () => {
@@ -214,38 +198,5 @@ describe("projectTerminalFileIds", () => {
         createProjectTerminal("/tmp/b", b),
       ]),
     ).toEqual([a.id, b.id]);
-  });
-});
-
-describe("splitProjectTerminalsForMove", () => {
-  it("moves a dock only when every tab of that project is leaving", () => {
-    const a1 = newTab("s1");
-    const a2 = newTab("s2");
-    const b1 = { ...newTab("s3"), layout: leaf("s3") };
-    const sessions = [
-      chat("s1", "/tmp/a"),
-      chat("s2", "/tmp/a"),
-      chat("s3", "/tmp/b"),
-    ];
-    const docks = [
-      createProjectTerminal("/tmp/a", newTerminalFile("/tmp/a")),
-      createProjectTerminal("/tmp/b", newTerminalFile("/tmp/b")),
-    ];
-
-    const partial = splitProjectTerminalsForMove(
-      docks,
-      [a1],
-      [a2, b1],
-      sessions,
-    );
-    expect(partial.moving).toEqual([]);
-    expect(partial.remaining.map((dock) => dock.projectPath)).toEqual([
-      "/tmp/a",
-      "/tmp/b",
-    ]);
-
-    const allA = splitProjectTerminalsForMove(docks, [a1, a2], [b1], sessions);
-    expect(allA.moving.map((dock) => dock.projectPath)).toEqual(["/tmp/a"]);
-    expect(allA.remaining.map((dock) => dock.projectPath)).toEqual(["/tmp/b"]);
   });
 });

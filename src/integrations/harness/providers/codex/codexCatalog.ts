@@ -139,18 +139,6 @@ async function listAllModels(rpc: JsonRpcClient): Promise<AgentModel[]> {
   return orderDefaultFirst(uniqueByNative(models), rows);
 }
 
-export function parseCodexModelList(data: unknown[]): AgentModel[] {
-  return orderDefaultFirst(
-    uniqueByNative(
-      data.flatMap((row) => {
-        const model = parseModel(row);
-        return model ? [model] : [];
-      }),
-    ),
-    data,
-  );
-}
-
 function parseModel(raw: unknown): AgentModel | null {
   const rec = asRecord(raw);
   if (!rec) return null;

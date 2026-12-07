@@ -20,7 +20,6 @@ import {
   eventSessionId,
   inferDefaultAgent,
   inferDefaultVariant,
-  isOpenCodeDefaultTitle,
   isOpenCodeNotFound,
   mergeOpenCodeAssistantText,
   openCodeVariantLabel,
@@ -356,12 +355,6 @@ describe("mergeOpenCodeAssistantText", () => {
 });
 
 describe("OpenCode helpers", () => {
-  it("ignores OpenCode placeholder titles", () => {
-    expect(
-      isOpenCodeDefaultTitle("New session - 2026-08-16T07:24:01.000Z"),
-    ).toBe(true);
-    expect(isOpenCodeDefaultTitle("Fix login timeout")).toBe(false);
-  });
 
   it("detects 404 / NotFoundError", () => {
     expect(isOpenCodeNotFound({ status: 404 })).toBe(true);

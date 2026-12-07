@@ -322,20 +322,7 @@ export function setGitOriginal(
   return true;
 }
 
-export function stateWithGitDoc(state: EditorState, doc: string): EditorState {
-  return state.update({
-    changes: { from: 0, to: state.doc.length, insert: doc },
-  }).state;
-}
-
-export function stateWithGitOriginalUpdated(
-  state: EditorState,
-  original: string | null,
-): EditorState {
-  return state.update({ effects: setOriginalEffect.of(original) }).state;
-}
-
-/** Apply git original (index) text to an editor state. Used by the view and by tests. */
+/** Apply git original (index) text to an editor state. Builds editor states for tests. */
 export function stateWithGitOriginal(
   doc: string,
   original: string | null,

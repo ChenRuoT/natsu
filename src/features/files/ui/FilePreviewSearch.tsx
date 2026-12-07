@@ -66,8 +66,6 @@ type SearchResult<T> = {
   capped: boolean;
   invalid: boolean;
 };
-
-type TextMatch = { from: number; to: number };
 type TextSegment = { node: Text; from: number; to: number };
 type TextRun = { text: string; segments: TextSegment[]; key: Element };
 
@@ -500,30 +498,6 @@ function FindButton({
       {children}
     </button>
   );
-}
-
-export function findPreviewTextMatches(
-  text: string,
-  query: string,
-  options: SearchOptions,
-): SearchResult<TextMatch> {
-  const pattern = searchPattern(query, options);
-  if (!pattern) {
-    return { matches: [], capped: false, invalid: Boolean(query) };
-  }
-  const matches: TextMatch[] = [];
-  for (const match of text.matchAll(pattern)) {
-    const value = match[0];
-    const from = match.index;
-    if (!value || from === undefined) continue;
-    const to = from + value.length;
-    if (options.wholeWord && !isWholeWord(text, from, to)) continue;
-    if (matches.length >= MATCH_CAP) {
-      return { matches, capped: true, invalid: false };
-    }
-    matches.push({ from, to });
-  }
-  return { matches, capped: false, invalid: false };
 }
 
 function findPreviewRanges(

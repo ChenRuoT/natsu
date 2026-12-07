@@ -715,12 +715,6 @@ export function activityStillRunning(blocks: Block[]): boolean {
   );
 }
 
-export function hasRunningSubagent(blocks: Block[]): boolean {
-  return blocks.some(
-    (block) => isSubagentBlock(block) && toolCallState(block) === "pending",
-  );
-}
-
 /**
  * A delegated run: the tool call that spawned a subagent. One still waiting on
  * you is not one yet — it stays in the work trail, where its approval controls

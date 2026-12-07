@@ -15,15 +15,12 @@ import {
   applyPlaceSessionOnPane,
   filterTabsForProject,
   findOpenSessionTab,
-  findTabForProject,
   openAddToChatSessionPane,
   planWorkspaceTabClose,
   replaceGroupInTabOrder,
   switchSessionInTab,
-  workspaceTabProject,
   focusedWorkspaceTabCwd,
   workspaceTabCwd,
-  tabInWorktree,
   workspaceTabWorktree,
 } from "./workspaceTabGroups";
 
@@ -232,31 +229,6 @@ describe("openAddToChatSessionPane", () => {
     expect(leafIds(opened!.layout)).toEqual(["ghost-leaf", "new-chat"]);
     expect(opened?.focusedId).toBe("new-chat");
     expect(opened?.diffFocused).toBe(false);
-  });
-});
-
-describe("workspaceTabProject", () => {
-  it("reads project from the tab session cwd", () => {
-    const workspace = tab("t1", "s1");
-    const sessions = [session("s1", "/Users/me/agent-terminal")];
-    expect(workspaceTabProject(workspace, sessions)).toBe("agent-terminal");
-  });
-});
-
-describe("findTabForProject", () => {
-  it("matches a tab by project path, ignoring trailing slashes", () => {
-    const tabs = [tab("t1", "s1"), tab("t2", "s2")];
-    const sessions = [
-      session("s1", "/tmp/alpha"),
-      session("s2", "/tmp/beta"),
-    ];
-    expect(findTabForProject(tabs, sessions, "/tmp/beta/")?.id).toBe("t2");
-  });
-
-  it("returns undefined when no open tab belongs to the project", () => {
-    const tabs = [tab("t1", "s1")];
-    const sessions = [session("s1", "/tmp/alpha")];
-    expect(findTabForProject(tabs, sessions, "/tmp/beta")).toBeUndefined();
   });
 });
 
@@ -636,20 +608,6 @@ describe("worktree tab scope", () => {
       "/trees/a",
     );
   });
-
-  it("shows a tab only in its own worktree", () => {
-    expect(tabInWorktree(tab("t1", "main"), sessions, "/repo")).toBe(true);
-    expect(tabInWorktree(tab("t1", "main"), sessions, "/trees/a")).toBe(false);
-    expect(tabInWorktree(tab("t2", "feature"), sessions, "/trees/a")).toBe(
-      true,
-    );
-  });
-
-  it("shows tabs without a working copy everywhere", () => {
-    expect(tabInWorktree(tab("t3", "unknown"), sessions, "/trees/a")).toBe(
-      true,
-    );
-  });
 });
 
 describe("workspaceTabWorktree", () => {
@@ -661,17 +619,6 @@ describe("workspaceTabWorktree", () => {
     expect(workspaceTabWorktree(tab("t1", "main"), sessions)).toBe("/repo");
     expect(workspaceTabWorktree(tab("t2", "feature"), sessions)).toBe(
       "/trees/a",
-    );
-  });
-
-  it("scopes tabs to one worktree and keeps unowned tabs everywhere", () => {
-    expect(tabInWorktree(tab("t1", "main"), sessions, "/repo")).toBe(true);
-    expect(tabInWorktree(tab("t2", "feature"), sessions, "/repo")).toBe(false);
-    expect(tabInWorktree(tab("t2", "feature"), sessions, "/trees/a")).toBe(
-      true,
-    );
-    expect(tabInWorktree(tab("t3", "unknown"), sessions, "/trees/a")).toBe(
-      true,
     );
   });
 

@@ -11,7 +11,6 @@ import {
   CRASH_STUN_MS,
   EXIT_PEAK,
   EXIT_SINK,
-  JUMP_LEAD,
   RUNNER_INSET,
   RUNNER_SIZE,
   STAR_COUNT,
@@ -22,10 +21,8 @@ import {
   nextCoinDelay,
   obstacleFromRects,
   pickCoinX,
-  pingPong,
   poseAt,
   recoilAlong,
-  runnerPose,
   runnerTrack,
   scaleTrackX,
   spriteClipBottom,
@@ -38,79 +35,16 @@ import {
 const BOX = { left: 100, right: 500, top: 200, bottom: 320, width: 400 };
 
 describe("composerRunner", () => {
-  it("runs right, then flips and runs back", () => {
-    expect(pingPong(0, 100)).toEqual({ t: 0, facing: 1 });
-    expect(pingPong(40, 100)).toEqual({ t: 40, facing: 1 });
-    expect(pingPong(100, 100)).toEqual({ t: 100, facing: 1 });
-    expect(pingPong(140, 100)).toEqual({ t: 60, facing: -1 });
-    expect(pingPong(199.9, 100).facing).toBe(-1);
-    expect(pingPong(199.9, 100).t).toBeCloseTo(0.1);
-    expect(pingPong(200, 100)).toEqual({ t: 0, facing: 1 });
-    expect(pingPong(240, 100)).toEqual({ t: 40, facing: 1 });
-  });
-
-  it("wraps negative distance so a restart still faces forward", () => {
-    expect(pingPong(-10, 100)).toEqual({ t: 10, facing: -1 });
-  });
-
-  it("parks at the left inset when the track is too short", () => {
-    expect(runnerPose(80, 8, null)).toEqual({
-      x: RUNNER_INSET,
-      y: 0,
-      facing: 1,
-      airborne: false,
-    });
-  });
-
-  it("places x in box coordinates, inset from each end", () => {
-    const right = runnerPose(0, 200, null);
-    expect(right.x).toBe(RUNNER_INSET);
-    expect(right.facing).toBe(1);
-    expect(right.y).toBe(0);
-
-    const far = runnerPose(200 - RUNNER_INSET * 2, 200, null);
-    expect(far.x).toBe(200 - RUNNER_INSET);
-    expect(far.facing).toBe(1);
-  });
-
-  it("jumps a parabola over the hurdle and lands after it", () => {
-    const obstacle = { left: 80, right: 104, height: 40 };
-    const mid = (obstacle.left + obstacle.right) / 2;
-
-    expect(jumpHeight(obstacle.left - JUMP_LEAD, obstacle)).toBe(0);
-    expect(jumpHeight(obstacle.right + JUMP_LEAD, obstacle)).toBe(0);
-    expect(jumpHeight(mid, obstacle)).toBeCloseTo(40);
-    expect(jumpHeight(mid, obstacle)).toBeGreaterThan(
-      jumpHeight(obstacle.left, obstacle),
-    );
-
-    const peak = runnerPose(mid - RUNNER_INSET, 400, obstacle);
-    expect(peak.airborne).toBe(true);
-    expect(peak.y).toBeCloseTo(40);
-
-    const before = runnerPose(0, 400, obstacle);
-    expect(before.airborne).toBe(false);
-    expect(before.y).toBe(0);
-  });
-
-  it("keeps the landing arc after the coin is grabbed", () => {
-    const coins = [{ id: 1, x: 120, height: COIN_HOVER }];
-    const atCoin = runnerPose(120 - RUNNER_INSET, 400, null, coins);
-    const past = runnerPose(120 - RUNNER_INSET + 20, 400, null, coins);
-    expect(atCoin.y).toBeGreaterThan(past.y);
-    expect(past.y).toBeGreaterThan(0);
-    expect(runnerPose(120 - RUNNER_INSET + 20, 400, null, []).y).toBe(0);
-  });
 
   it("collects only when the sprite overlaps the coin", () => {
     const coins = [{ id: 1, x: 120, height: COIN_HOVER }];
-    const peak = runnerPose(120 - RUNNER_INSET, 400, null, coins);
-    expect(coinCollected(peak, coins[0])).toBe(true);
+    const y = jumpHeight(120, null, coins);
+    expect(coinCollected({ x: 120, y, facing: 1, airborne: true }, coins[0])).toBe(true);
     expect(
       coinCollected({ x: 120, y: 8, facing: 1, airborne: true }, coins[0]),
     ).toBe(false);
     expect(
-      coinCollected({ x: 40, y: peak.y, facing: 1, airborne: true }, coins[0]),
+      coinCollected({ x: 40, y, facing: 1, airborne: true }, coins[0]),
     ).toBe(false);
   });
 

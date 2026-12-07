@@ -5,7 +5,6 @@ import {
   dedupeInboxItems,
   detailsCacheKey,
   filterInboxItems,
-  formatGithubQuery,
   formatRelativeTime,
   githubAvatarUrl,
   githubReviewDecisionLabel,
@@ -41,30 +40,6 @@ function item(
     ...overrides,
   };
 }
-
-describe("formatGithubQuery", () => {
-  it("builds the assigned-open-issues query", () => {
-    expect(
-      formatGithubQuery({
-        kind: "issue",
-        assignedToMe: true,
-        state: "open",
-        search: "",
-      }),
-    ).toBe("assignee:@me is:issue is:open");
-  });
-
-  it("appends free text after the qualifiers", () => {
-    expect(
-      formatGithubQuery({
-        kind: "pr",
-        assignedToMe: false,
-        state: "open",
-        search: "  checkout  ",
-      }),
-    ).toBe("is:pr is:open checkout");
-  });
-});
 
 describe("githubAvatarUrl", () => {
   it("builds the GitHub avatar URL", () => {

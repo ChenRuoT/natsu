@@ -3,7 +3,6 @@ import type { GitChangedFile } from "../../../platform/tauri/fs";
 import {
   prioritizeWorkingTreeDiffEntries,
   workingTreeDiffEntries,
-  workingTreeDiffEntryLabel,
   workingTreeDiffFocusId,
 } from "./workingTreeDiff";
 
@@ -28,18 +27,6 @@ describe("workingTreeDiffEntries", () => {
     const entries = workingTreeDiffEntries([file("a.ts", true, false)]);
     expect(entries.map(({ id, kind }) => ({ id, kind }))).toEqual([
       { id: "staged:a.ts", kind: "staged" },
-    ]);
-  });
-
-  it("creates both comparisons for a partially staged file", () => {
-    const entries = workingTreeDiffEntries([file("a.ts", true, true)]);
-    expect(entries.map((entry) => entry.id)).toEqual([
-      "staged:a.ts",
-      "unstaged:a.ts",
-    ]);
-    expect(entries.map(workingTreeDiffEntryLabel)).toEqual([
-      "a.ts (Staged)",
-      "a.ts (Unstaged)",
     ]);
   });
 

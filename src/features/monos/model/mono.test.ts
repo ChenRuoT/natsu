@@ -1,12 +1,5 @@
 import { expect, it } from "vitest";
-import {
-  defaultMonoName,
-  monoMessagePage,
-  monoMessages,
-  monoReply,
-  monoState,
-} from "./mono";
-import type { Block } from "../../sessions/model/session";
+import { defaultMonoName, monoState } from "./mono";
 
 it("is idle between turns", () => {
   expect(monoState({ blocks: [], busy: false })).toEqual({

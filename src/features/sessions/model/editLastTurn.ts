@@ -31,11 +31,6 @@ export function lastUserTurnBlock(blocks: Block[]): Block | undefined {
   return index >= 0 ? blocks[index] : undefined;
 }
 
-export function truncateBeforeLastUserTurn(blocks: Block[]): Block[] {
-  const start = lastUserTurnStartIndex(blocks);
-  return start < 0 ? blocks : blocks.slice(0, start);
-}
-
 export function lastEditableTurnStartIndex(session: Session): number {
   const latest = lastUserTurnStartIndex(session.blocks);
   if (latest < 0) return -1;

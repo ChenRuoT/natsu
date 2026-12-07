@@ -13,7 +13,6 @@ import {
   consumeBtwPrefix,
   replaceBtwThread,
   resolveBtwHarness,
-  sessionHasBtwEligibleTurn,
   sessionHasBtwThreads,
   serializeBtwBlock,
   serializeBtwSnapshot,
@@ -157,24 +156,6 @@ describe("btwTurnHarness", () => {
       { id: "u2", role: "user" as const, text: "second", durationMs: 900 },
     ];
     expect(btwTurnHarness(blocks, first, "fx")).toBe("claude");
-  });
-});
-
-describe("sessionHasBtwEligibleTurn", () => {
-  it("returns true when only an earlier turn can accept BTW", () => {
-    const blocks = [
-      { id: "u1", role: "user" as const, text: "first", durationMs: 1000 },
-      { id: "a1", role: "assistant" as const, text: "done" },
-      {
-        id: "h",
-        role: "handoff" as const,
-        text: "",
-        handoff: { from: "claude", to: "fx", status: "ready" as const },
-      },
-      { id: "u2", role: "user" as const, text: "second", durationMs: 900 },
-      { id: "a2", role: "assistant" as const, text: "done" },
-    ];
-    expect(sessionHasBtwEligibleTurn(blocks, "fx")).toBe(true);
   });
 });
 

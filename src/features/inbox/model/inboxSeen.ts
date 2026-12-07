@@ -132,10 +132,6 @@ function entryIsUnseen(entry: InboxSeenEntry, items: SeenMap): boolean {
   return inboxUpdatedAt(entry) > was;
 }
 
-export function inboxSeenIsSeeded(): boolean {
-  return loadInboxSeenStore().seeded;
-}
-
 export function isInboxEntryUnseen(entry: InboxSeenEntry): boolean {
   const store = loadInboxSeenStore();
   if (!store.seeded) return false;

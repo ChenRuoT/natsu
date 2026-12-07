@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   CUSTOM_OPTION_ID,
   buildQuestionReply,
-  questionAnswersComplete,
   questionIsComplete,
   questionPromptTitle,
   questionsFromUnknown,
@@ -100,30 +99,6 @@ describe("question answers", () => {
     ],
   });
   const question = questions[0]!;
-
-  it("requires a selection before continue", () => {
-    expect(questionAnswersComplete(questions, {}, {})).toBe(false);
-    expect(
-      questionAnswersComplete(questions, { [question.id]: ["a.ts"] }, {}),
-    ).toBe(true);
-  });
-
-  it("requires custom text when Other is selected", () => {
-    expect(
-      questionAnswersComplete(
-        questions,
-        { [question.id]: [CUSTOM_OPTION_ID] },
-        {},
-      ),
-    ).toBe(false);
-    expect(
-      questionAnswersComplete(
-        questions,
-        { [question.id]: [CUSTOM_OPTION_ID] },
-        { [question.id]: "c.ts" },
-      ),
-    ).toBe(true);
-  });
 
   it("maps selected ids back to labels and custom text", () => {
     expect(

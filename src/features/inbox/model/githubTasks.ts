@@ -374,16 +374,6 @@ export function githubWorkItem(
   return promise;
 }
 
-export function formatGithubQuery(query: GithubWorkItemQuery): string {
-  const parts: string[] = [];
-  if (query.assignedToMe) parts.push("assignee:@me");
-  parts.push(query.kind === "pr" ? "is:pr" : "is:issue");
-  if (query.state === "open") parts.push("is:open");
-  const text = query.search.trim();
-  if (text) parts.push(text);
-  return parts.join(" ");
-}
-
 export function githubAvatarUrl(login: string, size = 64): string {
   const name = login.trim();
   if (!name) return "";

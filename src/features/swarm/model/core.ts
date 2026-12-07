@@ -47,27 +47,8 @@ export const readOnly = (member: Pick<SwarmMember, "files">) =>
 export const sharedFolder = (run: Pick<SwarmRun, "isolation">) =>
   run.isolation === "shared";
 
-/** A board handle: lowercase letters, digits, - and _. */
-export function handle(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^[-_]+|[-_]+$/g, "")
-    .slice(0, 32);
-}
-
 export const validHandle = (value: string) =>
   /^[a-z0-9][a-z0-9_-]{0,31}$/.test(value) && !RESERVED.has(value);
-
-export function uniqueHandle(taken: Iterable<string>, wanted: string): string {
-  const used = new Set([...RESERVED, ...taken]);
-  const base = handle(wanted) || "member";
-  if (!used.has(base)) return base;
-  for (let index = 2; ; index++) {
-    const name = `${base.slice(0, 28)}-${index}`;
-    if (!used.has(name)) return name;
-  }
-}
 
 export function member(run: SwarmRun, name: string): SwarmMember | undefined {
   const key = name.trim().replace(/^@/, "").toLowerCase();

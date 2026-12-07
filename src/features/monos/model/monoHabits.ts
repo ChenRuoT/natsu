@@ -638,15 +638,3 @@ export function habitsToday(
   const rank = { running: 0, starting: 1, done: 2, upcoming: 2 } as const;
   return items.sort((a, b) => rank[a.state] - rank[b.state] || a.at - b.at);
 }
-
-/** The next run after today, for a day with nothing planned. */
-export function nextHabitAfterToday(
-  habits: Habit[],
-  now: number,
-): { habit: Habit; at: number } | undefined {
-  let next: { habit: Habit; at: number } | undefined;
-  for (const habit of habits)
-    if (habit.enabled && (!next || habit.nextRunAt < next.at))
-      next = { habit, at: habit.nextRunAt };
-  return next && next.at > now ? next : undefined;
-}

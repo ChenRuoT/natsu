@@ -14,7 +14,6 @@ import {
   groupMonoTurns,
   groupTurnItems,
   groupTurns,
-  hasRunningSubagent,
   joinedTurnStart,
   initialThinkingIndex,
   lastActivityIndex,
@@ -1037,13 +1036,6 @@ describe("running subagents", () => {
     expect(activityPhaseTitle(phases[0], true)).toBe(
       "Read App.tsx · Running a subagent",
     );
-  });
-
-  it("flags a live subagent until the tool completes", () => {
-    expect(hasRunningSubagent([agent("ag")])).toBe(true);
-    expect(activityStillRunning([agent("ag")])).toBe(true);
-    expect(hasRunningSubagent([agent("ag", "completed")])).toBe(false);
-    expect(activityStillRunning([agent("ag", "completed")])).toBe(false);
   });
 
   it("surfaces failed subagents in activity summaries", () => {

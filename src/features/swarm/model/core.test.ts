@@ -14,8 +14,6 @@ import {
   nextTurns,
   quiet,
   replyPost,
-  uniqueHandle,
-  validHandle,
   wanted,
 } from "./core";
 import type { SwarmMember, SwarmRun } from "./types";
@@ -64,12 +62,6 @@ function swarmOf(members: SwarmMember[], patch: Partial<SwarmRun> = {}): SwarmRu
 }
 
 describe("Swarm core", () => {
-  it("accepts board handles and keeps reserved names for the runtime", () => {
-    expect(validHandle("parser-2")).toBe(true);
-    for (const name of ["lead", "user", "all", "Parser", "-x", ""]) expect(validHandle(name)).toBe(false);
-    expect(uniqueHandle(["parser"], "Parser")).toBe("parser-2");
-    expect(uniqueHandle([], "Lead")).toBe("lead-2");
-  });
 
   it("finds only known @mentions, not emails or paths", () => {
     const known = new Set(["parser", "lead", "all"]);

@@ -102,17 +102,6 @@ function rememberSessionSnapshot(key: string, snapshot: HostSession) {
     cachedSessionSnapshots.delete(cachedSessionSnapshots.keys().next().value!);
 }
 
-/** Fetches a host conversation into the snapshot cache, so its tab opens with
- * the transcript already laid out, as a local session read from disk does. */
-export async function preloadRemoteSession(
-  machineId: string,
-  sessionId: string,
-): Promise<void> {
-  const key = snapshotKey(machineId, sessionId);
-  if (cachedSessionSnapshots.has(key)) return;
-  rememberSessionSnapshot(key, await loadRemoteSession(machineId, sessionId));
-}
-
 /** A tab in a project on another machine. The host owns the session; this
  * renders the normal session pane with actions routed to the host. */
 export function RemoteSession({
@@ -904,7 +893,6 @@ function ConnectedRemoteSession({
       });
     return true;
   };
-
 
   const modelSource = useMemo<ModelSource>(() => {
     const models = (harness: HarnessId) =>
