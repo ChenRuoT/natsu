@@ -1,6 +1,7 @@
 use tauri::Manager;
 
 mod account_identity;
+mod antigravity_turns;
 mod antigravity_usage;
 mod artifacts;
 mod automations;
@@ -532,6 +533,7 @@ pub fn run() {
             rate_limits::fetch_opencode_go_usage,
             devin_usage::fetch_devin_usage,
             antigravity_usage::fetch_antigravity_usage,
+            antigravity_turns::antigravity_turn_usage,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,
