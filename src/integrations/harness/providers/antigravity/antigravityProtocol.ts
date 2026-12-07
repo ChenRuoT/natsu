@@ -418,37 +418,55 @@ function usageFromUpdate(update: Record<string, unknown>): HarnessEvent[] {
       ...(window != null ? { window } : {}),
     });
   }
+  const metrics = turnMetricsFromUsage(usage);
+  if (metrics) events.push(metrics);
+  return events;
+}
+
+/**
+ * Antigravity reports a turn's token counts on the `session/prompt` result
+ * (`usage: { inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens,
+ * thoughtTokens, totalTokens }`), not as a session update.
+ */
+export function turnMetricsFromPromptResult(result: unknown): HarnessEvent | null {
+  const usage = asRecord(asRecord(result)?.usage);
+  return usage ? turnMetricsFromUsage(usage) : null;
+}
+
+function turnMetricsFromUsage(usage: Record<string, unknown>): HarnessEvent | null {
   const inputTokens =
     numberField(usage, "inputTokens") ?? numberField(usage, "input_tokens");
   const outputTokens =
     numberField(usage, "outputTokens") ?? numberField(usage, "output_tokens");
   const cacheReadTokens =
+    numberField(usage, "cachedReadTokens") ??
     numberField(usage, "cacheReadTokens") ??
     numberField(usage, "cache_read_input_tokens");
   const cacheWriteTokens =
+    numberField(usage, "cachedWriteTokens") ??
     numberField(usage, "cacheWriteTokens") ??
     numberField(usage, "cache_creation_input_tokens");
-  const cacheReported = cacheReadTokens != null || cacheWriteTokens != null;
   if (
-    inputTokens != null ||
-    outputTokens != null ||
-    cacheReadTokens != null ||
-    cacheWriteTokens != null
+    inputTokens == null &&
+    outputTokens == null &&
+    cacheReadTokens == null &&
+    cacheWriteTokens == null
   ) {
-    const cacheableInput =
-      (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
-    events.push({
-      type: "turn.metrics",
-      ...(inputTokens != null ? { inputTokens } : {}),
-      ...(outputTokens != null ? { outputTokens } : {}),
-      ...(cacheReadTokens != null ? { cacheReadTokens } : {}),
-      ...(cacheWriteTokens != null ? { cacheWriteTokens } : {}),
-      ...(cacheReported && cacheableInput > 0
-        ? { cacheHitPercent: ((cacheReadTokens ?? 0) / cacheableInput) * 100 }
-        : {}),
-    });
+    return null;
   }
-  return events;
+  const cacheReported = cacheReadTokens != null || cacheWriteTokens != null;
+  const cacheableInput =
+    (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+  return {
+    type: "turn.metrics",
+    ...(inputTokens != null ? { inputTokens } : {}),
+    ...(outputTokens != null ? { outputTokens } : {}),
+    ...(cacheReadTokens != null ? { cacheReadTokens } : {}),
+    ...(cacheWriteTokens != null ? { cacheWriteTokens } : {}),
+    ...(cacheReported && cacheableInput > 0
+      ? { cacheHitPercent: ((cacheReadTokens ?? 0) / cacheableInput) * 100 }
+      : {}),
+  };
 }
 
 function hasUsageFields(rec: Record<string, unknown>): boolean {
@@ -460,6 +478,8 @@ function hasUsageFields(rec: Record<string, unknown>): boolean {
     "input_tokens",
     "outputTokens",
     "output_tokens",
+    "cachedReadTokens",
+    "cachedWriteTokens",
     "cacheReadTokens",
     "cache_read_input_tokens",
     "cacheWriteTokens",

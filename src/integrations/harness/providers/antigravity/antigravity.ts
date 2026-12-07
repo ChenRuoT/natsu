@@ -25,6 +25,7 @@ import {
   readAntigravityModes,
   resolveSettingConfigId,
   sessionIdFromResult,
+  turnMetricsFromPromptResult,
   type SessionConfigOption,
 } from "./antigravityProtocol";
 import type {
@@ -703,6 +704,8 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
       });
       return;
     }
+    const metrics = turnMetricsFromPromptResult(result);
+    if (metrics) live.onEvent(metrics);
     live.onEvent({ type: "message.completed" });
     live.onEvent({ type: "reasoning.completed" });
   } catch (error) {

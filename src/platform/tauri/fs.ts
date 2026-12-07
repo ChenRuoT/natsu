@@ -89,6 +89,18 @@ export function claudeShellCommands(
   });
 }
 
+/** Tokens one Antigravity user turn used, summed over its model generations. */
+export interface AntigravityTurnUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+}
+
+/** One entry per user turn of the conversation, oldest first; empty when unreadable. */
+export function antigravityTurnUsage(providerSessionId: string): Promise<AntigravityTurnUsage[]> {
+  return invoke<AntigravityTurnUsage[]>("antigravity_turn_usage", { providerSessionId });
+}
+
 export type FsEntry = {
   name: string;
   path: string;

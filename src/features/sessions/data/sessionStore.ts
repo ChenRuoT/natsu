@@ -15,6 +15,8 @@ import {
   normalizeProjectPath,
 } from "../../projects/model/recents";
 import {
+  antigravityTurnUsage,
+  type AntigravityTurnUsage,
   claudeShellCommands,
   ompActiveAssistantTexts,
   ompSessionInterjections,
@@ -678,6 +680,23 @@ export async function repairSession(
       }
     }
   }
+  if (
+    session.harness === "antigravity" &&
+    session.providerSessionId &&
+    !isRemoteProjectPath(session.cwd) &&
+    session.blocks.some((block) => block.role === "user" && !block.turnMetrics)
+  ) {
+    try {
+      const turns = await antigravityTurnUsage(session.providerSessionId);
+      const blocks = backfillAntigravityTurnMetrics(session.blocks, turns);
+      if (blocks !== session.blocks) {
+        session.blocks = blocks;
+        if (persist) await upsertSession(session).catch(() => undefined);
+      }
+    } catch {
+      // A missing or unreadable Antigravity conversation must not block the session.
+    }
+  }
   if (session.harness === "codex") {
     // Relabel from the command already saved on the row. Codex sends it with
     // the item and `shellCommandPreview` stores it as the preview title, so
@@ -782,6 +801,40 @@ function shellPlaceholderIds(blocks: Block[]): string[] {
  * row saved without a usable preview has no command left to recover, so it keeps
  * its placeholder label.
  */
+/**
+ * Fill the turn metrics earlier builds dropped from Antigravity turns, from
+ * the usage Antigravity kept in its own conversation file. The Nth user block
+ * is the Nth turn; if the two counts differ the pairing is not trusted and
+ * nothing changes. Metrics already on a block (read live) are left alone.
+ */
+export function backfillAntigravityTurnMetrics(
+  blocks: Block[],
+  turns: AntigravityTurnUsage[],
+): Block[] {
+  const users = blocks.filter((block) => block.role === "user");
+  if (!users.length || users.length !== turns.length) return blocks;
+  let turn = 0;
+  let changed = false;
+  const next = blocks.map((block) => {
+    if (block.role !== "user") return block;
+    const usage = turns[turn++];
+    if (block.turnMetrics) return block;
+    const { inputTokens, outputTokens, cacheReadTokens } = usage;
+    if (!inputTokens && !outputTokens && !cacheReadTokens) return block;
+    changed = true;
+    return {
+      ...block,
+      turnMetrics: {
+        inputTokens,
+        outputTokens,
+        cacheReadTokens,
+        cacheHitPercent: (cacheReadTokens / (inputTokens + cacheReadTokens)) * 100,
+      },
+    };
+  });
+  return changed ? next : blocks;
+}
+
 export function backfillCodexShellCommands(blocks: Block[]): Block[] {
   let changed = false;
   const repaired = blocks.map((block) => {

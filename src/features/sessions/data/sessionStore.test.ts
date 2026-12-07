@@ -12,6 +12,7 @@ import {
   type Session,
 } from "../model/session";
 import {
+  backfillAntigravityTurnMetrics,
   backfillClaudeShellCommands,
   backfillCodexShellCommands,
   isPersistableId,
@@ -990,5 +991,48 @@ it("saves the exact CI context alongside the compact user message", () => {
     role: "user",
     text: "Fix 1 failed CI check for acme/web PR #42.",
     ciContext: context,
+  });
+});
+
+describe("backfillAntigravityTurnMetrics", () => {
+  const turn = (inputTokens: number, outputTokens: number, cacheReadTokens: number) => ({
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+  });
+  const transcript = (): Block[] => [
+    { id: "u1", role: "user", text: "One" },
+    { id: "a1", role: "assistant", text: "Reply" },
+    { id: "u2", role: "user", text: "Two" },
+    { id: "a2", role: "assistant", text: "Reply" },
+  ];
+
+  it("pairs the Nth user block with the Nth turn and derives the cache hit rate", () => {
+    const blocks = backfillAntigravityTurnMetrics(transcript(), [
+      turn(11822, 292, 7454),
+      turn(6000, 100, 18000),
+    ]);
+    expect(blocks[0].turnMetrics).toEqual({
+      inputTokens: 11822,
+      outputTokens: 292,
+      cacheReadTokens: 7454,
+      cacheHitPercent: (7454 / (11822 + 7454)) * 100,
+    });
+    expect(blocks[2].turnMetrics?.cacheHitPercent).toBeCloseTo(75);
+    expect(blocks[1].turnMetrics).toBeUndefined();
+  });
+
+  it("changes nothing when the turn count does not match the user blocks", () => {
+    const blocks = transcript();
+    expect(backfillAntigravityTurnMetrics(blocks, [turn(1, 1, 0)])).toBe(blocks);
+    expect(backfillAntigravityTurnMetrics(blocks, [])).toBe(blocks);
+  });
+
+  it("keeps metrics read live and skips turns that used no tokens", () => {
+    const blocks = transcript();
+    blocks[0] = { ...blocks[0], turnMetrics: { inputTokens: 5 } };
+    const repaired = backfillAntigravityTurnMetrics(blocks, [turn(99, 9, 9), turn(0, 0, 0)]);
+    expect(repaired).toBe(blocks);
+    expect(repaired[0].turnMetrics).toEqual({ inputTokens: 5 });
   });
 });

@@ -120,3 +120,22 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
     expect(parse({ sessionUpdate: "available_commands_update", availableCommands: [] })).toEqual([]);
   });
 });
+
+describe("antigravity turn usage", () => {
+  it("reads token and cache counts from the session/prompt result", () => {
+    // Shape captured from `agy acp` 1.5.25.
+    expect(
+      antigravity.turnMetricsFromPromptResult({
+        stopReason: "end_turn",
+        usage: {
+          inputTokens: 900, outputTokens: 25, cachedReadTokens: 100,
+          cachedWriteTokens: 0, thoughtTokens: 23, totalTokens: 1025,
+        },
+      }),
+    ).toEqual({
+      type: "turn.metrics", inputTokens: 900, outputTokens: 25,
+      cacheReadTokens: 100, cacheWriteTokens: 0, cacheHitPercent: 10,
+    });
+    expect(antigravity.turnMetricsFromPromptResult({ stopReason: "end_turn" })).toBeNull();
+  });
+});
