@@ -5,6 +5,7 @@ import {
   restoreSwarmProposal,
   startsWithoutConfirmation,
   swarmPlanningPrompt,
+  swarmRepairPrompt,
   validateLimits,
   validateSwarmMembers,
   type SwarmProposal,
@@ -112,5 +113,112 @@ describe("Swarm plan", () => {
     expect(startsWithoutConfirmation("auto", undefined)).toBe(true);
     // In a shared folder writes land unreviewed; Auto still asks.
     expect(startsWithoutConfirmation("auto", "shared")).toBe(false);
+  });
+
+  it("leaves the planning prompt byte-for-byte unchanged without available preferences", () => {
+    const baseline = swarmPlanningPrompt("Rewrite the parser", draft);
+    const unavailableOnly = swarmPlanningPrompt("Rewrite the parser", {
+      ...draft,
+      preferences: {
+        kinds: {},
+        unavailable: { decide: { harness: "claude", model: "missing" } },
+      },
+    });
+    expect(unavailableOnly).toBe(baseline);
+    expect(baseline).not.toContain("<user_model_preferences>");
+    expect(baseline).not.toContain('"modelSettings"');
+  });
+
+  it("injects available role preferences as non-binding guidance and reuses them on repair", () => {
+    const withPrefs: SwarmProposal = {
+      ...draft,
+      preferences: {
+        kinds: {
+          decide: {
+            harness: "codex",
+            model: "gpt",
+            name: "GPT",
+            modelSettings: { reasoning: "high" },
+          },
+          investigate: {
+            harness: "claude",
+            model: "haiku",
+            name: "Haiku",
+          },
+        },
+        unavailable: {
+          execute: { harness: "cursor", model: "cursor:gone" },
+        },
+      },
+    };
+    const prompt = swarmPlanningPrompt("Rewrite the parser", withPrefs);
+    expect(prompt).toContain("<user_model_preferences>");
+    expect(prompt).toContain("preferences, not rules");
+    expect(prompt).toContain(
+      '- decision (planning, design, review, judging results): {"harness":"codex","model":"gpt","modelSettings":{"reasoning":"high"}}',
+    );
+    expect(prompt).toContain(
+      '- investigation (read-only research: reading code, docs and logs): {"harness":"claude","model":"haiku"}',
+    );
+    expect(prompt).not.toContain("cursor:gone");
+    expect(prompt).toContain('"modelSettings" is optional');
+    expect(prompt.indexOf("<available_models>")).toBeLessThan(
+      prompt.indexOf("<user_model_preferences>"),
+    );
+    expect(prompt.indexOf("<user_model_preferences>")).toBeLessThan(
+      prompt.indexOf("<user_request>"),
+    );
+
+    const repair = swarmRepairPrompt({
+      ...withPrefs,
+      status: "invalid",
+      error: "Invalid JSON",
+      response: "oops",
+    });
+    expect(repair).toContain("<user_model_preferences>");
+    expect(repair).toContain('"reasoning":"high"');
+  });
+
+  it("omits modelSettings schema hint when preferences have no modelSettings", () => {
+    const prompt = swarmPlanningPrompt("Rewrite the parser", {
+      ...draft,
+      preferences: {
+        kinds: {
+          execute: { harness: "codex", model: "gpt", name: "GPT" },
+        },
+      },
+    });
+    expect(prompt).toContain("<user_model_preferences>");
+    expect(prompt).not.toContain('"modelSettings"');
+  });
+
+  it("injects specialty overrides with precedence guidance over execution", () => {
+    const prompt = swarmPlanningPrompt("Build dashboard and docs", {
+      ...draft,
+      preferences: {
+        kinds: {
+          execute: { harness: "codex", model: "gpt", name: "GPT" },
+        },
+        specialties: {
+          frontend: {
+            harness: "claude",
+            model: "haiku",
+            name: "Haiku",
+            modelSettings: { effort: "high" },
+          },
+          backend: { harness: "codex", model: "gpt", name: "GPT" },
+        },
+      },
+    });
+    expect(prompt).toContain(
+      "By specialty (takes precedence over execution when a member's work matches):",
+    );
+    expect(prompt).toContain(
+      '- frontend coding (UI, components, styling, client interactions): {"harness":"claude","model":"haiku","modelSettings":{"effort":"high"}}',
+    );
+    expect(prompt).toContain(
+      '- backend coding (business logic, APIs, data, systems code): {"harness":"codex","model":"gpt"}',
+    );
+    expect(prompt).toContain('"modelSettings" is optional');
   });
 });

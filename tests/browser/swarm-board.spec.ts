@@ -110,3 +110,43 @@ test("a swarm started under Full access says so instead of asking", async ({ pag
   await expect(card.getByRole("radiogroup", { name: "Turn budget" })).toHaveCount(0);
   await noOverflow(page, 390);
 });
+
+test("proposal cards show preference snapshots, unavailable warnings, and stay immutable when settings change", async ({ page }) => {
+  await page.setViewportSize({ width: 560, height: 900 });
+  await page.goto("/tests/browser/swarm-board.html", { waitUntil: "domcontentloaded" });
+
+  // Card without a preference snapshot renders no summary line.
+  const plainCard = page.getByLabel("Swarm", { exact: true }).first();
+  await expect(plainCard.locator("[data-swarm-preferences]")).toHaveCount(0);
+
+  // Mixed snapshot shows available and unavailable entries and opens Settings.
+  const mixedSummary = page.locator("[data-pref-card] [data-swarm-preferences]");
+  await expect(mixedSummary).toContainText("Preferences");
+  await expect(mixedSummary).toContainText("Decision Claude test");
+  await expect(mixedSummary).toContainText("Investigation Codex test");
+  await expect(mixedSummary).toContainText("Frontend Claude test");
+  await expect(mixedSummary).toContainText("Backend Codex test");
+  await expect(mixedSummary).toContainText("Execution cursor:legacy (unavailable)");
+  await mixedSummary.getByRole("button", { name: "Open settings" }).click();
+  await expect(page.locator("[data-opened-prefs]")).toHaveText("1");
+
+  // Changing global preferences later does not alter an existing proposal snapshot.
+  await page.locator("[data-mutate-global-prefs]").click();
+  await expect(mixedSummary).toContainText("Decision Claude test");
+
+  // Unavailable-only snapshot still renders the warning summary.
+  const unavailableSummary = page.locator("[data-unavailable-card] [data-swarm-preferences]");
+  await expect(unavailableSummary).toContainText("Execution cursor:legacy (unavailable)");
+  await noOverflow(page, 560);
+
+  // Verify zh-CN rendering as well.
+  await page.goto("/tests/browser/swarm-board.html?lang=zh-CN", { waitUntil: "domcontentloaded" });
+  const zhSummary = page.locator("[data-pref-card] [data-swarm-preferences]");
+  await expect(zhSummary).toContainText("偏好");
+  await expect(zhSummary).toContainText("决策 Claude test");
+  await expect(zhSummary).toContainText("调查 Codex test");
+  await expect(zhSummary).toContainText("前端 Claude test");
+  await expect(zhSummary).toContainText("后端 Codex test");
+  await expect(zhSummary).toContainText("执行 cursor:legacy (当前不可用)");
+  await expect(zhSummary.getByRole("button", { name: "打开设置" })).toBeVisible();
+});

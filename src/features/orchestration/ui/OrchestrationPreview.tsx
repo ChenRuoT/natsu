@@ -17,10 +17,10 @@ import { orchestrator } from "../model/orchestration";
 import { resizeComposer } from "../../sessions/model/composerResize";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import {
-  findModel,
   mergeModelSettings,
   modelEffortLabel,
   modelEffortSetting,
+  modelsFor,
 } from "../../sessions/model/models";
 import { LAYER } from "../../../shared/lib/layers";
 import { OrchestrationActions } from "./OrchestrationActions";
@@ -42,13 +42,21 @@ export function AssignmentModel({
   task,
   choices,
   onChange,
+  placeholder,
+  disabled = false,
 }: {
-  task: Pick<ProposedTask, "title" | "harness" | "model" | "modelSettings">;
+  task: Pick<ProposedTask, "title"> & {
+    harness?: ProposedTask["harness"];
+    model?: string;
+    modelSettings?: Record<string, string>;
+  };
   choices: OrchestrationChoice[];
   onChange(
     choice: OrchestrationChoice,
     modelSettings: Record<string, string>,
   ): void;
+  placeholder?: string;
+  disabled?: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -60,33 +68,36 @@ export function AssignmentModel({
   const anchor = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const listOverscroll = useLockOverscroll<HTMLDivElement>();
-  const selected = choices.find(
-    (choice) => choice.harness === task.harness && choice.model === task.model,
-  );
+  const modelForChoice = (choice: OrchestrationChoice) =>
+    modelsFor(choice.harness).find((entry) => entry.id === choice.model);
+  const selected =
+    task.harness && task.model
+      ? choices.find(
+          (choice) =>
+            choice.harness === task.harness && choice.model === task.model,
+        )
+      : undefined;
   const matches = choices.filter((choice) =>
     `${choice.name} ${choice.model} ${HARNESS_TITLE[choice.harness]}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
   const effortForChoice = (choice: OrchestrationChoice) => {
-    const model = findModel(choice.model);
-    return model?.harness === choice.harness
-      ? modelEffortSetting(model)
-      : undefined;
+    const model = modelForChoice(choice);
+    return model ? modelEffortSetting(model) : undefined;
   };
   const activeChoice = matches[active];
-  const activeModel = activeChoice ? findModel(activeChoice.model) : undefined;
+  const activeModel = activeChoice ? modelForChoice(activeChoice) : undefined;
   const effort = activeChoice ? effortForChoice(activeChoice) : undefined;
   const selectedEffortValue = effort
     ? activeChoice === selected
       ? (task.modelSettings?.[effort.id] ?? effort.value)
       : effort.value
     : undefined;
-  const selectedModel = selected ? findModel(selected.model) : undefined;
-  const selectedEffortLabel =
-    selectedModel && selectedModel.harness === selected?.harness
-      ? modelEffortLabel(selectedModel, task.modelSettings)
-      : undefined;
+  const selectedModel = selected ? modelForChoice(selected) : undefined;
+  const selectedEffortLabel = selectedModel
+    ? modelEffortLabel(selectedModel, task.modelSettings)
+    : undefined;
   // Two things fought this field for focus. The composer takes focus back
   // unless a picker surface is in the DOM, which `data-model-picker` below
   // now declares; and the popover measures itself with `visibility: hidden`
@@ -125,8 +136,8 @@ export function AssignmentModel({
     anchor.current?.focus();
   };
   const settingsFor = (choice: OrchestrationChoice, effortValue?: string) => {
-    const model = findModel(choice.model);
-    if (!model || model.harness !== choice.harness) return {};
+    const model = modelForChoice(choice);
+    if (!model) return {};
     const setting = modelEffortSetting(model);
     return mergeModelSettings(model, {
       ...(choice === selected ? task.modelSettings : undefined),
@@ -134,11 +145,8 @@ export function AssignmentModel({
     });
   };
   const openEffortOrPick = (choice: OrchestrationChoice) => {
-    const model = findModel(choice.model);
-    if (
-      model?.harness === choice.harness &&
-      modelEffortSetting(model)?.options.length
-    ) {
+    const model = modelForChoice(choice);
+    if (model && modelEffortSetting(model)?.options.length) {
       setInEffort(true);
       return;
     }
@@ -195,24 +203,32 @@ export function AssignmentModel({
       <button
         type="button"
         ref={anchor}
+        disabled={disabled}
         aria-label={t("orchestration.preview.modelLabel", {
           title: task.title,
         })}
         aria-expanded={open}
         onClick={() => {
+          if (disabled) return;
           setQuery("");
           setActive(selected ? choices.indexOf(selected) : 0);
           setInEffort(false);
           setOpen(!open);
         }}
-        className="flex h-7 max-w-full items-center gap-1.5 rounded-md bg-content/5 px-2 text-[11px] text-content/60 hover:bg-content/10 hover:text-content"
+        className="flex h-7 max-w-full items-center gap-1.5 rounded-md bg-content/5 px-2 text-[11px] text-content/60 hover:bg-content/10 hover:text-content disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-content/5 disabled:hover:text-content/60"
       >
-        <HarnessIcon harness={task.harness} className="size-3.5 shrink-0" />
-        <span className="truncate">
-          {selected?.name ?? task.model}
-          {selectedEffortLabel ? ` · ${selectedEffortLabel}` : ""} ·{" "}
-          {HARNESS_TITLE[task.harness]}
-        </span>
+        {task.harness && task.model ? (
+          <>
+            <HarnessIcon harness={task.harness} className="size-3.5 shrink-0" />
+            <span className="truncate">
+              {selected?.name ?? task.model}
+              {selectedEffortLabel ? ` · ${selectedEffortLabel}` : ""} ·{" "}
+              {HARNESS_TITLE[task.harness]}
+            </span>
+          </>
+        ) : (
+          <span className="truncate text-content/45">{placeholder ?? ""}</span>
+        )}
         <ChevronDown className="size-3 shrink-0" />
       </button>
       {open && (
@@ -270,10 +286,9 @@ export function AssignmentModel({
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => {
                   setActive(index);
-                  const model = findModel(choice.model);
+                  const model = modelForChoice(choice);
                   setInEffort(
-                    model?.harness === choice.harness &&
-                      !!modelEffortSetting(model)?.options.length,
+                    Boolean(model && modelEffortSetting(model)?.options.length),
                   );
                 }}
                 onClick={() => {
@@ -611,11 +626,12 @@ export function OrchestrationPreview({
               (choice) =>
                 choice.harness === task.harness && choice.model === task.model,
             );
-            const taskModel = findModel(task.model);
-            const taskEffort =
-              taskModel?.harness === task.harness
-                ? modelEffortLabel(taskModel, task.modelSettings)
-                : undefined;
+            const taskModel = modelsFor(task.harness).find(
+              (entry) => entry.id === task.model,
+            );
+            const taskEffort = taskModel
+              ? modelEffortLabel(taskModel, task.modelSettings)
+              : undefined;
             return (
               <li key={task.id}>
                 <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 hover:bg-content/5">

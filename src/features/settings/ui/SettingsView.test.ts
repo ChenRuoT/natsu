@@ -7,6 +7,14 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { SettingsView } from "./SettingsView";
 import { rememberNotificationProjects } from "../../notifications/model/notificationProjects";
 import {
+  loadSwarmModelPreferences,
+  resetSwarmModelPreferencesCache,
+  setSwarmModelPreference,
+  setSwarmSpecialtyPreference,
+} from "../../swarm/model/preferences";
+import { setLocale } from "../../../shared/i18n/i18n";
+import {
+  searchSettings,
   SETTINGS_INDEX,
   CLASSIC_LAYOUT_HIDDEN_SETTINGS,
   INSET_LAYOUT_HIDDEN_SETTINGS,
@@ -122,6 +130,8 @@ afterEach(async () => {
   container.remove();
   clearCachedRateLimits();
   localStorage.clear();
+  resetSwarmModelPreferencesCache();
+  setLocale("en");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -1217,5 +1227,86 @@ describe("providers scope inheritance", () => {
     expect(cursorToggle.closest(".settings-row")?.textContent).toContain(
       "Hidden globally",
     );
+  });
+});
+
+describe("swarm model preferences settings", () => {
+  it("is indexed and searchable in both English and Chinese", () => {
+    setLocale("en");
+    const enHits = searchSettings("swarm");
+    expect(
+      enHits.some(
+        (hit) =>
+          hit.section === "providers" &&
+          hit.settingId === "swarm-model-preferences",
+      ),
+    ).toBe(true);
+
+    setLocale("zh-CN");
+    const zhHits = searchSettings("偏好模型");
+    expect(
+      zhHits.some(
+        (hit) =>
+          hit.section === "providers" &&
+          hit.settingId === "swarm-model-preferences",
+      ),
+    ).toBe(true);
+  });
+
+  it("renders under Providers, warns on unavailable entries while preserving them, and clears on click", async () => {
+    setSwarmModelPreference("decide", {
+      harness: "codex",
+      model: "codex:removed-model",
+    });
+    await render("providers", { anchor: "swarm-model-preferences" });
+
+    const group = container.querySelector<HTMLElement>(
+      '[data-setting-id="swarm-model-preferences"]',
+    );
+    expect(group).toBeTruthy();
+    expect(group!.textContent).toContain("Swarm preferred models");
+
+    const decideRow = group!.querySelector<HTMLElement>(
+      '[data-swarm-pref-kind="decide"]',
+    )!;
+    expect(decideRow.textContent).toContain(
+      "Unavailable now; the lead chooses for this kind of work.",
+    );
+    expect(loadSwarmModelPreferences().kinds.decide).toEqual({
+      harness: "codex",
+      model: "codex:removed-model",
+    });
+
+    const clearButton = Array.from(
+      decideRow.querySelectorAll<HTMLButtonElement>("button"),
+    ).find((node) => node.textContent?.trim() === "Clear");
+    expect(clearButton).toBeTruthy();
+    await act(async () => clearButton!.click());
+    expect(loadSwarmModelPreferences().kinds.decide).toBeUndefined();
+    expect(decideRow.textContent).toContain("Lead decides");
+
+    // Specialty rows render under "By specialty" and default to "Follow default".
+    const frontendRow = group!.querySelector<HTMLElement>(
+      '[data-swarm-pref-kind="frontend"]',
+    )!;
+    expect(frontendRow.textContent).toContain("Frontend coding");
+    expect(frontendRow.textContent).toContain("Follow default");
+
+    await act(async () =>
+      setSwarmSpecialtyPreference("frontend", {
+        harness: "claude",
+        model: "claude:opus",
+      }),
+    );
+    expect(loadSwarmModelPreferences().specialties?.frontend).toEqual({
+      harness: "claude",
+      model: "claude:opus",
+    });
+    const clearFrontend = Array.from(
+      frontendRow.querySelectorAll<HTMLButtonElement>("button"),
+    ).find((node) => node.textContent?.trim() === "Clear");
+    expect(clearFrontend).toBeTruthy();
+    await act(async () => clearFrontend!.click());
+    expect(loadSwarmModelPreferences().specialties?.frontend).toBeUndefined();
   });
 });
