@@ -281,6 +281,13 @@ impl Protocol {
     ) -> Result<Vec<Event>, String> {
         let mut events = Vec::new();
         let kind = v["type"].as_str().unwrap_or("");
+        // OMP's prompt deadline spans the whole turn: it bounds silence, so any
+        // frame from the child pushes it out.
+        if self.request.kind == Kind::Omp {
+            if let Some(deadline) = self.pi.deadlines.get_mut("native-prompt") {
+                *deadline = Instant::now() + Duration::from_secs(30 * 60);
+            }
+        }
         if kind == "response" {
             let wire = v["id"].as_str().unwrap_or("");
             if self.request.kind == Kind::Omp
