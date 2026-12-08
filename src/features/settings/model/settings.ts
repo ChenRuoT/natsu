@@ -110,7 +110,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     description:
       "Provider accounts, agent CLIs Natsu can drive, and the model new sessions start with.",
     keywords:
-      "account sign in login model harness claude codex gemini cli default hooks",
+      "account sign in login model harness claude codex gemini cli default hooks swarm",
   },
   {
     id: "mcp",
@@ -494,6 +494,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     label: "Agent CLIs",
     keywords:
       "codex opencode cursor grok pi omp fx hermes antigravity devin dsh deepseek binary path",
+  },
+  {
+    id: "swarm-model-preferences",
+    section: "providers",
+    label: "Swarm preferred models",
+    keywords:
+      "swarm decision investigation execution frontend backend text docs role specialty model preference planning",
   },
   {
     id: "provider-accounts",

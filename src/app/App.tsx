@@ -98,6 +98,10 @@ import {
   startsWithoutConfirmation,
   type SwarmProposal,
 } from "../features/swarm/model/plan";
+import {
+  loadSwarmModelPreferences,
+  resolveSwarmPreferences,
+} from "../features/swarm/model/preferences";
 import { SwarmActions } from "../features/swarm/ui/SwarmActions";
 import { useAgentTeams } from "../features/sessions/model/agentTeam";
 import { discoverOrchestrationSettings } from "../features/orchestration/model/orchestrationCatalog";
@@ -8157,7 +8161,15 @@ function Workspace({
             const cwd = proposalDraft.checkoutCwd ?? proposalDraft.cwd;
             const isolation = await swarm.isolation(cwd).catch(() => undefined);
             if (turnGen.current.get(sessionId) !== gen) return;
-            proposalDraft = { ...proposalDraft, isolation };
+            const preferences = resolveSwarmPreferences(
+              loadSwarmModelPreferences(),
+              proposalDraft.choices,
+            );
+            proposalDraft = {
+              ...proposalDraft,
+              isolation,
+              ...(preferences ? { preferences } : {}),
+            };
           }
           const discovering = proposalDraft;
           setSessions((prev) =>
@@ -12751,6 +12763,14 @@ function Workspace({
 
   const onOpenStatistics = useCallback(() => openSettings("statistics"), [openSettings]);
   const onOpenSettings = useCallback(() => openSettings(), [openSettings]);
+  const swarmActionsContext = useMemo(
+    () => ({
+      ...swarmActions,
+      openPreferences: () =>
+        openSettings("providers", "swarm-model-preferences"),
+    }),
+    [swarmActions, openSettings],
+  );
   useEffect(() => {
     const openConnections = () => openSettings("connections");
     window.addEventListener(OPEN_CONNECTIONS_EVENT, openConnections);
@@ -14515,7 +14535,7 @@ function Workspace({
   return (
     <SessionStateContext.Provider value={sessionState}>
     <OrchestrationActions.Provider value={orchestrationActions}>
-    <SwarmActions.Provider value={swarmActions}>
+    <SwarmActions.Provider value={swarmActionsContext}>
       <OrchestrationWorkers.Provider value={orchestrationWorkers}>
         <div
           className={`workspace-background flex h-full flex-col text-content ${

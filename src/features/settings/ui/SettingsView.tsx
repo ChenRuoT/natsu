@@ -186,6 +186,7 @@ import {
 import {
   getHarnessAvailabilitySnapshot,
   harnessUnavailableHint,
+  hasProbedHarnessAvailability,
   isHarnessAvailable,
   probeHarnessAvailability,
   subscribeHarnessAvailability,
@@ -223,6 +224,8 @@ import {
   loadDefaultModels,
   loadHiddenPickerProviders,
   loadLastModelChoice,
+  mergeModelSettings,
+  modelEffortSetting,
   modelsFor,
   resolveModel,
   saveDefaultModel,
@@ -230,6 +233,21 @@ import {
   savePickerProviderVisible,
   subscribeModels,
 } from "../../sessions/model/models";
+import { currentChoices } from "../../orchestration/model/orchestrationCatalog";
+import { AssignmentModel } from "../../orchestration/ui/OrchestrationPreview";
+import {
+  loadSwarmModelPreferences,
+  resolveSwarmModelPreference,
+  setSwarmModelPreference,
+  setSwarmSpecialtyPreference,
+  subscribeSwarmModelPreferences,
+  SWARM_SPECIALTY_KINDS,
+  SWARM_WORK_KINDS,
+  type SwarmModelPreference,
+  type SwarmPreferenceKind,
+  type SwarmSpecialtyKind,
+  type SwarmWorkKind,
+} from "../../swarm/model/preferences";
 import {
   pathKey,
   prettyCwd,
@@ -687,7 +705,11 @@ export function SettingsView({
                 <McpSettings cwd={cwd} recents={recents} />
               ) : null}
               {section === "providers" ? (
-                <ProvidersPage cwd={cwd} recents={recents} />
+                <ProvidersPage
+                  cwd={cwd}
+                  recents={recents}
+                  onReveal={onReveal}
+                />
               ) : null}
               {section === "worktrees" ? (
                 <WorktreesPage
@@ -3684,9 +3706,11 @@ function ProviderBinaryControl({
 function ProvidersPage({
   cwd,
   recents,
+  onReveal,
 }: {
   cwd?: string;
   recents?: RecentProject[];
+  onReveal: (section: SettingsSectionId, settingId: string | null) => void;
 }) {
   const t = useT();
   useSyncExternalStore(subscribeModels, getModelSnapshot, getModelSnapshot);
@@ -3750,8 +3774,21 @@ function ProvidersPage({
       )
     : (choice?.harness ?? null);
 
+  const [probingAvailability, setProbingAvailability] = useState(
+    () => !hasProbedHarnessAvailability(),
+  );
+
   useEffect(() => {
-    void probeHarnessAvailability();
+    let active = true;
+    if (!hasProbedHarnessAvailability()) setProbingAvailability(true);
+    void probeHarnessAvailability()
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setProbingAvailability(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -3875,6 +3912,11 @@ function ProvidersPage({
         })}
       </Group>
 
+      <SwarmModelPreferencesSettings
+        probing={probingAvailability}
+        onReveal={onReveal}
+      />
+
       <Group title={t("settings.providers.page.advancedTitle")}>
         <Row
           id="idle-agents"
@@ -3907,6 +3949,292 @@ function ProvidersPage({
         </Row>
       </Group>
     </>
+  );
+}
+
+const SWARM_KIND_TEXT: Record<
+  SwarmWorkKind,
+  {
+    label:
+      | "settings.swarmModels.decide"
+      | "settings.swarmModels.investigate"
+      | "settings.swarmModels.execute";
+    hint:
+      | "settings.swarmModels.decideHint"
+      | "settings.swarmModels.investigateHint"
+      | "settings.swarmModels.executeHint";
+  }
+> = {
+  decide: {
+    label: "settings.swarmModels.decide",
+    hint: "settings.swarmModels.decideHint",
+  },
+  investigate: {
+    label: "settings.swarmModels.investigate",
+    hint: "settings.swarmModels.investigateHint",
+  },
+  execute: {
+    label: "settings.swarmModels.execute",
+    hint: "settings.swarmModels.executeHint",
+  },
+};
+
+const SWARM_SPECIALTY_TEXT: Record<
+  SwarmSpecialtyKind,
+  {
+    label:
+      | "settings.swarmModels.frontend"
+      | "settings.swarmModels.backend"
+      | "settings.swarmModels.text";
+    hint:
+      | "settings.swarmModels.frontendHint"
+      | "settings.swarmModels.backendHint"
+      | "settings.swarmModels.textHint";
+  }
+> = {
+  frontend: {
+    label: "settings.swarmModels.frontend",
+    hint: "settings.swarmModels.frontendHint",
+  },
+  backend: {
+    label: "settings.swarmModels.backend",
+    hint: "settings.swarmModels.backendHint",
+  },
+  text: {
+    label: "settings.swarmModels.text",
+    hint: "settings.swarmModels.textHint",
+  },
+};
+
+export function SwarmModelPreferencesSettings({
+  probing,
+  onReveal,
+}: {
+  probing: boolean;
+  onReveal: (section: SettingsSectionId, settingId: string | null) => void;
+}) {
+  const t = useT();
+  const preferences = useSyncExternalStore(
+    subscribeSwarmModelPreferences,
+    loadSwarmModelPreferences,
+    loadSwarmModelPreferences,
+  );
+  const choices = currentChoices();
+  const noModels = choices.length === 0 && !probing;
+  const singleModel = choices.length === 1;
+  const onlyChoice = singleModel ? choices[0] : undefined;
+  const onlyModel = onlyChoice
+    ? modelsFor(onlyChoice.harness).find((entry) => entry.id === onlyChoice.model)
+    : undefined;
+  const onlyEffort = onlyModel ? modelEffortSetting(onlyModel) : undefined;
+  const singleHasEffort = Boolean(onlyEffort && onlyEffort.options.length > 0);
+
+  const renderPreferenceRow = ({
+    id,
+    label,
+    hint,
+    placeholder,
+    pref,
+    onSave,
+  }: {
+    id: SwarmPreferenceKind;
+    label: string;
+    hint: string;
+    placeholder: string;
+    pref: SwarmModelPreference | undefined;
+    onSave: (next: SwarmModelPreference | null) => void;
+  }) => {
+    const resolved = resolveSwarmModelPreference(pref, choices, probing);
+    return (
+      <div
+        key={id}
+        data-swarm-pref-kind={id}
+        className={`border-b border-content/5 px-4 py-3.5 last:border-b-0 ${
+          noModels && !pref ? "opacity-55" : ""
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium text-content">{label}</div>
+            <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+              {hint}
+            </p>
+            {resolved.status === "unavailable" ? (
+              <p
+                role="status"
+                className="mt-1 text-[11px] leading-relaxed text-amber-500/90"
+              >
+                {t("settings.swarmModels.unavailable")}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+            {resolved.status === "checking" ? (
+              <span className="text-[12px] text-content/45">
+                {t("settings.swarmModels.checking")}
+              </span>
+            ) : singleModel &&
+              onlyChoice &&
+              singleHasEffort &&
+              onlyModel &&
+              onlyEffort ? (
+              <>
+                <span
+                  className="flex h-7 items-center gap-1.5 rounded-md bg-content/5 px-2 text-[11px] text-content/55"
+                  title={HARNESS_TITLE[onlyChoice.harness]}
+                >
+                  <HarnessIcon
+                    harness={onlyChoice.harness}
+                    className="size-3.5 shrink-0"
+                  />
+                  <span className="truncate">
+                    {onlyChoice.name} · {HARNESS_TITLE[onlyChoice.harness]}
+                  </span>
+                </span>
+                <Select
+                  label={t("settings.swarmModels.effortLabel", {
+                    kind: label,
+                  })}
+                  value={
+                    resolved.status === "available"
+                      ? (resolved.modelSettings?.[onlyEffort.id] ??
+                        onlyEffort.value)
+                      : ""
+                  }
+                  options={[
+                    { value: "", label: placeholder },
+                    ...onlyEffort.options.map((option) => ({
+                      value: option.value,
+                      label: option.label,
+                    })),
+                  ]}
+                  onChange={(value) => {
+                    if (!value) {
+                      onSave(null);
+                      return;
+                    }
+                    const merged = mergeModelSettings(onlyModel, {
+                      [onlyEffort.id]: value,
+                    });
+                    onSave({
+                      harness: onlyChoice.harness,
+                      model: onlyChoice.model,
+                      ...(Object.keys(merged).length > 0
+                        ? { modelSettings: merged }
+                        : {}),
+                    });
+                  }}
+                />
+              </>
+            ) : (
+              <AssignmentModel
+                task={{
+                  title: label,
+                  harness:
+                    pref?.harness ??
+                    (singleModel ? onlyChoice?.harness : undefined),
+                  model:
+                    pref?.model ??
+                    (singleModel ? onlyChoice?.model : undefined),
+                  modelSettings:
+                    resolved.status === "available"
+                      ? resolved.modelSettings
+                      : pref?.modelSettings,
+                }}
+                choices={choices}
+                disabled={choices.length <= 1}
+                placeholder={placeholder}
+                onChange={(selected, modelSettings) =>
+                  onSave({
+                    harness: selected.harness,
+                    model: selected.model,
+                    ...(Object.keys(modelSettings).length > 0
+                      ? { modelSettings }
+                      : {}),
+                  })
+                }
+              />
+            )}
+            {pref ? (
+              <button
+                type="button"
+                onClick={() => onSave(null)}
+                className="h-7 rounded-md px-2 text-[11px] text-content/50 hover:bg-content/8 hover:text-content"
+              >
+                {t("settings.swarmModels.clear")}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <Group
+      id="swarm-model-preferences"
+      title={t("settings.swarmModels.title")}
+      description={t("settings.swarmModels.description")}
+    >
+      {noModels || singleModel ? (
+        <div className="border-b border-content/5 bg-content/[0.015] px-4 py-2.5 text-[12px] leading-relaxed text-content/50">
+          {noModels ? (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-amber-500/90">
+              <span>{t("settings.swarmModels.noModels")}</span>
+              <button
+                type="button"
+                onClick={() => onReveal("providers", "agent-clis")}
+                className="text-content/75 underline underline-offset-2 hover:text-content"
+              >
+                {t("settings.swarmModels.openAgentClis")}
+              </button>
+            </p>
+          ) : (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-content/55">
+              <span>{t("settings.swarmModels.singleModel")}</span>
+              <button
+                type="button"
+                onClick={() => onReveal("providers", "agent-clis")}
+                className="text-content/75 underline underline-offset-2 hover:text-content"
+              >
+                {t("settings.swarmModels.openAgentClis")}
+              </button>
+            </p>
+          )}
+        </div>
+      ) : null}
+      <div className="border-b border-content/5 bg-content/[0.02] px-4 py-2 text-[11px] font-medium text-content/50">
+        {t("settings.swarmModels.rolesHeading")}
+      </div>
+      {SWARM_WORK_KINDS.map((kind) =>
+        renderPreferenceRow({
+          id: kind,
+          label: t(SWARM_KIND_TEXT[kind].label),
+          hint: t(SWARM_KIND_TEXT[kind].hint),
+          placeholder: t("settings.swarmModels.leadDecides"),
+          pref: preferences.kinds[kind],
+          onSave: (next) => setSwarmModelPreference(kind, next),
+        }),
+      )}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-y border-content/5 bg-content/[0.02] px-4 py-2">
+        <span className="text-[11px] font-medium text-content/50">
+          {t("settings.swarmModels.specialtiesHeading")}
+        </span>
+        <span className="text-[11px] text-content/40">
+          {t("settings.swarmModels.specialtiesHint")}
+        </span>
+      </div>
+      {SWARM_SPECIALTY_KINDS.map((specialty) =>
+        renderPreferenceRow({
+          id: specialty,
+          label: t(SWARM_SPECIALTY_TEXT[specialty].label),
+          hint: t(SWARM_SPECIALTY_TEXT[specialty].hint),
+          placeholder: t("settings.swarmModels.followDefault"),
+          pref: preferences.specialties?.[specialty],
+          onSave: (next) => setSwarmSpecialtyPreference(specialty, next),
+        }),
+      )}
+    </Group>
   );
 }
 

@@ -265,6 +265,10 @@ export const SETTINGS_TEXT_ZH: {
       label: "Agent CLI",
       keywords: "命令行 路径 二进制 可执行文件 Codex",
     },
+    "swarm-model-preferences": {
+      label: "Swarm 偏好模型",
+      keywords: "swarm 决策 调查 执行 前端 后端 文本 文档 领域 偏好 模型 规划 成员",
+    },
     "provider-accounts": {
       label: "提供方账号",
       keywords: "账号 登录 重命名 删除 凭据 用量 额度",

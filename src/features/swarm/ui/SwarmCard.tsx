@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { useT } from "../../../shared/i18n/i18n";
 import { HARNESS_TITLE, RUNTIME_MODE_LABEL, type Block } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { findModel, modelEffortLabel } from "../../sessions/model/models";
@@ -17,6 +18,12 @@ import {
 } from "../../../shared/ui/icons";
 import { swarm } from "../model/engine";
 import { ACTIVE_CHOICES, TURN_CHOICES, type SwarmPlanMember, type SwarmProposal } from "../model/plan";
+import {
+  SWARM_SPECIALTY_KINDS,
+  SWARM_WORK_KINDS,
+  type SwarmPreferenceKind,
+  type SwarmPreferenceSnapshot,
+} from "../model/preferences";
 import type { SwarmRun } from "../model/types";
 import { SwarmActions } from "./SwarmActions";
 import { SwarmBoard } from "./SwarmBoard";
@@ -163,6 +170,100 @@ function PlanMember({
         </div>
       )}
     </li>
+  );
+}
+
+const PREF_KIND_KEY: Record<
+  SwarmPreferenceKind,
+  | "settings.swarmModels.decide"
+  | "settings.swarmModels.investigate"
+  | "settings.swarmModels.execute"
+  | "swarm.card.specialty.frontend"
+  | "swarm.card.specialty.backend"
+  | "swarm.card.specialty.text"
+> = {
+  decide: "settings.swarmModels.decide",
+  investigate: "settings.swarmModels.investigate",
+  execute: "settings.swarmModels.execute",
+  frontend: "swarm.card.specialty.frontend",
+  backend: "swarm.card.specialty.backend",
+  text: "swarm.card.specialty.text",
+};
+
+function PreferenceSummary({
+  preferences,
+  onOpenSettings,
+}: {
+  preferences: SwarmPreferenceSnapshot;
+  onOpenSettings?: () => void;
+}) {
+  const t = useT();
+  const entries = [
+    ...SWARM_WORK_KINDS.flatMap((kind) => {
+      const available = preferences.kinds[kind];
+      if (available) {
+        return [{ kind, label: available.name, unavailable: false }];
+      }
+      const missing = preferences.unavailable?.[kind];
+      if (missing) {
+        return [{ kind, label: missing.model, unavailable: true }];
+      }
+      return [];
+    }),
+    ...SWARM_SPECIALTY_KINDS.flatMap((specialty) => {
+      const available = preferences.specialties?.[specialty];
+      if (available) {
+        return [{ kind: specialty, label: available.name, unavailable: false }];
+      }
+      const missing = preferences.unavailable?.[specialty];
+      if (missing) {
+        return [{ kind: specialty, label: missing.model, unavailable: true }];
+      }
+      return [];
+    }),
+  ];
+  if (!entries.length) return null;
+  return (
+    <div
+      data-swarm-preferences
+      title={t("swarm.card.preferencesHint")}
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-stroke px-3 py-1.5 text-[11px] leading-4 text-content/50"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <span className="shrink-0 text-content/40">
+          {t("swarm.card.preferences")}
+        </span>
+        {entries.map((entry, index) => (
+          <span
+            key={entry.kind}
+            className={`inline-flex items-center gap-1 ${
+              entry.unavailable ? "text-amber-500/90" : "text-content/65"
+            }`}
+          >
+            {index > 0 ? (
+              <span aria-hidden className="text-content/30">
+                ·
+              </span>
+            ) : null}
+            <span>
+              {t(PREF_KIND_KEY[entry.kind])} {entry.label}
+              {entry.unavailable
+                ? ` (${t("swarm.card.preferenceUnavailable")})`
+                : ""}
+            </span>
+          </span>
+        ))}
+      </div>
+      {onOpenSettings ? (
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="shrink-0 text-content/50 underline-offset-2 hover:text-content hover:underline"
+        >
+          {t("swarm.card.preferencesOpen")}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -332,6 +433,12 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
           Started without confirmation: this thread is in {RUNTIME_MODE_LABEL[proposal.autoStarted]}, so its
           members act without asking. Stop ends every member&apos;s turn.
         </p>
+      )}
+      {!run && !planning && proposal.preferences && (
+        <PreferenceSummary
+          preferences={proposal.preferences}
+          onOpenSettings={actions?.openPreferences}
+        />
       )}
       {!run && !!proposal.members.length && (
         <ul aria-label="Members" className="border-t border-stroke py-1">
