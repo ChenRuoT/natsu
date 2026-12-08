@@ -49,6 +49,8 @@ export class JsonRpcClient {
   private nextId = 1;
   private readonly pending = new Map<string, Pending>();
   private closed = false;
+  /** When the child last sent anything, or an idle-bounded request started. */
+  private lastActivity = Date.now();
   private readonly includeJsonrpc: boolean;
   private readonly label: string;
 
@@ -95,25 +97,41 @@ export class JsonRpcClient {
     return this.closed;
   }
 
+  /**
+   * `timeoutMs` is a fixed deadline from the send. With `idle`, it is instead
+   * the longest the child may stay silent: any message it sends (streamed
+   * updates, tool or permission requests) pushes the deadline out, so a long
+   * turn that keeps making progress is never cut off.
+   */
   async request<T>(
     method: string,
     params?: unknown,
     timeoutMs = 0,
+    idle = false,
   ): Promise<T> {
     if (this.closed) throw new Error("Harness process is not running");
+    if (idle) this.lastActivity = Date.now();
     const id = this.nextId++;
     const key = String(id);
     // Register before writing. A local harness can answer quickly enough for
     // Tauri to deliver its stdout event before harness_write resolves; adding
     // the pending entry after send() silently discarded that response.
     const response = new Promise<T>((resolve, reject) => {
-      const timer =
-        timeoutMs > 0
-          ? setTimeout(() => {
-              this.pending.delete(key);
-              reject(new Error(`${method} timed out`));
-            }, timeoutMs)
-          : undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = (ms: number) => {
+        timer = setTimeout(() => {
+          const remaining = idle
+            ? timeoutMs - (Date.now() - this.lastActivity)
+            : 0;
+          if (remaining > 0) {
+            arm(remaining);
+            return;
+          }
+          this.pending.delete(key);
+          reject(new Error(`${method} timed out`));
+        }, ms);
+      };
+      if (timeoutMs > 0) arm(timeoutMs);
       this.pending.set(key, {
         resolve: (value) => {
           if (timer) clearTimeout(timer);
@@ -198,6 +216,7 @@ export class JsonRpcClient {
   }
 
   private handle(msg: JsonRpcMessage) {
+    this.lastActivity = Date.now();
     if (msg.id != null && (msg.result !== undefined || msg.error)) {
       const key = String(msg.id);
       const pending = this.pending.get(key);

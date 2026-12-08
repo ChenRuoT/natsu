@@ -96,6 +96,7 @@ const INIT_TIMEOUT_MS = 20_000;
 const AUTH_TIMEOUT_MS = 5 * 60_000;
 const SESSION_TIMEOUT_MS = 45_000;
 const CONTROL_TIMEOUT_MS = 20_000;
+// Longest a prompt may stay silent; any traffic from the child resets it.
 const PROMPT_TIMEOUT_MS = 30 * 60_000;
 const TITLE_TIMEOUT_MS = 90_000;
 const TITLE_LIMIT = 50;
@@ -609,6 +610,7 @@ async function prompt(
       "session/prompt",
       { sessionId: live.acpSessionId, prompt: blocks },
       PROMPT_TIMEOUT_MS,
+      true,
     );
     const stopReason = asRecord(result)?.stopReason;
     if (live.cancelled || stopReason === "cancelled") return;
