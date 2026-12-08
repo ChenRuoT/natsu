@@ -102,13 +102,21 @@ gpui-pre-linux = { path = "../../vendor/gpui-pre-linux" }
 gpui-pre-macos = { path = "../../vendor/gpui-pre-macos" }
 gpui-pre-windows = { path = "../../vendor/gpui-pre-windows" }
 
+# Local native development and tests. natsu-core and natsu-gpui compile
+# incrementally, so an edit recompiles only what changed instead of the whole
+# 200k-line crate. Dependencies (registry and vendored) are optimised once and
+# never incremental. CI exports CARGO_INCREMENTAL=0, which overrides this.
 [profile.native-dev]
 inherits = "dev"
 debug = 0
-incremental = false
+incremental = true
 
 [profile.native-dev.package."*"]
 opt-level = 1
+incremental = false
 
+# Test runs may pass `--config profile.native-dev.package.natsu-gpui.opt-level=0`:
+# the crate compiles in a third of the time and its tests run ~5% slower. The
+# app itself keeps opt-level 1 (Windows gives its main thread a 1 MB stack).
 [profile.native-dev.package.natsu-gpui]
 opt-level = 1

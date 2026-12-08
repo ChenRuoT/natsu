@@ -105,7 +105,7 @@ npm install
 npm run tauri dev           # Start Vite + Tauri dev app
 npm run check               # Full CI check: vitest + tsc + cargo fmt/clippy/test
 npm run check:web           # vitest run && tsc --noEmit (app) && tsc -p tsconfig.test.json (tests)
-npm run check:rust          # cargo fmt --check && clippy (-D warnings) && cargo test
+npm run check:rust          # cargo fmt --check && clippy (-D warnings) && tests (nextest if installed, else cargo test)
 npm run test:browser        # Playwright browser geometry tests (port 1435)
 npm run build:windows       # Build Windows NSIS installer (stable-x86_64-pc-windows-msvc)
 
@@ -116,10 +116,16 @@ npm run test:host           # Build + Vitest host test suite
 # GPUI Native Preview (Separate Cargo Workspace)
 npm run native:dev          # Dev runner with isolated dev DB (type 'r' + Enter to rebuild)
 npm run native:build        # Optimized native build
-npm run native:test         # Core + GPUI cargo tests (--test-threads=1 for gpui)
+npm run native:test         # Core + GPUI tests (parallel nextest if installed; else cargo test, gpui --test-threads=1)
 npm run native:check        # Script tests + fmt + clippy + native:test
 ```
 > For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npx expo lint`).
+
+### Faster Rust builds & tests
+- **Parallel tests**: `check:rust` and `native:test` run through `node scripts/build-native.mjs test <tauri|core|gpui>... [-- FILTER]`, which uses `cargo nextest run` when `cargo-nextest` is installed (`cargo install cargo-nextest --locked`) and otherwise the old `cargo test` commands (GPUI still `--test-threads=1`). nextest runs every test in its own process, so GPUI tests run in parallel and natsu-core + natsu-gpui build once; test groups live in `.config/nextest.toml` (the native workspace's root is `crates/natsu-gpui`, so a direct `cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml` needs `--config-file .config/nextest.toml`; the runner passes it). Tests compile natsu-gpui at opt-level 0 (`--config profile.native-dev.package.natsu-gpui.opt-level=0`, ~19 s instead of ~125 s to recompile after an edit, tests ~5% slower); `native:dev`/`native:build` keep opt-level 1 because of Windows' 1 MB main-thread stack. `native-dev` is incremental locally (which grows `crates/natsu-gpui/target`; clear with `cargo clean --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --profile native-dev`); CI turns incremental off with `CARGO_INCREMENTAL=0`. `NATSU_NEXTEST=0` forces `cargo test`, `NATSU_NEXTEST=1` fails if nextest is missing, `NEXTEST_PROFILE` picks a nextest profile. nextest skips doctests; none of the crates has one (fenced doc blocks are `text`), so add `cargo test --doc` to the runner if that changes.
+- **Build jobs**: `native:dev`, `native:build` and the test runner let Cargo use every CPU; they only set `CARGO_BUILD_JOBS` (to the RAM in GiB) on machines with less than 1 GiB per CPU. An explicit `CARGO_BUILD_JOBS` always wins.
+- **Shared cache across worktrees (optional, per user)**: each worktree has its own `target/`; install `sccache` (`cargo install sccache --locked` or `winget install Mozilla.sccache`) and set `RUSTC_WRAPPER=sccache` in your user environment (`setx RUSTC_WRAPPER sccache`) so dependencies compile once for all worktrees. sccache does not cache incremental crates, so workspace crates still rebuild incrementally. Do not share one `CARGO_TARGET_DIR` between worktrees: Cargo's build lock serializes them. Never set `RUSTC_WRAPPER` in a repository config.
+- **Windows linker**: keep the default MSVC `link.exe` in repository config—do not commit `linker = "rust-lld"` or `lld-link` to `.cargo/config.toml` because full `src-tauri` and `natsu-gpui` linking with `rust-lld` has not been verified end-to-end across local Windows setups (and standalone LLVM `lld-link` needs a VS Developer shell for `LIB` paths). To experiment locally, set `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe` in your shell; CI enables `rust-lld.exe` only after `ilammy/msvc-dev-cmd`. Linux rustc 1.90+ already links with `rust-lld` by default.
 
 ### Git worktrees (`E:\natsu-worktrees\<slug>`)
 A new worktree has no `node_modules`. Do not run `npm install` there; link it to the main checkout's install with a directory junction (it is gitignored):

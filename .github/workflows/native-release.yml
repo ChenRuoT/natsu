@@ -10,6 +10,10 @@ concurrency:
   group: native-preview-release
   cancel-in-progress: false
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
 jobs:
   build:
     name: Native preview (${{ matrix.target }})
@@ -204,6 +208,11 @@ jobs:
         with:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/natsu-gpui
+          key: native-release-rpm
+          save-if: false
       - name: Configure native rpm channel
         run: |
           set -euo pipefail

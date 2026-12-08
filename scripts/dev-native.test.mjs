@@ -5,7 +5,48 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
-import { parseDevArgs, startDev } from "./dev-native.mjs";
+import { cargoEnv, parseDevArgs, startDev, testCommands, useNextest } from "./dev-native.mjs";
+
+const GiB = 1024 ** 3;
+
+test("builds with every CPU unless memory is short, and never overrides an explicit job count", () => {
+  assert.equal(cargoEnv({}, { cpus: 32, memory: 64 * GiB }).CARGO_BUILD_JOBS, undefined);
+  assert.equal(cargoEnv({}, { cpus: 16, memory: 16 * GiB }).CARGO_BUILD_JOBS, undefined);
+  assert.equal(cargoEnv({}, { cpus: 16, memory: 8 * GiB }).CARGO_BUILD_JOBS, "8");
+  assert.equal(cargoEnv({}, { cpus: 4, memory: 0.5 * GiB }).CARGO_BUILD_JOBS, "1");
+  assert.equal(cargoEnv({ CARGO_BUILD_JOBS: "2" }, { cpus: 32, memory: 64 * GiB }).CARGO_BUILD_JOBS, "2");
+  assert.equal(cargoEnv({ CARGO_BUILD_JOBS: "24" }, { cpus: 16, memory: 4 * GiB }).CARGO_BUILD_JOBS, "24");
+  assert.equal(cargoEnv({ PATH: "x" }, { cpus: 8, memory: 64 * GiB }).PATH, "x");
+});
+
+const gpuiOptLevel = ["--config", "profile.native-dev.package.natsu-gpui.opt-level=0"];
+
+test("cargo test keeps the original commands, including serial GPUI tests", () => {
+  assert.deepEqual(testCommands(["tauri"], { nextest: false }), [["test"]]);
+  assert.deepEqual(testCommands(["core", "gpui"], { nextest: false }), [
+    ["test", "--manifest-path", "crates/natsu-gpui/Cargo.toml", "--locked", "-p", "natsu-core", "--profile", "native-dev"],
+    ["test", "--manifest-path", "crates/natsu-gpui/Cargo.toml", "--locked", ...gpuiOptLevel, "-p", "natsu-gpui", "--profile", "native-dev", "--", "--test-threads=1"],
+  ]);
+  assert.deepEqual(testCommands(["gpui"], { nextest: false, extra: ["terminal"] }).at(-1).slice(-3), ["terminal", "--", "--test-threads=1"]);
+});
+
+test("nextest builds the native suites once and runs them in parallel", () => {
+  assert.deepEqual(testCommands(["tauri"], { nextest: true }), [["nextest", "run"]]);
+  assert.deepEqual(testCommands(["core", "gpui"], { nextest: true, extra: ["terminal"] }), [
+    ["nextest", "run", "--config-file", ".config/nextest.toml", "--manifest-path", "crates/natsu-gpui/Cargo.toml", "--locked", ...gpuiOptLevel, "-p", "natsu-core", "-p", "natsu-gpui", "--cargo-profile", "native-dev", "terminal"],
+  ]);
+  assert.equal(testCommands(["core"], { nextest: true })[0].includes("--config"), false);
+  assert.equal(testCommands(["tauri", "core", "gpui"], { nextest: true }).length, 2);
+  assert.throws(() => testCommands(["web"], { nextest: true }), /Unknown test suite "web"/);
+});
+
+test("uses nextest when installed unless NATSU_NEXTEST says otherwise", () => {
+  assert.equal(useNextest({}, () => true), true);
+  assert.equal(useNextest({}, () => false), false);
+  assert.equal(useNextest({ NATSU_NEXTEST: "0" }, () => { throw new Error("not probed"); }), false);
+  assert.equal(useNextest({ NATSU_NEXTEST: "1" }, () => true), true);
+  assert.throws(() => useNextest({ NATSU_NEXTEST: "1" }, () => false), /cargo-nextest is not installed/);
+});
 
 test("forwards app options and rejects the retired runner flags", () => {
   assert.deepEqual(parseDevArgs([]), { args: [] });
