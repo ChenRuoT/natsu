@@ -164,6 +164,7 @@ export class HostChildBackend implements ChildBackend {
       return {
         path: await this.resolve(provider),
         ...(provider === "antigravity" ? { args: ["acp"] } : {}),
+        ...(provider === "dsh" ? { args: ["--profile", "acp"] } : {}),
       } as T;
     }
     switch (command) {
