@@ -7,7 +7,7 @@
 - **Origin & License**: `Natsu` is an independent continuation and enhanced fork based on `hardbeat920/monocode` under the **MIT License**.
 - **Target OS / Primary Environment**: Windows 11 (Developer machine), with cross-platform build compatibility preserved where applicable.
 - **Antigravity provider**: Tauri, Host and GPUI launch `agy acp`. Sign in with `agy acp --login` on the machine running the CLI. The Tauri footer queries local quota with the same `agy` binary. See [provider setup](docs/providers.md).
-- **DeepSeek Harness provider (`dsh`)**: Tauri desktop only, through `dsh --profile acp`; dsh owns the DeepSeek key. Host, GPUI and mobile support are later milestones. See [DeepSeek Harness design and roadmap](docs/deepseek-harness.md).
+- **DeepSeek Harness provider (`dsh`)**: Tauri desktop and the remote host, through `dsh --profile acp`; dsh owns the DeepSeek key. GPUI and mobile support are later milestones. See [DeepSeek Harness design and roadmap](docs/deepseek-harness.md).
 
 ## 2. Git Workflow & Compliance Rules (STRICT)
 1. **Preserve History**: Never squash, rebase away, or alter existing upstream commit history or contributor metadata.

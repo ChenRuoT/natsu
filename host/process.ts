@@ -26,6 +26,7 @@ const binaryNames: Record<RemoteProvider, string[]> = {
   hermes: ["hermes"],
   antigravity: ["agy"],
   devin: ["devin"],
+  dsh: ["dsh"],
 };
 
 const providerDirectories = (provider: RemoteProvider): string[] => {
