@@ -148,7 +148,7 @@ M2 实现了标题生成：单独起一个 dsh 子进程和会话，`reasoning_e
 | 面 | 做法 | 里程碑 |
 |---|---|---|
 | Tauri 桌面 | 本设计的主体 | M1–M2 |
-| 远程主机 `host/` | 在 `host/providers.ts` 注册 send / cancel / stop / bind / approve；`host/child-backend.ts` 加 binary 解析；`host/process.ts` 处理 Windows 垫片 | M3 |
+| 远程主机 `host/`（已接入） | 在 `host/providers.ts` 注册 send / cancel / stop / bind / approve；`host/child-backend.ts` 加 binary 解析；`host/process.ts` 处理 Windows 垫片 | M3 |
 | 手机 | 只加 provider 图标和筛选项（`providerSvgs.ts`、`SessionFilterMenu.tsx`、`types.ts`） | M3 |
 | GPUI | `Kind::Dsh`，`provider/acp.rs` 接入，`install_name` / `install_command` 和 React 保持一致 | M4 |
 
