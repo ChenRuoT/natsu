@@ -288,6 +288,8 @@ pub(super) fn candidate_launchers() -> Vec<PathBuf> {
         .as_ref()
         .and_then(|home| std::fs::read_to_string(home.join(".npmrc")).ok());
     let env = |name: &str| std::env::var(name).ok();
+    // Only Windows and macOS add Desktop's launcher below.
+    #[allow(unused_mut)]
     let mut candidates: Vec<PathBuf> =
         node_global_bin_dirs(&env, home.as_deref(), npmrc.as_deref())
             .into_iter()
