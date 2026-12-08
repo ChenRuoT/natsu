@@ -625,7 +625,10 @@ fn operator_creates_selects_and_validates_real_worktrees(cx: &mut TestAppContext
             )
         })
         .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
+    // Everything but the store's database goes. The shell still holds that
+    // file open here, and Windows refuses to delete an open file.
+    let removed = std::fs::remove_dir_all(&root);
+    assert!(removed.is_ok() || cfg!(windows), "{removed:?}");
 }
 
 #[gpui::test]

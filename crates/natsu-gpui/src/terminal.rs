@@ -197,7 +197,7 @@ fn spawn(cwd: &str, size: GridSize, id: u64) -> Spawned {
     };
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut master_fd = -1;
-    #[cfg_attr(not(unix), allow(unused_mut))]
+    #[cfg_attr(not(any(unix, windows)), allow(unused_mut))]
     let mut shell_pid = 0;
     let sender = match tty::new(&options, window, id) {
         Ok(pty) => {
@@ -206,6 +206,12 @@ fn spawn(cwd: &str, size: GridSize, id: u64) -> Spawned {
                 use std::os::fd::AsRawFd;
                 master_fd = pty.file().as_raw_fd();
                 shell_pid = pty.child().id();
+            }
+            #[cfg(windows)]
+            {
+                // The ConPTY's shell: the root the foreground and exit checks
+                // walk down from.
+                shell_pid = pty.child_watcher().pid().map_or(0, |pid| pid.get());
             }
             match EventLoop::new(term.clone(), listener, pty, false, false) {
                 Ok(event_loop) => {
@@ -1679,7 +1685,21 @@ mod tests {
         let spawned = spawn(&dir, size, 1);
         let sender = spawned.sender.expect("the shell started");
         assert!(spawned.shell_pid > 1);
-        let _ = sender.send(Msg::Input(Cow::Borrowed(b"printf 'mono%scode\\n' -\r")));
+        // The typed command must not contain the text it prints, or the echo
+        // of the input would satisfy the check. It is written for the shell
+        // that actually started: Windows may pick pwsh, cmd or a Git Bash.
+        let (program, _) = default_shell(&natsu_core::scm::terminal_search_path());
+        let stem = std::path::Path::new(&program)
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let command: &[u8] = match stem.as_str() {
+            "pwsh" | "powershell" => b"'mono' + [char]45 + 'code'\r",
+            "cmd" => b"echo mono^-code\r",
+            _ => b"printf 'mono%scode\\n' -\r",
+        };
+        let _ = sender.send(Msg::Input(Cow::Borrowed(command)));
         let screen = || {
             let term = spawned.term.lock();
             let grid = term.grid();
@@ -1692,9 +1712,19 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
+        // The view answers the terminal's queries (ConPTY asks where the
+        // cursor is before it starts the shell); the test has to do the same.
+        let answer_queries = || {
+            while let Ok(event) = spawned.events.try_recv() {
+                if let TermEvent::PtyWrite(text) = event {
+                    let _ = sender.send(Msg::Input(Cow::Owned(text.into_bytes())));
+                }
+            }
+        };
         let mut seen = false;
-        for _ in 0..250 {
+        for _ in 0..600 {
             std::thread::sleep(Duration::from_millis(20));
+            answer_queries();
             if screen().contains("mono-code") {
                 seen = true;
                 break;

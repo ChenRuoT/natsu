@@ -1357,22 +1357,29 @@ mod tests {
             .unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
+    /// `file_location` with `/` separators, so the expectations read the same
+    /// on Windows, where a resolved path is joined with `\`.
+    fn located(raw: &str, cwd: &str) -> (String, Option<(usize, usize)>) {
+        let (path, location) = file_location(raw, cwd);
+        (path.replace('\\', "/"), location)
+    }
+
     #[test]
     fn file_links_resolve_relative_paths_and_line_locations() {
         assert_eq!(
-            file_location("src/../main.rs:12:4", "/project"),
+            located("src/../main.rs:12:4", "/project"),
             ("/project/main.rs".into(), Some((12, 4)))
         );
         assert_eq!(
-            file_location("file:///project/my%20file.rs#L3", "/elsewhere"),
+            located("file:///project/my%20file.rs#L3", "/elsewhere"),
             ("/project/my file.rs".into(), Some((3, 1)))
         );
         assert_eq!(
-            file_location("./README.md", "/project"),
+            located("./README.md", "/project"),
             ("/project/README.md".into(), None)
         );
         assert_eq!(
-            file_location("/tmp/a.rs:0", "/project"),
+            located("/tmp/a.rs:0", "/project"),
             ("/tmp/a.rs".into(), Some((1, 1)))
         );
     }

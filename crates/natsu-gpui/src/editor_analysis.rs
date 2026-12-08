@@ -351,6 +351,28 @@ impl Diagnostic {
     }
 }
 
+/// QuickJS reports a thrown script error as a bare "exception"; the message
+/// and stack sit in the context, so read them before they are lost.
+fn script_error<'js>(ctx: &rquickjs::Ctx<'js>, error: rquickjs::Error) -> rquickjs::Error {
+    if matches!(error, rquickjs::Error::Exception) {
+        let thrown = ctx.catch();
+        let text = thrown
+            .as_exception()
+            .map(|exception| {
+                format!(
+                    "{} {}",
+                    exception.message().unwrap_or_default(),
+                    exception.stack().unwrap_or_default()
+                )
+            })
+            .or_else(|| thrown.as_string().and_then(|text| text.to_string().ok()));
+        if let Some(text) = text {
+            return rquickjs::Error::new_from_js_message("script", "analysis", text);
+        }
+    }
+    error
+}
+
 pub(crate) fn analyze(
     path: &str,
     source: &str,
@@ -379,6 +401,7 @@ pub(crate) fn analyze(
             function
                 .call::<_, Promise>((path, source, original))?
                 .finish()
+                .map_err(|error| script_error(&ctx, error))
         })
         .map_err(|e| e.to_string())?;
     let mut analysis: Analysis = serde_json::from_str(&json).map_err(|e| e.to_string())?;
@@ -540,7 +563,10 @@ mod parity_tests {
     }
     #[test]
     fn large_tsx_analysis_highlights_the_end_of_the_current_and_original_file() {
-        let source = include_str!("../../../src/app/App.tsx");
+        // A Windows checkout with core.autocrlf stores this file with CRLF,
+        // which the editor never sees: its documents are LF.
+        let source = include_str!("../../../src/app/App.tsx").replace("\r\n", "\n");
+        let source = source.as_str();
         let original = format!("{source}\nexport const previousHighlightTail = \"tail\";\n");
         let analysis = analyze("App.tsx", source, Some(&original)).unwrap();
         let last = analysis

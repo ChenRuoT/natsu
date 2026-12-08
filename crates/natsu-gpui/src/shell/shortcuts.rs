@@ -158,7 +158,7 @@ mod tests {
                     })
                     .unwrap();
                 cx.refresh().unwrap();
-                cx.simulate_keystrokes(window.into(), "cmd-l");
+                cx.simulate_keystrokes(window.into(), &crate::test_keys::chord("cmd-l"));
                 cx.run_until_parked();
                 window
                     .update(cx, |shell, window, cx| {

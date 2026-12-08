@@ -811,7 +811,14 @@ mod tests {
                 std::process::id()
             ));
             std::fs::create_dir_all(&dir).unwrap();
-            Self(dir.canonicalize().unwrap())
+            let canonical = dir.canonicalize().unwrap();
+            // Windows canonicalizes to `\\?\C:\...`, which git cannot use to
+            // create a worktree's `.git` file.
+            let plain = canonical
+                .to_str()
+                .and_then(|path| path.strip_prefix(r"\\?\"))
+                .map(PathBuf::from);
+            Self(plain.unwrap_or(canonical))
         }
     }
     impl Drop for Temp {
@@ -880,9 +887,11 @@ mod tests {
             ],
         );
         let result = worktrees(root).unwrap();
+        // Git names a worktree with `/` on every platform, `C:/...` on Windows.
+        let listed = linked.to_str().unwrap().replace('\\', "/");
         assert_eq!(
             result["worktrees"],
-            json!([{ "path": linked, "name": "feature/mobile" }])
+            json!([{ "path": listed, "name": "feature/mobile" }])
         );
         assert_eq!(resolve_root(root, linked.to_str()).unwrap(), linked);
         let mut branches = HashMap::new();

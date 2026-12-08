@@ -87,6 +87,8 @@ mod tab_label;
 mod tab_motion;
 mod tab_tile;
 mod terminal;
+#[cfg(test)]
+mod test_keys;
 mod theme;
 #[cfg(target_os = "macos")]
 mod traffic_lights;
