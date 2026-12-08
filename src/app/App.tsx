@@ -11053,16 +11053,34 @@ function Workspace({
         (session) => session.id === task.sessionId,
       );
       if (existing) {
+        const checkoutChanged = !sameProjectPath(
+          sessionWorkCwd(existing),
+          checkoutCwd,
+        );
         if (
           existing.harness !== task.harness ||
           existing.model !== task.model ||
           !sameProjectPath(existing.cwd, projectCwd) ||
-          (!existing.worktreeRemoved &&
-            !sameProjectPath(sessionWorkCwd(existing), checkoutCwd))
+          (checkoutChanged && !existing.worktreeRemoved && Boolean(task.workspace))
         )
           throw new Error(
             tNow("app.App.workerConfigChanged"),
           );
+        if (checkoutChanged && !existing.worktreeRemoved) {
+          await Promise.allSettled(
+            sessionChildHarnesses(existing).map((harness) =>
+              stopHarnessSession(harness, task.sessionId),
+            ),
+          );
+          await invoke("harness_kill", { sessionId: task.sessionId }).catch(
+            () => undefined,
+          );
+          await Promise.allSettled(
+            sessionChildHarnesses(existing).map((harness) =>
+              forgetHarnessSession(harness, task.sessionId),
+            ),
+          );
+        }
         // The lead's runtime mode governs its agents, including across a
         // change mid-run: auto stays auto, supervised asks the lead.
         const synced = {
@@ -11071,7 +11089,12 @@ function Workspace({
           worktreeCwd: sameProjectPath(projectCwd, checkoutCwd)
             ? undefined
             : checkoutCwd,
-          branch: workspace.branch,
+          branch: sameProjectPath(projectCwd, checkoutCwd)
+            ? undefined
+            : workspace.branch,
+          ...(checkoutChanged
+            ? { providerSessionId: undefined, context: undefined }
+            : {}),
           worktreeRemoved: false,
           runtimeMode: lead.runtimeMode,
           orchestrationLeadId: task.leadId,

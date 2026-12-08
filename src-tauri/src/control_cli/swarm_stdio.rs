@@ -43,7 +43,7 @@ fn response(msg: &Value) -> Option<Value> {
         "ping" => json!({}),
         "tools/list" => {
             let actions: Vec<_> = std::iter::once("help").chain(SWARM_ACTIONS).collect();
-            json!({"tools":[{"name":"swarm","description":"Act on the Natsu Swarm you lead: read the board, post, add, merge, steer, stop or retire members, answer their approvals, finish. Call help once for what each action takes.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":actions},"input":{"type":"object","additionalProperties":true},"requestId":{"type":"string"}},"required":["action"],"additionalProperties":false}}]})
+            json!({"tools":[{"name":"swarm","description":"Act on the Natsu Swarm you lead: read the board, post, add, rescope, merge, steer, stop or retire members, answer their approvals, finish. Call help once for what each action takes.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":actions},"input":{"type":"object","additionalProperties":true},"requestId":{"type":"string"}},"required":["action"],"additionalProperties":false}}]})
         }
         "tools/call" if msg["params"]["name"] == "swarm" => {
             let value = call(&msg["params"]["arguments"])
@@ -95,7 +95,11 @@ mod tests {
         let actions = tool["inputSchema"]["properties"]["action"]["enum"]
             .as_array()
             .unwrap();
-        assert!(actions.contains(&json!("respond")) && actions.contains(&json!("board")));
+        assert!(
+            actions.contains(&json!("respond"))
+                && actions.contains(&json!("board"))
+                && actions.contains(&json!("scope"))
+        );
         assert!(
             !actions.contains(&json!("sessions.send")) && !actions.contains(&json!("delegate"))
         );

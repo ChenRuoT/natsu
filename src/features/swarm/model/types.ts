@@ -1,6 +1,7 @@
 import type { HarnessId } from "../../sessions/model/session";
 import type { OrchestrationWorkspace } from "../../orchestration/model/orchestrationState";
 import type { OrchestrationChoice } from "../../orchestration/model/orchestrationPlan";
+import type { SwarmPreferenceSnapshot } from "./preferences";
 
 /**
  * A Swarm is CLI agents working toward one goal and talking on a shared
@@ -104,6 +105,8 @@ export type SwarmRun = {
   limits: SwarmLimits;
   /** Harness/model pairs members may run. */
   choices: OrchestrationChoice[];
+  /** User model preferences resolved when the swarm was planned. */
+  preferences?: SwarmPreferenceSnapshot;
   members: SwarmMember[];
   posts: SwarmPost[];
   /** Turns spent so far, the lead's included. */
