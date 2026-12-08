@@ -192,6 +192,7 @@ import {
   subscribeHarnessAvailability,
 } from "../../../integrations/harness/core/availability";
 import {
+  dshKeyStatus,
   inspectHarnessBinary,
   type HarnessBinaryInspection,
 } from "../../../integrations/harness/core/child";
@@ -206,6 +207,10 @@ import {
   MINIMUM_OPENCODE_VERSION,
   parseOpenCodeVersion,
 } from "../../../integrations/harness/providers/opencode/opencodeProtocol";
+import {
+  dshVersionTooOld,
+  MINIMUM_DSH_VERSION,
+} from "../../../integrations/harness/providers/dsh/dshProtocol";
 import {
   enforceHarnessIdleLimit,
   refreshHarnessCatalogs,
@@ -3327,6 +3332,15 @@ function binaryInspectionError(
       });
     }
   }
+  if (provider === "dsh") {
+    const version = dshVersionTooOld(inspection.version ?? "");
+    if (version) {
+      return t("settings.providers.binary.dshTooOld", {
+        version,
+        minimum: MINIMUM_DSH_VERSION,
+      });
+    }
+  }
   return null;
 }
 
@@ -3353,6 +3367,7 @@ function ProviderBinaryControl({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revealError, setRevealError] = useState<string | null>(null);
+  const [keyMissing, setKeyMissing] = useState(false);
 
   const inspect = useCallback(
     async (binaryPath?: string | null) => {
@@ -3360,13 +3375,21 @@ function ProviderBinaryControl({
       setInspection(undefined);
       setError(null);
       setRevealError(null);
+      setKeyMissing(false);
       try {
         const next = await inspectHarnessBinary(provider, binaryPath);
         setInspection({
           ...next,
           overridden: Boolean(binaryPath?.trim()),
         });
-        setError(binaryInspectionError(provider, next, t));
+        const problem = binaryInspectionError(provider, next, t);
+        setError(problem);
+        if (provider === "dsh" && !problem) {
+          // dsh has no login command, so a missing key otherwise surfaces
+          // only when the first message fails.
+          const status = await dshKeyStatus().catch(() => ({ found: true }));
+          setKeyMissing(!status.found);
+        }
         return next;
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : String(cause);
@@ -3594,6 +3617,11 @@ function ProviderBinaryControl({
                       : t("settings.providers.binary.checkingVersion"))}
                 </span>
               </div>
+              {keyMissing && !error ? (
+                <span className="mt-1.5 block whitespace-pre-wrap break-words text-[10px] leading-4 text-amber-300">
+                  {t("settings.providers.binary.dshKeyMissing")}
+                </span>
+              ) : null}
               {error ? (
                 <span
                   role="alert"

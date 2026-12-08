@@ -15,11 +15,14 @@ Follow each provider’s linked installation guide for platform requirements and
 - [fx](https://fx.sh) - `curl -fsSL https://fx.sh/setup.sh | bash` then `fx login`
 - [Hermes Agent](https://github.com/NousResearch/hermes-agent) - macOS/Linux: `curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash`; Windows PowerShell: `iex (irm https://hermes-agent.nousresearch.com/install.ps1)`; then run `hermes model`
 - [Devin CLI](https://docs.devin.ai/cli) - macOS/Linux: `curl -fsSL https://cli.devin.ai/install.sh | bash` (or `brew install --cask devin-cli`); Windows PowerShell: `irm https://static.devin.ai/cli/setup.ps1 | iex`; then run `devin auth login` (Natsu reuses that login)
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (desktop app only, developer preview) - `npm install -g @deepseek-ai/dsh` (needs Node.js 24.9+), or the official DeepSeek Harness Desktop app, whose bundled `dsh` Natsu finds on its own; give it a DeepSeek key with `DEEPSEEK_API_KEY` or on the Models page of `dsh web`. Natsu launches `dsh --profile acp` and needs dsh 0.2.1 or newer
 
 One provider is enough. Natsu probes for each CLI at startup and disables the ones it can’t find, with a hint about how to install them, so a missing Codex doesn’t stop you from working on anything else.
 
 Once a provider is installed and signed in, open a project folder in Natsu, choose that agent, and send a message. For sessions on another machine, install and authenticate the providers on the host as described in [remote access](remote-access.md).
 
 For a local Antigravity session, the desktop footer shows the tightest 5-hour and weekly usage as a chip, like Codex. Open it for the quota windows of each model group. The chip loads once per window and the refresh button re-queries; it runs `agy -p "/usage" --output-format json` with your CLI login. Remote Antigravity sessions show no quota chip, since the local login says nothing about the remote account.
+
+DeepSeek Harness asks for approval only when an action leaves its sandbox (by default, anything outside the workspace). Edits inside the project run without asking in every mode, Supervised included; Full access also approves the escalations. Its titles are generated in an empty scratch directory, and it has no side conversations (`/btw`), because dsh has no read-only mode.
 
 To run Natsu from a checkout, see [building from source](building.md). Return to the [README](../README.md) for project overview and setup.

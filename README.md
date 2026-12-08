@@ -6,7 +6,7 @@
 
 Natsu is an independent open-source continuation and fork of [`hardbeat920/monocode`](https://github.com/hardbeat920/monocode) under the [MIT License](LICENSE).
 
-Works with your existing local CLI subscriptions and logins for **Claude Code**, **Codex**, **Cursor**, **Grok Build**, **OpenCode**, **Antigravity**, **Pi**, **omp**, **fx**, **Hermes Agent**, and **Devin**. Natsu resolves CLIs from your system `PATH` or configured binary paths and does not bundle proprietary agent binaries or sell tokens.
+Works with your existing local CLI subscriptions and logins for **Claude Code**, **Codex**, **Cursor**, **Grok Build**, **OpenCode**, **Antigravity**, **Pi**, **omp**, **fx**, **Hermes Agent**, **Devin**, and **DeepSeek Harness** (desktop only). Natsu resolves CLIs from your system `PATH` or configured binary paths and does not bundle proprietary agent binaries or sell tokens.
 
 ## Features
 

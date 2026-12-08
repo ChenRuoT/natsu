@@ -108,6 +108,15 @@ export {
   respondAntigravityApproval,
   bindAntigravitySession,
 } from "./providers/antigravity/antigravity";
+export {
+  sendDshTurn,
+  steerDshTurn,
+  cancelDshTurn,
+  stopDshSession,
+  forgetDshSession,
+  respondDshApproval,
+  bindDshSession,
+} from "./providers/dsh/dsh";
 export { generateCursorSessionTitle } from "./providers/cursor/cursorTitle";
 export { generateCodexSessionTitle } from "./providers/codex/codexTitle";
 export { generateOpenCodeSessionTitle } from "./providers/opencode/opencodeTitle";
@@ -158,6 +167,7 @@ export { refreshFxCatalog } from "./providers/fx/fxCatalog";
 export { refreshGrokCatalog } from "./providers/grok/grokCatalog";
 export { refreshHermesCatalog } from "./providers/hermes/hermesCatalog";
 export { refreshAntigravityCatalog } from "./providers/antigravity/antigravityCatalog";
+export { refreshDshCatalog } from "./providers/dsh/dshCatalog";
 export { registerBuiltinHarnesses } from "./core/register";
 export {
   getHarnessAvailabilitySnapshot,

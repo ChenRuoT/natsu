@@ -148,6 +148,20 @@ fn antigravity_args() -> Vec<String> {
     vec!["acp".into()]
 }
 
+/// DeepSeek Harness serves ACP from its `acp` profile.
+fn dsh_args() -> Vec<String> {
+    vec!["--profile".into(), "acp".into()]
+}
+
+/// Launch arguments a provider's ACP server needs, for providers that take any.
+fn provider_launch_args(provider: &str) -> Option<Vec<String>> {
+    match provider {
+        "antigravity" => Some(antigravity_args()),
+        "dsh" => Some(dsh_args()),
+        _ => None,
+    }
+}
+
 struct LiveChild {
     cwd: PathBuf,
     stdin: Mutex<ChildStdin>,
@@ -399,7 +413,7 @@ pub fn harness_resolve_configured(
 ) -> Result<ConfiguredBinary, String> {
     resolve_harness_binary_override(&provider, &binary_path).map(|path| ConfiguredBinary {
         path: path.to_string_lossy().into_owned(),
-        args: (provider == "antigravity").then(antigravity_args),
+        args: provider_launch_args(&provider),
     })
 }
 
@@ -892,6 +906,87 @@ pub(crate) fn resolve_antigravity_cli(configured: Option<&str>) -> Result<PathBu
     resolve_harness_binary_override("antigravity", &path.to_string_lossy())
 }
 
+/// Resolve DeepSeek Harness (`dsh`), launched as its ACP server.
+#[tauri::command(async)]
+pub fn harness_resolve_dsh() -> Result<AntigravityBinary, String> {
+    resolve_dsh()
+        .map(|path| AntigravityBinary {
+            path: path.to_string_lossy().into_owned(),
+            args: dsh_args(),
+        })
+        .ok_or_else(|| {
+            "DeepSeek Harness CLI (dsh) not found. Install it with `npm i -g @deepseek-ai/dsh` (Node.js 24.9+) or install DeepSeek Harness Desktop, then retry.".into()
+        })
+}
+
+/// An empty working directory for throwaway provider sessions (catalog probes,
+/// titles), so a harness that edits its workspace without asking never runs in
+/// a user's project for them.
+#[tauri::command]
+pub fn harness_scratch_dir() -> Result<String, String> {
+    let dir = std::env::temp_dir().join("natsu-harness-scratch");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create the scratch directory: {e}"))?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DshKeyStatus {
+    found: bool,
+}
+
+/// Whether dsh will find a DeepSeek credential, as far as Natsu can tell
+/// without starting it. Settings shows a soft hint when it finds none: dsh
+/// also reads a project's `.env`, and a wrapper script may point `DSH_HOME`
+/// somewhere else, so "not found" is never certain.
+#[tauri::command(async)]
+pub fn harness_dsh_key_status() -> DshKeyStatus {
+    let env_var = |name: &str| {
+        #[cfg(windows)]
+        {
+            fresh_env(name)
+        }
+        #[cfg(not(windows))]
+        {
+            fresh_env(name).or_else(|| login_shell_env(name))
+        }
+    };
+    let dsh_home = env_var("DSH_HOME")
+        .map(PathBuf::from)
+        .or_else(|| dirs_home().map(|home| PathBuf::from(home).join(".dsh")));
+    let read = |name: &str| {
+        dsh_home
+            .as_ref()
+            .and_then(|dir| std::fs::read_to_string(dir.join(name)).ok())
+    };
+    let in_environment = env_var("DEEPSEEK_API_KEY").is_some();
+    DshKeyStatus {
+        found: in_environment
+            || dsh_store_has_key(
+                read(".credentials.yaml").as_deref(),
+                read(".env").as_deref(),
+            ),
+    }
+}
+
+/// dsh keeps keys saved on its Models page under `refs:` in
+/// `$DSH_HOME/.credentials.yaml`, an account sign-in as a
+/// `deepseek-account-platform` record in the same file, and also reads
+/// `$DSH_HOME/.env`. Only the names are looked at, never the values.
+fn dsh_store_has_key(credentials: Option<&str>, dotenv: Option<&str>) -> bool {
+    let assigned = |line: &str, separator: char| {
+        let line = line.trim_start();
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        line.strip_prefix("DEEPSEEK_API_KEY")
+            .and_then(|rest| rest.trim_start().strip_prefix(separator))
+            .is_some_and(|value| !value.trim().trim_matches(['"', '\'']).is_empty())
+    };
+    credentials.is_some_and(|text| {
+        text.contains("deepseek-account-platform") || text.lines().any(|line| assigned(line, ':'))
+    }) || dotenv.is_some_and(|text| text.lines().any(|line| assigned(line, '=')))
+}
+
 /// Bind an ephemeral loopback port for `opencode serve`.
 #[tauri::command]
 pub fn harness_free_port() -> Result<u16, String> {
@@ -931,6 +1026,9 @@ pub fn harness_spawn(
     }
     if binary_provider.as_deref() == Some("antigravity") && args != ["acp"] {
         return Err("Antigravity sessions must use `agy acp`.".into());
+    }
+    if binary_provider.as_deref() == Some("dsh") && args != dsh_args() {
+        return Err("DeepSeek Harness sessions must use `dsh --profile acp`.".into());
     }
 
     // `--config` is a global option, so it precedes the `acp` subcommand.
@@ -1826,6 +1924,10 @@ fn looks_like_harness_argv(args: &str) -> bool {
         return true;
     }
     args.split_whitespace().any(is_harness_argv_token)
+        || args.split_whitespace().any(|part| {
+            // npm's `bin.js`, or the CLI bundled with DeepSeek Harness Desktop.
+            part.contains("/@deepseek-ai/dsh/") || part.contains("/@deepseek-ai/dsh-desktop-host/")
+        })
         || args
             .split_whitespace()
             .zip(args.split_whitespace().skip(1))
@@ -1850,6 +1952,7 @@ fn is_harness_argv_token(part: &str) -> bool {
             | "fx"
             | "hermes"
             | "devin"
+            | "dsh"
             | "agy_acp_server.par"
             | "pi"
             | "worker-server"
@@ -2091,6 +2194,7 @@ fn resolve_harness_binary_default(provider: &str) -> Option<PathBuf> {
         "hermes" => resolve_hermes(),
         "antigravity" => resolve_antigravity(),
         "devin" => resolve_devin(),
+        "dsh" => resolve_dsh(),
         _ => None,
     }
 }
@@ -2139,6 +2243,7 @@ fn resolve_harness_binary_override(provider: &str, binary_path: &str) -> Result<
         "hermes" => &["hermes"],
         "antigravity" => &["agy"],
         "devin" => &["devin"],
+        "dsh" => &["dsh"],
         _ => {
             return Err(format!(
                 "Unsupported configured harness provider: {provider}"
@@ -2543,6 +2648,372 @@ fn resolve_devin() -> Option<PathBuf> {
     first_binary(candidates)
 }
 
+/// npm installs `dsh` as a Node launcher (a `.cmd` shim on Windows). The
+/// user's PATH wins, like `resolve_codex`, so a custom wrapper that sets
+/// `DSH_HOME` is the one Natsu launches.
+/// dsh from PATH first (what the user's terminal runs), then the global
+/// command directories of each Node package manager — a GUI launch, or a
+/// PATH edited after Natsu started, misses those — then the command bundled
+/// with DeepSeek Harness Desktop, which needs no Node at all.
+fn resolve_dsh() -> Option<PathBuf> {
+    if let Some(from_shell) = which_via_login_shell("dsh") {
+        return Some(from_shell);
+    }
+    let home = dirs_home().map(PathBuf::from);
+    let npmrc = home
+        .as_ref()
+        .and_then(|home| std::fs::read_to_string(home.join(".npmrc")).ok());
+    if let Some(found) = first_binary(
+        node_global_bin_dirs(&fresh_env, home.as_deref(), npmrc.as_deref())
+            .into_iter()
+            .map(|dir| dir.join("dsh"))
+            .collect(),
+    ) {
+        return Some(found);
+    }
+    if let Some(found) = resolve_dsh_desktop(home.as_deref()) {
+        return Some(found);
+    }
+    first_binary(vec![
+        #[cfg(target_os = "macos")]
+        PathBuf::from("/opt/homebrew/bin/dsh"),
+        PathBuf::from("/usr/local/bin/dsh"),
+        PathBuf::from("/usr/bin/dsh"),
+    ])
+}
+
+/// Where npm, pnpm, Volta, fnm, nvm-windows, bun and friends put global
+/// commands, so `npm i -g` (or its equivalent) is found even when that
+/// directory is not on our PATH. `env` reads variables such as `PNPM_HOME`;
+/// `npmrc` is `~/.npmrc`, whose `prefix=` moves npm's global directory (a
+/// common tip for keeping it off the system drive).
+fn node_global_bin_dirs(
+    env: &dyn Fn(&str) -> Option<String>,
+    home: Option<&Path>,
+    npmrc: Option<&str>,
+) -> Vec<PathBuf> {
+    let var = |name: &str| {
+        env(name)
+            .filter(|value| !value.trim().is_empty())
+            .map(PathBuf::from)
+    };
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    // npm puts commands straight in the prefix on Windows, in `bin` elsewhere.
+    let npm_bin = |prefix: PathBuf| {
+        if cfg!(windows) {
+            prefix
+        } else {
+            prefix.join("bin")
+        }
+    };
+    if let Some(prefix) = var("NPM_CONFIG_PREFIX").or_else(|| npmrc.and_then(npmrc_prefix)) {
+        dirs.push(npm_bin(prefix));
+    }
+    #[cfg(windows)]
+    {
+        let app_data = var("APPDATA");
+        let local = var("LOCALAPPDATA");
+        if let Some(app_data) = &app_data {
+            dirs.push(app_data.join("npm"));
+        }
+        if let Some(pnpm) = var("PNPM_HOME").or_else(|| local.as_ref().map(|dir| dir.join("pnpm")))
+        {
+            dirs.push(pnpm);
+        }
+        if let Some(volta) =
+            var("VOLTA_HOME").or_else(|| local.as_ref().map(|dir| dir.join("Volta")))
+        {
+            dirs.push(volta.join("bin"));
+        }
+        // fnm and nvm-windows each keep the active Node in one directory, and
+        // npm's global commands live beside that node.exe.
+        for fnm in [
+            var("FNM_DIR"),
+            app_data.map(|dir| dir.join("fnm")),
+            local.map(|dir| dir.join("fnm")),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            dirs.push(fnm.join("aliases").join("default"));
+        }
+        if let Some(nvm) = var("NVM_SYMLINK") {
+            dirs.push(nvm);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(pnpm) = var("PNPM_HOME") {
+            dirs.push(pnpm);
+        }
+        if let Some(volta) = var("VOLTA_HOME") {
+            dirs.push(volta.join("bin"));
+        }
+        if let Some(fnm) = var("FNM_DIR") {
+            dirs.push(fnm.join("aliases/default/bin"));
+        }
+    }
+    if let Some(home) = home {
+        #[cfg(not(windows))]
+        {
+            #[cfg(target_os = "macos")]
+            {
+                dirs.push(home.join("Library/pnpm"));
+                dirs.push(home.join("Library/Application Support/fnm/aliases/default/bin"));
+            }
+            dirs.push(home.join(".local/share/pnpm"));
+            dirs.push(home.join(".volta/bin"));
+            dirs.push(home.join(".local/share/fnm/aliases/default/bin"));
+            dirs.push(home.join(".fnm/aliases/default/bin"));
+            dirs.push(home.join(".npm-global/bin"));
+            dirs.push(home.join(".local/bin"));
+            dirs.push(home.join("n/bin"));
+        }
+        dirs.push(home.join(".bun/bin"));
+    }
+    dirs
+}
+
+/// The `prefix=` line of an `.npmrc`, without quotes. `npm config set
+/// prefix` writes it unquoted; hand-written files sometimes quote it or double
+/// the backslashes.
+fn npmrc_prefix(npmrc: &str) -> Option<PathBuf> {
+    npmrc.lines().find_map(|line| {
+        let (key, value) = line.trim().split_once('=')?;
+        if key.trim() != "prefix" {
+            return None;
+        }
+        let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
+        let value = if cfg!(windows) {
+            value.replace("\\\\", "\\")
+        } else {
+            value.to_string()
+        };
+        (!value.is_empty() && !value.contains("${")).then(|| PathBuf::from(value))
+    })
+}
+
+/// The `dsh` launcher inside DeepSeek Harness Desktop. Its command manager
+/// can add the launcher's directory to the user PATH (Windows) or link it as
+/// `/usr/local/bin/dsh` (macOS), but only when the user asks; the launcher
+/// itself is always there and runs on the app's bundled runtime.
+fn resolve_dsh_desktop(home: Option<&Path>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use crate::windows::registry;
+        let _ = home;
+        // Check the registered command dir and default install dir before
+        // scanning every Apps & Features uninstall entry.
+        let fast = dsh_desktop_windows_launchers(
+            registry::user_string(r"Software\DeepSeekHarness\Command", "Directory"),
+            Vec::new(),
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        );
+        if let Some(found) = first_binary(fast) {
+            return Some(found);
+        }
+        let installs = dsh_desktop_windows_launchers(
+            None,
+            registry::install_locations("DeepSeek Harness"),
+            None,
+        );
+        first_binary(installs)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut apps = vec![PathBuf::from("/Applications")];
+        apps.extend(home.map(|home| home.join("Applications")));
+        first_binary(
+            apps.into_iter()
+                .map(|dir| dir.join("DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"))
+                .collect(),
+        )
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = home;
+        None
+    }
+}
+
+/// `command_dir` is the directory Desktop's command manager registered
+/// (`HKCU\Software\DeepSeekHarness\Command\Directory`); `installs` are the
+/// app's install locations from Apps & Features; the last guess is the
+/// installer's per-user default.
+#[cfg(any(windows, test))]
+fn dsh_desktop_windows_launchers(
+    command_dir: Option<String>,
+    installs: Vec<PathBuf>,
+    local_app_data: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let launcher = |install: PathBuf| install.join(r"resources\runtime\cli\bin\dsh");
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    candidates.extend(command_dir.map(|dir| PathBuf::from(dir).join("dsh")));
+    candidates.extend(installs.into_iter().map(launcher));
+    candidates.extend(local_app_data.map(|dir| launcher(dir.join(r"Programs\DeepSeek Harness"))));
+    candidates
+}
+
+#[cfg(test)]
+mod dsh_tests {
+    use super::*;
+
+    #[test]
+    fn dsh_launches_its_acp_profile() {
+        assert_eq!(dsh_args(), vec!["--profile", "acp"]);
+        assert_eq!(provider_launch_args("dsh"), Some(dsh_args()));
+        assert_eq!(
+            provider_launch_args("antigravity"),
+            Some(antigravity_args())
+        );
+        assert_eq!(provider_launch_args("devin"), None);
+    }
+
+    #[test]
+    fn dsh_orphan_detection_recognizes_npm_launches() {
+        assert!(looks_like_harness_argv("/usr/local/bin/dsh --profile acp"));
+        assert!(looks_like_harness_argv(
+            "node /Users/n/.npm-global/lib/node_modules/@deepseek-ai/dsh/lib/bin.js --profile acp"
+        ));
+        assert!(!looks_like_harness_argv(
+            "node /Users/n/code/app/dist/bin.js"
+        ));
+        assert!(looks_like_harness_argv(
+            "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness --expose-internals /Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js --profile acp"
+        ));
+    }
+
+    #[test]
+    fn dsh_store_has_key_reads_names_only() {
+        assert!(dsh_store_has_key(
+            Some("version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-x\n"),
+            None
+        ));
+        assert!(dsh_store_has_key(
+            Some("refs:\n  DEEPSEEK_API_KEY: \"sk-x\"\n"),
+            None
+        ));
+        assert!(dsh_store_has_key(
+            Some("records:\n  deepseek-account-platform:\n    default: {}\n"),
+            None
+        ));
+        assert!(dsh_store_has_key(
+            None,
+            Some("export DEEPSEEK_API_KEY=sk-x\n")
+        ));
+        assert!(!dsh_store_has_key(
+            Some("refs:\n  DEEPSEEK_API_KEY: \"\"\n"),
+            None
+        ));
+        assert!(!dsh_store_has_key(
+            Some("refs:\n  OPENROUTER_API_KEY: x\n"),
+            Some("# DEEPSEEK_API_KEY=\n")
+        ));
+        assert!(!dsh_store_has_key(None, None));
+    }
+
+    #[test]
+    fn npmrc_prefix_reads_the_configured_global_directory() {
+        assert_eq!(
+            npmrc_prefix("registry=https://r.example\nprefix=/opt/npm\n"),
+            Some(PathBuf::from("/opt/npm"))
+        );
+        assert_eq!(
+            npmrc_prefix("prefix = \"/opt/npm\"\n"),
+            Some(PathBuf::from("/opt/npm"))
+        );
+        assert_eq!(npmrc_prefix("; prefix=/old\ncache=/c\n"), None);
+        assert_eq!(npmrc_prefix("prefix=${HOME}/npm\n"), None);
+        assert_eq!(npmrc_prefix(""), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn npmrc_prefix_accepts_doubled_backslashes() {
+        assert_eq!(
+            npmrc_prefix("prefix=D:\\\\nodejs\\\\node_global"),
+            Some(PathBuf::from(r"D:\nodejs\node_global"))
+        );
+        assert_eq!(
+            npmrc_prefix("prefix=D:\\nodejs\\node_global"),
+            Some(PathBuf::from(r"D:\nodejs\node_global"))
+        );
+    }
+
+    #[test]
+    fn node_global_bin_dirs_cover_package_managers_off_path() {
+        let env = |name: &str| match name {
+            "PNPM_HOME" => Some("/pnpm-home".to_string()),
+            "VOLTA_HOME" => Some("/volta".to_string()),
+            "FNM_DIR" => Some("/fnm".to_string()),
+            "NVM_SYMLINK" => Some("/nvm-link".to_string()),
+            "APPDATA" => Some("/roaming".to_string()),
+            "LOCALAPPDATA" => Some("/local".to_string()),
+            "NPM_CONFIG_PREFIX" => Some("   ".to_string()),
+            _ => None,
+        };
+        let dirs = node_global_bin_dirs(
+            &env,
+            Some(Path::new("/home/u")),
+            Some("prefix=/npm-prefix\n"),
+        );
+        let has = |dir: &str| dirs.contains(&PathBuf::from(dir));
+        assert!(has("/pnpm-home"), "{dirs:?}");
+        assert!(has("/volta/bin"), "{dirs:?}");
+        assert!(has("/home/u/.bun/bin"), "{dirs:?}");
+        if cfg!(windows) {
+            assert_eq!(dirs[0], PathBuf::from("/npm-prefix"));
+            assert!(has("/roaming/npm"), "{dirs:?}");
+            assert!(
+                dirs.contains(&Path::new("/fnm").join("aliases").join("default")),
+                "{dirs:?}"
+            );
+            assert!(
+                dirs.contains(&Path::new("/roaming/fnm").join("aliases").join("default")),
+                "{dirs:?}"
+            );
+            assert!(has("/nvm-link"), "{dirs:?}");
+        } else {
+            assert_eq!(dirs[0], PathBuf::from("/npm-prefix/bin"));
+            assert!(has("/fnm/aliases/default/bin"), "{dirs:?}");
+            assert!(has("/home/u/.npm-global/bin"), "{dirs:?}");
+            assert!(has("/home/u/.volta/bin"), "{dirs:?}");
+        }
+    }
+
+    #[test]
+    fn dsh_desktop_launchers_prefer_the_registered_command() {
+        let found = dsh_desktop_windows_launchers(
+            Some(r"D:\Apps\DSH\resources\runtime\cli\bin".into()),
+            vec![PathBuf::from(r"D:\Apps\DSH")],
+            Some(PathBuf::from(r"C:\Users\u\AppData\Local")),
+        );
+        assert_eq!(
+            found,
+            vec![
+                PathBuf::from(r"D:\Apps\DSH\resources\runtime\cli\bin").join("dsh"),
+                PathBuf::from(r"D:\Apps\DSH").join(r"resources\runtime\cli\bin\dsh"),
+                PathBuf::from(r"C:\Users\u\AppData\Local")
+                    .join(r"Programs\DeepSeek Harness")
+                    .join(r"resources\runtime\cli\bin\dsh"),
+            ]
+        );
+        assert!(dsh_desktop_windows_launchers(None, Vec::new(), None).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dsh_desktop_launcher_resolves_to_its_cmd() {
+        let dir = std::env::temp_dir().join(format!("natsu-dsh-desktop-{}", std::process::id()));
+        let bin = dir.join(r"resources\runtime\cli\bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("dsh.cmd"), "@echo off\r\n").unwrap();
+        let found = first_binary(dsh_desktop_windows_launchers(None, vec![dir.clone()], None));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, Some(bin.join("dsh.cmd")));
+    }
+}
+
 fn resolve_antigravity() -> Option<PathBuf> {
     #[cfg(windows)]
     let name = "agy.exe";
@@ -2930,19 +3401,37 @@ pub(crate) fn resolve_gui_binary(name: &str) -> Option<PathBuf> {
 }
 
 pub(crate) fn gui_search_path() -> String {
-    gui_search_path_from(login_shell_path(), dirs_home(), std::env::var("PATH").ok())
+    // On Windows our inherited PATH leads: it is what the launching terminal
+    // or Explorer really runs (an fnm or nvm shell's node included). The
+    // registry's PATH follows and adds only what was installed since we
+    // started.
+    #[cfg(windows)]
+    {
+        gui_search_path_from(std::env::var("PATH").ok(), dirs_home(), login_shell_path())
+    }
+    #[cfg(not(windows))]
+    {
+        gui_search_path_from(login_shell_path(), dirs_home(), std::env::var("PATH").ok())
+    }
 }
 
 /// `gui_search_path` without ever starting the login shell: its PATH is used
 /// only when something already read it. Frequent git calls take this so
 /// filters like git-lfs resolve from a Finder launch without a status refresh
-/// waiting on a slow `.zshrc`.
+/// waiting on a slow `.zshrc`. Windows has no shell to wait on.
 pub(crate) fn cached_gui_search_path() -> String {
-    gui_search_path_from(
-        peek_login_shell_path(&LOGIN_SHELL_ENV),
-        dirs_home(),
-        std::env::var("PATH").ok(),
-    )
+    #[cfg(windows)]
+    {
+        gui_search_path()
+    }
+    #[cfg(not(windows))]
+    {
+        gui_search_path_from(
+            peek_login_shell_path(&LOGIN_SHELL_ENV),
+            dirs_home(),
+            std::env::var("PATH").ok(),
+        )
+    }
 }
 
 fn gui_search_path_from(
@@ -2986,10 +3475,85 @@ fn gui_search_path_from(
         parts.push(r"C:\Program Files\Git\cmd".into());
         parts.push(r"C:\Program Files\nodejs".into());
     }
+    // On Windows the login PATH and our own are usually the same list, so
+    // joining them doubles it. cmd.exe stops finding commands once PATH passes
+    // ~8 KB, which breaks every npm `.cmd` shim (its `node` goes missing).
+    // Only the first copy of a directory can ever match, so dropping the rest
+    // changes no lookup.
+    dedupe_search_path(&mut parts);
     std::env::join_paths(parts)
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned()
+}
+
+fn dedupe_search_path(parts: &mut Vec<PathBuf>) {
+    let mut seen = std::collections::HashSet::new();
+    parts.retain(|part| {
+        let raw = part.to_string_lossy();
+        let key = if cfg!(windows) {
+            raw.replace('/', "\\")
+                .trim_end_matches('\\')
+                .to_ascii_lowercase()
+        } else {
+            let trimmed = raw.trim_end_matches('/');
+            if trimmed.is_empty() && !raw.is_empty() {
+                "/".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        };
+        !key.is_empty() && seen.insert(key)
+    });
+}
+
+#[cfg(test)]
+mod search_path_tests {
+    use super::*;
+
+    #[test]
+    fn search_path_keeps_the_first_copy_of_each_directory() {
+        let join = |dirs: &[&str]| {
+            std::env::join_paths(dirs.iter().map(PathBuf::from))
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let login = join(&["/one", "/two", "/one/"]);
+        let inherited = join(&["/two", "/three", "/one"]);
+        let path = gui_search_path_from(Some(login), None, Some(inherited));
+        let parts: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        assert_eq!(
+            &parts[..3],
+            &[
+                PathBuf::from("/one"),
+                PathBuf::from("/two"),
+                PathBuf::from("/three")
+            ]
+        );
+        let mut unique = parts.clone();
+        dedupe_search_path(&mut unique);
+        assert_eq!(unique, parts);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn search_path_ignores_case_and_slash_style_on_windows() {
+        let mut parts = vec![
+            PathBuf::from(r"C:\Program Files\nodejs"),
+            PathBuf::from(r"c:\program files\NodeJS\"),
+            PathBuf::from("C:/Program Files/nodejs/"),
+            PathBuf::from(r"C:\Tools"),
+        ];
+        dedupe_search_path(&mut parts);
+        assert_eq!(
+            parts,
+            vec![
+                PathBuf::from(r"C:\Program Files\nodejs"),
+                PathBuf::from(r"C:\Tools")
+            ]
+        );
+    }
 }
 
 fn apply_gui_path(cmd: &mut Command) {
@@ -3034,6 +3598,9 @@ fn prepare_child(cmd: &mut Command, command: &str) {
     if command_basename(command) == "grok" {
         apply_grok_env(cmd);
     }
+    if command_basename(command).eq_ignore_ascii_case("dsh") {
+        apply_dsh_env(cmd);
+    }
     isolate_child(cmd);
 }
 
@@ -3068,17 +3635,35 @@ fn apply_grok_env(cmd: &mut Command) {
     }
 }
 
+/// dsh reads its DeepSeek key from `DEEPSEEK_API_KEY` and its state from
+/// `DSH_HOME`; forward both from the login shell or Windows registry when
+/// unset or empty in our inherited environment.
+fn apply_dsh_env(cmd: &mut Command) {
+    for key in ["DEEPSEEK_API_KEY", "DSH_HOME"] {
+        if std::env::var_os(key).is_some_and(|value| !value.is_empty()) {
+            continue;
+        }
+        if let Some(value) = login_shell_env(key) {
+            cmd.env(key, value);
+        }
+    }
+}
+
+#[cfg(not(windows))]
 static LOGIN_SHELL_ENV: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 /// Keys worth keeping out of `printenv`. PATH is the important one: a
 /// Finder-launched app inherits only launchd's bare PATH.
-const LOGIN_SHELL_KEYS: [&str; 6] = [
+#[cfg(not(windows))]
+const LOGIN_SHELL_KEYS: [&str; 8] = [
     "PATH",
     "AI_GATEWAY_API_KEY",
     "FX_AI_GATEWAY_API_KEY",
     "VERCEL_OIDC_TOKEN",
     "XAI_API_KEY",
     "GROK_CODE_XAI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "DSH_HOME",
 ];
 
 fn login_shell_path() -> Option<String> {
@@ -3087,6 +3672,7 @@ fn login_shell_path() -> Option<String> {
 
 /// `try_lock`, not `lock`: the read holds the lock while the shell runs, so
 /// waiting for it would block just like resolving it.
+#[cfg(not(windows))]
 fn peek_login_shell_path(cache: &Mutex<Option<HashMap<String, String>>>) -> Option<String> {
     let cache = cache.try_lock().ok()?;
     cache
@@ -3096,30 +3682,52 @@ fn peek_login_shell_path(cache: &Mutex<Option<HashMap<String, String>>>) -> Opti
         .filter(|value| !value.is_empty())
 }
 
+/// What a terminal opened now would see for `name`. On Windows that is the
+/// registry, read on every call: it takes microseconds, and it is the only way
+/// to notice a CLI installed, or a key set with `setx`, after Natsu started.
 fn login_shell_env(name: &str) -> Option<String> {
-    let mut cache = LOGIN_SHELL_ENV.lock().ok()?;
-    if cache.is_none() {
-        *cache = Some(load_login_shell_env());
-    }
-    cache
-        .as_ref()
-        .and_then(|map| map.get(name).cloned())
-        .filter(|value| !value.is_empty())
-}
-
-fn load_login_shell_env() -> HashMap<String, String> {
     #[cfg(windows)]
     {
-        LOGIN_SHELL_KEYS
-            .into_iter()
-            .filter_map(|key| {
-                let value = std::env::var(key).ok()?;
-                (!value.is_empty()).then(|| (key.to_string(), value))
-            })
-            .collect()
+        fresh_env(name)
     }
     #[cfg(not(windows))]
-    load_unix_login_shell_env()
+    {
+        let mut cache = LOGIN_SHELL_ENV.lock().ok()?;
+        if cache.is_none() {
+            *cache = Some(load_unix_login_shell_env());
+        }
+        cache
+            .as_ref()
+            .and_then(|map| map.get(name).cloned())
+            .filter(|value| !value.is_empty())
+    }
+}
+
+/// An environment variable as a process started now would get it: on Windows
+/// from the registry (user value first, PATH as system then user, the way
+/// Windows builds it), falling back to our own environment.
+fn fresh_env(name: &str) -> Option<String> {
+    #[cfg(windows)]
+    let fresh = {
+        use crate::windows::registry;
+        if name.eq_ignore_ascii_case("PATH") {
+            let parts: Vec<String> = [
+                registry::machine_environment("Path"),
+                registry::user_environment("Path"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            (!parts.is_empty()).then(|| parts.join(";"))
+        } else {
+            registry::user_environment(name).or_else(|| registry::machine_environment(name))
+        }
+    };
+    #[cfg(not(windows))]
+    let fresh: Option<String> = None;
+    fresh
+        .or_else(|| std::env::var(name).ok())
+        .filter(|value| !value.is_empty())
 }
 
 /// Read the environment the user actually gets in a terminal.

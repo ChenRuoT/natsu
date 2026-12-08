@@ -8,6 +8,10 @@ export const providersZh: Record<keyof typeof providers, string> = {
     "OpenCode CLI 返回的版本无效。",
   "settings.providers.binary.openCodeTooOld":
     "OpenCode v{version} 版本过旧。请升级到 v{minimum} 或更高版本。",
+  "settings.providers.binary.dshTooOld":
+    "dsh v{version} 版本过旧。请运行 npm i -g @deepseek-ai/dsh 或更新 DeepSeek Harness Desktop，升级到 v{minimum} 或更高版本。",
+  "settings.providers.binary.dshKeyMissing":
+    "未在 DEEPSEEK_API_KEY 或 dsh 保存的设置中找到 DeepSeek API 密钥。请设置 DEEPSEEK_API_KEY 后重启 Natsu，或在 dsh web 或 DeepSeek Harness Desktop 的 Models 页面添加密钥。项目 .env 中的密钥同样有效。",
   "settings.providers.binary.saveFailed": "无法保存二进制文件路径。",
   "settings.providers.binary.toggleLabel": "显示 {provider} CLI 详情",
   "settings.providers.binary.toggleLabelRestart":

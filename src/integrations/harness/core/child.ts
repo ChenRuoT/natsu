@@ -439,6 +439,7 @@ async function resolveHarnessBinary(
     hermes: "harness_resolve_hermes",
     antigravity: "harness_resolve_antigravity",
     devin: "harness_resolve_devin",
+    dsh: "harness_resolve_dsh",
   };
   return invoke(command[provider]);
 }
@@ -501,6 +502,38 @@ export function resolveDevinBinary(
   binaryPath?: string | null,
 ): Promise<{ path: string }> {
   return resolveHarnessBinary("devin", binaryPath);
+}
+
+/** `dsh` plus the `--profile acp` arguments that start its ACP server. */
+export function resolveDshBinary(
+  binaryPath?: string | null,
+): Promise<{ path: string; args: string[] }> {
+  return resolveHarnessBinary("dsh", binaryPath) as Promise<{
+    path: string;
+    args: string[];
+  }>;
+}
+
+/** An empty directory for throwaway provider sessions (probes, titles). */
+export function harnessScratchDir(): Promise<string> {
+  return invoke<string>("harness_scratch_dir");
+}
+
+/** Persist an in-memory attachment so a harness that takes file paths can read it. */
+export function writeHarnessAttachment(
+  name: string,
+  data: string,
+): Promise<string> {
+  return invoke<string>("write_attachment", { name, data });
+}
+
+/**
+ * Whether dsh will find a DeepSeek credential (environment, its saved
+ * settings, or an account sign-in), checked without starting it. A soft
+ * signal: dsh also reads a project's `.env`.
+ */
+export function dshKeyStatus(): Promise<{ found: boolean }> {
+  return invoke<{ found: boolean }>("harness_dsh_key_status");
 }
 
 export function resolveAntigravityBinary(
