@@ -1,0 +1,408 @@
+//! DeepSeek Harness (`dsh --profile acp`). dsh speaks standard ACP, so the
+//! shared ACP lifecycle does most of the work; this module covers where dsh
+//! differs, mirroring `src/integrations/harness/providers/dsh/`: model values
+//! are JSON route tuples, tool calls arrive as `kind: "other"` with wrapped
+//! results, prompts carry inline images only when the model takes them, and
+//! the binary hides in Node package-manager directories or DeepSeek Harness
+//! Desktop's bundled launcher.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+/// `dsh` serves ACP from its `acp` profile.
+pub(super) const ARGS: [&str; 2] = ["--profile", "acp"];
+
+pub(crate) const API_KEY_HELP: &str =
+    "Set DEEPSEEK_API_KEY and restart Natsu, or run `dsh web` and add a key on its Models page.";
+
+/// Natsu-side key for a dsh model value: `["route","model"]` becomes
+/// `route/model`; anything else is kept verbatim.
+pub(crate) fn model_key(value: &str) -> String {
+    match route_tuple(value) {
+        Some((route, model)) => format!("{route}/{model}"),
+        None => value.to_owned(),
+    }
+}
+
+/// The value to send back to dsh for a Natsu model key: the advertised choice
+/// it came from, else the route tuple rebuilt from `route/model` (split at the
+/// first slash, since model names may contain more).
+pub(crate) fn model_value(key: &str, choices: &[String]) -> String {
+    if let Some(advertised) = choices
+        .iter()
+        .find(|choice| choice.as_str() == key || model_key(choice) == key)
+    {
+        return advertised.clone();
+    }
+    match key.find('/') {
+        Some(slash) if slash > 0 && slash + 1 < key.len() => {
+            json!([&key[..slash], &key[slash + 1..]]).to_string()
+        }
+        _ => key.to_owned(),
+    }
+}
+
+fn route_tuple(value: &str) -> Option<(String, String)> {
+    if !value.starts_with('[') {
+        return None;
+    }
+    let parsed: Value = serde_json::from_str(value).ok()?;
+    let parts = parsed.as_array().filter(|parts| parts.len() == 2)?;
+    let route = parts[0].as_str().filter(|part| !part.is_empty())?;
+    let model = parts[1].as_str().filter(|part| !part.is_empty())?;
+    Some((route.to_owned(), model.to_owned()))
+}
+
+/// dsh's built-in tool names mapped to the ACP kinds Natsu renders.
+fn tool_kind(title: &str) -> Option<&'static str> {
+    match title.trim().to_lowercase().as_str() {
+        "read" | "read_image" => Some("read"),
+        "write" | "edit" | "apply_patch" | "str_replace_editor" => Some("edit"),
+        "bash" | "pwsh" => Some("execute"),
+        "grep" | "glob" => Some("search"),
+        _ => None,
+    }
+}
+
+/// Unwrap `<path>…</path><type>…</type><content>…</content>`.
+fn unwrap_tool_text(text: &str) -> (Option<String>, String) {
+    let trimmed = text.trim();
+    let Some(rest) = trimmed.strip_prefix("<path>") else {
+        return (None, text.to_owned());
+    };
+    let Some((path, rest)) = rest.split_once("</path>") else {
+        return (None, text.to_owned());
+    };
+    let mut rest = rest.trim_start();
+    if let Some(after) = rest.strip_prefix("<type>") {
+        let Some((_, after)) = after.split_once("</type>") else {
+            return (None, text.to_owned());
+        };
+        rest = after.trim_start();
+    }
+    let Some(content) = rest
+        .strip_prefix("<content>")
+        .and_then(|body| body.strip_suffix("</content>"))
+    else {
+        return (None, text.to_owned());
+    };
+    let content = content.strip_prefix('\n').unwrap_or(content);
+    let content = content.strip_suffix('\n').unwrap_or(content);
+    let path = path.trim();
+    (
+        (!path.is_empty()).then(|| path.to_owned()),
+        content.to_owned(),
+    )
+}
+
+/// Rewrite one dsh `session/update` into the shape the shared ACP parser
+/// understands: a real tool kind from the tool name, and result text without
+/// the tag wrapper. Everything else passes through untouched.
+pub(super) fn normalize_update(update: &Value) -> Value {
+    if !matches!(
+        update["sessionUpdate"].as_str(),
+        Some("tool_call" | "tool_call_update")
+    ) {
+        return update.clone();
+    }
+    let mut next = update.clone();
+    if matches!(update["kind"].as_str(), None | Some("other")) {
+        if let Some(kind) = update["title"].as_str().and_then(tool_kind) {
+            next["kind"] = kind.into();
+        }
+    }
+    if let Some(content) = update["content"].as_array() {
+        let mut result_path = None;
+        let mapped: Vec<Value> = content
+            .iter()
+            .map(|item| {
+                let mut item = item.clone();
+                if let Some(text) = item["content"]["text"].as_str() {
+                    if item["content"]["type"] == "text" {
+                        let (path, text) = unwrap_tool_text(text);
+                        result_path = result_path.take().or(path);
+                        item["content"]["text"] = text.into();
+                    }
+                }
+                item
+            })
+            .collect();
+        next["content"] = mapped.into();
+        if let Some(path) = result_path {
+            if next["locations"].is_null() {
+                next["locations"] = json!([{"path": path}]);
+            }
+        }
+    }
+    next
+}
+
+/// `session/resume` for a conversation dsh no longer has.
+pub(super) fn missing_session(detail: &str) -> bool {
+    detail.to_lowercase().contains("session is not resumable")
+}
+
+/// dsh has no DeepSeek key: neither its credential store nor the environment.
+pub(super) fn is_missing_key(detail: &str) -> bool {
+    let lower = detail.to_lowercase();
+    lower.contains("no api key") || detail.contains("DEEPSEEK_API_KEY")
+}
+
+/// The failure text, with the key hint when that is what went wrong.
+pub(super) fn error_text(detail: &str) -> String {
+    if is_missing_key(detail) && !detail.contains(API_KEY_HELP) {
+        format!("{detail}\n\n{API_KEY_HELP}")
+    } else {
+        detail.to_owned()
+    }
+}
+
+/// Prompt text for an attachment dsh cannot take inline.
+pub(super) fn attachment_text(path: &Path) -> String {
+    format!(
+        "Attached file (read from disk): {}",
+        Value::from(path.to_string_lossy().into_owned())
+    )
+}
+
+/// Whether dsh's `initialize` says the current model takes image prompts.
+pub(super) fn accepts_images(initialized: &Value) -> bool {
+    initialized["agentCapabilities"]["promptCapabilities"]["image"] == true
+}
+
+/// The `prefix=` line of an `.npmrc`, without quotes.
+fn npmrc_prefix(npmrc: &str) -> Option<PathBuf> {
+    npmrc.lines().find_map(|line| {
+        let (key, value) = line.trim().split_once('=')?;
+        if key.trim() != "prefix" {
+            return None;
+        }
+        let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
+        let value = if cfg!(windows) {
+            value.replace("\\\\", "\\")
+        } else {
+            value.to_string()
+        };
+        (!value.is_empty() && !value.contains("${")).then(|| PathBuf::from(value))
+    })
+}
+
+/// Global command directories of each Node package manager. A GUI launch, or a
+/// PATH edited after Natsu started, misses these.
+pub(super) fn node_global_bin_dirs(
+    env: &dyn Fn(&str) -> Option<String>,
+    home: Option<&Path>,
+    npmrc: Option<&str>,
+) -> Vec<PathBuf> {
+    let var = |name: &str| {
+        env(name)
+            .filter(|value| !value.trim().is_empty())
+            .map(PathBuf::from)
+    };
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    // npm puts commands straight in the prefix on Windows, in `bin` elsewhere.
+    let npm_bin = |prefix: PathBuf| {
+        if cfg!(windows) {
+            prefix
+        } else {
+            prefix.join("bin")
+        }
+    };
+    if let Some(prefix) = var("NPM_CONFIG_PREFIX").or_else(|| npmrc.and_then(npmrc_prefix)) {
+        dirs.push(npm_bin(prefix));
+    }
+    #[cfg(windows)]
+    {
+        let app_data = var("APPDATA");
+        let local = var("LOCALAPPDATA");
+        if let Some(app_data) = &app_data {
+            dirs.push(app_data.join("npm"));
+        }
+        if let Some(pnpm) = var("PNPM_HOME").or_else(|| local.as_ref().map(|dir| dir.join("pnpm")))
+        {
+            dirs.push(pnpm);
+        }
+        if let Some(volta) =
+            var("VOLTA_HOME").or_else(|| local.as_ref().map(|dir| dir.join("Volta")))
+        {
+            dirs.push(volta.join("bin"));
+        }
+        // fnm and nvm-windows each keep the active Node in one directory, and
+        // npm's global commands live beside that node.exe.
+        for fnm in [
+            var("FNM_DIR"),
+            app_data.map(|dir| dir.join("fnm")),
+            local.map(|dir| dir.join("fnm")),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            dirs.push(fnm.join("aliases").join("default"));
+        }
+        if let Some(nvm) = var("NVM_SYMLINK") {
+            dirs.push(nvm);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(pnpm) = var("PNPM_HOME") {
+            dirs.push(pnpm);
+        }
+        if let Some(volta) = var("VOLTA_HOME") {
+            dirs.push(volta.join("bin"));
+        }
+        if let Some(fnm) = var("FNM_DIR") {
+            dirs.push(fnm.join("aliases/default/bin"));
+        }
+    }
+    if let Some(home) = home {
+        #[cfg(not(windows))]
+        {
+            #[cfg(target_os = "macos")]
+            {
+                dirs.push(home.join("Library/pnpm"));
+                dirs.push(home.join("Library/Application Support/fnm/aliases/default/bin"));
+            }
+            dirs.push(home.join(".local/share/pnpm"));
+            dirs.push(home.join(".volta/bin"));
+            dirs.push(home.join(".local/share/fnm/aliases/default/bin"));
+            dirs.push(home.join(".fnm/aliases/default/bin"));
+            dirs.push(home.join(".npm-global/bin"));
+            dirs.push(home.join(".local/bin"));
+            dirs.push(home.join("n/bin"));
+        }
+        dirs.push(home.join(".bun/bin"));
+    }
+    dirs
+}
+
+/// Every place the `dsh` launcher may live beyond PATH: the package managers'
+/// global directories, then the launcher bundled with DeepSeek Harness
+/// Desktop, which needs no Node at all. (The Windows registry entries the
+/// Tauri app also reads are not consulted here; the per-user install
+/// directory is.)
+pub(super) fn candidate_launchers() -> Vec<PathBuf> {
+    let home = crate::scm::shell::dirs_home().map(PathBuf::from);
+    let npmrc = home
+        .as_ref()
+        .and_then(|home| std::fs::read_to_string(home.join(".npmrc")).ok());
+    let env = |name: &str| std::env::var(name).ok();
+    // Only Windows and macOS add Desktop's launcher below.
+    #[allow(unused_mut)]
+    let mut candidates: Vec<PathBuf> =
+        node_global_bin_dirs(&env, home.as_deref(), npmrc.as_deref())
+            .into_iter()
+            .map(|dir| dir.join("dsh"))
+            .collect();
+    #[cfg(windows)]
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        candidates.push(
+            local
+                .join("Programs")
+                .join("DeepSeek Harness")
+                .join("resources")
+                .join("runtime")
+                .join("cli")
+                .join("bin")
+                .join("dsh"),
+        );
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let rel = "DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh";
+        candidates.push(Path::new("/Applications").join(rel));
+        if let Some(home) = &home {
+            candidates.push(home.join("Applications").join(rel));
+        }
+    }
+    candidates
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn route_tuples_round_trip_through_model_keys() {
+        let tuple = r#"["deepseek-official","deepseek-v4-flash"]"#;
+        assert_eq!(model_key(tuple), "deepseek-official/deepseek-v4-flash");
+        assert_eq!(model_key("plain"), "plain");
+        assert_eq!(
+            model_value("deepseek-official/deepseek-v4-flash", &[]),
+            tuple
+        );
+        // An advertised choice wins over a rebuilt tuple.
+        assert_eq!(
+            model_value(
+                "deepseek-official/deepseek-v4-flash",
+                &[r#"[ "deepseek-official", "deepseek-v4-flash" ]"#.to_owned()]
+            ),
+            r#"[ "deepseek-official", "deepseek-v4-flash" ]"#
+        );
+        // Only the first slash separates the route.
+        assert_eq!(model_value("r/a/b", &[]), r#"["r","a/b"]"#);
+        assert_eq!(model_value("default", &[]), "default");
+        assert_eq!(model_value("/x", &[]), "/x");
+    }
+
+    #[test]
+    fn tool_calls_get_real_kinds_and_unwrapped_results() {
+        let update = json!({
+            "sessionUpdate": "tool_call_update",
+            "title": "Read",
+            "kind": "other",
+            "content": [{"type":"content","content":{"type":"text","text":"<path>/repo/a.rs</path>\n<type>file</type>\n<content>\nfn a() {}\n</content>"}}],
+        });
+        let next = normalize_update(&update);
+        assert_eq!(next["kind"], "read");
+        assert_eq!(next["content"][0]["content"]["text"], "fn a() {}");
+        assert_eq!(next["locations"][0]["path"], "/repo/a.rs");
+        let message = json!({"sessionUpdate":"agent_message_chunk"});
+        assert_eq!(normalize_update(&message), message);
+        let unknown = json!({"sessionUpdate":"tool_call","title":"custom","kind":"other"});
+        assert_eq!(normalize_update(&unknown)["kind"], "other");
+    }
+
+    #[test]
+    fn missing_keys_get_the_setup_hint_once() {
+        let error = error_text("dsh: no API key configured");
+        assert!(error.ends_with(API_KEY_HELP));
+        assert_eq!(error_text(&error), error);
+        assert_eq!(error_text("rate limited"), "rate limited");
+        assert!(missing_session("Session is not resumable"));
+    }
+
+    #[test]
+    fn images_follow_the_initialize_capabilities() {
+        assert!(accepts_images(
+            &json!({"agentCapabilities":{"promptCapabilities":{"image":true}}})
+        ));
+        assert!(!accepts_images(&json!({"agentCapabilities":{}})));
+    }
+
+    #[test]
+    fn global_bin_dirs_cover_package_managers_off_path() {
+        let env = |name: &str| match name {
+            "PNPM_HOME" => Some("/pnpm-home".to_string()),
+            "VOLTA_HOME" => Some("/volta".to_string()),
+            "NPM_CONFIG_PREFIX" => Some("   ".to_string()),
+            _ => None,
+        };
+        let dirs = node_global_bin_dirs(
+            &env,
+            Some(Path::new("/home/u")),
+            Some("prefix=/npm-prefix\n"),
+        );
+        let has = |dir: &str| dirs.contains(&PathBuf::from(dir));
+        assert!(has("/pnpm-home"), "{dirs:?}");
+        assert!(has("/volta/bin"), "{dirs:?}");
+        assert!(has("/home/u/.bun/bin"), "{dirs:?}");
+        let prefix = if cfg!(windows) {
+            "/npm-prefix"
+        } else {
+            "/npm-prefix/bin"
+        };
+        assert_eq!(dirs[0], PathBuf::from(prefix));
+    }
+}

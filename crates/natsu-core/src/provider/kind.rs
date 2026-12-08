@@ -12,9 +12,10 @@ pub enum Kind {
     Fx,
     Hermes,
     Devin,
+    Dsh,
 }
 impl Kind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Claude,
         Self::Codex,
         Self::Cursor,
@@ -26,6 +27,7 @@ impl Kind {
         Self::Hermes,
         Self::Antigravity,
         Self::Devin,
+        Self::Dsh,
     ];
     pub fn id(self) -> &'static str {
         match self {
@@ -40,6 +42,7 @@ impl Kind {
             Self::Fx => "fx",
             Self::Hermes => "hermes",
             Self::Devin => "devin",
+            Self::Dsh => "dsh",
         }
     }
     pub fn label(self) -> &'static str {
@@ -55,6 +58,7 @@ impl Kind {
             Self::Fx => "fx",
             Self::Hermes => "Hermes Agent",
             Self::Devin => "Devin",
+            Self::Dsh => "DeepSeek Harness",
         }
     }
     pub fn parse(id: &str) -> Option<Self> {
@@ -105,6 +109,7 @@ impl Kind {
             Self::Fx => "fx CLI",
             Self::Hermes => "Hermes Agent CLI",
             Self::Devin => "Devin CLI",
+            Self::Dsh => "DeepSeek Harness CLI (dsh)",
         }
     }
     /// The install command React shows in its hint, when it has one.
@@ -117,6 +122,7 @@ impl Kind {
             Self::Hermes => {
                 Some("Install from hermes-agent.nousresearch.com, then run hermes model")
             }
+            Self::Dsh => Some("npm i -g @deepseek-ai/dsh"),
             #[cfg(windows)]
             Self::Devin => Some("irm https://static.devin.ai/cli/setup.ps1 | iex"),
             #[cfg(not(windows))]

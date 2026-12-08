@@ -290,6 +290,15 @@ pub fn models_for(kind: Kind, account: &crate::accounts::Profile) -> Result<Vec<
         fx_models(&value)
     } else if kind == Kind::Devin {
         provider::devin::catalog_models(&value)
+    } else if kind == Kind::Dsh {
+        // dsh's model values are route tuples; Natsu keys them `route/model`.
+        acp_models(&value)
+            .into_iter()
+            .map(|mut model| {
+                model.id = provider::dsh::model_key(&model.id);
+                model
+            })
+            .collect()
     } else if kind.is_acp() {
         acp_models(&value)
     } else if kind.is_pi() {

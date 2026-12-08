@@ -149,8 +149,8 @@ M2 实现了标题生成：单独起一个 dsh 子进程和会话，`reasoning_e
 |---|---|---|
 | Tauri 桌面 | 本设计的主体 | M1–M2 |
 | 远程主机 `host/`（已接入） | 在 `host/providers.ts` 注册 send / cancel / stop / bind / approve；`host/child-backend.ts` 加 binary 解析；`host/process.ts` 处理 Windows 垫片 | M3 |
-| 手机 | 只加 provider 图标和筛选项（`providerSvgs.ts`、`SessionFilterMenu.tsx`、`types.ts`） | M3 |
-| GPUI | `Kind::Dsh`，`provider/acp.rs` 接入，`install_name` / `install_command` 和 React 保持一致 | M4 |
+| 手机（已接入） | 只加 provider 图标和筛选项（`providerSvgs.ts`、`SessionFilterMenu.tsx`、`types.ts`，以及重新生成的 `transcript-artwork.json`） | M3 |
+| GPUI（已接入） | `Kind::Dsh`，`provider/acp.rs` 接入，`install_name` / `install_command` 和 React 保持一致；`provider/dsh.rs` 放 dsh 专有的部分 | M4 |
 
 ## 4. 改动清单（M1，桌面）
 
@@ -249,7 +249,7 @@ Rust（`src-tauri/src/harness.rs`）：`harness_resolve_dsh`、`dsh_args()`（`-
 - **模型目录**：除了单独探测，每次会话新建、恢复和切换选项后也会用返回的 `configOptions` 刷新目录。
 - **子进程 PATH 去重**：Windows 上 `gui_search_path_from` 把登录 shell 的 PATH 和继承来的 PATH 拼在一起，两份基本相同，实测拼出 12034 个字符。cmd.exe 在 PATH 超过约 8 KB 后找不到命令，npm 的 `dsh.cmd` 里那句 `node` 因此报"不是内部或外部命令"（退出码 9009）。现在拼接后按目录去重（Windows 上不分大小写、忽略末尾斜杠），只留第一次出现的那份，查找结果不变，实测降到 3628 个字符。这个修复对所有走 npm `.cmd` 包装的 CLI 都有效。
 - **发现与 Windows 环境**：按 §3.2.1 补了包管理器目录、官方桌面版的启动器、Windows 上注册表现读 PATH 和 key、设置页的 key 软提示，以及 Unix 孤儿进程对桌面版命令行（`@deepseek-ai/dsh-desktop-host`）的识别。
-- **图标**：用中性的 "D" 字形占位（`src/assets/providers/dsh.svg`），没有用 DeepSeek 标志；确认商标条款后再换。
+- **图标**：先用中性的 "D" 字形占位；M4 起换成 Hugeicons 的 DeepSeek 鲸鱼标（`src/assets/providers/dsh.svg`，描边、可着色，Hugeicons 的许可已列在 NOTICE）。官方矢量图（platform.deepseek.com 的 icon）拒绝自动化请求，没能取到；拿到后直接覆盖 `src/assets/providers/dsh.svg`、`crates/natsu-gpui/assets/dsh.svg` 并重新生成手机端图标。
 
 验证：
 
@@ -268,3 +268,11 @@ Rust（`src-tauri/src/harness.rs`）：`harness_resolve_dsh`、`dsh_args()`（`-
 - 场景 3：发长任务，3 秒后 `session/cancel`。期望 `stopReason: cancelled`。
 - 不发 Key 时的 prompt：期望 `-32603` 且消息含 `DEEPSEEK_API_KEY`。
 - 2026-12-07 在 dsh 0.2.2-rc.2（Windows 11、Node 24.19.0）上全部符合期望，总消耗约 2 万 token。
+
+## 10. 实现记录（M3、M4）
+
+- **远程主机**：`dsh` 进了 `REMOTE_PROVIDERS`、`host/providers.ts`、`host/server.ts`（二进制与模型发现）、`host/process.ts`、`host/child-backend.ts`（解析结果带 `--profile acp`）。`host/providers.test.ts` 要求每个本地 harness 都是远程 provider，漏掉会让三个 `host` CI 任务失败。
+- **手机**：`Harness` 类型、筛选菜单名字、`providerSvgs.ts`（单色，随主题着色）和 iOS 原生转写用的 `transcript-artwork.json`。
+- **GPUI**：`Kind::Dsh`（`provider/kind.rs`），生命周期仍走共享的 `provider/acp.rs`；dsh 与 Antigravity 共用 `agy_dialect`（`session/resume` → `session/load`、配置项、`stopReason`），审批规则和 Devin 一致（只有 `full-access` 自动放行，不提供"总是允许"）。专有部分在 `provider/dsh.rs`：路由元组与 `route/model` 键互转、工具名到类型的映射与结果解包、缺 Key 提示、`session is not resumable`、按能力决定图片内联还是给路径，以及 PATH 之外的发现（npm / pnpm / Volta / fnm / nvm / bun 全局目录，桌面版启动器）。
+- **GPUI 与 Tauri 的差别**：GPUI 不读 Windows 注册表（桌面版的 `HKCU\Software\DeepSeekHarness\Command` 与卸载项），只查默认安装目录 `%LOCALAPPDATA%\Programs\DeepSeek Harness`；不向 dsh 传 MCP 服务器（和 TS 适配器一致）；没有设置页的 key 软提示；没有 `/btw` 和 Mono。
+- **验证**：`natsu-core` 682 项通过（含新增的 5 项 ACP 与 6 项 `dsh.rs`）。

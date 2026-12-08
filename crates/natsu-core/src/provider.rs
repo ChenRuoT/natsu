@@ -25,6 +25,7 @@ mod attachments;
 mod compaction;
 pub(crate) mod devin;
 mod discovery;
+pub(crate) mod dsh;
 mod follow_up;
 mod kind;
 mod lifecycle;
@@ -166,6 +167,10 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
         {
             candidates.push(local_app_data.join("agy/bin/agy"));
         }
+    }
+    if kind == Kind::Dsh {
+        // Package-manager global dirs and Desktop's launcher sit after PATH.
+        candidates.extend(dsh::candidate_launchers());
     }
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
         let home = PathBuf::from(home);
@@ -1848,6 +1853,7 @@ fn run_operation(
                 Kind::Hermes => Some(30),
                 Kind::Pi | Kind::Omp => Some(45),
                 Kind::Antigravity => None,
+                Kind::Dsh => Some(90),
                 _ => Some(60),
             };
             if probe
@@ -1877,13 +1883,13 @@ fn run_operation(
     if eligible
         && cancel.load(Ordering::Relaxed)
         && !protocol.done
-        && protocol.request.kind != Kind::Antigravity
+        && !matches!(protocol.request.kind, Kind::Antigravity | Kind::Dsh)
         && protocol.interrupt_id.is_some()
     {
         parked::settle_cancelled(wire, protocol);
     } else if eligible
         && ((result.is_ok() && !cancel.load(Ordering::Relaxed))
-            || (stop_confirmed && protocol.request.kind != Kind::Antigravity))
+            || (stop_confirmed && !matches!(protocol.request.kind, Kind::Antigravity | Kind::Dsh)))
     {
         parked::put(wire, protocol);
     }
