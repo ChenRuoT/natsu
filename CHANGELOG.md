@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-alpha.3] - 2026-12-08
+
+### Added
+
+- **DeepSeek (`dsh`)**: DeepSeek CLI provider support in the Tauri desktop app and remote host (`dsh --profile acp`), including Windows binary discovery and API key status checks.
+- **Swarm**: role and specialty model preferences, plus rounds, author colours, and `@mention` jump links on the Swarm board.
+
+### Fixed
+
+- **Swarm**: Antigravity Swarm control, exclusive worker worktree isolation, and 3-way merges.
+- **Remote host**: retry moving the unpacked Windows host runtime in the desktop installer to avoid transient file-lock failures.
+
 ## [0.1.0-alpha.2] - 2026-12-07
 
 ### Added
