@@ -51,8 +51,13 @@ export class AcpClient {
     this.rpc.rejectPending(error);
   }
 
-  request<T>(method: string, params?: unknown, timeoutMs = 0): Promise<T> {
-    return this.rpc.request<T>(method, params, timeoutMs);
+  request<T>(
+    method: string,
+    params?: unknown,
+    timeoutMs = 0,
+    idle = false,
+  ): Promise<T> {
+    return this.rpc.request<T>(method, params, timeoutMs, idle);
   }
 
   notify(method: string, params?: unknown): Promise<void> {

@@ -66,6 +66,7 @@ const INIT_TIMEOUT_MS = 12_000;
 const AUTH_TIMEOUT_MS = 15_000;
 const SESSION_TIMEOUT_MS = 45_000;
 const CONTROL_TIMEOUT_MS = 15_000;
+// Longest a prompt may stay silent; any traffic from the child resets it.
 const PROMPT_TIMEOUT_MS = 30 * 60_000;
 
 const CLIENT_CAPABILITIES = {
@@ -137,6 +138,7 @@ export async function compactGrokContext(
           "_x.ai/compact_conversation",
           { sessionId: live.acpSessionId },
           PROMPT_TIMEOUT_MS,
+          true,
         );
       } catch (error) {
         if (live.cancelled) return;
@@ -464,6 +466,7 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
         prompt: blocks,
       },
       PROMPT_TIMEOUT_MS,
+      true,
     );
     if (live.cancelled) return;
     live.onEvent({ type: "message.completed" });

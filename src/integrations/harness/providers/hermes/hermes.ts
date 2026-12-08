@@ -58,6 +58,7 @@ type Resume = { acpSessionId: string; cwd: string };
 const INIT_TIMEOUT_MS = 20_000;
 const SESSION_TIMEOUT_MS = 45_000;
 const CONTROL_TIMEOUT_MS = 20_000;
+// Longest a prompt may stay silent; any traffic from the child resets it.
 const PROMPT_TIMEOUT_MS = 30 * 60_000;
 const BACKGROUND_POLL_MS = 500;
 const TRANSCRIPT_TAIL_CHARS = 6_000;
@@ -382,6 +383,7 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
         "session/prompt",
         { sessionId: live.acpSessionId, prompt: blocks },
         PROMPT_TIMEOUT_MS,
+        true,
       );
       if (!accepted) {
         accepted = true;

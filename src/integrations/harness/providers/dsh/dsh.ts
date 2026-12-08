@@ -95,6 +95,7 @@ type Resume = {
 const INIT_TIMEOUT_MS = 60_000;
 const SESSION_TIMEOUT_MS = 45_000;
 const CONTROL_TIMEOUT_MS = 15_000;
+// Longest a prompt may stay silent; any traffic from the child resets it.
 const PROMPT_TIMEOUT_MS = 30 * 60_000;
 // Silence is ambiguous — a long quiet tool call is legitimate — so past this
 // point we surface a status note instead of killing the turn.
@@ -597,6 +598,7 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
       "session/prompt",
       { sessionId: live.acpSessionId, prompt: blocks },
       PROMPT_TIMEOUT_MS,
+      true,
     );
     const stopReason = asRecord(result)?.stopReason;
     if (live.cancelled || stopReason === "cancelled") return;
