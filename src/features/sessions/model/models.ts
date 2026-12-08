@@ -240,6 +240,12 @@ export const MODELS: AgentModel[] = [
     name: "Adaptive",
     nativeId: "adaptive",
   },
+  {
+    id: "dsh:default",
+    harness: "dsh",
+    name: "Configured model",
+    nativeId: "default",
+  },
 ];
 
 export const DEFAULT_MODEL_ID: Record<HarnessId, string> = {
@@ -254,6 +260,7 @@ export const DEFAULT_MODEL_ID: Record<HarnessId, string> = {
   hermes: "hermes:default",
   antigravity: "antigravity:default",
   devin: "devin:adaptive",
+  dsh: "dsh:default",
 };
 
 const FAVORITES_KEY = "natsu.favoriteModels";
@@ -284,6 +291,7 @@ const HARNESS_ORDER: HarnessId[] = [
   "hermes",
   "antigravity",
   "devin",
+  "dsh",
 ];
 
 const EMPTY_MODELS: AgentModel[] = [];

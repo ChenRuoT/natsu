@@ -7,6 +7,10 @@ export const providers = {
     "OpenCode CLI returned an invalid version.",
   "settings.providers.binary.openCodeTooOld":
     "OpenCode v{version} is too old. Upgrade to v{minimum} or newer.",
+  "settings.providers.binary.dshTooOld":
+    "dsh v{version} is too old. Upgrade to v{minimum} or newer with npm i -g @deepseek-ai/dsh, or update DeepSeek Harness Desktop.",
+  "settings.providers.binary.dshKeyMissing":
+    "No DeepSeek API key found in DEEPSEEK_API_KEY or dsh's saved settings. Set DEEPSEEK_API_KEY and restart Natsu, or add a key on the Models page of dsh web or DeepSeek Harness Desktop. A key in the project's .env also works.",
   "settings.providers.binary.saveFailed": "Could not save the binary path.",
   "settings.providers.binary.toggleLabel": "Show {provider} CLI details",
   "settings.providers.binary.toggleLabelRestart":
