@@ -726,6 +726,7 @@ impl Completion {
                         natsu_core::provider::Kind::Fx
                             | natsu_core::provider::Kind::Hermes
                             | natsu_core::provider::Kind::Antigravity
+                            | natsu_core::provider::Kind::Dsh
                     )
                 {
                     continue;

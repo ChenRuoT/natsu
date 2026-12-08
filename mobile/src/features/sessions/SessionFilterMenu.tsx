@@ -38,6 +38,7 @@ const HARNESS_NAMES: Record<Harness, string> = {
   hermes: "Hermes",
   antigravity: "Antigravity",
   devin: "Devin",
+  dsh: "DeepSeek",
 };
 
 export function filterSessions(sessions: SessionSummary[], filter: SessionFilter) {

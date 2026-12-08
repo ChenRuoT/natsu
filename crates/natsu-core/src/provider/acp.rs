@@ -1,4 +1,4 @@
-//! ACP lifecycle shared by Cursor, Grok, OpenCode, Antigravity, fx, Hermes and Devin.
+//! ACP lifecycle shared by Cursor, Grok, OpenCode, Antigravity, fx, Hermes, Devin and DeepSeek Harness.
 //! Mirrors the ACP adapters in src/integrations/harness/providers. Providers own
 //! filesystem/terminal access; we never claim client capabilities we cannot serve.
 use super::*;
@@ -48,6 +48,22 @@ pub(super) struct State {
     mode: Option<&'static str>,
     antigravity_resume: bool,
     antigravity_load: bool,
+    /// dsh's `initialize` said the active model takes inline images.
+    dsh_images: bool,
+}
+
+/// Antigravity and DeepSeek Harness share one ACP dialect for session reopening,
+/// config options and stop reasons.
+fn agy_dialect(kind: Kind) -> bool {
+    matches!(kind, Kind::Antigravity | Kind::Dsh)
+}
+
+fn cannot_reopen(kind: Kind) -> String {
+    if kind == Kind::Dsh {
+        "This dsh version could not reopen the saved conversation. Update dsh and retry.".into()
+    } else {
+        "This Antigravity CLI cannot reopen the saved conversation. Update `agy` and retry.".into()
+    }
 }
 
 pub(super) fn configure(command: &mut Command, request: &Request) -> Result<(), String> {
@@ -55,6 +71,9 @@ pub(super) fn configure(command: &mut Command, request: &Request) -> Result<(), 
     match request.kind {
         Kind::Antigravity => {
             command.arg("acp");
+        }
+        Kind::Dsh => {
+            command.args(super::dsh::ARGS);
         }
         Kind::Grok => {
             command.arg("--no-auto-update");
@@ -99,6 +118,10 @@ pub(super) fn configure(command: &mut Command, request: &Request) -> Result<(), 
 impl Protocol {
     /// The native visual tools, plus a Mono's app tool.
     fn mcp_servers(&self) -> Value {
+        // dsh takes no client-supplied MCP servers over ACP.
+        if self.request.kind == Kind::Dsh {
+            return json!([]);
+        }
         let settings = &self.request.settings;
         let mut servers = crate::visual_bridge::acp_servers(&settings.environment);
         if let (Some(list), Some(app)) = (
@@ -113,7 +136,10 @@ impl Protocol {
         self.acp.cancelling = true;
         self.acp.deadline = None;
         self.acp.background.clear();
-        if matches!(self.request.kind, Kind::Antigravity | Kind::Devin) {
+        if matches!(
+            self.request.kind,
+            Kind::Antigravity | Kind::Devin | Kind::Dsh
+        ) {
             for (_, (wire, _, _)) in self.approvals.drain() {
                 write_json(
                     stdin,
@@ -198,6 +224,8 @@ impl Protocol {
             match (self.request.kind, stage) {
                 (Kind::Devin, Stage::ThoughtProbe) => Some(5),
                 (Kind::Cursor | Kind::Grok | Kind::Antigravity, _) => Some(12),
+                // dsh boots a Node runtime and its plugin graph first.
+                (Kind::Dsh, _) => Some(60),
                 (Kind::Hermes, _) => Some(20),
                 (Kind::Devin, _) => Some(30),
                 _ => None,
@@ -206,6 +234,7 @@ impl Protocol {
             match (self.request.kind, stage) {
                 (Kind::Cursor, _) => None,
                 (Kind::Grok | Kind::Fx | Kind::Antigravity, Stage::Initialize) => Some(12),
+                (Kind::Dsh, Stage::Initialize) => Some(60),
                 (Kind::Hermes | Kind::Devin, Stage::Initialize) => Some(20),
                 (Kind::Grok, Stage::Authenticate) => Some(15),
                 (Kind::Devin, Stage::Authenticate) => {
@@ -217,7 +246,9 @@ impl Protocol {
                 }
                 (Kind::Devin, Stage::New) if self.probe => Some(30),
                 (_, Stage::New | Stage::Load | Stage::Resume) => Some(45),
-                (Kind::Grok | Kind::Fx | Kind::Antigravity, Stage::Configure) => Some(15),
+                (Kind::Grok | Kind::Fx | Kind::Antigravity | Kind::Dsh, Stage::Configure) => {
+                    Some(15)
+                }
                 (Kind::Hermes | Kind::Devin, Stage::Configure) => Some(20),
                 (_, Stage::Prompt) => Some(30 * 60),
                 (Kind::Devin, Stage::ThoughtProbe) => Some(5),
@@ -252,12 +283,12 @@ impl Protocol {
         let mut params = json!({"cwd":self.request.cwd,"mcpServers":self.mcp_servers()});
         if let Some(id) = &self.request.provider_id {
             params["sessionId"] = id.clone().into();
-            if self.request.kind == Kind::Antigravity {
+            if agy_dialect(self.request.kind) {
                 if self.acp.antigravity_resume {
                     return self.acp_send(Stage::Resume, "session/resume", params, stdin);
                 }
                 if !self.acp.antigravity_load {
-                    return Err("This Antigravity CLI cannot reopen the saved conversation. Update `agy` and retry.".into());
+                    return Err(cannot_reopen(self.request.kind));
                 }
             } else if matches!(self.request.kind, Kind::Grok | Kind::Fx) {
                 return self.acp_send(
@@ -282,6 +313,20 @@ impl Protocol {
             }
         }
         self.acp_send(Stage::New, "session/new", params, stdin)
+    }
+    /// dsh takes inline images only when its model does; otherwise the image
+    /// travels as a path its own `read_image` tool can open.
+    fn acp_prompt_blocks(&self) -> Result<Value, String> {
+        if self.request.kind != Kind::Dsh || self.acp.dsh_images {
+            return self.request.acp_content();
+        }
+        let mut blocks = vec![json!({"type":"text","text":self.request.prompt})];
+        for path in &self.request.settings.attachments {
+            if crate::composer::image_mime(path).is_some() {
+                blocks.push(json!({"type":"text","text":super::dsh::attachment_text(path)}));
+            }
+        }
+        Ok(json!(blocks))
     }
     fn acp_next(&mut self, stdin: &mut impl Write) -> Result<(), String> {
         if let Some((method, params)) = self.acp.options.pop_front() {
@@ -330,7 +375,7 @@ impl Protocol {
             self.acp_send(
                 Stage::Prompt,
                 "session/prompt",
-                json!({"sessionId":self.acp.session,"prompt":self.request.acp_content()?}),
+                json!({"sessionId":self.acp.session,"prompt":self.acp_prompt_blocks()?}),
                 stdin,
             )
         }
@@ -435,8 +480,10 @@ impl Protocol {
         if let Some(model) = selected_model
             .as_ref()
             .filter(|model| {
-                !matches!(kind, Kind::Antigravity | Kind::Hermes | Kind::Devin)
-                    || model.as_str() != "default"
+                !matches!(
+                    kind,
+                    Kind::Antigravity | Kind::Hermes | Kind::Devin | Kind::Dsh
+                ) || model.as_str() != "default"
             })
             .filter(|model| {
                 !matches!(kind, Kind::Hermes | Kind::Grok)
@@ -450,12 +497,18 @@ impl Protocol {
             }) {
                 let mut choices = Vec::new();
                 config_choices(&option["options"], &mut choices);
-                if kind == Kind::Antigravity
+                let wire = if kind == Kind::Dsh {
+                    super::dsh::model_value(model, &choices)
+                } else {
+                    model.clone()
+                };
+                if agy_dialect(kind)
                     && !choices.is_empty()
-                    && !choices.contains(model)
-                    && option["currentValue"] != model.as_str()
+                    && !choices.contains(&wire)
+                    && option["currentValue"] != wire.as_str()
                 {
-                    return Err(format!("Antigravity does not offer model \"{model}\". Pick a model from Antigravity's current list and retry."));
+                    let label = kind.label();
+                    return Err(format!("{label} does not offer model \"{model}\". Pick a model from {label}'s current list and retry."));
                 }
                 if kind != Kind::Devin
                     || choices.is_empty()
@@ -463,7 +516,7 @@ impl Protocol {
                 {
                     self.acp.options.push_back((
                         "session/set_config_option",
-                        json!({"sessionId":self.acp.session,"configId":config_id(option),"value":model}),
+                        json!({"sessionId":self.acp.session,"configId":config_id(option),"value":wire}),
                     ));
                 } else if self.acp.stale_model.as_ref() != Some(model) {
                     self.acp.stale_model = Some(model.clone());
@@ -480,7 +533,7 @@ impl Protocol {
                     "session/set_config_option",
                     json!({"sessionId":self.acp.session,"configId":"model","value":model}),
                 ));
-            } else if matches!(kind, Kind::Antigravity | Kind::Devin) {
+            } else if matches!(kind, Kind::Antigravity | Kind::Devin | Kind::Dsh) {
                 // These servers only accept config options they advertised.
             } else {
                 self.acp.options.push_back((
@@ -563,7 +616,7 @@ impl Protocol {
                     value = nearest;
                 }
             }
-            if kind == Kind::Antigravity {
+            if agy_dialect(kind) {
                 let mut choices = Vec::new();
                 config_choices(&option["options"], &mut choices);
                 if !choices.is_empty() && !choices.contains(&value) {
@@ -572,7 +625,7 @@ impl Protocol {
             }
             let mut params =
                 json!({"sessionId":self.acp.session,"configId":config_id,"value":value});
-            if kind == Kind::Antigravity && option["type"] == "boolean" {
+            if agy_dialect(kind) && option["type"] == "boolean" {
                 if !matches!(value.as_str(), "true" | "false") {
                     continue;
                 }
@@ -611,8 +664,13 @@ impl Protocol {
             Stage::Authenticate if matches!(kind, Kind::Cursor | Kind::Grok) => {
                 return self.acp_session(stdin);
             }
-            Stage::Resume | Stage::Load if kind == Kind::Antigravity => {
-                let missing = !timed_out && missing_antigravity_session(detail);
+            Stage::Resume | Stage::Load if agy_dialect(kind) => {
+                let missing = !timed_out
+                    && if kind == Kind::Dsh {
+                        super::dsh::missing_session(detail)
+                    } else {
+                        missing_antigravity_session(detail)
+                    };
                 if !timed_out
                     && self.acp.stage == Stage::Resume
                     && self.acp.antigravity_load
@@ -621,7 +679,8 @@ impl Protocol {
                     return self.acp_send(Stage::Load, "session/load", json!({"sessionId":self.request.provider_id,"cwd":self.request.cwd,"mcpServers":self.mcp_servers()}), stdin);
                 }
                 if missing {
-                    return Err("Antigravity could not find the saved conversation. Start a new Antigravity chat to continue.".into());
+                    let label = kind.label();
+                    return Err(format!("{label} could not find the saved conversation. Start a new {label} chat to continue."));
                 }
             }
             Stage::Resume => {
@@ -678,6 +737,13 @@ impl Protocol {
             _ => {}
         }
         // A JSON-RPC failure is not evidence that the user needs to log in.
+        if kind == Kind::Dsh {
+            return Err(format!(
+                "{}: {}",
+                kind.label(),
+                super::dsh::error_text(detail)
+            ));
+        }
         if kind == Kind::Antigravity && error["code"] == -32000 {
             return Err(format!(
                 "Antigravity: {detail}. Run `agy acp --login` in a terminal to sign in."
@@ -742,7 +808,7 @@ impl Protocol {
                         .unwrap_or_else(|| serde_json::to_string_pretty(tool).unwrap_or_default());
                     let id = v["id"].to_string();
                     let mut permission = request.clone();
-                    if self.request.kind == Kind::Devin
+                    if matches!(self.request.kind, Kind::Devin | Kind::Dsh)
                         && self.request.settings.access != AccessMode::FullAccess
                     {
                         permission["_natsuOneTime"] = true.into();
@@ -758,12 +824,13 @@ impl Protocol {
                         || access == AccessMode::FullAccess
                         || (access == AccessMode::Auto
                             && self.request.kind != Kind::Antigravity
-                            && self.request.kind != Kind::Devin)
+                            && self.request.kind != Kind::Devin
+                            && self.request.kind != Kind::Dsh)
                         || (access == AccessMode::AutoAcceptEdits
                             && if self.request.kind == Kind::Antigravity {
                                 kind == Some("edit")
                             } else {
-                                self.request.kind != Kind::Devin
+                                !matches!(self.request.kind, Kind::Devin | Kind::Dsh)
                                     && !matches!(kind, Some("execute" | "other" | "fetch"))
                             });
                     if self.acp.stage != Stage::Prompt || self.acp.cancelling {
@@ -793,7 +860,7 @@ impl Protocol {
                             id,
                             title,
                             detail,
-                            can_remember: self.request.kind != Kind::Devin
+                            can_remember: !matches!(self.request.kind, Kind::Devin | Kind::Dsh)
                                 && request["options"].as_array().is_some_and(|options| {
                                     options.iter().any(|o| o["kind"] == "allow_always")
                                 }),
@@ -839,7 +906,10 @@ impl Protocol {
         };
         match self.acp.stage {
             Stage::Initialize => {
-                if self.request.kind == Kind::Antigravity {
+                if self.request.kind == Kind::Dsh {
+                    self.acp.dsh_images = super::dsh::accepts_images(result);
+                }
+                if agy_dialect(self.request.kind) {
                     let capabilities = &result["agentCapabilities"];
                     let session = &capabilities["sessionCapabilities"];
                     let supports = |value: &Value| value.is_object() || value == true;
@@ -969,10 +1039,12 @@ impl Protocol {
                 self.acp_next(stdin)?;
             }
             Stage::Prompt => {
-                if matches!(self.request.kind, Kind::Antigravity | Kind::Devin)
-                    && result["stopReason"]
-                        .as_str()
-                        .is_some_and(|reason| !matches!(reason, "end_turn" | "cancelled"))
+                if matches!(
+                    self.request.kind,
+                    Kind::Antigravity | Kind::Devin | Kind::Dsh
+                ) && result["stopReason"]
+                    .as_str()
+                    .is_some_and(|reason| !matches!(reason, "end_turn" | "cancelled"))
                 {
                     return Err(format!(
                         "{} ended the turn ({}).",
@@ -1005,7 +1077,14 @@ impl Protocol {
         Ok(events)
     }
     fn acp_update(&mut self, update: &Value, events: &mut Vec<Event>) {
-        if self.request.kind == Kind::Antigravity {
+        let normalized;
+        let update = if self.request.kind == Kind::Dsh {
+            normalized = super::dsh::normalize_update(update);
+            &normalized
+        } else {
+            update
+        };
+        if agy_dialect(self.request.kind) {
             match update["sessionUpdate"].as_str() {
                 Some("current_mode_update") if update["currentModeId"].is_string() => {
                     self.acp.setup["modes"]["currentModeId"] = update["currentModeId"].clone();
@@ -1729,6 +1808,118 @@ mod tests {
         let plan = last(&mut out);
         assert_eq!(plan["method"], "session/set_mode");
         assert_eq!(plan["params"]["modeId"], "plan");
+    }
+    #[test]
+    fn dsh_selects_route_tuple_models_and_never_sets_a_mode() {
+        let mut p = protocol(Kind::Dsh);
+        p.request.model = Some("deepseek-official/deepseek-v4-flash".into());
+        p.request.settings.plan = true;
+        let mut out = Vec::new();
+        p.acp_start(&mut out).unwrap();
+        let init = last(&mut out);
+        p.acp_frame(
+            json!({"id":init["id"],"result":{"agentCapabilities":{}}}),
+            &mut out,
+        )
+        .unwrap();
+        let new = last(&mut out);
+        assert_eq!(new["method"], "session/new");
+        assert_eq!(new["params"]["mcpServers"], json!([]));
+        let tuple = r#"["deepseek-official","deepseek-v4-flash"]"#;
+        p.acp_frame(json!({"id":new["id"],"result":{"sessionId":"s","configOptions":[
+            {"id":"model","category":"model","currentValue":"[\"deepseek-official\",\"deepseek-v4-pro\"]",
+             "options":[{"value":tuple,"name":"Flash"},{"value":"[\"deepseek-official\",\"deepseek-v4-pro\"]","name":"Pro"}]}
+        ]}}), &mut out).unwrap();
+        let set = last(&mut out);
+        assert_eq!(set["method"], "session/set_config_option");
+        assert_eq!(set["params"]["configId"], "model");
+        assert_eq!(set["params"]["value"], tuple);
+        // dsh offers no mode to switch; the next request is the prompt.
+        p.acp_frame(json!({"id":set["id"],"result":{}}), &mut out)
+            .unwrap();
+        assert_eq!(last(&mut out)["method"], "session/prompt");
+    }
+    #[test]
+    fn dsh_refuses_a_model_it_does_not_offer() {
+        let mut p = protocol(Kind::Dsh);
+        p.request.model = Some("route/gone".into());
+        let result = p.acp_options(&json!({"configOptions":[
+            {"id":"model","category":"model","currentValue":"[\"route\",\"here\"]",
+             "options":[{"value":"[\"route\",\"here\"]","name":"Here"}]}
+        ]}));
+        assert!(result
+            .unwrap_err()
+            .contains("DeepSeek Harness does not offer model"));
+    }
+    #[test]
+    fn dsh_reopens_with_resume_then_falls_back_to_load() {
+        let mut p = protocol(Kind::Dsh);
+        p.request.provider_id = Some("saved".into());
+        let mut out = Vec::new();
+        p.acp_start(&mut out).unwrap();
+        let init = last(&mut out);
+        p.acp_frame(
+            json!({"id":init["id"],"result":{"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}}}),
+            &mut out,
+        )
+        .unwrap();
+        let resume = last(&mut out);
+        assert_eq!(resume["method"], "session/resume");
+        p.acp_failure(
+            &json!({"code":-32601,"message":"Method not found"}),
+            false,
+            &mut out,
+        )
+        .unwrap();
+        let load = last(&mut out);
+        assert_eq!(load["method"], "session/load");
+        let error = p
+            .acp_failure(
+                &json!({"code":-32000,"message":"Session is not resumable"}),
+                false,
+                &mut out,
+            )
+            .unwrap_err();
+        assert!(
+            error.contains("could not find the saved conversation"),
+            "{error}"
+        );
+    }
+    #[test]
+    fn dsh_sends_images_as_paths_unless_the_model_takes_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("shot.png");
+        std::fs::write(&image, [137, 80, 78, 71]).unwrap();
+        let mut p = protocol(Kind::Dsh);
+        p.request.settings.attachments.push(image.clone());
+        let blocks = p.acp_prompt_blocks().unwrap();
+        assert_eq!(blocks[0]["text"], "Hello");
+        assert_eq!(blocks[1]["type"], "text");
+        assert!(blocks[1]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Attached file (read from disk): "));
+        p.acp.dsh_images = true;
+        assert_eq!(p.acp_prompt_blocks().unwrap()[1]["type"], "image");
+    }
+    #[test]
+    fn dsh_unwraps_tool_results_and_asks_before_leaving_the_workspace() {
+        let mut p = protocol(Kind::Dsh);
+        p.acp.stage = Stage::Prompt;
+        p.request.settings.access = AccessMode::AutoAcceptEdits;
+        let mut events = Vec::new();
+        p.acp_update(&json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"Read","kind":"other","rawInput":{"path":"a.rs"}}), &mut events);
+        p.acp_update(&json!({"sessionUpdate":"tool_call_update","toolCallId":"t","status":"completed","content":[{"type":"content","content":{"type":"text","text":"<path>/r/a.rs</path>
+<content>
+fn a() {}
+</content>"}}]}), &mut events);
+        assert_eq!(p.tools["t"].output, "fn a() {}");
+        let mut out = Vec::new();
+        let events = p.frame(json!({"id":7,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"t","kind":"edit"},"options":[{"kind":"allow_once","optionId":"yes"},{"kind":"reject_once","optionId":"no"}]}}), &mut out).unwrap();
+        let Event::Approval(request) = &events[0] else {
+            panic!("dsh asks even in accept-edits mode")
+        };
+        assert!(!request.can_remember);
     }
     #[test]
     fn sparse_permission_requests_keep_the_tool_preview() {
