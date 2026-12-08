@@ -242,7 +242,7 @@ fn process_snapshot() -> Result<HashMap<u32, Process>, String> {
         .collect())
 }
 
-#[cfg(not(windows))]
+#[cfg(any(not(windows), test))]
 fn parse_process(line: &str) -> Option<Process> {
     let mut fields = line.split_whitespace();
     Some(Process {
@@ -540,13 +540,13 @@ mod win {
         }
         let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
         status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-        let memory_pressure = (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then(|| {
-            match status.dwMemoryLoad {
-                0..=89 => 1,
-                90..=94 => 2,
-                _ => 4,
-            }
-        });
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
+        let level = match status.dwMemoryLoad {
+            0..=89 => 1,
+            90..=94 => 2,
+            _ => 4,
+        };
+        let memory_pressure = ok.then_some(level);
         Usage {
             cpu_percent,
             memory_pressure,
