@@ -1,9 +1,80 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { availableParallelism, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const workspace = fileURLToPath(new URL("../", import.meta.url));
+const GiB = 1024 ** 3;
+
+// Cargo already runs one job per CPU. Only cap that when the machine has less
+// than about 1 GiB of memory per CPU, so a large rustc wave cannot exhaust RAM.
+// An explicit CARGO_BUILD_JOBS (or build.jobs in a Cargo config) always wins.
+export function cargoEnv(env = process.env, { cpus = availableParallelism(), memory = totalmem() } = {}) {
+  if (env.CARGO_BUILD_JOBS) return { ...env };
+  const jobs = Math.max(1, Math.min(cpus, Math.floor(memory / GiB)));
+  return jobs < cpus ? { ...env, CARGO_BUILD_JOBS: String(jobs) } : { ...env };
+}
+
+const gpuiManifest = ["--manifest-path", "crates/natsu-gpui/Cargo.toml"];
+// nextest looks for .config/nextest.toml in the workspace root, which for the
+// native workspace is crates/natsu-gpui, so it needs the repository file named.
+const gpuiNextest = ["--config-file", ".config/nextest.toml"];
+
+// The test suites behind check:rust and native:test. Doctests are not run by
+// nextest; none of these crates has one (their only fenced doc blocks are `text`).
+export const testSuites = {
+  tauri: { packages: [], cargoArgs: [], nextestArgs: [], config: [], threads: [] },
+  core: { packages: ["natsu-core"], cargoArgs: [...gpuiManifest, "--locked"], nextestArgs: gpuiNextest, config: [], profile: "native-dev", threads: [] },
+  // Tests compile natsu-gpui unoptimized: 59 s instead of 158 s from scratch and
+  // ~19 s instead of 125 s after an edit, for ~5% slower tests. The app keeps
+  // opt-level 1 (Windows' 1 MB main-thread stack). The override touches only
+  // natsu-gpui, so dependencies are shared with clippy and native:dev.
+  // One process runs every libtest test, and GPUI tests share process state;
+  // nextest runs each test in its own process, so it needs no thread limit.
+  gpui: {
+    packages: ["natsu-gpui"], cargoArgs: [...gpuiManifest, "--locked"], nextestArgs: gpuiNextest,
+    config: ["profile.native-dev.package.natsu-gpui.opt-level=0"], profile: "native-dev", threads: ["--test-threads=1"],
+  },
+};
+
+const configArgs = (config) => [...new Set(config)].flatMap((value) => ["--config", value]);
+
+// Returns the cargo invocations for the requested suites. nextest builds suites
+// that share a workspace and profile once and runs their tests together.
+export function testCommands(names, { nextest, extra = [] } = {}) {
+  const suites = names.map((name) => {
+    const suite = testSuites[name];
+    if (!suite) throw new Error(`Unknown test suite "${name}". Use ${Object.keys(testSuites).join(", ")}.`);
+    return suite;
+  });
+  const packages = (suite) => suite.packages.flatMap((pkg) => ["-p", pkg]);
+  if (!nextest) {
+    return suites.map((suite) => ["test", ...suite.cargoArgs, ...configArgs(suite.config), ...packages(suite),
+      ...(suite.profile ? ["--profile", suite.profile] : []), ...extra,
+      ...(suite.threads.length ? ["--", ...suite.threads] : [])]);
+  }
+  const groups = [];
+  for (const suite of suites) {
+    const key = JSON.stringify([suite.cargoArgs, suite.nextestArgs, suite.profile]);
+    const group = groups.find((group) => group.key === key);
+    if (group) group.suites.push(suite);
+    else groups.push({ key, suites: [suite] });
+  }
+  return groups.map(({ suites: [first, ...rest] }) => ["nextest", "run", ...first.nextestArgs, ...first.cargoArgs,
+    ...configArgs([first, ...rest].flatMap((suite) => suite.config)), ...[first, ...rest].flatMap(packages),
+    ...(first.profile ? ["--cargo-profile", first.profile] : []), ...extra]);
+}
+
+// NATSU_NEXTEST=0 forces cargo test; NATSU_NEXTEST=1 requires cargo-nextest.
+export function useNextest(env = process.env, probe = () => spawnSync("cargo", ["nextest", "--version"], { stdio: "ignore" }).status === 0) {
+  if (env.NATSU_NEXTEST === "0") return false;
+  if (env.NATSU_NEXTEST === "1") {
+    if (!probe()) throw new Error("NATSU_NEXTEST=1 but cargo-nextest is not installed (cargo install cargo-nextest --locked).");
+    return true;
+  }
+  return probe();
+}
 
 function track(child) {
   // Attach immediately: short-lived processes can exit before a caller awaits them.
@@ -24,7 +95,7 @@ export async function startDev({
   debounce = 300,
 } = {}) {
   const bundle = platform === "darwin";
-  const buildEnv = { ...env, CARGO_BUILD_JOBS: env.CARGO_BUILD_JOBS || "1" };
+  const buildEnv = cargoEnv(env);
   const launch = (command, argv, options = {}) => track(spawnProcess(command, argv, {
     cwd: root, env: buildEnv, stdio: "inherit", ...options,
   }));
