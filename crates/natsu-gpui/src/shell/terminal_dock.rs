@@ -225,10 +225,10 @@ impl Shell {
         }
         let cwd = self.terminal_cwd(cx);
         let dock = self.workspace.docks.entry(project.clone()).or_default();
-        dock.add(cwd.clone());
+        dock.add(cwd.clone(), None);
         // The dock stays shut until the terminal moves back out of the panel.
         dock.open = false;
-        let terminal = self.spawn_terminal(cwd, cx);
+        let terminal = self.spawn_terminal(cwd, None, cx);
         self.terminals.entry(project).or_default().push(terminal);
         self.persist(cx);
     }
@@ -904,6 +904,12 @@ impl Shell {
                                     cx.listener(|this, _, window, cx| {
                                         this.new_terminal(window, cx)
                                     }),
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                                        this.open_shell_menu(event.position, window, cx)
+                                    }),
                                 ),
                         )
                     }),
@@ -917,9 +923,18 @@ impl Shell {
                         .gap(px(2.))
                         .pr(px(6.))
                         .child(
-                            icon_button("new-terminal", tr(NEW_TERMINAL_LABEL), "plus").on_click(
-                                cx.listener(|this, _, window, cx| this.new_terminal(window, cx)),
-                            ),
+                            icon_button("new-terminal", tr(NEW_TERMINAL_LABEL), "plus")
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.new_terminal(window, cx)
+                                    }),
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                                        this.open_shell_menu(event.position, window, cx)
+                                    }),
+                                ),
                         )
                         .child(
                             icon_button("move-terminal", tr("Move Terminal"), side)
@@ -947,6 +962,19 @@ impl Shell {
                 )
             })
             .into_any_element()
+    }
+    /// Right-click on `+`: pick `cmd` or PowerShell once, or make one the
+    /// default. Windows is the only platform with a choice to make.
+    fn open_shell_menu(
+        &mut self,
+        at: gpui::Point<gpui::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if cfg!(windows) {
+            cx.stop_propagation();
+            self.open_menu(MenuTarget::TerminalShell, Anchor::Point(at), window, cx);
+        }
     }
     /// UsageFooter's right side: the running-terminal chip, else the
     /// Terminal button.

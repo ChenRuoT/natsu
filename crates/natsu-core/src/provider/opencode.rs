@@ -170,10 +170,9 @@ fn command(request: &Request) -> Result<Command, String> {
     Ok(command)
 }
 fn exec(request: &Request, args: &[&str], cancel: &AtomicBool) -> Result<String, String> {
-    let mut child = command(request)?
-        .args(args)
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    let mut command = command(request)?;
+    command.args(args);
+    let mut child = process::spawn(&mut command).map_err(|e| e.to_string())?;
     let _registration = process::register(child.id());
     let _account = crate::accounts::track(child.id(), request.kind, &request.settings.account);
     let stdout = child.stdout.take().unwrap();
@@ -343,7 +342,7 @@ fn connect(
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     drop(listener);
     let (mut command, password) = serve_command(request, port, v2)?;
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let mut child = process::spawn(&mut command).map_err(|e| e.to_string())?;
     let registration = process::register(child.id());
     let account = crate::accounts::track(child.id(), request.kind, &request.settings.account);
     let stdout = child.stdout.take().unwrap();

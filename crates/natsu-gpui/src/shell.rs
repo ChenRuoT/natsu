@@ -385,6 +385,8 @@ pub(crate) enum MenuTarget {
     TerminalDock,
     /// A dock terminal tab's context menu.
     TerminalTab(usize),
+    /// The dock `+` button's shell picker (Windows).
+    TerminalShell,
     /// The footer chip's list of terminals running a process.
     RunningTerminals,
     /// The footer Actions button's list of saved commands.
@@ -3070,8 +3072,13 @@ impl Shell {
             })
             .unwrap_or_else(|| self.working_copy().to_owned())
     }
-    fn spawn_terminal(&mut self, cwd: String, cx: &mut Context<Self>) -> Entity<Terminal> {
-        let terminal = cx.new(|cx| Terminal::new(cwd, cx));
+    fn spawn_terminal(
+        &mut self,
+        cwd: String,
+        shell: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Entity<Terminal> {
+        let terminal = cx.new(|cx| Terminal::with_shell(cwd, shell, cx));
         self.observations
             .push(cx.subscribe(&terminal, |_, _, _: &TerminalEvent, cx| cx.notify()));
         terminal
@@ -3085,9 +3092,10 @@ impl Shell {
             return;
         };
         let wanted = dock.terminals.clone();
+        let shells: Vec<Option<String>> = (0..wanted.len()).map(|ix| dock.shell_at(ix)).collect();
         let have = self.terminals.get(project).map_or(0, Vec::len);
-        for cwd in wanted.into_iter().skip(have) {
-            let terminal = self.spawn_terminal(cwd, cx);
+        for (cwd, shell) in wanted.into_iter().zip(shells).skip(have) {
+            let terminal = self.spawn_terminal(cwd, shell, cx);
             self.terminals
                 .entry(project.to_owned())
                 .or_default()
@@ -3131,6 +3139,21 @@ impl Shell {
     /// Terminal: New (cmd-`): another terminal in the project's dock, which
     /// opens if it was hidden.
     fn new_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shell = self
+            .workspace
+            .preferences
+            .terminal_shell()
+            .map(str::to_owned);
+        self.new_terminal_with(shell, window, cx);
+    }
+    /// A terminal in the dock running `shell` (`cmd` or `pwsh` on Windows),
+    /// or the default one.
+    fn new_terminal_with(
+        &mut self,
+        shell: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.workspace.project.starts_with("remote://") {
             self.error = Some(tr("Terminals are not available on remote projects.").into());
             cx.notify();
@@ -3150,9 +3173,9 @@ impl Shell {
         let viewport = self.viewport();
         let dock = self.workspace.docks.entry(project.clone()).or_default();
         dock.size = dock.side.clamp(dock.size, viewport);
-        let added = dock.add(cwd.clone());
+        let added = dock.add(cwd.clone(), shell.clone());
         self.dock_tab_scroll.scroll_to_item(added);
-        let terminal = self.spawn_terminal(cwd, cx);
+        let terminal = self.spawn_terminal(cwd, shell, cx);
         self.terminals.entry(project).or_default().push(terminal);
         if self.terminal_in_panel(cx) {
             if let Some(dock) = self.workspace.docks.get_mut(&self.workspace.project) {
@@ -5600,6 +5623,25 @@ impl Shell {
                     MenuStyle::Explorer,
                 )
             }
+            MenuTarget::TerminalShell => {
+                let default = self.workspace.preferences.terminal_shell();
+                (
+                    tr("New terminal").into(),
+                    vec![
+                        MenuAction::new("open-cmd", tr("New Command Prompt")).into(),
+                        MenuAction::new("open-pwsh", tr("New PowerShell")).into(),
+                        crate::popover::MenuItem::Separator,
+                        MenuAction::new("default-cmd", tr("Default: Command Prompt"))
+                            .checked(default == Some("cmd"))
+                            .into(),
+                        MenuAction::new("default-pwsh", tr("Default: PowerShell"))
+                            .checked(default == Some("pwsh"))
+                            .into(),
+                    ],
+                    220.,
+                    MenuStyle::Explorer,
+                )
+            }
             MenuTarget::SessionFilter => (
                 tr("Filter sessions").into(),
                 self.filter_menu_items(cx),
@@ -5915,6 +5957,17 @@ impl Shell {
                 };
                 self.set_dock_side(side, cx);
             }
+            MenuTarget::TerminalShell => match action {
+                "open-cmd" => self.new_terminal_with(Some("cmd".into()), window, cx),
+                "open-pwsh" => self.new_terminal_with(Some("pwsh".into()), window, cx),
+                "default-cmd" | "default-pwsh" => {
+                    let shell = action.trim_start_matches("default-");
+                    self.workspace.preferences.set_terminal_shell(shell);
+                    self.persist(cx);
+                    cx.notify();
+                }
+                _ => {}
+            },
             MenuTarget::SessionFilter => self.change_session_filter(action, cx),
             MenuTarget::SidebarOptions => self.change_sidebar_option(action, cx),
             MenuTarget::Tab(id) => {

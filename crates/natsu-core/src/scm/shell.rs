@@ -1,7 +1,9 @@
 //! GUI-launch environment for git and gh, ported from src-tauri harness.rs.
+#[cfg(not(windows))]
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(not(windows))]
 use std::sync::Mutex;
 #[cfg(not(windows))]
 use std::{process::Stdio, sync::mpsc, time::Duration};
@@ -9,6 +11,7 @@ use std::{process::Stdio, sync::mpsc, time::Duration};
 #[cfg(not(windows))]
 const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[cfg(not(windows))]
 static LOGIN_SHELL_ENV: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 pub(crate) fn dirs_home() -> Option<String> {
@@ -119,12 +122,29 @@ pub(crate) fn resolve_gui_binary(name: &str) -> Option<PathBuf> {
 }
 
 pub(crate) fn gui_search_path() -> String {
-    gui_search_path_from(login_shell_path(), dirs_home(), std::env::var("PATH").ok())
+    // On Windows our inherited PATH leads: it is what the launching terminal
+    // or Explorer really runs (an fnm or nvm shell's node included). The
+    // registry's PATH follows and adds only what was installed since we
+    // started.
+    #[cfg(windows)]
+    {
+        gui_search_path_from(std::env::var("PATH").ok(), dirs_home(), login_shell_path())
+    }
+    #[cfg(not(windows))]
+    {
+        gui_search_path_from(login_shell_path(), dirs_home(), std::env::var("PATH").ok())
+    }
 }
 
 /// `gui_search_path` without ever starting the login shell: its PATH is used
 /// only when something already read it.
 pub(crate) fn cached_gui_search_path() -> String {
+    // Windows has no shell to wait on.
+    #[cfg(windows)]
+    {
+        gui_search_path()
+    }
+    #[cfg(not(windows))]
     gui_search_path_from(
         peek_login_shell_path(&LOGIN_SHELL_ENV),
         dirs_home(),
@@ -176,15 +196,43 @@ fn gui_search_path_from(
         parts.push(r"C:\Program Files\Git\cmd".into());
         parts.push(r"C:\Program Files\nodejs".into());
     }
+    // On Windows the inherited PATH and the registry's are usually the same
+    // list, so joining them doubles it. cmd.exe stops finding commands once
+    // PATH passes ~8 KB, which breaks every npm `.cmd` shim (its `node` goes
+    // missing). Only the first copy of a directory can ever match, so dropping
+    // the rest changes no lookup.
+    dedupe_search_path(&mut parts);
     std::env::join_paths(parts)
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned()
 }
 
+fn dedupe_search_path(parts: &mut Vec<PathBuf>) {
+    let mut seen = std::collections::HashSet::new();
+    parts.retain(|part| {
+        let raw = part.to_string_lossy();
+        let key = if cfg!(windows) {
+            raw.replace('/', "\\")
+                .trim_end_matches('\\')
+                .to_ascii_lowercase()
+        } else {
+            let trimmed = raw.trim_end_matches('/');
+            if trimmed.is_empty() && !raw.is_empty() {
+                "/".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        };
+        !key.is_empty() && seen.insert(key)
+    });
+}
+
 /// Login-shell PATH, HOME/USER/SHELL from passwd, and a UTF-8 locale.
 pub(crate) fn apply_gui_env(cmd: &mut Command) {
     cmd.env("PATH", gui_search_path());
+    #[cfg(windows)]
+    forward_registry_keys(cmd);
     if let Some(id) = passwd_identity() {
         if std::env::var_os("HOME").is_none() {
             cmd.env("HOME", &id.home);
@@ -256,7 +304,64 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
+/// Variables a provider reads from the user's environment that a `setx` after
+/// Natsu started would otherwise hide from it.
+#[cfg(windows)]
+const FORWARDED_KEYS: [&str; 7] = [
+    "AI_GATEWAY_API_KEY",
+    "FX_AI_GATEWAY_API_KEY",
+    "VERCEL_OIDC_TOKEN",
+    "XAI_API_KEY",
+    "GROK_CODE_XAI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "DSH_HOME",
+];
+
+/// Hand a child the registry's value for each key our own environment lacks.
+#[cfg(windows)]
+fn forward_registry_keys(cmd: &mut Command) {
+    for key in FORWARDED_KEYS {
+        if std::env::var_os(key).is_some_and(|value| !value.is_empty()) {
+            continue;
+        }
+        if let Some(value) = registry_env(key) {
+            cmd.env(key, value);
+        }
+    }
+}
+
+/// An environment variable as a process started now would get it: the user's
+/// value first, a system one otherwise. Read on every call, which takes
+/// microseconds, so a CLI installed or a key set after Natsu started counts.
+#[cfg(windows)]
+fn registry_env(name: &str) -> Option<String> {
+    use crate::windows_registry as registry;
+    if name.eq_ignore_ascii_case("PATH") {
+        // Windows builds PATH as the system part, then the user's.
+        let parts: Vec<String> = [
+            registry::machine_environment("Path"),
+            registry::user_environment("Path"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!parts.is_empty()).then(|| parts.join(";"))
+    } else {
+        registry::user_environment(name).or_else(|| registry::machine_environment(name))
+    }
+}
+
 fn login_shell_path() -> Option<String> {
+    #[cfg(windows)]
+    {
+        registry_env("PATH")
+    }
+    #[cfg(not(windows))]
+    login_shell_path_cached()
+}
+
+#[cfg(not(windows))]
+fn login_shell_path_cached() -> Option<String> {
     let mut cache = LOGIN_SHELL_ENV.lock().ok()?;
     if cache.is_none() {
         *cache = Some(load_login_shell_env());
@@ -268,6 +373,7 @@ fn login_shell_path() -> Option<String> {
 }
 
 /// `try_lock`, not `lock`: the read holds the lock while the shell runs.
+#[cfg(not(windows))]
 fn peek_login_shell_path(cache: &Mutex<Option<HashMap<String, String>>>) -> Option<String> {
     let cache = cache.try_lock().ok()?;
     cache
@@ -277,16 +383,8 @@ fn peek_login_shell_path(cache: &Mutex<Option<HashMap<String, String>>>) -> Opti
         .filter(|value| !value.is_empty())
 }
 
+#[cfg(not(windows))]
 fn load_login_shell_env() -> HashMap<String, String> {
-    #[cfg(windows)]
-    {
-        std::env::var("PATH")
-            .ok()
-            .filter(|value| !value.is_empty())
-            .map(|value| HashMap::from([("PATH".to_string(), value)]))
-            .unwrap_or_default()
-    }
-    #[cfg(not(windows))]
     load_unix_login_shell_env()
 }
 
@@ -353,6 +451,39 @@ mod tests {
         assert_eq!(parts[1], PathBuf::from("/inherited/bin"));
         assert!(parts.contains(&PathBuf::from("/home/me/.local/bin")));
         assert!(parts.contains(&PathBuf::from("/opt/homebrew/bin")));
+    }
+
+    #[test]
+    fn search_path_keeps_the_first_copy_of_each_directory() {
+        let join = |dirs: &[&str]| {
+            std::env::join_paths(dirs.iter().map(PathBuf::from))
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let login = join(&["/one", "/two", "/one/"]);
+        let inherited = join(&["/two", "/three", "/one"]);
+        let path = gui_search_path_from(Some(login), None, Some(inherited));
+        let parts: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        let position = |dir: &str| parts.iter().position(|part| part == Path::new(dir));
+        assert_eq!(parts.iter().filter(|p| **p == Path::new("/one")).count(), 1);
+        assert_eq!(parts.iter().filter(|p| **p == Path::new("/two")).count(), 1);
+        assert!(position("/one") < position("/two"));
+        assert!(position("/two") < position("/three"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_path_comes_from_the_registry_and_is_not_doubled() {
+        let fresh = registry_env("PATH").expect("a registry PATH");
+        assert!(fresh.to_ascii_lowercase().contains(r"\system32"), "{fresh}");
+        let path = gui_search_path();
+        let dirs: Vec<String> = std::env::split_paths(&path)
+            .map(|dir| dir.to_string_lossy().to_ascii_lowercase())
+            .collect();
+        let unique: std::collections::HashSet<_> = dirs.iter().collect();
+        assert_eq!(dirs.len(), unique.len(), "a directory appears twice");
+        assert!(dirs.iter().any(|dir| dir.ends_with(r"\system32")));
     }
 
     #[cfg(unix)]

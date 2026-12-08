@@ -31,6 +31,9 @@ pub(crate) struct Preferences {
     /// Terminal tab) or "title" (their own title bar tabs). Empty falls back
     /// to `terminal_in_panel`.
     pub terminal_placement: String,
+    /// The shell new Windows terminals start: `cmd`, `pwsh`, or empty for the
+    /// usual choice (PowerShell when installed).
+    pub terminal_shell: String,
     // Appearance
     /// `system`, `en` or `zh-CN`; `system` follows the desktop app, then the OS.
     pub language: String,
@@ -132,6 +135,7 @@ impl Default for Preferences {
             action_opens_terminal: true,
             terminal_in_panel: false,
             terminal_placement: String::new(),
+            terminal_shell: String::new(),
             language: "system".into(),
             theme: "dark".into(),
             wayland_window_decorations: true,
@@ -201,6 +205,18 @@ impl Preferences {
             _ if self.terminal_in_panel => "panel",
             _ => "bottom",
         }
+    }
+
+    /// The saved default shell, if it is one the `+` menu offers.
+    pub(crate) fn terminal_shell(&self) -> Option<&str> {
+        match self.terminal_shell.as_str() {
+            shell @ ("cmd" | "pwsh") => Some(shell),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set_terminal_shell(&mut self, shell: &str) {
+        self.terminal_shell = shell.to_owned();
     }
 
     pub(crate) fn set_terminal_placement(&mut self, placement: &str) {

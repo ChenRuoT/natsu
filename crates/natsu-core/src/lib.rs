@@ -38,6 +38,8 @@ pub mod usage;
 pub mod user_links;
 pub mod visual;
 pub mod visual_bridge;
+#[cfg(windows)]
+pub mod windows_registry;
 
 pub mod composer;
 pub mod contributions;

@@ -279,9 +279,8 @@ pub(super) fn node_global_bin_dirs(
 
 /// Every place the `dsh` launcher may live beyond PATH: the package managers'
 /// global directories, then the launcher bundled with DeepSeek Harness
-/// Desktop, which needs no Node at all. (The Windows registry entries the
-/// Tauri app also reads are not consulted here; the per-user install
-/// directory is.)
+/// Desktop, which needs no Node at all. On Windows Desktop is found through
+/// its registry entries as well as the default per-user install directory.
 pub(super) fn candidate_launchers() -> Vec<PathBuf> {
     let home = crate::scm::shell::dirs_home().map(PathBuf::from);
     let npmrc = home
@@ -296,17 +295,15 @@ pub(super) fn candidate_launchers() -> Vec<PathBuf> {
             .map(|dir| dir.join("dsh"))
             .collect();
     #[cfg(windows)]
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        candidates.push(
-            local
-                .join("Programs")
-                .join("DeepSeek Harness")
-                .join("resources")
-                .join("runtime")
-                .join("cli")
-                .join("bin")
-                .join("dsh"),
-        );
+    {
+        use crate::windows_registry as registry;
+        // The command directory Desktop registered, then each Apps & Features
+        // install, then the installer's per-user default.
+        candidates.extend(desktop_windows_launchers(
+            registry::user_string(r"Software\DeepSeekHarness\Command", "Directory"),
+            registry::install_locations("DeepSeek Harness"),
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        ));
     }
     #[cfg(target_os = "macos")]
     {
@@ -319,9 +316,63 @@ pub(super) fn candidate_launchers() -> Vec<PathBuf> {
     candidates
 }
 
+/// `command_dir` is the directory Desktop's command manager registered
+/// (`HKCU\Software\DeepSeekHarness\Command\Directory`); `installs` are the
+/// app's install locations from Apps & Features; the last guess is the
+/// installer's per-user default.
+#[cfg(any(windows, test))]
+fn desktop_windows_launchers(
+    command_dir: Option<String>,
+    installs: Vec<PathBuf>,
+    local_app_data: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let launcher = |install: PathBuf| install.join(r"resources\runtime\cli\bin\dsh");
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    candidates.extend(command_dir.map(|dir| PathBuf::from(dir).join("dsh")));
+    candidates.extend(installs.into_iter().map(launcher));
+    candidates.extend(local_app_data.map(|dir| launcher(dir.join(r"Programs\DeepSeek Harness"))));
+    candidates
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_launchers_are_tried_registered_dir_first_default_install_last() {
+        let found = desktop_windows_launchers(
+            Some(r"D:\Tools\dsh-bin".into()),
+            vec![PathBuf::from(r"E:\Apps\DeepSeek Harness")],
+            Some(PathBuf::from(r"C:\Users\me\AppData\Local")),
+        );
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[0].file_name().unwrap(), "dsh");
+        assert!(found[0].starts_with(r"D:\Tools\dsh-bin"), "{found:?}");
+        assert!(
+            found[1].starts_with(r"E:\Apps\DeepSeek Harness"),
+            "{found:?}"
+        );
+        assert!(found[2].to_string_lossy().contains("Programs"), "{found:?}");
+        assert!(desktop_windows_launchers(None, vec![], None).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_package_manager_directories_follow_the_environment() {
+        let env = |name: &str| match name {
+            "APPDATA" => Some(r"C:\Users\me\AppData\Roaming".to_string()),
+            "LOCALAPPDATA" => Some(r"C:\Users\me\AppData\Local".to_string()),
+            "VOLTA_HOME" => Some(r"D:\Volta".to_string()),
+            "NVM_SYMLINK" => Some(r"C:\nvm4w\nodejs".to_string()),
+            _ => None,
+        };
+        let dirs = node_global_bin_dirs(&env, None, Some(r"prefix=D:\node\global"));
+        let has = |dir: &str| dirs.iter().any(|d| d == Path::new(dir));
+        assert!(has(r"D:\node\global"), "{dirs:?}");
+        assert!(has(r"C:\Users\me\AppData\Roaming\npm"), "{dirs:?}");
+        assert!(has(r"D:\Volta\bin"), "{dirs:?}");
+        assert!(has(r"C:\nvm4w\nodejs"), "{dirs:?}");
+    }
 
     #[test]
     fn route_tuples_round_trip_through_model_keys() {
