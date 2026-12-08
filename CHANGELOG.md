@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-alpha.4] - 2026-12-08
+
+### Added
+
+- **Swarm**: multi-round continuation and dynamic write scopes, with board telemetry for each round.
+- **DeepSeek (`dsh`)**: GPUI native and mobile support, with the DeepSeek mark.
+
+### Fixed
+
+- **Harness and native**: ACP and OMP prompts are bounded by idle time instead of a fixed 30-minute limit, so long-running turns that still produce output are no longer cut off.
+
 ## [0.1.0-alpha.3] - 2026-12-08
 
 ### Added
