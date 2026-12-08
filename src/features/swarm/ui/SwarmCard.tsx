@@ -385,6 +385,18 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
               Resume
             </button>
           )}
+          {(run?.status === "finished" || run?.status === "stopped") && actions && !showBoard && (
+            <button
+              type="button"
+              className={secondary}
+              disabled={pending}
+              title="Reopen the swarm and post a follow-up"
+              onClick={() => setShowBoard(true)}
+            >
+              <Play className="size-3" strokeWidth={1.75} />
+              Continue
+            </button>
+          )}
           {run?.status === "active" && actions && (
             <button
               type="button"
@@ -476,6 +488,7 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
               run={run}
               act={actions ? (action, input) => swarm.act(run.id, action, input) : undefined}
               post={actions ? (to, text) => swarm.post(run.id, to, text) : undefined}
+              reopen={actions ? (to, text) => swarm.reopen(run.id, to, text) : undefined}
               extend={actions ? (turns) => swarm.extend(run.id, turns) : undefined}
             />
           )}

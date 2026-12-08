@@ -104,12 +104,15 @@ function list(value: unknown, label: string, max = 64): string[] {
   ];
 }
 
-function settings(value: unknown): Record<string, string> | undefined {
+export function validateModelSettings(
+  value: unknown,
+): Record<string, string> | undefined {
   if (value == null) return undefined;
   if (typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid model settings");
   const entries = Object.entries(value);
   if (entries.length > 32) throw new Error("Invalid model settings");
+  if (!entries.length) return undefined;
   return Object.fromEntries(
     entries.map(([key, entry]) => [
       text(key, "a model setting", 128),
@@ -155,7 +158,7 @@ export function validateSwarmMembers(
       throw new Error(
         `${name} uses ${harness ?? "an unknown harness"} / ${model}, which is not in the available catalog`,
       );
-    const modelSettings = settings(input.modelSettings);
+    const modelSettings = validateModelSettings(input.modelSettings);
     const watches = list(input.watches, `watches for ${name}`, MAX_MEMBERS).map(
       (entry) => entry.toLowerCase(),
     );

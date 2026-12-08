@@ -60,6 +60,8 @@ function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "
   const saved: SwarmRun[] = [];
   /** What a writer's checkout holds when its turn ends. */
   const changed: string[] = [];
+  /** Writers whose checkout currently holds unmerged changes. */
+  const dirty = new Set<string>();
   const host: SwarmHost = {
     session: (id) => session(id),
     sessions: () => [...sessions.values()],
@@ -71,7 +73,7 @@ function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "
           : run.workspace,
     })),
     merge: vi.fn(async () => ({ files: ["src/parse.ts"] })),
-    discard: vi.fn(async () => true),
+    discard: vi.fn(async (_run, entry, onlyIfUnchanged) => !onlyIfUnchanged || !dirty.has(entry.name)),
     changes: vi.fn(async () => changed),
     submit: vi.fn((id, text, done) => {
       turns.push({ id, text, done });
@@ -104,7 +106,7 @@ function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "
     turns.splice(turns.indexOf(turn), 1);
     turn.done({ status: "completed", text });
   };
-  return { engine, host, store, turns, saved, run, pending, finish, changed, session: sessions };
+  return { engine, host, store, turns, saved, run, pending, finish, changed, dirty, session: sessions };
 }
 
 describe("Swarm engine", () => {
@@ -180,12 +182,14 @@ describe("Swarm engine", () => {
     });
     await flush();
     const [parser, format] = swarm.run().members;
+    swarm.dirty.add("format");
     swarm.finish(parser.sessionId, "Parser done. @lead");
     swarm.finish(format.sessionId, "Formatter done. @lead");
     await flush();
     await expect(swarm.engine.act("plan", "merge", { member: "parser" })).resolves.toMatchObject({
       note: "/repo now holds parser's changes. format has a checkout created before this merge, which does not hold them.",
     });
+    swarm.dirty.delete("format");
     await expect(swarm.engine.act("plan", "merge", { member: "format" })).resolves.toMatchObject({
       note: "/repo now holds format's changes with everything merged before. No other member has a checkout of its own.",
     });
@@ -345,5 +349,228 @@ describe("Swarm engine", () => {
     } as unknown as Session);
     expect(sharedSwarm.engine.submissionError("outsider-shared")).toContain("active swarm");
     expect(sharedSwarm.engine.submissionError("outsider-shared", false, true)).toBeNull();
+  });
+
+  it("reopens a finished or stopped swarm with fresh control, budget top-up, and preserved members", async () => {
+    const swarm = fixture();
+    await swarm.engine.start("lead", "plan", { ...proposal, limits: { active: 2, turns: 4 } });
+    await flush();
+    const parser = swarm.run().members[0];
+    const review = swarm.run().members[1];
+    swarm.finish(parser.sessionId, "Done round 1. @lead");
+    await flush();
+    swarm.finish(review.sessionId, "Looks good. @lead");
+    await flush();
+    await swarm.engine.act("plan", "merge", { member: "parser" });
+    await swarm.engine.act("plan", "finish", {});
+    expect(swarm.run().status).toBe("finished");
+    expect(Object.keys(swarm.run().requests).length).toBeGreaterThan(0);
+
+    const epochBefore = swarm.run().epoch;
+    const turnsBefore = swarm.run().limits.turns;
+    await swarm.engine.reopen("plan", ["lead"], "Now add edge-case handling");
+    await flush();
+    expect(swarm.run().status).toBe("active");
+    expect(swarm.run().epoch).not.toBe(epochBefore);
+    expect(swarm.run().limits.turns).toBe(turnsBefore + 20);
+    expect(swarm.run().requests).toEqual({});
+    expect(swarm.store.enable).toHaveBeenCalledTimes(2);
+    expect(swarm.host.stop).toHaveBeenCalledWith("lead");
+    expect(swarm.run().members[0].sessionId).toBe(parser.sessionId);
+    expect(swarm.pending("lead").at(-1)?.text).toContain("Now add edge-case handling");
+
+    // Stopping mid-turn and reopening resets swarm-stopped members to idle without
+    // re-firing pre-stop tasks when only the lead is addressed.
+    await swarm.engine.post("plan", ["parser"], "Work on edge cases");
+    await flush();
+    expect(swarm.run().members[0].state).toBe("running");
+    await swarm.engine.stop("plan");
+    expect(swarm.run().status).toBe("stopped");
+    expect(swarm.run().members[0]).toMatchObject({
+      state: "stopped",
+      stoppedBy: "lead",
+      note: "The swarm was stopped.",
+    });
+
+    const parserTurnsBefore = swarm.pending(parser.sessionId).length;
+    await swarm.engine.reopen("plan", ["lead"], "Let's try another approach");
+    await flush();
+    expect(swarm.run().status).toBe("active");
+    expect(swarm.run().members[0].state).toBe("idle");
+    // Only the lead woke; parser did not spuriously re-run the pre-stop task.
+    expect(swarm.pending(parser.sessionId)).toHaveLength(parserTurnsBefore);
+    expect(swarm.pending("lead").at(-1)?.text).toContain("Let's try another approach");
+  });
+
+  it("persists preferences on board and accepts modelSettings on add", async () => {
+    const swarm = fixture();
+    const preferences = {
+      kinds: {
+        execute: {
+          harness: "codex" as const,
+          model: "gpt",
+          name: "GPT",
+          modelSettings: { reasoning: "high" },
+        },
+      },
+    };
+    await swarm.engine.start("lead", "plan", { ...proposal, preferences });
+    await flush();
+    const board = (await swarm.engine.handle("lead", "b1", "board", {})) as {
+      preferences?: typeof preferences;
+    };
+    expect(board.preferences).toEqual(preferences);
+
+    await expect(
+      swarm.engine.handle("lead", "add-1", "add", {
+        name: "tests",
+        role: "Writes unit tests",
+        brief: "Cover edge cases",
+        harness: "codex",
+        model: "gpt",
+        modelSettings: { reasoning: "high" },
+        files: ["tests"],
+        wake: false,
+      }),
+    ).resolves.toMatchObject({ name: "tests" });
+    expect(swarm.run().members.find((entry) => entry.name === "tests")?.modelSettings).toEqual({
+      reasoning: "high",
+    });
+    await expect(
+      swarm.engine.handle("lead", "add-bad", "add", {
+        name: "bad",
+        role: "Bad settings",
+        brief: "Should fail",
+        harness: "codex",
+        model: "gpt",
+        modelSettings: "not-an-object",
+        files: [],
+      }),
+    ).rejects.toThrow(/Invalid model settings/);
+  });
+
+  it("rescopes an idle clean member and blocks busy, overlapping, or dirty rescopes", async () => {
+    const swarm = fixture();
+    await swarm.engine.start("lead", "plan", proposal);
+    await flush();
+    const parser = swarm.run().members[0];
+
+    // Refused while running.
+    await expect(
+      swarm.engine.handle("lead", "sc-busy", "scope", { member: "parser", files: ["src/lexer.ts"] }),
+    ).rejects.toThrow(/running/);
+
+    swarm.finish(parser.sessionId, "Checked code.");
+    await flush();
+
+    // Refused while dirty.
+    swarm.dirty.add("parser");
+    await expect(
+      swarm.engine.handle("lead", "sc-dirty", "scope", { member: "parser", files: ["src/lexer.ts"] }),
+    ).rejects.toThrow(/unmerged changes/);
+
+    // Allowed once clean: recycles stale worktree and updates files/scopes.
+    swarm.dirty.delete("parser");
+    await expect(
+      swarm.engine.handle("lead", "sc-ok", "scope", { member: "parser", files: ["src/lexer.ts"] }),
+    ).resolves.toEqual({ member: "parser", files: ["src/lexer.ts"] });
+    expect(swarm.run().members[0]).toMatchObject({
+      files: ["src/lexer.ts"],
+      scopes: ["/repo/src/lexer.ts"],
+      workspace: undefined,
+      writeScopes: undefined,
+    });
+
+    // Overlapping scope with another live member is rejected.
+    await expect(
+      swarm.engine.handle("lead", "sc-overlap", "scope", { member: "review", files: ["src/lexer.ts"] }),
+    ).rejects.toThrow(/already writes/);
+
+    // Read-only member can be promoted to writer, and writer can become read-only.
+    await expect(
+      swarm.engine.handle("lead", "sc-promote", "scope", { member: "review", files: ["docs"] }),
+    ).resolves.toEqual({ member: "review", files: ["docs"] });
+    await expect(
+      swarm.engine.handle("lead", "sc-ro", "scope", { member: "parser", files: [] }),
+    ).resolves.toEqual({ member: "parser", files: [], readOnly: true });
+    expect(swarm.run().members[0].files).toEqual([]);
+  });
+
+  it("recycles clean idle sibling checkouts on merge while preserving dirty ones", async () => {
+    const swarm = fixture();
+    await swarm.engine.start("lead", "plan", {
+      ...proposal,
+      members: [
+        proposal.members[0],
+        {
+          ...proposal.members[0],
+          name: "clean",
+          role: "Clean idle writer",
+          brief: "Inspect src/clean.ts",
+          files: ["src/clean.ts"],
+        },
+        {
+          ...proposal.members[0],
+          name: "dirty",
+          role: "Dirty idle writer",
+          brief: "Edit src/dirty.ts",
+          files: ["src/dirty.ts"],
+        },
+      ],
+    });
+    await flush();
+    const [parser, clean, dirty] = swarm.run().members;
+    swarm.dirty.add("dirty");
+    swarm.finish(parser.sessionId, "Parser done. @lead");
+    swarm.finish(clean.sessionId, "Only read files, no edits. @lead");
+    swarm.finish(dirty.sessionId, "Edited src/dirty.ts. @lead");
+    await flush();
+
+    await expect(swarm.engine.act("plan", "merge", { member: "parser" })).resolves.toMatchObject({
+      merged: true,
+      refreshed: ["clean"],
+      note: "/repo now holds parser's changes. dirty has a checkout created before this merge, which does not hold them.",
+    });
+    expect(swarm.run().members.find((entry) => entry.name === "clean")?.workspace).toBeUndefined();
+    expect(swarm.run().members.find((entry) => entry.name === "dirty")?.workspace).toBeDefined();
+  });
+
+  it("reports member contextPercent on board and rolls request receipts past 500 commands", async () => {
+    const swarm = fixture();
+    await swarm.engine.start("lead", "plan", proposal);
+    await flush();
+    const parser = swarm.run().members[0];
+    swarm.session.set(parser.sessionId, {
+      id: parser.sessionId,
+      cwd: "/repo",
+      title: "parser",
+      harness: "codex",
+      blocks: [],
+      busy: false,
+      context: { used: 120_000, window: 200_000 },
+    } as unknown as Session);
+
+    const board = (await swarm.engine.handle("lead", "b-ctx", "board", {})) as {
+      members: { name: string; contextPercent?: number }[];
+    };
+    expect(board.members.find((entry) => entry.name === "parser")?.contextPercent).toBe(60);
+    expect(board.members.find((entry) => entry.name === "review")?.contextPercent).toBeUndefined();
+
+    // Seed 520 prior receipts and ensure commands keep succeeding with a rolling window <= 500.
+    const seeded = Object.fromEntries(
+      Array.from({ length: 520 }, (_, i) => [`old-${i}`, { signature: "s", result: { ok: true } }]),
+    );
+    (swarm.run() as { requests: Record<string, { signature: string; result: unknown }> }).requests =
+      seeded;
+    await expect(
+      swarm.engine.handle("lead", "req-fresh", "post", {
+        to: ["review"],
+        text: "Still working past 500 commands",
+        quiet: true,
+      }),
+    ).resolves.toMatchObject({ n: expect.any(Number) });
+    expect(Object.keys(swarm.run().requests).length).toBe(500);
+    expect(swarm.run().requests["req-fresh"]).toBeDefined();
+    expect(swarm.run().requests["old-0"]).toBeUndefined();
   });
 });

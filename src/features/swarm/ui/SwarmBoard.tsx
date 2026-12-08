@@ -130,6 +130,7 @@ export function SwarmBoard({
   run,
   act,
   post,
+  reopen,
   extend,
 }: {
   run: SwarmRun;
@@ -137,6 +138,8 @@ export function SwarmBoard({
   act?: (action: string, input: Record<string, unknown>) => Promise<unknown>;
   /** Post to the board as the user. */
   post?: (to: string[], text: string) => Promise<void>;
+  /** Reopen a finished or stopped swarm with a follow-up user post. */
+  reopen?: (to: string[], text: string) => Promise<void>;
   /** Raise the turn budget. */
   extend?: (turns: number) => Promise<void>;
 }) {
@@ -149,6 +152,7 @@ export function SwarmBoard({
   const [goto, setGoto] = useState<{ n: number; tick: number } | null>(null);
   const list = useRef<HTMLOListElement>(null);
   const active = run.status === "active";
+  const canContinue = (run.status === "finished" || run.status === "stopped") && !!reopen;
   const members = run.members;
   const posts = filter
     ? run.posts.filter(
@@ -205,9 +209,10 @@ export function SwarmBoard({
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!post || !draft.trim()) return;
+    const send = active ? post : canContinue ? reopen : undefined;
+    if (!send || !draft.trim()) return;
     void perform(async () => {
-      await post([recipient], draft.trim());
+      await send([recipient], draft.trim());
       setDraft("");
     });
   };
@@ -403,7 +408,7 @@ export function SwarmBoard({
           )}
         </div>
       </div>
-      {active && post && (
+      {((active && post) || canContinue) && (
         <form onSubmit={submit} className="flex min-w-0 items-center gap-1.5 border-t border-stroke px-2 py-1.5">
           <select
             aria-label="Recipient"
@@ -421,8 +426,8 @@ export function SwarmBoard({
             ))}
           </select>
           <input
-            aria-label="Post to the board"
-            placeholder="Post to the board…"
+            aria-label={canContinue ? "Continue this swarm" : "Post to the board"}
+            placeholder={canContinue ? "Continue this swarm…" : "Post to the board…"}
             value={draft}
             disabled={pending}
             maxLength={20_000}
@@ -434,7 +439,7 @@ export function SwarmBoard({
             disabled={pending || !draft.trim()}
             className="h-7 shrink-0 rounded-md bg-content px-2.5 text-[11px] font-medium text-background-base hover:bg-content/80 disabled:opacity-35"
           >
-            Post
+            {canContinue ? "Continue" : "Post"}
           </button>
         </form>
       )}

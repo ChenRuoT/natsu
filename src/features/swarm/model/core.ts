@@ -463,10 +463,18 @@ export function leadRuntime(
   const act = control.mcp
     ? `Act through the natsu_swarm MCP tool "swarm" with {"action": ..., "input": {...}}; {"action":"help"} lists every field.`
     : `Act with ${control.command} ACTION --json '{...}'; ${control.command} help lists every field. Each call prints one JSON line; if it failed after reaching Natsu, retry with the requestId it returned.${control.note ?? ""}`;
+  const hasPreferences = Boolean(
+    run.preferences &&
+      (Object.keys(run.preferences.kinds).length > 0 ||
+        Object.keys(run.preferences.specialties ?? {}).length > 0),
+  );
   return [
     "<natsu_swarm>",
     `You lead the Natsu Swarm "${run.title}". Members are CLI agents, ${sharedFolder(run) ? "all working in your folder" : "each in its own checkout"}, talking on a shared board. You decide how the work is divided, who talks to whom, when a result is good enough and when the swarm is done. Nothing else is decided for you.`,
-    `- ${act} Actions: board, post, add, ${sharedFolder(run) ? "" : "merge, "}steer, stop, retire, respond, answer, finish.`,
+    `- ${act} Actions: board, post, add, scope, ${sharedFolder(run) ? "" : "merge, "}steer, stop, retire, respond, answer, finish.`,
+    hasPreferences
+      ? "- The user configured model preferences for roles/specialties; check board.preferences as guidance when calling add (you may pass modelSettings too)."
+      : "",
     "- A post wakes the members it reaches, unless it is quiet or mentions nobody. A member's final reply is its post; a member that watches another receives all of its posts.",
     "- You are woken when a post mentions @lead, when Natsu stops a member or one needs your approval or answer, and when the swarm goes quiet with posts you have not seen. Each wake starts with a status line and those posts.",
     run.boardFile ? `- The whole board is the file ${run.boardFile}.` : "",

@@ -285,23 +285,29 @@ spent), and when the swarm goes quiet with posts you have not read.
 
 Actions, with the JSON object each one takes:
   board    {"after":0}
-           Members (state, checkout, pending approvals or questions), the
-           posts after #after, and the harness/model IDs you may add. The
-           whole board is also a Markdown file whose path every turn shows.
+           Members (state, checkout, contextPercent when reported, pending
+           approvals or questions), the posts after #after, the harness/model
+           IDs you may add, and preferences (if configured). The whole board
+           is also a Markdown file whose path every turn shows.
   post     {"to":["parser","all"],"text":"...","quiet":false}
            Post as the lead. It wakes the members it reaches unless quiet;
            a member Natsu or you stopped wakes again only when your post
            names it.
   add      {"name":"tests","role":"One line","brief":"First post",
-            "harness":"<id>","model":"<id>","files":["tests"],
-            "watches":["parser"],"wake":true}
+            "harness":"<id>","model":"<id>","modelSettings":{"reasoning":"high"},
+            "files":["tests"],"watches":["parser"],"wake":true}
            A new member. "files" is its write scope relative to the checkout
            ([] for read-only); no two members write the same file. A writer
            gets its own checkout; a read-only member reads yours.
+  scope    {"member":"parser","files":["src/lexer.ts"]}
+           Change an idle member's write scope ([] for read-only). Refused
+           while the member is busy, holds unmerged changes, or overlaps
+           another live member's files.
   merge    {"member":"parser","force":false}
-           Bring a member's checkout into yours. Refused while someone who
-           watches it has not finished a turn since its latest post, unless
-           force is true.
+           Bring a member's checkout into yours and recycle clean idle
+           checkouts of other writers so their next turn starts up to date.
+           Refused while someone who watches it has not finished a turn since
+           its latest post, unless force is true.
   steer    {"member":"parser","text":"..."}
            Redirect a member during its turn. Between turns, post instead.
   stop     {"member":"parser"}   End a member's current turn.
@@ -329,8 +335,9 @@ Natsu sets NATSU_CONTROL_ENDPOINT and NATSU_CONTROL_TOKEN for your process
 only. They are already in your environment; never print them.
 "#;
 
-const SWARM_ACTIONS: [&str; 10] = [
-    "board", "post", "add", "merge", "steer", "stop", "retire", "respond", "answer", "finish",
+const SWARM_ACTIONS: [&str; 11] = [
+    "board", "post", "add", "scope", "merge", "steer", "stop", "retire", "respond", "answer",
+    "finish",
 ];
 
 /// Which client this invocation is: each has its own actions and help, and

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { HarnessId, Session } from "../../sessions/model/session";
+import { contextPercent } from "../../sessions/model/contextUsage";
 import type {
   ApprovalDecision,
   HarnessEvent,
@@ -36,14 +37,21 @@ import {
   meter,
   nextTurns,
   readOnly,
+  remainingTurns,
   replyPost,
   sharedFolder,
   USER,
   wakes,
+  wanted,
   validHandle,
   type LeadEvent,
 } from "./core";
-import { validateLimits, validateSwarmMembers, type SwarmProposal } from "./plan";
+import {
+  validateLimits,
+  validateModelSettings,
+  validateSwarmMembers,
+  type SwarmProposal,
+} from "./plan";
 import type {
   MemberState,
   StopKind,
@@ -151,11 +159,17 @@ function strings(value: unknown, label: string, max = 64): string[] {
   return [...new Set(value.map((item) => text(item, label, 512)))];
 }
 
+/** Keep the most recent receipts so long multi-round swarms never hit a hard cap. */
+const MAX_RECEIPTS = 500;
+/** Minimum remaining turn budget guaranteed when continuing a finished/stopped swarm. */
+const REOPEN_TURNS = 20;
+
 /** Unknown fields fail loudly instead of silently changing an action. */
 const FIELDS = new Map<string, string[]>([
   ["board", ["after"]],
   ["post", ["to", "text", "quiet"]],
-  ["add", ["name", "role", "brief", "harness", "model", "files", "watches", "wake"]],
+  ["add", ["name", "role", "brief", "harness", "model", "modelSettings", "files", "watches", "wake"]],
+  ["scope", ["member", "files"]],
   ["merge", ["member", "force"]],
   ["steer", ["member", "text"]],
   ["stop", ["member"]],
@@ -340,7 +354,10 @@ export class SwarmEngine {
 
   private async writeBoard(run: SwarmRun) {
     const signature = `${run.posts.length}|${run.members
-      .map((entry) => `${entry.name}:${entry.state}:${entry.workspace?.checkoutCwd ?? ""}`)
+      .map(
+        (entry) =>
+          `${entry.name}:${entry.state}:${entry.files.join(";")}:${entry.workspace?.checkoutCwd ?? ""}`,
+      )
       .join(",")}`;
     if (this.boards.get(run.id) === signature) return;
     try {
@@ -462,6 +479,7 @@ export class SwarmEngine {
         status: "active",
         limits,
         choices,
+        ...(proposal.preferences ? { preferences: proposal.preferences } : {}),
         members,
         posts: [],
         turns: 0,
@@ -897,6 +915,121 @@ export class SwarmEngine {
     this.sync();
   }
 
+  /**
+   * Continue a finished or stopped swarm with a follow-up user post.
+   * Re-grants lead control, tops up turn budget if low, keeps member
+   * conversations/history, and wakes the addressed recipient(s).
+   */
+  async reopen(runId: string, to: string[], body: string) {
+    const initial = this.run(runId);
+    if (!initial || (initial.status !== "finished" && initial.status !== "stopped"))
+      throw new Error("Only a finished or stopped swarm can be continued");
+    if (this.starting.has(initial.leadId))
+      throw new Error("The swarm is already starting");
+    this.starting.add(initial.leadId);
+    try {
+      const run = this.run(runId);
+      if (!run || (run.status !== "finished" && run.status !== "stopped"))
+        throw new Error("Only a finished or stopped swarm can be continued");
+      const host = this.requireHost();
+      const lead = host.session(run.leadId);
+      if (!lead) throw new Error("The lead session is unavailable");
+      if (lead.busy)
+        throw new Error("Wait for the lead's turn to finish before continuing");
+      const checkout = lead.worktreeCwd ?? lead.cwd;
+      if (!sameCheckout(checkout, run.workspace.checkoutCwd))
+        throw new Error("Return the lead to its checkout before continuing");
+      if (this.forLead(run.leadId))
+        throw new Error("Stop the current swarm before continuing another");
+      if (run.members.some(busy))
+        throw new Error("Wait for members to stop before continuing");
+      if (sharedFolder(run)) {
+        const blocker = host
+          .sessions()
+          .find(
+            (session) =>
+              session.id !== run.leadId &&
+              session.busy &&
+              sameCheckout(session.worktreeCwd ?? session.cwd, checkout),
+          );
+        if (blocker)
+          throw new Error(
+            `"${blocker.title.trim() || blocker.id}" is still running in this checkout. Stop it before continuing the swarm.`,
+          );
+      }
+      const targets = to.length ? to : [LEAD];
+      // Validate recipients, text, and board limits before touching control grants.
+      addPost(run, USER, { to: targets, text: body }, this.clock());
+      const cli = await this.store.enable(
+        run.leadId,
+        run.workspace.checkoutCwd,
+        sharedFolder(run),
+      );
+      try {
+        await host.stop(run.leadId);
+        const latest = this.run(runId)!;
+        const now = this.clock();
+        const limits =
+          remainingTurns(latest) < REOPEN_TURNS
+            ? { ...latest.limits, turns: latest.limits.turns + REOPEN_TURNS }
+            : latest.limits;
+        const priorPosts = latest.posts.length;
+        const members = latest.members.map((entry) => {
+          if (
+            entry.state === "stopped" &&
+            entry.stoppedBy === "lead" &&
+            entry.note === "The swarm was stopped."
+          ) {
+            return {
+              ...entry,
+              state: "idle" as const,
+              stoppedBy: undefined,
+              stoppedAt: undefined,
+              note: undefined,
+              retry: undefined,
+              seen: Math.max(entry.seen, priorPosts),
+            };
+          }
+          if (entry.state === "idle" && wanted(latest, entry)) {
+            return {
+              ...entry,
+              retry: undefined,
+              seen: Math.max(entry.seen, priorPosts),
+            };
+          }
+          return entry;
+        });
+        let next: SwarmRun = {
+          ...latest,
+          status: "active",
+          error: undefined,
+          limits,
+          cli,
+          epoch: crypto.randomUUID(),
+          leadSeen: priorPosts,
+          announced: latest.announced.filter((key) => !key.startsWith("budget:")),
+          requests: {},
+          members,
+        };
+        next = addPost(next, USER, { to: targets, text: body }, now);
+        if (!next.boardFile) {
+          next = {
+            ...next,
+            boardFile: await this.store.board(next.id, boardMarkdown(next)),
+          };
+        }
+        await this.commit(next);
+      } catch (error) {
+        await this.store.disable(run.leadId).catch(() => undefined);
+        throw error;
+      }
+      void this.pump();
+      this.sync();
+    } finally {
+      this.starting.delete(initial.leadId);
+    }
+  }
+
   /** Stop the swarm. Unchanged checkouts are removed; changed ones are kept. */
   async stop(runId: string) {
     const run = this.run(runId);
@@ -1119,8 +1252,6 @@ export class SwarmEngine {
         if (!run) throw new Error("This swarm no longer exists.");
         if (action === "board") return this.boardView(run, input);
         if (run.status !== "active") throw new Error(inactive(run));
-        if (Object.keys(run.requests).length >= 1000)
-          throw new Error("This swarm reached its command limit. Finish it and start another.");
         return this.execute(run.id, action, input, requestId, signature);
       });
     this.actions = result.then(
@@ -1155,6 +1286,7 @@ export class SwarmEngine {
       boardFile: run.boardFile,
       members: run.members.map((entry) => {
         const needsInput = this.pendingInput(entry);
+        const ctxPercent = contextPercent(this.host?.session(entry.sessionId)?.context);
         return {
           name: entry.name,
           role: entry.role,
@@ -1164,6 +1296,7 @@ export class SwarmEngine {
           ...(entry.watches.length ? { watches: entry.watches } : {}),
           state: entry.state,
           turns: entry.turns,
+          ...(ctxPercent != null ? { contextPercent: ctxPercent } : {}),
           ...(entry.workspace && !readOnly(entry) ? { checkout: entry.workspace.checkoutCwd } : {}),
           ...(entry.stoppedBy ? { stoppedBy: entry.stoppedBy, note: entry.note } : {}),
           ...(needsInput ? { needsInput } : {}),
@@ -1177,6 +1310,7 @@ export class SwarmEngine {
             : post,
         ),
       choices: run.choices,
+      ...(run.preferences ? { preferences: run.preferences } : {}),
     };
   }
 
@@ -1190,10 +1324,14 @@ export class SwarmEngine {
     const host = this.requireHost();
     const now = () => this.run(runId)!;
     const record = async (next: SwarmRun, result: unknown) => {
-      await this.commit({
-        ...next,
-        requests: { ...next.requests, [requestId]: { signature, result } },
-      });
+      const entries = Object.entries(next.requests);
+      const kept =
+        entries.length >= MAX_RECEIPTS ? entries.slice(-(MAX_RECEIPTS - 1)) : entries;
+      const requests = Object.fromEntries([
+        ...kept,
+        [requestId, { signature, result }],
+      ]);
+      await this.commit({ ...next, requests });
       return result;
     };
     const target = () => {
@@ -1230,6 +1368,7 @@ export class SwarmEngine {
           );
         if (!host.choices().some((choice) => choice.harness === harness && choice.models.some((entry) => entry.id === model)))
           throw new Error(`${harness}/${model} is not available right now.`);
+        const modelSettings = validateModelSettings(input.modelSettings);
         const files = strings(input.files ?? [], "files").map((path) =>
           projectRelativeScope(path, run.workspace.checkoutCwd, name),
         );
@@ -1252,6 +1391,7 @@ export class SwarmEngine {
           role: text(input.role, "role", 160),
           harness,
           model,
+          ...(modelSettings ? { modelSettings } : {}),
           files,
           scopes,
           watches,
@@ -1267,6 +1407,55 @@ export class SwarmEngine {
           this.clock(),
         );
         return record(next, { name, n: next.posts.length, ...(files.length ? {} : { readOnly: true }) });
+      }
+      case "scope": {
+        const found = target();
+        if (!live(found)) throw new Error(`${found.name} is retired.`);
+        if (busy(found))
+          throw new Error(
+            `${found.name} is ${found.state}. Wait for its turn or merge to finish before changing its files.`,
+          );
+        if (found.state === "stopped" && found.stoppedBy === "boundary")
+          throw new Error(
+            `${found.name} was stopped at a boundary (${found.note}). Post to it so it can correct its checkout, or retire it.`,
+          );
+        const run = now();
+        const files = strings(input.files ?? [], "files").map((path) =>
+          projectRelativeScope(path, run.workspace.checkoutCwd, found.name),
+        );
+        const scopes = files.length
+          ? await this.store.scopes(run.workspace.checkoutCwd, files)
+          : [];
+        const owner = now().members.find(
+          (entry) =>
+            live(entry) &&
+            entry.name !== found.name &&
+            entry.scopes.length &&
+            scopes.length &&
+            scopesOverlap(entry.scopes, scopes),
+        );
+        if (owner)
+          throw new Error(
+            `${owner.name} already writes ${owner.files.join(", ")}. Each file has one owner: choose other files, change ${owner.name}'s files, or retire ${owner.name} first.`,
+          );
+        if (!sharedFolder(now()) && !readOnly(found) && found.workspace) {
+          const cleaned = await this.discardIfUnchanged(runId, found.name);
+          if (!cleaned)
+            throw new Error(
+              `${found.name} has unmerged changes in ${found.workspace.checkoutCwd}. Merge or retire it before changing its files.`,
+            );
+        }
+        const next = withMember(now(), found.name, {
+          files,
+          scopes,
+          writeScopes: undefined,
+          workspace: undefined,
+        });
+        return record(next, {
+          member: found.name,
+          files,
+          ...(files.length ? {} : { readOnly: true }),
+        });
       }
       case "merge": {
         const found = target();
@@ -1308,6 +1497,32 @@ export class SwarmEngine {
         try {
           const merged = await host.merge(now(), member(now(), found.name)!);
           const cleaned = await host.discard(now(), member(now(), found.name)!, false).catch(() => false);
+          // Recycle clean checkouts of other idle writers so their next turn
+          // starts from the newly merged lead checkout instead of a stale one.
+          const refreshed: string[] = [];
+          const candidates = now().members.filter(
+            (entry) =>
+              live(entry) &&
+              entry.name !== found.name &&
+              entry.state === "idle" &&
+              !wanted(now(), entry) &&
+              !readOnly(entry) &&
+              entry.workspace,
+          );
+          for (const other of candidates) {
+            const currentOther = member(now(), other.name);
+            if (!currentOther || currentOther.state !== "idle" || !currentOther.workspace)
+              continue;
+            await this.commit(withMember(now(), other.name, { state: "merging" }));
+            try {
+              if (await this.discardIfUnchanged(runId, other.name))
+                refreshed.push(other.name);
+            } finally {
+              const afterOther = member(now(), other.name);
+              if (afterOther?.state === "merging")
+                await this.commit(withMember(now(), other.name, { state: "idle" }));
+            }
+          }
           // Checks a member ran in its own checkout say nothing about the
           // combination, so say which checkouts this merge did not reach.
           const apart = now()
@@ -1324,6 +1539,7 @@ export class SwarmEngine {
               merged: true,
               files: merged.files,
               ...(cleaned ? {} : { kept: found.workspace.checkoutCwd }),
+              ...(refreshed.length ? { refreshed } : {}),
               note: apart.length
                 ? `${now().workspace.checkoutCwd} now holds ${found.name}'s changes. ${apart.join(", ")} ${apart.length === 1 ? "has a checkout" : "have checkouts"} created before this merge, which ${apart.length === 1 ? "does" : "do"} not hold them.`
                 : `${now().workspace.checkoutCwd} now holds ${found.name}'s changes with everything merged before. No other member has a checkout of its own.`,

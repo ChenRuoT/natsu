@@ -276,8 +276,20 @@ describe("Swarm core", () => {
     expect(memberTurn(shared, shared.members[0], { now: at })).toContain("in the project folder /repo");
     const runtime = leadRuntime(shared, { command: "natsu swarm", mcp: false });
     expect(runtime).toContain("nothing to merge");
+    expect(runtime).toContain("add, scope,");
     expect(runtime).not.toContain("merge, steer");
+    expect(runtime).not.toContain("board.preferences");
     expect(leadRuntime(run, { command: "natsu swarm", mcp: false })).toContain("merge, steer");
+    const withPrefs = leadRuntime(
+      {
+        ...run,
+        preferences: {
+          kinds: { execute: { harness: "codex", model: "gpt", name: "GPT" } },
+        },
+      },
+      { command: "natsu swarm", mcp: false },
+    );
+    expect(withPrefs).toContain("board.preferences");
   });
 
   it("tells the lead and every member where the members' work exists together", () => {
