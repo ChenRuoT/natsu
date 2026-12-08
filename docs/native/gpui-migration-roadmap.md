@@ -109,9 +109,9 @@ flowchart LR
 3. 将探底结果写入 `docs/native/windows-spike-report.md`，对发现的底层问题分级（框架补丁 vs 应用层修复）。
 
 **验收标准（Exit Criteria）**：
-- [ ] Windows 11 本地成功构建并启动 `natsu-gpui.exe`。
-- [ ] 产出完整的 Windows 失败测试清单、Clippy 告警清单与真机体验问题清单。
-- [ ] 明确确认 IME、DirectX 渲染与基本交互无无法解决的阻塞性缺陷（Go / No-Go 评审通过）。
+- [x] Windows 11 本地成功构建并启动 `natsu-gpui.exe`。
+- [x] 产出完整的 Windows 失败测试清单、Clippy 告警清单与真机体验问题清单。
+- [x] 明确确认 IME、DirectX 渲染与基本交互无无法解决的阻塞性缺陷（Go / No-Go 评审通过）。
 
 ---
 
@@ -121,7 +121,7 @@ flowchart LR
 
 **具体任务**：
 1. **清零 Windows 测试失败与 Clippy 告警**：
-   - 修复 M0 盘点出的 Windows 路径、file-link、worktree、terminal、pane-layout 测试失败与 strict Clippy 告警。
+   - 修复 M0 盘点出的 27 个 Windows 测试失败（分类见 [windows-spike-report.md](windows-spike-report.md)）。M0 实测 strict Clippy 在 Windows 上已是 0 告警，只需保持。
    - 升级 [`.github/workflows/native.yml`](../../.github/workflows/native.yml)：新增 `windows-latest` 与 `ubuntu-latest` 的 `natsu-gpui` clippy / build / test（必要时对 headless GUI 测试做平台适配或 xvfb 封装），确保后续每次 PR 不会再引入非 macOS 破坏。
 2. **Windows 进程树与优雅退出（`crates/natsu-core/src/process.rs`）**：
    - 参照 `src-tauri/src/windows.rs` 为子进程接入 Windows Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），保证主进程异常退出时子进程树（Agent CLI、MCP、终端子进程）自动清理。
@@ -176,6 +176,7 @@ flowchart LR
 **具体任务**：
 1. **修复 M0 暴露的 `gpui-pre-windows` 底层缺陷**：
    - 重点攻坚中文 IME 组合文本、候选框坐标、多屏 DPI 缩放、Win11 Snap Layouts、透明/磨砂效果退化（Mica / Acrylic 或纯色回退避免闪烁）。
+   - **修复“将侧边栏不透明度应用到主窗口”时的叠加问题（M0 手工测试发现）**：启用该选项后，侧边栏不透明度在主窗口被叠加了一遍，导致主窗口始终比侧边栏更不透明。线索：`crates/natsu-gpui/src/theme.rs` 中 `shell` 取 `sidebar_opacity` 作为 alpha，`pane` 在 `body_glass` 下又叠一层 0.28，而窗口本身（`window_glass`）已绘制一层玻璃底色；需确认叠加发生在哪一层后再改，并为“不透明度 N% 时主窗口与侧边栏合成结果一致”补一个单元测试。这不是 Windows 专属问题，其他平台应一并检查。
    - 所有对 `vendor/gpui-pre-windows` 的修改必须保持最小化，并在 `docs/native/migration.md` 与 `NOTICE` 中清晰记录补丁目的，方便日后升级。
 2. **Windows 内存与显存治理**：
    - 在 `crates/natsu-gpui/Cargo.toml` 评估 Windows 启用 `mimalloc`（或验证系统分配器在长时间图片/Atlas 刷新下的驻留表现）。
@@ -189,6 +190,7 @@ flowchart LR
 
 **验收标准（Exit Criteria）**：
 - [ ] Windows 11 下中文 IME、多屏缩放、万行长对话滚动连续使用半天无崩溃、无明显输入延迟或显存泄漏。
+- [ ] 开启“将侧边栏不透明度应用到主窗口”后，主窗口与侧边栏在任意不透明度下视觉一致，不再出现主窗口更不透明。
 - [ ] 从真实 Tauri 安装环境首次启动 GPUI，既有项目、会话历史、主题、语言及偏好完整迁移，零数据损坏。
 - [ ] 重复启动 GPUI 或与 Tauri 同时启动时，有清晰的单实例唤醒或冲突保护提示，不会损坏 `natsu.db`。
 
