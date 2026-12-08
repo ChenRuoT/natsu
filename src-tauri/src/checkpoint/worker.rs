@@ -61,6 +61,7 @@ impl CheckpointStore {
             .load_matching(session_id, cwd)?
             .ok_or("This worker has no recoverable change checkpoint")?;
         let root = project_root(cwd)?;
+        ensure_worker_head_unchanged(&manifest, &root, None)?;
         let dir = self.session_dir(session_id);
 
         let mut paths: BTreeSet<String> = manifest.files.keys().cloned().collect();
@@ -310,5 +311,122 @@ mod tests {
             std::fs::read_to_string(lead.0.join("a.txt")).unwrap(),
             "worker\n"
         );
+    }
+
+    #[test]
+    fn integrates_cleanly_after_lead_commits_and_three_way_merges_non_overlapping_edits() {
+        let lead = tmp("three-way-lead");
+        let base_lines = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\n";
+        if !init_git_commit(&lead.0, &[("shared.txt", base_lines), ("keep.txt", "ok\n")]) {
+            return;
+        }
+        let tree = crate::worktrees::create_seeded(&lead.0, "natsu/swarm-3way-test").unwrap();
+        let checkout = PathBuf::from(&tree.path);
+        let _cleanup = Tmp(checkout.parent().unwrap().to_path_buf());
+        let to = lead.0.to_string_lossy().into_owned();
+        let (_root, store) = store();
+        store.ensure("w", &tree.path).unwrap();
+
+        // Worker edits the bottom of shared.txt and adds a new file.
+        std::fs::write(
+            checkout.join("shared.txt"),
+            "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7 worker\n",
+        )
+        .unwrap();
+        std::fs::write(checkout.join("added.txt"), "from worker\n").unwrap();
+        store.sync_worker("w", &tree.path).unwrap();
+
+        // Meanwhile, the user commits an unrelated file in the lead checkout (moving
+        // lead HEAD!) and edits the top of shared.txt.
+        std::fs::write(lead.0.join("lead-only.txt"), "committed on lead\n").unwrap();
+        assert!(git(&lead.0, &["add", "lead-only.txt"]));
+        assert!(git(
+            &lead.0,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-m",
+                "lead moves forward",
+            ]
+        ));
+        std::fs::write(
+            lead.0.join("shared.txt"),
+            "line 1 lead\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\n",
+        )
+        .unwrap();
+
+        let applied = store.apply("w", &tree.path, &to).unwrap();
+        assert_eq!(applied.files, ["added.txt", "shared.txt"]);
+        assert_eq!(applied.merged, ["shared.txt"]);
+        assert_eq!(applied.already_applied, 0);
+        assert_eq!(
+            std::fs::read_to_string(lead.0.join("shared.txt")).unwrap(),
+            "line 1 lead\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7 worker\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(lead.0.join("added.txt")).unwrap(),
+            "from worker\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(lead.0.join("lead-only.txt")).unwrap(),
+            "committed on lead\n"
+        );
+
+        // Retrying apply (as cleanupWorker does) is idempotent even after a 3-way merge.
+        let retried = store.apply("w", &tree.path, &to).unwrap();
+        assert_eq!(retried.already_applied, 2);
+        assert!(retried.merged.is_empty());
+    }
+
+    #[test]
+    fn refuses_conflicting_lines_atomically_and_rejects_worker_head_movement() {
+        let Some((worker, lead)) = pair("conflict-and-head") else {
+            return;
+        };
+        let from = worker.0.to_string_lossy().into_owned();
+        let to = lead.0.to_string_lossy().into_owned();
+        let (_root, store) = store();
+        store.ensure("w", &from).unwrap();
+
+        std::fs::write(worker.0.join("a.txt"), "worker line\n").unwrap();
+        std::fs::write(worker.0.join("b.txt"), "worker clean\n").unwrap();
+        store.sync_worker("w", &from).unwrap();
+
+        // Lead edits the same line of a.txt -> real conflict; b.txt must stay untouched.
+        std::fs::write(lead.0.join("a.txt"), "lead conflicting line\n").unwrap();
+        let err = store.apply("w", &from, &to).unwrap_err();
+        assert!(err.contains("lead checkout changed"));
+        assert!(err.contains("conflicting lines"));
+        assert_eq!(
+            std::fs::read_to_string(lead.0.join("b.txt")).unwrap(),
+            "head\n"
+        );
+
+        // If the worker itself commits (moving worker HEAD), sync/apply/cleanup all refuse.
+        assert!(git(&worker.0, &["add", "a.txt"]));
+        assert!(git(
+            &worker.0,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-m",
+                "worker disobeyed",
+            ]
+        ));
+        assert!(store
+            .sync_worker("w", &from)
+            .unwrap_err()
+            .contains("worker branch moved"));
+        assert!(store
+            .apply("w", &from, &to)
+            .unwrap_err()
+            .contains("worker branch moved"));
+        assert!(!store.cleanup_safe("w", &from).unwrap());
     }
 }

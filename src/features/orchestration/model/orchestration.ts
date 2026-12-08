@@ -83,7 +83,7 @@ export type OrchestrationHost = {
 type Storage = {
   save(run: OrchestrationRun): Promise<void>;
   load(id: string): Promise<OrchestrationRun | null>;
-  enable(id: string, cwd: string): Promise<string>;
+  enable(id: string, cwd: string, exclusiveLead?: boolean): Promise<string>;
   disable(id: string): Promise<void>;
   scopes(cwd: string, files: string[]): Promise<string[]>;
   resolvePath(path: string): Promise<string>;
@@ -103,7 +103,13 @@ const storage: Storage = {
       throw new Error("Unsupported orchestration history");
     return normalizeOrchestrationRun(run);
   },
-  enable: (sessionId, cwd) => invoke("control_enable", { sessionId, cwd }),
+  enable: (sessionId, cwd, exclusiveLead) =>
+    invoke("control_enable", {
+      sessionId,
+      cwd,
+      kind: "orchestrator",
+      exclusiveLead,
+    }),
   disable: (sessionId) => invoke("control_disable", { sessionId }),
   scopes: (cwd, files) => invoke("control_scopes", { cwd, files }),
   resolvePath: (path) => invoke("control_write_path", { path }),
@@ -137,6 +143,12 @@ export function orchestrationPathKey(value: string): string {
 
 const scopeContains = (scope: string, path: string) =>
   path === scope || path.startsWith(scope.endsWith("/") ? scope : `${scope}/`);
+
+export function checkoutsOverlap(a: string, b: string): boolean {
+  const left = orchestrationPathKey(a);
+  const right = orchestrationPathKey(b);
+  return scopeContains(left, right) || scopeContains(right, left);
+}
 
 /**
  * The paths that lie outside every scope. `resolve` canonicalizes a reported
@@ -772,7 +784,13 @@ export class Orchestrator {
     const [canonicalRoot] = await this.store.scopes(workspace.checkoutCwd, [
       ".",
     ]);
-    const cli = await this.store.enable(leadId, workspace.checkoutCwd);
+    const exclusiveLead =
+      previous?.tasks.some((task) => task.workspacePolicy === "shared") ?? false;
+    const cli = await this.store.enable(
+      leadId,
+      workspace.checkoutCwd,
+      exclusiveLead,
+    );
     const resumedTasks =
       previous?.status === "paused"
         ? previous.tasks.map((task) =>
@@ -832,10 +850,11 @@ export class Orchestrator {
     void this.pump();
     this.sync();
   }
-  submissionError(id: string, managed = false): string | null {
+  submissionError(id: string, managed = false, readOnly = false): string | null {
     if (managed) return null;
     const session = this.host?.session(id);
     if (!session) return null;
+    const checkout = session.worktreeCwd ?? session.cwd;
     const own = this.forSession(id);
     if (
       own &&
@@ -843,25 +862,36 @@ export class Orchestrator {
       (own.status === "active" || own.tasks.some(activeTask))
     )
       return "This worker is managed by the orchestrator. Send instructions through its lead or stop the run first.";
-    const other = this.runs.find(
+    const workerOwner = this.runs.find(
       (run) =>
-        (run.status === "active" || run.tasks.some(activeTask)) &&
-        run.leadId !== id &&
-        sameCheckout(
-          orchestrationCheckoutCwd(run),
-          session.worktreeCwd ?? session.cwd,
+        (run.status === "active" ||
+          run.status === "paused" ||
+          run.tasks.some(activeTask)) &&
+        run.tasks.some(
+          (task) =>
+            task.sessionId !== id &&
+            task.workspace?.kind === "worktree" &&
+            checkoutsOverlap(task.workspace.checkoutCwd, checkout),
         ),
     );
-    if (other)
-      return "This checkout has an active orchestrator. Stop that run before starting independent work.";
+    if (workerOwner)
+      return "This worktree belongs to an active orchestration worker. Stop that run before starting independent work here.";
+    if (!readOnly) {
+      const other = this.runs.find(
+        (run) =>
+          (run.status === "active" || run.tasks.some(activeTask)) &&
+          run.tasks.some((task) => task.workspacePolicy === "shared") &&
+          run.leadId !== id &&
+          checkoutsOverlap(orchestrationCheckoutCwd(run), checkout),
+      );
+      if (other)
+        return "This checkout has an active orchestrator. Stop that run or switch to Plan mode before starting independent work.";
+    }
     if (own?.status === "paused")
       return "Resume or stop orchestration before sending the lead another turn.";
     if (
       own?.status === "active" &&
-      !sameCheckout(
-        orchestrationCheckoutCwd(own),
-        session.worktreeCwd ?? session.cwd,
-      )
+      !sameCheckout(orchestrationCheckoutCwd(own), checkout)
     )
       return "Return the lead to its original project or stop orchestration first.";
     return null;

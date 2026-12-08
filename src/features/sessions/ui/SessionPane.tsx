@@ -651,10 +651,22 @@ const LocalSessionPane = memo(function LocalSessionPane({
     (!draftBlock && (!isEmpty || inSplit || !!session.inboxAsk || !!agent));
   const composerDockMotion = useComposerDockMotion(dockComposer);
   const draftRef = useRef<string | undefined>(getComposerDraft(session.id));
+  const submissionBlocked = !remote
+    ? (swarm.submissionError?.(session.id, false, false) ??
+        orchestrator.submissionError?.(session.id, false, false) ??
+        null)
+    : null;
+  const planSubmissionBlocked = !remote
+    ? (swarm.submissionError?.(session.id, false, true) ??
+        orchestrator.submissionError?.(session.id, false, true) ??
+        null)
+    : null;
   const composer = (
     <Composer
       key={session.id}
       disabled={workspaceSwitchingSessionId === session.id}
+      submissionBlocked={submissionBlocked}
+      planSubmissionBlocked={planSubmissionBlocked}
       remoteSession={remoteSession}
       remoteFeatures={remoteFeatures}
       allowedModelHarnesses={allowedModelHarnesses}

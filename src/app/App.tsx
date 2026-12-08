@@ -7266,9 +7266,14 @@ function Workspace({
       // Output already received belongs before the submitted user message.
       // Flush before reading the session too, since pending errors can settle it.
       flushHarnessEvents();
+      const readOnlySubmit = options?.intent === "plan";
       const controlError =
-        swarm.submissionError(sessionId, options?.managed) ??
-        orchestrator.submissionError(sessionId, options?.managed);
+        swarm.submissionError(sessionId, options?.managed, readOnlySubmit) ??
+        orchestrator.submissionError(
+          sessionId,
+          options?.managed,
+          readOnlySubmit,
+        );
       if (controlError) {
         enqueueHarnessEvent(sessionId, { type: "status", text: controlError });
         flushHarnessEvents();
@@ -11042,6 +11047,7 @@ function Workspace({
       const scratchDir = await invoke<string>("control_attach_worker", {
         leadId: task.leadId,
         sessionId: task.sessionId,
+        ...(task.shared ? {} : { cwd: checkoutCwd }),
       });
       const existing = sessionsRef.current.find(
         (session) => session.id === task.sessionId,
@@ -11164,12 +11170,10 @@ function Workspace({
         throw new Error(
           tNow("app.App.workerCheckoutUnregistered"),
         );
-      if (workerTree.head !== leadTree.head)
-        throw new Error(
-          tNow("app.App.workerBranchMovedRunning"),
-        );
       // The checkout is this agent's alone: record all of it, whichever tool
       // or shell command wrote it, and let only its own files through.
+      // Rust verifies the worker's own HEAD never moved, while allowing the
+      // lead's HEAD to move and integrating via 3-way merge.
       const changed = await syncWorkerCheckpoint(task.sessionId, fromCwd);
       const outside = task.scopes
         ? await pathsOutsideScopes(changed, task.scopes, (path) =>
@@ -11205,13 +11209,10 @@ function Workspace({
       const leadTree = listed.worktrees.find((tree) =>
         sameProjectPath(tree.path, task.leadCheckoutCwd),
       );
-      if (
-        exists &&
-        (!workerTree || !leadTree || workerTree.head !== leadTree.head)
-      ) {
+      if (exists && (!workerTree || !leadTree)) {
         if (onlyIfUnchanged) return false;
         throw new Error(
-          tNow("app.App.workerBranchMovedCleanup"),
+          tNow("app.App.workerCheckoutUnregistered"),
         );
       }
       if (onlyIfUnchanged) {
@@ -11254,6 +11255,10 @@ function Workspace({
           task.leadCheckoutCwd,
           path,
         );
+        await invoke("control_release_worker_checkout", {
+          leadId: task.leadId,
+          sessionId: task.sessionId,
+        }).catch(() => undefined);
         const affected = new Set([task.sessionId, ...removed.sessionIds]);
         sessionsRef.current = sessionsRef.current.map((session) =>
           affected.has(session.id)

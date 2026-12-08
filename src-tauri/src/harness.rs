@@ -187,6 +187,26 @@ pub struct HarnessHost {
     kill_all_gen: AtomicU64,
 }
 
+/// The session a harness child belongs to. Antigravity numbers each process of
+/// a session (`<session>#<n>`); grants, kills, and process groups belong to
+/// the session itself.
+pub(crate) fn owning_session(child_id: &str) -> &str {
+    match child_id.rsplit_once('#') {
+        Some((session, generation))
+            if !session.is_empty()
+                && !generation.is_empty()
+                && generation.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            session
+        }
+        _ => child_id,
+    }
+}
+
+fn owns_child(session_id: &str, key: &str) -> bool {
+    key == session_id || owning_session(key) == session_id
+}
+
 impl HarnessHost {
     pub(crate) fn runtime_binary_path(&self, provider: &str) -> Option<String> {
         self.runtime_binary_paths
@@ -230,7 +250,7 @@ impl HarnessHost {
             .children
             .iter()
             .map(|(id, child)| crate::resources::ProcessRoot {
-                session_id: id.clone(),
+                session_id: owning_session(id).to_owned(),
                 pid: child.pid,
                 identity: child.identity.clone(),
                 cwd: child.cwd.to_string_lossy().into_owned(),
@@ -249,7 +269,7 @@ impl HarnessHost {
         (epoch, kill_all, prev)
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     fn spawn_stamp_current(&self, session_id: &str, epoch: u64, kill_all: u64) -> bool {
         let inner = self.lock_inner();
         self.kill_all_gen.load(Ordering::SeqCst) == kill_all
@@ -277,10 +297,32 @@ impl HarnessHost {
         None
     }
 
-    fn kill_session(&self, session_id: &str) -> Option<Arc<LiveChild>> {
+    /// The children a session owns: its own key and any numbered `<id>#<n>`
+    /// process (Antigravity starts one per generation). Also invalidates
+    /// in-flight spawns whose epochs are registered before `children` holds them.
+    fn kill_owned(&self, session_id: &str) -> Vec<Arc<LiveChild>> {
         let mut inner = self.lock_inner();
-        *inner.epochs.entry(session_id.to_string()).or_insert(0) += 1;
-        inner.children.remove(session_id)
+        let mut bumped_exact = false;
+        for (key, epoch) in &mut inner.epochs {
+            if owns_child(session_id, key) {
+                *epoch += 1;
+                if key == session_id {
+                    bumped_exact = true;
+                }
+            }
+        }
+        if !bumped_exact {
+            *inner.epochs.entry(session_id.to_string()).or_insert(0) += 1;
+        }
+        let keys: Vec<String> = inner
+            .children
+            .keys()
+            .filter(|key| owns_child(session_id, key))
+            .cloned()
+            .collect();
+        keys.into_iter()
+            .filter_map(|key| inner.children.remove(&key))
+            .collect()
     }
 
     fn remove_if_pid(&self, session_id: &str, pid: u32) -> Option<Arc<LiveChild>> {
@@ -1333,11 +1375,20 @@ pub async fn harness_write(
 /// blocked on a wedged child's stdin.
 #[tauri::command(async)]
 pub fn harness_kill(host: State<'_, HarnessHost>, session_id: String) -> Result<(), String> {
-    host.stop_sse(&session_id);
-    if let Some(live) = host.kill_session(&session_id) {
-        terminate(live.pid);
-    }
+    kill_session_children(&host, &session_id);
     Ok(())
+}
+
+/// Stop every process a session owns, numbered generations included.
+pub(crate) fn kill_session_children(host: &HarnessHost, session_id: &str) {
+    host.stop_sse(session_id);
+    let kids = host.kill_owned(session_id);
+    let pids: Vec<u32> = kids.iter().map(|live| live.pid).collect();
+    // Drop stdin before signaling so ACP CLIs that watch the pipe can exit.
+    drop(kids);
+    for pid in pids {
+        terminate(pid);
+    }
 }
 
 /// Off the main thread: `kill_all` waits for the children to die before it
@@ -3858,16 +3909,42 @@ mod tests {
     }
 
     #[test]
+    fn kill_owned_takes_numbered_generations_but_not_other_sessions() {
+        let host = HarnessHost::new();
+        let mut reaped = Vec::new();
+        for key in ["s1", "s1#0", "s1#1", "s10", "s2#0"] {
+            let (epoch, kill_all, _) = host.begin_spawn(key);
+            let (live, child) = live_child();
+            assert!(host
+                .install_spawn(key.into(), epoch, kill_all, live)
+                .is_none());
+            reaped.push(child);
+        }
+        assert_eq!(host.kill_owned("s1").len(), 3);
+        assert!(host.get("s1#1").is_none());
+        assert!(host.get("s10").is_some());
+        assert!(host.get("s2#0").is_some());
+        reaped.into_iter().for_each(reap);
+    }
+
+    #[test]
     fn install_spawn_rejects_a_child_killed_mid_spawn() {
         let host = HarnessHost::new();
         let (epoch, kill_all, _) = host.begin_spawn("s1");
-        host.kill_session("s1");
+        let (gen_epoch, gen_kill_all, _) = host.begin_spawn("s1#0");
+        host.kill_owned("s1");
         let (live, child) = live_child();
         assert!(host
             .install_spawn("s1".into(), epoch, kill_all, live)
             .is_some());
+        let (gen_live, gen_child) = live_child();
+        assert!(host
+            .install_spawn("s1#0".into(), gen_epoch, gen_kill_all, gen_live)
+            .is_some());
         assert!(host.get("s1").is_none());
+        assert!(host.get("s1#0").is_none());
         reap(child);
+        reap(gen_child);
     }
 
     #[test]
@@ -3889,7 +3966,7 @@ mod tests {
         let (epoch, kill_all, prev) = host.begin_spawn("s1");
         assert!(prev.is_none());
         assert!(host.spawn_stamp_current("s1", epoch, kill_all));
-        host.kill_session("s1");
+        host.kill_owned("s1");
         assert!(!host.spawn_stamp_current("s1", epoch, kill_all));
     }
 
@@ -3940,7 +4017,9 @@ mod tests {
         thread::sleep(Duration::from_millis(200));
         // Kill needs neither the stdin mutex nor the writer's thread.
         let live = host
-            .kill_session("wedged")
+            .kill_owned("wedged")
+            .into_iter()
+            .next()
             .expect("wedged child registered");
         terminate(live.pid);
         let deadline = Instant::now() + Duration::from_secs(15);
@@ -4932,5 +5011,43 @@ mod reap_logic_tests {
         assert!(!is_legacy_orphaned_cursor_acp(
             "node /usr/local/bin/typescript-language-server --stdio"
         ));
+    }
+}
+
+#[cfg(test)]
+mod ownership_tests {
+    use super::*;
+
+    #[test]
+    fn owning_session_strips_only_numeric_generations() {
+        assert_eq!(owning_session("lead-1#0"), "lead-1");
+        assert_eq!(owning_session("lead-1#42"), "lead-1");
+        assert_eq!(owning_session("lead-1"), "lead-1");
+        assert_eq!(owning_session("lead-1#"), "lead-1#");
+        assert_eq!(owning_session("#3"), "#3");
+        assert_eq!(owning_session("lead-1#beta"), "lead-1#beta");
+    }
+
+    #[test]
+    fn kill_owned_invalidates_in_flight_numbered_and_base_spawns() {
+        let host = HarnessHost::new();
+        let base = host.begin_spawn("s1");
+        let gen0 = host.begin_spawn("s1#0");
+        let gen1 = host.begin_spawn("s1#1");
+        let sibling = host.begin_spawn("s10");
+        let other = host.begin_spawn("s2#0");
+
+        // Killing one specific generation leaves sibling generations untouched.
+        assert!(host.kill_owned("s1#0").is_empty());
+        assert!(!host.spawn_stamp_current("s1#0", gen0.0, gen0.1));
+        assert!(host.spawn_stamp_current("s1#1", gen1.0, gen1.1));
+        assert!(host.spawn_stamp_current("s1", base.0, base.1));
+
+        // Killing the owning session invalidates both its base key and remaining generations.
+        assert!(host.kill_owned("s1").is_empty());
+        assert!(!host.spawn_stamp_current("s1", base.0, base.1));
+        assert!(!host.spawn_stamp_current("s1#1", gen1.0, gen1.1));
+        assert!(host.spawn_stamp_current("s10", sibling.0, sibling.1));
+        assert!(host.spawn_stamp_current("s2#0", other.0, other.1));
     }
 }

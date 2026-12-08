@@ -1,6 +1,6 @@
 //! Authenticated loopback transport. App windows own execution; callers never
 //! receive arbitrary Tauri command access or direct database write access.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
@@ -14,12 +14,53 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 const APP_TURN_INACTIVE: &str = "Natsu app access is inactive. Use /operator once in this thread to enable it, then call the CLI during an active agent turn. Retrying this request now will not enable access.";
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunKind {
+    #[default]
+    Orchestrator,
+    Swarm,
+}
+
+fn lead_checkout_blocked_message(kind: RunKind) -> &'static str {
+    match kind {
+        RunKind::Swarm => "This checkout is controlled by an active swarm. Stop that swarm or switch to Plan mode before starting independent work.",
+        RunKind::Orchestrator => "This checkout is controlled by an orchestrator. Stop that run or switch to Plan mode before starting independent work.",
+    }
+}
+
+fn worker_checkout_blocked_message(kind: RunKind) -> &'static str {
+    match kind {
+        RunKind::Swarm => "This worktree belongs to an active swarm member. Stop or finish the swarm before starting independent work here.",
+        RunKind::Orchestrator => "This worktree belongs to an active orchestration worker. Stop that run before starting independent work here.",
+    }
+}
+
+fn already_controlled_message(kind: RunKind) -> &'static str {
+    match kind {
+        RunKind::Swarm => "This checkout already has an active swarm in another session",
+        RunKind::Orchestrator => "This checkout already has an orchestrator in another session",
+    }
+}
+
 #[derive(Clone)]
 struct Grant {
     window: String,
     session: String,
     cwd: String,
     token: String,
+    kind: RunKind,
+    /// When true (shared-folder mode without isolated worktrees), independent
+    /// write turns in `cwd` are blocked; read-only Plan turns stay allowed.
+    /// In worktree mode (`false`), only worker worktrees and the short merge
+    /// window are exclusive.
+    exclusive_lead: bool,
+}
+#[derive(Clone)]
+struct WorkerAttachment {
+    lead: String,
+    /// Exclusive worktree path owned by this worker when isolated from the lead checkout.
+    cwd: Option<String>,
 }
 struct Pending {
     window: String,
@@ -29,15 +70,18 @@ struct ActiveTurn {
     window: String,
     cwd: String,
     app_allowed: bool,
+    read_only: bool,
 }
 #[derive(Default)]
 struct Inner {
     grants: HashMap<String, Grant>,
     app_grants: HashMap<String, Grant>,
     pending: HashMap<String, Pending>,
-    workers: HashMap<String, String>,
+    workers: HashMap<String, WorkerAttachment>,
     scratch: HashMap<String, PathBuf>,
     active: HashMap<String, ActiveTurn>,
+    /// Target checkouts currently executing an atomic `checkpoint::apply`.
+    merging: HashSet<String>,
 }
 impl Inner {
     // Provider processes can stay alive between turns, so install the token
@@ -64,6 +108,8 @@ impl Inner {
                 session: session.to_string(),
                 cwd: cwd.to_string(),
                 token,
+                kind: RunKind::Orchestrator,
+                exclusive_lead: false,
             },
         );
         true
@@ -86,7 +132,7 @@ impl Inner {
         ids.extend(
             self.workers
                 .iter()
-                .filter(|(_, lead)| leads.contains(lead))
+                .filter(|(_, worker)| leads.contains(&worker.lead))
                 .map(|(id, _)| id.clone()),
         );
         ids.extend(
@@ -117,10 +163,253 @@ impl Inner {
         });
         ids
     }
+
+    fn enable(
+        &mut self,
+        window: &str,
+        session_id: &str,
+        cwd: String,
+        kind: RunKind,
+        exclusive_lead: bool,
+    ) -> Result<(), String> {
+        if let Some(existing) = self.grants.values().find(|g| {
+            paths_overlap(&g.cwd, &cwd) && (g.session != session_id || g.window != window)
+        }) {
+            return Err(already_controlled_message(existing.kind).into());
+        }
+        if let Some((_, worker)) = self.workers.iter().find(|(_, worker)| {
+            worker
+                .cwd
+                .as_deref()
+                .is_some_and(|worker_cwd| paths_overlap(worker_cwd, &cwd))
+        }) {
+            let owner_kind = self
+                .grants
+                .get(&worker.lead)
+                .map(|grant| grant.kind)
+                .unwrap_or(RunKind::Orchestrator);
+            return Err(worker_checkout_blocked_message(owner_kind).into());
+        }
+        if exclusive_lead {
+            if let Some((id, _)) = self.active.iter().find(|(id, turn)| {
+                *id != session_id && !turn.read_only && paths_overlap(&turn.cwd, &cwd)
+            }) {
+                let target = match kind {
+                    RunKind::Swarm => "starting a swarm",
+                    RunKind::Orchestrator => "enabling orchestration",
+                };
+                return Err(format!(
+                    "Another session ({id}) is running in this checkout. Stop it before {target}."
+                ));
+            }
+        }
+        // A lead may return to ordinary chat without respawning its provider.
+        // Keep its app token installed but unusable until a later opted-in turn.
+        self.prepare_app_grant(session_id, window, &cwd);
+        self.grants.insert(
+            session_id.to_string(),
+            Grant {
+                window: window.to_string(),
+                session: session_id.to_string(),
+                cwd,
+                token: format!(
+                    "{}{}",
+                    uuid::Uuid::new_v4().simple(),
+                    uuid::Uuid::new_v4().simple()
+                ),
+                kind,
+                exclusive_lead,
+            },
+        );
+        Ok(())
+    }
+
+    fn attach_worker(
+        &mut self,
+        window: &str,
+        lead_id: &str,
+        session_id: &str,
+        cwd: Option<String>,
+    ) -> Result<(), String> {
+        let Some(lead) = self.grants.get(lead_id).filter(|g| g.window == window) else {
+            return Err("Lead connection is inactive".into());
+        };
+        let exclusive_cwd = cwd.filter(|path| path != &lead.cwd);
+        if let Some(ref worker_cwd) = exclusive_cwd {
+            if let Some((id, _)) = self
+                .active
+                .iter()
+                .find(|(id, turn)| *id != session_id && paths_overlap(&turn.cwd, worker_cwd))
+            {
+                return Err(format!(
+                    "Another session ({id}) is running in this worktree. Stop it first."
+                ));
+            }
+            if let Some((_, other)) = self.workers.iter().find(|(id, other)| {
+                *id != session_id
+                    && other
+                        .cwd
+                        .as_deref()
+                        .is_some_and(|other_cwd| paths_overlap(other_cwd, worker_cwd))
+            }) {
+                let owner_kind = self
+                    .grants
+                    .get(&other.lead)
+                    .map(|grant| grant.kind)
+                    .unwrap_or(RunKind::Orchestrator);
+                return Err(worker_checkout_blocked_message(owner_kind).into());
+            }
+        }
+        self.workers.insert(
+            session_id.to_string(),
+            WorkerAttachment {
+                lead: lead_id.to_string(),
+                cwd: exclusive_cwd,
+            },
+        );
+        self.app_grants.remove(session_id);
+        Ok(())
+    }
+
+    fn release_worker_checkout(&mut self, window: &str, lead_id: &str, session_id: &str) {
+        if self
+            .grants
+            .get(lead_id)
+            .is_some_and(|grant| grant.window == window)
+        {
+            if let Some(worker) = self.workers.get_mut(session_id) {
+                if worker.lead == lead_id {
+                    worker.cwd = None;
+                }
+            }
+        }
+    }
+
+    fn begin_merge(&mut self, cwd: String) -> Result<(), String> {
+        if self
+            .merging
+            .iter()
+            .any(|target| paths_overlap(target, &cwd))
+        {
+            return Err(
+                "Another merge into this checkout is already in progress. Retry in a moment."
+                    .into(),
+            );
+        }
+        if let Some((id, _)) = self.active.iter().find(|(id, turn)| {
+            !turn.read_only
+                && paths_overlap(&turn.cwd, &cwd)
+                && !self
+                    .grants
+                    .get(id.as_str())
+                    .is_some_and(|grant| paths_overlap(&grant.cwd, &cwd))
+        }) {
+            return Err(format!(
+                "Cannot merge while another session ({id}) is actively writing in the lead checkout. Wait for it to finish and retry merge."
+            ));
+        }
+        self.merging.insert(cwd);
+        Ok(())
+    }
+
+    fn authorize_turn(
+        &mut self,
+        window: &str,
+        session_id: &str,
+        cwd: String,
+        app_access: bool,
+        read_only: bool,
+    ) -> Result<(), String> {
+        // Worker worktrees are exclusive and ephemeral: nobody except the owning
+        // worker may run turns there, even in Plan mode.
+        if let Some((_, worker)) = self.workers.iter().find(|(worker_id, worker)| {
+            *worker_id != session_id
+                && worker
+                    .cwd
+                    .as_deref()
+                    .is_some_and(|worker_cwd| paths_overlap(worker_cwd, &cwd))
+        }) {
+            let kind = self
+                .grants
+                .get(&worker.lead)
+                .map(|grant| grant.kind)
+                .unwrap_or(RunKind::Orchestrator);
+            return Err(worker_checkout_blocked_message(kind).into());
+        }
+        if !read_only
+            && self
+                .merging
+                .iter()
+                .any(|target| paths_overlap(target, &cwd))
+        {
+            return Err("A merge into this checkout is in progress. Try again in a moment.".into());
+        }
+        let foreign_exclusive_lead = self
+            .grants
+            .values()
+            .find(|grant| grant.exclusive_lead && paths_overlap(&grant.cwd, &cwd))
+            .filter(|lead| {
+                lead.window != window
+                    || (lead.session != session_id
+                        && self.workers.get(session_id).map(|w| w.lead.as_str())
+                            != Some(lead.session.as_str()))
+            });
+        if let Some(lead) = foreign_exclusive_lead {
+            if !read_only {
+                return Err(lead_checkout_blocked_message(lead.kind).into());
+            }
+        }
+        let foreign_read_only = foreign_exclusive_lead.is_some();
+        let eligible = self.prepare_app_grant(session_id, window, &cwd);
+        let app_allowed = app_access && eligible && !foreign_read_only;
+        self.active.insert(
+            session_id.to_string(),
+            ActiveTurn {
+                window: window.to_string(),
+                cwd,
+                app_allowed,
+                read_only,
+            },
+        );
+        Ok(())
+    }
 }
+#[derive(Clone)]
 pub struct ControlHost {
     endpoint: String,
     inner: Arc<Mutex<Inner>>,
+}
+
+/// Short RAII lock held while `checkpoint::apply` preflights and writes merged
+/// worker files into a target checkout.
+pub(crate) struct MergeGuard {
+    inner: Arc<Mutex<Inner>>,
+    cwd: String,
+}
+
+impl Drop for MergeGuard {
+    fn drop(&mut self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.merging.remove(&self.cwd);
+        }
+    }
+}
+
+impl ControlHost {
+    pub(crate) fn acquire_merge_lock(&self, cwd: &Path) -> Result<MergeGuard, String> {
+        let canonical = std::fs::canonicalize(cwd)
+            .map_err(|e| format!("Target checkout {}: {e}", cwd.display()))?;
+        let key = comparison_path(&canonical);
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| "Control service unavailable".to_string())?;
+        inner.begin_merge(key.clone())?;
+        Ok(MergeGuard {
+            inner: self.inner.clone(),
+            cwd: key,
+        })
+    }
 }
 
 fn paths_overlap(a: &str, b: &str) -> bool {
@@ -289,6 +578,8 @@ pub fn control_enable(
     host: State<'_, ControlHost>,
     session_id: String,
     cwd: String,
+    kind: Option<RunKind>,
+    exclusive_lead: Option<bool>,
 ) -> Result<String, String> {
     let cwd = std::fs::canonicalize(crate::fs::expand_home(&cwd)).map_err(|e| e.to_string())?;
     if !cwd.is_dir() {
@@ -299,36 +590,13 @@ pub fn control_enable(
         .inner
         .lock()
         .map_err(|_| "Control service unavailable")?;
-    if let Some((id, _)) = inner
-        .active
-        .iter()
-        .find(|(id, turn)| *id != &session_id && paths_overlap(&turn.cwd, &cwd))
-    {
-        return Err(format!(
-            "Another session ({id}) is running in this checkout. Stop it before enabling orchestration."
-        ));
-    }
-    if inner.grants.values().any(|g| {
-        paths_overlap(&g.cwd, &cwd) && (g.session != session_id || g.window != window.label())
-    }) {
-        return Err("This checkout already has an orchestrator in another session".into());
-    }
-    // A lead may return to ordinary chat without respawning its provider.
-    // Keep its app token installed but unusable until a later opted-in turn.
-    inner.prepare_app_grant(&session_id, window.label(), &cwd);
-    inner.grants.insert(
-        session_id.clone(),
-        Grant {
-            window: window.label().into(),
-            session: session_id.clone(),
-            cwd,
-            token: format!(
-                "{}{}",
-                uuid::Uuid::new_v4().simple(),
-                uuid::Uuid::new_v4().simple()
-            ),
-        },
-    );
+    inner.enable(
+        window.label(),
+        &session_id,
+        cwd,
+        kind.unwrap_or_default(),
+        exclusive_lead.unwrap_or(true),
+    )?;
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     Ok(executable.to_string_lossy().into_owned())
 }
@@ -349,7 +617,7 @@ pub fn control_disable(
         .is_some_and(|g| g.window == window.label())
     {
         inner.grants.remove(&session_id);
-        inner.workers.retain(|_, parent| parent != &session_id);
+        inner.workers.retain(|_, worker| worker.lead != session_id);
         let workers = inner.workers.clone();
         inner.scratch.retain(|id, _| workers.contains_key(id));
     }
@@ -362,26 +630,43 @@ pub fn control_attach_worker(
     host: State<'_, ControlHost>,
     lead_id: String,
     session_id: String,
+    cwd: Option<String>,
 ) -> Result<String, String> {
+    let worker_cwd = match cwd {
+        Some(raw) => {
+            let workdir = crate::fs::expand_home(&raw);
+            let canonical = std::fs::canonicalize(&workdir)
+                .map_err(|e| format!("Working directory {}: {e}", workdir.display()))?;
+            Some(comparison_path(&canonical))
+        }
+        None => None,
+    };
     let mut inner = host
         .inner
         .lock()
         .map_err(|_| "Control service unavailable")?;
-    if inner
-        .grants
-        .get(&lead_id)
-        .is_none_or(|grant| grant.window != window.label())
-    {
-        return Err("Lead connection is inactive".into());
-    }
+    inner.attach_worker(window.label(), &lead_id, &session_id, worker_cwd)?;
     let scratch = match inner.scratch.get(&session_id) {
         Some(path) if path.is_dir() => path.clone(),
         _ => create_worker_scratch()?,
     };
-    inner.workers.insert(session_id.clone(), lead_id);
-    inner.app_grants.remove(&session_id);
     inner.scratch.insert(session_id, scratch.clone());
     Ok(scratch.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub fn control_release_worker_checkout(
+    window: WebviewWindow,
+    host: State<'_, ControlHost>,
+    lead_id: String,
+    session_id: String,
+) -> Result<(), String> {
+    let mut inner = host
+        .inner
+        .lock()
+        .map_err(|_| "Control service unavailable")?;
+    inner.release_worker_checkout(window.label(), &lead_id, &session_id);
+    Ok(())
 }
 
 fn create_worker_scratch() -> Result<PathBuf, String> {
@@ -411,6 +696,7 @@ pub fn control_authorize_turn(
     session_id: String,
     cwd: String,
     app_access: bool,
+    read_only: Option<bool>,
 ) -> Result<(), String> {
     let workdir = crate::fs::expand_home(&cwd);
     let cwd = std::fs::canonicalize(&workdir)
@@ -420,28 +706,13 @@ pub fn control_authorize_turn(
         .inner
         .lock()
         .map_err(|_| "Control service unavailable")?;
-    if let Some(lead) = inner
-        .grants
-        .values()
-        .find(|grant| paths_overlap(&grant.cwd, &cwd))
-    {
-        if lead.window != window.label()
-            || (lead.session != session_id && inner.workers.get(&session_id) != Some(&lead.session))
-        {
-            return Err("This checkout is controlled by an orchestrator. Stop that run before starting independent work.".into());
-        }
-    }
-    let eligible = inner.prepare_app_grant(&session_id, window.label(), &cwd);
-    let app_allowed = app_access && eligible;
-    inner.active.insert(
-        session_id,
-        ActiveTurn {
-            window: window.label().to_string(),
-            cwd,
-            app_allowed,
-        },
-    );
-    Ok(())
+    inner.authorize_turn(
+        window.label(),
+        &session_id,
+        cwd,
+        app_access,
+        read_only.unwrap_or(false),
+    )
 }
 
 #[tauri::command]
@@ -458,14 +729,15 @@ pub fn window_closed(app: &AppHandle, label: &str) {
         inner.window_sessions(label)
     };
     for id in &ids {
-        let _ = crate::harness::harness_kill(app.state(), id.clone());
+        crate::harness::kill_session_children(&app.state::<crate::harness::HarnessHost>(), id);
     }
     if let Ok(mut inner) = host.inner.lock() {
         inner.close_window(label);
     };
 }
 
-pub fn configure_child(app: &AppHandle, session_id: &str, cmd: &mut Command) {
+pub fn configure_child(app: &AppHandle, child_id: &str, cmd: &mut Command) {
+    let session_id = crate::harness::owning_session(child_id);
     cmd.env_remove("NATSU_CONTROL_ENDPOINT")
         .env_remove("NATSU_CONTROL_TOKEN")
         .env_remove("NATSU_APP_ENDPOINT")
@@ -636,6 +908,8 @@ mod tests {
                 session: "ordinary".into(),
                 cwd: "/repo".into(),
                 token: "app-token".into(),
+                kind: RunKind::Orchestrator,
+                exclusive_lead: false,
             },
         );
         assert!(matches!(
@@ -648,6 +922,7 @@ mod tests {
                 window: "main".into(),
                 cwd: "/repo".into(),
                 app_allowed: true,
+                read_only: false,
             },
         );
         assert!(request_grant(&inner, "app", "app-token").is_ok());
@@ -669,6 +944,7 @@ mod tests {
                 window: "main".into(),
                 cwd: "/repo".into(),
                 app_allowed: false,
+                read_only: false,
             },
         );
         assert!(request_grant(&inner, "app", &token).is_err());
@@ -681,6 +957,8 @@ mod tests {
                 session: "ordinary".into(),
                 cwd: "/repo".into(),
                 token: "control-token".into(),
+                kind: RunKind::Orchestrator,
+                exclusive_lead: false,
             },
         );
         assert!(!inner.prepare_app_grant("ordinary", "main", "/repo"));
@@ -756,6 +1034,16 @@ mod tests {
     }
 
     #[test]
+    fn numbered_children_take_their_sessions_grant() {
+        assert_eq!(crate::harness::owning_session("lead-1#3"), "lead-1");
+        assert_eq!(crate::harness::owning_session("lead-1"), "lead-1");
+        assert_eq!(
+            crate::harness::owning_session("lead-1#other"),
+            "lead-1#other"
+        );
+    }
+
+    #[test]
     fn closing_a_window_releases_ordinary_turns_and_owned_orchestration() {
         let mut inner = Inner::default();
         for (id, window) in [
@@ -769,6 +1057,7 @@ mod tests {
                     window: window.into(),
                     cwd: format!("/{id}"),
                     app_allowed: false,
+                    read_only: false,
                 },
             );
         }
@@ -780,11 +1069,25 @@ mod tests {
                     session: id.into(),
                     cwd: format!("/{id}"),
                     token: id.into(),
+                    kind: RunKind::Orchestrator,
+                    exclusive_lead: false,
                 },
             );
         }
-        inner.workers.insert("worker".into(), "lead".into());
-        inner.workers.insert("other-worker".into(), "other".into());
+        inner.workers.insert(
+            "worker".into(),
+            WorkerAttachment {
+                lead: "lead".into(),
+                cwd: Some("/wt/worker".into()),
+            },
+        );
+        inner.workers.insert(
+            "other-worker".into(),
+            WorkerAttachment {
+                lead: "other".into(),
+                cwd: Some("/wt/other".into()),
+            },
+        );
         let (reply, response) = mpsc::channel();
         inner.pending.insert(
             "pending".into(),
@@ -811,7 +1114,7 @@ mod tests {
         assert_eq!(inner.grants.len(), 1);
         assert!(inner.grants.contains_key("other"));
         assert_eq!(inner.workers.len(), 1);
-        assert_eq!(inner.workers["other-worker"], "other");
+        assert_eq!(inner.workers["other-worker"].lead, "other");
         assert_eq!(response.try_recv().unwrap()["ok"], false);
         assert!(other_response.try_recv().is_err());
         assert!(inner.pending.contains_key("other-pending"));
@@ -845,5 +1148,153 @@ mod tests {
         assert!(paths_overlap("/repo", "/repo/src"));
         assert!(paths_overlap("/repo/src", "/repo"));
         assert!(!paths_overlap("/repo", "/repo2"));
+    }
+
+    #[test]
+    fn worker_worktrees_are_exclusive_while_shared_lead_allows_plan_and_worktree_lead_allows_writes(
+    ) {
+        let mut inner = Inner::default();
+        // Shared-folder mode locks the lead checkout against writes, while allowing Plan turns.
+        inner
+            .enable("main", "lead", "/repo".into(), RunKind::Swarm, true)
+            .unwrap();
+        inner
+            .attach_worker("main", "lead", "writer", Some("/repo-wt/writer".into()))
+            .unwrap();
+        // A shared read-only member shares the lead checkout and must not lock out the lead.
+        inner
+            .attach_worker("main", "lead", "reader", Some("/repo".into()))
+            .unwrap();
+        assert!(inner.workers["reader"].cwd.is_none());
+
+        // Ordinary write turns in a shared-mode lead checkout are blocked with a Swarm message.
+        let err = inner
+            .authorize_turn("main", "outsider", "/repo".into(), false, false)
+            .unwrap_err();
+        assert!(err.contains("active swarm"));
+        assert!(err.contains("Plan mode"));
+
+        // Read-only (Plan) turns in the lead checkout are allowed, even from another window,
+        // and never receive app_allowed.
+        inner
+            .authorize_turn("other", "planner", "/repo/src".into(), true, true)
+            .unwrap();
+        assert!(!inner.active["planner"].app_allowed);
+        assert!(inner.active["planner"].read_only);
+
+        // Worker exclusive worktrees reject every other session — including read-only turns,
+        // sibling workers, and the lead itself — while allowing the owning worker.
+        for (session, read_only) in [
+            ("outsider", false),
+            ("outsider", true),
+            ("reader", false),
+            ("lead", false),
+        ] {
+            let err = inner
+                .authorize_turn(
+                    "main",
+                    session,
+                    "/repo-wt/writer/sub".into(),
+                    false,
+                    read_only,
+                )
+                .unwrap_err();
+            assert!(err.contains("active swarm member"));
+        }
+        inner
+            .authorize_turn("main", "writer", "/repo-wt/writer".into(), false, false)
+            .unwrap();
+
+        // Starting another orchestration inside an active worker's worktree is rejected.
+        let err = inner
+            .enable(
+                "main",
+                "other-lead",
+                "/repo-wt/writer".into(),
+                RunKind::Orchestrator,
+                false,
+            )
+            .unwrap_err();
+        assert!(err.contains("active swarm member"));
+
+        // Releasing the worker checkout unlocks that worktree path.
+        inner.active.remove("writer");
+        inner.release_worker_checkout("main", "lead", "writer");
+        inner
+            .authorize_turn("main", "outsider", "/repo-wt/writer".into(), false, false)
+            .unwrap();
+    }
+
+    #[test]
+    fn worktree_mode_allows_independent_lead_writes_and_short_merge_lock_guards_apply() {
+        let mut inner = Inner::default();
+        inner
+            .enable("main", "lead", "/repo".into(), RunKind::Swarm, false)
+            .unwrap();
+        // Lead itself may be in an active turn when it invokes `natsu swarm merge`.
+        inner
+            .authorize_turn("main", "lead", "/repo".into(), false, false)
+            .unwrap();
+
+        // Independent sessions may freely run write turns in the lead checkout in worktree mode.
+        inner
+            .authorize_turn("main", "outsider", "/repo/src".into(), false, false)
+            .unwrap();
+
+        // While an independent writer is active in the lead checkout, merge refuses cleanly.
+        let err = inner.begin_merge("/repo".into()).unwrap_err();
+        assert!(err.contains("actively writing"));
+
+        // Once the independent writer finishes, merge acquires the short lock (ignoring the
+        // owning lead's own active turn, which is blocked waiting on the merge command).
+        inner.active.remove("outsider");
+        inner.begin_merge("/repo".into()).unwrap();
+
+        // During the merge window, new write turns and overlapping merges are blocked,
+        // while read-only Plan turns stay allowed.
+        assert!(inner
+            .authorize_turn("main", "outsider", "/repo".into(), false, false)
+            .unwrap_err()
+            .contains("merge into this checkout is in progress"));
+        assert!(inner
+            .begin_merge("/repo/src".into())
+            .unwrap_err()
+            .contains("already in progress"));
+        inner
+            .authorize_turn("main", "planner", "/repo".into(), false, true)
+            .unwrap();
+
+        // Dropping the merge lock immediately unblocks independent writes again.
+        inner.merging.remove("/repo");
+        inner
+            .authorize_turn("main", "outsider", "/repo".into(), false, false)
+            .unwrap();
+    }
+
+    #[test]
+    fn enabling_a_shared_run_allows_read_only_turns_but_blocks_write_turns() {
+        let mut inner = Inner::default();
+        inner
+            .authorize_turn("main", "planner", "/repo".into(), false, true)
+            .unwrap();
+        inner
+            .enable("main", "lead", "/repo".into(), RunKind::Swarm, true)
+            .unwrap();
+        inner.grants.remove("lead");
+
+        inner
+            .authorize_turn("main", "writer", "/repo".into(), false, false)
+            .unwrap();
+        // Worktree mode can still enable alongside an ordinary session.
+        inner
+            .enable("main", "lead", "/repo".into(), RunKind::Swarm, false)
+            .unwrap();
+        inner.grants.remove("lead");
+
+        // Shared mode blocks while a write turn is active in the folder.
+        let err = inner
+            .enable("main", "lead", "/repo".into(), RunKind::Swarm, true)
+            .unwrap_err();
+        assert!(err.contains("starting a swarm"));
     }
 }

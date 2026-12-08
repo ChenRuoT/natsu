@@ -299,4 +299,51 @@ describe("Swarm engine", () => {
     expect(swarm.run().error).toMatch(/Could not save/);
     expect(swarm.run().members[0]).toMatchObject({ state: "stopped", stoppedBy: "interrupt" });
   });
+
+  it("unlocks the lead checkout in worktree mode, locks member worktrees, and guards shared folders", async () => {
+    const worktreeSwarm = fixture({ isolation: "worktree" });
+    await worktreeSwarm.engine.start("lead", "plan", proposal);
+    await flush();
+    expect(worktreeSwarm.store.enable).toHaveBeenCalledWith("lead", "/repo", false);
+    worktreeSwarm.session.set("outsider-lead", {
+      id: "outsider-lead",
+      cwd: "/repo/src",
+      title: "outsider-lead",
+      harness: "antigravity",
+      blocks: [],
+      busy: false,
+    } as unknown as Session);
+    worktreeSwarm.session.set("outsider-wt", {
+      id: "outsider-wt",
+      cwd: "/repo",
+      worktreeCwd: "/wt/parser",
+      title: "outsider-wt",
+      harness: "antigravity",
+      blocks: [],
+      busy: false,
+    } as unknown as Session);
+
+    // Worktree mode allows independent work in the lead checkout, while keeping
+    // member worktrees strictly exclusive (even in Plan mode).
+    expect(worktreeSwarm.engine.submissionError("outsider-lead")).toBeNull();
+    expect(worktreeSwarm.engine.submissionError("outsider-wt")).toContain("active swarm member");
+    expect(worktreeSwarm.engine.submissionError("outsider-wt", false, true)).toContain("active swarm member");
+    expect(worktreeSwarm.engine.submissionError("lead")).toBeNull();
+
+    // Shared-folder mode keeps the lead checkout write-locked, while allowing Plan turns.
+    const sharedSwarm = fixture({ isolation: "shared" });
+    await sharedSwarm.engine.start("lead", "plan", proposal);
+    await flush();
+    expect(sharedSwarm.store.enable).toHaveBeenCalledWith("lead", "/repo", true);
+    sharedSwarm.session.set("outsider-shared", {
+      id: "outsider-shared",
+      cwd: "/repo/src",
+      title: "outsider-shared",
+      harness: "antigravity",
+      blocks: [],
+      busy: false,
+    } as unknown as Session);
+    expect(sharedSwarm.engine.submissionError("outsider-shared")).toContain("active swarm");
+    expect(sharedSwarm.engine.submissionError("outsider-shared", false, true)).toBeNull();
+  });
 });

@@ -203,6 +203,41 @@ describe("extractToolPreview", () => {
     expect(preview?.path).toBe("src/App.tsx");
   });
 
+  it("drops the slash before a Windows drive in reported paths", () => {
+    for (const reported of [
+      "/E:/work/hello.txt",
+      "file:///E:/work/hello.txt",
+      "file:///E%3A/work/hello.txt",
+      "file://localhost/E:/work/hello.txt",
+    ]) {
+      const preview = extractToolPreview(
+        { kind: "edit", title: "File", locations: [{ path: reported }] },
+        {},
+      );
+      expect(preview?.path).toBe("E:/work/hello.txt");
+    }
+    expect(
+      extractToolPreview({ kind: "edit", title: "Edit /E:/work/hello.txt" }, {})
+        ?.path,
+    ).toBe("E:/work/hello.txt");
+    expect(
+      extractToolPreview(
+        { kind: "edit", title: "File", locations: [{ path: "/Users/work/hello.txt" }] },
+        {},
+      )?.path,
+    ).toBe("/Users/work/hello.txt");
+    expect(
+      extractToolPreview(
+        {
+          kind: "edit",
+          title: "Write file",
+          rawInput: { Content: "src/other.ts", Path: "E:\\work\\hello.txt" },
+        },
+        {},
+      )?.path,
+    ).toBe("E:\\work\\hello.txt");
+  });
+
   it("treats glob_pattern as a Find query", () => {
     const preview = extractToolPreview(
       {

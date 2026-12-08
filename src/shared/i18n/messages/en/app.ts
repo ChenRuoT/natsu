@@ -155,12 +155,8 @@ export const app = {
     "This worker's isolated checkout is unavailable",
   "app.App.workerCheckoutUnregistered":
     "The worker or lead checkout is no longer registered. The worker worktree was kept.",
-  "app.App.workerBranchMovedRunning":
-    "The worker or lead branch moved while this task was running. The worker worktree was kept for manual review.",
   "app.App.workerChangedOutsideScope":
     "Its checkout changes files outside its write scope: {files}. Nothing was integrated and the checkout was kept. Have it undo those changes, or retire it.",
-  "app.App.workerBranchMovedCleanup":
-    "The worker or lead branch moved before cleanup. The worker worktree was kept for manual review.",
   "app.App.swarmStopRunFirst": "Stop the current swarm before preparing another plan.",
   "app.App.swarmConfirmWait": "Wait for the plan to finish before starting.",
   "app.App.swarmLeadModelChanged": "The lead model has changed. Switch back to the model shown on this card, or plan again.",

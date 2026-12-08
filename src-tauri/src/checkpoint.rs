@@ -78,6 +78,7 @@ impl CheckpointStore {
             &dir,
             &Manifest {
                 cwd: root.to_string_lossy().into_owned(),
+                base_head: git_head_string(&root).ok(),
                 files,
                 touched: BTreeSet::new(),
                 tracked,
@@ -226,19 +227,18 @@ impl CheckpointStore {
         if same_cwd(from_cwd, to_cwd) {
             return Err("An isolated worker cannot be integrated into itself".into());
         }
-        if git_head(&from_root)? != git_head(&to_root)? {
-            return Err(
-                "The worker or lead branch moved while this task was running. The worker worktree was kept for manual review."
-                    .into(),
-            );
-        }
+        let worker_head = ensure_worker_head_unchanged(&manifest, &from_root, Some(&to_root))?;
+        let lead_head = git_head_string(&to_root)?;
         let dir = self.session_dir(session_id);
         let changed = verified_worker_delta(&dir, &from_root, &manifest)?;
 
-        // Preflight every path before writing any of them. A retry may see a
-        // mixture of before/after states if the app stopped during a previous
-        // application; both are safe and make this operation idempotent.
+        // Preflight every path before writing any of them. When the lead
+        // checkout moved HEAD or edited other lines of the same text file,
+        // `git merge-file` performs a 3-way merge against the worker's baseline
+        // (`before_state`) and rejects true line conflicts before touching disk.
         let mut already_applied = 0;
+        let mut merged = Vec::new();
+        let mut planned: Vec<(String, FileState, Option<u32>)> = Vec::new();
         for relative in &changed {
             if path_contains_symlink(&to_root, relative) {
                 return Err(format!(
@@ -260,27 +260,65 @@ impl CheckpointStore {
             let after_state = stored_snapshot(&dir, relative, after, true);
             if target == after_state {
                 already_applied += 1;
-            } else if target != before_state
-                && !(manifest.from_head.contains(relative)
-                    && worker::unchanged_since_head(&to_root, relative))
+            } else if target == before_state
+                || (manifest.from_head.contains(relative)
+                    && worker::unchanged_since_head(&to_root, relative)
+                    && (worker_head == lead_head || same_head_blob(&from_root, &to_root, relative)))
             {
+                planned.push((relative.clone(), after_state.0, after_state.1));
+            } else if let (
+                FileState::Contents(ours_bytes),
+                FileState::Contents(base_bytes),
+                FileState::Contents(theirs_bytes),
+            ) = (&target.0, &before_state.0, &after_state.0)
+            {
+                if state_is_binary(&target.0)
+                    || state_is_binary(&before_state.0)
+                    || state_is_binary(&after_state.0)
+                {
+                    return Err(format!(
+                        "Cannot integrate {relative}: the lead checkout changed this binary file since this worker started. The worker worktree was kept."
+                    ));
+                }
+                let Some(resolved_mode) = merge_file_mode(target.1, before_state.1, after_state.1)
+                else {
+                    return Err(format!(
+                        "Cannot integrate {relative}: the lead checkout changed file permissions since this worker started. The worker worktree was kept."
+                    ));
+                };
+                match three_way_merge(ours_bytes, base_bytes, theirs_bytes)? {
+                    ThreeWayMerge::Clean(merged_bytes) => {
+                        if merged_bytes == *ours_bytes && resolved_mode == target.1 {
+                            already_applied += 1;
+                        } else {
+                            planned.push((
+                                relative.clone(),
+                                FileState::Contents(merged_bytes),
+                                resolved_mode,
+                            ));
+                            merged.push(relative.clone());
+                        }
+                    }
+                    ThreeWayMerge::Conflict => {
+                        return Err(format!(
+                            "Cannot integrate {relative}: the lead checkout changed on conflicting lines since this worker started. The worker worktree was kept."
+                        ));
+                    }
+                }
+            } else {
                 return Err(format!(
                     "Cannot integrate {relative}: the lead checkout changed since this worker started. The worker worktree was kept."
                 ));
             }
         }
 
-        for relative in &changed {
-            let after = manifest.after.get(relative).copied().unwrap();
-            let target = worktree_snapshot(&to_root, relative);
-            let after_state = stored_snapshot(&dir, relative, after, true);
-            if target != after_state {
-                write_state(&to_root, relative, after_state.0, after_state.1)?;
-            }
+        for (relative, state, mode) in planned {
+            write_state(&to_root, &relative, state, mode)?;
         }
         Ok(CheckpointApplyResult {
             files: changed,
             already_applied,
+            merged,
         })
     }
 
@@ -289,6 +327,9 @@ impl CheckpointStore {
             return Ok(false);
         };
         let root = project_root(cwd)?;
+        if ensure_worker_head_unchanged(&manifest, &root, None).is_err() {
+            return Ok(false);
+        }
         Ok(
             verified_worker_delta(&self.session_dir(session_id), &root, &manifest)
                 .map(|changed| changed.is_empty())
@@ -504,6 +545,11 @@ impl CheckpointStore {
 #[serde(rename_all = "camelCase")]
 struct Manifest {
     cwd: String,
+    /// The worker worktree's HEAD commit when its baseline was created.
+    /// Workers must never move their own HEAD; the lead checkout may move its
+    /// own HEAD while the worker runs and integrate via 3-way merge.
+    #[serde(default)]
+    base_head: Option<String>,
     files: BTreeMap<String, SnapshotKind>,
     #[serde(default)]
     touched: BTreeSet<String>,
@@ -588,6 +634,7 @@ pub struct CheckpointFileDiff {
 pub struct CheckpointApplyResult {
     pub files: Vec<String>,
     pub already_applied: usize,
+    pub merged: Vec<String>,
 }
 
 pub fn init(app: &AppHandle) -> Result<(), String> {
@@ -718,13 +765,16 @@ pub async fn session_checkpoint_status(
 #[tauri::command]
 pub async fn session_checkpoint_apply(
     store: State<'_, CheckpointStore>,
+    control: State<'_, crate::control::ControlHost>,
     session_id: String,
     from_cwd: String,
     to_cwd: String,
 ) -> Result<CheckpointApplyResult, String> {
     validate_id(&session_id, "session")?;
     let store = store.inner().clone();
+    let control = control.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _merge_guard = control.acquire_merge_lock(Path::new(&to_cwd))?;
         store.exclusive(|store| store.apply(&session_id, &from_cwd, &to_cwd))
     })
     .await
@@ -979,6 +1029,110 @@ fn git_head(root: &Path) -> Result<Vec<u8>, String> {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
     Ok(output.stdout)
+}
+
+fn git_head_string(root: &Path) -> Result<String, String> {
+    Ok(String::from_utf8_lossy(&git_head(root)?).trim().to_string())
+}
+
+fn ensure_worker_head_unchanged(
+    manifest: &Manifest,
+    from_root: &Path,
+    to_root: Option<&Path>,
+) -> Result<String, String> {
+    let worker_head = git_head_string(from_root)?;
+    if let Some(base) = manifest.base_head.as_deref() {
+        if worker_head != base {
+            return Err(
+                "The worker branch moved while this task was running. The worker worktree was kept for manual review."
+                    .into(),
+            );
+        }
+    } else if let Some(to_root) = to_root {
+        if worker_head != git_head_string(to_root)? {
+            return Err(
+                "The worker or lead branch moved while this task was running. The worker worktree was kept for manual review."
+                    .into(),
+            );
+        }
+    }
+    Ok(worker_head)
+}
+
+fn git_blob_oid(root: &Path, relative: &str) -> Option<Vec<u8>> {
+    let mut command = Command::new("git");
+    crate::hide_window_console(&mut command);
+    let output = command
+        .arg("-C")
+        .arg(root)
+        .args(["rev-parse", "--verify", &format!("HEAD:{relative}")])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .ok()?;
+    output.status.success().then_some(output.stdout)
+}
+
+fn same_head_blob(from_root: &Path, to_root: &Path, relative: &str) -> bool {
+    match (
+        git_blob_oid(from_root, relative),
+        git_blob_oid(to_root, relative),
+    ) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn merge_file_mode(
+    ours: Option<u32>,
+    base: Option<u32>,
+    theirs: Option<u32>,
+) -> Option<Option<u32>> {
+    if ours == theirs || ours == base {
+        Some(theirs)
+    } else if theirs == base {
+        Some(ours)
+    } else {
+        None
+    }
+}
+
+enum ThreeWayMerge {
+    Clean(Vec<u8>),
+    Conflict,
+}
+
+fn three_way_merge(ours: &[u8], base: &[u8], theirs: &[u8]) -> Result<ThreeWayMerge, String> {
+    struct TempDir(PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = TempDir(std::env::temp_dir().join(format!("natsu-merge-{}", uuid::Uuid::new_v4())));
+    std::fs::create_dir_all(&dir.0).map_err(|e| e.to_string())?;
+    let ours_path = dir.0.join("ours");
+    let base_path = dir.0.join("base");
+    let theirs_path = dir.0.join("theirs");
+    std::fs::write(&ours_path, ours).map_err(|e| e.to_string())?;
+    std::fs::write(&base_path, base).map_err(|e| e.to_string())?;
+    std::fs::write(&theirs_path, theirs).map_err(|e| e.to_string())?;
+    let mut command = Command::new("git");
+    crate::hide_window_console(&mut command);
+    let output = command
+        .args(["merge-file", "-p"])
+        .arg(&ours_path)
+        .arg(&base_path)
+        .arg(&theirs_path)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .map_err(|e| e.to_string())?;
+    match output.status.code() {
+        Some(0) => Ok(ThreeWayMerge::Clean(output.stdout)),
+        Some(code) if code > 0 => Ok(ThreeWayMerge::Conflict),
+        _ => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
+    }
 }
 
 fn diff_from_manifest(
