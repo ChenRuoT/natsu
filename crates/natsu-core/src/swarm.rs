@@ -9,7 +9,9 @@
 //! - [`plan`]: the plan card, planning and repair prompts, validation.
 //! - [`preferences`]: role and specialty model preferences.
 //! - [`host`]: what the engine needs from the app, and the board file.
+//! - [`engine`]: the state machine that runs a swarm through a host.
 //! - [`paths`]: scope and checkout comparison shared with the desktop.
+pub mod engine;
 pub mod host;
 mod js;
 pub mod paths;
@@ -18,6 +20,7 @@ pub mod preferences;
 pub mod rules;
 pub mod types;
 
+pub use engine::{ActionResult, SwarmEngine, MAX_RECEIPTS, REOPEN_TURNS, SWARM_ACTIONS};
 pub use host::{
     board_path, isolation, list_runs, resolve_scopes, resolve_write_path, save_run, write_board,
     PendingInput, PendingKind, Prepared, QuestionReply, SessionInfo, SwarmHost, SwarmStore,

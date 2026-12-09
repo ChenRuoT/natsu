@@ -171,6 +171,16 @@ pub trait SwarmHost {
     }
 }
 
+/// The shared database's `swarm_runs`, through core's store.
+impl SwarmStore for crate::store::Store {
+    fn save(&self, id: &str, lead_id: &str, state: &str) -> Result<(), String> {
+        self.save_swarm(id, lead_id, state)
+    }
+    fn list(&self, lead_id: &str) -> Result<Vec<String>, String> {
+        self.swarms(lead_id)
+    }
+}
+
 /// The run's JSON through a [`SwarmStore`].
 pub fn save_run(store: &dyn SwarmStore, run: &SwarmRun) -> Result<(), String> {
     store.save(&run.id, &run.lead_id, &run.to_json())
