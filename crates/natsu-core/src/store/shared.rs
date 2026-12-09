@@ -502,7 +502,15 @@ impl Store {
         shared.extras.borrow_mut().insert(key.into(), value.into());
         Ok(())
     }
+    /// Every listable session, team members included: the native shell keeps
+    /// Orchestrator workers and swarm members on their lead's rail itself, and
+    /// must still be able to open them after a restart.
     pub(super) fn shared_sessions(&self) -> Result<Vec<Session>, String> {
+        self.shared_sessions_where(false)
+    }
+    /// `hide_team_members` drops sessions indexed in `orchestration_workers`,
+    /// as the desktop app's own session list does.
+    fn shared_sessions_where(&self, hide_team_members: bool) -> Result<Vec<Session>, String> {
         let columns = [
             "id",
             "title",
@@ -536,8 +544,20 @@ impl Store {
         if self.shared.as_ref().unwrap().columns.contains("inbox_ask") {
             filters.push("id NOT IN (SELECT id FROM sessions WHERE inbox_ask IS NOT NULL)".into());
         }
+        // Team members never recover hidden launches: the desktop list omits
+        // them, so their launches stay out of both sidebars.
+        let mut team = HashSet::new();
         if has_table(&self.conn, "orchestration_workers")? {
-            filters.push("id NOT IN (SELECT session_id FROM orchestration_workers)".into());
+            if hide_team_members {
+                filters.push("id NOT IN (SELECT session_id FROM orchestration_workers)".into());
+            } else {
+                let mut query = sql(self
+                    .conn
+                    .prepare("SELECT session_id FROM orchestration_workers"))?;
+                team = sql(query.query_map([], |r| r.get::<_, String>(0)))?
+                    .collect::<rusqlite::Result<_>>()
+                    .map_err(|e| e.to_string())?;
+            }
         }
         let mut query = sql(self.conn.prepare(&format!(
             "SELECT {columns} FROM sessions{index} WHERE {} ORDER BY updated_at DESC,id",
@@ -572,7 +592,9 @@ impl Store {
         // listed caller. The UI also checks project/worktree and Mono scope.
         let shown: HashMap<_, _> = result
             .iter()
-            .filter(|s| !hidden.contains(&s.id) && s.has_messages)
+            .filter(|s| {
+                !hidden.contains(&s.id) && s.has_messages && !team.contains(&originals[&s.id])
+            })
             .map(|s| (originals[&s.id].clone(), s.cwd.clone()))
             .collect();
         let shown_ids = shown.keys().cloned().collect();
@@ -1584,7 +1606,8 @@ impl Store {
             .conn
             .progress_handler(2000, Some(move || flag.load(Ordering::Acquire))))?;
         let result = (|| {
-            let summaries = self.shared_sessions()?;
+            // Search lists chats, so team members stay out as in the desktop app.
+            let summaries = self.shared_sessions_where(true)?;
             let mut hits = Vec::new();
             let mut truncated = false;
             'sessions: for summary in summaries.iter().filter(|s| !s.archived && s.has_messages) {

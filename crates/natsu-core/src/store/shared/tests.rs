@@ -311,7 +311,10 @@ fn desktop_sidebar_recovers_only_hidden_launches_of_listed_callers_without_histo
         HashSet::from([
             "listed-caller".into(),
             "app-listed-caller-review-task".into(),
-            "blank-caller".into()
+            "blank-caller".into(),
+            // The native shell keeps the worker on its lead's rail; its
+            // hidden launch stays hidden.
+            "worker".into()
         ])
     );
     let metadata = store.session_sidebar_metadata(&["/project".into()]);

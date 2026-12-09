@@ -419,6 +419,13 @@ fn native_orchestration_summary_writes_the_shared_sidebar_and_stays_readable() {
     drop(store);
     let store = Store::open_natsu(&path).unwrap();
     assert_eq!(store.orchestration_summaries().unwrap()[&lead], summary);
+    // The indexed worker still loads, so the lead's rail can open it; the
+    // native shell hides it from the chat list through the summary.
+    let listed: Vec<i64> = store.sessions().unwrap().iter().map(|s| s.id).collect();
+    assert!(
+        listed.contains(&worker) && listed.contains(&lead),
+        "{listed:?}"
+    );
 
     // The desktop app indexes a later run: its row wins.
     store
