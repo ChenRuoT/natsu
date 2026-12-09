@@ -208,7 +208,8 @@ pub(super) fn project_turns(
 
 impl Store {
     /// Open the same sessions, notes and reminders as the desktop app. Only a
-    /// brand-new file gets a schema; existing schema/data is not migrated.
+    /// brand-new file gets the full schema; an existing one is never migrated
+    /// and only gains the team tables the desktop app restores on every open.
     pub fn open_natsu(path: &Path) -> Result<Self, String> {
         Self::open_shared(path, false, None)
     }
@@ -277,6 +278,11 @@ impl Store {
                     "Unsupported Natsu database: missing sessions.{required}. No schema changes were made."
                 ));
             }
+        }
+        if !read_only {
+            // The tables the desktop app restores on every open, so Swarm and
+            // the team sidebar work on a file only GPUI has opened since.
+            super::teams::ensure_shared_schema(&conn, &columns)?;
         }
         let (extras, extras_db) = settings::open(path, read_only)?;
         let store = Self {
@@ -1508,9 +1514,6 @@ impl Store {
             ("mono_turns", "session_id"),
             ("mono_transcripts", "session_id"),
             ("in_flight_sessions", "session_id"),
-            ("orchestration_workers", "session_id"),
-            ("orchestration_sidebar", "lead_id"),
-            ("orchestration_runs", "lead_id"),
         ] {
             if has_table(&self.conn, table)? {
                 sql(self.conn.execute(
@@ -1519,6 +1522,7 @@ impl Store {
                 ))?;
             }
         }
+        super::teams::forget_session(&self.conn, &original)?;
         sql(self
             .conn
             .execute("DELETE FROM sessions WHERE id=?1", [original]))?;

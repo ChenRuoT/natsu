@@ -268,7 +268,7 @@ fn desktop_sidebar_recovers_only_hidden_launches_of_listed_callers_without_histo
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("natsu.db");
     let store = Store::open_natsu(&path).unwrap();
-    store.conn.execute_batch("CREATE TABLE orchestration_workers(session_id TEXT PRIMARY KEY, lead_id TEXT NOT NULL)").unwrap();
+    store.conn.execute_batch("CREATE TABLE IF NOT EXISTS orchestration_workers(session_id TEXT PRIMARY KEY, lead_id TEXT NOT NULL)").unwrap();
     for (id, cwd, hidden, user) in [
         ("listed-caller", "/project", false, true),
         ("app-listed-caller-review-task", "/project", true, true),

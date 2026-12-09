@@ -1,4 +1,5 @@
--- New installations only. Existing databases are validated, never altered.
+-- New installations only. An existing v19+ database gets only the CREATE ... IF NOT EXISTS
+-- tables and indexes the desktop app restores on every open (store/teams.rs).
 CREATE TABLE sessions (
  id TEXT PRIMARY KEY, cwd TEXT NOT NULL, harness TEXT NOT NULL,
  model TEXT NOT NULL, model_settings TEXT NOT NULL DEFAULT '{}',
@@ -25,3 +26,13 @@ CREATE TABLE notes(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,title TEXT NOT 
 CREATE TABLE session_reminders(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
  due_at INTEGER NOT NULL CHECK(due_at>0),fired_at INTEGER);
 CREATE INDEX session_reminders_pending ON session_reminders(due_at) WHERE fired_at IS NULL;
+CREATE TABLE worktree_removals(path TEXT PRIMARY KEY,sessions_json TEXT NOT NULL);
+CREATE TABLE orchestration_runs(lead_id TEXT PRIMARY KEY,state TEXT NOT NULL);
+CREATE TABLE orchestration_sidebar(lead_id TEXT PRIMARY KEY,summary TEXT NOT NULL);
+CREATE TABLE orchestration_workers(session_id TEXT PRIMARY KEY,lead_id TEXT NOT NULL);
+CREATE TABLE swarm_runs(id TEXT PRIMARY KEY,lead_id TEXT NOT NULL,state TEXT NOT NULL,updated_at INTEGER NOT NULL);
+CREATE INDEX swarm_runs_lead ON swarm_runs(lead_id,updated_at);
+CREATE INDEX sessions_legacy_inbox ON sessions(id) WHERE inbox_ask IS NOT NULL;
+CREATE INDEX sessions_cwd_cover_idx ON sessions(cwd,has_user_message,updated_at DESC,id,harness,
+ model,runtime_mode,title,provider_session_id,created_at,branch,archived,pinned,
+ linked_work_item_json,worktree_cwd,worktree_removed,is_draft,automation_id,sidebar_hidden);

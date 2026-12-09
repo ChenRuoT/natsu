@@ -16,6 +16,8 @@ pub use session_preview::SessionPreviewData;
 mod edit;
 mod shared;
 mod side_threads;
+mod teams;
+pub use teams::{validate_id as validate_team_id, MAX_SWARM_STATE};
 mod thread_files;
 use crate::transcript::{Row, Transcript};
 pub use edit::EditSnapshot;
@@ -118,6 +120,7 @@ impl Store {
             PRIMARY KEY(session_id,row_ix));
           CREATE TABLE IF NOT EXISTS native_reminders(session_id INTEGER PRIMARY KEY REFERENCES native_sessions(id),
             due_at INTEGER NOT NULL, fired_at INTEGER);").map_err(|e| e.to_string())?;
+        teams::ensure_tables(&conn)?;
         let columns = conn
             .prepare("PRAGMA table_info(native_sessions)")
             .map_err(|e| e.to_string())?
@@ -480,11 +483,13 @@ impl Store {
     pub fn orchestration_summaries(
         &self,
     ) -> Result<std::collections::HashMap<i64, crate::orchestration::Summary>, String> {
-        Ok(self
+        let mut summaries = self
             .settings_with_prefix("orchestration:")?
             .into_iter()
             .filter_map(|(lead, value)| Some((lead, serde_json::from_str(&value).ok()?)))
-            .collect())
+            .collect();
+        self.merge_sidebar_summaries(&mut summaries)?;
+        Ok(summaries)
     }
     pub fn save_orchestration_summary(
         &self,
@@ -492,7 +497,9 @@ impl Store {
         summary: &crate::orchestration::Summary,
     ) -> Result<(), String> {
         let value = serde_json::to_string(summary).map_err(|e| e.to_string())?;
-        self.save_setting(&format!("orchestration:{lead}"), &value)
+        self.save_setting(&format!("orchestration:{lead}"), &value)?;
+        // The desktop app's sidebar reads the shared index, not this key.
+        self.index_orchestration_summary(lead, summary)
     }
     /// `prefix<session id>` settings, by session id.
     fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(i64, String)>, String> {
@@ -1060,6 +1067,7 @@ impl Store {
             ],
         )
         .map_err(|e| e.to_string())?;
+        teams::forget_session(&tx, &id.to_string())?;
         tx.execute("DELETE FROM native_sessions WHERE id=?1", [id])
             .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
