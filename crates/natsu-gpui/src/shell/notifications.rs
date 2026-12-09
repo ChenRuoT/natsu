@@ -91,6 +91,23 @@ impl State {
 }
 
 impl Shell {
+    /// Tracks whether the window is active, which decides how notices are
+    /// delivered, and starts native notifications. Runs once, when the shell
+    /// first renders into its window.
+    pub(super) fn observe_notification_window(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.window_active = window.is_window_active();
+        self.observations
+            .push(cx.observe_window_activation(window, |this, window, cx| {
+                this.window_active = window.is_window_active();
+                this.refresh_notification_permission();
+                cx.notify();
+            }));
+        self.start_native_notifications(cx);
+    }
     pub(super) fn app_update_footer(&self, cx: &App) -> AnyElement {
         let state = &self.notification_state;
         div()
