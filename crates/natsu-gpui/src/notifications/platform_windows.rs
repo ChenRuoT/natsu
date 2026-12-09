@@ -295,22 +295,30 @@ pub fn dismiss(tag: &str) {
 }
 
 /// Opens Settings > System > Notifications, where the per-app toggle lives.
+///
+/// ShellExecuteW can pump window messages, which re-enters GPUI while the
+/// click handler still holds the app and crashes it, so it runs on its own
+/// thread (as GPUI's own `open_url` does).
 pub fn open_settings() -> Result<(), String> {
-    // SAFETY: both strings are static, null-terminated UTF-16 literals.
-    let result = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            windows_sys::w!("open"),
-            windows_sys::w!("ms-settings:notifications"),
-            std::ptr::null(),
-            std::ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    } as isize;
-    // ShellExecuteW reports success with a value greater than 32.
-    if result > 32 {
-        Ok(())
-    } else {
-        Err(format!("ShellExecuteW failed ({result})"))
-    }
+    std::thread::Builder::new()
+        .name("natsu-open-settings".into())
+        .spawn(|| {
+            // SAFETY: both strings are static, null-terminated UTF-16 literals.
+            let result = unsafe {
+                ShellExecuteW(
+                    std::ptr::null_mut(),
+                    windows_sys::w!("open"),
+                    windows_sys::w!("ms-settings:notifications"),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    SW_SHOWNORMAL,
+                )
+            } as isize;
+            // ShellExecuteW reports success with a value greater than 32.
+            if result <= 32 {
+                log::warn!("opening notification settings failed: ShellExecuteW returned {result}");
+            }
+        })
+        .map(drop)
+        .map_err(|e| e.to_string())
 }

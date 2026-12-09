@@ -2030,12 +2030,17 @@ impl Render for QuickComposer {
                             .cursor_grab()
                             // Windows moves the panel through a caption hit
                             // test; `start_window_move` does nothing there.
+                            // GPUI forwards the caption's mouse-down to the
+                            // view first, and a handled one cancels the move,
+                            // so Windows registers no handler here.
                             .when(cfg!(target_os = "windows"), |d| {
                                 d.window_control_area(gpui::WindowControlArea::Drag)
                             })
-                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                                cx.stop_propagation();
-                                window.start_window_move();
+                            .when(!cfg!(target_os = "windows"), |d| {
+                                d.on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                    cx.stop_propagation();
+                                    window.start_window_move();
+                                })
                             })
                             .child(
                                 div()
