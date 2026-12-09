@@ -9,18 +9,9 @@ pub(crate) enum Cue {
 pub(crate) fn play(cue: Cue) {
     #[cfg(all(target_os = "macos", not(test)))]
     std::thread::spawn(move || {
-        let directory = crate::data_dir().join("sounds");
-        if std::fs::create_dir_all(&directory).is_err() {
+        let Some(path) = cue_file(cue) else {
             return;
-        }
-        let path = directory.join(match cue {
-            Cue::Finished => "finished.wav",
-            Cue::Input => "input.wav",
-            Cue::LinkedActivity => "linked-activity.wav",
-        });
-        if !path.exists() && std::fs::write(&path, wave(cue)).is_err() {
-            return;
-        }
+        };
         let mut command = std::process::Command::new("/usr/bin/afplay");
         command
             .arg(path)
@@ -30,10 +21,61 @@ pub(crate) fn play(cue: Cue) {
         natsu_core::process::configure_child(&mut command);
         let _ = command.status();
     });
-    #[cfg(any(not(target_os = "macos"), test))]
+    #[cfg(all(target_os = "linux", not(test)))]
+    std::thread::spawn(move || {
+        let Some(path) = cue_file(cue) else {
+            return;
+        };
+        // PipeWire, then PulseAudio, then bare ALSA.
+        for player in ["pw-play", "paplay", "aplay"] {
+            let mut command = std::process::Command::new(player);
+            if player == "aplay" {
+                command.arg("-q");
+            }
+            command
+                .arg(&path)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            natsu_core::process::configure_child(&mut command);
+            if command.status().is_ok_and(|status| status.success()) {
+                return;
+            }
+        }
+    });
+    #[cfg(all(windows, not(test)))]
+    std::thread::spawn(move || {
+        use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
+        let wav = wave(cue);
+        // SAFETY: SND_MEMORY reads the in-memory WAV, and SND_SYNC returns only
+        // after playback, so `wav` outlives every read.
+        unsafe {
+            PlaySoundW(
+                wav.as_ptr().cast(),
+                std::ptr::null_mut(),
+                SND_MEMORY | SND_NODEFAULT | SND_SYNC,
+            )
+        };
+    });
+    #[cfg(any(not(any(target_os = "macos", target_os = "linux", windows)), test))]
     let _ = cue;
 }
-#[cfg(any(target_os = "macos", test))]
+/// Players that only take a path get a cue rendered once under the data dir.
+#[cfg(all(any(target_os = "macos", target_os = "linux"), not(test)))]
+fn cue_file(cue: Cue) -> Option<std::path::PathBuf> {
+    let directory = crate::data_dir().join("sounds");
+    std::fs::create_dir_all(&directory).ok()?;
+    let path = directory.join(match cue {
+        Cue::Finished => "finished.wav",
+        Cue::Input => "input.wav",
+        Cue::LinkedActivity => "linked-activity.wav",
+    });
+    if !path.exists() {
+        std::fs::write(&path, wave(cue)).ok()?;
+    }
+    Some(path)
+}
+#[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
 fn wave(cue: Cue) -> Vec<u8> {
     type Layer = (f32, f32, f32, f32, f32, f32);
     type Recipe = (f32, &'static [Layer], f32, f32, f32);

@@ -96,6 +96,13 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("No monos yet", "暂无 Mono"),
     ("Quick Composer", "快速输入框"),
     ("Quit Natsu", "退出 Natsu"),
+    // Windows tray menu (tray.rs)
+    ("Show Natsu", "显示 Natsu"),
+    // HTML artifact preview card off macOS (monos/html.rs)
+    ("HTML artifact", "HTML 产物"),
+    ("Open in browser", "在浏览器中打开"),
+    ("Opens in your default browser as a sandboxed local file, with no access to Natsu.", "以沙盒化的本地文件在默认浏览器中打开，无法访问 Natsu。"),
+    ("Couldn't open the preview: {error}", "无法打开预览：{error}"),
     ("Search habits…", "搜索习惯…"),
     ("No habits match this search.", "没有符合搜索条件的习惯。"),
     ("Ask {mono} to put recurring work on a schedule, like a morning digest or a weekly report.", "让 {mono} 按计划处理定期工作，例如晨间摘要或每周报告。"),

@@ -731,6 +731,8 @@ impl Shell {
                 if let Some(monos) = this.monos.clone()
                     && monos.update(cx, |m, cx| m.open_notification_session(id, window, cx))
                 {
+                    #[cfg(all(windows, not(test)))]
+                    super::tray_window::show(window, cx);
                     window.activate_window();
                     return;
                 }
@@ -779,6 +781,8 @@ impl Shell {
                     if let Some(newer) = newer {
                         this.reminders.push(newer);
                     }
+                    #[cfg(all(windows, not(test)))]
+                    super::tray_window::show(window, cx);
                     window.activate_window();
                 }
             });
@@ -1311,6 +1315,8 @@ impl Shell {
                                 window.focus(&input.focus_handle(cx), cx);
                             }
                         }
+                        #[cfg(all(windows, not(test)))]
+                        super::tray_window::show(window, cx);
                         window.activate_window();
                         cx.notify();
                     });

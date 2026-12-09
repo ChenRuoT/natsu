@@ -167,6 +167,13 @@ flowchart LR
 - [ ] Windows 下全局快捷键可随时唤出并提交 Quick Composer，无需先切回主窗口。
 - [ ] 非 macOS 端不再出现将原始 HTML 代码直接打印在面板中的降级 UI。
 
+**进展（2026-12-09）**：代码已实现，Windows 上 `cargo check` / `cargo fmt --check` 通过，尚未手工验证，验收项待勾选。
+- 托盘：`src/tray.rs`（Windows `Shell_NotifyIconW`，独立消息线程，Explorer 重启后重建图标）；`shell.rs` 的 `sync_tray` 随 Close to tray 偏好创建/移除托盘、随语言更新菜单；Windows 关闭主窗口时隐藏而非退出（通过窗口类名查找主窗口 HWND，找不到时照常关闭）。Toast 点击、Quick Composer “启动并打开”会先取消隐藏。
+- 通知与提示音：`notifications/platform_windows.rs`（WinRT Toast，AUMID `com.chenruot.natsu.gpui`，点击路由回会话/提醒，任务栏闪烁代替角标）、`platform_linux.rs`（notify-rust，监听上限 64，正文转义）、`sound.rs`（Windows `PlaySoundW` 内存播放，Linux `pw-play`/`paplay`/`aplay`）。
+- 全局热键：`quick_composer/hotkey.rs` Windows `RegisterHotKey`；Windows/Linux 默认快捷键改为 `ctrl-shift-space`（Win+Shift+Space 被系统输入法切换占用）；Quick Composer 内 ⌘P/⌘./⌘↵ 在 Windows/Linux 改为 Ctrl；截图按钮仅 macOS 显示。
+- HTML Artifact：非 macOS 显示预览卡（标题、大小、“在浏览器中打开”），页面写入 `temp/natsu-html/<hash>.html`（带 CSP + sandbox iframe + UTF-8 声明；Unix 下目录 0700、文件 0600 并校验属主）。
+- 未完成 / 后续：Linux 托盘与 Close to tray、Linux 全局热键（目前提示不支持）、`raw-window-handle` 精确获取 HWND、视频降级 UI 缺少“外部打开/定位/复制路径”按钮且 Windows 下 `file://` URL 构造不正确（`file_editor/media.rs`）、Linux 代码与新增单元测试仅待 CI 编译。
+
 ---
 
 ### M3：底层稳定性、配置迁移与数据安全（预计 5–8 天）

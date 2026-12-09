@@ -182,6 +182,8 @@ impl Shell {
                         this.workspace.project = launch.cwd;
                         this.close_settings(window, cx);
                         this.activate_session(id, window, cx);
+                        #[cfg(all(windows, not(test)))]
+                        super::tray_window::show(window, cx);
                         window.activate_window();
                         cx.activate(true);
                     }
