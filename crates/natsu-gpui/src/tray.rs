@@ -56,6 +56,7 @@ fn anchor(wparam: usize) -> (i32, i32) {
 }
 
 #[cfg(windows)]
+#[cfg_attr(test, allow(unused_imports))]
 pub(crate) use windows::{Tray, new};
 
 #[cfg(windows)]
