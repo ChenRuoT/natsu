@@ -13,7 +13,6 @@ CREATE TABLE sessions (
  automation_id TEXT, queued_messages_json TEXT NOT NULL DEFAULT '[]',
  queue_status TEXT, sidebar_hidden INTEGER NOT NULL DEFAULT 0, inbox_ask TEXT
 );
-CREATE INDEX sessions_cwd_updated_idx ON sessions(cwd,updated_at DESC);
 CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
 INSERT INTO schema_migrations VALUES(19,0);
 CREATE TABLE workspace_snapshot(id INTEGER PRIMARY KEY CHECK(id=1),

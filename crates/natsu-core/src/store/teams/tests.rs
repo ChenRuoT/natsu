@@ -452,3 +452,170 @@ fn native_orchestration_summary_writes_the_shared_sidebar_and_stays_readable() {
         .unwrap();
     assert_eq!(store.orchestration_summaries().unwrap()[&lead], summary);
 }
+fn task(session: Option<i64>, title: &str) -> SummaryTask {
+    SummaryTask {
+        session,
+        title: title.into(),
+        provider: "codex".into(),
+        model: None,
+        status: "running".into(),
+    }
+}
+
+#[test]
+fn deleted_leads_and_workers_do_not_come_back_from_saved_summaries() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("natsu.db");
+    let mut store = Store::open_natsu(&path).unwrap();
+    let lead = store.create("claude", "/project").unwrap().id;
+    let kept = store.create("codex", "/project").unwrap().id;
+    let gone = store.create("codex", "/project").unwrap().id;
+    let other = store.create("claude", "/project").unwrap().id;
+    let other_worker = store.create("codex", "/project").unwrap().id;
+    let summary = Summary {
+        live: true,
+        tasks: vec![
+            task(Some(kept), "Kept"),
+            task(Some(gone), "Gone"),
+            task(None, "Queued"),
+        ],
+    };
+    store.save_orchestration_summary(lead, &summary).unwrap();
+    store
+        .save_orchestration_summary(
+            other,
+            &Summary {
+                live: true,
+                tasks: vec![task(Some(other_worker), "Other")],
+            },
+        )
+        .unwrap();
+
+    // A deleted worker leaves its lead's summary at once and after a restart.
+    let gone_id = store.persisted_session_id(gone).unwrap();
+    store.delete(gone).unwrap();
+    assert!(store.persisted_session_id(gone).is_err());
+    let titles = |store: &Store| -> Vec<String> {
+        store.orchestration_summaries().unwrap()[&lead]
+            .tasks
+            .iter()
+            .map(|t| t.title.clone())
+            .collect()
+    };
+    assert_eq!(titles(&store), ["Kept", "Queued"]);
+    drop(store);
+    let mut store = Store::open_natsu(&path).unwrap();
+    assert_eq!(titles(&store), ["Kept", "Queued"]);
+    assert!(store.resolve_existing_session_id(&gone_id).is_none());
+
+    // A deleted lead takes its summary and sidecar key with it.
+    store.delete(lead).unwrap();
+    assert!(!store.orchestration_summaries().unwrap().contains_key(&lead));
+    assert!(store
+        .settings_with_prefix("orchestration:")
+        .unwrap()
+        .iter()
+        .all(|(id, _)| *id != lead));
+    drop(store);
+    let store = Store::open_natsu(&path).unwrap();
+    assert!(!store.orchestration_summaries().unwrap().contains_key(&lead));
+
+    // The desktop app deletes the other lead while this app is closed.
+    let other_id = store.persisted_session_id(other).unwrap();
+    drop(store);
+    let desktop = Connection::open(&path).unwrap();
+    desktop
+        .execute("DELETE FROM sessions WHERE id = ?1", [&other_id])
+        .unwrap();
+    desktop
+        .execute(
+            "DELETE FROM orchestration_sidebar WHERE lead_id = ?1",
+            [&other_id],
+        )
+        .unwrap();
+    drop(desktop);
+    let store = Store::open_natsu(&path).unwrap();
+    assert!(store.orchestration_summaries().unwrap().is_empty());
+}
+
+#[test]
+fn deleting_a_lead_keeps_a_loaded_worker_saveable() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("natsu.db");
+    let mut store = Store::open_natsu(&path).unwrap();
+    let lead = store.create("claude", "/project").unwrap().id;
+    let worker = store.create("codex", "/project").unwrap().id;
+    let (lead_id, worker_id) = (
+        store.persisted_session_id(lead).unwrap(),
+        store.persisted_session_id(worker).unwrap(),
+    );
+    store
+        .conn
+        .execute(
+            "UPDATE sessions SET blocks_json = ?2 WHERE id = ?1",
+            params![
+                worker_id,
+                json!([{"id":"u","role":"user","text":"Port it","orchestrationLeadId":lead_id}])
+                    .to_string()
+            ],
+        )
+        .unwrap();
+    store
+        .save_orchestration_summary(
+            lead,
+            &Summary {
+                live: true,
+                tasks: vec![task(Some(worker), "Port")],
+            },
+        )
+        .unwrap();
+    let loaded = store.load(worker).unwrap();
+
+    store.delete(lead).unwrap();
+    let blocks: String = store
+        .conn
+        .query_row(
+            "SELECT blocks_json FROM sessions WHERE id = ?1",
+            [&worker_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!blocks.contains("orchestrationLeadId"), "{blocks}");
+    // Not refused as a change from another window.
+    store.write_rows(worker, 0, &loaded.rows).unwrap();
+    assert_eq!(store.load(worker).unwrap().rows, loaded.rows);
+}
+
+#[test]
+fn the_native_prototype_store_saves_lists_and_deletes_swarms() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&dir.path().join("native.db")).unwrap();
+    let lead = store.create("claude", "/project").unwrap().id;
+    let member = store.create("codex", "/project").unwrap().id;
+    let (lead_id, member_id) = (lead.to_string(), member.to_string());
+    assert_eq!(store.persisted_session_id(lead).unwrap(), lead_id);
+    let members = json!([
+        {"name":"core","sessionId":member_id,"harness":"codex","model":"m","state":"running","turn":{"id":1}}
+    ]);
+    store
+        .save_swarm("s1", &lead_id, &swarm("s1", &lead_id, members))
+        .unwrap();
+    assert!(store
+        .save_swarm("s1", &member_id, &swarm("s1", &member_id, json!([])))
+        .unwrap_err()
+        .contains("another lead"));
+    assert_eq!(store.swarms(&lead_id).unwrap().len(), 1);
+    assert_eq!(
+        workers(&store.conn),
+        vec![(member_id.clone(), lead_id.clone())]
+    );
+
+    store.delete(member).unwrap();
+    let run: Value = serde_json::from_str(&store.swarms(&lead_id).unwrap()[0]).unwrap();
+    assert_eq!(run["members"][0]["state"], "retired");
+    assert!(workers(&store.conn).is_empty());
+
+    store.delete(lead).unwrap();
+    assert!(store.swarms(&lead_id).unwrap().is_empty());
+    assert!(sidebar(&store.conn, &lead_id).is_none());
+}

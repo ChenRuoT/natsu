@@ -483,11 +483,29 @@ impl Store {
     pub fn orchestration_summaries(
         &self,
     ) -> Result<std::collections::HashMap<i64, crate::orchestration::Summary>, String> {
-        let mut summaries = self
-            .settings_with_prefix("orchestration:")?
-            .into_iter()
-            .filter_map(|(lead, value)| Some((lead, serde_json::from_str(&value).ok()?)))
-            .collect();
+        let mut summaries = std::collections::HashMap::new();
+        for (lead, value) in self.settings_with_prefix("orchestration:")? {
+            let Ok(mut summary) = serde_json::from_str::<crate::orchestration::Summary>(&value)
+            else {
+                continue;
+            };
+            // Deleted leads and workers stay gone, even when the desktop app
+            // deleted them while this app was closed.
+            if !self.team_session_exists(lead)? {
+                continue;
+            }
+            let mut tasks = Vec::with_capacity(summary.tasks.len());
+            for task in summary.tasks {
+                if match task.session {
+                    Some(id) => self.team_session_exists(id)?,
+                    None => true,
+                } {
+                    tasks.push(task);
+                }
+            }
+            summary.tasks = tasks;
+            summaries.insert(lead, summary);
+        }
         self.merge_sidebar_summaries(&mut summaries)?;
         Ok(summaries)
     }

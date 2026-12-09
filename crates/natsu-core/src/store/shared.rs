@@ -1544,17 +1544,75 @@ impl Store {
                 ))?;
             }
         }
+        // Deleting a lead rewrites its workers' transcripts. A worker loaded
+        // in step with the database keeps a current revision guard, so its
+        // next save is not refused as an edit from another window.
+        let mut in_step = Vec::new();
+        for worker in self.transcript_workers(&original)? {
+            let Some(handle) = self.resolve_existing_session_id(&worker) else {
+                continue;
+            };
+            let guard = self
+                .shared
+                .as_ref()
+                .unwrap()
+                .snapshots
+                .borrow()
+                .get(&handle)
+                .copied();
+            if guard.is_some_and(|guard| {
+                self.shared_blocks(handle)
+                    .is_ok_and(|blocks| guard.matches(&blocks))
+            }) {
+                in_step.push(handle);
+            }
+        }
         super::teams::forget_session(&self.conn, &original)?;
+        let mut guards = Vec::new();
+        for handle in in_step {
+            guards.push((handle, HistoryRevision::of(&self.shared_blocks(handle)?)));
+        }
         sql(self
             .conn
             .execute("DELETE FROM sessions WHERE id=?1", [original]))?;
         sql(tx.commit())?;
-        self.shared
-            .as_ref()
-            .unwrap()
-            .snapshots
+        let shared = self.shared.as_ref().unwrap();
+        shared.snapshots.borrow_mut().extend(guards);
+        shared.snapshots.borrow_mut().remove(&id);
+        shared.windows.borrow_mut().remove(&id);
+        shared.queues.borrow_mut().remove(&id);
+        shared.ids.borrow_mut().remove(&id);
+        self.shared_forget_settings(id)
+    }
+    /// The per-session sidecar keys `delete_rows` removes in a native store.
+    fn shared_forget_settings(&self, id: i64) -> Result<(), String> {
+        let shared = self.shared.as_ref().unwrap();
+        let keys = [
+            "agent",
+            "context",
+            "follow-up",
+            "started-by",
+            "orchestration",
+            "inbox-ask",
+            "automation",
+        ]
+        .map(|name| format!("{name}:{id}"));
+        let delivered = format!("mono-delivered:{id}:");
+        if let Some(conn) = &shared.extras_db {
+            let tx = sql(conn.unchecked_transaction())?;
+            for key in &keys {
+                sql(tx.execute("DELETE FROM settings WHERE key=?1", [key]))?;
+            }
+            sql(tx.execute(
+                "DELETE FROM settings WHERE substr(key,1,length(?1))=?1",
+                [&delivered],
+            ))?;
+            sql(tx.commit())?;
+        }
+        shared
+            .extras
             .borrow_mut()
-            .remove(&id);
+            .retain(|key, _| !keys.contains(key) && !key.starts_with(&delivered));
         Ok(())
     }
     pub(super) fn shared_detach_worktree(

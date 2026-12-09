@@ -115,6 +115,8 @@ pub(super) fn ensure_shared_schema(
     if COVER_COLUMNS.iter().all(|column| columns.contains(*column)) {
         sql(tx.execute_batch(COVER_INDEX))?;
     }
+    // Older native seeds created the index the desktop app drops at v8.
+    sql(tx.execute_batch("DROP INDEX IF EXISTS sessions_cwd_updated_idx;"))?;
     if !indexed {
         // session_store.rs ensure_orchestration_history: the one-time pass
         // that indexes runs and workers saved before the sidebar table
@@ -558,6 +560,42 @@ impl Store {
         }
         sql(upsert_sidebar(&tx, &lead, &value))?;
         sql(tx.commit())
+    }
+
+    /// Whether a lead or worker still exists: a summary saved before it was
+    /// deleted, here or by the desktop app while this one was closed, must
+    /// not bring it back.
+    pub(super) fn team_session_exists(&self, id: i64) -> Result<bool, String> {
+        if self.remote_session(id)?.is_some() {
+            return Ok(true);
+        }
+        let (query, id) = if self.shared.is_some() {
+            let Ok(original) = self.persisted_session_id(id) else {
+                return Ok(false);
+            };
+            (
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1)",
+                original,
+            )
+        } else {
+            (
+                "SELECT EXISTS(SELECT 1 FROM native_sessions WHERE id = ?1)",
+                id.to_string(),
+            )
+        };
+        sql(self.conn.query_row(query, [id], |row| row.get(0)))
+    }
+
+    /// The workers whose transcripts name `lead` (see [`forget_session`]).
+    pub(super) fn transcript_workers(&self, lead: &str) -> Result<Vec<String>, String> {
+        if !has_table(&self.conn, "orchestration_workers")? {
+            return Ok(Vec::new());
+        }
+        sql(sql(self
+            .conn
+            .prepare("SELECT session_id FROM orchestration_workers WHERE lead_id = ?1"))?
+        .query_map([lead], |row| row.get(0))
+        .and_then(|rows| rows.collect()))
     }
 
     fn team_handle(&self, id: &str) -> Option<i64> {
