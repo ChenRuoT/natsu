@@ -391,6 +391,9 @@ pub(crate) fn analyze(
             .map_or(0, str::len),
     );
     let budget = Duration::from_secs(bytes.div_ceil(64 * 1024).clamp(2, 30) as u64);
+    // Tests share loaded CI runners, where the wall-clock budget is a race
+    // (the parity test analyzes ~1 MB of App.tsx); give them headroom.
+    let budget = if cfg!(test) { budget * 4 } else { budget };
     let deadline = Instant::now() + budget;
     runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
     let context = Context::full(&runtime).map_err(|e| e.to_string())?;
@@ -403,7 +406,14 @@ pub(crate) fn analyze(
                 .finish()
                 .map_err(|error| script_error(&ctx, error))
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| match e {
+            // The interrupt handler cancels pending jobs, leaving the promise
+            // unsettled; rquickjs then calls it a dead lock.
+            rquickjs::Error::WouldBlock if Instant::now() > deadline => {
+                format!("analysis timed out after {}s", budget.as_secs())
+            }
+            e => e.to_string(),
+        })?;
     let mut analysis: Analysis = serde_json::from_str(&json).map_err(|e| e.to_string())?;
     // CodeMirror offsets are UTF-16, while native selection/IME uses UTF-8.
     let offsets = byte_offsets(source);

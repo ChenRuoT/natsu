@@ -93,6 +93,7 @@ mod theme;
 #[cfg(target_os = "macos")]
 mod traffic_lights;
 mod transcript;
+mod tray;
 mod usage_footer;
 mod visuals;
 #[cfg(test)]
@@ -124,7 +125,10 @@ fn quit(cx: &mut App) {
         .spawn(async { natsu_core::process::shutdown_all() });
     cx.spawn(async move |cx| {
         shutdown.await;
-        cx.update(|cx| cx.quit());
+        cx.update(|cx| {
+            remove_tray(cx);
+            cx.quit()
+        });
     })
     .detach();
 }
@@ -136,9 +140,33 @@ fn restart(cx: &mut App) {
         .spawn(async { natsu_core::process::shutdown_all() });
     cx.spawn(async move |cx| {
         shutdown.await;
-        cx.update(|cx| cx.restart());
+        cx.update(|cx| {
+            remove_tray(cx);
+            cx.restart()
+        });
     })
     .detach();
+}
+
+/// Close to tray's notification-area icon (Windows) and the task that reads
+/// its menu. Present while the preference is on; see `Shell::sync_tray`.
+#[cfg(all(windows, not(test)))]
+pub(crate) struct TrayIcon {
+    pub tray: tray::Tray,
+    pub _events: gpui::Task<()>,
+}
+#[cfg(all(windows, not(test)))]
+impl gpui::Global for TrayIcon {}
+
+/// Removes the tray icon before the process exits; left alone, it stays in
+/// the notification area until the pointer passes over it.
+fn remove_tray(cx: &mut App) {
+    #[cfg(all(windows, not(test)))]
+    if cx.has_global::<TrayIcon>() {
+        drop(cx.remove_global::<TrayIcon>());
+    }
+    #[cfg(not(all(windows, not(test))))]
+    let _ = cx;
 }
 
 fn data_dir() -> PathBuf {
@@ -422,6 +450,10 @@ fn main() {
         .run(move |cx: &mut App| {
             #[cfg(debug_assertions)]
             dev_reload::install(cx);
+            // One AppUserModelID for the process, the same one toasts use,
+            // so the taskbar groups the window with its notifications.
+            #[cfg(windows)]
+            cx.set_app_identity(natsu_core::app_update::APP_ID, "Natsu Native");
             cx.set_global(title_raster);
             image_memory::init(cx);
             #[cfg(target_os = "macos")]

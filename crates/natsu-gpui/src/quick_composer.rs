@@ -19,10 +19,16 @@ use natsu_core::{
     agent::AccessMode, git::Snapshot, project_appearance::ProjectAppearance, provider::Kind,
 };
 use std::{collections::HashMap, path::PathBuf};
-#[cfg(all(target_os = "macos", not(test)))]
 mod hotkey;
 
 pub(crate) const WIDTH: f32 = 680.;
+/// The global shortcut until the user rebinds it. Windows keeps Win+Shift+Space
+/// for switching input languages, so other systems use Control.
+pub(crate) const DEFAULT_SHORTCUT: &str = if cfg!(target_os = "macos") {
+    "cmd-shift-space"
+} else {
+    "ctrl-shift-space"
+};
 pub(crate) const INITIAL_HEIGHT: f32 = 128.;
 /// Down from the top of the screen's work area, like Spotlight.
 pub(crate) const TOP_FRACTION: f32 = 0.22;
@@ -128,7 +134,7 @@ pub(crate) struct Controller {
     pub task: Option<Task<()>>,
     pub events: Option<Subscription>,
     config: String,
-    #[cfg(all(target_os = "macos", not(test)))]
+    #[cfg(not(test))]
     registration: Option<hotkey::Registration>,
 }
 impl Controller {
@@ -139,7 +145,7 @@ impl Controller {
         let shortcut = match prefs.keybindings.get("App: Quick Composer") {
             Some(Some(v)) => v.clone(),
             Some(None) => String::new(),
-            None => "cmd-shift-space".into(),
+            None => DEFAULT_SHORTCUT.into(),
         };
         let config = format!("{}:{shortcut}", prefs.quick_composer);
         if self.config == config {
@@ -148,7 +154,7 @@ impl Controller {
         self.config = config;
         self.error = None;
         self.task = None;
-        #[cfg(all(target_os = "macos", not(test)))]
+        #[cfg(not(test))]
         {
             self.registration = None;
             if prefs.quick_composer && !shortcut.is_empty() {
@@ -1089,7 +1095,11 @@ impl QuickComposer {
             .child(
                 pill(
                     "quick-project",
-                    tr("Project (⌘P)"),
+                    if cfg!(target_os = "macos") {
+                        tr("Project (⌘P)")
+                    } else {
+                        tr("Project (Ctrl+P)")
+                    },
                     self.picker == Some(Picker::Project),
                     0.55,
                 )
@@ -1250,7 +1260,11 @@ impl QuickComposer {
             .child(
                 pill(
                     "quick-model",
-                    tr("Model (⌘.)"),
+                    if cfg!(target_os = "macos") {
+                        tr("Model (⌘.)")
+                    } else {
+                        tr("Model (Ctrl+.)")
+                    },
                     self.picker == Some(Picker::Model),
                     0.7,
                 )
@@ -1332,7 +1346,11 @@ impl QuickComposer {
                                     .flex()
                                     .items_center()
                                     .gap_1()
-                                    .child(kbd("⌘↵"))
+                                    .child(kbd(if cfg!(target_os = "macos") {
+                                        "⌘↵"
+                                    } else {
+                                        "Ctrl+↵"
+                                    }))
                                     .child(tr("start and open")),
                             )
                         }
@@ -1929,13 +1947,14 @@ impl Render for QuickComposer {
                         this.dismiss(window, cx);
                     }
                     cx.stop_propagation();
-                } else if key == "enter" && m.platform {
+                } else if key == "enter" && m.secondary() {
+                    // Control off macOS: Windows keeps Win+P and Win+. for itself.
                     this.launch(true, cx);
                     cx.stop_propagation();
-                } else if key == "p" && m.platform {
+                } else if key == "p" && m.secondary() {
                     this.open(Picker::Project, window, cx);
                     cx.stop_propagation();
-                } else if key == "." && m.platform {
+                } else if key == "." && m.secondary() {
                     this.open(Picker::Model, window, cx);
                     cx.stop_propagation();
                 } else if key == "tab" && this.picker == Some(Picker::Commands) {
@@ -2009,9 +2028,19 @@ impl Render for QuickComposer {
                             .justify_center()
                             .pt_1()
                             .cursor_grab()
-                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                                cx.stop_propagation();
-                                window.start_window_move();
+                            // Windows moves the panel through a caption hit
+                            // test; `start_window_move` does nothing there.
+                            // GPUI forwards the caption's mouse-down to the
+                            // view first, and a handled one cancels the move,
+                            // so Windows registers no handler here.
+                            .when(cfg!(target_os = "windows"), |d| {
+                                d.window_control_area(gpui::WindowControlArea::Drag)
+                            })
+                            .when(!cfg!(target_os = "windows"), |d| {
+                                d.on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                    cx.stop_propagation();
+                                    window.start_window_move();
+                                })
                             })
                             .child(
                                 div()
@@ -2152,26 +2181,30 @@ impl Render for QuickComposer {
                                         this.choose_files(window, cx)
                                     })),
                             )
-                            .child(
-                                div()
-                                    .id("quick-screenshot")
-                                    .role(Role::MenuItem)
-                                    .aria_label(tr("Take screenshot…"))
-                                    .cursor_pointer()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2()
-                                    .py(px(6.))
-                                    .rounded(px(6.))
-                                    .text_size(px(12.))
-                                    .hover(|s| s.bg(content(0.08)))
-                                    .child(icon("maximize-2", 14.).text_color(content(0.75)))
-                                    .child(tr("Take screenshot…"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.take_screenshot(window, cx)
-                                    })),
-                            ),
+                            // screencapture is macOS-only; elsewhere the
+                            // option would only ever fail.
+                            .when(cfg!(target_os = "macos"), |menu| {
+                                menu.child(
+                                    div()
+                                        .id("quick-screenshot")
+                                        .role(Role::MenuItem)
+                                        .aria_label(tr("Take screenshot…"))
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .px_2()
+                                        .py(px(6.))
+                                        .rounded(px(6.))
+                                        .text_size(px(12.))
+                                        .hover(|s| s.bg(content(0.08)))
+                                        .child(icon("maximize-2", 14.).text_color(content(0.75)))
+                                        .child(tr("Take screenshot…"))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.take_screenshot(window, cx)
+                                        })),
+                                )
+                            }),
                     ),
             );
         }

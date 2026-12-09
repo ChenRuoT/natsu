@@ -156,6 +156,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Press {shortcut} from any app. Return starts a session in the background; ⌘Return opens it. Change the shortcut in Keybindings.",
         "在任何应用中按 {shortcut}。Return 在后台启动会话，⌘Return 则打开它。可在快捷键中修改。",
     ),
+    (
+        "Press {shortcut} from any app. Return starts a session in the background; Ctrl+Return opens it. Change the shortcut in Keybindings.",
+        "在任何应用中按 {shortcut}。Return 在后台启动会话，Ctrl+Return 则打开它。可在快捷键中修改。",
+    ),
     ("Search as command panel", "将搜索作为命令面板"),
     (
         "Open search as a floating panel over your work instead of a page with its own tab.",
@@ -586,6 +590,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Reminders", "提醒"),
     ("Permission needed", "需要权限"),
     ("Open System Settings", "打开系统设置"),
+    ("Notifications are turned off in Windows Settings", "Windows 设置中已关闭通知"),
     ("Not available on this platform", "此平台不可用"),
     ("1 hour ({time})", "1 小时（{time}）"),
     ("{hours} hours ({time})", "{hours} 小时（{time}）"),

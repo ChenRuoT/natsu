@@ -107,15 +107,27 @@ impl SettingsView {
                 ],
             ),
         ];
-        if cfg!(target_os = "macos") {
+        // Linux has no global shortcut for Quick Composer yet.
+        if cfg!(any(target_os = "macos", target_os = "windows")) {
             workspace.push(self.row(
                 Some("quick-composer"),
                 false,
                 tr("Quick composer"),
-                Some(tr_fmt(
-                    "Press {shortcut} from any app. Return starts a session in the background; ⌘Return opens it. Change the shortcut in Keybindings.",
-                    &[("shortcut", &super::keybindings::quick_composer_label(&p))],
-                ).into()),
+                Some({
+                    let shortcut = super::keybindings::quick_composer_label(&p);
+                    let text = if cfg!(target_os = "macos") {
+                        tr_fmt(
+                            "Press {shortcut} from any app. Return starts a session in the background; ⌘Return opens it. Change the shortcut in Keybindings.",
+                            &[("shortcut", &shortcut)],
+                        )
+                    } else {
+                        tr_fmt(
+                            "Press {shortcut} from any app. Return starts a session in the background; Ctrl+Return opens it. Change the shortcut in Keybindings.",
+                            &[("shortcut", &shortcut)],
+                        )
+                    };
+                    text.into()
+                }),
                 {let mut controls=Vec::new();if let Some(error)=&self.ctx.quick_error{controls.push(super::super::widgets::note(error.clone()));}controls.push(self.toggle(
                     "quick-composer",
                     tr("Quick composer"),
