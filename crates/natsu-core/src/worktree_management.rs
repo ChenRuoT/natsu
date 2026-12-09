@@ -1,5 +1,9 @@
-//! Settings worktree guards; removal keeps the branch and commits.
+//! Settings worktree guards; removal keeps the branch and commits. A removal
+//! holds [`reserve_removal`] and journals its sessions in the store
+//! (`Store::begin_worktree_removal`); process starts hold [`reserve_spawn`].
 use std::path::{Path, PathBuf};
+mod lifecycle;
+pub use lifecycle::{reserve_removal, reserve_spawn, Reservation, BUSY};
 pub fn default_root(main: &Path) -> PathBuf {
     main.with_file_name(format!(
         "{}-worktrees",

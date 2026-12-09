@@ -66,6 +66,13 @@ pub fn isolate(command: &mut Command) {
 /// takes every agent, MCP server and shell it started down with it. Elsewhere
 /// this is `Command::spawn`.
 pub fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
+    // Nothing starts in a worktree that is being removed. The caller
+    // registers the child right after, which a removal checks for.
+    let _reservation = command
+        .get_current_dir()
+        .map(crate::worktree_management::reserve_spawn)
+        .transpose()
+        .map_err(std::io::Error::other)?;
     #[cfg(windows)]
     {
         job::spawn(command)

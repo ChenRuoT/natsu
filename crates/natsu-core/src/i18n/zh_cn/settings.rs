@@ -1,6 +1,32 @@
 //! Chinese text for the settings screens, keyed by the exact English text.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    // Worktree removal guard (worktree_management/lifecycle.rs).
+    (
+        "This working copy is starting a process or being deleted. Try again when it finishes.",
+        "此工作副本正在启动进程或正在被删除，请在完成后重试。",
+    ),
+    // Usage footer: the Antigravity quota check (usage/antigravity.rs).
+    (
+        "Install or update the Antigravity CLI, then refresh.",
+        "安装或更新 Antigravity CLI 后刷新。",
+    ),
+    (
+        "Run agy acp --login in your terminal, then refresh.",
+        "在终端运行 agy acp --login 登录后刷新。",
+    ),
+    (
+        "Quota check timed out. Check your sign-in with agy acp --login and try again.",
+        "额度查询超时。请用 agy acp --login 检查登录状态后重试。",
+    ),
+    (
+        "The CLI did not report quota for this account.",
+        "CLI 未返回此账号的额度。",
+    ),
+    (
+        "Could not check Antigravity quota. Try refreshing.",
+        "无法查询 Antigravity 额度，请刷新重试。",
+    ),
     // Rail and page names, and page descriptions (model.rs).
     ("General", "通用"),
     ("Connections", "连接"),

@@ -191,6 +191,9 @@ fn spawn(cwd: &str, shell: Option<&str>, size: GridSize, id: u64) -> Spawned {
     ] {
         env.insert(key.to_owned(), value);
     }
+    // No shell starts in a worktree that is being removed. The reservation
+    // lasts until the shell runs and has joined the app's job.
+    let reservation = natsu_core::worktree_management::reserve_spawn(&workdir);
     let options = tty::Options {
         shell: Some(tty::Shell::new(shell::pty_program(&program), args)),
         working_directory: Some(workdir),
@@ -209,7 +212,11 @@ fn spawn(cwd: &str, shell: Option<&str>, size: GridSize, id: u64) -> Spawned {
     let mut master_fd = -1;
     #[cfg_attr(not(any(unix, windows)), allow(unused_mut))]
     let mut shell_pid = 0;
-    let sender = match tty::new(&options, window, id) {
+    let started = match &reservation {
+        Ok(_) => tty::new(&options, window, id).map_err(|error| error.to_string()),
+        Err(error) => Err(error.clone()),
+    };
+    let sender = match started {
         Ok(pty) => {
             #[cfg(unix)]
             {
@@ -245,6 +252,7 @@ fn spawn(cwd: &str, shell: Option<&str>, size: GridSize, id: u64) -> Spawned {
             None
         }
     };
+    drop(reservation);
     Spawned {
         term,
         sender,

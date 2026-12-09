@@ -492,19 +492,28 @@ impl Shell {
             let result=work.await;
             if let Err(e)=result {let _=this.update(cx,|this,cx|this.finish_worktree_action(Err(e),cx));return;}
             let pending=match this.update_in(cx,|this,window,cx| {
-                // Recheck before deleting any conversations after the preflight worker.
+                // Recheck before deleting any conversations after the preflight
+                // worker. From here until Git is done no process starts inside it.
+                let Ok(reservation)=natsu_core::worktree_management::reserve_removal(Path::new(&path)) else {return Err(tr("This working copy is starting a process or being deleted. Try again when it finishes.").to_owned());};
                 if this.terminals.values().flatten().any(|t|is_equal_or_inside(&t.read(cx).cwd,&path))||ids.iter().any(|id|this.sessions.get(id).is_some_and(|s|s.read(cx).busy)) {return Err("This worktree is now in use. Close its terminals and stop its sessions first.".to_owned());}
                 if delete_sessions {for id in &ids{this.delete_session(*id,window,cx);}}
-                Ok((this.group_writes.take(),this.store.clone()))
+                Ok((this.group_writes.take(),this.store.clone(),reservation))
             }) {Ok(Ok(v))=>v,Ok(Err(e))=>{let _=this.update(cx,|this,cx|this.finish_worktree_action(Err(e),cx));return;},Err(_)=>return};
             if let Some(task)=pending.0 {task.await;}
-            let worker_cwd=cwd.clone();let worker_path=path.clone();let store=pending.1;
+            let worker_cwd=cwd.clone();let worker_path=path.clone();let store=pending.1;let reservation=pending.2;
             let work=cx.background_executor().spawn(async move{
+                let _removal=reservation;
                 if delete_sessions {let store=locked(&store)?;let paths=store.session_worktrees()?;if store.sessions()?.iter().any(|s|is_equal_or_inside(paths.get(&s.id).and_then(|p|p.as_deref()).unwrap_or(&s.cwd),&worker_path)){return Err("Some sessions could not be deleted, so the worktree was kept.".into());}}
                 let snapshot=natsu_core::git::snapshot(Path::new(&worker_cwd))?;
                 let main=snapshot.worktrees.first().ok_or(tr("No main working copy found"))?;
-                natsu_core::worktree_management::remove(Path::new(&main.path),Path::new(&worker_path))?;
-                locked(&store)?.detach_worktree(&worker_path,&main.path)
+                // Detach the sessions behind a journal before Git runs, so a crash or
+                // a failed removal never leaves them pointing at a deleted folder.
+                let detached=locked(&store)?.begin_worktree_removal(&worker_path,&main.path)?;
+                if let Err(error)=natsu_core::worktree_management::remove(Path::new(&main.path),Path::new(&worker_path)) {
+                    return Err(match locked(&store)?.finish_worktree_removal(&worker_path,true) {Ok(())=>error,Err(restore)=>format!("{error}. Sessions remain detached until recovery on restart: {restore}")});
+                }
+                if let Err(error)=locked(&store)?.finish_worktree_removal(&worker_path,false) {eprintln!("Worktree removed; its recovery journal is cleared on the next launch: {error}");}
+                Ok(detached)
             });let result=work.await;
             let _=this.update(cx,|this,cx|{let result=result.map(|detached|{for(summary,settings)in detached{this.session_summaries.insert(summary.id, summary.clone());this.session_worktrees.insert(summary.id,settings.worktree_cwd.clone());if let Some(view)=this.sessions.get(&summary.id){view.update(cx,|v,cx|v.worktree_deleted(summary,settings,cx));}}this.worktree_focus.retain(|_,focus|!is_equal_or_inside(&focus.path,&path));});this.finish_worktree_action(result,cx);});
         }).detach();

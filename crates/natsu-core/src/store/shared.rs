@@ -38,6 +38,15 @@ pub(super) struct Shared {
     read_only: bool,
 }
 
+impl Shared {
+    pub(super) fn has_column(&self, name: &str) -> bool {
+        self.columns.contains(name)
+    }
+    pub(super) fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+}
+
 /// A revision guard, rather than another owned copy of every rich source block.
 /// Keep this small guard even when a view releases its history: pending writes
 /// must still refuse a source edit made by another window.
@@ -314,6 +323,10 @@ impl Store {
             store.shared_register(&sql(id)?)?;
         }
         drop(query);
+        // A removal a crash interrupted, here or in the desktop app.
+        if let Err(error) = store.reconcile_worktree_removals() {
+            eprintln!("Worktree removal recovery will retry on the next launch: {error}");
+        }
         Ok(store)
     }
     pub fn uses_natsu_schema(&self) -> bool {

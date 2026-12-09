@@ -19,6 +19,7 @@ mod side_threads;
 mod teams;
 pub use teams::{validate_id as validate_team_id, MAX_SWARM_STATE};
 mod thread_files;
+mod worktree_removals;
 use crate::transcript::{Row, Transcript};
 pub use edit::EditSnapshot;
 pub use monocode_import::native_model;
@@ -178,11 +179,15 @@ impl Store {
                 }
             }
         }
-        Ok(Self {
+        let store = Self {
             conn,
             path: path.into(),
             shared: None,
-        })
+        };
+        if let Err(error) = store.reconcile_worktree_removals() {
+            eprintln!("Worktree removal recovery will retry on the next launch: {error}");
+        }
+        Ok(store)
     }
     /// The selected desktop or isolated-development database.
     pub fn database_path(&self) -> &Path {
