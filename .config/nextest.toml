@@ -1,0 +1,44 @@
+# cargo-nextest configuration for both Cargo workspaces.
+#
+# The root workspace (src-tauri, crates/mobile-link) finds this file on its
+# own. The native workspace's root is crates/natsu-gpui, so pass it there:
+#
+#   cargo nextest run --config-file .config/nextest.toml \
+#     --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core -p natsu-gpui \
+#     --cargo-profile native-dev
+#
+# In nextest `--profile`/`-P` (or NEXTEST_PROFILE) picks a profile from this
+# file, such as `ci`; the Cargo profile is `--cargo-profile`.
+#
+# nextest runs every test in its own process. Tests that change process-wide
+# state (environment variables, the working directory, the i18n language,
+# gpui's globals) therefore cannot see each other, which is why natsu-gpui no
+# longer needs `cargo test -- --test-threads=1`. Only tests that share
+# something outside the process (a fixed path, a port, a real user directory)
+# belong in the `serial` group below.
+#
+# nextest does not run doctests; none of these crates has a runnable one (the
+# only fenced doc blocks are `text`).
+
+# No test needs it today. Run one process per test, 30 at a time, on Windows
+# 11: natsu-gpui and natsu-core failed exactly the tests that also fail run
+# alone. The process-wide locks in src-tauri and natsu-core guard per-test
+# UUID temp dirs, and those suites already ran multi-threaded under cargo test.
+# To isolate a test, add for example:
+#
+#   [[profile.default.overrides]]
+#   filter = 'package(natsu-gpui) and test(=terminal::tests::some_test)'
+#   test-group = "serial"
+#
+# (default-profile overrides also apply under --profile ci).
+[test-groups]
+serial = { max-threads = 1 }
+
+[profile.default]
+# test-threads defaults to the number of logical CPUs.
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+[profile.ci]
+fail-fast = false
+failure-output = "immediate-final"
+slow-timeout = { period = "60s", terminate-after = 5 }

@@ -14,6 +14,7 @@ on:
       - 'scripts/native-editor/**'
       - 'scripts/native-settings/**'
       - 'package.json'
+      - '.config/nextest.toml'
       - '.github/workflows/native.yml'
       - '.github/workflows/native-release.yml'
 
@@ -23,6 +24,23 @@ permissions:
 concurrency:
   group: native-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+
+env:
+  # CI never builds incrementally and nobody attaches a debugger to a runner.
+  # These override whatever native-dev sets for local development, so local
+  # profile tuning cannot change what CI compiles (or its cache keys).
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_NATIVE_DEV_DEBUG: 0
+  CARGO_TERM_COLOR: always
+
+# Cache policy: only main writes Rust caches (every push to main runs this
+# workflow, so they stay warm); pull requests restore them. Each job keeps the
+# default job-id component in its key, so jobs that resolve different Cargo
+# features never overwrite each other's target directories.
+#
+# natsu-gpui is its own Cargo workspace, so nextest would otherwise look for
+# crates/natsu-gpui/.config/nextest.toml; --config-file points it at the
+# repository's .config/nextest.toml.
 
 jobs:
   core:
@@ -46,6 +64,18 @@ jobs:
           key: native-core
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # rust-lld links much faster than link.exe. msvc-dev-cmd puts the Windows
+      # SDK tools (e.g. mt.exe) and MSVC library paths on PATH/LIB; CI enables
+      # rust-lld here only so repo config and local builds keep the default.
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Link with rust-lld (Windows CI only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
       - name: Install Linux core dependencies
         if: runner.os == 'Linux'
         run: |
@@ -53,7 +83,9 @@ jobs:
           sudo apt-get install --no-install-recommends -y libdbus-1-dev pkg-config
       - run: npm run native:test:dev
       - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --all-targets --profile native-dev -- -D warnings
-      - run: cargo test --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --profile native-dev
+      # natsu-core has no runnable doctests (its only fenced blocks are
+      # ```text), so nextest covers everything `cargo test` ran.
+      - run: cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --cargo-profile native-dev --config-file .config/nextest.toml --profile ci
 
   desktop:
     name: Natsu Native (${{ matrix.name }})
@@ -80,11 +112,31 @@ jobs:
           key: native-desktop-${{ matrix.name }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Link with rust-lld (Windows CI only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
       - run: cargo fmt --manifest-path crates/natsu-gpui/Cargo.toml --all --check
+      # --all-targets type-checks the natsu-gpui binary as well as its tests.
       - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core -p natsu-gpui --all-targets --profile native-dev -- -D warnings
-      - run: cargo test --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --profile native-dev
-      - run: cargo test --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --profile native-dev -- --test-threads=1
-      - run: cargo build --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --profile native-dev
+      # natsu-core's tests run in the core job on every OS. A separate
+      # `cargo build -p natsu-gpui` is deliberately absent: without the
+      # gpui/test-support dev-dependency it resolves different features and
+      # recompiles gpui-pre and natsu-gpui a third time. clippy above checks the
+      # binary target, and the test build below compiles and links it.
+      # nextest runs every test in its own process, which replaces the old
+      # `--test-threads=1` (tests that really conflict across processes are
+      # serialized by test groups in .config/nextest.toml).
+      # The opt-level override compiles only natsu-gpui itself unoptimized for
+      # its tests (measured: 59 s vs 158 s to compile, tests +5%). Dependencies
+      # keep native-dev's opt-level, so the cached builds still apply; the app
+      # itself keeps opt-level 1.
+      - run: cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci
 
   # Linux runs the same checks but does not gate a merge yet: the GUI tests
   # have never run on a Linux runner, so a failure here is information first.
@@ -106,10 +158,12 @@ jobs:
           key: native-desktop-linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
       - name: Install Linux GUI dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libdbus-1-dev pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libvulkan-dev libasound2-dev libfontconfig-dev libfreetype-dev libssl-dev xvfb
       - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core -p natsu-gpui --all-targets --profile native-dev -- -D warnings
-      - run: cargo test --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --profile native-dev
-      - run: xvfb-run -a cargo test --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --profile native-dev -- --test-threads=1
+      - run: xvfb-run -a cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci

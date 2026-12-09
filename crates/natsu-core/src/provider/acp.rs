@@ -37,6 +37,9 @@ pub(super) struct State {
     pending_method: &'static str,
     pending_params: Value,
     deadline: Option<Instant>,
+    /// Set for a prompt: the deadline is the longest the child may stay silent,
+    /// so every inbound frame pushes it out. Other requests keep a fixed one.
+    idle: Option<Duration>,
     cancelling: bool,
     background: HashMap<String, BackgroundDispatch>,
     background_poll: Option<Instant>,
@@ -257,6 +260,9 @@ impl Protocol {
             }
         };
         self.acp.deadline = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds));
+        self.acp.idle = seconds
+            .filter(|_| stage == Stage::Prompt)
+            .map(Duration::from_secs);
         write_json(
             stdin,
             json!({"jsonrpc":"2.0","id":self.acp.sequence,"method":method,"params":params}),
@@ -757,6 +763,9 @@ impl Protocol {
         stdin: &mut impl Write,
     ) -> Result<Vec<Event>, String> {
         let mut events = Vec::new();
+        if let (Some(idle), Some(deadline)) = (self.acp.idle, self.acp.deadline.as_mut()) {
+            *deadline = Instant::now() + idle;
+        }
         if let Some(method) = v["method"].as_str() {
             if v.get("id").is_some() {
                 if method == "cursor/ask_question"
@@ -1775,6 +1784,38 @@ mod tests {
             ("Read", "src/lib.rs")
         );
         assert_eq!(shown.start_line, Some(18));
+    }
+    #[test]
+    fn prompt_deadline_bounds_silence_and_moves_with_traffic() {
+        let mut p = protocol(Kind::Antigravity);
+        p.acp.session = "s".into();
+        let mut out = Vec::new();
+        p.acp_send(Stage::Prompt, "session/prompt", json!({}), &mut out)
+            .unwrap();
+        p.acp.deadline = Some(Instant::now() + Duration::from_secs(1));
+        p.frame(
+            json!({"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"x"}}}}),
+            &mut out,
+        )
+        .unwrap();
+        let remaining = p.acp.deadline.unwrap() - Instant::now();
+        assert!(remaining > Duration::from_secs(29 * 60), "{remaining:?}");
+    }
+    #[test]
+    fn non_prompt_deadlines_stay_fixed_while_the_child_talks() {
+        let mut p = protocol(Kind::Antigravity);
+        p.acp.session = "s".into();
+        let mut out = Vec::new();
+        p.acp_send(Stage::Configure, "session/set_model", json!({}), &mut out)
+            .unwrap();
+        let fixed = Instant::now() + Duration::from_secs(1);
+        p.acp.deadline = Some(fixed);
+        p.frame(
+            json!({"method":"session/update","params":{"sessionId":"s","update":{}}}),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(p.acp.deadline, Some(fixed));
     }
     #[test]
     fn planning_denies_execution_even_in_full_access() {

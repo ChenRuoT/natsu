@@ -17,6 +17,17 @@ env:
   # Merged into every `tauri build`: tauri.conf.json enables updater artifacts,
   # which would otherwise demand an updater signing key.
   NO_UPDATER_CONFIG: '{"bundle":{"createUpdaterArtifacts":false}}'
+  # Same Cargo environment as ci.yml. rust-cache hashes CARGO_* variables
+  # into its keys, so these must match for the Linux jobs to restore the
+  # caches that ci.yml's AppImage and rpm jobs save from main.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_TERM_COLOR: always
+
+# Rust caches: release runs restore main's caches (Linux AppImage and rpm
+# reuse what ci.yml saves from main) and set save-if: false so a release tag
+# never writes ~5 large tag-scoped caches that would crowd out main's LRU
+# caches inside the 10 GB repository limit.
 
 jobs:
   verify:
@@ -84,7 +95,8 @@ jobs:
       - name: Download macOS packages
         uses: actions/download-artifact@v4
         with:
-          name: macos-packages
+          pattern: macos-packages-*
+          merge-multiple: true
           path: release-assets/macos
 
       - name: Download Linux packages
@@ -207,8 +219,20 @@ jobs:
           verify_release false
 
   macos:
-    name: macOS packages
+    name: macOS packages (${{ matrix.target }})
     needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both build on Apple silicon (Intel cross-compiles there, as before),
+        # but on separate runners instead of one after the other.
+        include:
+          - target: aarch64-apple-darwin
+            arch: arm64
+            dmg: aarch64
+          - target: x86_64-apple-darwin
+            arch: x86_64
+            dmg: x64
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -222,7 +246,12 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+          save-if: false
 
       - run: npm ci
 
@@ -233,42 +262,32 @@ jobs:
 
       # tauri.conf.json sets signingIdentity "-", so the apps are ad-hoc signed.
       - name: Build macOS packages
-        run: |
-          set -euo pipefail
-          npx tauri build --target aarch64-apple-darwin --bundles app,dmg --config "$NO_UPDATER_CONFIG"
-          npx tauri build --target x86_64-apple-darwin --bundles app,dmg --config "$NO_UPDATER_CONFIG"
+        run: npx tauri build --target ${{ matrix.target }} --bundles app,dmg --config "$NO_UPDATER_CONFIG"
 
-      - name: Verify package architectures and signatures
+      - name: Verify package architecture and signature
         run: |
           set -euo pipefail
-          verify_app() {
-            local app="$1"
-            local expected_arch="$2"
-            local executable
-            local actual_arch
-            executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
-            actual_arch=$(lipo -archs "$app/Contents/MacOS/$executable")
-            if [[ "$actual_arch" != "$expected_arch" ]]; then
-              echo "Expected $app to contain only $expected_arch, got: $actual_arch" >&2
-              exit 1
-            fi
-            codesign --verify --deep --strict --verbose=2 "$app"
-          }
-          verify_app "target/aarch64-apple-darwin/release/bundle/macos/Natsu.app" arm64
-          verify_app "target/x86_64-apple-darwin/release/bundle/macos/Natsu.app" x86_64
+          app="target/${{ matrix.target }}/release/bundle/macos/Natsu.app"
+          expected_arch="${{ matrix.arch }}"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          actual_arch=$(lipo -archs "$app/Contents/MacOS/$executable")
+          if [[ "$actual_arch" != "$expected_arch" ]]; then
+            echo "Expected $app to contain only $expected_arch, got: $actual_arch" >&2
+            exit 1
+          fi
+          codesign --verify --deep --strict --verbose=2 "$app"
 
       - name: Stage macOS packages
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p release-artifacts
-          cp "target/aarch64-apple-darwin/release/bundle/dmg/Natsu_${VERSION}_aarch64.dmg" release-artifacts/
-          cp "target/x86_64-apple-darwin/release/bundle/dmg/Natsu_${VERSION}_x64.dmg" release-artifacts/
+          cp "target/${{ matrix.target }}/release/bundle/dmg/Natsu_${VERSION}_${{ matrix.dmg }}.dmg" release-artifacts/
 
       - name: Upload macOS packages
         uses: actions/upload-artifact@v4
         with:
-          name: macos-packages
+          name: macos-packages-${{ matrix.dmg }}
           path: release-artifacts/
           if-no-files-found: error
 
@@ -321,6 +340,12 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+
+      # Saved from main by ci.yml's AppImage job (same image, same build).
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tauri-release-ubuntu-22.04
+          save-if: false
 
       - name: Install Linux system dependencies
         run: bash scripts/install-linux-deps-debian.sh
@@ -383,6 +408,12 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Saved from main by ci.yml's almalinux:10 rpm job.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tauri-release-rpm-almalinux:10
+          save-if: false
+
       - name: Install Enterprise Linux system dependencies
         run: bash scripts/install-linux-deps-fedora.sh
 
@@ -435,6 +466,11 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-windows
+          save-if: false
 
       - run: npm ci
 

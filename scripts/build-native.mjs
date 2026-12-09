@@ -1,12 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cargoEnv, testCommands, useNextest } from "./dev-native.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const env = {
-  ...process.env,
-  CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || "1",
-};
+const env = cargoEnv(process.env);
 
 function run(command, args, capture = false) {
   const result = spawnSync(command, args, {
@@ -21,6 +19,28 @@ function run(command, args, capture = false) {
   }
   if (result.status !== 0) process.exit(result.status ?? 1);
   return result.stdout;
+}
+
+// `node scripts/build-native.mjs test SUITE... [-- FILTER...]` runs the Rust
+// tests with cargo-nextest when it is installed and cargo test otherwise.
+if (process.argv[2] === "test") {
+  const rest = process.argv.slice(3);
+  const split = rest.indexOf("--");
+  const names = split < 0 ? rest : rest.slice(0, split);
+  const extra = split < 0 ? [] : rest.slice(split + 1);
+  let nextest;
+  let commands;
+  try {
+    if (!names.length) throw new Error("Name at least one test suite: tauri, core, gpui.");
+    nextest = useNextest(env);
+    commands = testCommands(names, { nextest, extra });
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+  if (!nextest) console.log("[test] Using cargo test; install cargo-nextest (cargo install cargo-nextest --locked) to run tests in parallel.");
+  for (const args of commands) run("cargo", args);
+  process.exit(0);
 }
 
 const metadata = JSON.parse(
