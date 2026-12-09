@@ -58,3 +58,9 @@ Desktop.ini
 
 # Local document preview mockup
 /work/mono-document-preview.html
+
+# Python bytecode from the brand asset tools.
+__pycache__/
+
+# Local upstream research notes, not part of the repository.
+docs/upstream-*.md
