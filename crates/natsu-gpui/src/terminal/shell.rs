@@ -1,12 +1,51 @@
 //! Platform shell selection, independent of the terminal renderer.
 
 #[cfg(windows)]
-pub(super) fn default_shell(search_path: &str) -> (String, Vec<String>) {
+pub(super) fn default_shell(search_path: &str, requested: Option<&str>) -> (String, Vec<String>) {
+    if let Some(chosen) = requested_windows_shell(
+        requested,
+        std::env::var("COMSPEC").ok().as_deref(),
+        |program| resolve_windows_shell(program, search_path),
+    ) {
+        return chosen;
+    }
     windows_shell(
         std::env::var("SHELL").ok().as_deref(),
         std::env::var("COMSPEC").ok().as_deref(),
         |program| resolve_windows_shell(program, search_path),
     )
+}
+
+/// The shell the user picked on the dock's `+` menu, `cmd` or `pwsh`; None
+/// when nothing was picked or the pick cannot be found, so the usual choice
+/// applies.
+#[cfg(windows)]
+fn requested_windows_shell(
+    requested: Option<&str>,
+    comspec: Option<&str>,
+    resolve: impl Fn(&str) -> Option<String>,
+) -> Option<(String, Vec<String>)> {
+    let shell = match requested? {
+        "cmd" => comspec.and_then(&resolve).or_else(|| resolve("cmd.exe")),
+        "pwsh" => resolve("pwsh.exe").or_else(|| resolve("powershell.exe")),
+        _ => None,
+    }?;
+    let args = windows_shell_args(&shell);
+    Some((shell, args))
+}
+
+#[cfg(windows)]
+fn windows_shell_args(shell: &str) -> Vec<String> {
+    let stem = std::path::Path::new(shell)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match stem.as_str() {
+        "pwsh" | "powershell" => vec!["-NoLogo".into()],
+        "bash" | "sh" | "zsh" | "fish" => vec!["-l".into()],
+        _ => Vec::new(),
+    }
 }
 
 #[cfg(windows)]
@@ -24,16 +63,7 @@ fn windows_shell(
         .or_else(|| comspec.and_then(&resolve))
         .or_else(|| resolve("cmd.exe"))
         .unwrap_or_else(|| "cmd.exe".into());
-    let stem = std::path::Path::new(&shell)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let args = match stem.as_str() {
-        "pwsh" | "powershell" => vec!["-NoLogo".into()],
-        "bash" | "sh" | "zsh" | "fish" => vec!["-l".into()],
-        _ => Vec::new(),
-    };
+    let args = windows_shell_args(&shell);
     (shell, args)
 }
 
@@ -93,7 +123,7 @@ pub(super) fn pty_program(program: &str) -> String {
 }
 
 #[cfg(not(windows))]
-pub(super) fn default_shell(_search_path: &str) -> (String, Vec<String>) {
+pub(super) fn default_shell(_search_path: &str, _requested: Option<&str>) -> (String, Vec<String>) {
     let shell = std::env::var("SHELL")
         .ok()
         .filter(|s| !s.is_empty())
@@ -220,6 +250,24 @@ mod tests {
             pty_program(r"C:\Program Files\PowerShell\7\pwsh.exe"),
             r#""C:\Program Files\PowerShell\7\pwsh.exe""#
         );
+    }
+
+    #[test]
+    fn a_picked_shell_wins_and_an_unknown_one_falls_back() {
+        let resolve = |program: &str| match program {
+            "pwsh.exe" => Some(r"C:\PS7\pwsh.exe".to_string()),
+            "cmd.exe" => Some(r"C:\Windows\System32\cmd.exe".to_string()),
+            _ => None,
+        };
+        let (shell, args) = requested_windows_shell(Some("pwsh"), None, resolve).unwrap();
+        assert_eq!(shell, r"C:\PS7\pwsh.exe");
+        assert_eq!(args, vec!["-NoLogo"]);
+        let (shell, args) = requested_windows_shell(Some("cmd"), None, resolve).unwrap();
+        assert!(shell.ends_with("cmd.exe") && args.is_empty());
+        assert!(requested_windows_shell(Some("fish"), None, resolve).is_none());
+        assert!(requested_windows_shell(None, None, resolve).is_none());
+        // Without pwsh on this machine the pick is unavailable, not an error.
+        assert!(requested_windows_shell(Some("pwsh"), None, |_| None).is_none());
     }
 
     #[test]

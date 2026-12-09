@@ -233,6 +233,10 @@ pub(crate) struct TerminalDock {
     pub open: bool,
     /// Each terminal's working directory, in tab order.
     pub terminals: Vec<String>,
+    /// The shell each terminal was started with (`cmd`, `pwsh`), in tab
+    /// order; shorter than `terminals` for a workspace saved before shells
+    /// were recorded, and then the missing tabs use the default.
+    pub shells: Vec<Option<String>>,
     pub active: usize,
 }
 impl Default for TerminalDock {
@@ -242,14 +246,17 @@ impl Default for TerminalDock {
             size: DockSide::Bottom.default_size(),
             open: true,
             terminals: Vec::new(),
+            shells: Vec::new(),
             active: 0,
         }
     }
 }
 impl TerminalDock {
     /// addTerminalToDock: the new terminal is active and the dock opens.
-    pub fn add(&mut self, cwd: String) -> usize {
+    pub fn add(&mut self, cwd: String, shell: Option<String>) -> usize {
+        self.shells.resize(self.terminals.len(), None);
         self.terminals.push(cwd);
+        self.shells.push(shell);
         self.active = self.terminals.len() - 1;
         self.open = true;
         self.active
@@ -261,6 +268,9 @@ impl TerminalDock {
             return true;
         }
         self.terminals.remove(ix);
+        if ix < self.shells.len() {
+            self.shells.remove(ix);
+        }
         if self.terminals.is_empty() {
             self.active = 0;
             return false;
@@ -279,6 +289,9 @@ impl TerminalDock {
         let active = self.active;
         let cwd = self.terminals.remove(from);
         self.terminals.insert(to, cwd);
+        self.shells.resize(len, None);
+        let shell = self.shells.remove(from);
+        self.shells.insert(to, shell);
         self.active = if active == from {
             to
         } else if from < active && active <= to {
@@ -292,9 +305,15 @@ impl TerminalDock {
     /// onCloseOtherProjectTerminals: `keep` is left, and active.
     pub fn keep_only(&mut self, keep: usize) {
         if keep < self.terminals.len() {
+            self.shells.resize(self.terminals.len(), None);
+            self.shells = vec![self.shells.swap_remove(keep)];
             self.terminals = vec![self.terminals.swap_remove(keep)];
             self.active = 0;
         }
+    }
+    /// The shell the tab at `ix` was started with.
+    pub fn shell_at(&self, ix: usize) -> Option<String> {
+        self.shells.get(ix).cloned().flatten()
     }
     pub fn set_side(&mut self, side: DockSide) {
         if side != self.side {
@@ -1486,9 +1505,9 @@ mod tests {
     fn terminal_docks_add_close_move_and_clamp_like_project_terminal() {
         let mut dock = TerminalDock::default();
         assert_eq!((dock.side, dock.size), (DockSide::Bottom, 220.));
-        dock.add("/w/a".into());
-        dock.add("/w/b".into());
-        dock.add("/w/c".into());
+        dock.add("/w/a".into(), None);
+        dock.add("/w/b".into(), None);
+        dock.add("/w/c".into(), None);
         assert_eq!(dock.active, 2);
         dock.active = 1;
         assert!(dock.close(1));
@@ -1507,7 +1526,7 @@ mod tests {
         let mut s = Workspace::default();
         s.docks.insert("/w".into(), dock.clone());
         let mut kept = dock.clone();
-        kept.add("/w".into());
+        kept.add("/w".into(), None);
         s.docks.insert("/k".into(), kept);
         let json = serde_json::to_string(&s).unwrap();
         let s = Workspace::restore(Some(&json), &[], "/w");
@@ -1518,7 +1537,7 @@ mod tests {
     fn terminal_docks_reorder_keeping_the_active_terminal_and_close_others() {
         let mut dock = TerminalDock::default();
         for cwd in ["/a", "/b", "/c", "/d"] {
-            dock.add(cwd.into());
+            dock.add(cwd.into(), None);
         }
         dock.active = 1;
         dock.reorder(1, 3);

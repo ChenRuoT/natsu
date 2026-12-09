@@ -61,6 +61,164 @@ pub fn isolate(command: &mut Command) {
     }
 }
 
+/// Start a command that went through [`isolate`]. On Windows the child joins
+/// the app's kill-on-close job before it runs, so a crashed or killed app
+/// takes every agent, MCP server and shell it started down with it. Elsewhere
+/// this is `Command::spawn`.
+pub fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
+    #[cfg(windows)]
+    {
+        job::spawn(command)
+    }
+    #[cfg(not(windows))]
+    {
+        command.spawn()
+    }
+}
+
+/// Put a process some other library started (a terminal's ConPTY shell) in
+/// the same kill-on-close job. Best effort: a shell that is gone, or that the
+/// OS will not hand over, is simply left alone.
+pub fn enroll(pid: u32) {
+    #[cfg(windows)]
+    job::enroll(pid);
+    #[cfg(not(windows))]
+    let _ = pid;
+}
+
+#[cfg(windows)]
+mod job {
+    use std::io;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::os::windows::process::CommandExt;
+    use std::process::{Child, Command};
+    use std::sync::OnceLock;
+    use windows_sys::Win32::System::{
+        Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+        },
+        JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        },
+        Threading::{
+            OpenThread, ResumeThread, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+            THREAD_SUSPEND_RESUME,
+        },
+    };
+
+    /// The app owns the only handle, so the OS closes it when the process
+    /// ends, however it ends, and `KILL_ON_JOB_CLOSE` then kills every
+    /// process enrolled. The app itself stays outside the job: relaunching
+    /// and the programs the user opens from it must survive it.
+    static JOB: OnceLock<Result<OwnedHandle, i32>> = OnceLock::new();
+
+    fn handle() -> io::Result<&'static OwnedHandle> {
+        JOB.get_or_init(|| create().map_err(|error| error.raw_os_error().unwrap_or(1)))
+            .as_ref()
+            .map_err(|code| io::Error::from_raw_os_error(*code))
+    }
+
+    fn create() -> io::Result<OwnedHandle> {
+        unsafe {
+            let raw = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if raw.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let job = OwnedHandle::from_raw_handle(raw);
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if SetInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                &limits as *const _ as *const _,
+                std::mem::size_of_val(&limits) as u32,
+            ) == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(job)
+        }
+    }
+
+    pub(super) fn spawn(command: &mut Command) -> io::Result<Child> {
+        // Without a job (the OS refused one) the child still has to start;
+        // it just is not cleaned up if the app dies.
+        let Ok(job) = handle() else {
+            return command.spawn();
+        };
+        // Enroll it while suspended: a child that spawns helpers before it is
+        // enrolled would leave them outside the job.
+        command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED);
+        let mut child = command.spawn()?;
+        // Refused when the app already runs in a job that forbids nesting.
+        let _ = unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) };
+        if let Err(error) = resume(child.id()) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        Ok(child)
+    }
+
+    pub(super) fn enroll(pid: u32) {
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+        };
+        let Ok(job) = handle() else { return };
+        unsafe {
+            let raw = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+            if raw.is_null() {
+                return;
+            }
+            let process = OwnedHandle::from_raw_handle(raw);
+            let _ = AssignProcessToJobObject(job.as_raw_handle(), process.as_raw_handle());
+        }
+    }
+
+    /// Stable Rust does not expose a child's primary thread, and a suspended
+    /// process has run no code, so find its only thread in a snapshot.
+    fn resume(pid: u32) -> io::Result<()> {
+        unsafe {
+            let raw = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            if raw as isize == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            let snapshot = OwnedHandle::from_raw_handle(raw);
+            let mut entry: THREADENTRY32 = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of_val(&entry) as u32;
+            let mut found = Thread32First(snapshot.as_raw_handle(), &mut entry);
+            while found != 0 {
+                if entry.th32OwnerProcessID == pid {
+                    let raw = OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID);
+                    if raw.is_null() {
+                        return Err(io::Error::last_os_error());
+                    }
+                    let thread = OwnedHandle::from_raw_handle(raw);
+                    if ResumeThread(thread.as_raw_handle()) == u32::MAX {
+                        return Err(io::Error::last_os_error());
+                    }
+                    return Ok(());
+                }
+                found = Thread32Next(snapshot.as_raw_handle(), &mut entry);
+            }
+            Err(io::Error::other("The new process has no primary thread"))
+        }
+    }
+
+    /// Whether the process belongs to the app's job. Tests only.
+    #[cfg(test)]
+    pub(super) fn contains(process: &Child) -> bool {
+        use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+        let Ok(job) = handle() else { return false };
+        let mut inside = 0;
+        let ok =
+            unsafe { IsProcessInJob(process.as_raw_handle(), job.as_raw_handle(), &mut inside) };
+        ok != 0 && inside != 0
+    }
+}
+
 /// Called only by the provider worker. Always reap the immediate child.
 pub fn terminate(child: &mut std::process::Child) {
     #[cfg(unix)]
@@ -80,7 +238,7 @@ pub fn terminate(child: &mut std::process::Child) {
 }
 
 /// How long a provider whose stdin was closed may take to exit by itself.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const EXIT_GRACE: std::time::Duration = std::time::Duration::from_millis(1500);
 /// How long the group leader may take to shut down after SIGTERM.
 #[cfg(unix)]
@@ -103,8 +261,19 @@ pub fn retire(mut child: std::process::Child) {
         drop(child);
         std::thread::spawn(move || retire_pid(pid, || {}));
     }
+    // Give it the same chance to finish a credential write before the tree is
+    // killed. A child that exits on its own is reaped without a kill.
     #[cfg(not(unix))]
-    std::thread::spawn(move || terminate(&mut child));
+    std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + EXIT_GRACE;
+        while std::time::Instant::now() < deadline {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        terminate(&mut child);
+    });
 }
 
 /// Blocking form of [`retire`] for a child whose `Child` value cannot be
@@ -367,5 +536,26 @@ mod windows_tests {
         assert_eq!(output.status.code(), Some(7));
         assert!(String::from_utf8_lossy(&output.stdout).contains("stdout"));
         assert!(String::from_utf8_lossy(&output.stderr).contains("stderr"));
+    }
+
+    #[test]
+    fn spawned_children_join_the_kill_on_close_job_and_still_run() {
+        let mut command = Command::new("cmd.exe");
+        command
+            .args(["/D", "/C", "echo ready& ping -n 30 127.0.0.1 >nul"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped());
+        isolate(&mut command);
+        let mut child = spawn(&mut command).expect("the child starts");
+        assert!(job::contains(&child), "the child is not in the job");
+        // It was resumed, not left suspended: its output arrives.
+        let mut line = String::new();
+        std::io::BufRead::read_line(
+            &mut std::io::BufReader::new(child.stdout.take().unwrap()),
+            &mut line,
+        )
+        .unwrap();
+        assert!(line.contains("ready"), "{line:?}");
+        terminate(&mut child);
     }
 }

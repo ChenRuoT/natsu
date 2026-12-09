@@ -95,9 +95,14 @@ jobs:
         include:
           - name: macOS
             os: macos-latest
+          - name: Windows
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -132,3 +137,33 @@ jobs:
       # keep native-dev's opt-level, so the cached builds still apply; the app
       # itself keeps opt-level 1.
       - run: cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci
+
+  # Linux runs the same checks but does not gate a merge yet: the GUI tests
+  # have never run on a Linux runner, so a failure here is information first.
+  desktop-linux:
+    name: Natsu Native (Linux, not required)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/natsu-gpui
+          key: native-desktop-linux
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Install Linux GUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libdbus-1-dev pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libvulkan-dev libasound2-dev libfontconfig-dev libfreetype-dev libssl-dev xvfb
+      - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core -p natsu-gpui --all-targets --profile native-dev -- -D warnings
+      - run: xvfb-run -a cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci

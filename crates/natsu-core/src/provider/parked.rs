@@ -64,7 +64,7 @@ fn spawn_process(command: &mut Command) -> std::io::Result<std::process::Child> 
 
 #[cfg(not(unix))]
 fn spawn_process(command: &mut Command) -> std::io::Result<std::process::Child> {
-    command.spawn()
+    process::spawn(command)
 }
 
 impl Wire {

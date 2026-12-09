@@ -47,5 +47,5 @@ The vendored framework/platform crates remove the unused `zed-scap` dependency.
 The native build rejects lockfiles that reintroduce it, and the `screen-capture`
 feature remains disabled. Preserve these guards and the licenses in [NOTICE](../../NOTICE).
 
-See [preview limitations](parity.md) for current release work. Tauri remains the
+See [preview limitations](parity.md) for current release work and [GPUI migration roadmap](gpui-migration-roadmap.md) for the phased cutover plan. Tauri remains the
 production app until an explicit cutover.

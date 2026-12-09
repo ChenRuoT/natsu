@@ -155,7 +155,7 @@ struct Spawned {
 }
 /// Start the login shell on a PTY with TerminalView's environment. A failure
 /// is written into the grid, as TerminalView prints it.
-fn spawn(cwd: &str, size: GridSize, id: u64) -> Spawned {
+fn spawn(cwd: &str, shell: Option<&str>, size: GridSize, id: u64) -> Spawned {
     let (tx, rx) = async_channel::unbounded();
     let listener = Listener(tx);
     let config = Config {
@@ -169,7 +169,7 @@ fn spawn(cwd: &str, size: GridSize, id: u64) -> Spawned {
     let term = Arc::new(FairMutex::new(Term::new(config, &size, listener.clone())));
     let workdir = working_dir(cwd);
     let search_path = natsu_core::scm::terminal_search_path();
-    let (program, args) = default_shell(&search_path);
+    let (program, args) = default_shell(&search_path, shell);
     let mut env = HashMap::new();
     for (key, value) in [
         ("TERM", "xterm-256color".to_owned()),
@@ -197,7 +197,7 @@ fn spawn(cwd: &str, size: GridSize, id: u64) -> Spawned {
     };
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut master_fd = -1;
-    #[cfg_attr(not(unix), allow(unused_mut))]
+    #[cfg_attr(not(any(unix, windows)), allow(unused_mut))]
     let mut shell_pid = 0;
     let sender = match tty::new(&options, window, id) {
         Ok(pty) => {
@@ -206,6 +206,14 @@ fn spawn(cwd: &str, size: GridSize, id: u64) -> Spawned {
                 use std::os::fd::AsRawFd;
                 master_fd = pty.file().as_raw_fd();
                 shell_pid = pty.child().id();
+            }
+            #[cfg(windows)]
+            {
+                // The ConPTY's shell: the root the foreground and exit checks
+                // walk down from.
+                shell_pid = pty.child_watcher().pid().map_or(0, |pid| pid.get());
+                // A killed or crashed app takes its terminals down with it.
+                natsu_core::process::enroll(shell_pid);
             }
             match EventLoop::new(term.clone(), listener, pty, false, false) {
                 Ok(event_loop) => {
@@ -249,7 +257,12 @@ fn detached(size: GridSize) -> Spawned {
 }
 
 impl Terminal {
+    #[cfg(test)]
     pub(crate) fn new(cwd: String, cx: &mut Context<Self>) -> Self {
+        Self::with_shell(cwd, None, cx)
+    }
+    /// `shell` is the dock `+` menu's pick (`cmd` or `pwsh`, Windows only).
+    pub(crate) fn with_shell(cwd: String, shell: Option<String>, cx: &mut Context<Self>) -> Self {
         let size = GridSize {
             columns: 80,
             lines: 24,
@@ -265,7 +278,7 @@ impl Terminal {
             // PTY thread; UI tests run the dock without a shell behind it.
             detached(size)
         } else {
-            spawn(&cwd, size, cx.entity_id().as_u64())
+            spawn(&cwd, shell.as_deref(), size, cx.entity_id().as_u64())
         };
         let events = cx.spawn(async move |this, cx| {
             while let Ok(event) = rx.recv().await {
@@ -1413,7 +1426,23 @@ fn foreground_label(master_fd: i32, shell_pid: u32) -> Option<String> {
     let label = command_label(String::from_utf8_lossy(&output.stdout).trim())?;
     (!is_shell_name(&label)).then_some(label)
 }
-#[cfg(not(unix))]
+/// The program the shell is waiting on: its deepest descendant, ignoring the
+/// console host that ConPTY puts beside it.
+#[cfg(windows)]
+fn foreground_label(_: i32, shell_pid: u32) -> Option<String> {
+    if shell_pid <= 1 {
+        return None;
+    }
+    let names = natsu_core::resources::descendant_names(shell_pid);
+    let name = names.iter().rev().find(|name| {
+        !["conhost.exe", "openconsole.exe"]
+            .iter()
+            .any(|helper| name.eq_ignore_ascii_case(helper))
+    })?;
+    let label = command_label(name.strip_suffix(".exe").unwrap_or(name))?;
+    (!is_shell_name(&label)).then_some(label)
+}
+#[cfg(not(any(unix, windows)))]
 fn foreground_label(_: i32, _: u32) -> Option<String> {
     None
 }
@@ -1676,10 +1705,24 @@ mod tests {
             columns: 60,
             lines: 10,
         };
-        let spawned = spawn(&dir, size, 1);
+        let spawned = spawn(&dir, None, size, 1);
         let sender = spawned.sender.expect("the shell started");
         assert!(spawned.shell_pid > 1);
-        let _ = sender.send(Msg::Input(Cow::Borrowed(b"printf 'mono%scode\\n' -\r")));
+        // The typed command must not contain the text it prints, or the echo
+        // of the input would satisfy the check. It is written for the shell
+        // that actually started: Windows may pick pwsh, cmd or a Git Bash.
+        let (program, _) = default_shell(&natsu_core::scm::terminal_search_path(), None);
+        let stem = std::path::Path::new(&program)
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let command: &[u8] = match stem.as_str() {
+            "pwsh" | "powershell" => b"'mono' + [char]45 + 'code'\r",
+            "cmd" => b"echo mono^-code\r",
+            _ => b"printf 'mono%scode\\n' -\r",
+        };
+        let _ = sender.send(Msg::Input(Cow::Borrowed(command)));
         let screen = || {
             let term = spawned.term.lock();
             let grid = term.grid();
@@ -1692,9 +1735,19 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
+        // The view answers the terminal's queries (ConPTY asks where the
+        // cursor is before it starts the shell); the test has to do the same.
+        let answer_queries = || {
+            while let Ok(event) = spawned.events.try_recv() {
+                if let TermEvent::PtyWrite(text) = event {
+                    let _ = sender.send(Msg::Input(Cow::Owned(text.into_bytes())));
+                }
+            }
+        };
         let mut seen = false;
-        for _ in 0..250 {
+        for _ in 0..600 {
             std::thread::sleep(Duration::from_millis(20));
+            answer_queries();
             if screen().contains("mono-code") {
                 seen = true;
                 break;

@@ -2,6 +2,7 @@
 //! src-tauri/src/resources.rs and resourcePressure.ts.
 use crate::process::{self, Agent};
 use std::collections::{HashMap, HashSet};
+#[cfg(not(windows))]
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -128,7 +129,11 @@ pub fn identity(pid: u32) -> Option<String> {
         ))
     }
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub fn identity(pid: u32) -> Option<String> {
+    win::identity(pid)
+}
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn identity(_pid: u32) -> Option<String> {
     None
 }
@@ -179,10 +184,48 @@ pub fn usage() -> Usage {
             memory_pressure: ok.then_some(pressure),
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        win::usage()
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     Usage::default()
 }
 
+/// Executable names of the live descendants of `root`, nearest first, so the
+/// last one is the deepest. A terminal's foreground program is the process its
+/// shell is waiting on. Windows only: Unix asks the pty for its foreground
+/// process group instead.
+#[cfg(windows)]
+pub fn descendant_names(root: u32) -> Vec<String> {
+    let all = win::tree();
+    let mut seen = HashSet::from([root]);
+    let mut frontier = vec![root];
+    let mut names = Vec::new();
+    while !frontier.is_empty() {
+        let mut next = Vec::new();
+        for parent in frontier {
+            for (pid, ppid, name) in &all {
+                // A PID can outlive its parent and be reused; the process
+                // list has no creation times, so the walk is bounded by
+                // `seen` and only trusted for display.
+                if *ppid == parent && seen.insert(*pid) {
+                    names.push(name.clone());
+                    next.push(*pid);
+                }
+            }
+        }
+        frontier = next;
+    }
+    names
+}
+
+#[cfg(windows)]
+fn process_snapshot() -> Result<HashMap<u32, Process>, String> {
+    win::snapshot()
+}
+
+#[cfg(not(windows))]
 fn process_snapshot() -> Result<HashMap<u32, Process>, String> {
     let output = Command::new("/bin/ps")
         .env("LC_ALL", "C")
@@ -199,6 +242,7 @@ fn process_snapshot() -> Result<HashMap<u32, Process>, String> {
         .collect())
 }
 
+#[cfg(any(not(windows), test))]
 fn parse_process(line: &str) -> Option<Process> {
     let mut fields = line.split_whitespace();
     Some(Process {
@@ -320,7 +364,27 @@ fn live_descendant(pid: u32, ancestor: u32, stamp: &str) -> bool {
     }
     false
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn live_descendant(pid: u32, ancestor: u32, stamp: &str) -> bool {
+    // Parent links from a snapshot taken now, not the one the list was built
+    // from: a reused PID must not inherit another process's place in the tree.
+    let Ok(now) = win::snapshot() else {
+        return false;
+    };
+    let mut current = pid;
+    let mut seen = HashSet::new();
+    while current > 1 && seen.insert(current) {
+        if current == ancestor {
+            return identity(ancestor).as_deref() == Some(stamp);
+        }
+        match now.get(&current) {
+            Some(process) => current = process.parent,
+            None => return false,
+        }
+    }
+    false
+}
+#[cfg(not(any(target_os = "macos", windows)))]
 fn live_descendant(_pid: u32, _ancestor: u32, _stamp: &str) -> bool {
     false
 }
@@ -372,7 +436,7 @@ fn stop_tool_in(pid: u32, stamp: &str, roots: &[Agent]) -> Result<(), String> {
     // Escalation belongs to this explicit stop request; recheck birth times.
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(2));
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         let _ = targets;
         #[cfg(unix)]
         for (pid, stamp) in targets {
@@ -382,8 +446,211 @@ fn stop_tool_in(pid: u32, stamp: &str, roots: &[Agent]) -> Result<(), String> {
                 }
             }
         }
+        // Windows has no polite signal for a console tool; end it, the same
+        // birth-time check guarding against a reused PID.
+        #[cfg(windows)]
+        for (pid, stamp) in targets {
+            if identity(pid).as_ref() == Some(&stamp) {
+                win::terminate(pid);
+            }
+        }
     });
     Ok(())
+}
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::sync::Mutex;
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::{
+        Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        },
+        ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+        SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+        Threading::{
+            GetProcessTimes, GetSystemTimes, OpenProcess, TerminateProcess,
+            PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+        },
+    };
+
+    fn open(pid: u32, access: u32) -> Option<OwnedHandle> {
+        let raw = unsafe { OpenProcess(access, 0, pid) };
+        (!raw.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(raw) })
+    }
+
+    fn ticks(time: FILETIME) -> u64 {
+        (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
+    }
+
+    /// The process's creation time (100 ns ticks) and its CPU time so far.
+    fn times(handle: &OwnedHandle) -> Option<(u64, u64)> {
+        let mut creation: FILETIME = unsafe { std::mem::zeroed() };
+        let mut exit = creation;
+        let mut kernel = creation;
+        let mut user = creation;
+        let ok = unsafe {
+            GetProcessTimes(
+                handle.as_raw_handle(),
+                &mut creation,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            )
+        };
+        (ok != 0).then(|| (ticks(creation), ticks(kernel) + ticks(user)))
+    }
+
+    /// Creation time keeps a reused PID from authorizing a stop.
+    pub(super) fn identity(pid: u32) -> Option<String> {
+        let handle = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        let (created, _) = times(&handle)?;
+        Some(format!("{pid}:{created}"))
+    }
+
+    pub(super) fn terminate(pid: u32) {
+        if let Some(handle) = open(pid, PROCESS_TERMINATE) {
+            unsafe { TerminateProcess(handle.as_raw_handle(), 1) };
+        }
+    }
+
+    /// System CPU since the previous call, and the memory load as the same
+    /// 1 / 2 / 4 levels macOS reports: normal, warning, critical.
+    pub(super) fn usage() -> Usage {
+        static PREVIOUS: Mutex<Option<(u64, u64, u64)>> = Mutex::new(None);
+        let mut idle: FILETIME = unsafe { std::mem::zeroed() };
+        let mut kernel = idle;
+        let mut user = idle;
+        let mut cpu_percent = None;
+        if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } != 0 {
+            // Kernel time includes idle time.
+            let now = (ticks(idle), ticks(kernel), ticks(user));
+            let mut previous = PREVIOUS.lock().unwrap_or_else(|error| error.into_inner());
+            if let Some(before) = *previous {
+                let idle = now.0.wrapping_sub(before.0);
+                let total = now.1.wrapping_sub(before.1) + now.2.wrapping_sub(before.2);
+                if total > 0 {
+                    cpu_percent = Some(100.0 * total.saturating_sub(idle) as f64 / total as f64);
+                }
+            }
+            *previous = Some(now);
+        }
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
+        let level = match status.dwMemoryLoad {
+            0..=89 => 1,
+            90..=94 => 2,
+            _ => 4,
+        };
+        let memory_pressure = ok.then_some(level);
+        Usage {
+            cpu_percent,
+            memory_pressure,
+        }
+    }
+
+    /// Every process as (pid, parent, executable name), from the process
+    /// list alone: cheap enough to poll every second.
+    pub(super) fn tree() -> Vec<(u32, u32, String)> {
+        let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if raw as isize == -1 {
+            return Vec::new();
+        }
+        let snapshot = unsafe { OwnedHandle::from_raw_handle(raw) };
+        let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut found = Vec::new();
+        let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) };
+        while more != 0 {
+            let end = entry
+                .szExeFile
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(entry.szExeFile.len());
+            found.push((
+                entry.th32ProcessID,
+                entry.th32ParentProcessID,
+                String::from_utf16_lossy(&entry.szExeFile[..end]),
+            ));
+            more = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) };
+        }
+        found
+    }
+
+    /// Every process, with its parent, working set and CPU since the last
+    /// snapshot. The command is the executable's name: the full command line
+    /// lives in another process's memory.
+    pub(super) fn snapshot() -> Result<HashMap<u32, Process>, String> {
+        static PREVIOUS: Mutex<Option<(Instant, HashMap<u32, u64>)>> = Mutex::new(None);
+        let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if raw as isize == -1 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        let snapshot = unsafe { OwnedHandle::from_raw_handle(raw) };
+        let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let now = Instant::now();
+        let mut previous = PREVIOUS.lock().unwrap_or_else(|error| error.into_inner());
+        let elapsed = previous
+            .as_ref()
+            .map(|(at, _)| now.duration_since(*at).as_secs_f64());
+        let mut cpu_times = HashMap::new();
+        let mut processes = HashMap::new();
+        let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) };
+        while more != 0 {
+            let pid = entry.th32ProcessID;
+            let name_end = entry
+                .szExeFile
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(entry.szExeFile.len());
+            let command = String::from_utf16_lossy(&entry.szExeFile[..name_end]);
+            let (mut cpu, mut memory) = (0.0, 0);
+            let handle = if pid != 0 {
+                open(pid, PROCESS_QUERY_LIMITED_INFORMATION)
+            } else {
+                None
+            };
+            if let Some(handle) = handle {
+                if let Some((_, used)) = times(&handle) {
+                    cpu_times.insert(pid, used);
+                    // 100 ns ticks of CPU time over wall time, as a share of
+                    // one core, the way `ps` reports it.
+                    let then = previous.as_ref().and_then(|(_, before)| before.get(&pid));
+                    if let (Some(elapsed), Some(then)) = (elapsed, then) {
+                        if elapsed > 0.0 {
+                            cpu = used.saturating_sub(*then) as f64 / 1e7 / elapsed * 100.0;
+                        }
+                    }
+                }
+                let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+                counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+                let got = unsafe {
+                    GetProcessMemoryInfo(handle.as_raw_handle(), &mut counters, counters.cb)
+                };
+                if got != 0 {
+                    memory = counters.WorkingSetSize as u64;
+                }
+            }
+            processes.insert(
+                pid,
+                Process {
+                    pid,
+                    parent: entry.th32ParentProcessID,
+                    command,
+                    cpu,
+                    memory,
+                },
+            );
+            more = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) };
+        }
+        *previous = Some((now, cpu_times));
+        Ok(processes)
+    }
 }
 
 #[cfg(test)]
@@ -509,5 +776,80 @@ mod tests {
         assert!(process::agents().iter().all(|a| a.pid != child.id()));
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn usage_reports_memory_pressure_and_cpu_after_two_samples() {
+        let first = usage();
+        assert!(
+            matches!(first.memory_pressure, Some(1 | 2 | 4)),
+            "{first:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        let second = usage();
+        let cpu = second.cpu_percent.expect("a second sample has a CPU share");
+        assert!((0.0..=100.0).contains(&cpu), "{cpu}");
+    }
+
+    #[test]
+    fn a_process_is_identified_by_its_creation_time_and_found_in_the_snapshot() {
+        let pid = std::process::id();
+        let identity = identity(pid).expect("our own identity");
+        assert!(identity.starts_with(&format!("{pid}:")), "{identity}");
+        let snapshot = process_snapshot().expect("a process snapshot");
+        let me = snapshot.get(&pid).expect("this process is listed");
+        assert!(me.memory > 0);
+        assert!(snapshot.contains_key(&me.parent) || me.parent == 0);
+        assert!(
+            me.command.to_ascii_lowercase().ends_with(".exe"),
+            "{}",
+            me.command
+        );
+    }
+}
+
+#[cfg(all(test, windows))]
+mod descendant_tests {
+    use super::*;
+
+    #[test]
+    fn a_running_child_is_listed_under_its_parent() {
+        let mut child = std::process::Command::new("cmd.exe")
+            .args(["/D", "/C", "ping -n 20 127.0.0.1 >nul"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        // cmd starts ping a moment after it starts itself.
+        let mut names = Vec::new();
+        for _ in 0..50 {
+            names = descendant_names(std::process::id());
+            if names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case("ping.exe"))
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(
+            names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case("cmd.exe")),
+            "{names:?}"
+        );
+        assert!(
+            names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case("ping.exe")),
+            "{names:?}"
+        );
     }
 }

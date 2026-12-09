@@ -76,10 +76,10 @@ impl Shell {
                 let cwd = self.terminal_cwd(cx);
                 let dock = self.workspace.docks.entry(project.clone()).or_default();
                 dock.size = dock.side.clamp(dock.size, viewport);
-                dock.add(cwd.clone());
+                dock.add(cwd.clone(), None);
                 // `add` opens the dock; a background run leaves it as it was.
                 dock.open = (reveal && !in_panel) || was_open;
-                let terminal = self.spawn_terminal(cwd, cx);
+                let terminal = self.spawn_terminal(cwd, None, cx);
                 self.terminals
                     .entry(project.clone())
                     .or_default()

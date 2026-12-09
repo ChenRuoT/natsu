@@ -1037,6 +1037,12 @@ pub(crate) fn selection_text(row: &MarkdownRow) -> String {
 mod file_link_tests {
     use super::*;
     use crate::markdown_model::InlineStyle;
+
+    /// Windows joins the document base with `\`; the test names paths with `/`.
+    fn slashes(link: Option<&str>) -> Option<String> {
+        link.map(|link| link.replace('\\', "/"))
+    }
+
     #[test]
     fn preview_links_keep_their_document_base_and_display_text() {
         let runs = vec![
@@ -1068,10 +1074,13 @@ mod file_link_tests {
             panic!()
         };
         assert_eq!(runs[0].text, "source");
-        assert_eq!(runs[0].style.link.as_deref(), Some("/project/main.rs:5:1"));
+        assert_eq!(
+            slashes(runs[0].style.link.as_deref()).as_deref(),
+            Some("/project/main.rs:5:1")
+        );
         assert_eq!(runs[1].text, "src/lib.rs");
         assert_eq!(
-            runs[1].style.link.as_deref(),
+            slashes(runs[1].style.link.as_deref()).as_deref(),
             Some("/project/docs/src/lib.rs")
         );
         assert_eq!(runs[2].style.link.as_deref(), Some("https://example.com"));
