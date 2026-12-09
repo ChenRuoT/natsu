@@ -27,6 +27,23 @@ pub(crate) fn bind(cx: &mut App) {
 
 use crate::accounts::{Cached as CachedUsage, Key};
 
+/// natsu-core reports fetch failures in English; translate the ones the
+/// Antigravity quota check sends.
+fn error_text(message: &str) -> String {
+    use natsu_core::usage::antigravity as agy;
+    match message {
+        agy::CLI_UNAVAILABLE => tr("Install or update the Antigravity CLI, then refresh."),
+        agy::SIGN_IN_REQUIRED => tr("Run agy acp --login in your terminal, then refresh."),
+        agy::TIMED_OUT => {
+            tr("Quota check timed out. Check your sign-in with agy acp --login and try again.")
+        }
+        agy::UNAVAILABLE => tr("The CLI did not report quota for this account."),
+        agy::ERROR => tr("Could not check Antigravity quota. Try refreshing."),
+        _ => return message.to_owned(),
+    }
+    .to_owned()
+}
+
 fn index(kind: Kind) -> usize {
     match kind {
         Kind::Codex => 0,
@@ -532,7 +549,7 @@ impl UsageFooter {
                                 .text_size(px(10.))
                                 .line_height(px(16.))
                                 .text_color(content(0.4))
-                                .child(error.message.clone())
+                                .child(error_text(&error.message))
                         })),
                 )
             })
@@ -849,7 +866,7 @@ impl Render for UsageFooter {
                     .collect::<Vec<_>>()
                     .join(" · ")
             })
-            .or_else(|| state.error.as_ref().map(|e| e.message.clone()))
+            .or_else(|| state.error.as_ref().map(|e| error_text(&e.message)))
             .unwrap_or_else(|| tr("Loading usage").into());
         let fetching = state.fetching;
         let tightest = state
@@ -972,6 +989,34 @@ impl Render for UsageFooter {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn antigravity_quota_failures_are_translated() {
+        use natsu_core::usage::antigravity as agy;
+        for message in [
+            agy::CLI_UNAVAILABLE,
+            agy::SIGN_IN_REQUIRED,
+            agy::TIMED_OUT,
+            agy::UNAVAILABLE,
+            agy::ERROR,
+        ] {
+            assert!(natsu_core::i18n::has_chinese(message), "{message}");
+            assert_eq!(super::error_text(message), tr(message_key(message)));
+        }
+        assert_eq!(super::error_text("Offline"), "Offline");
+    }
+    fn message_key(message: &str) -> &'static str {
+        use natsu_core::usage::antigravity as agy;
+        [
+            agy::CLI_UNAVAILABLE,
+            agy::SIGN_IN_REQUIRED,
+            agy::TIMED_OUT,
+            agy::UNAVAILABLE,
+            agy::ERROR,
+        ]
+        .into_iter()
+        .find(|known| *known == message)
+        .unwrap()
+    }
     use super::*;
     #[gpui::test]
     fn details_open_with_keyboard_escape_restores_focus_and_provider_caches_stay_separate(
