@@ -170,6 +170,18 @@ pub(crate) struct Conversation {
     pub(crate) orchestration_plan: Option<natsu_core::orchestration::Plan>,
     orchestration_error: Option<String>,
     pub(crate) orchestration_progress: Option<String>,
+    /// `/swarm` is the composer's mode. Kept here rather than in Settings: it
+    /// never outlives the draft.
+    pub(crate) swarm_selected: bool,
+    /// The Swarm plan card and, once the swarm starts, its board.
+    pub(crate) swarm_card: Option<Entity<crate::swarm::SwarmCard>>,
+    /// The planning or repair turn in flight for the card.
+    swarm_planning: Option<composer_features::SwarmPlanning>,
+    /// Wraps the next turn's prompt in the Swarm planning or repair prompt.
+    swarm_wrap: Option<composer_features::SwarmWrap>,
+    swarm_events: Option<Subscription>,
+    /// The saved card and swarm are read once, when the composer first shows.
+    swarm_hydrated: bool,
     status: String,
     loaded: bool,
     history_unloaded: bool,
@@ -631,6 +643,12 @@ impl Conversation {
             orchestration_plan: None,
             orchestration_error: None,
             orchestration_progress: None,
+            swarm_selected: false,
+            swarm_card: None,
+            swarm_planning: None,
+            swarm_wrap: None,
+            swarm_events: None,
+            swarm_hydrated: false,
             status: tr("Loading conversation…").into(),
             loaded: false,
             history_unloaded: false,
@@ -955,6 +973,12 @@ impl Conversation {
         if prompt.trim().is_empty() && self.attachments.is_empty() {
             return;
         }
+        if self.swarm_selected {
+            self.completion
+                .update(cx, |completion, cx| completion.dismiss(cx));
+            self.plan_swarm(prompt, cx);
+            return;
+        }
         self.completion
             .update(cx, |completion, cx| completion.dismiss(cx));
         let mode = if self.settings.orchestrator {
@@ -1142,6 +1166,13 @@ impl Conversation {
             if prepared != prompt {
                 settings.prepared_prompt = Some(prepared);
             }
+        }
+        if let Some(prepared) = self.swarm_turn_prompt(&prompt, &settings, cx) {
+            // A read-only planning turn, like the Orchestrator's.
+            settings.prepared_prompt = Some(prepared);
+            settings.plan = true;
+            settings.operator = false;
+            self.app_read_only = true;
         }
         settings.disable_claude_hooks = cx
             .try_global::<crate::settings::Preferences>()
@@ -1518,6 +1549,7 @@ impl Conversation {
                             } else {
                                 this.finish_orchestration_plan(cx);
                             }
+                            this.finish_swarm_plan(stopping, cx);
                             this.settings.turns = this.transcript.read(cx).window_turns();
                             this.save_settings(cx);
                             this.refresh_git(cx);
@@ -1570,6 +1602,7 @@ impl EventEmitter<OpenSessionChanges> for Conversation {}
 impl EventEmitter<Transfer> for Conversation {}
 impl EventEmitter<composer_features::StartOrchestration> for Conversation {}
 impl EventEmitter<composer_features::StopOrchestration> for Conversation {}
+impl EventEmitter<composer_features::SwarmEvent> for Conversation {}
 
 impl Conversation {
     pub(crate) fn install_transfer(
@@ -2095,7 +2128,7 @@ impl Conversation {
                 "thinking" => {
                     self.settings.thinking = Some(!self.settings.thinking.unwrap_or(false))
                 }
-                "plan" | "operator" | "orchestrator" | "draft" => {
+                "plan" | "operator" | "orchestrator" | "swarm" | "draft" => {
                     self.toggle_mode(id, cx);
                     return;
                 }
@@ -2560,6 +2593,11 @@ impl Conversation {
                             .icon_color(tint(FUCHSIA_300, 0.65))
                             .badge("v1")
                             .description(tr("Plan and coordinate agent work")),
+                        MenuAction::new("swarm", tr("Swarm"))
+                            .disabled(self.is_remote() || self.settings.mono.is_some())
+                            .icon("message-multiple")
+                            .icon_color(crate::swarm::glacier(0.8))
+                            .description(tr("Agents that work together on a shared board")),
                         MenuAction::new("draft", tr("Draft"))
                             .icon("circle-dashed-hi")
                             .description(tr("Save this message without starting the agent"))
@@ -2572,6 +2610,7 @@ impl Conversation {
                             "draft" => self.draft_active(cx),
                             "operator" => self.settings.operator,
                             "orchestrator" => self.settings.orchestrator,
+                            "swarm" => self.swarm_selected,
                             _ => false,
                         };
                         action.checked(checked).into()
@@ -2798,6 +2837,14 @@ impl Conversation {
         };
         self.input
             .update(cx, |input, cx| input.selected_command(command, cx));
+        if !self.swarm_hydrated && self.history_ready() {
+            self.swarm_hydrated = true;
+            self.hydrate_swarm(cx);
+        }
+        if let Some(card) = self.swarm_card.clone() {
+            let busy = self.busy;
+            card.update(cx, |card, cx| card.set_busy(busy, cx));
+        }
         let runner = self.composer_runner(cx);
         let beside = cx
             .try_global::<crate::settings::Preferences>()
@@ -2843,6 +2890,7 @@ impl Conversation {
             .children(menu)
             .children(self.model_list_popover(cx))
             .children(self.orchestration_card(cx))
+            .children(self.swarm_card.clone())
             .children(if self.is_remote() { None } else { self.usage_notice(false, cx) })
             .child(self.changes_shelf(window, cx))
             .child(self.background_shelf(window, cx))

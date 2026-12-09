@@ -44,6 +44,7 @@ mod shortcuts;
 mod sidebar_list;
 mod sidebar_peek;
 mod space_reorder;
+mod swarm;
 mod terminal_dock;
 mod terminal_panes;
 use terminal_panes::terminal_drag_ghost;
@@ -832,6 +833,11 @@ impl Shell {
         let metadata: Vec<_> = summaries.iter().map(|s| (s.id, s.cwd.clone())).collect();
         let workspace = Workspace::restore(saved.as_deref(), &metadata, &cwd);
         natsu_core::cli::initialize(&workspace.preferences.binary_paths);
+        crate::swarm::catalog::Preferences::install(
+            store.clone(),
+            workspace.desktop_preferences_metadata.as_ref(),
+            cx,
+        );
         let latest_state = Arc::new(Mutex::new(serde_json::to_string(&workspace).unwrap()));
         let quit_state = latest_state.clone();
         let quit_store = store.clone();
@@ -1382,6 +1388,7 @@ impl Shell {
                 }
             }));
         self.observe_orchestration(&view, id, cx);
+        self.observe_swarm(&view, id, cx);
         self.observe_session_folders(&view, id, cx);
         self.sessions.insert(id, view);
         if !self.order.contains(&id) {

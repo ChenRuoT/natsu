@@ -81,6 +81,7 @@ mod session_review;
 mod settings;
 mod shell;
 mod sound;
+mod swarm;
 mod syntax;
 mod system_transparency;
 mod tab_label;

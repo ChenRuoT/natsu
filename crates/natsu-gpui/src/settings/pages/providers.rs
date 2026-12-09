@@ -384,7 +384,145 @@ impl SettingsView {
                 None,
                 background,
             ),
+            self.swarm_preferences_group(cx),
             self.group(None, false, tr("Advanced"), None, None, advanced),
         ]
+    }
+
+    /// The desktop's "Swarm preferred models": a model per role and
+    /// specialty that the lead weighs when it plans members.
+    fn swarm_preferences_group(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        use crate::swarm::catalog::{Preferences, desktop_model, same_model};
+        use natsu_core::swarm::ModelPreference;
+        let saved = Preferences::get(cx);
+        let binaries = self.discovery.binaries.clone();
+        let mut models: Vec<(String, String, String)> = Vec::new();
+        for kind in Kind::ALL {
+            if !binaries.iter().any(|(k, p)| *k == kind && p.is_some()) {
+                continue;
+            }
+            for (id, name) in self.ctx.catalogs.get(kind.id()).into_iter().flatten() {
+                models.push((
+                    kind.id().to_owned(),
+                    desktop_model(kind.id(), id),
+                    format!("{} · {name}", kind.label()),
+                ));
+            }
+        }
+        const KINDS: [(&str, &str, &str); 6] = [
+            ("decide", "swarm-model-decide", "Decision"),
+            ("investigate", "swarm-model-investigate", "Investigation"),
+            ("execute", "swarm-model-execute", "Execution"),
+            ("frontend", "swarm-model-frontend", "Frontend coding"),
+            ("backend", "swarm-model-backend", "Backend coding"),
+            ("text", "swarm-model-text", "Text work"),
+        ];
+        let mut rows = Vec::new();
+        if models.is_empty() {
+            rows.push(note(if self.discovery_loading {
+                tr("Checking available models…")
+            } else {
+                tr("No agent CLI was detected. Configure one in Agent CLIs first.")
+            }));
+        } else if models.len() == 1 {
+            rows.push(note(tr(
+                "Only one model is available, so every kind of work will use it.",
+            )));
+        }
+        for (index, (kind, id, label)) in KINDS.into_iter().enumerate() {
+            let preference = saved.get(kind).cloned();
+            let mut options = vec![(
+                String::new(),
+                SharedString::from(tr("Lead decides")),
+                None::<AnyElement>,
+            )];
+            options.extend(models.iter().map(|(harness, model, name)| {
+                (
+                    model.clone(),
+                    SharedString::from(name.clone()),
+                    Some(provider_icon(harness, 14.).into_any_element()),
+                )
+            }));
+            let mut unavailable = false;
+            let value = match &preference {
+                None => String::new(),
+                Some(preference) => match models.iter().find(|(harness, model, _)| {
+                    *harness == preference.harness && same_model(harness, model, &preference.model)
+                }) {
+                    Some((_, model, _)) => model.clone(),
+                    None => {
+                        // A saved pick whose CLI is missing keeps its own row.
+                        unavailable = !self.discovery_loading;
+                        options.push((
+                            preference.model.clone(),
+                            SharedString::from(format!(
+                                "{} · {}",
+                                Kind::from_id(&preference.harness).label(),
+                                preference.model
+                            )),
+                            Some(provider_icon(&preference.harness, 14.).into_any_element()),
+                        ));
+                        preference.model.clone()
+                    }
+                },
+            };
+            let description = match kind {
+                "decide" => tr("Planning, design, review, judging results"),
+                "investigate" => tr("Read-only research of code, docs and logs"),
+                "execute" => tr("Default for members that write files"),
+                "frontend" => tr("UI, components, styling and interactions"),
+                "backend" => tr("Business logic, APIs, data and systems code"),
+                _ => tr("Documentation, copy, translation and prose"),
+            };
+            let description = if unavailable {
+                format!(
+                    "{description} {}",
+                    tr("Unavailable now; the lead chooses for this kind of work.")
+                )
+            } else if matches!(kind, "frontend" | "backend" | "text") {
+                format!(
+                    "{description} {}",
+                    tr("Takes precedence over execution when a member's work matches.")
+                )
+            } else {
+                description.to_owned()
+            };
+            let control = self.select(
+                id,
+                label,
+                &value,
+                options,
+                Some(240.),
+                cx,
+                move |this, model, cx| {
+                    let preference = model.split_once(':').map(|(harness, _)| ModelPreference {
+                        harness: harness.to_owned(),
+                        model: model.clone(),
+                        model_settings: None,
+                    });
+                    Preferences::set(kind, preference, cx);
+                    cx.notify();
+                    let _ = this;
+                },
+            );
+            rows.push(self.row(
+                None,
+                index == 0 && rows.is_empty(),
+                tr(label),
+                Some(description.into()),
+                vec![control],
+            ));
+        }
+        self.group(
+            None,
+            false,
+            tr("Swarm preferred models"),
+            Some(
+                tr("Models the lead should prefer when planning members, by kind of work. A guide, not a rule.")
+                    .into(),
+            ),
+            None,
+            rows,
+        )
     }
 }

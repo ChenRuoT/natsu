@@ -8,6 +8,7 @@ mod conversation;
 mod monos;
 mod settings;
 mod shell;
+mod swarm;
 mod workspace;
 
 /// Text whose translation depends on where the word is used.
@@ -20,4 +21,5 @@ pub(super) const TABLES: &[&[(&str, &str)]] = &[
     shell::ENTRIES,
     conversation::ENTRIES,
     changes::ENTRIES,
+    swarm::ENTRIES,
 ];
