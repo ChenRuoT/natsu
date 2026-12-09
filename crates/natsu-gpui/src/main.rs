@@ -776,7 +776,7 @@ fn main() {
                 .detach();
                 cx.spawn(async move |cx| {
                     while let Ok(launch) = launches.recv().await {
-                        let _ = cx.update(|cx| {
+                        cx.update(|cx| {
                             let shell = cx
                                 .windows()
                                 .into_iter()

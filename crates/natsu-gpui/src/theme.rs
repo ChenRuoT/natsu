@@ -741,8 +741,10 @@ mod composer_tests {
             }
         }
         let _restore = Restore(TOKENS.with(|tokens| *tokens.borrow()));
-        let mut preferences = crate::settings::Preferences::default();
-        preferences.theme = "dark".into();
+        let mut preferences = crate::settings::Preferences {
+            theme: "dark".into(),
+            ..Default::default()
+        };
         // Black and white desktops behind the glass: matching both means the
         // two stacks have the same color and the same opacity.
         let desktop = |v: f32| gpui::Rgba {

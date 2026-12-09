@@ -104,7 +104,7 @@ pub(crate) fn start(cx: &mut gpui::App) {
     cx.spawn(async move |cx| {
         while changes.recv().await.is_ok() {
             // Each window picks its backdrop and theme fills as it renders.
-            let _ = cx.update(|cx| cx.refresh_windows());
+            cx.update(|cx| cx.refresh_windows());
         }
     })
     .detach();
