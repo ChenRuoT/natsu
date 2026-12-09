@@ -18,6 +18,9 @@ use crate::scm::{expand_home, path_to_js, MAX_TEXT_FILE_BYTES};
 #[cfg(test)]
 mod tests;
 
+mod worker;
+pub use worker::{outside_scopes, WorkerApply, MAX_WORKER_FILES};
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckpointFile {
