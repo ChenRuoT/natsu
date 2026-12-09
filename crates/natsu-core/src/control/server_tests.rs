@@ -147,6 +147,22 @@ fn checkout_keys_drop_the_verbatim_prefix_and_fold_windows_case() {
     }
     assert!(paths_overlap("/a/b", "/a/b/c") && paths_overlap("/a/b/c", "/a/b"));
     assert!(!paths_overlap("/a/b", "/a/bc"));
+    assert!(paths_overlap("c:/", "c:/src") && paths_overlap("/src", "/"));
+    if cfg!(windows) {
+        assert_eq!(
+            plain_path(Path::new(r"\\?\C:\Temp\natsu-worker-1")),
+            Path::new(r"C:\Temp\natsu-worker-1")
+        );
+        assert_eq!(
+            plain_path(Path::new(r"\\?\UNC\host\share\x")),
+            Path::new(r"\\host\share\x")
+        );
+        let volume = r"\\?\Volume{0}\x";
+        assert_eq!(plain_path(Path::new(volume)), Path::new(volume));
+    } else {
+        assert_eq!(plain_path(Path::new(r"\\?\x")), Path::new(r"\\?\x"));
+    }
+    assert!(!paths_overlap("c:/", "d:/src"));
 }
 
 #[test]

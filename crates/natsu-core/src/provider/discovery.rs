@@ -35,7 +35,7 @@ pub(super) fn matches(kind: Kind, path: &Path) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    crate::scm::shell::apply_gui_env(&mut command);
+    super::child_environment(&mut command, &Default::default());
     process::isolate(&mut command);
     let Ok(mut child) = process::spawn(&mut command) else {
         return false;

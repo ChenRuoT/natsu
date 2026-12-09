@@ -74,6 +74,10 @@ struct Fake {
     /// (session, turn id, prompt) for each turn started and not finished.
     turns: Vec<(String, String, String)>,
     fail_save: bool,
+    /// Saves fail while this member is merging (a refresh after a merge).
+    fail_save_merging: Option<String>,
+    /// Files whose scope resolves elsewhere, as a symlink would.
+    scope_alias: HashMap<String, String>,
     /// What a writer's checkout holds when its turn ends.
     changed: Vec<String>,
     /// Writers whose checkout currently holds unmerged changes.
@@ -200,9 +204,14 @@ impl SwarmHost for Fake {
         self.calls
             .push(format!("answer:{session_id}:{request_id}:{reply:?}"));
     }
-    fn save(&mut self, _run: &SwarmRun) -> Result<(), String> {
+    fn save(&mut self, run: &SwarmRun) -> Result<(), String> {
         self.now += 1000;
-        if self.fail_save {
+        let merging = self.fail_save_merging.as_deref().is_some_and(|name| {
+            run.members
+                .iter()
+                .any(|entry| entry.name == name && entry.state == MemberState::Merging)
+        });
+        if self.fail_save || merging {
             return Err("disk full".into());
         }
         Ok(())
@@ -227,7 +236,13 @@ impl SwarmHost for Fake {
         self.calls.push(format!("disable:{lead_id}"));
     }
     fn scopes(&self, cwd: &str, files: &[String]) -> Result<Vec<String>, String> {
-        Ok(files.iter().map(|file| format!("{cwd}/{file}")).collect())
+        Ok(files
+            .iter()
+            .map(|file| {
+                let file = self.scope_alias.get(file).unwrap_or(file);
+                format!("{cwd}/{file}")
+            })
+            .collect())
     }
     fn resolve_path(&self, path: &str) -> Result<String, String> {
         Ok(path.into())
@@ -1134,4 +1149,79 @@ fn the_lead_prompt_describes_the_runtime_while_it_leads() {
     assert_eq!(engine.control("lead").map(|(cli, _)| cli), Some("natsu"));
     assert!(engine.leads("lead"));
     assert_eq!(engine.prompt(&host, "other", "Go on"), "Go on");
+}
+
+#[test]
+fn start_refuses_writers_whose_resolved_scopes_meet() {
+    let mut proposal = proposal();
+    proposal.members = vec![
+        writer("parser", "Rewrite src", &["src"]),
+        writer("linker", "Rewrite lib", &["lib"]),
+    ];
+    let mut host = Fake::new();
+    // `lib` is a link to `src`: the plan's scopes differ, the resolved ones
+    // are the same folder.
+    host.scope_alias.insert("lib".into(), "src".into());
+    let mut engine = SwarmEngine::new();
+    let error = engine
+        .start(&mut host, "lead", "plan", &proposal)
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "parser and linker would both write lib. Each file has one owner."
+    );
+    assert!(engine.run("plan").is_none());
+    assert_eq!(host.called("enable:lead:/repo:false"), 0);
+}
+
+#[test]
+fn a_merge_is_recorded_when_refreshing_another_checkout_cannot_be_saved() {
+    let mut proposal = proposal();
+    proposal.members = vec![
+        proposal.members[0].clone(),
+        writer("clean", "Inspect src/clean.ts", &["src/clean.ts"]),
+    ];
+    let (mut engine, mut host) = started(proposal, Fake::new());
+    let ids: Vec<String> = (0..2).map(|index| session_of(&engine, index)).collect();
+    finish(&mut engine, &mut host, &ids[0], "Parser done. @lead");
+    finish(&mut engine, &mut host, &ids[1], "Only read. @lead");
+    host.fail_save_merging = Some("clean".into());
+
+    let merged = engine
+        .handle(
+            &mut host,
+            "lead",
+            "m-1",
+            "merge",
+            &json!({"member": "parser"}),
+        )
+        .unwrap();
+    assert_eq!(merged["merged"], true);
+    assert!(merged.get("refreshed").is_none());
+    let run = plan(&engine);
+    // The failed save paused the swarm, but the merged member is settled
+    // and the request is answered from its receipt on retry.
+    assert_eq!(run.status, SwarmStatus::Paused);
+    let parser = member(run, "parser").unwrap();
+    assert_eq!(parser.state, MemberState::Idle);
+    assert!(parser.workspace.is_none());
+    let clean = member(run, "clean").unwrap();
+    assert_eq!(clean.state, MemberState::Idle);
+    assert!(clean.workspace.is_some());
+    assert_eq!(
+        run.receipt("m-1").map(|receipt| &receipt.result),
+        Some(&merged)
+    );
+    assert_eq!(host.called("merge"), 1);
+    let again = engine
+        .handle(
+            &mut host,
+            "lead",
+            "m-1",
+            "merge",
+            &json!({"member": "parser"}),
+        )
+        .unwrap();
+    assert_eq!(again, merged);
+    assert_eq!(host.called("merge"), 1);
 }

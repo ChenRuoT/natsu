@@ -243,6 +243,8 @@ pub struct Choice {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Receipt {
     pub signature: String,
+    /// The desktop omits an `undefined` result.
+    #[serde(default)]
     pub result: Value,
 }
 

@@ -40,20 +40,38 @@ fn drive_root(path: &str) -> bool {
     drive_prefix(path) && path.as_bytes().get(2) == Some(&b'/')
 }
 
-/// Stable comparison key for Windows paths without changing their display case.
+/// Stable comparison key for Windows paths without changing their display
+/// case. On Windows a relative path (a write scope) folds too, because the
+/// checkout it names compares without case.
 pub fn path_key(path: &str) -> String {
     let normalized = trim_slash(path);
     let drive =
         drive_prefix(&normalized) && matches!(normalized.as_bytes().get(2), None | Some(b'/'));
-    if drive || normalized.starts_with("//") {
+    let relative = cfg!(windows) && !normalized.starts_with('/');
+    if drive || relative || normalized.starts_with("//") {
         normalized.to_lowercase()
     } else {
         normalized
     }
 }
 
+/// `slashed` (forward slashes) without the `//?/` or `//?/UNC/` verbatim
+/// prefix, so `\\?\D:\x` and `D:\x` compare equal. Other verbatim forms
+/// (`//?/Volume{..}`) have no plain spelling and stay as they are.
+fn strip_verbatim(slashed: &str) -> String {
+    let lower = slashed.get(..8).unwrap_or(slashed).to_ascii_lowercase();
+    if lower.starts_with("//?/unc/") {
+        format!("//{}", &slashed[8..])
+    } else if lower.starts_with("//?/") && drive_root(&slashed[4..]) {
+        slashed[4..].to_owned()
+    } else {
+        slashed.to_owned()
+    }
+}
+
 pub fn same_checkout(a: &str, b: &str) -> bool {
-    path_key(&a.replace('\\', "/")) == path_key(&b.replace('\\', "/"))
+    path_key(&strip_verbatim(&a.replace('\\', "/")))
+        == path_key(&strip_verbatim(&b.replace('\\', "/")))
 }
 
 fn root_prefix(slashed: &str) -> &str {
@@ -71,13 +89,7 @@ fn root_prefix(slashed: &str) -> &str {
 /// Canonical key for comparing paths reported by a harness with resolved
 /// scopes: `\\?\D:\...` and `D:\...` describe the same place.
 pub fn orchestration_path_key(value: &str) -> String {
-    let mut slashed = value.replace('\\', "/");
-    let lower = slashed.to_ascii_lowercase();
-    if lower.starts_with("//?/unc/") {
-        slashed = format!("//{}", &slashed[8..]);
-    } else if lower.starts_with("//?/") && drive_root(&slashed[4..]) {
-        slashed = slashed[4..].to_owned();
-    }
+    let slashed = strip_verbatim(&value.replace('\\', "/"));
     let prefix = root_prefix(&slashed).to_owned();
     let mut parts: Vec<&str> = Vec::new();
     for part in slashed[prefix.len()..].split('/') {
@@ -145,13 +157,21 @@ pub fn paths_outside_scopes(
         .collect()
 }
 
-fn scope_path(value: &str) -> String {
-    let slashed = value.replace('\\', "/");
+/// A path's root (`//`, `C:/`, `/` or nothing) and its components, without
+/// the verbatim prefix and without empty or `.` components.
+fn scope_parts(value: &str) -> (String, Vec<String>) {
+    let slashed = strip_verbatim(&value.replace('\\', "/"));
     let prefix = root_prefix(&slashed).to_owned();
-    let parts: Vec<&str> = slashed[prefix.len()..]
+    let parts = slashed[prefix.len()..]
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
+        .map(str::to_owned)
         .collect();
+    (prefix, parts)
+}
+
+fn scope_path(value: &str) -> String {
+    let (prefix, parts) = scope_parts(value);
     let out = format!("{prefix}{}", parts.join("/"));
     if out.is_empty() {
         ".".into()
@@ -197,15 +217,17 @@ pub fn project_relative_scope(
             "Assignment \"{owner}\" uses file scope \"{value}\" outside the selected checkout{place}. Orchestration currently supports one checkout per run"
         ));
     };
-    let root = scope_path(cwd);
-    if path_key(&normalized) == path_key(&root) {
-        return Ok(".".into());
-    }
-    Ok(normalized
-        .get(root.len()..)
-        .unwrap_or_default()
-        .trim_start_matches('/')
-        .to_owned())
+    // Drop the checkout's components rather than its byte length: case
+    // folding can change a name's length (`İ` is longer lowered), and the
+    // two spellings may differ in case.
+    let (_, parts) = scope_parts(&normalized);
+    let (_, root) = scope_parts(cwd);
+    let rest = parts.get(root.len()..).unwrap_or_default();
+    Ok(if rest.is_empty() {
+        ".".into()
+    } else {
+        rest.join("/")
+    })
 }
 
 /// The desktop's `shellPath`: a path a POSIX shell (Git Bash on Windows)
@@ -294,6 +316,44 @@ mod tests {
         assert!(project_relative_scope("/other", Some("/repo"), "x")
             .unwrap_err()
             .contains("outside the selected checkout \"/repo\""));
+    }
+
+    #[test]
+    fn relative_scopes_fold_case_only_on_windows() {
+        let a = ["src/App.tsx".to_owned()];
+        let b = ["src/app.tsx".to_owned()];
+        assert_eq!(scopes_overlap(&a, &b), cfg!(windows));
+        assert_eq!(
+            scopes_overlap(&["SRC".into()], &["src/a.ts".into()]),
+            cfg!(windows)
+        );
+        // Rooted Unix paths keep their case everywhere.
+        assert!(!scopes_overlap(&["/repo/A".into()], &["/repo/a".into()]));
+    }
+
+    #[test]
+    fn scopes_relativize_by_component_and_drop_verbatim_prefixes() {
+        // `İ` lowers to two characters (3 bytes vs 2), so a byte slice by the
+        // checkout's length would cut inside the next name.
+        assert_eq!(
+            project_relative_scope("C:/İİİİ/src/a.ts", Some("c:/i̇i̇i̇i̇"), "x").unwrap(),
+            "src/a.ts"
+        );
+        assert_eq!(
+            project_relative_scope(r"\\?\C:\Repo\Src", Some(r"C:\repo"), "x").unwrap(),
+            "Src"
+        );
+        assert_eq!(
+            project_relative_scope(r"C:\Repo", Some(r"\\?\c:\repo\"), "x").unwrap(),
+            "."
+        );
+        assert_eq!(
+            project_relative_scope(r"\\?\UNC\Host\Share\R\a", Some("//host/share/r"), "x").unwrap(),
+            "a"
+        );
+        assert!(same_checkout(r"\\?\C:\Work", r"c:\work\"));
+        assert!(same_checkout(r"\\?\UNC\host\s", "//HOST/s"));
+        assert!(!same_checkout(r"\\?\C:\Work", r"c:\work2"));
     }
 
     #[test]

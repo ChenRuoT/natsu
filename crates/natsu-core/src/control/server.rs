@@ -278,7 +278,14 @@ impl Inner {
 }
 
 fn paths_overlap(a: &str, b: &str) -> bool {
-    a == b || a.starts_with(&format!("{b}/")) || b.starts_with(&format!("{a}/"))
+    path_inside(a, b) || path_inside(b, a)
+}
+
+/// Whether `path` is `root` or inside it. A root that already ends with `/`
+/// (`c:/`, `/`) holds everything below it.
+fn path_inside(root: &str, path: &str) -> bool {
+    path.strip_prefix(root)
+        .is_some_and(|rest| rest.is_empty() || root.ends_with('/') || rest.starts_with('/'))
 }
 
 /// The comparison key of an existing folder: canonical, forward slashes,
@@ -295,7 +302,13 @@ fn checkout_key(path: &str) -> Result<String, String> {
 
 fn comparison_path(path: &Path) -> String {
     let raw = path.to_string_lossy();
-    let raw = match raw.strip_prefix(r"\\?\") {
+    // Only Windows has verbatim paths; elsewhere `\\?\` is an ordinary name.
+    let verbatim = if cfg!(windows) {
+        raw.strip_prefix(r"\\?\")
+    } else {
+        None
+    };
+    let raw = match verbatim {
         Some(rest) if rest.to_ascii_lowercase().starts_with(r"unc\") => {
             format!(r"\\{}", &rest[4..])
         }
@@ -321,7 +334,11 @@ fn create_worker_scratch() -> Result<PathBuf, String> {
         builder
     };
     builder.create(&path).map_err(|error| error.to_string())?;
-    std::fs::canonicalize(path).map_err(|error| error.to_string())
+    // Canonical, so the member's prompt and TMP agree, but without the
+    // verbatim prefix shells cannot use.
+    std::fs::canonicalize(path)
+        .map(|path| plain_path(&path))
+        .map_err(|error| error.to_string())
 }
 
 /// One lead request for the app. Dropping it unanswered tells the client
@@ -470,9 +487,7 @@ impl ControlHost {
     ) -> Result<String, String> {
         let cwd = checkout_key(cwd)?;
         self.lock()?.enable(session_id, cwd, kind, exclusive_lead)?;
-        std::env::current_exe()
-            .map(|path| path.to_string_lossy().into_owned())
-            .map_err(|error| error.to_string())
+        client_executable()
     }
 
     /// Revoke a lead's grant and release its members' worktrees.
@@ -542,9 +557,11 @@ impl ControlHost {
         })
     }
 
-    /// What a session's provider process gets: the control endpoint and
-    /// token for a lead, the private temp directory for a member. Remove
-    /// [`super::ENV_KEYS`] from every other child.
+    /// What a session's provider process gets: the control endpoint, token
+    /// and client executable for a lead, the private temp directory for a
+    /// member. Merge it into the session's `AgentSettings::environment`;
+    /// provider spawn passes it through [`super::configure_child`], which
+    /// removes [`super::ENV_KEYS`] from every other child.
     pub fn environment(&self, session_id: &str) -> HashMap<String, String> {
         let mut environment = HashMap::new();
         let Ok(inner) = self.lock() else {
@@ -553,6 +570,9 @@ impl ControlHost {
         if let Some(grant) = inner.grants.get(session_id) {
             environment.insert(super::ENDPOINT_ENV.into(), self.endpoint().to_owned());
             environment.insert(super::TOKEN_ENV.into(), grant.token.clone());
+            if let Ok(cli) = client_executable() {
+                environment.insert(super::CLI_ENV.into(), cli);
+            }
         }
         if let Some(scratch) = inner.scratch.get(session_id) {
             // Temp-file helpers and shell mktemp use the private scope the
@@ -563,6 +583,34 @@ impl ControlHost {
             }
         }
         environment
+    }
+}
+
+/// The executable a lead's client runs: this app.
+fn client_executable() -> Result<String, String> {
+    std::env::current_exe()
+        .map(|path| plain_path(&path).to_string_lossy().into_owned())
+        .map_err(|error| error.to_string())
+}
+
+/// `path` without Windows' `\\?\` verbatim prefix, which shells and many
+/// CLIs cannot use. Elsewhere, and for verbatim forms that have no plain
+/// equivalent (`\\?\Volume{..}`), the path is returned unchanged.
+pub(crate) fn plain_path(path: &Path) -> PathBuf {
+    if !cfg!(windows) {
+        return path.to_path_buf();
+    }
+    let raw = path.to_string_lossy();
+    match raw.strip_prefix(r"\\?\") {
+        Some(rest)
+            if rest
+                .get(..4)
+                .is_some_and(|unc| unc.eq_ignore_ascii_case(r"unc\")) =>
+        {
+            PathBuf::from(format!(r"\\{}", &rest[4..]))
+        }
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path.to_path_buf(),
     }
 }
 
@@ -628,7 +676,14 @@ fn serve(
             reply,
         });
         let result = match sent {
-            Err(_) => Err("Natsu executor is unavailable".to_owned()),
+            // The queue holds requests that already timed out here but the
+            // app has not taken yet; they still count against the limit.
+            Err(async_channel::TrySendError::Full(_)) => {
+                Err("Too many pending control requests".to_owned())
+            }
+            Err(async_channel::TrySendError::Closed(_)) => {
+                Err("Natsu executor is unavailable".to_owned())
+            }
             Ok(()) => match answer.recv_timeout(REPLY_TIMEOUT) {
                 Ok(value) => Ok(value),
                 Err(mpsc::RecvTimeoutError::Timeout) => {

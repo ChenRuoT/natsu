@@ -1384,6 +1384,18 @@ pub(crate) fn catalog_for(kind: Kind, account: crate::accounts::Profile) -> Resu
     .ok_or_else(|| format!("{} returned no model catalog", kind.label()))
 }
 
+/// The environment of every provider child: the GUI's search path and
+/// registry keys, then the session's own map through
+/// [`crate::control::configure_child`], so only a Swarm lead whose map holds
+/// [`crate::control::ControlHost::environment`] keeps control variables.
+pub(crate) fn child_environment(
+    command: &mut Command,
+    environment: &std::collections::HashMap<String, String>,
+) {
+    crate::scm::shell::apply_gui_env(command);
+    crate::control::configure_child(command, environment);
+}
+
 fn run_process(
     request: Request,
     cancel: Arc<AtomicBool>,
@@ -1425,13 +1437,13 @@ fn run_operation(
         }
     }
     let mut command = Command::new(&request.binary);
-    crate::scm::shell::apply_gui_env(&mut command);
-    command.envs(&request.settings.environment);
+    child_environment(&mut command, &request.settings.environment);
     request.settings.account.apply(request.kind, &mut command)?;
     match request.kind {
         Kind::Codex => {
             command.arg("app-server");
             crate::visual_bridge::configure_codex(&mut command, &request.settings.environment);
+            crate::control::configure_codex(&mut command, &request.settings.environment);
             crate::mono::bridge::configure_codex(
                 &mut command,
                 request.settings.mono.as_ref(),

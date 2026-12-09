@@ -518,6 +518,24 @@ impl SwarmEngine {
                 ..Default::default()
             });
         }
+        // The plan compared scopes as written; resolved ones (symlinks, case
+        // on a case-insensitive disk) can still meet, as `add` and `scope`
+        // check.
+        for (index, entry) in members.iter().enumerate() {
+            let other = members[index + 1..].iter().find(|next| {
+                !entry.scopes.is_empty()
+                    && !next.scopes.is_empty()
+                    && scopes_overlap(&entry.scopes, &next.scopes)
+            });
+            if let Some(other) = other {
+                return Err(format!(
+                    "{} and {} would both write {}. Each file has one owner.",
+                    entry.name,
+                    other.name,
+                    other.files.join(", ")
+                ));
+            }
+        }
         let cli = host.enable_control(lead_id, &checkout, isolation == SwarmIsolation::Shared)?;
         let result = (|| {
             // The lead's next process starts with its control grant.
@@ -694,7 +712,21 @@ impl SwarmEngine {
             entry.retry = None;
         }
         self.commit(host, ready)?;
-        host.submit(&found.session_id, turn_id, &prompt)
+        let submitted = host.submit(&found.session_id, turn_id, &prompt);
+        if submitted.is_err() {
+            // Nothing reached the member: keep its unread posts and retry
+            // text for the next turn instead of marking them delivered.
+            if let Ok(run) = self.latest(run_id) {
+                let restored = with_member(&run, name, |entry| {
+                    entry.retry = found.retry.clone();
+                    if let (Some(turn), Some(before)) = (&mut entry.turn, &found.turn) {
+                        turn.through = before.through;
+                    }
+                });
+                let _ = self.commit(host, restored);
+            }
+        }
+        submitted
     }
 
     /// Files a writer changed in its own checkout outside its write scope.
@@ -967,9 +999,10 @@ impl SwarmEngine {
             ) {
                 eprintln!("Could not stop a swarm member at its boundary: {error}");
             }
+            // Only a stop changes what can run or whom to wake.
+            self.after(host);
             break;
         }
-        self.after(host);
     }
 
     /// What a member is blocked on, if anything. The lead answers for it.
@@ -1688,7 +1721,9 @@ impl SwarmEngine {
                 }
                 if let Some(kind) = entry.stopped_by {
                     fields.insert("stoppedBy".into(), json!(kind.as_str()));
-                    fields.insert("note".into(), json!(entry.note));
+                    if let Some(note) = &entry.note {
+                        fields.insert("note".into(), json!(note));
+                    }
                 }
                 if let Some(pending) = self.pending_input(host, entry) {
                     fields.insert("needsInput".into(), pending_json(&pending));
@@ -1716,12 +1751,14 @@ impl SwarmEngine {
             "meter": meter(run, host.now()),
             "goal": run.goal,
             "limits": run.limits,
-            "boardFile": run.board_file,
             "members": members,
             "posts": posts,
             "choices": run.choices,
         });
         let fields = out.as_object_mut().expect("object");
+        if let Some(board_file) = &run.board_file {
+            fields.insert("boardFile".into(), json!(board_file));
+        }
         if let Some(error) = &run.error {
             fields.insert("error".into(), json!(error));
         }
@@ -2291,10 +2328,28 @@ impl SwarmEngine {
                 return Err(error);
             }
         };
+        // The merge happened. Settle the member at once, so a save that fails
+        // while refreshing the others below cannot leave it merging or
+        // pointing at the checkout just removed.
+        let settle = |entry: &mut SwarmMember| {
+            entry.state = previous;
+            if cleaned {
+                entry.workspace = None;
+                entry.write_scopes = None;
+            }
+        };
+        let run = self.latest(run_id)?;
+        let mut saving = self
+            .commit(host, with_member(&run, &found.name, settle))
+            .is_ok();
         // Recycle clean checkouts of other idle writers so their next turn
         // starts from the newly merged lead checkout instead of a stale one.
+        // A failed save pauses the swarm and ends the recycling; the merge
+        // is still recorded below.
         let mut refreshed: Vec<String> = Vec::new();
-        let candidates: Vec<String> = {
+        let candidates: Vec<String> = if !saving {
+            Vec::new()
+        } else {
             let run = self.latest(run_id)?;
             run.members
                 .iter()
@@ -2310,25 +2365,34 @@ impl SwarmEngine {
                 .collect()
         };
         for other in candidates {
+            if !saving {
+                break;
+            }
             let run = self.latest(run_id)?;
             if !member(&run, &other)
                 .is_some_and(|entry| entry.state == MemberState::Idle && entry.workspace.is_some())
             {
                 continue;
             }
-            self.commit(
+            let marked = self.commit(
                 host,
                 with_member(&run, &other, |entry| entry.state = MemberState::Merging),
-            )?;
+            );
+            if marked.is_err() {
+                // `commit` already returned it to idle and paused the swarm.
+                break;
+            }
             if self.discard_if_unchanged(host, run_id, &other) {
                 refreshed.push(other.clone());
             }
             let run = self.latest(run_id)?;
             if member(&run, &other).is_some_and(|entry| entry.state == MemberState::Merging) {
-                self.commit(
-                    host,
-                    with_member(&run, &other, |entry| entry.state = MemberState::Idle),
-                )?;
+                saving = self
+                    .commit(
+                        host,
+                        with_member(&run, &other, |entry| entry.state = MemberState::Idle),
+                    )
+                    .is_ok();
             }
         }
         // Checks a member ran in its own checkout say nothing about the
@@ -2367,13 +2431,8 @@ impl SwarmEngine {
         if !refreshed.is_empty() {
             result["refreshed"] = json!(refreshed);
         }
-        let next = with_member(&run, &found.name, |entry| {
-            entry.state = previous;
-            if cleaned {
-                entry.workspace = None;
-                entry.write_scopes = None;
-            }
-        });
+        // Settled again: a failed save above may have paused the run since.
+        let next = with_member(&run, &found.name, settle);
         self.record(host, next, request_id, signature, result)
     }
 }
