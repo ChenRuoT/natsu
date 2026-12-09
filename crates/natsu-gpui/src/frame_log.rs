@@ -1,8 +1,10 @@
 //! A frame readout for profiling: launched with `NATSU_FRAME_LOG=<file>`,
 //! the app appends one line per second it drew anything, so you can see how
 //! many frames streaming or scrolling costs and which views keep asking for
-//! them.
+//! them. `NATSU_FRAME_LOG=1` writes `frames.log` in the app's log directory
+//! (see `app_log::log_dir`).
 //! `open --env NATSU_FRAME_LOG=/tmp/natsu-frames.log "Natsu Native.app"`
+//! `$env:NATSU_FRAME_LOG=1; natsu-gpui.exe` (Windows)
 //!
 //! - `fps`: draws per second, split into `layout` (content changed),
 //!   `paint` (only animation steps) and `refresh` (whole-window redraws).
@@ -21,7 +23,7 @@ const PERIOD: Duration = Duration::from_secs(1);
 const ORIGINS: usize = 6;
 
 pub(crate) fn start(cx: &mut App) {
-    let Some(path) = std::env::var_os("NATSU_FRAME_LOG") else {
+    let Some(path) = crate::app_log::diagnostics_path("NATSU_FRAME_LOG", "frames") else {
         return;
     };
     gpui::frame_stats::enable();
@@ -87,7 +89,9 @@ fn format_line(stats: &gpui::frame_stats::FrameStats, main: Option<f64>) -> Stri
     )
 }
 
-/// CPU time of the thread that created it, read through Mach.
+/// CPU time of the main thread: read through Mach on macOS; elsewhere the
+/// calling thread's own clock, which is the main thread because `start`'s
+/// task, the only caller, runs there.
 struct MainThreadCpu {
     #[cfg(target_os = "macos")]
     thread: libc::mach_port_t,
@@ -139,8 +143,48 @@ impl MainThreadCpu {
         Some(time(info.user_time) + time(info.system_time))
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     fn used(&self) -> Option<Duration> {
-        None
+        use windows_sys::Win32::{
+            Foundation::FILETIME,
+            System::Threading::{GetCurrentThread, GetThreadTimes},
+        };
+        let zero = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut creation, mut exit, mut kernel, mut user) = (zero, zero, zero, zero);
+        // SAFETY: GetCurrentThread is a pseudo handle for the calling thread
+        // that needs no closing, and each pointer is a live FILETIME.
+        let ok = unsafe {
+            GetThreadTimes(
+                GetCurrentThread(),
+                &mut creation,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            )
+        };
+        if ok == 0 {
+            return None;
+        }
+        // FILETIME counts 100-nanosecond intervals.
+        let time = |t: FILETIME| {
+            Duration::from_nanos(
+                ((u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)) * 100,
+            )
+        };
+        Some(time(kernel) + time(user))
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
+    fn used(&self) -> Option<Duration> {
+        // SAFETY: timespec is plain integers, so all-zero is a valid value.
+        let mut now: libc::timespec = unsafe { std::mem::zeroed() };
+        // SAFETY: `now` is a live timespec for the call to fill.
+        if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) } != 0 {
+            return None;
+        }
+        Some(Duration::new(now.tv_sec as u64, now.tv_nsec as u32))
     }
 }

@@ -155,6 +155,37 @@ impl DesktopPreferences {
                 .unwrap_or(default);
             reconcile_preference(target, baseline, next, field, json!(value));
         }
+        // The native Appearance language and the Windows terminal `+` default.
+        // A workspace imported before these fields existed keeps a native
+        // choice the user already made instead of resetting it.
+        for (field, source, native_default) in [
+            (
+                "language",
+                self.get("natsu.language")
+                    .filter(|value| ["en", "zh-CN"].contains(value))
+                    .unwrap_or("system"),
+                "system",
+            ),
+            (
+                "terminal_shell",
+                self.get("natsu.terminalShell")
+                    .filter(|value| ["cmd", "pwsh"].contains(value))
+                    .unwrap_or(""),
+                "",
+            ),
+        ] {
+            let imported_without_field = baseline.is_object() && baseline.get(field).is_none();
+            if imported_without_field
+                && target
+                    .get(field)
+                    .and_then(Value::as_str)
+                    .is_some_and(|current| current != native_default)
+            {
+                next.insert(field.into(), json!(source));
+            } else {
+                reconcile_preference(target, baseline, next, field, json!(source));
+            }
+        }
         for (field, key, default, min, max, scale) in [
             ("theme_hue", "themeHue", 240., 0., 360., 1.),
             ("theme_saturation", "themeSaturation", 0., 0., 100., 1.),
@@ -524,6 +555,9 @@ impl DesktopPreferences {
             "natsu.notificationProjects.v2",
             "natsu.newLayoutPromptDismissed",
             "natsu.linkedSessionSeen",
+            // Native Swarm arrives in M4; parse with
+            // DesktopPreferences::parse_swarm_model_preferences.
+            "natsu.swarm.modelPreferences",
         ]
         .into_iter()
         .filter_map(|key| self.get(key).map(|value| (key.to_owned(), json!(value))))
@@ -671,7 +705,43 @@ mod tests {
                 .iter()
                 .map(|(key, value)| ((*key).into(), (*value).into()))
                 .collect(),
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn language_and_terminal_shell_import_and_keep_earlier_native_choices() {
+        let desktop = source(&[("natsu.language", "zh-CN"), ("natsu.terminalShell", "cmd")]);
+        let mut workspace = json!({});
+        desktop.apply_workspace(&mut workspace);
+        assert_eq!(workspace["preferences"]["language"], "zh-CN");
+        assert_eq!(workspace["preferences"]["terminal_shell"], "cmd");
+        // A native edit survives until the desktop value changes.
+        workspace["preferences"]["terminal_shell"] = json!("pwsh");
+        desktop.apply_workspace(&mut workspace);
+        assert_eq!(workspace["preferences"]["terminal_shell"], "pwsh");
+
+        // Unknown values fall back to the native defaults.
+        let mut fresh = json!({});
+        source(&[("natsu.language", "fr"), ("natsu.terminalShell", "bash")])
+            .apply_workspace(&mut fresh);
+        assert_eq!(fresh["preferences"]["language"], "system");
+        assert_eq!(fresh["preferences"]["terminal_shell"], "");
+
+        // A workspace imported before these fields existed: an explicit
+        // native choice stays, an untouched default takes the desktop value.
+        let mut earlier = json!({
+            "preferences": {"language": "en", "terminal_shell": ""},
+            "desktop_project_preferences": {"sounds": true}
+        });
+        desktop.apply_workspace(&mut earlier);
+        assert_eq!(earlier["preferences"]["language"], "en");
+        assert_eq!(earlier["preferences"]["terminal_shell"], "cmd");
+        assert_eq!(earlier["desktop_project_preferences"]["language"], "zh-CN");
+        let desktop_changed = source(&[("natsu.language", "en"), ("natsu.terminalShell", "cmd")]);
+        earlier["preferences"]["language"] = json!("zh-CN");
+        desktop_changed.apply_workspace(&mut earlier);
+        assert_eq!(earlier["preferences"]["language"], "en");
     }
 
     #[test]

@@ -2053,7 +2053,7 @@ impl Element for CodeElement {
                 }
             },
         );
-        self.input.update(cx, |i, _| {
+        let ime_caret_moved = self.input.update(cx, |i, _| {
             i.bounds = Some(state.text_bounds);
             i.scroll_x = state.scroll.x;
             i.scroll_y = state.scroll.y;
@@ -2067,7 +2067,11 @@ impl Element for CodeElement {
                     .max(line.width() - state.text_bounds.size.width + px(20.));
             }
             code.visible = std::mem::take(&mut state.lines);
+            i.ime_caret_moved()
         });
+        if ime_caret_moved {
+            w.invalidate_character_coordinates();
+        }
     }
 }
 

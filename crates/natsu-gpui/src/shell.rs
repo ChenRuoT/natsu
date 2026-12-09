@@ -61,8 +61,8 @@ mod tray_window {
         Foundation::{HWND, LPARAM},
         UI::WindowsAndMessaging::{
             EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongW,
-            GetWindowThreadProcessId, SW_HIDE, SW_SHOW, ShowWindow, ShowWindowAsync,
-            WS_EX_TOOLWINDOW,
+            GetWindowThreadProcessId, IsIconic, SW_HIDE, SW_RESTORE, SW_SHOW, ShowWindow,
+            ShowWindowAsync, WS_EX_TOOLWINDOW,
         },
     };
     use windows_sys::core::BOOL;
@@ -119,9 +119,19 @@ mod tray_window {
                 // Outside any GPUI update: showing sends the window messages
                 // synchronously, and their handlers update the app.
                 if let Some(hwnd) = hwnd {
-                    unsafe { ShowWindow(hwnd as HWND, SW_SHOW) };
+                    let hwnd = hwnd as HWND;
+                    // SW_SHOW leaves a minimized window minimized.
+                    let command = if unsafe { IsIconic(hwnd) } != 0 {
+                        SW_RESTORE
+                    } else {
+                        SW_SHOW
+                    };
+                    unsafe { ShowWindow(hwnd, command) };
                 }
-                let _ = cx.update(|window, _| window.activate_window());
+                let _ = cx.update(|window, cx| {
+                    window.activate_window();
+                    cx.activate(true);
+                });
             })
             .detach();
     }
@@ -4723,6 +4733,28 @@ impl Shell {
             self.activate_session(id, window, cx);
         } else {
             self.create_session(self.default_choice(), true, cx);
+        }
+    }
+    /// Another launch of the app handed over its arguments: bring the window
+    /// back (from the tray on Windows) and open the folder it was given.
+    pub(crate) fn open_launch(
+        &mut self,
+        cwd: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(path) = cwd {
+            self.workspace.add_project(&path);
+            self.select_project(path, window, cx);
+        }
+        // On Windows the window may be hidden in the tray: show it first,
+        // outside this update, then activate it (tray_window::show does both).
+        #[cfg(all(windows, not(test)))]
+        tray_window::show(window, cx);
+        #[cfg(not(all(windows, not(test))))]
+        {
+            window.activate_window();
+            cx.activate(true);
         }
     }
     fn open_project(&mut self, cx: &mut Context<Self>) {

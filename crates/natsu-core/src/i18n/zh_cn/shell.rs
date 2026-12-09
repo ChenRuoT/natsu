@@ -463,4 +463,12 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("{done}/{total} done", "已完成 {done}/{total}"),
     ("Close {label}", "关闭 {label}"),
     ("Open in editor", "在编辑器中打开"),
+    // Startup dialogs: single instance and the desktop database guard (main.rs).
+    ("Natsu Native is already running", "Natsu Native 已在运行"),
+    ("It did not respond. Close it from the taskbar or Task Manager, then open it again.", "它未响应。请从任务栏或任务管理器关闭它，然后重新打开。"),
+    ("Quit Natsu first", "请先退出 Natsu"),
+    ("Natsu is open and uses the same database:\n{path}\n\nRunning both would conflict over the database, run Automations twice and compete for the Mobile connection port (UDP 38416). Quit Natsu, then try again.", "Natsu 已打开，并使用同一个数据库：\n{path}\n\n同时运行两者会争用数据库、使自动化重复运行，并争用手机连接端口（UDP 38416）。请退出 Natsu，然后重试。"),
+    ("It could not take this launch: {error}", "它无法接受这次启动：{error}"),
+    ("Try Again", "重试"),
+    ("Quit", "退出"),
 ];

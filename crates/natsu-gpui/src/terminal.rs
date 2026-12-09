@@ -135,6 +135,16 @@ pub(crate) struct Terminal {
     hover: Option<gpui::Point<gpui::Pixels>>,
     /// The link a plain click pressed; releasing on it opens it.
     pressed_link: Option<Link>,
+    /// Text an input method is composing, shown at the cursor until it is
+    /// committed and written to the shell.
+    marked: Option<String>,
+    /// The input method's caret in `marked`, in UTF-16 units.
+    marked_caret: usize,
+    /// The viewport line and column of the cursor last painted, where the
+    /// composition and the candidate window go.
+    cursor_cell: Cell<Option<(usize, usize)>>,
+    /// Where the input method was last told the composition is.
+    ime_anchor: Cell<Option<(usize, usize, usize)>>,
     pub(crate) visible: bool,
     _events: Task<()>,
     _poll: Task<()>,
@@ -343,6 +353,10 @@ impl Terminal {
             url_regex: RegexSearch::new(URL_PATTERN).ok(),
             hover: None,
             pressed_link: None,
+            marked: None,
+            marked_caret: 0,
+            cursor_cell: Cell::new(None),
+            ime_anchor: Cell::new(None),
             visible: true,
             _events: events,
             _poll: poll,
@@ -466,6 +480,11 @@ impl Terminal {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        // Typed text, AltGr characters included, arrives through the input
+        // handler, so an input method can compose it first.
+        if types_text(event) {
+            return;
+        }
         let mode = *self.term.lock().mode();
         if let Some(bytes) = key_bytes(&event.keystroke, mode) {
             cx.stop_propagation();
@@ -788,6 +807,10 @@ struct Painted {
     line_height: gpui::Pixels,
     /// Set while the pointer is over a link, for the pointing hand.
     link_hitbox: Option<gpui::Hitbox>,
+    /// Text an input method is composing, over the cells it covers.
+    composition: Option<(Bounds<gpui::Pixels>, ShapedLine)>,
+    /// The cursor cell and caret the composition was painted at.
+    ime_anchor: Option<(usize, usize, usize)>,
 }
 
 struct Grid {
@@ -856,11 +879,12 @@ impl Element for Grid {
             (((bounds.size.width - px(PADDING * 2.)) / cell_width).floor() as usize).max(2);
         let lines = (((bounds.size.height - px(PADDING)) / line_height).floor() as usize).max(1);
         let cell = size(cell_width, line_height);
-        let (term, link) = self.terminal.update(cx, |t, _| {
+        let (term, link, marked) = self.terminal.update(cx, |t, _| {
             t.resize(columns, lines, cell);
             t.geometry.set(Some(Geometry { origin, cell }));
             let link = t.hover.and_then(|position| t.link_at(position));
-            (t.term.clone(), link)
+            let marked = t.marked.clone().map(|text| (text, t.marked_caret));
+            (t.term.clone(), link, marked)
         });
 
         let term = term.lock();
@@ -921,7 +945,12 @@ impl Element for Grid {
         let cursor_point = content.cursor.point;
         let cursor_shape = content.cursor.shape;
         let show_cursor = content.mode.contains(TermMode::SHOW_CURSOR);
+        let foreground = color(AnsiColor::Named(NamedColor::Foreground), colors, true);
         drop(term);
+        let cursor_cell = point_to_viewport(offset, cursor_point)
+            .filter(|at| at.line < lines)
+            .map(|at| (at.line, at.column.0));
+        self.terminal.read(cx).cursor_cell.set(cursor_cell);
 
         let mut painted = Painted {
             lines: Vec::new(),
@@ -929,6 +958,8 @@ impl Element for Grid {
             cursor: None,
             line_height,
             link_hitbox: link.map(|_| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)),
+            composition: None,
+            ime_anchor: None,
         };
         for (line, cells) in rows.iter().enumerate() {
             let y = origin.y + line_height * line as f32;
@@ -1012,13 +1043,26 @@ impl Element for Grid {
                 ix = end;
             }
         }
+        // The composition covers the cells from the cursor on, underlined,
+        // with the input method's caret inside it.
+        let mut caret_x = px(0.);
+        if let (Some((text, caret)), Some((line, column))) = (marked, cursor_cell) {
+            let at = point(
+                origin.x + cell_width * column as f32,
+                origin.y + line_height * line as f32,
+            );
+            let shaped = shape_composition(&text, &base, font_size, foreground, window);
+            caret_x = shaped.x_for_index(utf8_offset(&text, caret));
+            let width = shaped.width.max(cell_width);
+            painted.composition = Some((Bounds::new(at, size(width, line_height)), shaped));
+            painted.ime_anchor = Some((line, column, caret));
+        }
         if show_cursor
             && cursor_shape != CursorShape::Hidden
-            && let Some(at) = point_to_viewport(offset, cursor_point)
-            && at.line < lines
+            && let Some((line, column)) = cursor_cell
         {
-            let x = origin.x + cell_width * at.column.0 as f32;
-            let y = origin.y + line_height * at.line as f32;
+            let x = origin.x + cell_width * column as f32 + caret_x;
+            let y = origin.y + line_height * line as f32;
             let accent: Hsla = accent_color();
             let (bounds, hollow) = match (cursor_shape, self.focused) {
                 (CursorShape::Beam, _) => {
@@ -1068,6 +1112,20 @@ impl Element for Grid {
         if let Some(hitbox) = &painted.link_hitbox {
             window.set_cursor_style(gpui::CursorStyle::PointingHand, hitbox);
         }
+        let terminal = self.terminal.read(cx);
+        let focus = terminal.focus.clone();
+        // The candidate window follows the composition when the cursor or the
+        // input method's caret moves.
+        if terminal.ime_anchor.replace(painted.ime_anchor) != painted.ime_anchor
+            && painted.ime_anchor.is_some()
+        {
+            window.invalidate_character_coordinates();
+        }
+        window.handle_input(
+            &focus,
+            gpui::ElementInputHandler::new(bounds, self.terminal.clone()),
+            cx,
+        );
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
             for (rect, fill) in &painted.rects {
                 window.paint_quad(gpui::fill(*rect, *fill));
@@ -1075,6 +1133,17 @@ impl Element for Grid {
             for (origin, line) in &painted.lines {
                 let _ = line.paint(
                     *origin,
+                    painted.line_height,
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
+            }
+            if let Some((cells, line)) = &painted.composition {
+                window.paint_quad(gpui::fill(*cells, rgb(CHAT)));
+                let _ = line.paint(
+                    cells.origin,
                     painted.line_height,
                     TextAlign::Left,
                     None,
@@ -1090,6 +1159,158 @@ impl Element for Grid {
                 }
             }
         });
+    }
+}
+
+/// The composition as one underlined run in the terminal font.
+fn shape_composition(
+    text: &str,
+    font: &gpui::Font,
+    font_size: gpui::Pixels,
+    color: Hsla,
+    window: &Window,
+) -> ShapedLine {
+    let run = TextRun {
+        len: text.len(),
+        font: font.clone(),
+        color,
+        background_color: None,
+        underline: Some(UnderlineStyle {
+            thickness: px(1.),
+            color: Some(color),
+            wavy: false,
+        }),
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(SharedString::from(text.to_owned()), font_size, &[run], None)
+}
+
+/// The byte offset of a UTF-16 offset in `text`, clamped to its end.
+fn utf8_offset(text: &str, utf16: usize) -> usize {
+    let mut units = 0;
+    for (ix, ch) in text.char_indices() {
+        if units >= utf16 {
+            return ix;
+        }
+        units += ch.len_utf16();
+    }
+    text.len()
+}
+
+/// Input methods compose text at the cursor; committed text goes to the
+/// shell. The terminal has no editable text of its own, so ranges are
+/// within the composition.
+impl gpui::EntityInputHandler for Terminal {
+    fn text_for_range(
+        &mut self,
+        range: std::ops::Range<usize>,
+        adjusted: &mut Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        let text = self.marked.as_deref().unwrap_or_default();
+        let start = utf8_offset(text, range.start);
+        let end = utf8_offset(text, range.end).max(start);
+        *adjusted = Some(text[..start].encode_utf16().count()..text[..end].encode_utf16().count());
+        Some(text[start..end].to_owned())
+    }
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<gpui::UTF16Selection> {
+        let caret = if self.marked.is_some() {
+            self.marked_caret
+        } else {
+            0
+        };
+        Some(gpui::UTF16Selection {
+            range: caret..caret,
+            reversed: false,
+        })
+    }
+    fn marked_text_range(
+        &self,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<std::ops::Range<usize>> {
+        self.marked
+            .as_ref()
+            .map(|text| 0..text.encode_utf16().count())
+    }
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.marked.take().is_some() {
+            cx.notify();
+        }
+    }
+    fn replace_text_in_range(
+        &mut self,
+        _: Option<std::ops::Range<usize>>,
+        text: &str,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let had_marked = self.marked.take().is_some();
+        if text.is_empty() {
+            if had_marked {
+                cx.notify();
+            }
+            return;
+        }
+        let text = text.replace("\r\n", "\r").replace('\n', "\r");
+        self.input(text.into_bytes(), cx);
+    }
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _: Option<std::ops::Range<usize>>,
+        text: &str,
+        selected: Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let length = text.encode_utf16().count();
+        self.marked = (!text.is_empty()).then(|| text.to_owned());
+        self.marked_caret = selected.map_or(length, |range| range.end.min(length));
+        if self.marked.is_some() {
+            // The composition goes where the shell is waiting for input.
+            self.term.lock().scroll_display(Scroll::Bottom);
+        }
+        cx.notify();
+    }
+    fn bounds_for_range(
+        &mut self,
+        range: std::ops::Range<usize>,
+        _: Bounds<gpui::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Bounds<gpui::Pixels>> {
+        let g = self.geometry.get()?;
+        let (line, column) = self.cursor_cell.get()?;
+        let mut x = g.origin.x + g.cell.width * column as f32;
+        if let Some(text) = self.marked.as_deref() {
+            let font_size = px(FONT_SIZE);
+            let shaped = shape_composition(
+                text,
+                &crate::fonts::terminal(cx),
+                font_size,
+                Hsla::default(),
+                window,
+            );
+            x += shaped.x_for_index(utf8_offset(text, range.start));
+        }
+        let y = g.origin.y + g.cell.height * line as f32;
+        Some(Bounds::new(point(x, y), size(px(2.), g.cell.height)))
+    }
+    fn character_index_for_point(
+        &mut self,
+        _: gpui::Point<gpui::Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
     }
 }
 
@@ -1247,6 +1468,14 @@ fn color(value: AnsiColor, colors: &Colors, foreground: bool) -> Hsla {
             }
         }
     }
+}
+
+/// A key that types its character with no Ctrl, Alt or Command: the
+/// platform delivers the text to the input handler.
+fn types_text(event: &KeyDownEvent) -> bool {
+    let m = &event.keystroke.modifiers;
+    event.prefer_character_input
+        || (!m.control && !m.alt && !m.platform && event.keystroke.key_char.is_some())
 }
 
 /// Bytes a keystroke sends, or None to leave it to the app's bindings.
@@ -1656,6 +1885,46 @@ mod tests {
             key_char: Some("a".into()),
         };
         assert_eq!(key_bytes(&typed, TermMode::empty()), Some(b"a".to_vec()));
+    }
+
+    #[test]
+    fn typed_characters_go_through_the_input_method() {
+        let down = |chord: &str, prefer_character_input: bool| {
+            let mut keystroke = Keystroke::parse(chord).unwrap();
+            if keystroke.key_char.is_none() && keystroke.key.chars().count() == 1 {
+                keystroke.key_char = Some(keystroke.key.clone());
+            }
+            KeyDownEvent {
+                keystroke,
+                is_held: false,
+                prefer_character_input,
+            }
+        };
+        // Letters, shifted letters and space type text, so an input method
+        // can compose them before they reach the shell.
+        assert!(types_text(&down("a", false)));
+        assert!(types_text(&down("shift-a", false)));
+        let mut space = down("space", false);
+        space.keystroke.key_char = Some(" ".into());
+        assert!(types_text(&space));
+        // Windows' AltGr characters arrive as Ctrl+Alt with a character.
+        assert!(types_text(&down("ctrl-alt-q", true)));
+        // Control sequences, Meta and named keys are the terminal's own.
+        for chord in ["ctrl-c", "alt-b", "cmd-left", "enter", "backspace", "up"] {
+            let event = down(chord, false);
+            assert!(!types_text(&event), "{chord}");
+        }
+    }
+
+    #[test]
+    fn composition_offsets_convert_from_utf16() {
+        let text = "中a😀b";
+        assert_eq!(utf8_offset(text, 0), 0);
+        assert_eq!(utf8_offset(text, 1), 3);
+        assert_eq!(utf8_offset(text, 2), 4);
+        // The emoji is two UTF-16 units.
+        assert_eq!(utf8_offset(text, 4), 8);
+        assert_eq!(utf8_offset(text, 99), text.len());
     }
 
     #[test]

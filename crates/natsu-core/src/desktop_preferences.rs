@@ -14,7 +14,33 @@ use std::{
 pub struct DesktopPreferences {
     values: BTreeMap<String, String>,
     available: bool,
+    state: ImportState,
 }
+
+/// How the desktop webview storage was read when this snapshot was taken.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImportState {
+    /// Nothing was read from a desktop profile: none is installed, the data
+    /// directory is an isolated copy, or the values were built in memory.
+    #[default]
+    None,
+    /// Read while the desktop app was closed. Applying it to a workspace
+    /// records the migration marker.
+    Complete,
+    /// The desktop app holds its webview storage, so the copy may miss recent
+    /// changes. Values are still applied, but no migration marker is
+    /// recorded; ask the user to close the old app and restart to finish.
+    DesktopRunning,
+    /// Desktop storage exists but could not be read (damaged or incomplete).
+    Unreadable,
+}
+
+/// The key inside `desktop_project_preferences` that marks a finished import.
+/// It is saved with the workspace it protects (the `workspace` setting in the
+/// `<natsu.db>.gpui.sqlite3` sidecar), so it persists exactly when the
+/// imported values do. Once present, desktop values no longer overwrite the
+/// native workspace.
+const MIGRATION_MARKER: &str = "migration";
 
 impl DesktopPreferences {
     pub(crate) fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
@@ -31,6 +57,7 @@ impl DesktopPreferences {
                 .map(|(key, value)| ((*key).into(), value.to_string()))
                 .collect(),
             available: true,
+            state: ImportState::None,
         }
     }
     /// Only the actual desktop data directory may read the desktop webview.
@@ -53,6 +80,24 @@ impl DesktopPreferences {
     pub fn is_available(&self) -> bool {
         self.available
     }
+    pub fn import_state(&self) -> ImportState {
+        self.state
+    }
+
+    /// Whether `workspace` (a saved or merged native workspace) already holds
+    /// a finished desktop import.
+    pub fn migration_recorded(workspace: &Value) -> bool {
+        workspace
+            .get("desktop_project_preferences")
+            .and_then(|baseline| baseline.get(MIGRATION_MARKER))
+            .is_some_and(Value::is_object)
+    }
+
+    /// The desktop app is running and the import has not finished yet: the UI
+    /// should ask the user to close the old app and restart Natsu to finish.
+    pub fn should_ask_to_close_desktop(&self, workspace: &Value) -> bool {
+        self.state == ImportState::DesktopRunning && !Self::migration_recorded(workspace)
+    }
     pub fn get(&self, key: &str) -> Option<&str> {
         self.values.get(key).map(String::as_str)
     }
@@ -60,10 +105,12 @@ impl DesktopPreferences {
         serde_json::from_str(self.get(key)?).ok()
     }
 
-    /// Reconcile current desktop project settings on every workspace read.
-    /// Baselines distinguish deliberate native changes from stale sidecar data.
+    /// Reconcile current desktop project settings on every workspace read
+    /// until a complete import has been recorded. Baselines distinguish
+    /// deliberate native changes from stale sidecar data; after the migration
+    /// marker is saved, the native workspace is left untouched.
     pub fn apply_workspace(&self, workspace: &mut Value) {
-        if !self.available {
+        if !self.available || Self::migration_recorded(workspace) {
             return;
         }
         let Some(object) = workspace.as_object_mut() else {
@@ -217,6 +264,15 @@ impl DesktopPreferences {
         }
         self.apply_preferences(preferences, &baseline, &mut next);
         self.apply_view_preferences(object, &baseline, &mut next);
+        if self.state == ImportState::Complete {
+            let completed_at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs());
+            next.insert(
+                MIGRATION_MARKER.into(),
+                json!({"completed_at": completed_at}),
+            );
+        }
         if !next.is_empty() {
             object.insert("desktop_project_preferences".into(), Value::Object(next));
         }
@@ -522,6 +578,7 @@ mod tests {
                 .iter()
                 .map(|(key, value)| (key.to_string(), value.to_string()))
                 .collect(),
+            state: ImportState::None,
         }
     }
     fn origin(scheme: &str, host: &str) -> Vec<u8> {
@@ -660,6 +717,7 @@ mod tests {
         let beside = DesktopPreferences {
             available: true,
             values: BTreeMap::from([("natsu.modelControls".into(), "beside".into())]),
+            ..Default::default()
         };
         let mut workspace = json!({"preferences":{"model_controls":"menu"}});
         beside.apply_workspace(&mut workspace);
@@ -676,6 +734,7 @@ mod tests {
         let legacy = DesktopPreferences {
             available: true,
             values: BTreeMap::from([("natsu.composerEffortVisible".into(), "1".into())]),
+            ..Default::default()
         };
         legacy.apply_workspace(&mut workspace);
         assert_eq!(workspace["preferences"]["model_controls"], "beside");
@@ -719,6 +778,65 @@ mod tests {
         let original = workspace.clone();
         DesktopPreferences::default().apply_workspace(&mut workspace);
         assert_eq!(workspace, original);
+    }
+
+    #[test]
+    fn complete_import_records_a_marker_and_later_launches_keep_native_edits() {
+        let mut source = prefs(&[
+            ("natsu.recentProjects", json!([{"path":"C:/code/alpha"}])),
+            ("natsu.sounds", json!(0)),
+        ]);
+        source.state = ImportState::Complete;
+        let mut workspace = json!({});
+        source.apply_workspace(&mut workspace);
+        assert!(DesktopPreferences::migration_recorded(&workspace));
+        assert!(workspace["desktop_project_preferences"]["migration"]["completed_at"].is_u64());
+        assert_eq!(workspace["projects"], json!(["C:/code/alpha"]));
+        assert_eq!(workspace["preferences"]["sounds"], false);
+
+        // Native edits after the import, then a desktop change: the desktop
+        // value no longer overwrites the saved native workspace.
+        workspace["preferences"]["sounds"] = json!(true);
+        workspace["projects"] = json!(["C:/code/native"]);
+        let saved = workspace.clone();
+        let mut changed = prefs(&[
+            (
+                "natsu.recentProjects",
+                json!([{"path":"C:/code/alpha"},{"path":"C:/code/beta"}]),
+            ),
+            ("natsu.sounds", json!(0)),
+        ]);
+        changed.state = ImportState::Complete;
+        changed.apply_workspace(&mut workspace);
+        assert_eq!(workspace, saved);
+    }
+
+    #[test]
+    fn running_desktop_applies_values_without_a_marker_and_asks_to_close() {
+        let mut running = prefs(&[("natsu.recentProjects", json!([{"path":"C:/code/alpha"}]))]);
+        running.state = ImportState::DesktopRunning;
+        let mut workspace = json!({});
+        running.apply_workspace(&mut workspace);
+        assert_eq!(workspace["projects"], json!(["C:/code/alpha"]));
+        assert!(!DesktopPreferences::migration_recorded(&workspace));
+        assert!(running.should_ask_to_close_desktop(&workspace));
+
+        // The next launch after the desktop app closed finishes the import,
+        // picking up the values the running app had not flushed yet.
+        let mut closed = prefs(&[(
+            "natsu.recentProjects",
+            json!([{"path":"C:/code/alpha"},{"path":"C:/code/beta"}]),
+        )]);
+        closed.state = ImportState::Complete;
+        closed.apply_workspace(&mut workspace);
+        assert_eq!(
+            workspace["projects"],
+            json!(["C:/code/alpha", "C:/code/beta"])
+        );
+        assert!(DesktopPreferences::migration_recorded(&workspace));
+        // A later launch while the old app runs again needs no hint.
+        assert!(!running.should_ask_to_close_desktop(&workspace));
+        assert!(!closed.should_ask_to_close_desktop(&json!({})));
     }
 
     #[test]

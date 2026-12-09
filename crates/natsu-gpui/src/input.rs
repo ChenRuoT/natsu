@@ -231,6 +231,9 @@ pub struct Input {
     selected_command: Option<Command>,
     lines: Vec<WrappedLine>,
     bounds: Option<Bounds<Pixels>>,
+    /// Where the caret was when the input method was last told, while it
+    /// composes.
+    ime_caret: Option<Point<Pixels>>,
     scroll_x: Pixels,
     scroll_y: Pixels,
     manual_scroll: bool,
@@ -284,6 +287,7 @@ impl Input {
             selected_command: None,
             lines: Vec::new(),
             bounds: None,
+            ime_caret: None,
             scroll_x: px(0.),
             scroll_y: px(0.),
             manual_scroll: false,
@@ -803,6 +807,25 @@ impl Input {
         } else {
             Cow::Borrowed(text)
         }
+    }
+    /// A text offset in window coordinates, as last painted.
+    fn window_position(&self, at: usize) -> Option<Point<Pixels>> {
+        Some(self.bounds?.origin + self.position(at) - point(self.scroll_x, self.scroll_y))
+    }
+    /// While an input method composes, whether the caret has moved since it
+    /// was last told: the composition wrapped to another line, the text
+    /// scrolled or the field moved. The platform only asks when composing
+    /// starts, so the candidate window would stay behind.
+    fn ime_caret_moved(&mut self) -> bool {
+        let caret = self
+            .marked
+            .as_ref()
+            .and_then(|_| self.window_position(self.cursor()));
+        if caret == self.ime_caret {
+            return false;
+        }
+        self.ime_caret = caret;
+        caret.is_some()
     }
     fn position(&self, at: usize) -> Point<Pixels> {
         if self.code.is_some() {
@@ -1421,9 +1444,10 @@ impl EntityInputHandler for Input {
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let r = self.range8(r);
-        let origin =
-            self.bounds?.origin + self.position(r.start) - point(self.scroll_x, self.scroll_y);
-        Some(Bounds::new(origin, size(px(2.), self.line_height())))
+        Some(Bounds::new(
+            self.window_position(r.start)?,
+            size(px(2.), self.line_height()),
+        ))
     }
     fn character_index_for_point(
         &mut self,
@@ -1839,7 +1863,7 @@ impl Element for InputElement {
                 );
             }
         });
-        self.input.update(cx, |i, _| {
+        let ime_caret_moved = self.input.update(cx, |i, _| {
             i.lines = std::mem::take(&mut state.lines);
             i.bounds = Some(Bounds::new(
                 bounds.origin + point(center_offset, px(0.)),
@@ -1847,7 +1871,11 @@ impl Element for InputElement {
             ));
             i.scroll_x = state.scroll.x;
             i.scroll_y = state.scroll.y;
+            i.ime_caret_moved()
         });
+        if ime_caret_moved {
+            w.invalidate_character_coordinates();
+        }
     }
 }
 impl Render for Input {

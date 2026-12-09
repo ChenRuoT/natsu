@@ -180,6 +180,16 @@ flowchart LR
 
 **目标**：解决 M0 暴露的 Windows 底层渲染/输入体验问题，并打通从 Tauri 到 GPUI 的零痛点无缝迁移。
 
+**进展（2026-12-10，`feat/gpui-m3`）**：代码已实现，单元测试通过，Windows 11 手工验证通过（见下方“已验证”）。未修改 `vendor/gpui-pre-windows`。
+- 不透明度叠加：`theme.rs` 新增 `body_fill`，开启“应用到主窗口”时主体层透明，主窗口与侧边栏在任意不透明度下合成一致（单元测试覆盖黑/白桌面）。
+- 透明效果关闭：`system_transparency.rs` 读取并监听 `HKCU\…\Themes\Personalize\EnableTransparency`；关闭时 `window_glass` 回退为不透明主题与 `Opaque` 背景，避免 Acrylic 退化为近黑色。
+- 中文输入法：终端实现 `EntityInputHandler`（组合文本在光标处带下划线绘制，提交后写入 PTY；普通字符与 AltGr 字符改走输入处理器）；Composer 与代码编辑器在组合中光标位置变化（换行、滚动）时调用 `invalidate_character_coordinates`，候选框随之移动。
+- 单实例：`natsu-core/src/instance.rs`（Windows 命名互斥量 / Unix flock + 回环 TCP + token）；二次启动转交 `--cwd` 并唤醒窗口（含托盘隐藏状态）；管理员实例的互斥量拒绝访问时视为已在运行；端点记录仅在 pid 存活时使用，退出时由 `on_app_quit` 删除；对方明确拒绝时不再重试 5 秒；每个连接独立线程并限制整体读取时限；启动期提示的语言从 WebView 存储读取，不打开 `natsu.db`。与 Tauri 同库运行时弹窗要求先退出 Natsu。
+- 偏好迁移：语言、终端 Shell、Swarm 模型偏好可导入；检测 Tauri 仍在运行；迁移完成标记避免覆盖原生修改。
+- 日志与内存：日志写入平台标准目录（Windows `%LOCALAPPDATA%\com.chenruot.natsu.gpui\logs`）；内存日志在 Windows/Linux 启用；Windows 使用 mimalloc。
+- 已验证（2026-12-10，项目负责人，Windows 11 主力机）：微软拼音在终端（cmd/pwsh）与换行 Composer 中组合、上屏、候选框跟随，普通字符无重复；关闭/开启透明效果实时切换且不发黑；不透明度各档主窗口与侧边栏一致；二次启动唤醒（含托盘、最小化、`--cwd`）、管理员/普通权限混合启动、端点文件退出即删；Tauri 运行时的冲突对话框（中文）、取消与重试；从真实 Tauri 数据首次迁移（项目、会话、主题、语言、终端 Shell，Swarm 模型偏好已存入 sidecar 待 M4 使用），迁移标记写入后原生修改不被覆盖，回到 Tauri 无报错；日志写入平台目录。
+- 尚未覆盖：多屏 DPI 与长时间（半天）连续使用。
+
 **具体任务**：
 1. **修复 M0 暴露的 `gpui-pre-windows` 底层缺陷**：
    - 重点攻坚中文 IME 组合文本、候选框坐标、多屏 DPI 缩放、Win11 Snap Layouts、透明/磨砂效果退化（Mica / Acrylic 或纯色回退避免闪烁）。
@@ -197,9 +207,9 @@ flowchart LR
 
 **验收标准（Exit Criteria）**：
 - [ ] Windows 11 下中文 IME、多屏缩放、万行长对话滚动连续使用半天无崩溃、无明显输入延迟或显存泄漏。
-- [ ] 开启“将侧边栏不透明度应用到主窗口”后，主窗口与侧边栏在任意不透明度下视觉一致，不再出现主窗口更不透明。
-- [ ] 从真实 Tauri 安装环境首次启动 GPUI，既有项目、会话历史、主题、语言及偏好完整迁移，零数据损坏。
-- [ ] 重复启动 GPUI 或与 Tauri 同时启动时，有清晰的单实例唤醒或冲突保护提示，不会损坏 `natsu.db`。
+- [x] 开启“将侧边栏不透明度应用到主窗口”后，主窗口与侧边栏在任意不透明度下视觉一致，不再出现主窗口更不透明。
+- [x] 从真实 Tauri 安装环境首次启动 GPUI，既有项目、会话历史、主题、语言及偏好完整迁移，零数据损坏。
+- [x] 重复启动 GPUI 或与 Tauri 同时启动时，有清晰的单实例唤醒或冲突保护提示，不会损坏 `natsu.db`。
 
 ---
 

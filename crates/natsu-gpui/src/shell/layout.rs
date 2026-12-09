@@ -410,7 +410,7 @@ impl Shell {
                         } else {
                             crate::right_panel::stroke()
                         })
-                        .when(original, |d| d.bg(pane_fill()))
+                        .when(original, |d| d.bg(body_fill()))
                         .child(
                             // Full width while it slides; the frame clips it.
                             div()
@@ -446,7 +446,7 @@ impl Shell {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .when(!compact_surface, |d| d.bg(pane_fill()))
+                    .when(!compact_surface, |d| d.bg(body_fill()))
                     .when(compact_surface, |d| {
                         // Keep one continuous shell tint behind all traffic
                         // lights; the content wash starts below the title bar.
@@ -458,7 +458,7 @@ impl Shell {
                                 .bottom_0()
                                 .left_0()
                                 .right_0()
-                                .bg(pane_fill()),
+                                .bg(body_fill()),
                         )
                     })
                     .children(tab_bar)
@@ -472,7 +472,7 @@ impl Shell {
                     })),
             )
             .children(self.sidebar_resize(cx))
-            .children(panel.map(|panel| div().h_full().bg(pane_fill()).child(panel)))
+            .children(panel.map(|panel| div().h_full().bg(body_fill()).child(panel)))
             .when(show_navigation, |d| {
                 d.child(
                     // The traffic lights, toggle and arrows ride above the sidebar's

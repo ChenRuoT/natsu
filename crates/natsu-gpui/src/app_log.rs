@@ -1,10 +1,15 @@
 //! Keeps GPUI's own warnings. GPUI reports failed draws, stalled frames and
 //! display link restarts through the `log` crate, and without a logger those
 //! reports were dropped, so a window that stopped repainting left no trace.
-//! Warnings from every crate, plus the macOS window's info lines, go to
-//! `~/Library/Logs/Natsu Native/gpui.log`.
+//! Warnings from every crate, plus the platform window's info lines (device
+//! creation, GPU choice, scale factor), go to `gpui.log` in [`log_dir`].
+//!
+//! Development builds (`native-dev`, debug assertions on) write `gpui-dev.log`
+//! and `*-dev.log` diagnostics instead, so a dev build running next to the
+//! installed app never appends to or rotates the release log.
 use std::{
     collections::HashMap,
+    ffi::OsStr,
     fs::{File, OpenOptions},
     io::Write,
     path::PathBuf,
@@ -26,15 +31,65 @@ struct State {
     recent: HashMap<String, (Instant, u32)>,
 }
 
+/// Where the native app keeps its logs:
+/// - macOS: `~/Library/Logs/Natsu Native`
+/// - Windows: `%LOCALAPPDATA%\com.chenruot.natsu.gpui\logs` (the GPUI bundle
+///   id, so these never mix with the Tauri app's `com.chenruot.natsu\logs`)
+/// - Linux: `$XDG_STATE_HOME/natsu-native/logs`, else
+///   `~/.local/state/natsu-native/logs`
+pub(crate) fn log_dir() -> Option<PathBuf> {
+    let env = |key: &str| std::env::var_os(key).filter(|value| !value.is_empty());
+    #[cfg(target_os = "macos")]
+    let directory = PathBuf::from(env("HOME")?).join("Library/Logs/Natsu Native");
+    #[cfg(windows)]
+    let directory = PathBuf::from(env("LOCALAPPDATA")?)
+        .join("com.chenruot.natsu.gpui")
+        .join("logs");
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let directory = env("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| env("HOME").map(|home| PathBuf::from(home).join(".local/state")))?
+        .join("natsu-native/logs");
+    Some(directory)
+}
+
+/// `stem.log`, or `stem-dev.log` from a development build.
+pub(crate) fn file_name(stem: &str) -> String {
+    if cfg!(debug_assertions) {
+        format!("{stem}-dev.log")
+    } else {
+        format!("{stem}.log")
+    }
+}
+
+/// The file a diagnostics switch such as `NATSU_FRAME_LOG` names. An empty
+/// value, `1` or `true` means `<log dir>/<stem>.log`; anything else is a path,
+/// as before. Unset means the readout stays off.
+pub(crate) fn diagnostics_path(variable: &str, stem: &str) -> Option<PathBuf> {
+    let value = std::env::var_os(variable)?;
+    resolve_diagnostics_path(&value, stem, log_dir())
+}
+
+fn resolve_diagnostics_path(value: &OsStr, stem: &str, dir: Option<PathBuf>) -> Option<PathBuf> {
+    let default =
+        value.is_empty() || value.eq_ignore_ascii_case("1") || value.eq_ignore_ascii_case("true");
+    if !default {
+        return Some(PathBuf::from(value));
+    }
+    let dir = dir?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join(file_name(stem)))
+}
+
 pub(crate) fn init() {
-    let Some(home) = std::env::var_os("HOME") else {
+    let Some(directory) = log_dir() else {
         return;
     };
-    let directory = PathBuf::from(home).join("Library/Logs/Natsu Native");
     if std::fs::create_dir_all(&directory).is_err() {
         return;
     }
-    let path = directory.join("gpui.log");
+    let path = directory.join(file_name("gpui"));
     rotate(&path);
     let logger = FileLog {
         state: Mutex::new(State {
@@ -54,13 +109,25 @@ fn open(path: &PathBuf) -> Option<File> {
 
 fn rotate(path: &PathBuf) {
     if std::fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_BYTES) {
-        let _ = std::fs::rename(path, path.with_extension("log.1"));
+        let rotated = path.with_extension("log.1");
+        // Windows' rename does not replace an existing file.
+        #[cfg(windows)]
+        let _ = std::fs::remove_file(&rotated);
+        let _ = std::fs::rename(path, rotated);
     }
 }
 
 fn wanted(metadata: &log::Metadata) -> bool {
     metadata.level() <= log::Level::Warn
-        || (metadata.level() <= log::Level::Info && metadata.target().starts_with("gpui_macos"))
+        || (metadata.level() <= log::Level::Info && platform_info(metadata.target()))
+}
+
+/// The platform crates' info lines: window, display and GPU device events.
+/// DirectWrite's per-glyph misses are left out.
+fn platform_info(target: &str) -> bool {
+    target.starts_with("gpui_macos")
+        || target.starts_with("gpui_linux")
+        || (target.starts_with("gpui_windows") && !target.starts_with("gpui_windows::direct_write"))
 }
 
 impl log::Log for FileLog {
@@ -129,5 +196,39 @@ impl log::Log for FileLog {
         {
             let _ = file.flush();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_switch_value_writes_to_the_log_dir() {
+        let dir = std::env::temp_dir().join(format!("natsu-app-log-{}", std::process::id()));
+        for value in ["", "1", "TRUE"] {
+            let path = resolve_diagnostics_path(OsStr::new(value), "frames", Some(dir.clone()));
+            assert_eq!(path, Some(dir.join(file_name("frames"))));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn any_other_value_is_the_file_itself() {
+        let path = resolve_diagnostics_path(OsStr::new("frames.txt"), "frames", None);
+        assert_eq!(path, Some(PathBuf::from("frames.txt")));
+        assert_eq!(
+            resolve_diagnostics_path(OsStr::new("1"), "frames", None),
+            None
+        );
+    }
+
+    #[test]
+    fn platform_info_lines_skip_glyph_misses() {
+        assert!(platform_info("gpui_windows::directx_devices"));
+        assert!(platform_info("gpui_macos::window"));
+        assert!(platform_info("gpui_linux::platform"));
+        assert!(!platform_info("gpui_windows::direct_write"));
+        assert!(!platform_info("natsu_gpui::shell"));
     }
 }
