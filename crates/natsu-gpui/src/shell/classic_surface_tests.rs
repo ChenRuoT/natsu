@@ -674,7 +674,8 @@ fn original_app_surfaces_keep_icon_rail_and_remember_closed_sessions(cx: &mut Te
             shell.workspace.sidebar_visible = false;
             shell.workspace.preferences.theme = "dark".into();
             shell.workspace.preferences.sidebar_opacity = 80;
-            shell.workspace.preferences.body_glass = true;
+            // A solid body, so its tint shows as a quad of its own.
+            shell.workspace.preferences.body_glass = false;
             shell.layout_changed(cx);
         })
         .unwrap();
@@ -725,18 +726,18 @@ fn original_app_surfaces_keep_icon_rail_and_remember_closed_sessions(cx: &mut Te
                                 && quad.content_mask.bounds.contains(&point)
                         })
                     };
-                    assert_ne!(shell_fill(), pane_fill());
+                    assert_ne!(shell_fill(), body_fill());
                     // Test the actual wash on both sides of the rail edge, which
                     // passes between the native traffic lights at x=48.
                     for x in [24., 60.] {
                         assert!(painted_at(shell_fill(), x, 20.));
                         assert!(
-                            !painted_at(pane_fill(), x, 20.),
+                            !painted_at(body_fill(), x, 20.),
                             "{surface:?} paints content tint behind the traffic lights"
                         );
                     }
                     assert!(
-                        painted_at(pane_fill(), 60., 50.),
+                        painted_at(body_fill(), 60., 50.),
                         "the destination body retains its content tint"
                     );
                 })

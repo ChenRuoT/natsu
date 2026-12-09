@@ -55,6 +55,11 @@ pub(crate) fn start(cx: &mut App) {
     .detach();
 }
 
+/// macOS: Metal renderers shrink their instance buffers and the atlases drop
+/// every texture. Windows (DirectX) and Linux: the vendored renderers keep
+/// `PlatformAtlas::clear`'s default no-op and have no renderer trim, so this
+/// only schedules one redraw; it frees memory there once the vendored atlases
+/// implement `clear` (see docs/native/gpui-migration-roadmap.md, M3).
 fn trim(cx: &mut App) {
     #[cfg(target_os = "macos")]
     gpui_apple::metal_renderer::trim();

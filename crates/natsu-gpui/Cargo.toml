@@ -69,15 +69,22 @@ raw-window-handle = "0.6"
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKPreferences", "WKWebsiteDataStore", "WKNavigation", "WKNavigationDelegate", "WKNavigationAction", "block2"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry", "NSData", "NSRange", "NSArray", "NSSet", "NSError", "NSBundle"] }
 objc2-user-notifications = "0.3"
+
 # libmalloc keeps freed large spans dirty, so startup and image churn stayed
 # resident. mimalloc 3 retains churn the same way; the v2 feature pins 2.x.
+# Windows uses it too: the process heap keeps mid-size frees (glyph rasters,
+# thumbnails, transcript buffers) committed in its segments, while mimalloc 2
+# decommits freed pages after its purge delay, and both platforms then run
+# and profile the same allocator.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 mimalloc = { version = "0.1", default-features = false, features = ["v2"] }
 
 # Windows platform glue: the tray icon, global hotkey, notification sound and
 # toast notifications (WinRT).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Audio", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader"] }
-windows = { version = "0.62", features = ["UI_Notifications", "Data_Xml_Dom", "Foundation"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Audio", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Registry"] }
+# Dxgi: memory_log reads this process's video memory.
+windows = { version = "0.62", features = ["UI_Notifications", "Data_Xml_Dom", "Foundation", "Win32_Graphics_Dxgi"] }
 
 # Desktop notifications over D-Bus (already resolved for gpui-pre-linux).
 [target.'cfg(target_os = "linux")'.dependencies]

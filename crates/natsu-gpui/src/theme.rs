@@ -47,6 +47,7 @@ struct Tokens {
     user_accent: Option<Hsla>,
     shell: Hsla,
     pane: Hsla,
+    body: Hsla,
     inset_pane: Hsla,
     syntax: [u32; 11],
     diff: [u32; 4],
@@ -109,8 +110,15 @@ pub(crate) fn configure_project(
             1.
         },
     );
+    // Tooltips, chips and drag previews: a light tint of their own over glass.
     let mut pane = shell;
     pane.a = if glass && p.body_glass { 0.28 } else { 1. };
+    // The boxy layouts' main body, sidebar and right panel sit on the root's
+    // shell fill, which already carries the sidebar opacity. With the opacity
+    // applied to the main window the body adds nothing on top, or the window
+    // would come out more opaque than the sidebar; otherwise it is solid.
+    let mut body = shell;
+    body.a = if glass && p.body_glass { 0. } else { 1. };
     // The window already paints its glass tint. A glass content card reveals
     // that layer directly; adding another tint would hide the desktop twice.
     // Solid content keeps its deeper dark tone or white light appearance.
@@ -127,6 +135,7 @@ pub(crate) fn configure_project(
         user_accent: custom.map(|c| rgb(c).into()),
         shell,
         pane,
+        body,
         inset_pane,
         diff: diff_palette(&p.diff_palette, light),
         diff_strong: p.diff_palette == "high-contrast",
@@ -192,6 +201,7 @@ impl Tokens {
             },
             shell: color(self.shell, to.shell),
             pane: color(self.pane, to.pane),
+            body: color(self.body, to.body),
             inset_pane: color(self.inset_pane, to.inset_pane),
             syntax: std::array::from_fn(|i| hex(self.syntax[i], to.syntax[i])),
             diff: std::array::from_fn(|i| hex(self.diff[i], to.diff[i])),
@@ -204,12 +214,17 @@ impl Tokens {
 /// vibrancy and Windows Acrylic. Linux blur is compositor-dependent, so it
 /// stays opaque rather than exposing the raw desktop.
 pub(crate) const GLASS_PLATFORM: bool = cfg!(any(target_os = "macos", target_os = "windows"));
+/// A glass platform whose transparency effects are on: with Windows'
+/// Transparency effects off the backdrop is a flat near-black fill.
+pub(crate) fn glass_available() -> bool {
+    GLASS_PLATFORM && crate::system_transparency::enabled()
+}
 pub(crate) fn window_glass(p: &crate::settings::Preferences, system_light: bool) -> bool {
-    GLASS_PLATFORM && p.theme != "light" && !(p.theme == "system" && system_light)
+    glass_available() && p.theme != "light" && !(p.theme == "system" && system_light)
 }
 /// What the compositor puts behind a window that does or doesn't paint glass.
 pub(crate) fn window_backdrop(glass: bool) -> gpui::WindowBackgroundAppearance {
-    if glass && GLASS_PLATFORM {
+    if glass && glass_available() {
         gpui::WindowBackgroundAppearance::Blurred
     } else {
         gpui::WindowBackgroundAppearance::Opaque
@@ -384,6 +399,17 @@ pub(crate) fn pane_fill() -> Hsla {
     } else {
         rgb(CHAT).into()
     }
+}
+/// The boxy layouts' main body, sidebar and right panel, painted over the
+/// root's [`shell_fill`]. Transparent when the sidebar opacity also applies to
+/// the main window, so body and sidebar composite to the same color.
+pub(crate) fn body_fill() -> Hsla {
+    if let Some(fill) = TOKENS.with(|t| t.borrow().as_ref().map(|t| t.body)) {
+        return fill;
+    }
+    let mut fill = pane_fill();
+    fill.a = 1.;
+    fill
 }
 /// `--color-background-base`: the theme's opaque surface, also the ink on
 /// solid `bg-content` buttons.
@@ -690,6 +716,71 @@ mod composer_tests {
         assert_eq!(composer_blur(), 0.);
         assert_eq!(composer_border(false), content(0.1));
         assert_eq!(composer_border(true), content(0.2));
+    }
+
+    /// `layers` painted in order over an opaque `backdrop` (source-over).
+    fn composite(backdrop: gpui::Rgba, layers: &[Hsla]) -> [f32; 3] {
+        layers
+            .iter()
+            .fold([backdrop.r, backdrop.g, backdrop.b], |out, layer| {
+                let l = layer.to_rgb();
+                [
+                    l.r * l.a + out[0] * (1. - l.a),
+                    l.g * l.a + out[1] * (1. - l.a),
+                    l.b * l.a + out[2] * (1. - l.a),
+                ]
+            })
+    }
+
+    #[test]
+    fn main_window_composites_like_the_sidebar_at_every_opacity() {
+        struct Restore(Option<Tokens>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                TOKENS.with(|tokens| *tokens.borrow_mut() = self.0);
+            }
+        }
+        let _restore = Restore(TOKENS.with(|tokens| *tokens.borrow()));
+        let mut preferences = crate::settings::Preferences::default();
+        preferences.theme = "dark".into();
+        // Black and white desktops behind the glass: matching both means the
+        // two stacks have the same color and the same opacity.
+        let desktop = |v: f32| gpui::Rgba {
+            r: v,
+            g: v,
+            b: v,
+            a: 1.,
+        };
+        let desktops = [desktop(0.), desktop(1.)];
+        for opacity in [15, 40, 63, 85, 100] {
+            preferences.sidebar_opacity = opacity;
+            preferences.body_glass = true;
+            configure(&preferences, false);
+            if GLASS_PLATFORM {
+                assert_eq!(shell_fill().a, opacity as f32 / 100.);
+            }
+            for desktop in desktops {
+                // The root paints the shell under everything. The boxy
+                // layouts' main body (and the original layout's sidebar and
+                // right panel) add `body_fill`; the inset card adds its own.
+                let sidebar = composite(desktop, &[shell_fill()]);
+                let mut stacks = vec![composite(desktop, &[shell_fill(), body_fill()])];
+                // Without glass the inset card keeps its deeper solid tone.
+                if GLASS_PLATFORM {
+                    stacks.push(composite(desktop, &[shell_fill(), inset_pane_fill()]));
+                }
+                for stack in stacks {
+                    for (a, b) in stack.iter().zip(sidebar) {
+                        assert!((a - b).abs() < 1e-5, "{opacity}%: {stack:?} vs {sidebar:?}");
+                    }
+                }
+            }
+            // Off, the main window is solid whatever the sidebar does.
+            preferences.body_glass = false;
+            configure(&preferences, false);
+            assert_eq!(body_fill().a, 1.);
+            assert_eq!(inset_pane_fill().a, 1.);
+        }
     }
 
     #[test]

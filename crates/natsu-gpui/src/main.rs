@@ -44,7 +44,6 @@ mod ink_field;
 mod input;
 mod markdown;
 mod markdown_model;
-#[cfg(target_os = "macos")]
 mod memory_log;
 #[cfg(all(test, target_os = "macos"))]
 mod metal_tests;
@@ -83,6 +82,7 @@ mod settings;
 mod shell;
 mod sound;
 mod syntax;
+mod system_transparency;
 mod tab_label;
 mod tab_motion;
 mod tab_tile;
@@ -103,15 +103,17 @@ mod workspace;
 mod worktree_switcher;
 
 use gpui::{App, KeyBinding, TitlebarOptions, WindowOptions, actions, point, prelude::*, px, size};
+use natsu_core::i18n::{tr, tr_fmt};
+use natsu_core::instance::{Acquired, HandOffError, Launch};
 use natsu_core::{store::Store, transcript::Transcript};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Instant,
 };
 /// libmalloc keeps freed large spans dirty, so startup decodes and image churn
 /// stayed in the footprint. mimalloc 2 returns them; 3 retains churn too.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -207,6 +209,184 @@ fn plist_data_mode(plist: &str) -> Option<bool> {
         _ => None,
     }
 }
+/// Claims `database` for this process. A later launch hands its folder to
+/// the app that has the database and exits here.
+fn claim_database(
+    database: &Path,
+    cwd: Option<String>,
+    fixtures: bool,
+) -> Option<natsu_core::instance::Instance> {
+    match natsu_core::instance::acquire(database) {
+        Ok(Acquired::First(instance)) => Some(instance),
+        Ok(Acquired::Running(running)) => {
+            if fixtures {
+                eprintln!(
+                    "Natsu Native is already running with this database; no fixtures were added."
+                );
+            }
+            match running.hand_off(&Launch { cwd }) {
+                Ok(()) => std::process::exit(0),
+                Err(HandOffError::NoAnswer(error)) => {
+                    eprintln!(
+                        "Natsu Native is already running with {} but did not respond: {error}",
+                        database.display()
+                    );
+                    init_early_locale(database);
+                    alert::inform(
+                        tr("Natsu Native is already running"),
+                        tr(
+                            "It did not respond. Close it from the taskbar or Task Manager, then open it again.",
+                        ),
+                    );
+                    std::process::exit(1);
+                }
+                Err(HandOffError::Refused(error)) => {
+                    eprintln!(
+                        "Natsu Native is already running with {} and refused this launch: {error}",
+                        database.display()
+                    );
+                    init_early_locale(database);
+                    alert::inform(
+                        tr("Natsu Native is already running"),
+                        &tr_fmt(
+                            "It could not take this launch: {error}",
+                            &[("error", &error)],
+                        ),
+                    );
+                    std::process::exit(1);
+                }
+            }
+        }
+        // Starting matters more than the lock.
+        Err(error) => {
+            eprintln!("Cannot check for another Natsu Native: {error}");
+            None
+        }
+    }
+}
+
+/// Waits while the desktop app runs on the same database: both writing it
+/// conflict over SQLite locks, run Automations twice and compete for the
+/// Mobile port. The user quits Natsu and tries again, or quits this app.
+fn guard_desktop_database(database: &Path) {
+    let mut localized = false;
+    while let Some(desktop) = natsu_core::instance::desktop_conflict(database) {
+        eprintln!(
+            "Natsu{} is running and uses {}; quit it before starting Natsu Native.",
+            desktop
+                .pid
+                .map(|pid| format!(" (pid {pid})"))
+                .unwrap_or_default(),
+            database.display()
+        );
+        if !localized {
+            init_early_locale(database);
+            localized = true;
+        }
+        let message = tr_fmt(
+            "Natsu is open and uses the same database:\n{path}\n\nRunning both would conflict over the database, run Automations twice and compete for the Mobile connection port (UDP 38416). Quit Natsu, then try again.",
+            &[("path", &database.display())],
+        );
+        if !alert::retry(tr("Quit Natsu first"), &message) {
+            std::process::exit(1);
+        }
+    }
+}
+
+/// The interface language for messages shown before the store is open: the
+/// same choice the store would give (the desktop app's saved language, read
+/// from its webview storage), without opening the database another app is
+/// using.
+fn init_early_locale(database: &Path) {
+    let preferences = database
+        .parent()
+        .map(natsu_core::desktop_preferences::DesktopPreferences::load)
+        .unwrap_or_default();
+    natsu_core::i18n::init_locale(preferences.get("natsu.language"));
+}
+
+/// Blocking messages shown before the window exists.
+mod alert {
+    /// Offers Try Again and Quit; true for Try Again.
+    pub fn retry(title: &str, message: &str) -> bool {
+        show(title, message, true)
+    }
+
+    pub fn inform(title: &str, message: &str) {
+        show(title, message, false);
+    }
+
+    #[cfg(windows)]
+    fn show(title: &str, message: &str, retry: bool) -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            IDRETRY, MB_ICONWARNING, MB_OK, MB_RETRYCANCEL, MB_SETFOREGROUND, MB_TOPMOST,
+            MessageBoxW,
+        };
+        let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (title, message) = (wide(title), wide(message));
+        let buttons = if retry { MB_RETRYCANCEL } else { MB_OK };
+        let style = MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST | buttons;
+        let answer = unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                message.as_ptr(),
+                title.as_ptr(),
+                style,
+            )
+        };
+        answer == IDRETRY
+    }
+
+    #[cfg(target_os = "macos")]
+    fn show(title: &str, message: &str, retry: bool) -> bool {
+        use natsu_core::i18n::tr;
+        let quote = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""));
+        let (again, quit, ok) = (tr("Try Again"), tr("Quit"), tr("OK"));
+        let (buttons, default) = if retry {
+            (format!("{{{}, {}}}", quote(quit), quote(again)), again)
+        } else {
+            (format!("{{{}}}", quote(ok)), ok)
+        };
+        let script = format!(
+            "display alert {} message {} as warning buttons {buttons} default button {}",
+            quote(title),
+            quote(message),
+            quote(default)
+        );
+        std::process::Command::new("/usr/bin/osascript")
+            .args(["-e", &script])
+            .output()
+            .is_ok_and(|output| {
+                retry
+                    && String::from_utf8_lossy(&output.stdout)
+                        .contains(&format!("button returned:{again}"))
+            })
+    }
+
+    /// zenity where it is installed; the message is already on standard
+    /// error otherwise, and the app quits.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    fn show(title: &str, message: &str, retry: bool) -> bool {
+        use natsu_core::i18n::tr;
+        let mut command = std::process::Command::new("zenity");
+        if retry {
+            command.args([
+                "--question",
+                "--ok-label",
+                tr("Try Again"),
+                "--cancel-label",
+                tr("Quit"),
+            ]);
+        } else {
+            command.arg("--warning");
+        }
+        command
+            .args(["--no-markup", "--title", title, "--text", message])
+            .status()
+            .is_ok_and(|status| retry && status.success())
+    }
+}
+
 fn main() {
     if let Some(code) = natsu_core::remote::ssh_askpass::maybe_run() {
         std::process::exit(code);
@@ -305,11 +485,12 @@ fn main() {
         eprintln!("Fixtures require --dev-data; they cannot be written into your Natsu database.");
         std::process::exit(2);
     }
-    let cwd = cwd
-        .canonicalize()
-        .unwrap_or(cwd)
-        .to_string_lossy()
-        .to_string();
+    // Absolute even when it does not exist, so a running app given it opens
+    // the same folder; without Windows' `\\?\` prefix, like folders chosen
+    // in the app.
+    let cwd = std::path::absolute(&cwd).unwrap_or(cwd);
+    let cwd =
+        natsu_core::instance::strip_verbatim(&cwd.canonicalize().unwrap_or(cwd).to_string_lossy());
     let database = if use_natsu {
         natsu_db
     } else {
@@ -327,6 +508,20 @@ fn main() {
         );
         std::process::exit(2);
     }
+    // One app per database, before it is opened; the read-only check takes
+    // no lock. A launch for a database that is already open hands over its
+    // folder and exits.
+    let instance = if check_data {
+        None
+    } else {
+        let instance = claim_database(
+            &database,
+            explicit_cwd.then(|| cwd.clone()),
+            fixture || chat_fixture || visual_fixture,
+        );
+        guard_desktop_database(&database);
+        instance
+    };
     let mut db = if check_data {
         Store::read_natsu(&database)
     } else {
@@ -456,8 +651,8 @@ fn main() {
             cx.set_app_identity(natsu_core::app_update::APP_ID, "Natsu Native");
             cx.set_global(title_raster);
             image_memory::init(cx);
-            #[cfg(target_os = "macos")]
             memory_log::start(cx);
+            system_transparency::start(cx);
             frame_log::start(cx);
             gpu_trim::start(cx);
             #[cfg(target_os = "macos")]
@@ -567,6 +762,35 @@ fn main() {
                 },
             )
             .expect("open GPUI window");
+            // Later launches for this database: bring the window back and
+            // open the folder they were given.
+            if let Some(instance) = instance {
+                let launches = instance.launches();
+                // Quitting never drops spawned tasks; release the database
+                // (and remove its record) here instead.
+                let mut instance = Some(instance);
+                cx.on_app_quit(move |_| {
+                    drop(instance.take());
+                    async {}
+                })
+                .detach();
+                cx.spawn(async move |cx| {
+                    while let Ok(launch) = launches.recv().await {
+                        let _ = cx.update(|cx| {
+                            let shell = cx
+                                .windows()
+                                .into_iter()
+                                .find_map(|window| window.downcast::<shell::Shell>());
+                            if let Some(shell) = shell {
+                                let _ = shell.update(cx, |shell, window, cx| {
+                                    shell.open_launch(launch.cwd, window, cx)
+                                });
+                            }
+                        });
+                    }
+                })
+                .detach();
+            }
             cx.activate(true);
         });
 }

@@ -123,10 +123,23 @@ impl DesktopPreferences {
                 values.insert(key, value);
             }
         }
-        Ok(Self {
-            available: !values.is_empty(),
+        Ok(Self::from_storage(values))
+    }
+
+    /// A snapshot read successfully from desktop storage. Callers that find
+    /// the desktop app running downgrade the state afterwards.
+    #[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
+    fn from_storage(values: BTreeMap<String, String>) -> Self {
+        let available = !values.is_empty();
+        Self {
+            available,
             values,
-        })
+            state: if available {
+                super::ImportState::Complete
+            } else {
+                super::ImportState::None
+            },
+        }
     }
 
     #[cfg(any(windows, test))]
@@ -140,6 +153,8 @@ impl DesktopPreferences {
 
     #[cfg(any(windows, test))]
     fn load_webview2_from(root: &Path) -> Self {
+        use super::ImportState;
+        let mut state = ImportState::None;
         for relative in [
             "EBWebView/Default/Local Storage/leveldb",
             "Default/Local Storage/leveldb",
@@ -148,16 +163,38 @@ impl DesktopPreferences {
             if !path.is_dir() {
                 continue;
             }
-            match Self::read_chromium_localstorage(&path) {
-                Ok(loaded) if loaded.available => return loaded,
+            // While the desktop app runs, its pending writes sit in memory or
+            // the tail of the log, so the copy may be missing recent changes.
+            // Check on both sides of the copy so a start or exit mid-copy counts.
+            let running = leveldb_locked(&path);
+            let result = Self::read_chromium_localstorage(&path);
+            let running = running || leveldb_locked(&path);
+            match result {
+                Ok(mut loaded) if loaded.available => {
+                    if running {
+                        loaded.state = ImportState::DesktopRunning;
+                    }
+                    return loaded;
+                }
+                Ok(_) if running => state = ImportState::DesktopRunning,
                 Ok(_) => {}
-                Err(error) => eprintln!(
-                    "Could not read desktop WebView2 preferences from {}: {error}",
-                    path.display()
-                ),
+                Err(error) => {
+                    eprintln!(
+                        "Could not read desktop WebView2 preferences from {}: {error}",
+                        path.display()
+                    );
+                    if running {
+                        state = ImportState::DesktopRunning;
+                    } else if state == ImportState::None {
+                        state = ImportState::Unreadable;
+                    }
+                }
             }
         }
-        Self::default()
+        Self {
+            state,
+            ..Self::default()
+        }
     }
 
     #[cfg(any(windows, test))]
@@ -210,11 +247,41 @@ impl DesktopPreferences {
                 }
             }
         }
-        Ok(Self {
-            available: !values.is_empty(),
-            values,
-        })
+        Ok(Self::from_storage(values))
     }
+}
+
+/// Whether another process (the desktop app's WebView2) holds the LevelDB
+/// `LOCK` file. Chromium keeps it open with write access for as long as the
+/// profile's localStorage is open; a handle that shares only reading cannot
+/// coexist with that, so the open fails with a sharing violation. Nothing is
+/// written: the file is opened read-only and closed at once. (A desktop app
+/// starting within the same instant could see the file briefly in use.)
+/// Chromium reuses its log across launches, so "the log is newer than the
+/// last table" is the normal closed state and is not used as a signal.
+#[cfg(windows)]
+fn leveldb_locked(directory: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 0x1;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(directory.join("LOCK"))
+    {
+        Ok(_) => false,
+        Err(error) => matches!(
+            error.raw_os_error(),
+            Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
+        ),
+    }
+}
+
+/// WebView2 storage only exists on Windows; tests elsewhere read unlocked copies.
+#[cfg(all(test, not(windows)))]
+fn leveldb_locked(_: &Path) -> bool {
+    false
 }
 
 fn origin_rank(scheme: &str, host: &str) -> Option<u8> {
@@ -280,7 +347,8 @@ fn copy_leveldb(src: &Path, dest: &Path) -> Result<(), String> {
     for entry in std::fs::read_dir(src).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name();
-        if name == "LOCK" || name == "LOG" || name == "LOG.old" {
+        // Chromium may leave a subfolder (such as `lost`); only files matter.
+        if name == "LOCK" || name == "LOG" || name == "LOG.old" || !entry.path().is_file() {
             continue;
         }
         std::fs::copy(entry.path(), dest.join(name)).map_err(|e| e.to_string())?;
@@ -563,6 +631,10 @@ mod tests {
 
             let preferences = DesktopPreferences::load_webview2_from(root.path());
             assert!(!preferences.is_available());
+            assert_eq!(
+                preferences.import_state(),
+                crate::desktop_preferences::ImportState::Unreadable
+            );
             let mut workspace = serde_json::json!({
                 "projects": ["/code/native"],
                 "project": "/code/native",
@@ -590,6 +662,166 @@ mod tests {
         let loaded = DesktopPreferences::read_chromium_localstorage(root.path()).unwrap();
         assert!(!loaded.is_available());
         assert!(loaded.values.is_empty());
+    }
+
+    /// A Chromium localStorage key: `_<origin>\0` then a type-prefixed name.
+    fn chromium_key(origin: &str, name: &str) -> Vec<u8> {
+        let mut key = format!("_{origin}\x00\x01").into_bytes();
+        key.extend(name.as_bytes());
+        key
+    }
+
+    /// Chromium stores a value as Latin-1 (prefix 1) when every character
+    /// fits, else as UTF-16 (prefix 0).
+    fn chromium_value(value: &str) -> Vec<u8> {
+        if value.chars().all(|c| (c as u32) < 0x100) {
+            std::iter::once(1)
+                .chain(value.chars().map(|c| c as u32 as u8))
+                .collect()
+        } else {
+            std::iter::once(0).chain(utf16(value)).collect()
+        }
+    }
+
+    /// The shape of a packaged Windows profile: the app origin is
+    /// `http://tauri.localhost`, the Vite origin holds different values, some
+    /// settings sit in a table and the rest only in the reused log.
+    fn write_production_profile(root: &Path) -> std::path::PathBuf {
+        let path = root.join("EBWebView/Default/Local Storage/leveldb");
+        std::fs::create_dir_all(&path).unwrap();
+        let mut db = rusty_leveldb::DB::open(&path, Default::default()).unwrap();
+        let app = "http://tauri.localhost";
+        let swarm = r#"{"version":1,"kinds":{"decide":{"harness":"claude","model":"claude:opus-4.8","modelSettings":{"effort":"high"}},"execute":{"harness":"codex","model":"codex:gpt-6.1-sol"}},"specialties":{"text":{"harness":"dsh","model":"dsh:chat"}}}"#;
+        for (name, value) in [
+            ("natsu.colorScheme", "light"),
+            ("natsu.workspaceTheme", "glacier"),
+            ("natsu.themeDarkLightness", "12"),
+            ("natsu.sidebarOpacity", "0.6"),
+            ("natsu.language", "zh-CN"),
+            (
+                "natsu.recentProjects",
+                r#"[{"path":"C:/code/alpha"},{"path":"D:/work/beta"},{"path":"C:/code/archived"}]"#,
+            ),
+            ("natsu.archivedProjects", r#"[{"path":"C:/code/archived"}]"#),
+            (
+                "natsu.projectRailOrder",
+                r#"["D:/work/beta","C:/code/alpha"]"#,
+            ),
+        ] {
+            db.put(&chromium_key(app, name), &chromium_value(value))
+                .unwrap();
+        }
+        db.compact_range(b"", b"\xff").unwrap();
+        for (name, value) in [
+            ("natsu.defaultModels", r#"{"dsh":"dsh:chat"}"#),
+            (
+                "natsu.lastModel",
+                r#"{"harness":"claude","model":"claude:opus-4.8"}"#,
+            ),
+            (
+                "natsu.lastModelSettings",
+                r#"{"effort":"high","reasoningEffort":"xhigh"}"#,
+            ),
+            ("natsu.terminalShell", "pwsh"),
+            ("natsu.swarm.modelPreferences", swarm),
+            ("natsu:tab-group:labels", r#"{"C:/code/alpha":"Alpha ☀"}"#),
+        ] {
+            db.put(&chromium_key(app, name), &chromium_value(value))
+                .unwrap();
+        }
+        for (name, value) in [
+            ("natsu.language", "en"),
+            ("natsu.terminalShell", "cmd"),
+            ("natsu.workspaceTheme", "ember"),
+        ] {
+            db.put(
+                &chromium_key("http://localhost:1420", name),
+                &chromium_value(value),
+            )
+            .unwrap();
+        }
+        db.flush().unwrap();
+        db.close().unwrap();
+        drop(db);
+        path
+    }
+
+    #[test]
+    fn production_shaped_webview2_profile_imports_every_migrated_setting() {
+        use crate::desktop_preferences::ImportState;
+        let root = tempfile::tempdir().unwrap();
+        let path = write_production_profile(root.path());
+        let before = snapshot_leveldb(&path);
+        let loaded = DesktopPreferences::load_webview2_from(root.path());
+        assert_eq!(
+            snapshot_leveldb(&path),
+            before,
+            "source WebView2 files changed"
+        );
+        assert_eq!(loaded.import_state(), ImportState::Complete);
+        assert_eq!(loaded.get("natsu.language"), Some("zh-CN"));
+        assert_eq!(loaded.get("natsu.terminalShell"), Some("pwsh"));
+
+        let mut workspace = serde_json::json!({});
+        loaded.apply_workspace(&mut workspace);
+        let settings = &workspace["preferences"];
+        assert_eq!(settings["theme"], "light");
+        assert_eq!(settings["workspace_theme"], "glacier");
+        assert_eq!(settings["theme_dark_lightness"], 12);
+        assert_eq!(settings["sidebar_opacity"], 60);
+        assert_eq!(settings["language"], "zh-CN");
+        assert_eq!(settings["terminal_shell"], "pwsh");
+        assert_eq!(settings["default_models"]["dsh"], "chat");
+        assert_eq!(settings["default_provider"], "claude");
+        assert_eq!(
+            workspace["projects"],
+            serde_json::json!(["D:/work/beta", "C:/code/alpha"])
+        );
+        assert_eq!(
+            workspace["project_appearance"]["C:/code/alpha"]["name"],
+            "Alpha ☀"
+        );
+        let swarm = &workspace["desktop_preferences_metadata"]["natsu.swarm.modelPreferences"];
+        assert!(swarm.is_string());
+        let parsed = loaded.swarm_model_preferences().unwrap();
+        assert_eq!(parsed["kinds"]["decide"]["harness"], "claude");
+        assert_eq!(parsed["kinds"]["decide"]["modelSettings"]["effort"], "high");
+        assert_eq!(parsed["specialties"]["text"]["model"], "dsh:chat");
+        let new_session = loaded.session_defaults("claude", "C:/code/alpha").unwrap();
+        assert_eq!(new_session.model.as_deref(), Some("claude-opus-4-8"));
+        assert_eq!(new_session.effort.as_deref(), Some("high"));
+        assert!(DesktopPreferences::migration_recorded(&workspace));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn webview2_profile_held_by_the_desktop_app_reports_it_running() {
+        use crate::desktop_preferences::ImportState;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("EBWebView/Default/Local Storage/leveldb");
+        std::fs::create_dir_all(&path).unwrap();
+        let mut db = rusty_leveldb::DB::open(&path, Default::default()).unwrap();
+        db.put(
+            &chromium_key("http://tauri.localhost", "natsu.workspaceTheme"),
+            &chromium_value("tidepool"),
+        )
+        .unwrap();
+        db.flush().unwrap();
+        // The open database holds LOCK, as the running desktop app's WebView2 does.
+        let held = DesktopPreferences::load_webview2_from(root.path());
+        assert_eq!(held.import_state(), ImportState::DesktopRunning);
+        assert_eq!(held.get("natsu.workspaceTheme"), Some("tidepool"));
+        let mut workspace = serde_json::json!({});
+        held.apply_workspace(&mut workspace);
+        assert_eq!(workspace["preferences"]["workspace_theme"], "tidepool");
+        assert!(held.should_ask_to_close_desktop(&workspace));
+        db.close().unwrap();
+        drop(db);
+        let closed = DesktopPreferences::load_webview2_from(root.path());
+        assert_eq!(closed.import_state(), ImportState::Complete);
+        closed.apply_workspace(&mut workspace);
+        assert!(DesktopPreferences::migration_recorded(&workspace));
+        assert!(!held.should_ask_to_close_desktop(&workspace));
     }
 
     #[test]
