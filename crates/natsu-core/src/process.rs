@@ -64,23 +64,59 @@ pub fn isolate(command: &mut Command) {
 /// Start a command that went through [`isolate`]. On Windows the child joins
 /// the app's kill-on-close job before it runs, so a crashed or killed app
 /// takes every agent, MCP server and shell it started down with it. Elsewhere
-/// this is `Command::spawn`.
+/// this is `Command::spawn`, retried while the binary is still being written
+/// (`ETXTBSY`).
+///
+/// Nothing starts in a worktree that is being removed: the working directory
+/// is reserved (`worktree_management::reserve_spawn`) until the caller
+/// passes the child to [`register`], which a removal checks for. Call
+/// [`register`] right after on the same thread; the next spawn on the thread
+/// ends a reservation nobody registered.
 pub fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
-    // Nothing starts in a worktree that is being removed. The caller
-    // registers the child right after, which a removal checks for.
-    let _reservation = command
+    PENDING.take();
+    let reservation = command
         .get_current_dir()
         .map(crate::worktree_management::reserve_spawn)
         .transpose()
         .map_err(std::io::Error::other)?;
+    let child = spawn_now(command)?;
+    PENDING.set(reservation);
+    Ok(child)
+}
+
+/// [`spawn`] for a probe that runs in a folder of its own choosing (the
+/// home folder), never in a worktree: it takes no reservation, so a worktree
+/// removal below that folder neither blocks it nor is blocked by it.
+pub fn spawn_outside_worktrees(command: &mut Command) -> std::io::Result<std::process::Child> {
+    PENDING.take();
+    spawn_now(command)
+}
+
+fn spawn_now(command: &mut Command) -> std::io::Result<std::process::Child> {
     #[cfg(windows)]
     {
         job::spawn(command)
     }
     #[cfg(not(windows))]
     {
+        const ATTEMPTS: u32 = 5;
+        for attempt in 1..ATTEMPTS {
+            match command.spawn() {
+                Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => {
+                    std::thread::sleep(std::time::Duration::from_millis(25 * attempt as u64));
+                }
+                settled => return settled,
+            }
+        }
         command.spawn()
     }
+}
+
+thread_local! {
+    /// The reservation of the child [`spawn`] started last on this thread,
+    /// until [`register`] takes it.
+    static PENDING: std::cell::RefCell<Option<crate::worktree_management::Reservation>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Put a process some other library started (a terminal's ConPTY shell) in
@@ -382,6 +418,8 @@ pub(crate) fn register(pid: u32) -> Registration {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(pid, agent);
+    // Registered: a removal now sees the child, so the start may end.
+    PENDING.take();
     Registration(pid)
 }
 impl Drop for Registration {
@@ -439,6 +477,47 @@ pub fn shutdown_all() {
         && std::time::Instant::now() < deadline
     {
         std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[cfg(test)]
+mod reservation_tests {
+    use super::*;
+
+    /// A worktree removal cannot slip in between a spawn and the child's
+    /// registration, and a probe that runs outside worktrees reserves nothing.
+    #[test]
+    fn a_spawn_holds_its_folder_until_the_child_is_registered() {
+        let temp = tempfile::tempdir().unwrap();
+        let tree = temp.path().join("tree");
+        std::fs::create_dir_all(&tree).unwrap();
+        let mut command = if cfg!(windows) {
+            let mut command = Command::new("cmd.exe");
+            command.args(["/D", "/C", "exit 0"]);
+            command
+        } else {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", "exit 0"]);
+            command
+        };
+        command.current_dir(&tree);
+        isolate(&mut command);
+
+        let mut child = spawn(&mut command).unwrap();
+        assert_eq!(
+            crate::worktree_management::reserve_removal(&tree).unwrap_err(),
+            crate::worktree_management::BUSY
+        );
+        let registration = register(child.id());
+        drop(crate::worktree_management::reserve_removal(&tree).unwrap());
+        drop(registration);
+        let _ = child.wait();
+
+        let removal = crate::worktree_management::reserve_removal(&tree).unwrap();
+        assert!(spawn(&mut command).is_err());
+        let mut probe = spawn_outside_worktrees(&mut command).unwrap();
+        let _ = probe.wait();
+        drop(removal);
     }
 }
 

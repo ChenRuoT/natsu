@@ -10,7 +10,7 @@
 //! detached. In the shared database the rows use the desktop app's format, so
 //! either app settles the other's journal.
 use super::{shared::has_table, Session, Store};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -59,6 +59,12 @@ fn journal_key(path: &str) -> String {
     crate::scm::path_to_js(Path::new(path.trim()))
 }
 
+/// Whether two journal paths name the same worktree, however spelled: `\`
+/// or `/`, a trailing slash, a `\\?\` prefix, or drive-letter case.
+fn same_journal_path(a: &str, b: &str) -> bool {
+    crate::swarm::paths::same_checkout(a.trim(), b.trim())
+}
+
 impl Store {
     fn removal_journal(&self) -> Result<bool, String> {
         if !has_table(&self.conn, "worktree_removals")? {
@@ -83,7 +89,12 @@ impl Store {
         let sessions: Vec<Session> = self.local_sessions()?;
         for session in sessions {
             let settings = self.agent_settings(session.id)?.unwrap_or_default();
-            let execution = settings.worktree_cwd.as_deref().unwrap_or(&session.cwd);
+            // Detached by an earlier removal at this path; restoring it would
+            // attach it to an unrelated worktree.
+            if settings.worktree_removed {
+                continue;
+            }
+            let execution = super::removal_execution(&settings, &session);
             if !crate::files::is_equal_or_inside(execution, path) {
                 continue;
             }
@@ -149,9 +160,14 @@ impl Store {
         path: &str,
         main: &str,
     ) -> Result<Vec<(Session, crate::agent::Settings)>, String> {
-        if self.removal_journal()? {
-            // An earlier attempt's journal is settled first, as on startup.
-            self.settle_worktree_removal(path)?;
+        if !self.removal_journal()? {
+            return self.detach_worktree(path, main);
+        }
+        // An earlier attempt's journal is settled first, as on startup.
+        self.settle_worktree_removal(path)?;
+        // The journal and the detach commit together: a journal without the
+        // detach, or a detach without its journal, is never left behind.
+        self.atomically(|| {
             let before = self.removal_snapshot(path, main)?;
             sql(self.conn.execute(
                 "INSERT INTO worktree_removals (path, sessions_json) VALUES (?1, ?2)",
@@ -160,10 +176,8 @@ impl Store {
                     serde_json::to_string(&before).map_err(|e| e.to_string())?
                 ],
             ))?;
-        }
-        // A crash before this point leaves the sessions as they were, which
-        // settling the journal also leaves alone.
-        self.detach_worktree(path, main)
+            self.detach_worktree(path, main)
+        })
     }
 
     /// Drop the journal of a removal that finished. With `restore`, Git
@@ -173,31 +187,43 @@ impl Store {
         if !self.removal_journal()? {
             return Ok(());
         }
-        let key = journal_key(path);
-        let Some(raw) = sql(self
+        // Every row for this worktree, whichever spelling wrote it.
+        let rows: Vec<(String, String)> = sql(sql(self
             .conn
-            .query_row(
-                "SELECT sessions_json FROM worktree_removals WHERE path = ?1",
-                [&key],
-                |row| row.get::<_, String>(0),
-            )
-            .optional())?
-        else {
+            .prepare("SELECT path, sessions_json FROM worktree_removals"))?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>()))?
+        .into_iter()
+        .filter(|(stored, _)| same_journal_path(stored, path))
+        .collect();
+        if rows.is_empty() {
             return Ok(());
-        };
-        if restore {
-            let before: Vec<Before> = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-            for session in &before {
-                self.restore_detached(session)?;
-            }
         }
-        sql(self
-            .conn
-            .execute("DELETE FROM worktree_removals WHERE path = ?1", [&key]))?;
-        Ok(())
+        // Restores and the journal's deletion commit together, as in the
+        // desktop app's `finish_removal`.
+        self.atomically(|| {
+            for (stored, raw) in &rows {
+                if restore {
+                    let before: Vec<Before> =
+                        serde_json::from_str(raw).map_err(|e| e.to_string())?;
+                    for session in &before {
+                        self.restore_detached(session)?;
+                    }
+                }
+                sql(self
+                    .conn
+                    .execute("DELETE FROM worktree_removals WHERE path = ?1", [stored]))?;
+            }
+            Ok(())
+        })
     }
 
     /// Settle every journal a crash left behind. Runs when the store opens.
+    /// A row that cannot be settled (its drive is gone, its JSON is damaged)
+    /// stays for the next launch and does not stop the others; the first
+    /// such error is returned once every row was tried.
     pub fn reconcile_worktree_removals(&self) -> Result<(), String> {
         if !self.removal_journal()? {
             return Ok(());
@@ -207,16 +233,19 @@ impl Store {
                 .query_map([], |row| row.get::<_, String>(0))
                 .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>()),
         )?;
+        let mut first_error = None;
         for path in paths {
-            self.settle_worktree_removal(&path)?;
+            if let Err(error) = self.settle_worktree_removal(&path) {
+                first_error.get_or_insert(format!("{path}: {error}"));
+            }
         }
-        Ok(())
+        first_error.map_or(Ok(()), Err)
     }
 
     /// A surviving Git link means removal did not finish. If the link is
     /// gone, the detached sessions are the final state.
     fn settle_worktree_removal(&self, path: &str) -> Result<(), String> {
-        let unfinished = Path::new(path)
+        let unfinished = Path::new(path.trim())
             .join(".git")
             .try_exists()
             .map_err(|e| e.to_string())?;

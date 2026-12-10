@@ -1633,35 +1633,53 @@ impl Store {
         path: &str,
         main: &str,
     ) -> Result<Vec<(Session, Settings)>, String> {
-        let tx = sql(self.conn.unchecked_transaction())?;
-        let mut out = Vec::new();
-        for mut session in self.shared_sessions()? {
-            let mut settings = self.shared_agent(session.id)?.unwrap_or_default();
-            let execution = settings.worktree_cwd.as_deref().unwrap_or(&session.cwd);
-            if !crate::files::is_equal_or_inside(execution, path) {
-                continue;
+        // A savepoint, so `begin_worktree_removal` can journal and detach in
+        // one transaction, as the desktop app's `prepare_removal` does.
+        self.atomically(|| {
+            let in_flight = has_table(&self.conn, "in_flight_sessions")?;
+            let mut out = Vec::new();
+            for mut session in self.shared_sessions()? {
+                let mut settings = self.shared_agent(session.id)?.unwrap_or_default();
+                // Already detached by an earlier removal at this path (the
+                // desktop app's `WHERE worktree_removed = 0`).
+                if settings.worktree_removed {
+                    continue;
+                }
+                let execution = super::removal_execution(&settings, &session);
+                if !crate::files::is_equal_or_inside(execution, path) {
+                    continue;
+                }
+                settings.worktree_cwd = Some(execution.into());
+                settings.worktree_removed = true;
+                settings.revision += 1;
+                settings.new_worktree = false;
+                settings.worktree_base = None;
+                if crate::files::is_equal_or_inside(&session.cwd, path) {
+                    session.cwd = main.into();
+                }
+                session.provider_id = None;
+                // Everything the desktop app clears when it detaches.
+                self.shared_patch(
+                    session.id,
+                    &[
+                        ("cwd", json!(session.cwd)),
+                        ("provider_session_id", Value::Null),
+                        ("branch", Value::Null),
+                        ("context_used", Value::Null),
+                        ("context_window", Value::Null),
+                    ],
+                )?;
+                self.shared_save_agent_preferences(session.id, &settings)?;
+                if in_flight {
+                    sql(self.conn.execute(
+                        "DELETE FROM in_flight_sessions WHERE session_id = ?1",
+                        [self.persisted_session_id(session.id)?],
+                    ))?;
+                }
+                out.push((session, settings));
             }
-            settings.worktree_cwd = Some(execution.into());
-            settings.worktree_removed = true;
-            settings.revision += 1;
-            settings.new_worktree = false;
-            settings.worktree_base = None;
-            if crate::files::is_equal_or_inside(&session.cwd, path) {
-                session.cwd = main.into();
-            }
-            session.provider_id = None;
-            self.shared_patch(
-                session.id,
-                &[
-                    ("cwd", json!(session.cwd)),
-                    ("provider_session_id", Value::Null),
-                ],
-            )?;
-            self.shared_save_agent_preferences(session.id, &settings)?;
-            out.push((session, settings));
-        }
-        sql(tx.commit())?;
-        Ok(out)
+            Ok(out)
+        })
     }
     pub(super) fn shared_search(
         &self,

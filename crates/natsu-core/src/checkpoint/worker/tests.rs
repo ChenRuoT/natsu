@@ -365,3 +365,118 @@ fn ids_are_validated_and_a_baseline_is_kept_for_its_checkout() {
     f.store.forget("w").unwrap();
     assert!(f.store.worker_sync("w", &from).is_err());
 }
+
+/// A file in the lead checkout where the worker needs a folder must refuse
+/// the merge before anything is written, on Windows too, where the blocked
+/// path reads as missing rather than as an error.
+#[test]
+fn a_lead_file_blocking_a_new_folder_refuses_before_writing_anything() {
+    let f = Fixture::pair();
+    let (from, to) = (f.from(), f.to());
+    f.store.worker_baseline("w", &from).unwrap();
+    fs::write(f.worker.join("a.txt"), "worker\n").unwrap();
+    fs::create_dir(f.worker.join("foo")).unwrap();
+    fs::write(f.worker.join("foo/bar.txt"), "new\n").unwrap();
+    assert_eq!(
+        f.store.worker_sync("w", &from).unwrap(),
+        ["a.txt", "foo/bar.txt"]
+    );
+    fs::write(f.lead.join("foo"), "a lead file\n").unwrap();
+    assert!(f.store.worker_apply("w", &from, &to).is_err());
+    assert_eq!(read(f.lead.join("a.txt")), "head\n");
+    assert_eq!(read(f.lead.join("foo")), "a lead file\n");
+
+    // Once the lead's file is out of the way, the same merge lands whole.
+    fs::remove_file(f.lead.join("foo")).unwrap();
+    f.store.worker_apply("w", &from, &to).unwrap();
+    assert_eq!(read(f.lead.join("a.txt")), "worker\n");
+    assert_eq!(read(f.lead.join("foo/bar.txt")), "new\n");
+}
+
+#[test]
+fn blank_slash_or_escaping_scopes_own_nothing() {
+    let changed: Vec<String> = ["src/a.rs", "README.md"].map(String::from).to_vec();
+    for scope in ["", "   ", "/", "\\", "//", "/src", "src/../..", "../src"] {
+        assert_eq!(
+            outside_scopes(&changed, &[scope.into()]),
+            changed,
+            "{scope:?} must not grant the whole checkout"
+        );
+    }
+    // Only `.` parts stand for the whole checkout.
+    for scope in [".", "./", ".\\", "./."] {
+        assert!(
+            outside_scopes(&changed, &[scope.into()]).is_empty(),
+            "{scope:?}"
+        );
+    }
+    // Inner empty and `.` parts are normalized away.
+    assert_eq!(
+        outside_scopes(&changed, &["./src//./".into()]),
+        ["README.md"]
+    );
+    // A blank entry beside a real scope changes nothing.
+    assert_eq!(
+        outside_scopes(&changed, &["".into(), "src".into()]),
+        ["README.md"]
+    );
+    if cfg!(windows) {
+        assert_eq!(outside_scopes(&changed, &["C:src".into()]), changed);
+    }
+}
+
+#[test]
+fn checkpoint_paths_cannot_be_drive_relative_or_reach_git() {
+    assert!(repo_relative(".git/config").is_err());
+    assert!(repo_relative("a/.GIT/x").is_err());
+    assert!(repo_relative("a/./b").is_err());
+    assert_eq!(repo_relative(r"a\b.txt").unwrap(), "a/b.txt");
+    if cfg!(windows) {
+        assert!(repo_relative("C:foo.txt").is_err());
+        assert!(repo_relative("C:/foo.txt").is_err());
+    }
+}
+
+/// A checkout spelled `\\?\C:\...` (as canonicalize returns it) is the
+/// same checkout as its plain spelling, for the manifest and the
+/// self-merge guard.
+#[test]
+fn a_verbatim_spelling_is_the_same_checkout() {
+    let f = Fixture::pair();
+    let from = f.from();
+    let canonical = text(&fs::canonicalize(&f.worker).unwrap());
+    f.store.worker_baseline("w", &from).unwrap();
+    fs::write(f.worker.join("a.txt"), "worker\n").unwrap();
+    assert_eq!(f.store.worker_sync("w", &canonical).unwrap(), ["a.txt"]);
+    assert!(f
+        .store
+        .worker_apply("w", &from, &canonical)
+        .unwrap_err()
+        .contains("into itself"));
+    assert!(same_cwd(&from, &format!("{from}/")));
+}
+
+/// Seeding from a folder below the repository root copies the whole
+/// checkout's changes to the same places in the worktree.
+#[test]
+fn a_seeded_worktree_from_a_subfolder_keeps_repository_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let lead = temp.path().join("lead");
+    fs::create_dir_all(lead.join("app")).unwrap();
+    fs::write(lead.join("app/a.txt"), "head\n").unwrap();
+    init(&lead, &[("root.txt", "root\n")]);
+    fs::write(lead.join("app/a.txt"), "lead draft\n").unwrap();
+    fs::write(lead.join("root.txt"), "root draft\n").unwrap();
+    let app = lead.join("app");
+    let tree = crate::git::create_seeded_worktree(&app, "natsu/swarm-sub-abc123").unwrap();
+    let checkout = PathBuf::from(&tree.path);
+    assert_eq!(read(checkout.join("app/a.txt")), "lead draft\n");
+    assert_eq!(read(checkout.join("root.txt")), "root draft\n");
+    assert!(!checkout.join("a.txt").exists());
+    // Recovering it compares the same paths.
+    let again = crate::git::create_seeded_worktree(&app, "natsu/swarm-sub-abc123").unwrap();
+    assert_eq!(
+        crate::files::path_key(&again.path),
+        crate::files::path_key(&tree.path)
+    );
+}

@@ -277,6 +277,15 @@ impl Store {
             }
         }
 
+        // Every write must be able to land before the first one does: a file
+        // in the lead checkout where a new file needs a folder would stop the
+        // merge halfway. (A worker cannot turn a file into a same-named
+        // folder: that path is unsupported, so it never reaches this point.)
+        for (relative, state, _) in &planned {
+            if matches!(state, State::Contents(_)) {
+                ensure_parent_folders(&to_root, relative)?;
+            }
+        }
         for (relative, state, mode) in planned {
             write_state(&to_root, &relative, state, mode)?;
         }
@@ -319,37 +328,65 @@ impl Store {
 /// The changed paths that lie outside every scope. Both are project-relative;
 /// a scope owns itself and, as a directory, its descendants, and `.` owns the
 /// whole checkout. Backslashes count as `/`, and Windows compares without case.
+/// A scope that names nothing (blank, `/`, rooted, or with `..`) owns nothing,
+/// and a changed path that cannot be read that way is always outside.
 pub fn outside_scopes(changed: &[String], scopes: &[String]) -> Vec<String> {
-    let scopes: Vec<String> = scopes.iter().map(|scope| scope_key(scope)).collect();
-    if scopes.iter().any(String::is_empty) {
+    let scopes: Vec<ScopeKey> = scopes.iter().map(|scope| scope_key(scope)).collect();
+    if scopes.contains(&ScopeKey::Whole) {
         return Vec::new();
     }
     changed
         .iter()
         .filter(|path| {
-            let key = scope_key(path);
-            key.is_empty()
-                || !scopes
-                    .iter()
-                    .any(|scope| key == *scope || key.starts_with(&format!("{scope}/")))
+            let ScopeKey::Path(key) = scope_key(path) else {
+                return true;
+            };
+            !scopes.iter().any(|scope| match scope {
+                ScopeKey::Path(scope) => key == *scope || key.starts_with(&format!("{scope}/")),
+                _ => false,
+            })
         })
         .cloned()
         .collect()
 }
 
-/// `""` stands for the whole checkout.
-fn scope_key(path: &str) -> String {
-    let mut key = path.trim().replace('\\', "/");
-    while let Some(rest) = key.strip_prefix("./") {
-        key = rest.to_string();
+#[derive(Debug, PartialEq, Eq)]
+enum ScopeKey {
+    /// `.`: the whole checkout.
+    Whole,
+    /// A project-relative path with `/`, without empty or `.` parts.
+    Path(String),
+    /// Names nothing inside the checkout.
+    Invalid,
+}
+
+fn scope_key(path: &str) -> ScopeKey {
+    let slashed = path.trim().replace('\\', "/");
+    if slashed.is_empty() || slashed.starts_with('/') || slashed.contains('\0') {
+        return ScopeKey::Invalid;
     }
-    let key = key.trim_matches('/');
-    let key = if key == "." { "" } else { key };
-    if cfg!(windows) {
+    let mut parts = Vec::new();
+    for part in slashed.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => return ScopeKey::Invalid,
+            // A drive-relative path (`C:x`) is not project-relative.
+            part if parts.is_empty() && cfg!(windows) && has_drive(part) => {
+                return ScopeKey::Invalid;
+            }
+            part => parts.push(part),
+        }
+    }
+    if parts.is_empty() {
+        // Only `.` parts, as `.` and `./` are.
+        return ScopeKey::Whole;
+    }
+    let key = parts.join("/");
+    ScopeKey::Path(if cfg!(windows) {
         key.to_lowercase()
     } else {
-        key.to_string()
-    }
+        key
+    })
 }
 
 /// Rebuild the worker's delta and refuse anything a sync did not record.
@@ -558,9 +595,36 @@ fn worktree_snapshot(root: &Path, relative: &str) -> Snapshot {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => State::Missing,
         Err(_) => State::Skipped,
         Ok(meta) if !meta.is_file() || meta.len() > MAX_TEXT_FILE_BYTES => State::Skipped,
-        Ok(_) => std::fs::read(&abs).map_or(State::Missing, State::Contents),
+        // An existing file that cannot be read is not a missing one.
+        Ok(_) => std::fs::read(&abs).map_or(State::Skipped, State::Contents),
     };
     (state, file_mode(&abs))
+}
+
+/// Refuse a write whose folders cannot be created in `root`: every ancestor
+/// of `relative` must be missing or a real folder.
+fn ensure_parent_folders(root: &Path, relative: &str) -> Result<(), String> {
+    let refuse = |what: &str| {
+        Err(format!(
+            "Cannot integrate {relative}: {what} in the lead checkout. The worker worktree was kept."
+        ))
+    };
+    let parts: Vec<&str> = relative.split('/').collect();
+    let mut current = root.to_path_buf();
+    for (index, part) in parts.iter().enumerate().take(parts.len().saturating_sub(1)) {
+        current.push(part);
+        let ancestor = parts[..=index].join("/");
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return refuse(&format!("{ancestor} is a symbolic link"));
+            }
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return refuse(&format!("{ancestor} is a file, not a folder")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return refuse(&format!("{ancestor} cannot be read ({error})")),
+        }
+    }
+    Ok(())
 }
 
 fn merge_file_mode(
@@ -646,16 +710,27 @@ fn set_file_mode(_path: &Path, _mode: Option<u32>) -> Result<(), String> {
     Ok(())
 }
 
-/// A project-relative path with `/` that cannot leave the checkout.
+/// `C:` and longer: a Windows drive prefix.
+fn has_drive(part: &str) -> bool {
+    let bytes = part.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+/// A project-relative path with `/` that cannot leave the checkout or reach
+/// its `.git`. On Windows a drive-relative `C:x` is refused too.
 fn repo_relative(relative: &str) -> Result<String, String> {
     let relative = relative.replace('\\', "/");
     if relative.is_empty()
         || relative.starts_with('/')
         || relative.contains('\0')
         || Path::new(&relative).is_absolute()
-        || relative
-            .split('/')
-            .any(|part| part.is_empty() || part == "." || part == "..")
+        || Path::new(&relative)
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        || (cfg!(windows) && has_drive(&relative))
+        || relative.split('/').any(|part| {
+            part.is_empty() || part == "." || part == ".." || part.eq_ignore_ascii_case(".git")
+        })
     {
         return Err(format!("Invalid path {relative}"));
     }
@@ -666,11 +741,18 @@ fn blob_path(blob_root: &Path, relative: &str) -> Result<PathBuf, String> {
     Ok(blob_root.join(repo_relative(relative)?))
 }
 
+/// Whether two checkouts are the same folder, however spelled: a canonical
+/// `\\?\C:\x` and a plain `c:\x\` compare equal.
 fn same_cwd(saved: &str, cwd: &str) -> bool {
     match (project_root(saved), project_root(cwd)) {
         (Ok(left), Ok(right)) => {
-            crate::files::path_key(&left.to_string_lossy())
-                == crate::files::path_key(&right.to_string_lossy())
+            let spelled = |root: PathBuf| {
+                std::fs::canonicalize(&root)
+                    .unwrap_or(root)
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            crate::swarm::paths::same_checkout(&spelled(left), &spelled(right))
         }
         _ => false,
     }

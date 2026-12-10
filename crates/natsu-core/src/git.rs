@@ -490,11 +490,15 @@ pub fn create_seeded_worktree(cwd: &Path, branch: &str) -> Result<Worktree, Stri
     let branch = branch.trim();
     let head = git(cwd, &["rev-parse", "HEAD"])?;
     let head = head.trim();
+    // The new worktree is a whole checkout, so seed it from the whole of
+    // `cwd`'s, even when `cwd` is one of its folders.
+    let top = git(cwd, &["rev-parse", "--show-toplevel"])?;
+    let source = PathBuf::from(top.trim());
     if let Some(tree) = worktrees(cwd)?
         .into_iter()
         .find(|tree| tree.branch.as_deref() == Some(branch))
     {
-        if tree.head != head || !checkout_state_matches(cwd, Path::new(&tree.path)) {
+        if tree.head != head || !checkout_state_matches(&source, Path::new(&tree.path)) {
             return Err(format!(
                 "The recovered worker worktree for {branch} is incomplete or has unexpected changes. It was kept for manual review."
             ));
@@ -509,7 +513,7 @@ pub fn create_seeded_worktree(cwd: &Path, branch: &str) -> Result<Worktree, Stri
         ));
     }
     let tree = create_project_worktree(cwd, branch, Some("HEAD"), exists)?;
-    if let Err(error) = copy_checkout_state(cwd, Path::new(&tree.path)) {
+    if let Err(error) = copy_checkout_state(&source, Path::new(&tree.path)) {
         let _ = git(cwd, &["worktree", "remove", "--force", "--", &tree.path]);
         if !exists {
             let _ = git(cwd, &["branch", "-D", "--", branch]);

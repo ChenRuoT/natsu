@@ -54,11 +54,18 @@ pub(super) fn fetch() -> Result<Snapshot, FetchError> {
 
 fn snapshot(outcome: Outcome, now: i64) -> Result<Snapshot, FetchError> {
     match outcome {
-        Outcome::Ok(groups) => Ok(Snapshot {
-            windows: windows(&groups),
-            updated_at: now,
-            ..Default::default()
-        }),
+        Outcome::Ok(groups) => {
+            let windows = windows(&groups);
+            // Only daily or unnamed buckets: nothing the footer can show.
+            if windows.is_empty() {
+                return Err(FetchError::failed(UNAVAILABLE));
+            }
+            Ok(Snapshot {
+                windows,
+                updated_at: now,
+                ..Default::default()
+            })
+        }
         Outcome::CliUnavailable => Err(FetchError::unavailable(CLI_UNAVAILABLE)),
         Outcome::SignInRequired => Err(FetchError::unavailable(SIGN_IN_REQUIRED)),
         Outcome::TimedOut => Err(FetchError::failed(TIMED_OUT)),
@@ -106,6 +113,10 @@ fn run() -> Outcome {
     let Some(binary) = crate::provider::resolve(Kind::Antigravity) else {
         return Outcome::CliUnavailable;
     };
+    // A configured override path is returned unchecked.
+    if binary.components().count() > 1 && !binary.is_file() {
+        return Outcome::CliUnavailable;
+    }
     let mut command = Command::new(binary);
     crate::scm::shell::apply_gui_env(&mut command);
     // Make the one-shot command deterministic even if the user normally sends
@@ -129,8 +140,15 @@ fn run() -> Outcome {
         command.current_dir(home);
     }
     crate::process::isolate(&mut command);
-    let Ok(mut child) = crate::process::spawn(&mut command) else {
-        return Outcome::Error;
+    // The probe runs in the home folder, never in a worktree, so it must not
+    // collide with a worktree being removed somewhere below it.
+    let mut child = match crate::process::spawn_outside_worktrees(&mut command) {
+        Ok(child) => child,
+        // A configured binary that is not there is a missing CLI.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Outcome::CliUnavailable;
+        }
+        Err(_) => return Outcome::Error,
     };
     let _registration = crate::process::register(child.id());
     let read = |pipe: Option<Box<dyn Read + Send>>| {
@@ -297,6 +315,20 @@ mod tests {
             ]
         );
         assert_eq!(snapshot.windows[1].label(), "wk");
+    }
+
+    #[test]
+    fn a_report_without_five_hour_or_weekly_buckets_is_unavailable() {
+        let daily = br#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+          {"name":"Gemini","buckets":[
+            {"id":"d","name":"Daily quota","window":"daily","remaining_fraction":0.5},
+            {"id":"n","name":"Unnamed","remaining_fraction":0.5}
+          ]}
+        ]}}}"#;
+        assert!(matches!(parse(true, daily, b""), Outcome::Ok(_)));
+        let error = snapshot(parse(true, daily, b""), 0).unwrap_err();
+        assert!(!error.unavailable);
+        assert_eq!(error.message, UNAVAILABLE);
     }
 
     #[test]

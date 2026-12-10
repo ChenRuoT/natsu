@@ -830,7 +830,12 @@ impl Render for UsageFooter {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = &self.cache[index(self.kind)];
         let now = usage::now_ms();
-        let label = if let Some(snapshot) = &state.snapshot {
+        // A snapshot without windows has nothing to show in the chip.
+        let label = if let Some(snapshot) = state
+            .snapshot
+            .as_ref()
+            .filter(|snapshot| !snapshot.windows.is_empty())
+        {
             snapshot
                 .windows
                 .iter()

@@ -495,6 +495,8 @@ impl Shell {
                 // Recheck before deleting any conversations after the preflight
                 // worker. From here until Git is done no process starts inside it.
                 let Ok(reservation)=natsu_core::worktree_management::reserve_removal(Path::new(&path)) else {return Err(tr("This working copy is starting a process or being deleted. Try again when it finishes.").to_owned());};
+                // Sessions created or moved into the worktree during the preflight count too.
+                let ids=this.session_summaries.keys().filter(|id|is_equal_or_inside(this.session_working_copy(**id,cx),&path)).copied().collect::<Vec<_>>();
                 if this.terminals.values().flatten().any(|t|is_equal_or_inside(&t.read(cx).cwd,&path))||ids.iter().any(|id|this.sessions.get(id).is_some_and(|s|s.read(cx).busy)) {return Err("This worktree is now in use. Close its terminals and stop its sessions first.".to_owned());}
                 if delete_sessions {for id in &ids{this.delete_session(*id,window,cx);}}
                 Ok((this.group_writes.take(),this.store.clone(),reservation))

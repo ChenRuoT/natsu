@@ -1125,7 +1125,12 @@ impl Store {
         let mut changed = Vec::new();
         for mut session in sessions {
             let mut settings = self.agent_settings(session.id)?.unwrap_or_default();
-            let execution = settings.worktree_cwd.as_deref().unwrap_or(&session.cwd);
+            // Detached by an earlier removal of a worktree at the same path:
+            // it lives on the main copy now (Tauri's `worktree_removed = 0`).
+            if settings.worktree_removed {
+                continue;
+            }
+            let execution = removal_execution(&settings, &session);
             if !crate::files::is_equal_or_inside(execution, path) {
                 continue;
             }
@@ -1140,25 +1145,55 @@ impl Store {
             session.provider_id = None;
             changed.push((session, settings));
         }
-        let tx = self
-            .conn
-            .unchecked_transaction()
-            .map_err(|e| e.to_string())?;
-        for (session, settings) in &changed {
-            tx.execute(
-                "UPDATE native_sessions SET cwd=?2,provider_id=NULL WHERE id=?1",
-                params![session.id, session.cwd],
-            )
-            .map_err(|e| e.to_string())?;
-            tx.execute("INSERT INTO native_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![format!("agent:{}",session.id),serde_json::to_string(settings).map_err(|e|e.to_string())?]).map_err(|e|e.to_string())?;
-            tx.execute(
-                "DELETE FROM native_settings WHERE key=?1",
-                [format!("context:{}", session.id)],
-            )
-            .map_err(|e| e.to_string())?;
-        }
-        tx.commit().map_err(|e| e.to_string())?;
+        // A savepoint, so a removal journal can hold the detach in its own
+        // transaction (`begin_worktree_removal`).
+        self.atomically(|| {
+            for (session, settings) in &changed {
+                self.conn
+                    .execute(
+                        "UPDATE native_sessions SET cwd=?2,provider_id=NULL WHERE id=?1",
+                        params![session.id, session.cwd],
+                    )
+                    .map_err(|e| e.to_string())?;
+                self.conn.execute("INSERT INTO native_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![format!("agent:{}",session.id),serde_json::to_string(settings).map_err(|e|e.to_string())?]).map_err(|e|e.to_string())?;
+                self.conn
+                    .execute(
+                        "DELETE FROM native_settings WHERE key=?1",
+                        [format!("context:{}", session.id)],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })?;
         Ok(changed)
+    }
+
+    /// Run `work` all or nothing, in a savepoint: it nests inside another
+    /// savepoint or an open transaction, and starts one otherwise. `work`
+    /// must not begin a transaction of its own.
+    pub(crate) fn atomically<T>(
+        &self,
+        work: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        struct Rollback<'a>(Option<&'a rusqlite::Connection>);
+        impl Drop for Rollback<'_> {
+            fn drop(&mut self) {
+                if let Some(conn) = self.0 {
+                    let _ = conn.execute_batch("ROLLBACK TO natsu_atomic; RELEASE natsu_atomic");
+                }
+            }
+        }
+        self.conn
+            .execute_batch("SAVEPOINT natsu_atomic")
+            .map_err(|e| e.to_string())?;
+        let mut rollback = Rollback(Some(&self.conn));
+        let value = work()?;
+        rollback.0 = None;
+        if let Err(error) = self.conn.execute_batch("RELEASE natsu_atomic") {
+            rollback.0 = Some(&self.conn);
+            return Err(error.to_string());
+        }
+        Ok(value)
     }
     pub fn reset_provider_id(&self, id: i64) -> Result<(), String> {
         if self.shared.is_some() {
@@ -1203,6 +1238,17 @@ impl Store {
             .map(|count| count == 1)
             .map_err(|error| error.to_string())
     }
+}
+
+/// The folder a session runs in, as a worktree removal matches it: its
+/// worktree, or its cwd when it has none (Tauri's
+/// `COALESCE(NULLIF(worktree_cwd, ''), cwd)`).
+fn removal_execution<'a>(settings: &'a crate::agent::Settings, session: &'a Session) -> &'a str {
+    settings
+        .worktree_cwd
+        .as_deref()
+        .filter(|cwd| !cwd.is_empty())
+        .unwrap_or(&session.cwd)
 }
 
 #[cfg(test)]
