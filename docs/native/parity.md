@@ -36,12 +36,15 @@ approval for every edit. Native Supervised mode does not add that guarantee.
 | --- | --- |
 | Chat | Live attachment/steering/rewind checks, complete keyboard selection and screen-reader navigation, richer nested task artifacts and provider-specific task controls |
 | History and workspace | Transcript/database paging, cache runtime checks, remaining desktop layout consumers, explicit import/export |
-| Files and Git | Platform visual/IME checks, Linux/Windows media hosting, non-Git checkpoints, per-file checkpoint Undo/Keep and orchestration checkpoint integration |
+| Files and Git | Platform visual/IME checks, Linux/Windows media hosting, non-Git checkpoints, per-file checkpoint Undo/Keep and live worker/orchestration checkpoint checks (worker baseline, scope diff and three-way apply are implemented in `checkpoint/worker.rs` with Windows unit tests) |
+| Worktree guard | Spawn/removal reservations (`worktree_management/lifecycle.rs`, `process::spawn`, `provider/parked.rs`, `terminal.rs`) and the crash-safe `worktree_removals` journal (`store/worktree_removals.rs`, startup reconcile, `shell/settings.rs`) are implemented on `feat/gpui-m4` with Windows unit tests; macOS/Linux builds and live removal while a session runs remain unverified |
 | Accounts and settings | Live OAuth/MCP authentication checks and remaining platform-specific settings behavior |
+| Antigravity quota | `usage/antigravity.rs` (`agy -p /usage --output-format json`) is wired into `fetch_for(Kind::Antigravity)` and `usage_footer.rs` with Windows unit tests; live CLI quota rendering and macOS/Linux builds remain unverified |
 | Inbox | Runtime/visual checks, inline video, linked-update notices and richer CI evidence/repair progress |
 | Notes | Runtime/visual checks and composer note-card presentation |
 | Automations | Scheduler, provider and recovery checks; current implementation has source review only |
 | Monos | Existing-data checks, live heartbeat and background delegation checks, native visual/document accessibility, floating-document interactions and durable orchestration recovery |
+| Swarm | Native `/swarm` domain, engine, loopback control bridge (`natsu swarm` / `natsu swarm mcp`), `SwarmCard`, `SwarmBoard`, sidebar summary, preferences and `zh-CN` entries are implemented on `feat/gpui-m4` with narrow Windows unit tests and clippy passing, but no full `native:check`, macOS/Linux build or manual UI verification yet. Known gaps: mid-turn `observe_write` and `authorize_turn` are not wired, lead Stop pauses rather than stopping the swarm, UI session deletion syncs on a 30 s timer, queued member follow-ups skip the refusal check, and `context_percent` is not reported |
 | Remote connections | Real-machine installation/update, existing-data restoration and cross-platform checks; the existing host's feature limits still apply |
 | Integrations | Completion/approval notifications, sounds and Dock badges; Quick Composer attachments/shortcut checks, MCP/skills checks and remaining app-control endpoints. macOS reminder delivery and click routing passed on Oct 22 |
 | Shared data | Concurrent Tauri/native use with active scheduled tasks or phone connections remains unverified and deferred |

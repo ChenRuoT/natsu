@@ -84,6 +84,16 @@ Swarm 是与 Orchestrator 并列的独立功能：一组 CLI Agent 围绕一个�
 
 界面说明见 [Swarm 界面设计](swarm-design.md)。
 
+## GPUI 原生实现
+
+GPUI 原生端（`feat/gpui-m4`）采用与 Tauri 相同的 `swarm_runs.state` JSON 格式与看板协议，将领域逻辑和宿主控制下沉到 `natsu-core`，界面与运行线程放在 `natsu-gpui`：
+
+- 领域核心与引擎：[swarm.rs](../crates/natsu-core/src/swarm.rs) 与 `crates/natsu-core/src/swarm/`（`types.rs`、`rules.rs`、`plan.rs`、`preferences.rs`、`paths.rs`、`host.rs`、`engine.rs`）：Tauri 双向兼容的 JSON 结构、投递/路由/计量表、规划校验与自动开始、偏好解析、同步 `SwarmEngine` 与 `SwarmHost` trait、原子写入 `board.md`。
+- 存储与检出边界：[store/teams.rs](../crates/natsu-core/src/store/teams.rs)（配合 `store/shared_schema.sql`、`store/shared.rs`，负责共享 `natsu.db` 幂等建表、`swarm_runs` 持久化、`orchestration_workers`/`orchestration_sidebar` 索引及删除联删）与 [checkpoint/worker.rs](../crates/natsu-core/src/checkpoint/worker.rs)（配合 `git.rs` `create_seeded_worktree`，负责基线快照、整目录越界检查与原子三路合并）。
+- 本地控制桥与 CLI/MCP：[control.rs](../crates/natsu-core/src/control.rs) 与 `crates/natsu-core/src/control/`（`server.rs`、`client.rs`、`mcp.rs`）：回环 `127.0.0.1:0` Bearer token 控制桥、`natsu swarm` 客户端、`natsu swarm mcp` stdio 服务，以及通过 `provider::child_environment` / `control::configure_child` 剥离非主会话子进程的控制环境变量。
+- GPUI 宿主与界面：[swarm.rs](../crates/natsu-gpui/src/swarm.rs) 与 `crates/natsu-gpui/src/swarm/`（`host.rs` 独立 `natsu-swarm` 线程上的 `NativeHost`、`card.rs` `SwarmCard`、`board.rs` `SwarmBoard`、`catalog.rs` 目录映射），接入 `shell/swarm.rs`、`conversation/composer_features.rs`、`conversation.rs`、`input/command.rs`、`composer_completion.rs`、`settings/pages/providers.rs`、`main.rs`，中文译文见 [zh_cn/swarm.rs](../crates/natsu-core/src/i18n/zh_cn/swarm.rs)。
+- 当前状态：Windows 窄范围单元测试与 Clippy 已通过，尚未完成完整 `native:check`、macOS/Linux 编译与手工实测；已知缺口包括回合中 `observe_write`、`authorize_turn`、主会话 Stop 仅暂停而非停止 Swarm、UI 删会话 30 秒轮询同步、成员排队跟进跳过拒绝检查以及未上报 `context_percent`（详见 [GPUI 迁移路线图](native/gpui-migration-roadmap.md)）。
+
 ## 偏好模型演进备忘（备选方案 C）
 
 当前采用 **方案 A**（默认角色 3 项 `decide / investigate / execute` + 预置领域覆盖 3 项 `frontend / backend / text`）。保留 **方案 C** 作为后续演进备选：

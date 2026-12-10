@@ -6,7 +6,7 @@
 - **Upstream Remote (`upstream`)**: `https://github.com/hardbeat920/monocode`
 - **Origin & License**: `Natsu` is an independent continuation and enhanced fork based on `hardbeat920/monocode` under the **MIT License**.
 - **Target OS / Primary Environment**: Windows 11 (Developer machine), with cross-platform build compatibility preserved where applicable.
-- **Antigravity provider**: Tauri, Host and GPUI launch `agy acp`. Sign in with `agy acp --login` on the machine running the CLI. The Tauri footer queries local quota with the same `agy` binary. See [provider setup](docs/providers.md).
+- **Antigravity provider**: Tauri, Host and GPUI launch `agy acp`. Sign in with `agy acp --login` on the machine running the CLI. Both Tauri and GPUI (`crates/natsu-core/src/usage/antigravity.rs`, `crates/natsu-gpui/src/usage_footer.rs`) query local quota with the same `agy` binary (GPUI live check pending). See [provider setup](docs/providers.md).
 - **DeepSeek Harness provider (`dsh`)**: Tauri desktop, the remote host, GPUI (`Kind::Dsh`) and mobile, through `dsh --profile acp`; dsh owns the DeepSeek key. The mark is Hugeicons' DeepSeek whale until the official SVG can be added. See [DeepSeek Harness design and roadmap](docs/deepseek-harness.md).
 
 ## 2. Git Workflow & Compliance Rules (STRICT)
@@ -50,4 +50,22 @@ Once Phase 1 builds and passes smoke tests cleanly, future tasks will include:
 
 ## Swarm exploration
 
-`/swarm` is an independent feature beside the Orchestrator (`src/features/swarm/`, `src-tauri/src/swarm.rs`, `natsu swarm` control client). The plan card becomes the live board; every swarm is saved in the `swarm_runs` table by id (the plan block id) and lead, and members read the full board from a file. Design: the host keeps boundaries only, and a member's final reply is its post. A ready plan starts without confirmation when the lead is in Full access, or in Auto with worktree isolation (`startsWithoutConfirmation` in `plan.ts`); other modes, and Auto in a shared folder, wait for **Start swarm**. In the + menu Swarm has a green honeycomb icon and a `WIP` tag. See [Swarm](docs/swarm.md) and [Swarm UI](docs/swarm-design.md).
+`/swarm` is an independent feature beside the Orchestrator (`src/features/swarm/`, `src-tauri/src/swarm.rs`, `natsu swarm` control client; GPUI native port in `crates/natsu-core/src/swarm/`, `crates/natsu-core/src/control/`, `crates/natsu-core/src/store/teams.rs`, `crates/natsu-core/src/checkpoint/worker.rs`, and `crates/natsu-gpui/src/swarm/`). The plan card becomes the live board; every swarm is saved in the `swarm_runs` table by id (the plan block id) and lead, and members read the full board from a file. Design: the host keeps boundaries only, and a member's final reply is its post. A ready plan starts without confirmation when the lead is in Full access, or in Auto with worktree isolation (`startsWithoutConfirmation` in `plan.ts`); other modes, and Auto in a shared folder, wait for **Start swarm**. In the + menu Swarm has a green honeycomb icon and a `WIP` tag. See [Swarm](docs/swarm.md) and [Swarm UI](docs/swarm-design.md).
+
+## Current State & Next Steps (GPUI Migration M4, 2026-12-10)
+
+- **Branch & status**: All M4 code is merged on `feat/gpui-m4` (15 commits up to `a438a72a` from `origin/main`; the ACP/OMP idle-timeout fix was already merged on `main` via PR #34). See [GPUI Migration Roadmap](docs/native/gpui-migration-roadmap.md) for the full M0–M5 tracker.
+- **Landed in M4**:
+  - Shared-DB idempotent schema ensure, Swarm store (`swarm_runs`), `orchestration_workers`/`orchestration_sidebar` indexing, and session delete cascade (`crates/natsu-core/src/store/teams.rs`), plus the restart worker-listing and sidecar delete fixes.
+  - Worker checkpointing and seeded worktrees (`crates/natsu-core/src/checkpoint/worker.rs`, `git::create_seeded_worktree`).
+  - Antigravity local quota (`crates/natsu-core/src/usage/antigravity.rs`, `usage_footer.rs`).
+  - Worktree spawn/removal reservations (`crates/natsu-core/src/worktree_management/lifecycle.rs`) and crash-safe removal journal with startup reconciliation (`crates/natsu-core/src/store/worktree_removals.rs`).
+  - `natsu_core::swarm` domain + synchronous `SwarmEngine`, loopback control bridge + `natsu swarm` CLI/MCP (`crates/natsu-core/src/control/`), GPUI `/swarm` mode, `SwarmCard`, `SwarmBoard`, `NativeHost`, sidebar summary, preferences, `zh-CN` entries (`crates/natsu-gpui/src/swarm/`), and `shell.rs` slimming (`window_lifecycle.rs`, `shortcuts.rs`, `notifications.rs`).
+- **Verification & known gaps**:
+  - Per-member narrow Windows unit tests, `i18n_coverage`, `cargo fmt --check`, and `cargo clippy --all-targets -- -D warnings` passed. Full `npm run native:check`, macOS/Linux builds, and manual Windows 11 UI checks have not been run yet.
+  - Known gaps: mid-turn `observe_write` and `authorize_turn` are not wired, lead Stop pauses rather than stopping the swarm, UI session deletion syncs on a 30 s timer, queued member follow-ups bypass refusal, `context_percent` is not reported, and macOS/Linux have not been compiled.
+- **Next steps**:
+  1. Run full `npm run native:check` on Windows and push `feat/gpui-m4` to verify macOS and Linux CI.
+  2. Complete the M4 manual Windows 11 checklist in [docs/native/gpui-migration-roadmap.md](docs/native/gpui-migration-roadmap.md) (shared `natsu.db` alternation with Tauri, live `/swarm` run with out-of-scope write refusal, Antigravity quota footer, and worktree removal guard while a session runs).
+  3. Resolve any issues found during manual verification and decide which known M4 gaps to fix before merging `feat/gpui-m4` vs. tracking into M5.
+  4. Move to **M5**: end-to-end provider regression, NSIS/macOS/Linux packaging and auto-update verification, brand cleanup, 1–2 week dogfooding, and production cutover.
