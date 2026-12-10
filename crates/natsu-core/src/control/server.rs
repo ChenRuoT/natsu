@@ -19,6 +19,8 @@ use std::time::Duration;
 
 /// Largest request line, in bytes.
 pub const MAX_REQUEST: usize = 262_144;
+/// How much of an oversized request is read and discarded before refusing.
+const DRAIN_LIMIT: u64 = 4 * 1024 * 1024;
 /// Requests waiting for the app at once, across every lead.
 pub const MAX_PENDING: usize = 24;
 /// How long a request waits for the app's answer.
@@ -624,11 +626,20 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 
 fn read_request(stream: &mut TcpStream) -> Result<Wire, String> {
     let mut raw = String::new();
-    BufReader::new(&mut *stream)
+    let mut reader = BufReader::new(&mut *stream);
+    reader
+        .by_ref()
         .take(MAX_REQUEST as u64 + 1)
         .read_line(&mut raw)
         .map_err(|error| error.to_string())?;
     if raw.len() > MAX_REQUEST {
+        // Read the rest of the line before refusing: closing a socket with
+        // unread input makes macOS reset the connection, and the client
+        // would never see the refusal.
+        if !raw.ends_with('\n') {
+            let mut rest = Vec::new();
+            let _ = reader.take(DRAIN_LIMIT).read_until(b'\n', &mut rest);
+        }
         return Err("Request exceeds 256 KiB".into());
     }
     let wire: Wire = serde_json::from_str(&raw).map_err(|_| "Invalid control request")?;
