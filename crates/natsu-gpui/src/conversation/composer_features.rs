@@ -33,6 +33,7 @@ impl Conversation {
             "plan" => self.settings.plan,
             "operator" => self.settings.operator,
             "orchestrator" => self.settings.orchestrator,
+            "swarm" => self.swarm_selected,
             _ => true,
         };
         if !enabled {
@@ -45,6 +46,7 @@ impl Conversation {
             "plan" => &mut self.settings.plan,
             "operator" => &mut self.settings.operator,
             "orchestrator" => &mut self.settings.orchestrator,
+            "swarm" => &mut self.swarm_selected,
             _ => return,
         };
         if *enabled {
@@ -61,13 +63,14 @@ impl Conversation {
         self.settings.plan = false;
         self.settings.operator = false;
         self.settings.orchestrator = false;
+        self.swarm_selected = false;
         self.input
             .update(cx, |input, cx| input.selected_command(None, cx));
         self.save_settings(cx);
         cx.notify();
     }
     pub(crate) fn toggle_mode(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.is_remote() && matches!(id, "operator" | "orchestrator") {
+        if self.is_remote() && matches!(id, "operator" | "orchestrator" | "swarm") {
             self.status = tr("This mode is not available on remote projects.").into();
             cx.notify();
             return;
@@ -81,26 +84,38 @@ impl Conversation {
                 self.settings.plan = false;
                 self.settings.operator = false;
                 self.settings.orchestrator = false;
+                self.swarm_selected = false;
             }
             "plan" => {
                 self.settings.plan = !self.settings.plan;
                 self.settings.orchestrator = false;
                 self.settings.operator = false;
+                self.swarm_selected = false;
             }
             "operator" => {
                 self.settings.operator = !self.settings.operator;
                 self.settings.plan = false;
                 self.settings.orchestrator = false;
+                self.swarm_selected = false;
             }
             "orchestrator" => {
                 self.settings.orchestrator = !self.settings.orchestrator;
                 self.settings.plan = false;
                 self.settings.operator = false;
+                self.swarm_selected = false;
+            }
+            "swarm" => {
+                self.swarm_selected = !self.swarm_selected;
+                self.settings.plan = false;
+                self.settings.operator = false;
+                self.settings.orchestrator = false;
             }
             _ => return,
         }
         let selected = if self.follow_ups.draft_selected {
             Some("draft")
+        } else if self.swarm_selected {
+            Some("swarm")
         } else if self.settings.orchestrator {
             Some("orchestrator")
         } else if self.settings.plan {
@@ -111,10 +126,11 @@ impl Conversation {
             None
         };
         self.input.update(cx, |input, cx| {
-            let leading = input::Command::leading(&input.content);
-            if leading.map(input::Command::name) != selected {
-                let body = leading.map_or(input.content.as_ref(), |mode| {
-                    input.content[mode.name().len() + 1..].trim_start()
+            let content = input.content.to_string();
+            let leading = leading_mode(&content);
+            if leading != selected {
+                let body = leading.map_or(content.as_str(), |mode| {
+                    natsu_core::composer::consume_command(&content, mode).unwrap_or(&content)
                 });
                 let next =
                     selected.map_or_else(|| body.to_owned(), |name| format!("/{name} {body}"));
@@ -129,9 +145,24 @@ impl Conversation {
         mut text: String,
         cx: &mut Context<Self>,
     ) -> String {
+        // The `/swarm` text is the mode: removing it from the draft clears it.
+        self.swarm_selected = false;
+        if let Some(rest) = natsu_core::composer::consume_command(&text, "swarm") {
+            if self.is_remote() || self.settings.mono.is_some() {
+                self.status = tr("This mode is not available on remote projects.").into();
+                return text;
+            }
+            let rest = rest.to_owned();
+            self.swarm_selected = true;
+            self.settings.plan = false;
+            self.settings.operator = false;
+            self.settings.orchestrator = false;
+            return rest;
+        }
         for mode in ["plan", "operator", "orchestrator"] {
             if let Some(rest) = natsu_core::composer::consume_command(&text, mode) {
                 let rest = rest.to_owned();
+                self.swarm_selected = false;
                 match mode {
                     "plan" => {
                         self.settings.plan = true;
@@ -616,5 +647,653 @@ impl Conversation {
                 );
         }
         Some(card.into_any_element())
+    }
+}
+
+/// A Swarm request for the shell, which drives the engine.
+pub(crate) struct SwarmEvent(pub crate::swarm::SwarmCommand);
+
+/// The Swarm planning turn in flight; a plan gets one corrective turn.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SwarmPlanning {
+    pub repaired: bool,
+}
+
+/// How the next turn's prompt is wrapped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SwarmWrap {
+    Plan,
+    Repair,
+}
+
+/// The composer's leading mode command, `/swarm` included (it has no chip).
+fn leading_mode(text: &str) -> Option<&'static str> {
+    input::Command::leading(text)
+        .map(input::Command::name)
+        .or_else(|| natsu_core::composer::consume_command(text, "swarm").map(|_| "swarm"))
+}
+
+/// The sidecar key of a lead's plan card, so an unstarted plan survives a
+/// restart the way the desktop keeps it in the transcript.
+pub(crate) fn swarm_card_key(lead: &str) -> String {
+    format!("natsu.swarm.card:{lead}")
+}
+
+/// What is saved under [`swarm_card_key`].
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SavedSwarmCard {
+    pub block_id: String,
+    pub proposal: natsu_core::swarm::SwarmProposal,
+}
+
+/// A card for a run whose plan was not saved here (the desktop started it).
+pub(crate) fn proposal_for_run(
+    run: &natsu_core::swarm::SwarmRun,
+    author: natsu_core::swarm::Choice,
+) -> natsu_core::swarm::SwarmProposal {
+    let checkout = run.workspace.checkout_cwd.as_str();
+    let mut proposal = natsu_core::swarm::SwarmProposal::draft(
+        &run.lead_id,
+        if run.workspace.project_cwd.is_empty() {
+            checkout
+        } else {
+            &run.workspace.project_cwd
+        },
+        (!checkout.is_empty()).then_some(checkout),
+        &run.goal,
+        author,
+        run.choices.clone(),
+    );
+    proposal.status = natsu_core::swarm::ProposalStatus::Approved;
+    proposal.title = run.title.clone();
+    proposal.limits = run.limits;
+    proposal.isolation = run.isolation;
+    proposal.preferences = run.preferences.clone();
+    proposal
+}
+
+impl Conversation {
+    fn swarm_author(&self) -> natsu_core::swarm::Choice {
+        let harness = self.summary.provider.clone();
+        let model = self
+            .model_info()
+            .map(|model| model.id.clone())
+            .or(self.model.clone())
+            .map(|model| crate::swarm::catalog::desktop_model(&harness, &model))
+            .unwrap_or_default();
+        natsu_core::swarm::Choice {
+            harness,
+            model,
+            name: self.model_label().to_string(),
+        }
+    }
+
+    fn swarm_running(&self, cx: &gpui::App) -> bool {
+        self.swarm_card.as_ref().is_some_and(|card| {
+            card.read(cx).run.as_ref().is_some_and(|run| {
+                matches!(
+                    run.status,
+                    natsu_core::swarm::SwarmStatus::Active | natsu_core::swarm::SwarmStatus::Paused
+                )
+            })
+        })
+    }
+
+    /// Install the card and route its commands: Try again plans here, the
+    /// rest goes to the shell's engine.
+    pub(crate) fn install_swarm_card(
+        &mut self,
+        card: Entity<crate::swarm::SwarmCard>,
+        cx: &mut Context<Self>,
+    ) {
+        self.swarm_events = Some(cx.subscribe(
+            &card,
+            |this, card, command: &crate::swarm::SwarmCommand, cx| match command {
+                crate::swarm::SwarmCommand::Retry => {
+                    this.retry_swarm(cx);
+                    card.update(cx, |card, cx| card.settle(Ok(()), cx));
+                }
+                other => cx.emit(SwarmEvent(other.clone())),
+            },
+        ));
+        self.swarm_card = Some(card);
+        cx.notify();
+    }
+
+    /// Send `/swarm REQUEST`: show the card, find what members can run, then
+    /// start the read-only planning turn.
+    pub(super) fn plan_swarm(&mut self, prompt: String, cx: &mut Context<Self>) {
+        self.swarm_selected = false;
+        self.input
+            .update(cx, |input, cx| input.selected_command(None, cx));
+        let refusal = if self.is_remote() || self.settings.mono.is_some() {
+            Some(tr("This mode is not available on remote projects."))
+        } else if self.sends_as_follow_up() || self.swarm_planning.is_some() {
+            Some(tr(
+                "Wait for the current turn to finish before planning a swarm.",
+            ))
+        } else if self.swarm_running(cx) {
+            Some(tr("This conversation already leads a running swarm."))
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal {
+            // Keep the request so nothing typed is lost.
+            self.input.update(cx, |input, cx| {
+                input.set_text(format!("/swarm {prompt}"), cx)
+            });
+            self.swarm_selected = true;
+            self.status = refusal.into();
+            cx.notify();
+            return;
+        }
+        let cwd = self.summary.cwd.clone();
+        let checkout = self.settings.worktree_cwd.clone();
+        let draft = natsu_core::swarm::SwarmProposal::draft(
+            "",
+            &cwd,
+            checkout.as_deref(),
+            &prompt,
+            self.swarm_author(),
+            Vec::new(),
+        );
+        let block_id = natsu_core::mono::new_id();
+        let card = cx.new(|cx| crate::swarm::SwarmCard::new(block_id, draft, cx));
+        self.install_swarm_card(card, cx);
+        self.start_swarm_discovery(prompt, cx);
+    }
+
+    fn start_swarm_discovery(&mut self, prompt: String, cx: &mut Context<Self>) {
+        let project = self.summary.cwd.clone();
+        let provider = self.summary.provider.clone();
+        let account = self.settings.account.clone();
+        let profiles: Vec<_> = Kind::ALL
+            .into_iter()
+            .map(|kind| {
+                let profile = if kind.id() == provider {
+                    account.clone()
+                } else {
+                    crate::accounts::get(cx)
+                        .map(|center| center.read(cx).selected(kind, &project))
+                        .unwrap_or_default()
+                };
+                (kind, profile)
+            })
+            .collect();
+        let inspect = self
+            .settings
+            .worktree_cwd
+            .clone()
+            .unwrap_or_else(|| project.clone());
+        let preferences = crate::swarm::catalog::Preferences::get(cx);
+        let store = self.store.clone();
+        let id = self.summary.id;
+        self.swarm_planning = Some(SwarmPlanning { repaired: false });
+        let work = cx.background_executor().spawn(async move {
+            let lead = locked(&store)?.persisted_session_id(id)?;
+            let catalog = natsu_core::app_access::models_catalog(profiles)?;
+            let choices = crate::swarm::catalog::choices(&catalog);
+            let isolation = natsu_core::swarm::isolation(std::path::Path::new(&inspect));
+            let preferences = crate::swarm::catalog::resolve(&preferences, &choices);
+            Ok::<_, String>((lead, choices, isolation, preferences))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| this.swarm_discovered(prompt, result, cx));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn swarm_discovered(
+        &mut self,
+        prompt: String,
+        result: Result<
+            (
+                String,
+                Vec<natsu_core::swarm::Choice>,
+                natsu_core::swarm::SwarmIsolation,
+                Option<natsu_core::swarm::SwarmPreferenceSnapshot>,
+            ),
+            String,
+        >,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(card) = self.swarm_card.clone() else {
+            return;
+        };
+        if self.swarm_planning.is_none() {
+            return;
+        }
+        let mut proposal = card.read(cx).proposal.clone();
+        let failure = match result {
+            Err(error) => Some(error),
+            Ok((lead, choices, isolation, preferences)) => {
+                proposal.lead_id = lead;
+                proposal.isolation = Some(isolation);
+                proposal.preferences = preferences;
+                let empty = choices.is_empty();
+                proposal.choices = choices;
+                if empty {
+                    Some(tr("No installed agent CLI lists a model the swarm can run.").to_owned())
+                } else if self.sends_as_follow_up() {
+                    Some("Planning was interrupted. Plan the swarm again.".to_owned())
+                } else {
+                    None
+                }
+            }
+        };
+        if let Some(error) = failure {
+            self.swarm_planning = None;
+            proposal.status = natsu_core::swarm::ProposalStatus::Invalid;
+            proposal.error = Some(error);
+            card.update(cx, |card, cx| card.set_proposal(proposal, cx));
+            self.save_swarm_card(cx);
+            return;
+        }
+        card.update(cx, |card, cx| card.set_proposal(proposal, cx));
+        self.swarm_wrap = Some(SwarmWrap::Plan);
+        self.launch_prompt(prompt, cx);
+    }
+
+    /// The prompt the provider receives for a Swarm planning or repair turn.
+    pub(super) fn swarm_turn_prompt(
+        &mut self,
+        prompt: &str,
+        settings: &natsu_core::agent::Settings,
+        cx: &gpui::App,
+    ) -> Option<String> {
+        let wrap = self.swarm_wrap.take()?;
+        let proposal = self.swarm_card.as_ref()?.read(cx).proposal.clone();
+        Some(match wrap {
+            SwarmWrap::Plan => natsu_core::swarm::swarm_planning_prompt(
+                settings.prepared_prompt.as_deref().unwrap_or(prompt),
+                &proposal,
+            ),
+            SwarmWrap::Repair => natsu_core::swarm::swarm_repair_prompt(&proposal),
+        })
+    }
+
+    /// The planning turn ended: fill the card, repair once, or start at once
+    /// when the lead's permission mode already lets members act unasked.
+    pub(super) fn finish_swarm_plan(&mut self, stopping: bool, cx: &mut Context<Self>) {
+        let Some(planning) = self.swarm_planning.take() else {
+            return;
+        };
+        let Some(card) = self.swarm_card.clone() else {
+            return;
+        };
+        let draft = card.read(cx).proposal.clone();
+        if draft.status != natsu_core::swarm::ProposalStatus::Planning {
+            return;
+        }
+        if stopping {
+            card.update(cx, |card, cx| {
+                card.set_proposal(natsu_core::swarm::restore_swarm_proposal(draft), cx)
+            });
+            self.save_swarm_card(cx);
+            return;
+        }
+        let rows = self.transcript.read(cx).source_rows();
+        let start = rows.iter().rposition(|row| row.role == "user").unwrap_or(0);
+        let text: String = rows[start..]
+            .iter()
+            .filter(|row| row.role == "assistant")
+            .map(|row| row.text.as_str())
+            .collect();
+        let error = (self.status != "Ready").then(|| self.status.clone());
+        let mut next = natsu_core::swarm::complete_swarm_proposal(&draft, &text, error.as_deref());
+        if next.status == natsu_core::swarm::ProposalStatus::Invalid
+            && error.is_none()
+            && !planning.repaired
+        {
+            // At most one corrective turn; provider failures never loop.
+            let mut repairing = next;
+            repairing.status = natsu_core::swarm::ProposalStatus::Planning;
+            card.update(cx, |card, cx| card.set_proposal(repairing, cx));
+            self.swarm_planning = Some(SwarmPlanning { repaired: true });
+            self.swarm_wrap = Some(SwarmWrap::Repair);
+            cx.spawn(async move |this, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.send_coordinator_report("Correct the Swarm plan.".into(), cx)
+                });
+            })
+            .detach();
+            return;
+        }
+        let mode = self.settings.access.id();
+        let auto = next.status == natsu_core::swarm::ProposalStatus::Ready
+            && natsu_core::swarm::starts_without_confirmation(Some(mode), next.isolation);
+        if auto {
+            next.auto_started = Some(mode.to_owned());
+        }
+        card.update(cx, |card, cx| {
+            card.set_proposal(next, cx);
+            card.set_busy(false, cx);
+            if auto {
+                card.confirm(cx);
+            }
+        });
+        self.save_swarm_card(cx);
+    }
+
+    /// Try again: repair an invalid plan from its response, else plan anew.
+    fn retry_swarm(&mut self, cx: &mut Context<Self>) {
+        let Some(card) = self.swarm_card.clone() else {
+            return;
+        };
+        if self.busy || self.swarm_planning.is_some() || self.sends_as_follow_up() {
+            return;
+        }
+        let mut proposal = card.read(cx).proposal.clone();
+        if proposal.status != natsu_core::swarm::ProposalStatus::Invalid {
+            return;
+        }
+        let repair = proposal.response.is_some() && !proposal.choices.is_empty();
+        proposal.status = natsu_core::swarm::ProposalStatus::Planning;
+        if !repair {
+            proposal.error = None;
+            proposal.response = None;
+        }
+        let request = proposal.request.clone();
+        let rediscover = proposal.choices.is_empty() || proposal.lead_id.is_empty();
+        card.update(cx, |card, cx| card.set_proposal(proposal, cx));
+        if rediscover {
+            self.start_swarm_discovery(request, cx);
+            return;
+        }
+        self.swarm_planning = Some(SwarmPlanning { repaired: repair });
+        self.swarm_wrap = Some(if repair {
+            SwarmWrap::Repair
+        } else {
+            SwarmWrap::Plan
+        });
+        if repair {
+            self.send_coordinator_report("Correct the Swarm plan.".into(), cx);
+        } else {
+            self.launch_prompt(request, cx);
+        }
+    }
+
+    /// Keep the plan card with the lead, so an unstarted plan survives a restart.
+    pub(crate) fn save_swarm_card(&self, cx: &mut Context<Self>) {
+        let Some(card) = &self.swarm_card else {
+            return;
+        };
+        let card = card.read(cx);
+        if card.proposal.lead_id.is_empty() {
+            return;
+        }
+        let saved = SavedSwarmCard {
+            block_id: card.block_id.clone(),
+            proposal: card.proposal.clone(),
+        };
+        let store = self.store.clone();
+        cx.background_executor()
+            .spawn(async move {
+                let Ok(value) = serde_json::to_string(&saved) else {
+                    return;
+                };
+                if let Ok(store) = locked(&store) {
+                    let _ = store.save_setting(&swarm_card_key(&saved.proposal.lead_id), &value);
+                }
+            })
+            .detach();
+    }
+
+    /// Bring back this lead's plan card and its latest swarm after a restart.
+    pub(crate) fn hydrate_swarm(&mut self, cx: &mut Context<Self>) {
+        if self.swarm_card.is_some() || self.is_remote() {
+            return;
+        }
+        let store = self.store.clone();
+        let id = self.summary.id;
+        let author = self.swarm_author();
+        let work = cx.background_executor().spawn(async move {
+            let store = locked(&store)?;
+            let lead = store.persisted_session_id(id)?;
+            let saved = store
+                .setting(&swarm_card_key(&lead))?
+                .and_then(|raw| serde_json::from_str::<SavedSwarmCard>(&raw).ok());
+            let runs: Vec<_> = store
+                .swarms(&lead)?
+                .iter()
+                .filter_map(|raw| natsu_core::swarm::SwarmRun::parse(raw).ok())
+                .collect();
+            Ok::<_, String>((saved, runs))
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok((saved, runs)) = work.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.swarm_card.is_some() {
+                    return;
+                }
+                let run = match &saved {
+                    Some(saved) => runs
+                        .iter()
+                        .find(|run| run.id == saved.block_id)
+                        .or_else(|| runs.last())
+                        .cloned(),
+                    None => runs.last().cloned(),
+                };
+                let run_present = run.is_some();
+                let (block_id, proposal) = match (saved, &run) {
+                    (Some(saved), Some(run)) if run.id != saved.block_id => {
+                        (run.id.clone(), proposal_for_run(run, author))
+                    }
+                    (Some(saved), _) => (
+                        saved.block_id,
+                        natsu_core::swarm::restore_swarm_proposal(saved.proposal),
+                    ),
+                    (None, Some(run)) => (run.id.clone(), proposal_for_run(run, author)),
+                    (None, None) => return,
+                };
+                let card = cx.new(|cx| {
+                    let mut card = crate::swarm::SwarmCard::new(block_id, proposal, cx);
+                    card.run = run;
+                    card
+                });
+                this.install_swarm_card(card, cx);
+                if run_present {
+                    cx.emit(SwarmEvent(crate::swarm::SwarmCommand::Hydrate));
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+/// What the native Swarm host needs from a lead's or member's conversation.
+impl Conversation {
+    /// The session as the engine sees it. `pending_turn`: the engine
+    /// submitted a turn this conversation has not started yet.
+    pub(crate) fn swarm_session_info(
+        &self,
+        id: String,
+        pending_turn: bool,
+        cx: &gpui::App,
+    ) -> natsu_core::swarm::SessionInfo {
+        use natsu_core::swarm::{PendingInput, PendingKind};
+        let pending = if let Some(approval) = self.approvals.front() {
+            Some(PendingInput {
+                kind: PendingKind::Approval,
+                request_id: crate::swarm::host::request_number(&approval.id),
+                label: approval.title.clone(),
+                detail: (!approval.detail.is_empty()).then(|| approval.detail.clone()),
+                questions: None,
+            })
+        } else {
+            self.questions.front().map(|(card, _)| {
+                let request = card.read(cx).request();
+                let questions = request
+                    .items
+                    .iter()
+                    .map(|item| {
+                        serde_json::json!({
+                            "id": item.id,
+                            "prompt": item.prompt,
+                            "multiple": item.multiple,
+                            "options": item.options.iter().map(|option| serde_json::json!({
+                                "id": option.id,
+                                "label": option.label,
+                                "description": option.description,
+                            })).collect::<Vec<_>>(),
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                PendingInput {
+                    kind: PendingKind::Question,
+                    request_id: crate::swarm::host::request_number(&request.id),
+                    label: request.title.clone(),
+                    detail: None,
+                    questions: Some(serde_json::Value::Array(questions)),
+                }
+            })
+        };
+        natsu_core::swarm::SessionInfo {
+            id,
+            cwd: self.summary.cwd.clone(),
+            worktree_cwd: self.settings.worktree_cwd.clone(),
+            branch: self.branch.clone(),
+            title: self.summary.title.clone(),
+            harness: self.summary.provider.clone(),
+            busy: self.busy || self.stopping || pending_turn,
+            queued: !self.follow_ups.state.messages.is_empty(),
+            context_percent: None,
+            pending,
+        }
+    }
+
+    /// A managed turn is over once nothing of it is still running or saving.
+    pub(crate) fn swarm_turn_settled(&self) -> bool {
+        !self.busy && !self.stopping
+    }
+
+    /// How the last turn ended, with the reply it gave.
+    pub(crate) fn swarm_outcome(&self, cx: &gpui::App) -> natsu_core::swarm::TurnOutcome {
+        if self.status != "Ready" {
+            return natsu_core::swarm::TurnOutcome::failed(self.status.clone());
+        }
+        let rows = self.transcript.read(cx).source_rows();
+        let start = rows.iter().rposition(|row| row.role == "user").unwrap_or(0);
+        let text: Vec<&str> = rows[start..]
+            .iter()
+            .filter(|row| row.role == "assistant" && !row.text.trim().is_empty())
+            .map(|row| row.text.as_str())
+            .collect();
+        natsu_core::swarm::TurnOutcome::completed(text.join("\n\n"))
+    }
+
+    /// The lead answers a member's approval.
+    pub(crate) fn swarm_respond(&mut self, request: i64, allow: bool, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .approvals
+            .iter()
+            .find(|approval| crate::swarm::host::request_number(&approval.id) == request)
+            .map(|approval| approval.id.clone())
+        else {
+            return;
+        };
+        let decision = if allow {
+            natsu_core::agent::Decision::Allow
+        } else {
+            natsu_core::agent::Decision::Deny
+        };
+        self.decide_notification_request(&id, decision, cx);
+    }
+
+    /// The lead answers a member's question, by question and option IDs.
+    pub(crate) fn swarm_answer(
+        &mut self,
+        request: i64,
+        reply: natsu_core::swarm::QuestionReply,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(card) = self
+            .questions
+            .iter()
+            .map(|(card, _)| card.clone())
+            .find(|card| crate::swarm::host::request_number(card.read(cx).id()) == request)
+        else {
+            return;
+        };
+        let answers = match reply {
+            natsu_core::swarm::QuestionReply::Skipped => None,
+            natsu_core::swarm::QuestionReply::Answered(answers) => Some(
+                card.read(cx)
+                    .request()
+                    .items
+                    .iter()
+                    .map(|item| {
+                        answers
+                            .iter()
+                            .find(|(id, _)| *id == item.id)
+                            .map(|(_, chosen)| chosen.clone())
+                            .unwrap_or_default()
+                    })
+                    .collect(),
+            ),
+        };
+        card.update(cx, |card, cx| card.reply(answers, cx));
+    }
+
+    /// The lead's guidance for a member's turn in flight.
+    pub(crate) fn swarm_steer(&mut self, text: String, cx: &mut Context<Self>) {
+        let message = natsu_core::follow_up::Message {
+            id: format!("swarm-steer-{}", natsu_core::mono::new_id()),
+            text,
+            sent_at: Some(natsu_core::time::now_ms()),
+            steer: true,
+            ..Default::default()
+        };
+        let sent = self.controls.as_ref().is_some_and(|controls| {
+            controls
+                .send(natsu_core::agent::Control {
+                    id: message.id.clone(),
+                    decision: natsu_core::agent::Decision::Steer(message),
+                })
+                .is_ok()
+        });
+        if !sent {
+            self.status = tr("The provider disconnected before accepting this message").into();
+            cx.notify();
+        }
+    }
+
+    /// A swarm refuses this user turn (a member, a paused lead, a checkout
+    /// a member or a shared-folder swarm owns).
+    fn swarm_refusal(&self, cx: &gpui::App) -> Option<&'static str> {
+        if self.is_remote() {
+            return None;
+        }
+        let checkout = self
+            .settings
+            .worktree_cwd
+            .as_deref()
+            .unwrap_or(&self.summary.cwd);
+        let read_only = self.settings.plan || self.settings.access == AccessMode::ReadOnly;
+        crate::swarm::host::submission_error(cx, self.summary.id, checkout, read_only)
+    }
+
+    /// Refuse a user send a swarm does not allow; the typed text stays.
+    pub(super) fn refuse_for_swarm(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.swarm_selected {
+            return false;
+        }
+        let Some(error) = self.swarm_refusal(cx) else {
+            return false;
+        };
+        self.status = error.into();
+        cx.notify();
+        true
+    }
+
+    /// The lead's prompt carries the swarm's runtime while it leads one.
+    pub(super) fn swarm_lead_prompt(&self, text: &str, cx: &gpui::App) -> Option<String> {
+        crate::swarm::host::lead_prompt(cx, self.summary.id, &self.summary.provider, text)
     }
 }

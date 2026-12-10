@@ -1,0 +1,282 @@
+//! The workspace window's lifecycle: closing (or hiding to the tray),
+//! quitting, reloading and coming back for another launch.
+use super::*;
+
+/// Hides and shows the workspace window for Close to tray. GPUI on Windows
+/// can minimize a window but not hide it, so this calls Win32 directly.
+#[cfg(all(windows, not(test)))]
+pub(super) mod tray_window {
+    use gpui::{App, Window};
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongW,
+            GetWindowThreadProcessId, IsIconic, SW_HIDE, SW_RESTORE, SW_SHOW, ShowWindow,
+            ShowWindowAsync, WS_EX_TOOLWINDOW,
+        },
+    };
+    use windows_sys::core::BOOL;
+
+    /// The workspace window's handle. GPUI's `Window` hands out no native
+    /// handle here (raw-window-handle is a macOS-only dependency), so this
+    /// finds this process's one top-level GPUI window that is not a tool
+    /// window: Quick Composer, other popups and GPUI's message window are.
+    fn workspace_window() -> Option<HWND> {
+        unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
+            // SAFETY: `found` is the `Vec` passed to `EnumWindows` below,
+            // which calls this synchronously on the same thread.
+            let found = unsafe { &mut *(found as *mut Vec<usize>) };
+            if is_workspace(hwnd) {
+                found.push(hwnd as usize);
+            }
+            1
+        }
+        let mut found = Vec::<usize>::new();
+        unsafe { EnumWindows(Some(collect), &mut found as *mut Vec<usize> as LPARAM) };
+        match found[..] {
+            [only] => Some(only as HWND),
+            _ => None,
+        }
+    }
+
+    fn is_workspace(hwnd: HWND) -> bool {
+        let mut process = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut process) };
+        if process != std::process::id() {
+            return false;
+        }
+        let mut class = [0u16; 32];
+        let length = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
+        let class = String::from_utf16_lossy(&class[..length.max(0) as usize]);
+        let ex_style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+        class == "Zed::Window"
+            && ex_style & WS_EX_TOOLWINDOW == 0
+            && unsafe { GetWindow(hwnd, GW_OWNER) }.is_null()
+    }
+
+    /// Takes the window off the screen and the taskbar; its agents keep
+    /// running. Posted, since this runs inside GPUI's close handling. False
+    /// when the window can't be found, so the caller closes it as usual.
+    pub(in crate::shell) fn hide() -> bool {
+        workspace_window().is_some_and(|hwnd| unsafe { ShowWindowAsync(hwnd, SW_HIDE) } != 0)
+    }
+
+    /// Puts the hidden window back, restores it if minimized and focuses it.
+    pub(in crate::shell) fn show(window: &Window, cx: &App) {
+        let hwnd = workspace_window().map(|hwnd| hwnd as usize);
+        window
+            .spawn(cx, async move |cx| {
+                // Outside any GPUI update: showing sends the window messages
+                // synchronously, and their handlers update the app.
+                if let Some(hwnd) = hwnd {
+                    let hwnd = hwnd as HWND;
+                    // SW_SHOW leaves a minimized window minimized.
+                    let command = if unsafe { IsIconic(hwnd) } != 0 {
+                        SW_RESTORE
+                    } else {
+                        SW_SHOW
+                    };
+                    unsafe { ShowWindow(hwnd, command) };
+                }
+                let _ = cx.update(|window, cx| {
+                    window.activate_window();
+                    cx.activate(true);
+                });
+            })
+            .detach();
+    }
+}
+
+impl Shell {
+    pub(super) fn unsaved_files(&self, cx: &App) -> bool {
+        self.reviews
+            .values()
+            .any(|pane| pane.read(cx).unsaved_files(cx))
+    }
+    /// Close to tray's icon and the close request. Runs once, when the
+    /// shell first renders into its window.
+    pub(super) fn install_window_lifecycle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Close to tray's icon follows the preference and the language.
+        #[cfg(all(windows, not(test)))]
+        {
+            // After this frame: creating the icon starts a thread and waits for it.
+            cx.defer_in(window, |this, window, cx| this.sync_tray(window, cx));
+            self.observations.push(
+                cx.observe_global_in::<crate::settings::Preferences>(window, |this, window, cx| {
+                    this.sync_tray(window, cx)
+                }),
+            );
+        }
+        let shell = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            shell
+                .update(cx, |shell, cx| {
+                    shell.save_window_state(window, cx);
+                    // The tray icon is the way back, so hide only while it exists.
+                    #[cfg(all(windows, not(test)))]
+                    if shell.workspace.preferences.close_to_tray
+                        && cx.has_global::<crate::TrayIcon>()
+                        && !shell.unsaved_files(cx)
+                        && tray_window::hide()
+                    {
+                        return false;
+                    }
+                    #[cfg(all(target_os = "macos", not(test)))]
+                    if shell.workspace.preferences.close_to_tray
+                        && shell.workspace.preferences.mono_menu_bar_icon
+                        && shell
+                            .monos
+                            .as_ref()
+                            .is_some_and(|m| !m.read(cx).roster.monos.is_empty())
+                        && !shell.unsaved_files(cx)
+                    {
+                        crate::traffic_lights::hide(window);
+                        return false;
+                    }
+                    if shell.unsaved_files(cx) {
+                        shell.request_quit(window, cx);
+                        false
+                    } else {
+                        true
+                    }
+                })
+                .unwrap_or(true)
+        });
+    }
+    /// The native stand-in for the web app's Reload: restart the process.
+    /// Unlike a webview reload this stops running agents and terminals, so it
+    /// always asks first.
+    pub(super) fn request_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.quit_prompted {
+            return;
+        }
+        self.quit_prompted = true;
+        let detail = if self.unsaved_files(cx) {
+            tr("Running agents and terminals will stop, and unsaved file edits will be lost.")
+        } else {
+            tr("Running agents and terminals will stop.")
+        };
+        let answer = window.prompt(
+            gpui::PromptLevel::Warning,
+            tr("Reload Natsu Native?"),
+            Some(detail),
+            &[tr("Reload"), tr("Cancel")],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update(cx, |this, cx| {
+                this.quit_prompted = false;
+                if matches!(answer, Ok(0)) {
+                    crate::restart(cx);
+                }
+            });
+        })
+        .detach();
+    }
+    pub(super) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.unsaved_files(cx) {
+            crate::quit(cx);
+            return;
+        }
+        if self.quit_prompted {
+            return;
+        }
+        self.quit_prompted = true;
+        let answer = window.prompt(
+            gpui::PromptLevel::Warning,
+            tr("Quit with unsaved file edits?"),
+            Some(tr("Save your files before quitting to keep your changes.")),
+            &[tr("Quit Without Saving"), tr("Cancel")],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update(cx, |this, cx| {
+                this.quit_prompted = false;
+                if matches!(answer, Ok(0)) {
+                    crate::quit(cx);
+                }
+            });
+        })
+        .detach();
+    }
+    /// Creates Close to tray's icon while the preference is on and removes it
+    /// when it is turned off; otherwise brings its menu to the current
+    /// language. Runs at startup and on every preference change.
+    #[cfg(all(windows, not(test)))]
+    fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.workspace.preferences.close_to_tray {
+            if cx.has_global::<crate::TrayIcon>() {
+                drop(cx.remove_global::<crate::TrayIcon>());
+            }
+            return;
+        }
+        let labels = crate::tray::TrayLabels::current();
+        if let Some(icon) = cx.try_global::<crate::TrayIcon>() {
+            icon.tray.set_labels(labels);
+            return;
+        }
+        match crate::tray::new(labels) {
+            Ok((tray, events)) => {
+                let task = cx.spawn_in(window, async move |this, cx| {
+                    while let Ok(event) = events.recv().await {
+                        let handled = this
+                            .update_in(cx, |this, window, cx| this.tray_event(event, window, cx));
+                        if handled.is_err() {
+                            break;
+                        }
+                    }
+                });
+                cx.set_global(crate::TrayIcon {
+                    tray,
+                    _events: task,
+                });
+            }
+            Err(error) => eprintln!("Cannot show the tray icon: {error}"),
+        }
+    }
+    #[cfg(all(windows, not(test)))]
+    fn tray_event(
+        &mut self,
+        event: crate::tray::TrayEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            crate::tray::TrayEvent::Show => tray_window::show(window, cx),
+            // Like the global shortcut: the composer opens over other apps
+            // and the workspace window stays where it is.
+            crate::tray::TrayEvent::QuickComposer => self.show_quick_composer(window, cx),
+            crate::tray::TrayEvent::Quit => {
+                // The unsaved-files prompt needs the window on screen.
+                if self.unsaved_files(cx) {
+                    tray_window::show(window, cx);
+                }
+                self.request_quit(window, cx);
+            }
+        }
+    }
+    /// Another launch of the app handed over its arguments: bring the window
+    /// back (from the tray on Windows) and open the folder it was given.
+    pub(crate) fn open_launch(
+        &mut self,
+        cwd: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(path) = cwd {
+            self.workspace.add_project(&path);
+            self.select_project(path, window, cx);
+        }
+        // On Windows the window may be hidden in the tray: show it first,
+        // outside this update, then activate it (tray_window::show does both).
+        #[cfg(all(windows, not(test)))]
+        tray_window::show(window, cx);
+        #[cfg(not(all(windows, not(test))))]
+        {
+            window.activate_window();
+            cx.activate(true);
+        }
+    }
+}

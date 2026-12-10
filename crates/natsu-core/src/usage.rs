@@ -1,5 +1,6 @@
 //! Subscription usage, ported from rateLimits.ts and src-tauri/rate_limits.rs.
 //! Blocking probes belong on a worker. Credentials are read only, never rotated.
+pub mod antigravity;
 pub(crate) mod claude;
 mod devin;
 mod opencode;
@@ -141,6 +142,9 @@ pub fn fetch_for(
     }
     if kind == Kind::Pi {
         return fetch_pi(model);
+    }
+    if kind == Kind::Antigravity {
+        return antigravity::fetch();
     }
     if !kind.subscription_usage() {
         return Err(FetchError::unavailable(format!(

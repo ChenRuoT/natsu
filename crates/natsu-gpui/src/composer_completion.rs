@@ -159,6 +159,7 @@ impl Completion {
                 "/plan",
                 "/operator",
                 "/orchestrator",
+                "/swarm",
                 "/compact",
                 "/mcp",
                 "/btw",
@@ -228,6 +229,7 @@ impl Completion {
             "/plan",
             "/operator",
             "/orchestrator",
+            "/swarm",
             "/compact",
             "/mcp",
             "/btw",
@@ -537,6 +539,7 @@ impl Completion {
                     "/plan",
                     "/operator",
                     "/orchestrator",
+                    "/swarm",
                     "/compact",
                     "/mcp",
                     "/btw",
@@ -673,6 +676,11 @@ impl Completion {
                     tr("Plan and coordinate agent work"),
                 ),
                 (
+                    "swarm",
+                    tr("Swarm"),
+                    tr("Agents that work together on a shared board"),
+                ),
+                (
                     "operator",
                     "Operator",
                     tr("Give this thread access to Natsu"),
@@ -804,6 +812,7 @@ impl Completion {
                         | "mcp"
                         | "operator"
                         | "orchestrator"
+                        | "swarm"
                         | "add-to-folder"
                         | "draft"
                         | "btw"
@@ -1205,6 +1214,7 @@ mod tests {
                     [
                         "/draft",
                         "/orchestrator",
+                        "/swarm",
                         "/operator",
                         "/plan",
                         "/btw",

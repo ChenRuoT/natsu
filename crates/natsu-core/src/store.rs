@@ -16,7 +16,10 @@ pub use session_preview::SessionPreviewData;
 mod edit;
 mod shared;
 mod side_threads;
+mod teams;
+pub use teams::{validate_id as validate_team_id, MAX_SWARM_STATE};
 mod thread_files;
+mod worktree_removals;
 use crate::transcript::{Row, Transcript};
 pub use edit::EditSnapshot;
 pub use monocode_import::native_model;
@@ -118,6 +121,7 @@ impl Store {
             PRIMARY KEY(session_id,row_ix));
           CREATE TABLE IF NOT EXISTS native_reminders(session_id INTEGER PRIMARY KEY REFERENCES native_sessions(id),
             due_at INTEGER NOT NULL, fired_at INTEGER);").map_err(|e| e.to_string())?;
+        teams::ensure_tables(&conn)?;
         let columns = conn
             .prepare("PRAGMA table_info(native_sessions)")
             .map_err(|e| e.to_string())?
@@ -175,11 +179,15 @@ impl Store {
                 }
             }
         }
-        Ok(Self {
+        let store = Self {
             conn,
             path: path.into(),
             shared: None,
-        })
+        };
+        if let Err(error) = store.reconcile_worktree_removals() {
+            eprintln!("Worktree removal recovery will retry on the next launch: {error}");
+        }
+        Ok(store)
     }
     /// The selected desktop or isolated-development database.
     pub fn database_path(&self) -> &Path {
@@ -480,11 +488,31 @@ impl Store {
     pub fn orchestration_summaries(
         &self,
     ) -> Result<std::collections::HashMap<i64, crate::orchestration::Summary>, String> {
-        Ok(self
-            .settings_with_prefix("orchestration:")?
-            .into_iter()
-            .filter_map(|(lead, value)| Some((lead, serde_json::from_str(&value).ok()?)))
-            .collect())
+        let mut summaries = std::collections::HashMap::new();
+        for (lead, value) in self.settings_with_prefix("orchestration:")? {
+            let Ok(mut summary) = serde_json::from_str::<crate::orchestration::Summary>(&value)
+            else {
+                continue;
+            };
+            // Deleted leads and workers stay gone, even when the desktop app
+            // deleted them while this app was closed.
+            if !self.team_session_exists(lead)? {
+                continue;
+            }
+            let mut tasks = Vec::with_capacity(summary.tasks.len());
+            for task in summary.tasks {
+                if match task.session {
+                    Some(id) => self.team_session_exists(id)?,
+                    None => true,
+                } {
+                    tasks.push(task);
+                }
+            }
+            summary.tasks = tasks;
+            summaries.insert(lead, summary);
+        }
+        self.merge_sidebar_summaries(&mut summaries)?;
+        Ok(summaries)
     }
     pub fn save_orchestration_summary(
         &self,
@@ -492,7 +520,9 @@ impl Store {
         summary: &crate::orchestration::Summary,
     ) -> Result<(), String> {
         let value = serde_json::to_string(summary).map_err(|e| e.to_string())?;
-        self.save_setting(&format!("orchestration:{lead}"), &value)
+        self.save_setting(&format!("orchestration:{lead}"), &value)?;
+        // The desktop app's sidebar reads the shared index, not this key.
+        self.index_orchestration_summary(lead, summary)
     }
     /// `prefix<session id>` settings, by session id.
     fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(i64, String)>, String> {
@@ -1060,6 +1090,7 @@ impl Store {
             ],
         )
         .map_err(|e| e.to_string())?;
+        teams::forget_session(&tx, &id.to_string())?;
         tx.execute("DELETE FROM native_sessions WHERE id=?1", [id])
             .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
@@ -1094,7 +1125,12 @@ impl Store {
         let mut changed = Vec::new();
         for mut session in sessions {
             let mut settings = self.agent_settings(session.id)?.unwrap_or_default();
-            let execution = settings.worktree_cwd.as_deref().unwrap_or(&session.cwd);
+            // Detached by an earlier removal of a worktree at the same path:
+            // it lives on the main copy now (Tauri's `worktree_removed = 0`).
+            if settings.worktree_removed {
+                continue;
+            }
+            let execution = removal_execution(&settings, &session);
             if !crate::files::is_equal_or_inside(execution, path) {
                 continue;
             }
@@ -1109,25 +1145,55 @@ impl Store {
             session.provider_id = None;
             changed.push((session, settings));
         }
-        let tx = self
-            .conn
-            .unchecked_transaction()
-            .map_err(|e| e.to_string())?;
-        for (session, settings) in &changed {
-            tx.execute(
-                "UPDATE native_sessions SET cwd=?2,provider_id=NULL WHERE id=?1",
-                params![session.id, session.cwd],
-            )
-            .map_err(|e| e.to_string())?;
-            tx.execute("INSERT INTO native_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![format!("agent:{}",session.id),serde_json::to_string(settings).map_err(|e|e.to_string())?]).map_err(|e|e.to_string())?;
-            tx.execute(
-                "DELETE FROM native_settings WHERE key=?1",
-                [format!("context:{}", session.id)],
-            )
-            .map_err(|e| e.to_string())?;
-        }
-        tx.commit().map_err(|e| e.to_string())?;
+        // A savepoint, so a removal journal can hold the detach in its own
+        // transaction (`begin_worktree_removal`).
+        self.atomically(|| {
+            for (session, settings) in &changed {
+                self.conn
+                    .execute(
+                        "UPDATE native_sessions SET cwd=?2,provider_id=NULL WHERE id=?1",
+                        params![session.id, session.cwd],
+                    )
+                    .map_err(|e| e.to_string())?;
+                self.conn.execute("INSERT INTO native_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![format!("agent:{}",session.id),serde_json::to_string(settings).map_err(|e|e.to_string())?]).map_err(|e|e.to_string())?;
+                self.conn
+                    .execute(
+                        "DELETE FROM native_settings WHERE key=?1",
+                        [format!("context:{}", session.id)],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })?;
         Ok(changed)
+    }
+
+    /// Run `work` all or nothing, in a savepoint: it nests inside another
+    /// savepoint or an open transaction, and starts one otherwise. `work`
+    /// must not begin a transaction of its own.
+    pub(crate) fn atomically<T>(
+        &self,
+        work: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        struct Rollback<'a>(Option<&'a rusqlite::Connection>);
+        impl Drop for Rollback<'_> {
+            fn drop(&mut self) {
+                if let Some(conn) = self.0 {
+                    let _ = conn.execute_batch("ROLLBACK TO natsu_atomic; RELEASE natsu_atomic");
+                }
+            }
+        }
+        self.conn
+            .execute_batch("SAVEPOINT natsu_atomic")
+            .map_err(|e| e.to_string())?;
+        let mut rollback = Rollback(Some(&self.conn));
+        let value = work()?;
+        rollback.0 = None;
+        if let Err(error) = self.conn.execute_batch("RELEASE natsu_atomic") {
+            rollback.0 = Some(&self.conn);
+            return Err(error.to_string());
+        }
+        Ok(value)
     }
     pub fn reset_provider_id(&self, id: i64) -> Result<(), String> {
         if self.shared.is_some() {
@@ -1172,6 +1238,17 @@ impl Store {
             .map(|count| count == 1)
             .map_err(|error| error.to_string())
     }
+}
+
+/// The folder a session runs in, as a worktree removal matches it: its
+/// worktree, or its cwd when it has none (Tauri's
+/// `COALESCE(NULLIF(worktree_cwd, ''), cwd)`).
+fn removal_execution<'a>(settings: &'a crate::agent::Settings, session: &'a Session) -> &'a str {
+    settings
+        .worktree_cwd
+        .as_deref()
+        .filter(|cwd| !cwd.is_empty())
+        .unwrap_or(&session.cwd)
 }
 
 #[cfg(test)]

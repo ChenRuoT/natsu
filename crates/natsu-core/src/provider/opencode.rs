@@ -158,8 +158,7 @@ fn park(server: Server, request: &Request, session: String) {
 }
 fn command(request: &Request) -> Result<Command, String> {
     let mut command = Command::new(&request.binary);
-    crate::scm::shell::apply_gui_env(&mut command);
-    command.envs(&request.settings.environment);
+    super::child_environment(&mut command, &request.settings.environment);
     request.settings.account.apply(request.kind, &mut command)?;
     command
         .current_dir(&request.cwd)
@@ -265,12 +264,14 @@ fn service_url(output: &str) -> Option<String> {
 }
 /// OpenCode's shared v2 service is started once, outside any thread, so its
 /// shell tools never see a thread's app credentials. Threads with app access
-/// (/operator and Monos) run their own `serve` child instead.
+/// (/operator and Monos) run their own `serve` child instead, and so do
+/// Swarm leads (control grant) and members (private scratch TMP): the shared
+/// service must neither serve nor inherit their environment.
 fn shared_service(request: &Request, v2: bool) -> bool {
-    v2 && !request
-        .settings
-        .environment
-        .contains_key("NATSU_APP_ENDPOINT")
+    let environment = &request.settings.environment;
+    v2 && !environment.contains_key("NATSU_APP_ENDPOINT")
+        && !crate::control::granted(environment)
+        && !environment.contains_key("TMPDIR")
 }
 fn serve_command(
     request: &Request,
@@ -803,6 +804,57 @@ mod tests {
             .environment
             .insert("NATSU_APP_ENDPOINT".into(), "127.0.0.1:1".into());
         assert!(!shared_service(&request, true));
+    }
+
+    #[test]
+    fn swarm_sessions_skip_the_shared_service_and_others_lose_control_env() {
+        use crate::control::{CLI_ENV, ENDPOINT_ENV, ENV_KEYS, TOKEN_ENV};
+        let mut request = Request {
+            kind: Kind::OpenCode,
+            binary: PathBuf::from("opencode"),
+            cwd: PathBuf::from("/project"),
+            prompt: "hello".into(),
+            provider_id: None,
+            model: None,
+            settings: Settings::default(),
+        };
+        // An ordinary session uses the shared service, and neither it nor the
+        // service it starts (`exec` uses the same command) carries control
+        // variables, even ones the app inherited.
+        assert!(shared_service(&request, true));
+        let command = command(&request).unwrap();
+        for key in ENV_KEYS {
+            let value = command
+                .get_envs()
+                .find(|(name, _)| *name == std::ffi::OsStr::new(key))
+                .map(|(_, value)| value);
+            assert_eq!(value, Some(None), "{key} must be removed");
+        }
+
+        let mut member = request.clone();
+        member
+            .settings
+            .environment
+            .insert("TMPDIR".into(), "/scratch".into());
+        assert!(!shared_service(&member, true));
+
+        for (key, value) in [
+            (ENDPOINT_ENV, "127.0.0.1:1"),
+            (TOKEN_ENV, "token"),
+            (CLI_ENV, "natsu"),
+        ] {
+            request
+                .settings
+                .environment
+                .insert(key.into(), value.into());
+        }
+        assert!(!shared_service(&request, true));
+        let (serve, _) = serve_command(&request, 4096, true).unwrap();
+        let token = serve
+            .get_envs()
+            .find(|(name, _)| *name == TOKEN_ENV)
+            .and_then(|(_, value)| value);
+        assert_eq!(token, Some(std::ffi::OsStr::new("token")));
     }
 
     #[test]

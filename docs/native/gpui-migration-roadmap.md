@@ -136,7 +136,7 @@ flowchart LR
    - 对齐 `+` 按钮右键选择 `cmd` / `pwsh`（左键单次、右键设为默认）、持久化默认 shell 设置、并在工作区快照中按终端标签记录所用 shell。
 
 **验收标准（Exit Criteria）**：
-- [ ] `npm run native:check` 在 Windows 11 本机全绿（0 失败测试、0 Clippy 警告）。
+- [x] `npm run native:check` 在 Windows 11 本机全绿（0 失败测试、0 Clippy 警告）。（2026-12-10，`feat/gpui-m4`）
 - [ ] `.github/workflows/native.yml` 在 macOS / Windows / Linux 三端均验证 `natsu-core` + `natsu-gpui`。
 - [ ] 在 Windows 上安装新 CLI 或 `setx` 环境变量后，无需重启 GPUI 即可识别。
 - [ ] 强杀 GPUI 进程后，所有派生 Agent 与终端子进程均无残留；关闭运行中终端弹出确认提示。
@@ -217,6 +217,24 @@ flowchart LR
 
 **目标**：把 Tauri 生产版近期新增且用户依赖的核心能力全部对齐到 GPUI，确保切换后**零核心功能回退**。
 
+**进展（2026-12-10，`feat/gpui-m4`）**：M4 全部代码已合并至 `feat/gpui-m4`（自 `origin/main` 起 15 个提交，截至 `a438a72a`）。ACP/OMP 闲置超时修复此前已通过 PR #34 合入 `main`，本阶段无需重复合入。
+- 共享 Schema 与 Swarm 存储/联删：`store/shared_schema.sql` 补齐全部团队与移除日志表/索引；`store/teams.rs` 在每次可写打开 v19+ 共享库时幂等执行 `ensure_shared_schema`（不修改 `schema_migrations`，保留 pre-v19 只读兼容与 Tauri 一次性 `ensure_orchestration_history`），实现 `save_swarm`（8 MB 上限与 lead 归属校验）、`swarms`、`orchestration_workers`/`orchestration_sidebar` 双向索引，以及会话删除联删（删主会话同时清理 Swarm/侧栏/plan card，删成员标记 `retired` 并重索引）。
+- 重启与删除修复：`Store::sessions()` 恢复返回 `orchestration_workers` 以修复重启后侧栏无法打开成员详情及 `shared_detach_worktree` / `shared_create_named` 遗漏；删除会话同步清理 sidecar 键与内存映射（`ids`/`windows`/`queues`）、刷新被改写 transcript 的 worker revision guard、`orchestration_summaries()` 过滤已删除会话，并移除过时的 `sessions_cwd_updated_idx`。
+- Worker Checkpoint 与 seeded worktree：`checkpoint/worker.rs` 实现 `worker_baseline`、`worker_sync`、fail-closed 的 `outside_scopes`、预检全部目标路径及祖先目录的原子三路合并 `worker_apply` 与 `worker_cleanup_safe`/`worker_forget`；`git.rs` 新增 `create_seeded_worktree`（从 `rev-parse --show-toplevel` 复制未提交改动并支持崩溃恢复）。
+- Antigravity 本地配额：`usage/antigravity.rs` 移植 `agy -p /usage --output-format json`（15 秒超时，区分未登录/CLI 缺失/不可用/超时，无 5h/周窗口或覆写路径不存在时返回不可用），接入 `fetch_for(Kind::Antigravity)` 与 `usage_footer.rs` 译文，并通过 `process::spawn_outside_worktrees` 避免 `$HOME` 下 worktree 移除冲突。
+- Worktree 守卫与崩溃安全移除日志：`worktree_management/lifecycle.rs` 实现启动/移除互斥预留（接入 `process::spawn`、Unix `provider/parked.rs` 与 `terminal.rs`，预留保持至 `process::register`）；`store/worktree_removals.rs` 以单事务写入 `worktree_removals` 并解绑会话、启动期逐条对账（跳过已 `worktree_removed` 会话、清空 Tauri 同款字段、路径归一化匹配），接入 `shell/settings.rs` 移除流程（先解绑并在预检后重新计算活跃会话）。
+- `natsu_core::swarm` 领域层、引擎与控制桥：`crates/natsu-core/src/swarm/` 实现与 Tauri `swarm_runs.state` 双向兼容的 camelCase JSON 类型、投递/@路由/watches/20,000 字符截断/计量表、规划校验与自动开始、偏好解析、同步 `SwarmEngine`、`SwarmHost` trait、原子 `board.md` 与 `impl SwarmStore for Store`；`crates/natsu-core/src/control/` 实现回环 `127.0.0.1:0` Bearer token 控制桥（256 KiB / 24 pending / 35 s 限制）、`natsu swarm` 客户端与 `natsu swarm mcp` stdio 服务，并通过 `provider::child_environment` / `control::configure_child` 从非 lead 子进程及 OpenCode 共享服务剥离控制环境变量。
+- GPUI `/swarm` 全栈与侧栏/偏好：`crates/natsu-gpui/src/swarm/` 实现独立 `natsu-swarm` 线程上的 `NativeHost`、规划/运行切换的 `SwarmCard`、按回合分组/作者色条/`@成员` 跳转高亮/发帖操作的 `SwarmBoard` 与 `harness:model` 目录映射；补齐 `/swarm` Composer 模式与命令芯片/补全（`conversation/composer_features.rs`、`input/command.rs`、`composer_completion.rs`）、`main.rs` 的 `natsu swarm` / `natsu swarm mcp` 入口、`shell/swarm.rs` 与侧栏 `orchestration_summaries` 投影、Settings → Providers 偏好模型配置（读取 M3 迁移至 sidecar 的值）以及 `crates/natsu-core/src/i18n/zh_cn/swarm.rs` 译文。
+- `shell.rs` 拆分：将窗口生命周期（`shell/window_lifecycle.rs`）、快捷键注册与动作（`shell/shortcuts.rs`）和通知窗口监听（`shell/notifications.rs`）从 `shell.rs` 抽离，Swarm 逻辑独立在 `swarm/` 与 `shell/swarm.rs`。
+- 验证状态：各成员在 Windows 上分别运行了对应的窄范围单元测试（`store::`、`swarm`、`control`、`checkpoint`、`worktree`、`usage`、`process`、`provider`、GPUI `swarm`/`composer`/`command`/`shell`/`usage_footer`/`terminal`/`settings`、`i18n_coverage`）、`cargo fmt --check` 与 `cargo clippy --all-targets -- -D warnings`，均已通过；全部合并后在主检出上对 `natsu-core` + `natsu-gpui` 合并运行 `cargo clippy --all-targets --profile native-dev -- -D warnings`（通过）与 `natsu-core` 的 `store`/`checkpoint`/`swarm`/`control`/`worktree` 测试（269/269 通过）；2026-12-10 项目负责人在 Windows 11 本机运行完整 `npm run native:check` 通过；**尚未进行**任何 Windows 11 手工实测，且 **macOS / Linux 从未编译过**。
+- 已知缺口（见看板 #39）：
+  1. 回合中结构化写入拦截 `observe_write` 尚未接入（当前在回合结束与合并前通过整目录 checkpoint 比对拦截越界改动）。
+  2. `authorize_turn` 尚未接入（用户发送依赖发送拒绝检查，合并锁无法感知进行中的回合）。
+  3. 在主会话点击 Stop 仅取消当前回合使 Swarm 暂停，而不是像 Tauri 的 `stopForSession` 那样停止整个 Swarm；宿主 `stop` 在调用返回后才异步生效。
+  4. UI 删除会话通过 `shell.rs` 的 30 秒定时轮询通知 Swarm 引擎，而非即时生效（删除入口在 `session_groups.rs`）。
+  5. 发往成员的排队跟进消息（queued follow-ups）会跳过拒绝检查；成员上下文占用率 `context_percent` 尚未上报。
+  6. macOS 与 Linux 平台分支从未在本分支编译验证过。
+
 **具体任务**：
 1. **合入在途修复与 SQLite Schema 统一（1–2 天）**：
    - 合入 `fix/gpui-idle-prompt-timeout`（ACP/OMP 闲置超时替代固定 30 分钟）。
@@ -242,6 +260,17 @@ flowchart LR
 - [ ] GPUI 中完整跑通 `/swarm`：规划 → 确认/自动启动 → 多 worktree 并发执行 → 越界拦截 → 主会话 `merge` → `finish` → 重启后历史看板与 `Resume` 正常。
 - [ ] Antigravity 配额、DeepSeek Harness (`dsh`)、Worktree 清理守卫在 GPUI 中正常工作。
 - [ ] 新增 UI 文本全部同步 `crates/natsu-core/src/i18n/zh_cn/` 并通过 `i18n_coverage` 测试。
+
+**Windows 11 手工验收清单（待项目负责人实测）**：
+- [ ] **双端共用 `natsu.db` 交替读写**：先后用 Tauri 与 GPUI 打开同一个生产/测试 `natsu.db`，验证既有会话、Swarm 记录与侧栏摘要互不报错、无数据损坏。
+- [ ] **真实 CLI 启动 `/swarm` 方案卡**：确认写入成员生成独立 worktree 与 `natsu/swarm-*` 分支，各成员会话按指定模型打开，首条简报作为内部消息送达。
+- [ ] **看板实时更新与主题渲染**：帖子、回合计量表、成员状态与主会话侧栏 rail 实时刷新；`/swarm` 命令芯片在浅色/深色主题下渲染正常。
+- [ ] **主会话控制命令与 MCP**：shell 主会话在终端执行 `natsu swarm board` / `post` / `merge`，Codex 主会话通过 `natsu_swarm` MCP 工具操作看板。
+- [ ] **越界写入拦截**：让写入成员修改其写入范围之外的文件，验证回合结束及合并前被拒绝，主会话检出未被写入越界改动。
+- [ ] **卡片 Merge / Retire 与审批/提问**：在卡片上执行 Merge 与 Retire 后清理 worktree 与分支并解绑成员；成员触发审批或提问时，由主会话通过 `respond` / `answer` 处理。
+- [ ] **重启恢复、发送拒绝与主会话删除**：Swarm 运行中退出并重启 GPUI，确认状态恢复为 paused 且 **Resume** 正常继续；向成员或暂停中的主会话输入并发送时显示拒绝提示且保留输入文本；删除主会话后约 30 秒内控制授权被回收且方案卡不再出现。
+- [ ] **Antigravity 配额页脚**：确认 `usage_footer` 正确展示 5h/周配额桶及未登录/CLI 不可用时的中文状态提示。
+- [ ] **活跃会话下的 Worktree 移除守卫**：在会话或终端正运行于某 worktree 时尝试删除该 worktree，确认被活跃占用守卫阻止；无活跃会话时删除成功并正确解绑会话。
 
 ---
 

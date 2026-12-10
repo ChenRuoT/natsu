@@ -434,6 +434,170 @@ pub fn create_project_worktree(
         })
 }
 
+/// The files in `cwd`'s checkout that differ from `HEAD`: tracked changes,
+/// staged or not, and untracked files Git does not ignore. Relative to `cwd`
+/// with `/`, sorted. Before the first commit, every file in the index or the
+/// working tree counts.
+pub fn changed_paths(cwd: &Path) -> Result<Vec<String>, String> {
+    let has_head = git(cwd, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
+    let diff = [
+        "--literal-pathspecs",
+        "diff",
+        "-z",
+        "--name-only",
+        "--relative",
+        "--no-renames",
+        "--no-ext-diff",
+    ];
+    let mut lists = Vec::new();
+    if has_head {
+        lists.push(git(cwd, &[&diff[..], &["HEAD", "--", "."]].concat())?);
+    } else {
+        lists.push(git(cwd, &[&diff[..], &["--", "."]].concat())?);
+        lists.push(git(cwd, &[&diff[..], &["--cached", "--", "."]].concat())?);
+    }
+    lists.push(git(
+        cwd,
+        &[
+            "--literal-pathspecs",
+            "ls-files",
+            "-z",
+            "--others",
+            "--exclude-standard",
+            "--",
+            ".",
+        ],
+    )?);
+    let paths: std::collections::BTreeSet<String> = lists
+        .iter()
+        .flat_map(|list| list.split('\0'))
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect();
+    Ok(paths.into_iter().collect())
+}
+
+/// An isolated worker checkout on `branch`, started at `cwd`'s HEAD and
+/// holding `cwd`'s uncommitted files as they are now, ported from the desktop
+/// app's `create_seeded`. Reusing the branch makes a crash between creating
+/// the worktree and saving the run recoverable: a worktree already on
+/// `branch` is returned if it still matches. Take the worker checkpoint
+/// baseline (`checkpoint::Store::worker_baseline`) right after.
+pub fn create_seeded_worktree(cwd: &Path, branch: &str) -> Result<Worktree, String> {
+    if crate::files::remote::is_remote(cwd) {
+        return Err("This isn’t available for projects on another machine yet.".into());
+    }
+    let branch = branch.trim();
+    let head = git(cwd, &["rev-parse", "HEAD"])?;
+    let head = head.trim();
+    // The new worktree is a whole checkout, so seed it from the whole of
+    // `cwd`'s, even when `cwd` is one of its folders.
+    let top = git(cwd, &["rev-parse", "--show-toplevel"])?;
+    let source = PathBuf::from(top.trim());
+    if let Some(tree) = worktrees(cwd)?
+        .into_iter()
+        .find(|tree| tree.branch.as_deref() == Some(branch))
+    {
+        if tree.head != head || !checkout_state_matches(&source, Path::new(&tree.path)) {
+            return Err(format!(
+                "The recovered worker worktree for {branch} is incomplete or has unexpected changes. It was kept for manual review."
+            ));
+        }
+        return Ok(tree);
+    }
+    let reference = format!("refs/heads/{branch}");
+    let exists = git(cwd, &["rev-parse", "--verify", "--quiet", &reference]).is_ok();
+    if exists && git(cwd, &["rev-parse", &reference])?.trim() != head {
+        return Err(format!(
+            "The recovery branch {branch} no longer starts at this checkout. Remove or rename it before retrying."
+        ));
+    }
+    let tree = create_project_worktree(cwd, branch, Some("HEAD"), exists)?;
+    if let Err(error) = copy_checkout_state(&source, Path::new(&tree.path)) {
+        let _ = git(cwd, &["worktree", "remove", "--force", "--", &tree.path]);
+        if !exists {
+            let _ = git(cwd, &["branch", "-D", "--", branch]);
+        }
+        return Err(error);
+    }
+    Ok(tree)
+}
+
+fn seed_symlink(root: &Path, relative: &str) -> bool {
+    let mut current = root.to_path_buf();
+    for part in relative.split('/') {
+        current.push(part);
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => return true,
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+            Err(_) => return true,
+        }
+    }
+    false
+}
+
+fn copy_checkout_state(source: &Path, target: &Path) -> Result<(), String> {
+    for relative in changed_paths(source)? {
+        if seed_symlink(source, &relative) || seed_symlink(target, &relative) {
+            return Err(format!(
+                "Cannot seed the worker worktree: {relative} contains a symbolic link"
+            ));
+        }
+        let (from, to) = (source.join(&relative), target.join(&relative));
+        match std::fs::symlink_metadata(&from) {
+            Ok(meta) if !meta.is_file() => {
+                return Err(format!(
+                    "Cannot seed the worker worktree: {relative} is not a regular file"
+                ));
+            }
+            Ok(meta) => {
+                if let Some(parent) = to.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                std::fs::copy(&from, &to).map_err(|e| e.to_string())?;
+                std::fs::set_permissions(&to, meta.permissions()).map_err(|e| e.to_string())?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if to.is_dir() {
+                    return Err(format!(
+                        "Cannot seed the worker worktree: {relative} is a directory"
+                    ));
+                }
+                if to.exists() || to.is_symlink() {
+                    std::fs::remove_file(&to).map_err(|e| e.to_string())?;
+                }
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(())
+}
+
+fn checkout_state_matches(source: &Path, target: &Path) -> bool {
+    let (Ok(left), Ok(right)) = (changed_paths(source), changed_paths(target)) else {
+        return false;
+    };
+    left == right
+        && left.iter().all(|relative| {
+            if seed_symlink(source, relative) || seed_symlink(target, relative) {
+                return false;
+            }
+            let (from, to) = (source.join(relative), target.join(relative));
+            match (std::fs::symlink_metadata(&from), std::fs::symlink_metadata(&to)) {
+                (Err(a), Err(b)) => {
+                    a.kind() == std::io::ErrorKind::NotFound
+                        && b.kind() == std::io::ErrorKind::NotFound
+                }
+                (Ok(a), Ok(b)) if a.is_file() && b.is_file() => {
+                    a.permissions().readonly() == b.permissions().readonly()
+                        && matches!((std::fs::read(&from), std::fs::read(&to)), (Ok(x), Ok(y)) if x == y)
+                }
+                _ => false,
+            }
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

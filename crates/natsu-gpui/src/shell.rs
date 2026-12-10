@@ -44,98 +44,17 @@ mod shortcuts;
 mod sidebar_list;
 mod sidebar_peek;
 mod space_reorder;
+mod swarm;
 mod terminal_dock;
 mod terminal_panes;
 use terminal_panes::terminal_drag_ghost;
 mod title_tabs;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod window_chrome;
-mod worktrees;
-
-/// Hides and shows the workspace window for Close to tray. GPUI on Windows
-/// can minimize a window but not hide it, so this calls Win32 directly.
+mod window_lifecycle;
 #[cfg(all(windows, not(test)))]
-mod tray_window {
-    use gpui::{App, Window};
-    use windows_sys::Win32::{
-        Foundation::{HWND, LPARAM},
-        UI::WindowsAndMessaging::{
-            EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongW,
-            GetWindowThreadProcessId, IsIconic, SW_HIDE, SW_RESTORE, SW_SHOW, ShowWindow,
-            ShowWindowAsync, WS_EX_TOOLWINDOW,
-        },
-    };
-    use windows_sys::core::BOOL;
-
-    /// The workspace window's handle. GPUI's `Window` hands out no native
-    /// handle here (raw-window-handle is a macOS-only dependency), so this
-    /// finds this process's one top-level GPUI window that is not a tool
-    /// window: Quick Composer, other popups and GPUI's message window are.
-    fn workspace_window() -> Option<HWND> {
-        unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
-            // SAFETY: `found` is the `Vec` passed to `EnumWindows` below,
-            // which calls this synchronously on the same thread.
-            let found = unsafe { &mut *(found as *mut Vec<usize>) };
-            if is_workspace(hwnd) {
-                found.push(hwnd as usize);
-            }
-            1
-        }
-        let mut found = Vec::<usize>::new();
-        unsafe { EnumWindows(Some(collect), &mut found as *mut Vec<usize> as LPARAM) };
-        match found[..] {
-            [only] => Some(only as HWND),
-            _ => None,
-        }
-    }
-
-    fn is_workspace(hwnd: HWND) -> bool {
-        let mut process = 0;
-        unsafe { GetWindowThreadProcessId(hwnd, &mut process) };
-        if process != std::process::id() {
-            return false;
-        }
-        let mut class = [0u16; 32];
-        let length = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
-        let class = String::from_utf16_lossy(&class[..length.max(0) as usize]);
-        let ex_style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
-        class == "Zed::Window"
-            && ex_style & WS_EX_TOOLWINDOW == 0
-            && unsafe { GetWindow(hwnd, GW_OWNER) }.is_null()
-    }
-
-    /// Takes the window off the screen and the taskbar; its agents keep
-    /// running. Posted, since this runs inside GPUI's close handling. False
-    /// when the window can't be found, so the caller closes it as usual.
-    pub(super) fn hide() -> bool {
-        workspace_window().is_some_and(|hwnd| unsafe { ShowWindowAsync(hwnd, SW_HIDE) } != 0)
-    }
-
-    /// Puts the hidden window back, restores it if minimized and focuses it.
-    pub(super) fn show(window: &Window, cx: &App) {
-        let hwnd = workspace_window().map(|hwnd| hwnd as usize);
-        window
-            .spawn(cx, async move |cx| {
-                // Outside any GPUI update: showing sends the window messages
-                // synchronously, and their handlers update the app.
-                if let Some(hwnd) = hwnd {
-                    let hwnd = hwnd as HWND;
-                    // SW_SHOW leaves a minimized window minimized.
-                    let command = if unsafe { IsIconic(hwnd) } != 0 {
-                        SW_RESTORE
-                    } else {
-                        SW_SHOW
-                    };
-                    unsafe { ShowWindow(hwnd, command) };
-                }
-                let _ = cx.update(|window, cx| {
-                    window.activate_window();
-                    cx.activate(true);
-                });
-            })
-            .detach();
-    }
-}
+use window_lifecycle::tray_window;
+mod worktrees;
 
 use crate::{
     conversation::{Conversation, SessionChanged},
@@ -278,90 +197,7 @@ impl Render for Chrome {
 #[action(namespace = workspace, no_json)]
 pub(crate) struct ActivateTab(pub isize);
 
-/// The workspace's keys, after TitleBar/App's `tabCommand` and the settings
-/// keybinding table: tabs, history, sessions, projects and the sidebar.
-pub(crate) fn bind_keys(cx: &mut App) {
-    session_groups::bind(cx);
-    session_folders::bind(cx);
-    let modifier = if cfg!(target_os = "macos") {
-        "cmd"
-    } else {
-        "ctrl"
-    };
-    // Scoped to the shell, so the focused composer, menus and pickers outrank
-    // these: GPUI ranks an unscoped binding above every context.
-    let context = Some("Workspace");
-    cx.bind_keys([
-        KeyBinding::new(&format!("{modifier}-n"), NewCodex, context),
-        KeyBinding::new(&format!("{modifier}-t"), NewCodex, context),
-        KeyBinding::new(&format!("{modifier}-shift-n"), NewClaude, context),
-        KeyBinding::new(&format!("{modifier}-o"), OpenProject, context),
-        KeyBinding::new(&format!("{modifier}-p"), GoToFile, context),
-        KeyBinding::new(&format!("{modifier}-shift-p"), OpenCommandPalette, context),
-        KeyBinding::new(&format!("{modifier}-,"), OpenSettings, context),
-        KeyBinding::new(&format!("{modifier}-w"), CloseTab, context),
-        KeyBinding::new(&format!("{modifier}-shift-w"), CloseAllTabs, context),
-        KeyBinding::new(
-            &format!("{modifier}-shift-a"),
-            ArchiveSession,
-            Some("Session > (Composer || TranscriptSelection) && !CodeEditor && !Completion && !PopoverMenu && !Prompt"),
-        ),
-        KeyBinding::new(&format!("{modifier}-["), VisitBack, context),
-        KeyBinding::new(&format!("{modifier}-]"), VisitForward, context),
-        KeyBinding::new("escape", DismissMenu, context),
-        KeyBinding::new(&format!("{modifier}-b"), ToggleSidebar, context),
-        KeyBinding::new(&format!("{modifier}-k"), FocusSearch, context),
-        KeyBinding::new(&format!("{modifier}-shift-f"), SearchFiles, context),
-        KeyBinding::new(&format!("{modifier}-alt-t"), CloseOtherTabs, context),
-        KeyBinding::new(&format!("{modifier}-shift-]"), NextTab, context),
-        KeyBinding::new(&format!("{modifier}-}}"), NextTab, context),
-        KeyBinding::new(&format!("{modifier}-shift-["), PreviousTab, context),
-        KeyBinding::new(&format!("{modifier}-{{"), PreviousTab, context),
-        KeyBinding::new(&format!("{modifier}-1"), ActivateTab(0), context),
-        KeyBinding::new(&format!("{modifier}-2"), ActivateTab(1), context),
-        KeyBinding::new(&format!("{modifier}-3"), ActivateTab(2), context),
-        KeyBinding::new(&format!("{modifier}-4"), ActivateTab(3), context),
-        KeyBinding::new(&format!("{modifier}-5"), ActivateTab(4), context),
-        KeyBinding::new(&format!("{modifier}-6"), ActivateTab(5), context),
-        KeyBinding::new(&format!("{modifier}-7"), ActivateTab(6), context),
-        KeyBinding::new(&format!("{modifier}-8"), ActivateTab(7), context),
-        KeyBinding::new(&format!("{modifier}-9"), ActivateTab(-1), context),
-        KeyBinding::new(&format!("{modifier}-shift-up"), PreviousSession, context),
-        KeyBinding::new(&format!("{modifier}-shift-down"), NextSession, context),
-        KeyBinding::new(&format!("{modifier}-up"), PreviousSessionInTab, context),
-        KeyBinding::new(&format!("{modifier}-down"), NextSessionInTab, context),
-        KeyBinding::new(&format!("{modifier}-shift-left"), PreviousProject, context),
-        KeyBinding::new(&format!("{modifier}-shift-right"), NextProject, context),
-        KeyBinding::new(&format!("{modifier}-alt-shift-left"), MoveProjectBack, context),
-        KeyBinding::new(&format!("{modifier}-alt-shift-right"), MoveProjectForward, context),
-        KeyBinding::new(&format!("{modifier}-."), SwitchModel, context),
-        KeyBinding::new(&format!("{modifier}-shift-b"), ToggleRightPanel, context),
-        KeyBinding::new(&format!("{modifier}-d"), SplitRight, context),
-        KeyBinding::new(&format!("{modifier}-j"), ToggleTerminal, context),
-        KeyBinding::new(&format!("{modifier}-shift-j"), SplitTerminal, context),
-        KeyBinding::new(&format!("{modifier}-`"), NewTerminal, context),
-        // Switch between the original two-sidebar layout and the new layout.
-        KeyBinding::new(&format!("{modifier}-shift-l"), ToggleLayout, context),
-        // Switch the Focused layout between its rounded and boxy workspace.
-        KeyBinding::new(&format!("{modifier}-alt-l"), ToggleWorkspaceStyle, context),
-        KeyBinding::new(&format!("{modifier}-shift-d"), SplitDown, context),
-        KeyBinding::new(&format!("{modifier}-="), ZoomIn, context),
-        KeyBinding::new(&format!("{modifier}-+"), ZoomIn, context),
-        KeyBinding::new(&format!("{modifier}--"), ZoomOut, context),
-        KeyBinding::new(&format!("{modifier}-0"), ResetZoom, context),
-        KeyBinding::new(&format!("{modifier}-shift-r"), Reload, context),
-        KeyBinding::new(&format!("{modifier}-alt-left"), FocusPaneLeft, context),
-        KeyBinding::new(&format!("{modifier}-alt-right"), FocusPaneRight, context),
-        KeyBinding::new(&format!("{modifier}-alt-up"), FocusPaneUp, context),
-        KeyBinding::new(&format!("{modifier}-alt-down"), FocusPaneDown, context),
-        KeyBinding::new("ctrl-tab", NextTab, context),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, context),
-        KeyBinding::new("tab", FocusNext, context),
-        KeyBinding::new("shift-tab", FocusPrevious, context),
-    ]);
-    #[cfg(target_os = "macos")]
-    cx.bind_keys([KeyBinding::new("cmd-l", FocusPrompt, context)]);
-}
+pub(crate) use shortcuts::bind_keys;
 
 /// Windows has no caption of its own (`appears_transparent`), so the app
 /// draws the window controls. Test windows keep the captionless geometry
@@ -705,6 +541,8 @@ pub(crate) struct Shell {
     app_results: HashMap<(i64, String), (String, Result<serde_json::Value, String>)>,
     app_pending: HashSet<(i64, String)>,
     orchestrations: HashMap<i64, orchestration::Run>,
+    /// The native Swarm's engine thread and what it knows of sessions.
+    swarm: swarm::State,
     /// Each lead's last orchestration, whose agents hang under it in the sidebar.
     orchestration_summaries: HashMap<i64, natsu_core::orchestration::Summary>,
     /// Sessions an /operator thread started, by the session that started them.
@@ -997,6 +835,11 @@ impl Shell {
         let metadata: Vec<_> = summaries.iter().map(|s| (s.id, s.cwd.clone())).collect();
         let workspace = Workspace::restore(saved.as_deref(), &metadata, &cwd);
         natsu_core::cli::initialize(&workspace.preferences.binary_paths);
+        crate::swarm::catalog::Preferences::install(
+            store.clone(),
+            workspace.desktop_preferences_metadata.as_ref(),
+            cx,
+        );
         let latest_state = Arc::new(Mutex::new(serde_json::to_string(&workspace).unwrap()));
         let quit_state = latest_state.clone();
         let quit_store = store.clone();
@@ -1040,6 +883,7 @@ impl Shell {
                     .update(cx, |this, cx| {
                         this.poll_reminders(cx);
                         this.poll_automations(cx);
+                        this.swarm_forget_deleted();
                         this.update_chat_visibility(cx);
                         if this.workspace.sidebar_visible {
                             this.notify_sidebar(cx);
@@ -1109,6 +953,7 @@ impl Shell {
             app_results: HashMap::new(),
             app_pending: HashSet::new(),
             orchestrations: HashMap::new(),
+            swarm: Default::default(),
             orchestration_summaries: sidebar_metadata.orchestrations,
             started_by: sidebar_metadata.started_by,
             rails: Default::default(),
@@ -1380,6 +1225,7 @@ impl Shell {
         this.monos = Some(monos);
         this.bind_notices(cx);
         this.init_app_bridge(cx);
+        this.init_swarm(cx);
         for summary in summaries {
             if this
                 .monos
@@ -1492,9 +1338,7 @@ impl Shell {
             // the indexed working directory so those events cannot erase it.
             view.restore_worktree(worktree, None, cx);
             view.draft_hint = self.draft_sessions.contains(&id);
-            if let Some(bridge) = &self.app_bridge {
-                view.set_app_environment(bridge.environment(id));
-            }
+            view.set_app_environment(self.session_environment(id));
             view.set_project_appearance(appearance, cx);
             view.transcript.update(cx, |transcript, cx| {
                 transcript.apply_preferences(&self.workspace.preferences, cx)
@@ -1514,6 +1358,7 @@ impl Shell {
                 }
                 this.sync_search_session(id, cx);
                 this.orchestration_session_changed(id, cx);
+                this.swarm_session_changed(id, cx);
                 this.automation_session_changed(id, cx);
                 this.sync_review_locks(cx);
                 this.refresh_session_mark(id, cx);
@@ -1547,6 +1392,7 @@ impl Shell {
                 }
             }));
         self.observe_orchestration(&view, id, cx);
+        self.observe_swarm(&view, id, cx);
         self.observe_session_folders(&view, id, cx);
         self.sessions.insert(id, view);
         if !self.order.contains(&id) {
@@ -2024,11 +1870,6 @@ impl Shell {
         self.sync_git(cx);
     }
     /// The active tab's review pane, created from its saved state.
-    fn unsaved_files(&self, cx: &App) -> bool {
-        self.reviews
-            .values()
-            .any(|pane| pane.read(cx).unsaved_files(cx))
-    }
     /// Steps the interface scale one notch up or down, or resets it with 0.
     fn step_ui_scale(&mut self, step: i32, cx: &mut Context<Self>) {
         use crate::settings::UI_SCALE_PERCENTS;
@@ -2064,120 +1905,6 @@ impl Shell {
                 crate::traffic_lights::pin(window, height);
             }
         });
-    }
-    /// The native stand-in for the web app's Reload: restart the process.
-    /// Unlike a webview reload this stops running agents and terminals, so it
-    /// always asks first.
-    fn request_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.quit_prompted {
-            return;
-        }
-        self.quit_prompted = true;
-        let detail = if self.unsaved_files(cx) {
-            tr("Running agents and terminals will stop, and unsaved file edits will be lost.")
-        } else {
-            tr("Running agents and terminals will stop.")
-        };
-        let answer = window.prompt(
-            gpui::PromptLevel::Warning,
-            tr("Reload Natsu Native?"),
-            Some(detail),
-            &[tr("Reload"), tr("Cancel")],
-            cx,
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            let answer = answer.await;
-            let _ = this.update(cx, |this, cx| {
-                this.quit_prompted = false;
-                if matches!(answer, Ok(0)) {
-                    crate::restart(cx);
-                }
-            });
-        })
-        .detach();
-    }
-    fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.unsaved_files(cx) {
-            crate::quit(cx);
-            return;
-        }
-        if self.quit_prompted {
-            return;
-        }
-        self.quit_prompted = true;
-        let answer = window.prompt(
-            gpui::PromptLevel::Warning,
-            tr("Quit with unsaved file edits?"),
-            Some(tr("Save your files before quitting to keep your changes.")),
-            &[tr("Quit Without Saving"), tr("Cancel")],
-            cx,
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            let answer = answer.await;
-            let _ = this.update(cx, |this, cx| {
-                this.quit_prompted = false;
-                if matches!(answer, Ok(0)) {
-                    crate::quit(cx);
-                }
-            });
-        })
-        .detach();
-    }
-    /// Creates Close to tray's icon while the preference is on and removes it
-    /// when it is turned off; otherwise brings its menu to the current
-    /// language. Runs at startup and on every preference change.
-    #[cfg(all(windows, not(test)))]
-    fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.workspace.preferences.close_to_tray {
-            if cx.has_global::<crate::TrayIcon>() {
-                drop(cx.remove_global::<crate::TrayIcon>());
-            }
-            return;
-        }
-        let labels = crate::tray::TrayLabels::current();
-        if let Some(icon) = cx.try_global::<crate::TrayIcon>() {
-            icon.tray.set_labels(labels);
-            return;
-        }
-        match crate::tray::new(labels) {
-            Ok((tray, events)) => {
-                let task = cx.spawn_in(window, async move |this, cx| {
-                    while let Ok(event) = events.recv().await {
-                        let handled = this
-                            .update_in(cx, |this, window, cx| this.tray_event(event, window, cx));
-                        if handled.is_err() {
-                            break;
-                        }
-                    }
-                });
-                cx.set_global(crate::TrayIcon {
-                    tray,
-                    _events: task,
-                });
-            }
-            Err(error) => eprintln!("Cannot show the tray icon: {error}"),
-        }
-    }
-    #[cfg(all(windows, not(test)))]
-    fn tray_event(
-        &mut self,
-        event: crate::tray::TrayEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match event {
-            crate::tray::TrayEvent::Show => tray_window::show(window, cx),
-            // Like the global shortcut: the composer opens over other apps
-            // and the workspace window stays where it is.
-            crate::tray::TrayEvent::QuickComposer => self.show_quick_composer(window, cx),
-            crate::tray::TrayEvent::Quit => {
-                // The unsaved-files prompt needs the window on screen.
-                if self.unsaved_files(cx) {
-                    tray_window::show(window, cx);
-                }
-                self.request_quit(window, cx);
-            }
-        }
     }
     fn active_review(
         &mut self,
@@ -4733,28 +4460,6 @@ impl Shell {
             self.activate_session(id, window, cx);
         } else {
             self.create_session(self.default_choice(), true, cx);
-        }
-    }
-    /// Another launch of the app handed over its arguments: bring the window
-    /// back (from the tray on Windows) and open the folder it was given.
-    pub(crate) fn open_launch(
-        &mut self,
-        cwd: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(path) = cwd {
-            self.workspace.add_project(&path);
-            self.select_project(path, window, cx);
-        }
-        // On Windows the window may be hidden in the tray: show it first,
-        // outside this update, then activate it (tray_window::show does both).
-        #[cfg(all(windows, not(test)))]
-        tray_window::show(window, cx);
-        #[cfg(not(all(windows, not(test))))]
-        {
-            window.activate_window();
-            cx.activate(true);
         }
     }
     fn open_project(&mut self, cx: &mut Context<Self>) {
@@ -8945,61 +8650,9 @@ impl Render for Shell {
                         .unwrap_or_else(|| this.focus.clone());
                     window.focus(&target, cx);
                 }));
-            self.window_active = window.is_window_active();
-            self.observations
-                .push(cx.observe_window_activation(window, |this, window, cx| {
-                    this.window_active = window.is_window_active();
-                    this.refresh_notification_permission();
-                    cx.notify();
-                }));
-            self.start_native_notifications(cx);
+            self.observe_notification_window(window, cx);
             self.check_github_star(false, cx);
-            // Close to tray's icon follows the preference and the language.
-            #[cfg(all(windows, not(test)))]
-            {
-                // After this frame: creating the icon starts a thread and waits for it.
-                cx.defer_in(window, |this, window, cx| this.sync_tray(window, cx));
-                self.observations
-                    .push(cx.observe_global_in::<crate::settings::Preferences>(
-                        window,
-                        |this, window, cx| this.sync_tray(window, cx),
-                    ));
-            }
-            let shell = cx.entity().downgrade();
-            window.on_window_should_close(cx, move |window, cx| {
-                shell
-                    .update(cx, |shell, cx| {
-                        shell.save_window_state(window, cx);
-                        // The tray icon is the way back, so hide only while it exists.
-                        #[cfg(all(windows, not(test)))]
-                        if shell.workspace.preferences.close_to_tray
-                            && cx.has_global::<crate::TrayIcon>()
-                            && !shell.unsaved_files(cx)
-                            && tray_window::hide()
-                        {
-                            return false;
-                        }
-                        #[cfg(all(target_os = "macos", not(test)))]
-                        if shell.workspace.preferences.close_to_tray
-                            && shell.workspace.preferences.mono_menu_bar_icon
-                            && shell
-                                .monos
-                                .as_ref()
-                                .is_some_and(|m| !m.read(cx).roster.monos.is_empty())
-                            && !shell.unsaved_files(cx)
-                        {
-                            crate::traffic_lights::hide(window);
-                            return false;
-                        }
-                        if shell.unsaved_files(cx) {
-                            shell.request_quit(window, cx);
-                            false
-                        } else {
-                            true
-                        }
-                    })
-                    .unwrap_or(true)
-            });
+            self.install_window_lifecycle(window, cx);
             self.observations
                 .push(cx.observe_window_activation(window, |this, window, cx| {
                     if !window.is_window_active() {
@@ -9146,340 +8799,7 @@ impl Render for Shell {
                     }
                 }),
             )
-            .on_action(
-                cx.listener(|this, _: &crate::Quit, window, cx| this.request_quit(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &GoToFile, window, cx| {
-                    this.open_quick_open(false, window, cx)
-                }),
-            )
-            .on_action(cx.listener(|this, _: &OpenCommandPalette, window, cx| {
-                this.open_quick_open(true, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
-                this.open_settings(crate::settings::Section::General, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &OpenInbox, window, cx| this.open_inbox(window, cx)))
-            .on_action(cx.listener(|this, _: &OpenNotes, window, cx| this.open_notes(window, cx)))
-            .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| {
-                this.notification_state
-                    .updater
-                    .update(cx, |updater, cx| updater.check(true, cx));
-            }))
-            .on_action(|_: &MinimizeWindow, window, _| window.minimize_window())
-            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.step_ui_scale(1, cx)))
-            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.step_ui_scale(-1, cx)))
-            .on_action(cx.listener(|this, _: &ResetZoom, _, cx| this.step_ui_scale(0, cx)))
-            .on_action(cx.listener(|this, _: &Reload, window, cx| this.request_reload(window, cx)))
-            .on_action(cx.listener(|this, _: &SidebarAppearance, window, cx| {
-                this.open_settings(crate::settings::Section::Appearance, window, cx)
-            }))
-            .on_action(|_: &About, window, cx| {
-                let detail = tr_fmt(
-                    "Version {version}",
-                    &[("version", &crate::notifications::updater::version())],
-                );
-                drop(window.prompt(
-                    gpui::PromptLevel::Info,
-                    "Natsu Native",
-                    Some(&detail),
-                    &[tr("OK")],
-                    cx,
-                ));
-            })
-            .on_action(|_: &ZoomWindow, window, _| window.zoom_window())
-            .on_action(
-                cx.listener(|this, _: &session_groups::RenameSidebarItem, window, cx| {
-                    this.rename_sidebar_item(window, cx)
-                }),
-            )
-            .on_action(cx.listener(|this, _: &NewCodex, window, cx| {
-                // ⌘T in the focused dock opens another terminal there.
-                if this.dock_focused(window, cx).is_some() {
-                    this.new_terminal(window, cx);
-                } else {
-                    this.new_chat(cx);
-                }
-            }))
-            .on_action(
-                cx.listener(|this, _: &crate::file_editor::ToggleAutosave, _, cx| {
-                    this.workspace.preferences.autosave = !this.workspace.preferences.autosave;
-                    this.apply_preferences(cx);
-                    this.persist(cx);
-                    cx.notify();
-                }),
-            )
-            .on_action(cx.listener(|this, _: &NewClaude, _, cx| this.create(Kind::Claude, cx)))
-            .on_action(cx.listener(|this, _: &OpenProject, _, cx| this.open_project(cx)))
-            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                // A pinned tab stays put: ⌘W only closes what sits inside
-                // it, a dock terminal, a review file or one pane of a split.
-                let pinned = this.active_title_tab(cx).filter(|tab| this.tab_pinned(tab));
-                if pinned
-                    .as_ref()
-                    .is_some_and(|tab| !matches!(tab, TitleTab::Session(_)))
-                {
-                    return;
-                }
-                if let Some(view) = this.active_app_view.filter(|_| this.settings.is_none()) {
-                    if this.workspace.classic_layout {
-                        this.close_app_view(window, cx);
-                    } else {
-                        this.close_title_tabs(&[TitleTab::App(view)], None, window, cx);
-                    }
-                    return;
-                }
-                if this.search_page() {
-                    this.close_search_tab(window, cx);
-                    return;
-                }
-                if this.app_search.is_some() {
-                    this.close_app_search(window, cx);
-                    return;
-                }
-                if let Some(TitleTab::Mono { id, .. }) = this.active_title_tab(cx) {
-                    this.close_mono_tab(&id, window, cx);
-                    return;
-                }
-                // ⌘W in the focused dock closes its terminal.
-                if let Some(ix) = this.dock_focused(window, cx) {
-                    this.close_terminal(ix, window, cx);
-                    return;
-                }
-                // A focused review closes its tab first, as a focused file pane does.
-                if this.review_focused
-                    && let Some(review) = this.active_review(cx)
-                {
-                    review.update(cx, |r, cx| r.close_active(cx));
-                    return;
-                }
-                if let Some(id) = this.workspace.active {
-                    if pinned.is_some()
-                        && !this
-                            .workspace
-                            .tab_of(id)
-                            .is_some_and(|tab| this.workspace.layout(tab).is_split())
-                    {
-                        return;
-                    }
-                    // Close Pane (⌘W) in a split; the whole tab otherwise.
-                    this.close_pane(id, window, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle(1, window, cx)))
-            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| this.cycle(-1, window, cx)))
-            .on_action(cx.listener(|this, _: &VisitBack, window, cx| this.visit(-1, window, cx)))
-            .on_action(cx.listener(|this, _: &VisitForward, window, cx| this.visit(1, window, cx)))
-            .on_action(cx.listener(|this, _: &CloseAllTabs, window, cx| {
-                // An empty strip can still have a new-tab request in flight.
-                this.navigation_revision += 1;
-                // Pins survive the bulk closes, as in the tab menu.
-                this.close_title_tabs(&this.strip_tabs(cx), None, window, cx);
-                if !this.mono_active(cx) {
-                    this.ensure_project_session(window, cx);
-                }
-            }))
-            .on_action(
-                cx.listener(|this, _: &CloseOtherTabs, window, cx| {
-                    this.close_other_tabs(window, cx)
-                }),
-            )
-            .on_action(cx.listener(|this, action: &ActivateTab, window, cx| {
-                this.activate_tab(action.0, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &PreviousSession, window, cx| {
-                this.step_session(-1, false, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &NextSession, window, cx| {
-                this.step_session(1, false, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &PreviousSessionInTab, window, cx| {
-                this.step_session(-1, true, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &NextSessionInTab, window, cx| {
-                this.step_session(1, true, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &PreviousProject, window, cx| {
-                this.step_project(-1, window, cx)
-            }))
-            .on_action(
-                cx.listener(|this, _: &NextProject, window, cx| this.step_project(1, window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &MoveProjectBack, _, cx| this.move_current_project(-1, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &MoveProjectForward, _, cx| this.move_current_project(1, cx)),
-            )
-            .on_action(cx.listener(|this, _: &SwitchModel, window, cx| {
-                if let Some(view) = this.workspace.active.and_then(|id| this.sessions.get(&id)) {
-                    view.update(cx, |v, cx| v.toggle_recent_models(window, cx));
-                }
-            }))
-            .on_action(cx.listener(|this, _: &DismissMenu, window, cx| {
-                if this.cancel_project_rail_drag(cx) || this.cancel_space_drag(cx) {
-                    return;
-                }
-                if this.cancel_classic_sidebar_tab(cx) {
-                    return;
-                }
-                if this.remote_project_picker.is_some() {
-                    this.close_remote_project(window, cx);
-                    return;
-                }
-                if this.quick_open.is_some() {
-                    this.close_quick_open(window, cx);
-                    return;
-                }
-                if this.app_search.is_some() {
-                    this.close_app_search(window, cx);
-                    return;
-                }
-                if this.link_dialog.is_some() {
-                    this.close_link_dialog(window, cx);
-                    return;
-                }
-                if this.action_dialog.is_some() {
-                    this.close_action_dialog(window, cx);
-                    return;
-                }
-                if let Some(settings) = this.settings.clone() {
-                    if !settings.update(cx, |s, cx| s.dismiss_transient(window, cx)) {
-                        this.close_settings(window, cx);
-                    }
-                    return;
-                }
-                if let Some(monos) = this.monos.clone()
-                    && monos.update(cx, |m, cx| m.dismiss_settings(window, cx))
-                {
-                    return;
-                }
-                if this.app_view_open() {
-                    this.close_app_view(window, cx);
-                    return;
-                }
-                if this.session_preview.is_some() {
-                    this.close_preview(cx);
-                    return;
-                }
-                if this.peek_open() && this.menu.is_none() {
-                    this.set_peek(false, cx);
-                    return;
-                }
-                if this.menu.is_none()
-                    && this.right_panel_shown(cx)
-                    && !this.mono_active(cx)
-                    && let Some(panel) = &this.right_panel
-                    && panel.read(cx).tab() == crate::right_panel::RightTab::Files
-                {
-                    let explorer = panel.read(cx).explorer.clone();
-                    if explorer.update(cx, |explorer, cx| explorer.close_search(window, cx)) {
-                        cx.stop_propagation();
-                        return;
-                    }
-                }
-                // `Session: Stop` when no menu is open to close.
-                if this.menu.is_none()
-                    && let Some(view) = this.workspace.active.and_then(|id| this.sessions.get(&id))
-                {
-                    view.update(cx, |v, cx| v.stop_if_busy(cx));
-                }
-                this.close_menu(cx);
-                this.tab_drag = None;
-                this.folder_drag = None;
-                this.cancel_pane_drag(cx);
-                this.pane_sash = None;
-                this.invalidate_chrome(cx);
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
-                this.toggle_primary_sidebar(window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleRightPanel, window, cx| {
-                if this.workspace.classic_layout {
-                    this.toggle_sidebar(window, cx)
-                } else {
-                    this.toggle_right_panel(window, cx)
-                }
-            }))
-            .on_action(cx.listener(|this, _: &SearchFiles, window, cx| {
-                if this.app_view_open() || this.settings.is_some() || this.mono_active(cx) {
-                    return;
-                }
-                this.close_app_search(window, cx);
-                this.ensure_right_panel(window, cx);
-                if this.workspace.classic_layout {
-                    this.select_classic_sidebar_tab(
-                        classic_sidebar::ClassicSidebarTab::Files,
-                        window,
-                        cx,
-                    );
-                    let explorer = this.right_panel.as_ref().unwrap().read(cx).explorer.clone();
-                    explorer.update(cx, |explorer, cx| explorer.open_search(window, cx));
-                    return;
-                }
-                this.set_right_panel_open(true, window, cx);
-                if let Some(panel) = &this.right_panel {
-                    let explorer = panel.read(cx).explorer.clone();
-                    panel.update(cx, |panel, cx| {
-                        panel.select(crate::right_panel::RightTab::Files, cx)
-                    });
-                    explorer.update(cx, |explorer, cx| explorer.open_search(window, cx));
-                }
-            }))
-            .on_action(
-                cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &FocusPrompt, window, cx| this.focus_prompt(window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &ToggleTerminal, window, cx| {
-                // Title bar terminals open a new tab each time.
-                if this.terminal_in_title() {
-                    this.new_title_terminal(window, cx)
-                } else {
-                    this.toggle_terminal(window, cx)
-                }
-            }))
-            .on_action(
-                cx.listener(|this, _: &NewTerminal, window, cx| this.new_terminal(window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &SplitTerminal, window, cx| {
-                // Title bar terminals split beside the focused pane; the dock
-                // and panel placements have no pane to split, so add a tab.
-                if this.terminal_in_title() {
-                    this.split_title_terminal(window, cx)
-                } else {
-                    this.new_terminal(window, cx)
-                }
-            }))
-            .on_action(cx.listener(|this, _: &ToggleLayout, _, cx| this.toggle_layout(cx)))
-            .on_action(
-                cx.listener(|this, _: &ToggleWorkspaceStyle, _, cx| {
-                    this.toggle_workspace_style(cx)
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &SplitRight, _, cx| this.split_session(SplitDir::Right, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SplitDown, _, cx| this.split_session(SplitDir::Down, cx)),
-            )
-            .on_action(cx.listener(|this, _: &FocusPaneLeft, window, cx| {
-                this.focus_neighbor(Edge::Left, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FocusPaneRight, window, cx| {
-                this.focus_neighbor(Edge::Right, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FocusPaneUp, window, cx| {
-                this.focus_neighbor(Edge::Top, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FocusPaneDown, window, cx| {
-                this.focus_neighbor(Edge::Bottom, window, cx)
-            }))
-            .on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
-            .on_action(|_: &FocusPrevious, window, cx| window.focus_prev(cx))
+            .map(|root| Self::workspace_actions(root, cx))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 if let Some(monos) = &this.monos {
                     monos.update(cx, |m, cx| m.move_rail_drag(event, cx));

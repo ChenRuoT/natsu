@@ -38,6 +38,15 @@ pub(super) struct Shared {
     read_only: bool,
 }
 
+impl Shared {
+    pub(super) fn has_column(&self, name: &str) -> bool {
+        self.columns.contains(name)
+    }
+    pub(super) fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+}
+
 /// A revision guard, rather than another owned copy of every rich source block.
 /// Keep this small guard even when a view releases its history: pending writes
 /// must still refuse a source edit made by another window.
@@ -208,7 +217,8 @@ pub(super) fn project_turns(
 
 impl Store {
     /// Open the same sessions, notes and reminders as the desktop app. Only a
-    /// brand-new file gets a schema; existing schema/data is not migrated.
+    /// brand-new file gets the full schema; an existing one is never migrated
+    /// and only gains the team tables the desktop app restores on every open.
     pub fn open_natsu(path: &Path) -> Result<Self, String> {
         Self::open_shared(path, false, None)
     }
@@ -278,6 +288,11 @@ impl Store {
                 ));
             }
         }
+        if !read_only {
+            // The tables the desktop app restores on every open, so Swarm and
+            // the team sidebar work on a file only GPUI has opened since.
+            super::teams::ensure_shared_schema(&conn, &columns)?;
+        }
         let (extras, extras_db) = settings::open(path, read_only)?;
         let store = Self {
             conn,
@@ -308,6 +323,10 @@ impl Store {
             store.shared_register(&sql(id)?)?;
         }
         drop(query);
+        // A removal a crash interrupted, here or in the desktop app.
+        if let Err(error) = store.reconcile_worktree_removals() {
+            eprintln!("Worktree removal recovery will retry on the next launch: {error}");
+        }
         Ok(store)
     }
     pub fn uses_natsu_schema(&self) -> bool {
@@ -496,7 +515,15 @@ impl Store {
         shared.extras.borrow_mut().insert(key.into(), value.into());
         Ok(())
     }
+    /// Every listable session, team members included: the native shell keeps
+    /// Orchestrator workers and swarm members on their lead's rail itself, and
+    /// must still be able to open them after a restart.
     pub(super) fn shared_sessions(&self) -> Result<Vec<Session>, String> {
+        self.shared_sessions_where(false)
+    }
+    /// `hide_team_members` drops sessions indexed in `orchestration_workers`,
+    /// as the desktop app's own session list does.
+    fn shared_sessions_where(&self, hide_team_members: bool) -> Result<Vec<Session>, String> {
         let columns = [
             "id",
             "title",
@@ -530,8 +557,20 @@ impl Store {
         if self.shared.as_ref().unwrap().columns.contains("inbox_ask") {
             filters.push("id NOT IN (SELECT id FROM sessions WHERE inbox_ask IS NOT NULL)".into());
         }
+        // Team members never recover hidden launches: the desktop list omits
+        // them, so their launches stay out of both sidebars.
+        let mut team = HashSet::new();
         if has_table(&self.conn, "orchestration_workers")? {
-            filters.push("id NOT IN (SELECT session_id FROM orchestration_workers)".into());
+            if hide_team_members {
+                filters.push("id NOT IN (SELECT session_id FROM orchestration_workers)".into());
+            } else {
+                let mut query = sql(self
+                    .conn
+                    .prepare("SELECT session_id FROM orchestration_workers"))?;
+                team = sql(query.query_map([], |r| r.get::<_, String>(0)))?
+                    .collect::<rusqlite::Result<_>>()
+                    .map_err(|e| e.to_string())?;
+            }
         }
         let mut query = sql(self.conn.prepare(&format!(
             "SELECT {columns} FROM sessions{index} WHERE {} ORDER BY updated_at DESC,id",
@@ -566,7 +605,9 @@ impl Store {
         // listed caller. The UI also checks project/worktree and Mono scope.
         let shown: HashMap<_, _> = result
             .iter()
-            .filter(|s| !hidden.contains(&s.id) && s.has_messages)
+            .filter(|s| {
+                !hidden.contains(&s.id) && s.has_messages && !team.contains(&originals[&s.id])
+            })
             .map(|s| (originals[&s.id].clone(), s.cwd.clone()))
             .collect();
         let shown_ids = shown.keys().cloned().collect();
@@ -1508,9 +1549,6 @@ impl Store {
             ("mono_turns", "session_id"),
             ("mono_transcripts", "session_id"),
             ("in_flight_sessions", "session_id"),
-            ("orchestration_workers", "session_id"),
-            ("orchestration_sidebar", "lead_id"),
-            ("orchestration_runs", "lead_id"),
         ] {
             if has_table(&self.conn, table)? {
                 sql(self.conn.execute(
@@ -1519,16 +1557,75 @@ impl Store {
                 ))?;
             }
         }
+        // Deleting a lead rewrites its workers' transcripts. A worker loaded
+        // in step with the database keeps a current revision guard, so its
+        // next save is not refused as an edit from another window.
+        let mut in_step = Vec::new();
+        for worker in self.transcript_workers(&original)? {
+            let Some(handle) = self.resolve_existing_session_id(&worker) else {
+                continue;
+            };
+            let guard = self
+                .shared
+                .as_ref()
+                .unwrap()
+                .snapshots
+                .borrow()
+                .get(&handle)
+                .copied();
+            if guard.is_some_and(|guard| {
+                self.shared_blocks(handle)
+                    .is_ok_and(|blocks| guard.matches(&blocks))
+            }) {
+                in_step.push(handle);
+            }
+        }
+        super::teams::forget_session(&self.conn, &original)?;
+        let mut guards = Vec::new();
+        for handle in in_step {
+            guards.push((handle, HistoryRevision::of(&self.shared_blocks(handle)?)));
+        }
         sql(self
             .conn
             .execute("DELETE FROM sessions WHERE id=?1", [original]))?;
         sql(tx.commit())?;
-        self.shared
-            .as_ref()
-            .unwrap()
-            .snapshots
+        let shared = self.shared.as_ref().unwrap();
+        shared.snapshots.borrow_mut().extend(guards);
+        shared.snapshots.borrow_mut().remove(&id);
+        shared.windows.borrow_mut().remove(&id);
+        shared.queues.borrow_mut().remove(&id);
+        shared.ids.borrow_mut().remove(&id);
+        self.shared_forget_settings(id)
+    }
+    /// The per-session sidecar keys `delete_rows` removes in a native store.
+    fn shared_forget_settings(&self, id: i64) -> Result<(), String> {
+        let shared = self.shared.as_ref().unwrap();
+        let keys = [
+            "agent",
+            "context",
+            "follow-up",
+            "started-by",
+            "orchestration",
+            "inbox-ask",
+            "automation",
+        ]
+        .map(|name| format!("{name}:{id}"));
+        let delivered = format!("mono-delivered:{id}:");
+        if let Some(conn) = &shared.extras_db {
+            let tx = sql(conn.unchecked_transaction())?;
+            for key in &keys {
+                sql(tx.execute("DELETE FROM settings WHERE key=?1", [key]))?;
+            }
+            sql(tx.execute(
+                "DELETE FROM settings WHERE substr(key,1,length(?1))=?1",
+                [&delivered],
+            ))?;
+            sql(tx.commit())?;
+        }
+        shared
+            .extras
             .borrow_mut()
-            .remove(&id);
+            .retain(|key, _| !keys.contains(key) && !key.starts_with(&delivered));
         Ok(())
     }
     pub(super) fn shared_detach_worktree(
@@ -1536,35 +1633,53 @@ impl Store {
         path: &str,
         main: &str,
     ) -> Result<Vec<(Session, Settings)>, String> {
-        let tx = sql(self.conn.unchecked_transaction())?;
-        let mut out = Vec::new();
-        for mut session in self.shared_sessions()? {
-            let mut settings = self.shared_agent(session.id)?.unwrap_or_default();
-            let execution = settings.worktree_cwd.as_deref().unwrap_or(&session.cwd);
-            if !crate::files::is_equal_or_inside(execution, path) {
-                continue;
+        // A savepoint, so `begin_worktree_removal` can journal and detach in
+        // one transaction, as the desktop app's `prepare_removal` does.
+        self.atomically(|| {
+            let in_flight = has_table(&self.conn, "in_flight_sessions")?;
+            let mut out = Vec::new();
+            for mut session in self.shared_sessions()? {
+                let mut settings = self.shared_agent(session.id)?.unwrap_or_default();
+                // Already detached by an earlier removal at this path (the
+                // desktop app's `WHERE worktree_removed = 0`).
+                if settings.worktree_removed {
+                    continue;
+                }
+                let execution = super::removal_execution(&settings, &session);
+                if !crate::files::is_equal_or_inside(execution, path) {
+                    continue;
+                }
+                settings.worktree_cwd = Some(execution.into());
+                settings.worktree_removed = true;
+                settings.revision += 1;
+                settings.new_worktree = false;
+                settings.worktree_base = None;
+                if crate::files::is_equal_or_inside(&session.cwd, path) {
+                    session.cwd = main.into();
+                }
+                session.provider_id = None;
+                // Everything the desktop app clears when it detaches.
+                self.shared_patch(
+                    session.id,
+                    &[
+                        ("cwd", json!(session.cwd)),
+                        ("provider_session_id", Value::Null),
+                        ("branch", Value::Null),
+                        ("context_used", Value::Null),
+                        ("context_window", Value::Null),
+                    ],
+                )?;
+                self.shared_save_agent_preferences(session.id, &settings)?;
+                if in_flight {
+                    sql(self.conn.execute(
+                        "DELETE FROM in_flight_sessions WHERE session_id = ?1",
+                        [self.persisted_session_id(session.id)?],
+                    ))?;
+                }
+                out.push((session, settings));
             }
-            settings.worktree_cwd = Some(execution.into());
-            settings.worktree_removed = true;
-            settings.revision += 1;
-            settings.new_worktree = false;
-            settings.worktree_base = None;
-            if crate::files::is_equal_or_inside(&session.cwd, path) {
-                session.cwd = main.into();
-            }
-            session.provider_id = None;
-            self.shared_patch(
-                session.id,
-                &[
-                    ("cwd", json!(session.cwd)),
-                    ("provider_session_id", Value::Null),
-                ],
-            )?;
-            self.shared_save_agent_preferences(session.id, &settings)?;
-            out.push((session, settings));
-        }
-        sql(tx.commit())?;
-        Ok(out)
+            Ok(out)
+        })
     }
     pub(super) fn shared_search(
         &self,
@@ -1580,7 +1695,8 @@ impl Store {
             .conn
             .progress_handler(2000, Some(move || flag.load(Ordering::Acquire))))?;
         let result = (|| {
-            let summaries = self.shared_sessions()?;
+            // Search lists chats, so team members stay out as in the desktop app.
+            let summaries = self.shared_sessions_where(true)?;
             let mut hits = Vec::new();
             let mut truncated = false;
             'sessions: for summary in summaries.iter().filter(|s| !s.archived && s.has_messages) {
