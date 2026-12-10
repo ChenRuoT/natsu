@@ -14,6 +14,7 @@ pub(crate) enum Command {
     Plan,
     Operator,
     Orchestrator,
+    Swarm,
 }
 impl Command {
     pub(crate) fn from_name(name: &str) -> Option<Self> {
@@ -22,6 +23,7 @@ impl Command {
             "plan" => Some(Self::Plan),
             "operator" => Some(Self::Operator),
             "orchestrator" => Some(Self::Orchestrator),
+            "swarm" => Some(Self::Swarm),
             _ => None,
         }
     }
@@ -31,6 +33,7 @@ impl Command {
             Self::Plan => "plan",
             Self::Operator => "operator",
             Self::Orchestrator => "orchestrator",
+            Self::Swarm => "swarm",
         }
     }
     pub(crate) fn icon(self) -> &'static str {
@@ -39,6 +42,7 @@ impl Command {
             Self::Plan => "ai-idea",
             Self::Operator => "cursor-magic",
             Self::Orchestrator => "share",
+            Self::Swarm => "message-multiple",
         }
     }
     pub(crate) fn color(self) -> Hsla {
@@ -54,6 +58,9 @@ impl Command {
             (Self::Operator, false) => 0x0069a8,
             (Self::Orchestrator, true) => 0xf6cfff,
             (Self::Orchestrator, false) => 0xa800b7,
+            // modeCommands.tsx: green-200 on dark, green-700 on light.
+            (Self::Swarm, true) => 0xb9f8cf,
+            (Self::Swarm, false) => 0x008236,
         })
         .into();
         if dark {

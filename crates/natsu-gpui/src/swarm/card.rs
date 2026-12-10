@@ -61,6 +61,9 @@ pub(crate) enum SwarmCommand {
     OpenMembers {
         run: String,
     },
+    /// Load the lead's saved swarms into the engine; one that was active
+    /// when Natsu stopped comes back paused, ready to resume.
+    Hydrate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -232,7 +235,6 @@ impl SwarmCard {
     }
 
     /// The engine's latest state of this card's swarm.
-    #[allow(dead_code)] // The shell's engine host calls it once wired in.
     pub(crate) fn set_run(&mut self, run: Option<SwarmRun>, cx: &mut Context<Self>) {
         if run.as_ref().map(|r| r.status) != self.run.as_ref().map(|r| r.status)
             && run

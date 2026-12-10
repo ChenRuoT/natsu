@@ -429,6 +429,11 @@ fn main() {
         }
         return;
     }
+    // A swarm lead's control client (`natsu swarm ACTION`, `natsu swarm mcp`
+    // for a Codex lead); it talks to the running app over loopback.
+    if cli_args.first().is_some_and(|a| a == "swarm") {
+        std::process::exit(natsu_core::control::client::run_swarm(&cli_args[1..]));
+    }
     if cli_args.first().is_some_and(|a| a == "app") {
         match natsu_core::mono::bridge::client(&cli_args[1..]) {
             Ok(value) => {

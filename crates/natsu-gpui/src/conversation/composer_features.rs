@@ -1080,6 +1080,7 @@ impl Conversation {
                         .cloned(),
                     None => runs.last().cloned(),
                 };
+                let run_present = run.is_some();
                 let (block_id, proposal) = match (saved, &run) {
                     (Some(saved), Some(run)) if run.id != saved.block_id => {
                         (run.id.clone(), proposal_for_run(run, author))
@@ -1097,8 +1098,202 @@ impl Conversation {
                     card
                 });
                 this.install_swarm_card(card, cx);
+                if run_present {
+                    cx.emit(SwarmEvent(crate::swarm::SwarmCommand::Hydrate));
+                }
             });
         })
         .detach();
+    }
+}
+
+/// What the native Swarm host needs from a lead's or member's conversation.
+impl Conversation {
+    /// The session as the engine sees it. `pending_turn`: the engine
+    /// submitted a turn this conversation has not started yet.
+    pub(crate) fn swarm_session_info(
+        &self,
+        id: String,
+        pending_turn: bool,
+        cx: &gpui::App,
+    ) -> natsu_core::swarm::SessionInfo {
+        use natsu_core::swarm::{PendingInput, PendingKind};
+        let pending = if let Some(approval) = self.approvals.front() {
+            Some(PendingInput {
+                kind: PendingKind::Approval,
+                request_id: crate::swarm::host::request_number(&approval.id),
+                label: approval.title.clone(),
+                detail: (!approval.detail.is_empty()).then(|| approval.detail.clone()),
+                questions: None,
+            })
+        } else {
+            self.questions.front().map(|(card, _)| {
+                let request = card.read(cx).request();
+                let questions = request
+                    .items
+                    .iter()
+                    .map(|item| {
+                        serde_json::json!({
+                            "id": item.id,
+                            "prompt": item.prompt,
+                            "multiple": item.multiple,
+                            "options": item.options.iter().map(|option| serde_json::json!({
+                                "id": option.id,
+                                "label": option.label,
+                                "description": option.description,
+                            })).collect::<Vec<_>>(),
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                PendingInput {
+                    kind: PendingKind::Question,
+                    request_id: crate::swarm::host::request_number(&request.id),
+                    label: request.title.clone(),
+                    detail: None,
+                    questions: Some(serde_json::Value::Array(questions)),
+                }
+            })
+        };
+        natsu_core::swarm::SessionInfo {
+            id,
+            cwd: self.summary.cwd.clone(),
+            worktree_cwd: self.settings.worktree_cwd.clone(),
+            branch: self.branch.clone(),
+            title: self.summary.title.clone(),
+            harness: self.summary.provider.clone(),
+            busy: self.busy || self.stopping || pending_turn,
+            queued: !self.follow_ups.state.messages.is_empty(),
+            context_percent: None,
+            pending,
+        }
+    }
+
+    /// A managed turn is over once nothing of it is still running or saving.
+    pub(crate) fn swarm_turn_settled(&self) -> bool {
+        !self.busy && !self.stopping
+    }
+
+    /// How the last turn ended, with the reply it gave.
+    pub(crate) fn swarm_outcome(&self, cx: &gpui::App) -> natsu_core::swarm::TurnOutcome {
+        if self.status != "Ready" {
+            return natsu_core::swarm::TurnOutcome::failed(self.status.clone());
+        }
+        let rows = self.transcript.read(cx).source_rows();
+        let start = rows.iter().rposition(|row| row.role == "user").unwrap_or(0);
+        let text: Vec<&str> = rows[start..]
+            .iter()
+            .filter(|row| row.role == "assistant" && !row.text.trim().is_empty())
+            .map(|row| row.text.as_str())
+            .collect();
+        natsu_core::swarm::TurnOutcome::completed(text.join("\n\n"))
+    }
+
+    /// The lead answers a member's approval.
+    pub(crate) fn swarm_respond(&mut self, request: i64, allow: bool, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .approvals
+            .iter()
+            .find(|approval| crate::swarm::host::request_number(&approval.id) == request)
+            .map(|approval| approval.id.clone())
+        else {
+            return;
+        };
+        let decision = if allow {
+            natsu_core::agent::Decision::Allow
+        } else {
+            natsu_core::agent::Decision::Deny
+        };
+        self.decide_notification_request(&id, decision, cx);
+    }
+
+    /// The lead answers a member's question, by question and option IDs.
+    pub(crate) fn swarm_answer(
+        &mut self,
+        request: i64,
+        reply: natsu_core::swarm::QuestionReply,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(card) = self
+            .questions
+            .iter()
+            .map(|(card, _)| card.clone())
+            .find(|card| crate::swarm::host::request_number(card.read(cx).id()) == request)
+        else {
+            return;
+        };
+        let answers = match reply {
+            natsu_core::swarm::QuestionReply::Skipped => None,
+            natsu_core::swarm::QuestionReply::Answered(answers) => Some(
+                card.read(cx)
+                    .request()
+                    .items
+                    .iter()
+                    .map(|item| {
+                        answers
+                            .iter()
+                            .find(|(id, _)| *id == item.id)
+                            .map(|(_, chosen)| chosen.clone())
+                            .unwrap_or_default()
+                    })
+                    .collect(),
+            ),
+        };
+        card.update(cx, |card, cx| card.reply(answers, cx));
+    }
+
+    /// The lead's guidance for a member's turn in flight.
+    pub(crate) fn swarm_steer(&mut self, text: String, cx: &mut Context<Self>) {
+        let message = natsu_core::follow_up::Message {
+            id: format!("swarm-steer-{}", natsu_core::mono::new_id()),
+            text,
+            sent_at: Some(natsu_core::time::now_ms()),
+            steer: true,
+            ..Default::default()
+        };
+        let sent = self.controls.as_ref().is_some_and(|controls| {
+            controls
+                .send(natsu_core::agent::Control {
+                    id: message.id.clone(),
+                    decision: natsu_core::agent::Decision::Steer(message),
+                })
+                .is_ok()
+        });
+        if !sent {
+            self.status = tr("The provider disconnected before accepting this message").into();
+            cx.notify();
+        }
+    }
+
+    /// A swarm refuses this user turn (a member, a paused lead, a checkout
+    /// a member or a shared-folder swarm owns).
+    fn swarm_refusal(&self, cx: &gpui::App) -> Option<&'static str> {
+        if self.is_remote() {
+            return None;
+        }
+        let checkout = self
+            .settings
+            .worktree_cwd
+            .as_deref()
+            .unwrap_or(&self.summary.cwd);
+        let read_only = self.settings.plan || self.settings.access == AccessMode::ReadOnly;
+        crate::swarm::host::submission_error(cx, self.summary.id, checkout, read_only)
+    }
+
+    /// Refuse a user send a swarm does not allow; the typed text stays.
+    pub(super) fn refuse_for_swarm(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.swarm_selected {
+            return false;
+        }
+        let Some(error) = self.swarm_refusal(cx) else {
+            return false;
+        };
+        self.status = error.into();
+        cx.notify();
+        true
+    }
+
+    /// The lead's prompt carries the swarm's runtime while it leads one.
+    pub(super) fn swarm_lead_prompt(&self, text: &str, cx: &gpui::App) -> Option<String> {
+        crate::swarm::host::lead_prompt(cx, self.summary.id, &self.summary.provider, text)
     }
 }

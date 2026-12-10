@@ -457,6 +457,14 @@ pub(super) fn forget_session(conn: &Connection, session_id: &str) -> Result<(), 
     if has("swarm_runs")? {
         sql(forget_swarm_session(conn, session_id))?;
     }
+    // A native store keeps the lead's unstarted plan card beside its rows; a
+    // shared one keeps it in the sidecar (`Store::forget_swarm_card`).
+    if has("native_settings")? {
+        sql(conn.execute(
+            "DELETE FROM native_settings WHERE key = ?1",
+            [swarm_card_key(session_id)],
+        ))?;
+    }
     if workers_table {
         sql(conn.execute(
             "DELETE FROM orchestration_workers WHERE session_id = ?1 OR lead_id = ?1",
@@ -503,7 +511,68 @@ fn remove_task(run: &mut Value, session_id: &str) -> bool {
     true
 }
 
+/// The key of a lead's unstarted Swarm plan card in the app's settings (the
+/// GPUI card's `swarm_card_key`).
+fn swarm_card_key(lead: &str) -> String {
+    format!("natsu.swarm.card:{lead}")
+}
+
 impl Store {
+    /// Create a swarm member's session under the ID the engine gave it, or
+    /// return the one an earlier attempt created (`true` when new). A shared
+    /// store uses that ID as the row's own, as the desktop app does; a native
+    /// store keeps a numeric row and remembers which member it belongs to.
+    pub fn create_team_session(
+        &self,
+        id: &str,
+        provider: &str,
+        cwd: &str,
+    ) -> Result<(super::Session, bool), String> {
+        validate_id(id, "Member")?;
+        if self.shared.is_some() {
+            return self.shared_create_named(provider, cwd, id);
+        }
+        if let Some(existing) = self.team_session(id) {
+            return self
+                .sessions()?
+                .into_iter()
+                .find(|session| session.id == existing)
+                .map(|session| (session, false))
+                .ok_or_else(|| "The member's session was removed".into());
+        }
+        let transaction = sql(self.conn.unchecked_transaction())?;
+        let session = self.create(provider, cwd)?;
+        self.save_setting(&format!("team-session:{id}"), &session.id.to_string())?;
+        sql(transaction.commit())?;
+        Ok((session, true))
+    }
+
+    /// The handle of a lead or member session by its persisted (engine) ID,
+    /// if the session still exists.
+    pub fn team_session(&self, id: &str) -> Option<i64> {
+        if self.shared.is_some() {
+            return self.resolve_existing_session_id(id);
+        }
+        let handle = match self.setting(&format!("team-session:{id}")).ok()? {
+            Some(raw) => raw.parse().ok()?,
+            None => id.parse().ok()?,
+        };
+        self.team_session_exists(handle)
+            .unwrap_or(false)
+            .then_some(handle)
+    }
+
+    /// Drop a deleted lead's unstarted plan card. A native store already
+    /// removed it with the session; the shared sidecar is cleared here.
+    pub fn forget_swarm_card(&self, lead: &str) -> Result<(), String> {
+        let key = swarm_card_key(lead);
+        if self.setting(&key)?.is_some_and(|value| !value.is_empty()) {
+            // The sidecar has no delete; an empty card reads as none.
+            self.save_setting(&key, "")?;
+        }
+        Ok(())
+    }
+
     /// Save a swarm's JSON document (`swarm_save`). `id` and `lead` are
     /// persisted ids (see [`Store::persisted_session_id`]); the document's
     /// `id`/`leadId` must match, it may be at most [`MAX_SWARM_STATE`] bytes,
@@ -661,3 +730,36 @@ impl Store {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod member_session_tests {
+    use super::*;
+
+    #[test]
+    fn members_keep_their_engine_ids_and_deleted_leads_drop_their_plan_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("native.db")).unwrap();
+        let (member, created) = store
+            .create_team_session("member-1", "codex", "/repo")
+            .unwrap();
+        assert!(created);
+        let (again, created) = store
+            .create_team_session("member-1", "codex", "/repo")
+            .unwrap();
+        assert!(!created);
+        assert_eq!(again.id, member.id);
+        assert_eq!(store.team_session("member-1"), Some(member.id));
+        assert!(store
+            .create_team_session("bad id", "codex", "/repo")
+            .is_err());
+
+        let lead = store.create("codex", "/repo").unwrap();
+        let key = swarm_card_key(&lead.id.to_string());
+        store.save_setting(&key, "{}").unwrap();
+        store.delete(lead.id).unwrap();
+        assert_eq!(store.setting(&key).unwrap(), None);
+
+        store.delete(member.id).unwrap();
+        assert_eq!(store.team_session("member-1"), None);
+    }
+}

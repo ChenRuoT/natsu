@@ -961,6 +961,9 @@ impl Conversation {
         if self.input.read(cx).is_composing() {
             return;
         }
+        if self.refuse_for_swarm(cx) {
+            return;
+        }
         let raw = self
             .input
             .update(cx, |i, cx| i.take(cx))
@@ -1173,6 +1176,10 @@ impl Conversation {
             settings.plan = true;
             settings.operator = false;
             self.app_read_only = true;
+        } else if let Some(prepared) =
+            self.swarm_lead_prompt(settings.prepared_prompt.as_deref().unwrap_or(&prompt), cx)
+        {
+            settings.prepared_prompt = Some(prepared);
         }
         settings.disable_claude_hooks = cx
             .try_global::<crate::settings::Preferences>()
@@ -2826,6 +2833,8 @@ impl Conversation {
         let radius = COMPOSER_RADIUS;
         let command = if self.follow_ups.draft_selected {
             Some(input::Command::Draft)
+        } else if self.swarm_selected {
+            Some(input::Command::Swarm)
         } else if self.settings.orchestrator {
             Some(input::Command::Orchestrator)
         } else if self.settings.plan {
