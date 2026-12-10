@@ -265,3 +265,30 @@ fn claude_entrypoint_label_is_opt_in_for_every_profile() {
         assert_eq!(label(false, &profile), Some("sdk-cli".into()));
     }
 }
+
+#[test]
+fn home_prefers_the_platform_variable_and_skips_empty_values() {
+    use std::{collections::HashMap, ffi::OsString};
+    let home = |vars: &[(&str, &str)]| {
+        let vars: HashMap<String, OsString> = vars
+            .iter()
+            .map(|(k, v)| (k.to_string(), OsString::from(v)))
+            .collect();
+        home_from(|key| vars.get(key).cloned())
+    };
+    let both = home(&[("HOME", "/c/Users/x"), ("USERPROFILE", "C:/Users/x")]);
+    #[cfg(windows)]
+    assert_eq!(both, Some(PathBuf::from("C:/Users/x")));
+    #[cfg(not(windows))]
+    assert_eq!(both, Some(PathBuf::from("/c/Users/x")));
+    assert_eq!(
+        home(&[("HOME", ""), ("USERPROFILE", "/u")]),
+        Some(PathBuf::from("/u"))
+    );
+    assert_eq!(
+        home(&[("HOME", "/h"), ("USERPROFILE", "")]),
+        Some(PathBuf::from("/h"))
+    );
+    assert_eq!(home(&[("HOME", ""), ("USERPROFILE", "")]), None);
+    assert_eq!(home(&[]), None);
+}

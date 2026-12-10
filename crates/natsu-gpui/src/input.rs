@@ -97,6 +97,11 @@ pub fn bind(cx: &mut App) {
         Copy,
         Some("TranscriptSelection"),
     )]);
+    cx.bind_keys([KeyBinding::new(
+        &format!("{selection_modifier}-c"),
+        Copy,
+        Some("SwarmSelection"),
+    )]);
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, Some("Composer")),
         KeyBinding::new("delete", Delete, Some("Composer")),

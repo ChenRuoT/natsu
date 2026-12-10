@@ -195,17 +195,20 @@ impl EventEmitter<AccountEvent> for Accounts {}
 impl Accounts {
     fn new(root: PathBuf, book: Book, store: Database, cx: &mut Context<Self>) -> Self {
         let clock = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_secs(30))
-                    .await;
+            for tick in 1u64.. {
+                cx.background_executor().timer(Duration::from_secs(5)).await;
                 if this
                     .update(cx, |this, cx| {
-                        let keys: Vec<_> = this.usage.keys().cloned().collect();
-                        for key in keys {
-                            this.refresh(key, false, cx);
+                        let synced = this.sync_claude_token_windows();
+                        if tick % 6 == 0 {
+                            let keys: Vec<_> = this.usage.keys().cloned().collect();
+                            for key in keys {
+                                this.refresh(key, false, cx);
+                            }
+                            cx.notify();
+                        } else if synced {
+                            cx.notify();
                         }
-                        cx.notify();
                     })
                     .is_err()
                 {
@@ -236,6 +239,43 @@ impl Accounts {
             picker: None,
             _clock: clock,
         }
+    }
+    /// A default Claude account signed in with a token gets its plan windows
+    /// only from the CLI's own stream; copy the latest into its snapshot.
+    fn sync_claude_token_windows(&mut self) -> bool {
+        let key = Key::new(Kind::Claude, self.profile(accounts::DEFAULT), None);
+        let Some(snapshot) = self
+            .usage
+            .get_mut(&key)
+            .and_then(|state| state.snapshot.as_mut())
+            .filter(|s| s.claude_auth == Some(usage::ClaudeAuth::OauthToken))
+        else {
+            return false;
+        };
+        let (windows, updated_at) = usage::claude_token_windows(usage::now_ms());
+        if windows == snapshot.windows {
+            return false;
+        }
+        snapshot.windows = windows;
+        if updated_at > 0 {
+            snapshot.updated_at = updated_at;
+        }
+        true
+    }
+    /// The identity to show for an account. A default Claude account that
+    /// signs in without claude.ai has none: the CLI's saved profile may
+    /// belong to an older browser login.
+    pub(crate) fn shown_identity(&self, kind: Kind, id: &str) -> Option<&accounts::Identity> {
+        let other_login = kind == Kind::Claude
+            && self
+                .usage
+                .get(&Key::new(kind, self.profile(id), None))
+                .and_then(|state| state.snapshot.as_ref())
+                .is_some_and(|s| s.claude_auth.is_some());
+        if other_login {
+            return None;
+        }
+        self.identities.get(&(kind, id.to_owned()))
     }
     pub(crate) fn profile(&self, id: &str) -> Profile {
         Profile::new(id, &self.root)
@@ -357,6 +397,13 @@ impl Accounts {
             return Status {
                 tone: Tone::Ready,
                 label: tr("Ready").into(),
+                detail: None,
+            };
+        }
+        if let Some(auth) = state.snapshot.as_ref().and_then(|s| s.claude_auth) {
+            return Status {
+                tone: Tone::Ready,
+                label: tr(auth.label()).into(),
                 detail: None,
             };
         }
@@ -767,6 +814,9 @@ impl Accounts {
         cx.notify();
     }
     fn invalidate(&mut self, kind: Kind, id: &str, cx: &mut Context<Self>) {
+        if kind == Kind::Claude && id == accounts::DEFAULT {
+            usage::clear_claude_token_windows();
+        }
         self.reset_actions
             .retain(|key, _| key.kind != kind || key.profile.id != id);
         self.identities.remove(&(kind, id.to_owned()));
@@ -918,5 +968,58 @@ mod tests {
             Key::new(Kind::Pi, Profile::default(), Some("anthropic/model")),
             Key::new(Kind::Pi, Profile::default(), Some("openai-codex/model"))
         );
+    }
+    #[gpui::test]
+    fn claude_token_logins_show_their_method_instead_of_a_sign_in(cx: &mut gpui::TestAppContext) {
+        let store = Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(Path::new(":memory:")).unwrap(),
+        ));
+        cx.update(|cx| install(store, cx));
+        let center = cx.update(|cx| get(cx).unwrap());
+        center.update(cx, |center, _| {
+            center.identities.insert(
+                (Kind::Claude, accounts::DEFAULT.into()),
+                accounts::Identity {
+                    email: Some("old@example.com".into()),
+                    ..Default::default()
+                },
+            );
+            let key = Key::new(Kind::Claude, center.profile(accounts::DEFAULT), None);
+            assert!(
+                center
+                    .shown_identity(Kind::Claude, accounts::DEFAULT)
+                    .is_some()
+            );
+            center
+                .usage
+                .entry(key.clone())
+                .or_default()
+                .complete(Ok(Snapshot {
+                    claude_auth: Some(usage::ClaudeAuth::ApiKey),
+                    ..Default::default()
+                }));
+            let status = center.status(Kind::Claude, accounts::DEFAULT);
+            assert!(status.tone == Tone::Ready);
+            assert_eq!(status.label, "Using API key");
+            assert!(
+                center
+                    .shown_identity(Kind::Claude, accounts::DEFAULT)
+                    .is_none()
+            );
+            // Only a token login takes streamed windows.
+            assert!(!center.sync_claude_token_windows());
+            center
+                .usage
+                .get_mut(&key)
+                .unwrap()
+                .snapshot
+                .as_mut()
+                .unwrap()
+                .claude_auth = Some(usage::ClaudeAuth::OauthToken);
+            assert_eq!(
+                center.status(Kind::Claude, accounts::DEFAULT).label,
+                "Signed in with Claude token"
+            );
+        });
     }
 }

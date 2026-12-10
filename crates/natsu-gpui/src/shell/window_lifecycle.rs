@@ -265,7 +265,8 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(path) = cwd {
+        // First-launch setup owns the project list until it ends.
+        if let Some(path) = cwd.filter(|_| self.onboarding.is_none()) {
             self.workspace.add_project(&path);
             self.select_project(path, window, cx);
         }

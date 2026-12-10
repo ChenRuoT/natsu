@@ -181,6 +181,13 @@ impl UsageFooter {
             cx.notify();
         }
     }
+    /// How the default Claude account signs in, when not through claude.ai.
+    fn claude_auth(&self) -> Option<usage::ClaudeAuth> {
+        self.cache[index(self.kind)]
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.claude_auth)
+    }
     fn display_percent(&self, used: f64) -> f64 {
         if self.show_remaining {
             100. - used
@@ -535,6 +542,9 @@ impl UsageFooter {
                                 .text_color(content(0.65))
                                 .child(if loading {
                                     tr("Loading usage…")
+                                } else if self.claude_auth() == Some(usage::ClaudeAuth::OauthToken)
+                                {
+                                    tr("Waiting for usage from a Claude session")
                                 } else if state.error.as_ref().is_some_and(|e| e.unavailable) {
                                     tr("Not connected")
                                 } else {
@@ -614,7 +624,11 @@ impl UsageFooter {
             .map(|a| a.label)
             .unwrap_or_else(|| tr("Removed account").into());
         let subtitle = center
-            .and_then(|center| center.update(cx, |center, cx| center.subtitle(kind, &id, cx)));
+            .and_then(|center| center.update(cx, |center, cx| center.subtitle(kind, &id, cx)))
+            .or_else(|| {
+                self.claude_auth()
+                    .map(|auth| div().truncate().child(tr(auth.label())))
+            });
         div()
             .id("usage-switch-account")
             .role(Role::Button)
@@ -848,6 +862,8 @@ impl Render for UsageFooter {
                 })
                 .collect::<Vec<_>>()
                 .join(" · ")
+        } else if let Some(auth) = self.claude_auth() {
+            tr(auth.label()).into()
         } else if state.fetching || state.error.is_none() {
             "···".into()
         } else if state.error.as_ref().is_some_and(|e| e.unavailable) {
@@ -858,6 +874,7 @@ impl Render for UsageFooter {
         let description = state
             .snapshot
             .as_ref()
+            .filter(|s| !s.windows.is_empty() || s.claude_auth.is_none())
             .map(|s| {
                 s.windows
                     .iter()
@@ -871,6 +888,7 @@ impl Render for UsageFooter {
                     .collect::<Vec<_>>()
                     .join(" · ")
             })
+            .or_else(|| self.claude_auth().map(|auth| tr(auth.label()).into()))
             .or_else(|| state.error.as_ref().map(|e| error_text(&e.message)))
             .unwrap_or_else(|| tr("Loading usage").into());
         let fetching = state.fetching;

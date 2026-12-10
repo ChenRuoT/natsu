@@ -182,7 +182,7 @@ impl Shell {
         self.layout_changed(cx);
         self.sync_settings(cx);
     }
-    pub(super) fn layout_changed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn layout_changed(&mut self, cx: &mut Context<Self>) {
         let classic = self.workspace.boxy_layout();
         if !self.workspace.classic_layout
             && let Some(view) = self.active_app_view

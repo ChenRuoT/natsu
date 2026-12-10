@@ -93,6 +93,7 @@ pub fn supports(kind: Kind) -> bool {
             | Kind::OpenCode
             | Kind::Pi
             | Kind::Omp
+            | Kind::Dsh
     )
 }
 pub fn prompt(message: &str) -> String {

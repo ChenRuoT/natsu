@@ -1,4 +1,5 @@
 //! Session storage. Desktop launches use Natsu's existing schema directly.
+mod antigravity_turns;
 mod app_access;
 mod contributions;
 mod managed_sessions;

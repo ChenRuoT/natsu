@@ -1,7 +1,7 @@
 //! AppearancePage, ChatBackgroundCard, workspace themes and AccentColorPicker.
 use crate::popover::{Align, Anchor, Side, popover};
 use crate::settings::{
-    SettingsEvent, SettingsView, SliderKind, preferences::UI_SCALE_PERCENTS,
+    Preferences, SettingsEvent, SettingsView, SliderKind, preferences::UI_SCALE_PERCENTS,
     widgets::secondary_button,
 };
 use crate::theme::*;
@@ -312,6 +312,20 @@ impl SettingsView {
                     &[("classic", tr("Classic")), ("focused", tr("Focused"))],
                     cx,
                     |_, value, cx| cx.emit(SettingsEvent::NewLayout(value == "focused")),
+                )],
+            ),
+            self.row(
+                Some("interface-font"),
+                false,
+                tr("Interface font"),
+                Some(tr("Set the font for the interface and conversation text.").into()),
+                vec![self.segmented(
+                    "interface-font",
+                    tr("Interface font"),
+                    p.ui_font(),
+                    &Preferences::UI_FONTS.map(|(value, label)| (value, tr(label))),
+                    cx,
+                    |this, v, cx| this.update(cx, |p| p.ui_font = v.into()),
                 )],
             ),
             self.row(

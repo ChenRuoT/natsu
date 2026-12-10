@@ -313,7 +313,7 @@ impl Accounts {
                 let id = account.id.clone();
                 let rename_id = id.clone();
                 let key = (kind, id.clone());
-                let identity = self.identities.get(&key);
+                let identity = self.shown_identity(kind, &id);
                 let status = self.status(kind, &id);
                 let subtitle = identity
                     .and_then(|i| i.email.clone().or(i.name.clone()))
@@ -541,7 +541,7 @@ impl Accounts {
     }
     /// ProviderAccountSubtitle: "Pro · email", the email blurred until clicked.
     pub(crate) fn subtitle(&self, kind: Kind, id: &str, cx: &mut Context<Self>) -> Option<Div> {
-        let identity = self.identities.get(&(kind, id.to_owned()))?;
+        let identity = self.shown_identity(kind, id)?;
         if identity.plan.is_none() && identity.email.is_none() {
             return None;
         }
@@ -621,10 +621,7 @@ impl Accounts {
             let active = account.id == selected;
             let id = account.id.clone();
             let project = project.to_owned();
-            let org = self
-                .identities
-                .get(&(kind, id.clone()))
-                .and_then(organization_tag);
+            let org = self.shown_identity(kind, &id).and_then(organization_tag);
             let windows = self
                 .usage
                 .get(&Key::new(kind, self.profile(&id), None))

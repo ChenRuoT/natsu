@@ -180,4 +180,25 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "未检测到可用的 Agent CLI，请先在 Agent CLI 中配置。",
     ),
     ("Checking available models…", "正在检查可用模型…"),
+    // Sends a running swarm refuses, shown before sending
+    (
+        "This agent is a Swarm member. Post to it on the Swarm board, or stop the swarm first.",
+        "此 Agent 是 Swarm 成员。请在 Swarm 看板上给它发帖，或先停止 Swarm。",
+    ),
+    (
+        "This worktree belongs to an active swarm member. Stop or finish the swarm before starting independent work here.",
+        "此工作树属于运行中的 Swarm 成员。请先停止或完成 Swarm，再在这里开始独立工作。",
+    ),
+    (
+        "Resume or stop the swarm before sending the lead another turn.",
+        "请先继续或停止 Swarm，再向主会话发送新的回合。",
+    ),
+    (
+        "Return the lead to its checkout or stop the swarm first.",
+        "请先让主会话回到它的检出，或停止 Swarm。",
+    ),
+    (
+        "This checkout has an active swarm in shared-folder mode. Stop it or switch to Plan mode before starting independent work.",
+        "此检出中有一个共享文件夹模式的 Swarm 正在运行。请先停止它或切换到计划模式，再开始独立工作。",
+    ),
 ];

@@ -6,6 +6,7 @@ pub(crate) mod board;
 pub(crate) mod card;
 pub(crate) mod catalog;
 pub(crate) mod host;
+pub(crate) mod selection;
 
 pub(crate) use card::{SwarmCard, SwarmCommand};
 

@@ -1048,6 +1048,13 @@ impl Protocol {
                 self.acp_next(stdin)?;
             }
             Stage::Prompt => {
+                // agy reports the turn's tokens on the prompt result, not as
+                // a session update.
+                if self.request.kind == Kind::Antigravity {
+                    if let Some(metrics) = turn_metrics(&result["usage"], &Value::Null) {
+                        events.push(Event::Metrics(metrics));
+                    }
+                }
                 if matches!(
                     self.request.kind,
                     Kind::Antigravity | Kind::Devin | Kind::Dsh
@@ -1496,19 +1503,17 @@ fn usage_events(update: &Value, events: &mut Vec<Event>) {
         .or_else(|| update.get("token_usage"))
         .unwrap_or(update);
     let number = |keys: &[&str]| keys.iter().find_map(|key| usage[*key].as_u64());
-    let meta = &update["_meta"];
-    let input = meta["cognition.ai/inputTokens"]
-        .as_u64()
-        .or_else(|| number(&["inputTokens", "input_tokens"]));
-    let output = meta["cognition.ai/outputTokens"]
-        .as_u64()
-        .or_else(|| number(&["outputTokens", "output_tokens"]));
-    let read = meta["cognition.ai/cachedReadTokens"]
-        .as_u64()
-        .or_else(|| number(&["cacheReadTokens", "cache_read_input_tokens"]));
-    let write = number(&["cacheWriteTokens", "cache_creation_input_tokens"]);
-    let used = number(&["totalTokens", "used", "usedTokens", "used_tokens"])
-        .or_else(|| input.zip(output).map(|(i, o)| i + o));
+    let metrics = turn_metrics(usage, &update["_meta"]);
+    let used = number(&["totalTokens", "used", "usedTokens", "used_tokens"]).or_else(|| {
+        let meta = &update["_meta"];
+        let input = meta["cognition.ai/inputTokens"]
+            .as_u64()
+            .or_else(|| number(&["inputTokens", "input_tokens"]));
+        let output = meta["cognition.ai/outputTokens"]
+            .as_u64()
+            .or_else(|| number(&["outputTokens", "output_tokens"]));
+        input.zip(output).map(|(i, o)| i + o)
+    });
     let window = number(&[
         "window",
         "size",
@@ -1520,17 +1525,45 @@ fn usage_events(update: &Value, events: &mut Vec<Event>) {
     if used.is_some() || window.is_some() {
         events.push(Event::Context { used, window });
     }
-    if input.is_some() || output.is_some() || read.is_some() || write.is_some() {
-        let total = input.unwrap_or(0) + read.unwrap_or(0) + write.unwrap_or(0);
-        events.push(Event::Metrics(TurnMetrics {
-            input_tokens: input.unwrap_or(0),
-            output_tokens: output.unwrap_or(0),
-            cache_read_tokens: read.unwrap_or(0),
-            cache_write_tokens: write.unwrap_or(0),
-            cache_hit_percent: ((read.is_some() || write.is_some()) && total > 0)
-                .then(|| read.unwrap_or(0) as f64 / total as f64 * 100.),
-        }));
+    if let Some(metrics) = metrics {
+        events.push(Event::Metrics(metrics));
     }
+}
+
+/// One turn's tokens from an ACP usage object. agy names its cache fields
+/// `cachedReadTokens`/`cachedWriteTokens`; Devin namespaces its own in `_meta`.
+fn turn_metrics(usage: &Value, meta: &Value) -> Option<TurnMetrics> {
+    let number = |keys: &[&str]| keys.iter().find_map(|key| usage[*key].as_u64());
+    let input = meta["cognition.ai/inputTokens"]
+        .as_u64()
+        .or_else(|| number(&["inputTokens", "input_tokens"]));
+    let output = meta["cognition.ai/outputTokens"]
+        .as_u64()
+        .or_else(|| number(&["outputTokens", "output_tokens"]));
+    let read = meta["cognition.ai/cachedReadTokens"].as_u64().or_else(|| {
+        number(&[
+            "cachedReadTokens",
+            "cacheReadTokens",
+            "cache_read_input_tokens",
+        ])
+    });
+    let write = number(&[
+        "cachedWriteTokens",
+        "cacheWriteTokens",
+        "cache_creation_input_tokens",
+    ]);
+    if input.is_none() && output.is_none() && read.is_none() && write.is_none() {
+        return None;
+    }
+    let total = input.unwrap_or(0) + read.unwrap_or(0) + write.unwrap_or(0);
+    Some(TurnMetrics {
+        input_tokens: input.unwrap_or(0),
+        output_tokens: output.unwrap_or(0),
+        cache_read_tokens: read.unwrap_or(0),
+        cache_write_tokens: write.unwrap_or(0),
+        cache_hit_percent: ((read.is_some() || write.is_some()) && total > 0)
+            .then(|| read.unwrap_or(0) as f64 / total as f64 * 100.),
+    })
 }
 
 pub(super) fn content_text(value: &Value) -> String {
@@ -1990,6 +2023,55 @@ fn a() {}
             window: Some(200000)
         }));
         assert!(events.iter().any(|e|matches!(e,Event::Metrics(m) if m.input_tokens == 100 && m.cache_read_tokens == 900 && m.cache_hit_percent == Some(90.))));
+    }
+    #[test]
+    fn antigravity_counts_the_usage_on_its_prompt_result() {
+        let usage = json!({"inputTokens":900,"outputTokens":25,"cachedReadTokens":100,
+            "cachedWriteTokens":0,"thoughtTokens":23,"totalTokens":1025});
+        assert_eq!(
+            turn_metrics(&usage, &Value::Null),
+            Some(TurnMetrics {
+                input_tokens: 900,
+                output_tokens: 25,
+                cache_read_tokens: 100,
+                cache_write_tokens: 0,
+                cache_hit_percent: Some(10.),
+            })
+        );
+        assert_eq!(turn_metrics(&Value::Null, &Value::Null), None);
+        assert_eq!(
+            turn_metrics(&json!({"thoughtTokens":3}), &Value::Null),
+            None
+        );
+
+        for (kind, counted) in [(Kind::Antigravity, true), (Kind::Devin, false)] {
+            let mut p = protocol(kind);
+            let mut out = Vec::new();
+            p.acp_session(&mut out).unwrap();
+            let new = last(&mut out);
+            p.frame(json!({"id":new["id"],"result":{"sessionId":"s"}}), &mut out)
+                .unwrap();
+            loop {
+                let request = last(&mut out);
+                if request["method"] == "session/prompt" {
+                    let events = p
+                        .frame(
+                            json!({"id":request["id"],"result":{"stopReason":"end_turn","usage":usage}}),
+                            &mut out,
+                        )
+                        .unwrap();
+                    assert_eq!(
+                        events.iter().any(|e| matches!(e, Event::Metrics(m)
+                            if m.input_tokens == 900 && m.cache_read_tokens == 100)),
+                        counted
+                    );
+                    assert_eq!(events.last(), Some(&Event::Done));
+                    break;
+                }
+                p.frame(json!({"id":request["id"],"result":{}}), &mut out)
+                    .unwrap();
+            }
+        }
     }
     #[test]
     fn controls_use_the_options_advertised_after_model_selection() {

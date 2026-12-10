@@ -52,6 +52,7 @@ mod modal;
 mod monos;
 mod notes;
 mod notifications;
+mod onboarding;
 mod pane_layout;
 mod pane_motion;
 mod particle_text;
@@ -626,8 +627,13 @@ fn main() {
         db.write_rows(s.id, 0, &fixtures::visual_story().rows)
             .unwrap();
     }
+    // Before the first session below: only a database nobody has used yet
+    // gets the first-launch setup. Like the desktop app's BootGate, setup
+    // creates nothing (no session, no project) until it finishes or is
+    // skipped; a window closed mid-setup then shows it again next launch.
+    let first_launch = natsu_core::onboarding::needed(&db);
     let mut sessions = db.sessions().expect("read native sessions");
-    if sessions.is_empty() {
+    if sessions.is_empty() && !first_launch {
         sessions.push(db.create("codex", &cwd).expect("create initial session"));
     }
     // Gather compact sidebar state before entering the platform event loop.
@@ -752,6 +758,9 @@ fn main() {
                         )
                     });
                     shell.update(cx, |shell, cx| shell.focus_active(window, cx));
+                    if first_launch {
+                        shell.update(cx, |shell, cx| shell.start_onboarding(window, cx));
+                    }
                     #[cfg(target_os = "macos")]
                     {
                         traffic_lights::pin(window, theme::TITLE_BAR_HEIGHT);

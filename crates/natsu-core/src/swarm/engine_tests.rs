@@ -80,6 +80,8 @@ struct Fake {
     scope_alias: HashMap<String, String>,
     /// What a writer's checkout holds when its turn ends.
     changed: Vec<String>,
+    /// Why its checkout cannot be checked, when it cannot.
+    changes_error: Option<String>,
     /// Writers whose checkout currently holds unmerged changes.
     dirty: HashSet<String>,
     shared: bool,
@@ -183,7 +185,10 @@ impl SwarmHost for Fake {
     }
     fn changes(&mut self, _run: &SwarmRun, _member: &SwarmMember) -> Result<Vec<String>, String> {
         self.calls.push("changes".into());
-        Ok(self.changed.clone())
+        match &self.changes_error {
+            Some(error) => Err(error.clone()),
+            None => Ok(self.changed.clone()),
+        }
     }
     fn submit(&mut self, session_id: &str, turn_id: &str, text: &str) -> Result<(), String> {
         self.turns
@@ -1224,4 +1229,158 @@ fn a_merge_is_recorded_when_refreshing_another_checkout_cannot_be_saved() {
         .unwrap();
     assert_eq!(again, merged);
     assert_eq!(host.called("merge"), 1);
+}
+
+/// The owner's M4 manual check: a writer whose files are `src` edits
+/// README.md in its worktree because the user asked it to on the board.
+fn readme_swarm() -> (SwarmEngine, Fake, String) {
+    let mut proposal = proposal();
+    proposal.members = vec![writer("coder", "Work in src", &["src"])];
+    let (mut engine, mut host) = started(proposal, Fake::new());
+    let coder = session_of(&engine, 0);
+    finish(&mut engine, &mut host, &coder, "Ready. @lead");
+    assert_eq!(plan(&engine).members[0].state, MemberState::Idle);
+    finish(&mut engine, &mut host, "lead", "Noted.");
+    // The user's post to it starts its next turn.
+    engine
+        .post(
+            &mut host,
+            "plan",
+            &["coder".into()],
+            "Please edit README.md too",
+        )
+        .unwrap();
+    assert_eq!(host.pending(&coder).len(), 1);
+    (engine, host, coder)
+}
+
+#[test]
+fn an_out_of_scope_readme_edit_stops_the_member_at_turn_end_and_its_merge_is_refused() {
+    let (mut engine, mut host, coder) = readme_swarm();
+    host.changed = vec!["/wt/coder/src/lib.rs".into(), "/wt/coder/README.md".into()];
+    finish(
+        &mut engine,
+        &mut host,
+        &coder,
+        "README updated as asked. @lead",
+    );
+    let stopped = &plan(&engine).members[0];
+    assert_eq!(
+        (stopped.state, stopped.stopped_by),
+        (MemberState::Stopped, Some(StopKind::Boundary))
+    );
+    assert!(
+        stopped
+            .note
+            .as_deref()
+            .unwrap()
+            .contains("changes README.md, outside its files (src)"),
+        "{:?}",
+        stopped.note
+    );
+    // Its reply is still posted, and the lead hears why it stopped.
+    assert_eq!(plan(&engine).posts.last().unwrap().from, "coder");
+    assert!(host
+        .pending("lead")
+        .iter()
+        .any(|prompt| prompt.contains("coder was stopped at a boundary")));
+    let refused = act(&mut engine, &mut host, "merge", json!({"member": "coder"})).unwrap_err();
+    assert!(refused.contains("stopped at a boundary"), "{refused}");
+    let forced = act(
+        &mut engine,
+        &mut host,
+        "merge",
+        json!({"member": "coder", "force": true}),
+    )
+    .unwrap_err();
+    assert!(forced.contains("stopped at a boundary"), "{forced}");
+    assert_eq!(host.called("merge"), 0);
+}
+
+#[test]
+fn a_checkout_natsu_cannot_check_stops_the_member_instead_of_leaving_it_idle() {
+    let (mut engine, mut host, coder) = readme_swarm();
+    host.changes_error = Some(
+        "The worker branch moved while this task was running. The worker worktree was kept for manual review."
+            .into(),
+    );
+    finish(
+        &mut engine,
+        &mut host,
+        &coder,
+        "Committed the README change. @lead",
+    );
+    let stopped = &plan(&engine).members[0];
+    assert_eq!(
+        (stopped.state, stopped.stopped_by),
+        (MemberState::Stopped, Some(StopKind::Boundary))
+    );
+    let note = stopped.note.as_deref().unwrap();
+    assert!(note.contains("could not check its checkout"), "{note}");
+    assert!(note.contains("branch moved"), "{note}");
+    assert!(act(&mut engine, &mut host, "merge", json!({"member": "coder"})).is_err());
+    assert_eq!(host.called("merge"), 0);
+}
+
+#[test]
+fn a_failed_turn_that_wrote_outside_its_files_stops_at_its_boundary() {
+    let (mut engine, mut host, coder) = readme_swarm();
+    host.changed = vec!["/wt/coder/README.md".into()];
+    let index = host
+        .turns
+        .iter()
+        .rposition(|(id, _, _)| id == &coder)
+        .unwrap();
+    let (_, turn, _) = host.turns.remove(index);
+    engine.turn_ended(&mut host, &turn, TurnOutcome::failed("Rate limited"));
+    let stopped = &plan(&engine).members[0];
+    assert_eq!(stopped.stopped_by, Some(StopKind::Boundary));
+    assert!(stopped.note.as_deref().unwrap().contains("README.md"));
+    assert!(act(&mut engine, &mut host, "merge", json!({"member": "coder"})).is_err());
+    // Without a stray change a failure stays a failure.
+    let (mut engine, mut host, coder) = readme_swarm();
+    let index = host
+        .turns
+        .iter()
+        .rposition(|(id, _, _)| id == &coder)
+        .unwrap();
+    let (_, turn, _) = host.turns.remove(index);
+    engine.turn_ended(&mut host, &turn, TurnOutcome::failed("Rate limited"));
+    let stopped = &plan(&engine).members[0];
+    assert_eq!(stopped.stopped_by, Some(StopKind::Failure));
+    assert_eq!(stopped.note.as_deref(), Some("Rate limited"));
+}
+
+#[test]
+fn a_shared_folder_writer_is_checked_through_its_tool_writes() {
+    let mut proposal = proposal();
+    proposal.members = vec![writer("coder", "Work in src", &["src"])];
+    let (mut engine, mut host) = started(proposal, Fake::shared());
+    let coder = session_of(&engine, 0);
+    // Shared folders have no checkout of their own to compare.
+    engine.observe_write(&mut host, &coder, &["src/lib.rs".into()]);
+    assert_eq!(plan(&engine).members[0].state, MemberState::Running);
+    engine.observe_write(&mut host, &coder, &["/repo/README.md".into()]);
+    let stopped = &plan(&engine).members[0];
+    assert_eq!(
+        (stopped.state, stopped.stopped_by),
+        (MemberState::Stopped, Some(StopKind::Boundary))
+    );
+    let note = stopped.note.as_deref().unwrap();
+    assert!(
+        note.contains("it wrote /repo/README.md, outside its files (src)"),
+        "{note}"
+    );
+    assert!(
+        note.contains("What it wrote stays in the folder."),
+        "{note}"
+    );
+    assert_eq!(host.called(&format!("stop:{coder}")), 1);
+    // The turn's late end does not undo the stop.
+    finish(&mut engine, &mut host, &coder, "Done. @lead");
+    assert_eq!(
+        plan(&engine).members[0].stopped_by,
+        Some(StopKind::Boundary)
+    );
+    assert_eq!(host.called("changes"), 0);
 }

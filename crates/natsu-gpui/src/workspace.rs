@@ -364,8 +364,10 @@ impl Default for Workspace {
             docks: Default::default(),
             actions: HashMap::new(),
             last_actions: HashMap::new(),
-            classic_layout: false,
-            // Fresh installs start on the boxy frame; saved choices are kept.
+            // Fresh installs start on Classic, as the desktop app does
+            // (INSET_LAYOUT_DEFAULT); saved choices are kept.
+            classic_layout: true,
+            // Focused starts on the boxy frame.
             new_layout_boxy: true,
             project_rail_open: true,
             project_rail_monos_pinned: false,
@@ -1262,6 +1264,18 @@ mod tests {
             let reopened = super::Workspace::restore(Some(&saved), &[], "/project");
             assert_eq!(reopened.preferences.empty_session, expected);
         }
+    }
+
+    #[test]
+    fn a_fresh_workspace_starts_on_classic_and_a_saved_layout_is_kept() {
+        assert!(super::Workspace::restore(None, &[], "/project").classic_layout);
+        let mut focused = super::Workspace {
+            classic_layout: false,
+            ..Default::default()
+        };
+        focused.project = "/project".into();
+        let saved = serde_json::to_string(&focused).unwrap();
+        assert!(!super::Workspace::restore(Some(&saved), &[], "/project").classic_layout);
     }
 
     #[test]

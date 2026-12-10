@@ -1,15 +1,109 @@
-use super::{now_ms, parse_claude, FetchError, Snapshot};
+use super::{now_ms, parse_claude, timestamp, FetchError, Snapshot, Window};
 use serde_json::Value;
-use std::{io::Read, path::PathBuf, time::Duration};
+use std::{
+    io::Read,
+    path::PathBuf,
+    sync::{Mutex, OnceLock},
+    time::Duration,
+};
+
+/// A default-account login the OAuth usage endpoint cannot read: what
+/// `claude auth status` reports instead of a claude.ai browser login.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaudeAuth {
+    /// `claude setup-token` / `CLAUDE_CODE_OAUTH_TOKEN`. Plan usage arrives
+    /// only on the CLI's own stream.
+    OauthToken,
+    ApiKey,
+    ApiKeyHelper,
+    ThirdParty,
+    /// Signed in some other way the CLI did not name.
+    External,
+}
+impl ClaudeAuth {
+    /// English source text; callers translate it with `tr`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::OauthToken => "Signed in with Claude token",
+            Self::ApiKey => "Using API key",
+            Self::ApiKeyHelper => "Using API key helper",
+            Self::ThirdParty => "Using third-party provider",
+            Self::External => "Signed in through Claude CLI",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AuthStatus {
+    SignedOut,
+    ClaudeAi,
+    Other(ClaudeAuth),
+}
+
+/// `claude auth status` JSON; None when it is not a status at all (an older
+/// CLI may still have readable browser-login credentials).
+fn parse_auth_status(stdout: &str) -> Option<AuthStatus> {
+    let status: Value = serde_json::from_str(stdout.trim()).ok()?;
+    match status["loggedIn"].as_bool()? {
+        false => Some(AuthStatus::SignedOut),
+        true => Some(match status["authMethod"].as_str() {
+            Some("claude.ai") => AuthStatus::ClaudeAi,
+            Some("oauth_token") => AuthStatus::Other(ClaudeAuth::OauthToken),
+            Some("api_key") => AuthStatus::Other(ClaudeAuth::ApiKey),
+            Some("api_key_helper") => AuthStatus::Other(ClaudeAuth::ApiKeyHelper),
+            Some("third_party") => AuthStatus::Other(ClaudeAuth::ThirdParty),
+            _ => AuthStatus::Other(ClaudeAuth::External),
+        }),
+    }
+}
+
+/// The default account's effective login, as Tauri's defaultClaudeAuthMethod.
+/// An isolated account always signs in through the browser into its own
+/// config directory, so it is never probed.
+fn default_auth_status(profile: &crate::accounts::Profile) -> Option<AuthStatus> {
+    if profile.id != crate::accounts::DEFAULT {
+        return None;
+    }
+    let stdout = crate::accounts::login::cli_output(
+        crate::provider::Kind::Claude,
+        &["auth", "status"],
+        profile,
+    )
+    .ok()?;
+    parse_auth_status(&stdout)
+}
 
 pub(super) fn fetch_for(profile: &crate::accounts::Profile) -> Result<Snapshot, FetchError> {
+    let default = profile.id == crate::accounts::DEFAULT;
+    let status = default_auth_status(profile);
+    note_probe(default, status);
+    match status {
+        Some(AuthStatus::SignedOut) => {
+            return Err(FetchError::unavailable(
+                "Sign in with claude auth login, then refresh usage.",
+            ))
+        }
+        Some(AuthStatus::Other(auth)) => {
+            let (windows, updated_at) = if auth == ClaudeAuth::OauthToken {
+                token_windows(now_ms())
+            } else {
+                Default::default()
+            };
+            return Ok(Snapshot {
+                windows,
+                updated_at: if updated_at > 0 { updated_at } else { now_ms() },
+                claude_auth: Some(auth),
+                ..Default::default()
+            });
+        }
+        Some(AuthStatus::ClaudeAi) | None => {}
+    }
     let config = profile
         .directory(crate::provider::Kind::Claude)
         .map_err(FetchError::failed)?
         .or_else(config_dir);
-    let credentials = credentials(config).ok_or_else(|| {
-        FetchError::unavailable("Sign in with claude auth login, then refresh usage.")
-    })?;
+    let credentials = credentials(config).ok_or_else(|| missing_credentials(default, status))?;
     let oauth = credentials.get("claudeAiOauth").unwrap_or(&credentials);
     let token = oauth["accessToken"]
         .as_str()
@@ -52,6 +146,138 @@ pub(super) fn fetch_for(profile: &crate::accounts::Profile) -> Result<Snapshot, 
     parse_claude(&value)
 }
 
+/// Follow the default account's probed login. An unknown probe says nothing
+/// about it, so the streamed windows and token-login state stay as they were.
+fn note_probe(default: bool, status: Option<AuthStatus>) {
+    if default && status.is_some() {
+        token_login(status == Some(AuthStatus::Other(ClaudeAuth::OauthToken)));
+    }
+}
+
+/// No readable credentials. The default account's CLI may still be signed in
+/// (somewhere Natsu cannot read, or the status probe failed), so that is a
+/// failed result that keeps the last usage, as rateLimitsFetch.ts; only an
+/// isolated account is plainly signed out.
+fn missing_credentials(default: bool, status: Option<AuthStatus>) -> FetchError {
+    match (default, status) {
+        (true, Some(AuthStatus::ClaudeAi)) => FetchError::failed("Claude usage unavailable"),
+        (true, _) => FetchError::failed("Claude CLI status unknown"),
+        (false, _) => {
+            FetchError::unavailable("Sign in with claude auth login, then refresh usage.")
+        }
+    }
+}
+
+/// Plan windows the default CLI streamed (`rate_limit_event`), kept only
+/// while its login is a token the usage endpoint cannot read.
+#[derive(Default)]
+struct TokenWindows {
+    session: Option<Window>,
+    weekly: Option<Window>,
+    updated_at: i64,
+    /// The last probe found some other login: drop what streams in.
+    other_login: bool,
+}
+fn token_state() -> std::sync::MutexGuard<'static, TokenWindows> {
+    static STATE: OnceLock<Mutex<TokenWindows>> = OnceLock::new();
+    STATE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+fn token_login(token: bool) {
+    let mut state = token_state();
+    if !token {
+        *state = TokenWindows::default();
+    }
+    state.other_login = !token;
+}
+
+/// The session (5h) and weekly windows of a `rate_limit_event`, from
+/// `rate_limit_info.unifiedWindows` or the event's own `rateLimitType`, as
+/// claudeUsageWindows in claudeProtocol.ts. Utilization is a fraction.
+pub fn stream_windows(event: &Value) -> Vec<Window> {
+    let info = &event["rate_limit_info"];
+    let unified = &info["unifiedWindows"];
+    [("five_hour", 300), ("seven_day", 10_080)]
+        .into_iter()
+        .filter_map(|(kind, minutes)| {
+            let window = if unified[kind].is_object() {
+                &unified[kind]
+            } else if info["rateLimitType"] == kind {
+                info
+            } else {
+                return None;
+            };
+            let fraction = window["utilization"]
+                .as_f64()
+                .filter(|n| n.is_finite() && (0. ..=1.).contains(n))?;
+            Some(Window {
+                used_percent: fraction * 100.,
+                minutes,
+                resets_at: timestamp(&window["resetsAt"]),
+            })
+        })
+        .collect()
+}
+
+/// Keep the windows a top-level default-account Claude turn streamed.
+pub fn record_stream_windows(windows: Vec<Window>, now: i64) {
+    if windows.is_empty() {
+        return;
+    }
+    let mut state = token_state();
+    if state.other_login {
+        return;
+    }
+    for window in windows {
+        if window.minutes == 300 {
+            state.session = Some(window);
+        } else {
+            state.weekly = Some(window);
+        }
+    }
+    state.updated_at = now;
+}
+
+/// The streamed windows still running, and when they arrived (0 if never).
+/// A window whose reset time has passed is dropped.
+pub fn token_windows(now: i64) -> (Vec<Window>, i64) {
+    let mut guard = token_state();
+    let state = &mut *guard;
+    for slot in [&mut state.session, &mut state.weekly] {
+        if slot
+            .as_ref()
+            .is_some_and(|w| w.resets_at.is_some_and(|at| at <= now))
+        {
+            *slot = None;
+        }
+    }
+    let windows = [state.session.clone(), state.weekly.clone()]
+        .into_iter()
+        .flatten()
+        .collect();
+    (windows, state.updated_at)
+}
+
+/// Tests that touch the process-wide token windows take this first.
+#[cfg(test)]
+pub(crate) static TOKEN_TEST_LOCK: Mutex<()> = Mutex::new(());
+#[cfg(test)]
+pub(crate) fn token_login_for_test(token: bool) {
+    token_login(token);
+}
+
+/// Forget streamed windows, e.g. after the default account signs in again.
+pub fn clear_token_windows() {
+    let mut state = token_state();
+    let other_login = state.other_login;
+    *state = TokenWindows {
+        other_login,
+        ..Default::default()
+    };
+}
+
 /// The access token lasts about 8 hours. While a refresh token is present the
 /// CLI renews it on its next run, so that is not a sign-out: a failed (not
 /// unavailable) result keeps the last usage and hides the sign-in panel.
@@ -82,11 +308,7 @@ fn credentials(config: Option<PathBuf>) -> Option<Value> {
             return credential_blob(&raw);
         }
     }
-    let dir = config.or_else(|| {
-        std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(|home| PathBuf::from(home).join(".claude"))
-    })?;
+    let dir = config.or_else(|| crate::accounts::home().map(|home| home.join(".claude")))?;
     let raw = std::fs::read_to_string(dir.join(".credentials.json")).ok()?;
     credential_blob(&raw)
 }
@@ -198,6 +420,149 @@ fn keychain(config: Option<&std::path::Path>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn auth_status_maps_every_login_method() {
+        let status = |method: &str| {
+            parse_auth_status(&format!(r#"{{"loggedIn":true,"authMethod":"{method}"}}"#))
+        };
+        assert_eq!(status("claude.ai"), Some(AuthStatus::ClaudeAi));
+        for (method, auth, label) in [
+            (
+                "oauth_token",
+                ClaudeAuth::OauthToken,
+                "Signed in with Claude token",
+            ),
+            ("api_key", ClaudeAuth::ApiKey, "Using API key"),
+            (
+                "api_key_helper",
+                ClaudeAuth::ApiKeyHelper,
+                "Using API key helper",
+            ),
+            (
+                "third_party",
+                ClaudeAuth::ThirdParty,
+                "Using third-party provider",
+            ),
+            (
+                "bedrock-sso",
+                ClaudeAuth::External,
+                "Signed in through Claude CLI",
+            ),
+        ] {
+            assert_eq!(status(method), Some(AuthStatus::Other(auth)));
+            assert_eq!(auth.label(), label);
+        }
+        assert_eq!(
+            parse_auth_status(r#"{"loggedIn":true}"#),
+            Some(AuthStatus::Other(ClaudeAuth::External))
+        );
+        assert_eq!(
+            parse_auth_status("{\"loggedIn\":false,\"authMethod\":\"none\"}\n"),
+            Some(AuthStatus::SignedOut)
+        );
+        assert_eq!(parse_auth_status("Logged in as someone"), None);
+        assert_eq!(parse_auth_status(r#"{"authMethod":"api_key"}"#), None);
+        assert_eq!(
+            serde_json::to_value(ClaudeAuth::ApiKeyHelper).unwrap(),
+            "api_key_helper"
+        );
+    }
+    #[test]
+    fn stream_windows_read_unified_and_typed_events() {
+        let windows = stream_windows(&serde_json::json!({"type":"rate_limit_event",
+            "rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","utilization":0.9,
+            "unifiedWindows":{"five_hour":{"utilization":0.25,"resetsAt":1800000000},
+                "seven_day":{"utilization":0.5,"resetsAt":"2026-10-18T12:30:00Z"}}}}));
+        assert_eq!(
+            windows,
+            vec![
+                Window {
+                    used_percent: 25.,
+                    minutes: 300,
+                    resets_at: Some(1_800_000_000_000)
+                },
+                Window {
+                    used_percent: 50.,
+                    minutes: 10_080,
+                    resets_at: Some(1_792_326_600_000)
+                },
+            ]
+        );
+        let typed = stream_windows(&serde_json::json!({"rate_limit_info":
+            {"status":"allowed","rateLimitType":"seven_day","utilization":0}}));
+        assert_eq!(typed.len(), 1);
+        assert_eq!((typed[0].minutes, typed[0].used_percent), (10_080, 0.));
+        for utilization in [
+            serde_json::json!(1.5),
+            serde_json::json!(-0.1),
+            serde_json::json!("0.2"),
+        ] {
+            assert!(stream_windows(&serde_json::json!({"rate_limit_info":
+                {"rateLimitType":"five_hour","utilization":utilization}}))
+            .is_empty());
+        }
+        assert!(
+            stream_windows(&serde_json::json!({"rate_limit_info":{"status":"rejected"}}))
+                .is_empty()
+        );
+    }
+    #[test]
+    fn token_windows_follow_the_login_and_drop_passed_resets() {
+        let _lock = TOKEN_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let window = |minutes, resets_at| Window {
+            used_percent: 10.,
+            minutes,
+            resets_at,
+        };
+        token_login(true);
+        record_stream_windows(
+            vec![window(300, Some(1_000)), window(10_080, Some(9_000))],
+            500,
+        );
+        record_stream_windows(vec![window(300, Some(2_000))], 600);
+        let (windows, at) = token_windows(1_500);
+        assert_eq!(at, 600);
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].resets_at, Some(2_000));
+        assert_eq!(token_windows(2_000).0, vec![window(10_080, Some(9_000))]);
+        clear_token_windows();
+        assert!(token_windows(0).0.is_empty());
+        token_login(false);
+        record_stream_windows(vec![window(300, None)], 700);
+        assert_eq!(token_windows(0), (Vec::new(), 0));
+        token_login(true);
+        record_stream_windows(vec![window(300, None)], 800);
+        assert_eq!(token_windows(0).1, 800);
+        token_login(false);
+    }
+    #[test]
+    fn an_unknown_default_probe_keeps_token_windows_and_fails_softly() {
+        let _lock = TOKEN_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let window = Window {
+            used_percent: 40.,
+            minutes: 300,
+            resets_at: None,
+        };
+        token_login(true);
+        record_stream_windows(vec![window.clone()], 900);
+        note_probe(true, None);
+        note_probe(false, Some(AuthStatus::SignedOut));
+        assert_eq!(token_windows(0), (vec![window.clone()], 900));
+        // Still a token login: what streams in next is kept.
+        record_stream_windows(vec![window.clone()], 950);
+        assert_eq!(token_windows(0).1, 950);
+        let error = missing_credentials(true, None);
+        assert!(!error.unavailable);
+        assert_eq!(error.message, "Claude CLI status unknown");
+        let error = missing_credentials(true, Some(AuthStatus::ClaudeAi));
+        assert!(!error.unavailable);
+        assert_eq!(error.message, "Claude usage unavailable");
+        assert!(missing_credentials(false, None).unavailable);
+        // A known non-token login still clears them.
+        note_probe(true, Some(AuthStatus::ClaudeAi));
+        assert_eq!(token_windows(0), (Vec::new(), 0));
+        token_login(false);
+    }
     #[test]
     fn an_expired_access_token_with_a_refresh_token_is_not_a_sign_out() {
         let renewable = serde_json::json!({"accessToken":"a","refreshToken":"r","expiresAt":1});

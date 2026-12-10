@@ -2,6 +2,7 @@
 //! person takes on it (merge, retire, +20 turns, post). Everything else is
 //! the agents' to decide.
 use super::card::{SwarmCard, SwarmCommand, quiet_button};
+use super::selection::mention_style;
 use super::{Tip, author_color};
 use crate::input::{self, Input};
 use crate::theme::{content, provider_icon};
@@ -16,21 +17,6 @@ use natsu_core::swarm::{
 };
 use std::collections::HashSet;
 use std::time::Duration;
-
-/// A small "Copy" link: card text is not selectable outside the transcript,
-/// so posts, briefs and the plan offer their text this way.
-pub(crate) fn copy_button(id: SharedString, text: String) -> impl IntoElement {
-    div()
-        .id(id)
-        .cursor_pointer()
-        .text_size(px(11.))
-        .text_color(content(0.45))
-        .hover(|d| d.text_color(content(0.8)))
-        .child(tr("Copy"))
-        .on_click(move |_, _, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-        })
-}
 
 /// The board's own state inside the card.
 pub(crate) struct Board {
@@ -253,34 +239,34 @@ impl SwarmCard {
         } else {
             post.text.clone()
         };
-        let mut pieces: Vec<AnyElement> = Vec::new();
-        for (ix, segment) in mention_segments(&shown, handles).into_iter().enumerate() {
-            match segment.mention {
-                Some(name) => {
-                    let target = (name != ALL && name != from)
-                        .then(|| jump_target(&run.posts, &name, n))
-                        .flatten();
-                    pieces.push(self.mention(
-                        SharedString::from(format!("swarm-mention-{n}-{ix}")),
-                        segment.text,
-                        target,
-                        cx,
-                    ));
+        // One selectable text; mentions keep their colour and still jump.
+        let mut text = String::with_capacity(shown.len());
+        let mut highlights = Vec::new();
+        let mut links = Vec::new();
+        for segment in mention_segments(&shown, handles) {
+            let range = text.len()..text.len() + segment.text.len();
+            text.push_str(&segment.text);
+            if let Some(name) = segment.mention {
+                let target = (name != ALL && name != from)
+                    .then(|| jump_target(&run.posts, &name, n))
+                    .flatten();
+                highlights.push((range.clone(), mention_style(target.is_some())));
+                if let Some(target) = target {
+                    links.push((range, target));
                 }
-                None => pieces.push(segment.text.into_any_element()),
             }
         }
         div()
             .mt_1()
             .child(
                 div()
-                    .flex()
-                    .flex_wrap()
+                    .debug_selector(move || format!("swarm-post-text-{n}"))
+                    .w_full()
                     .text_size(px(12.))
                     .line_height(px(20.))
                     .text_color(content(0.8))
                     .when(folded, |d| d.max_h(px(120.)).overflow_hidden())
-                    .children(pieces),
+                    .child(self.selectable(format!("post-{n}"), text, highlights, links, cx)),
             )
             .when(long, |d| {
                 let count = post.text.encode_utf16().count();
@@ -562,11 +548,7 @@ impl SwarmCard {
                     .child(div().ml_auto().child(format!(
                         "#{n} · {}",
                         natsu_core::response::local_clock(post.at.max(0) as u64)
-                    )))
-                    .child(copy_button(
-                        SharedString::from(format!("swarm-post-copy-{n}")),
-                        post.text.clone(),
-                    )),
+                    ))),
             )
             .child(self.post_text(post, handles, run, cx))
             .into_any_element()
@@ -981,6 +963,75 @@ mod tests {
             ],
             ..Default::default()
         }
+    }
+
+    #[gpui::test]
+    fn post_text_is_selected_by_dragging_and_copied(cx: &mut gpui::TestAppContext) {
+        use gpui::{
+            Bounds, Modifiers, MouseButton, VisualTestContext, WindowBounds, WindowOptions, point,
+            size,
+        };
+        cx.update(crate::input::bind);
+        let mut fixture = run();
+        fixture.posts[1].text = "parser finished the scanner".into();
+        let window = cx
+            .update(|cx| {
+                cx.open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                            point(px(0.), px(0.)),
+                            size(px(900.), px(900.)),
+                        ))),
+                        ..Default::default()
+                    },
+                    |_, cx| {
+                        cx.new(|cx| {
+                            let proposal = natsu_core::swarm::SwarmProposal::draft(
+                                "1",
+                                "C:/repo",
+                                None,
+                                "Plan it",
+                                Default::default(),
+                                Vec::new(),
+                            );
+                            let mut card = SwarmCard::new("run".into(), proposal, cx);
+                            card.set_run(Some(fixture.clone()), cx);
+                            card
+                        })
+                    },
+                )
+            })
+            .unwrap();
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        let bounds = visual
+            .debug_bounds("swarm-post-text-2")
+            .expect("post 2 is on the board");
+        let y = bounds.top() + px(10.);
+        let (start, end) = (
+            point(bounds.left() + px(1.), y),
+            point(bounds.right() - px(1.), y),
+        );
+        visual.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+        visual.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::none());
+        visual.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+        visual.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-c"
+        } else {
+            "ctrl-c"
+        });
+        let copied = visual.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("parser finished the scanner"));
+        // A click elsewhere on the card drops the selection.
+        visual.simulate_click(
+            point(bounds.left() + px(1.), bounds.top() - px(14.)),
+            Modifiers::none(),
+        );
+        window
+            .update(visual, |card, _, _| {
+                assert_eq!(card.selection.selected_text(), None)
+            })
+            .unwrap();
     }
 
     #[test]

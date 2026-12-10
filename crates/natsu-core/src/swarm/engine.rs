@@ -731,30 +731,36 @@ impl SwarmEngine {
 
     /// Files a writer changed in its own checkout outside its write scope.
     /// Tool events only report structured edits; this sees shell writes too.
+    /// `Err`: the checkout could not be checked (no baseline, a moved HEAD),
+    /// which stops the member as a boundary would.
     fn stray_changes(
         &self,
         host: &mut dyn SwarmHost,
         run: &SwarmRun,
         found: &SwarmMember,
-    ) -> Vec<String> {
-        let (Some(workspace), Some(scopes)) = (&found.workspace, &found.write_scopes) else {
-            return Vec::new();
-        };
+    ) -> Result<Vec<String>, String> {
         if read_only(found) || shared_folder(run) {
-            return Vec::new();
+            return Ok(Vec::new());
         }
-        let changed = match host.changes(run, found) {
-            Ok(changed) => changed,
-            Err(error) => {
-                // The merge checks again and refuses what it cannot verify.
-                eprintln!("Could not check a swarm member's checkout: {error}");
-                return Vec::new();
-            }
+        let Some(workspace) = found
+            .workspace
+            .as_ref()
+            .filter(|workspace| workspace.kind == "worktree")
+        else {
+            return Ok(Vec::new());
         };
+        let scopes = match &found.write_scopes {
+            Some(scopes) => scopes.clone(),
+            // A writer's turn always records its scopes; without them, check
+            // against the files it owns in its own checkout.
+            None => host.scopes(&workspace.checkout_cwd, &found.files)?,
+        };
+        let changed = host.changes(run, found)?;
         let host: &dyn SwarmHost = host;
+        let scopes = &scopes;
         let outside = paths_outside_scopes(&changed, scopes, |path| host.resolve_path(path));
         let root = format!("{}/", orchestration_path_key(&workspace.checkout_cwd));
-        outside
+        Ok(outside
             .into_iter()
             .map(|path| {
                 let key = orchestration_path_key(&path);
@@ -765,7 +771,28 @@ impl SwarmEngine {
                 let skip = path.chars().count().saturating_sub(keep);
                 path.chars().skip(skip).collect()
             })
-            .collect()
+            .collect())
+    }
+
+    /// Why a member's turn end leaves it stopped at its boundary, if it
+    /// does: changes outside its files, or a checkout Natsu could not check.
+    fn boundary_at_turn_end(
+        &self,
+        host: &mut dyn SwarmHost,
+        run: &SwarmRun,
+        found: &SwarmMember,
+    ) -> Option<String> {
+        match self.stray_changes(host, run, found) {
+            Ok(stray) if stray.is_empty() => None,
+            Ok(stray) => Some(format!(
+                "its checkout changes {}, outside its files ({}). Its checkout was kept as it is.",
+                stray.iter().take(8).cloned().collect::<Vec<_>>().join(", "),
+                found.files.join(", ")
+            )),
+            Err(error) => Some(format!(
+                "Natsu could not check its checkout: {error} Its checkout was kept as it is."
+            )),
+        }
     }
 
     /// A member's turn ended: its reply becomes a post.
@@ -788,18 +815,20 @@ impl SwarmEngine {
             return;
         };
         let through = found.turn.as_ref().map_or(0, |turn| turn.through);
-        let stray = if outcome.status == TurnStatus::Completed {
-            self.stray_changes(host, &run, &found)
-        } else {
-            Vec::new()
-        };
+        // Whatever ended the turn, what it left in the checkout is checked:
+        // a failed or cancelled turn may have written outside its files too.
+        let boundary = self.boundary_at_turn_end(host, &run, &found);
         let now = host.now();
         let failed = |note: String| {
             with_member(&run, name, |entry| {
                 entry.state = MemberState::Stopped;
-                entry.stopped_by = Some(StopKind::Failure);
+                entry.stopped_by = Some(if boundary.is_some() {
+                    StopKind::Boundary
+                } else {
+                    StopKind::Failure
+                });
                 entry.stopped_at = Some(now);
-                entry.note = Some(note);
+                entry.note = Some(boundary.clone().unwrap_or(note));
                 // Posts already in its conversation are not new mail next time.
                 entry.seen = entry.seen.max(through);
                 entry.turn = None;
@@ -815,15 +844,11 @@ impl SwarmEngine {
                     entry.turn = None;
                     entry.turns = found.turns + 1;
                     // Its reply is posted either way; the lead hears why it is stopped.
-                    if !stray.is_empty() {
+                    if let Some(note) = &boundary {
                         entry.state = MemberState::Stopped;
                         entry.stopped_by = Some(StopKind::Boundary);
                         entry.stopped_at = Some(now);
-                        entry.note = Some(format!(
-                            "its checkout changes {}, outside its files ({}). Its checkout was kept as it is.",
-                            stray.iter().take(8).cloned().collect::<Vec<_>>().join(", "),
-                            found.files.join(", ")
-                        ));
+                        entry.note = Some(note.clone());
                     }
                 }),
                 Err(error) => failed(error),

@@ -590,6 +590,9 @@ fn setup_with(cx: &mut TestAppContext, open: impl FnOnce(&std::path::Path) -> St
     cx.run_until_parked();
     let manager = window
         .update(cx, |shell, _, cx| {
+            // These tests were written for the Focused layout.
+            shell.workspace.classic_layout = false;
+            shell.layout_changed(cx);
             shell.workspace.right_panel_open = true;
             cx.notify();
             shell.mono_manager()

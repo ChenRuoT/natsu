@@ -22,6 +22,18 @@ struct Turn {
     started: bool,
 }
 
+/// A lead's or member's transcript, read for the files its edit and write
+/// tools name while an engine turn runs, as the desktop feeds every harness
+/// event to `swarm.observe`.
+struct WriteWatch {
+    transcript: gpui::EntityId,
+    _subscription: gpui::Subscription,
+    /// Tool rows already read this turn, by position and text hash.
+    seen: HashMap<usize, u64>,
+    /// Paths already handed to the engine this turn.
+    reported: std::collections::HashSet<String>,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     runtime: Option<Runtime>,
@@ -30,6 +42,9 @@ pub(super) struct State {
     ids: HashMap<i64, String>,
     turns: HashMap<i64, Turn>,
     published: HashMap<i64, SessionInfo>,
+    writes: HashMap<i64, WriteWatch>,
+    /// What each run's notices last read (`host::notice_key`), by run ID.
+    notices: HashMap<String, String>,
 }
 
 impl Shell {
@@ -174,6 +189,9 @@ impl Shell {
             }
         }
         if ended.is_some() {
+            // The last rows can name a write first: the engine hears of it
+            // before the turn's end, so it stops the member at its boundary.
+            self.swarm_scan_writes(id, cx);
             self.swarm.turns.remove(&id);
         }
         let changed = self.publish_swarm_session(id, cx);
@@ -201,6 +219,7 @@ impl Shell {
             self.swarm.handles.remove(&persisted);
             self.swarm.turns.remove(&id);
             self.swarm.published.remove(&id);
+            self.swarm.writes.remove(&id);
             if let Some(runtime) = &self.swarm.runtime {
                 if let Ok(mut shared) = runtime.shared.lock() {
                     shared.ids.remove(&id);
@@ -405,7 +424,81 @@ impl Shell {
         view.update(cx, |view, cx| view.send_coordinator_report(text, cx));
         let started = view.read(cx).busy;
         self.swarm.turns.insert(handle, Turn { id: turn, started });
+        self.watch_swarm_writes(handle, &view, cx);
         self.publish_swarm_session(handle, cx);
+    }
+
+    /// Read this conversation's transcript for writes while its engine turn
+    /// runs. A new turn starts with nothing read.
+    fn watch_swarm_writes(
+        &mut self,
+        handle: i64,
+        view: &Entity<Conversation>,
+        cx: &mut Context<Self>,
+    ) {
+        let transcript = view.read(cx).transcript.clone();
+        let id = transcript.entity_id();
+        if let Some(watch) = self
+            .swarm
+            .writes
+            .get_mut(&handle)
+            .filter(|watch| watch.transcript == id)
+        {
+            watch.seen.clear();
+            watch.reported.clear();
+            return;
+        }
+        let subscription = cx.observe(&transcript, move |this, _, cx| {
+            if this
+                .sessions
+                .get(&handle)
+                .is_some_and(|view| view.read(cx).busy)
+            {
+                this.swarm_scan_writes(handle, cx);
+            }
+            // Context use, approvals and the turn's end show here first.
+            this.swarm_session_changed(handle, cx);
+        });
+        self.swarm.writes.insert(
+            handle,
+            WriteWatch {
+                transcript: id,
+                _subscription: subscription,
+                seen: HashMap::new(),
+                reported: Default::default(),
+            },
+        );
+    }
+
+    /// Hand the engine the paths this engine turn's tools wrote since the
+    /// last look; it stops a member that wrote outside its boundary.
+    fn swarm_scan_writes(&mut self, handle: i64, cx: &mut Context<Self>) {
+        let Some(turn) = self.swarm.turns.get(&handle) else {
+            return;
+        };
+        let (Some(runtime), Some(persisted), Some(view), Some(watch)) = (
+            &self.swarm.runtime,
+            self.swarm.ids.get(&handle),
+            self.sessions.get(&handle),
+            self.swarm.writes.get_mut(&handle),
+        ) else {
+            return;
+        };
+        let view = view.read(cx);
+        // Until the turn's prompt is in, the last turn's rows are the newest.
+        if !turn.started && !view.busy {
+            return;
+        }
+        let paths: Vec<String> = view
+            .swarm_turn_writes(&mut watch.seen, cx)
+            .into_iter()
+            .filter(|path| watch.reported.insert(path.clone()))
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        let persisted = persisted.clone();
+        runtime.run(move |engine, host| engine.observe_write(host, &persisted, &paths));
     }
 
     /// The card and the lead's sidebar rail follow the run.
@@ -421,6 +514,7 @@ impl Shell {
             }
         }
         let handles: HashMap<String, i64> = handles.into_iter().collect();
+        self.swarm_refresh_notices(&run, &handles, cx);
         let Some(lead) = handles.get(&run.lead_id).copied() else {
             return;
         };
@@ -455,6 +549,35 @@ impl Shell {
         });
         if starting {
             view.update(cx, |view, cx| view.save_swarm_card(cx));
+        }
+    }
+
+    /// Other tabs' pre-send notices follow the run: when what they read of
+    /// it changed (it started, paused, stopped or finished, a member moved
+    /// or retired), the open conversations of its lead and members and those
+    /// on a checkout it holds render again.
+    fn swarm_refresh_notices(
+        &mut self,
+        run: &natsu_core::swarm::SwarmRun,
+        handles: &HashMap<String, i64>,
+        cx: &mut Context<Self>,
+    ) {
+        let key = crate::swarm::host::notice_key(run);
+        if self.swarm.notices.get(&run.id) == Some(&key) {
+            return;
+        }
+        self.swarm.notices.insert(run.id.clone(), key);
+        let affected: Vec<Entity<Conversation>> = self
+            .sessions
+            .iter()
+            .filter(|(id, view)| {
+                handles.values().any(|handle| handle == *id)
+                    || crate::swarm::host::run_holds_checkout(run, view.read(cx).swarm_checkout())
+            })
+            .map(|(_, view)| view.clone())
+            .collect();
+        for view in affected {
+            view.update(cx, |_, cx| cx.notify());
         }
     }
 
