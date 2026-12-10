@@ -136,7 +136,7 @@ flowchart LR
    - 对齐 `+` 按钮右键选择 `cmd` / `pwsh`（左键单次、右键设为默认）、持久化默认 shell 设置、并在工作区快照中按终端标签记录所用 shell。
 
 **验收标准（Exit Criteria）**：
-- [ ] `npm run native:check` 在 Windows 11 本机全绿（0 失败测试、0 Clippy 警告）。
+- [x] `npm run native:check` 在 Windows 11 本机全绿（0 失败测试、0 Clippy 警告）。（2026-12-10，`feat/gpui-m4`）
 - [ ] `.github/workflows/native.yml` 在 macOS / Windows / Linux 三端均验证 `natsu-core` + `natsu-gpui`。
 - [ ] 在 Windows 上安装新 CLI 或 `setx` 环境变量后，无需重启 GPUI 即可识别。
 - [ ] 强杀 GPUI 进程后，所有派生 Agent 与终端子进程均无残留；关闭运行中终端弹出确认提示。
@@ -226,7 +226,7 @@ flowchart LR
 - `natsu_core::swarm` 领域层、引擎与控制桥：`crates/natsu-core/src/swarm/` 实现与 Tauri `swarm_runs.state` 双向兼容的 camelCase JSON 类型、投递/@路由/watches/20,000 字符截断/计量表、规划校验与自动开始、偏好解析、同步 `SwarmEngine`、`SwarmHost` trait、原子 `board.md` 与 `impl SwarmStore for Store`；`crates/natsu-core/src/control/` 实现回环 `127.0.0.1:0` Bearer token 控制桥（256 KiB / 24 pending / 35 s 限制）、`natsu swarm` 客户端与 `natsu swarm mcp` stdio 服务，并通过 `provider::child_environment` / `control::configure_child` 从非 lead 子进程及 OpenCode 共享服务剥离控制环境变量。
 - GPUI `/swarm` 全栈与侧栏/偏好：`crates/natsu-gpui/src/swarm/` 实现独立 `natsu-swarm` 线程上的 `NativeHost`、规划/运行切换的 `SwarmCard`、按回合分组/作者色条/`@成员` 跳转高亮/发帖操作的 `SwarmBoard` 与 `harness:model` 目录映射；补齐 `/swarm` Composer 模式与命令芯片/补全（`conversation/composer_features.rs`、`input/command.rs`、`composer_completion.rs`）、`main.rs` 的 `natsu swarm` / `natsu swarm mcp` 入口、`shell/swarm.rs` 与侧栏 `orchestration_summaries` 投影、Settings → Providers 偏好模型配置（读取 M3 迁移至 sidecar 的值）以及 `crates/natsu-core/src/i18n/zh_cn/swarm.rs` 译文。
 - `shell.rs` 拆分：将窗口生命周期（`shell/window_lifecycle.rs`）、快捷键注册与动作（`shell/shortcuts.rs`）和通知窗口监听（`shell/notifications.rs`）从 `shell.rs` 抽离，Swarm 逻辑独立在 `swarm/` 与 `shell/swarm.rs`。
-- 验证状态：各成员在 Windows 上分别运行了对应的窄范围单元测试（`store::`、`swarm`、`control`、`checkpoint`、`worktree`、`usage`、`process`、`provider`、GPUI `swarm`/`composer`/`command`/`shell`/`usage_footer`/`terminal`/`settings`、`i18n_coverage`）、`cargo fmt --check` 与 `cargo clippy --all-targets -- -D warnings`，均已通过；全部合并后在主检出上对 `natsu-core` + `natsu-gpui` 合并运行 `cargo clippy --all-targets --profile native-dev -- -D warnings`（通过）与 `natsu-core` 的 `store`/`checkpoint`/`swarm`/`control`/`worktree` 测试（269/269 通过）；**尚未运行**完整 `npm run native:check`，**尚未进行**任何 Windows 11 手工实测，且 **macOS / Linux 从未编译过**。
+- 验证状态：各成员在 Windows 上分别运行了对应的窄范围单元测试（`store::`、`swarm`、`control`、`checkpoint`、`worktree`、`usage`、`process`、`provider`、GPUI `swarm`/`composer`/`command`/`shell`/`usage_footer`/`terminal`/`settings`、`i18n_coverage`）、`cargo fmt --check` 与 `cargo clippy --all-targets -- -D warnings`，均已通过；全部合并后在主检出上对 `natsu-core` + `natsu-gpui` 合并运行 `cargo clippy --all-targets --profile native-dev -- -D warnings`（通过）与 `natsu-core` 的 `store`/`checkpoint`/`swarm`/`control`/`worktree` 测试（269/269 通过）；2026-12-10 项目负责人在 Windows 11 本机运行完整 `npm run native:check` 通过；**尚未进行**任何 Windows 11 手工实测，且 **macOS / Linux 从未编译过**。
 - 已知缺口（见看板 #39）：
   1. 回合中结构化写入拦截 `observe_write` 尚未接入（当前在回合结束与合并前通过整目录 checkpoint 比对拦截越界改动）。
   2. `authorize_turn` 尚未接入（用户发送依赖发送拒绝检查，合并锁无法感知进行中的回合）。

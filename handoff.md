@@ -62,10 +62,10 @@ Once Phase 1 builds and passes smoke tests cleanly, future tasks will include:
   - Worktree spawn/removal reservations (`crates/natsu-core/src/worktree_management/lifecycle.rs`) and crash-safe removal journal with startup reconciliation (`crates/natsu-core/src/store/worktree_removals.rs`).
   - `natsu_core::swarm` domain + synchronous `SwarmEngine`, loopback control bridge + `natsu swarm` CLI/MCP (`crates/natsu-core/src/control/`), GPUI `/swarm` mode, `SwarmCard`, `SwarmBoard`, `NativeHost`, sidebar summary, preferences, `zh-CN` entries (`crates/natsu-gpui/src/swarm/`), and `shell.rs` slimming (`window_lifecycle.rs`, `shortcuts.rs`, `notifications.rs`).
 - **Verification & known gaps**:
-  - Per-member narrow Windows unit tests, `i18n_coverage`, `cargo fmt --check`, and `cargo clippy --all-targets -- -D warnings` passed. Full `npm run native:check`, macOS/Linux builds, and manual Windows 11 UI checks have not been run yet.
+  - Per-member narrow Windows unit tests, `i18n_coverage`, `cargo fmt --check`, and `cargo clippy --all-targets -- -D warnings` passed, and the full `npm run native:check` passed on Windows 11 (2026-12-10). macOS/Linux builds and manual Windows 11 UI checks have not been run yet.
   - Known gaps: mid-turn `observe_write` and `authorize_turn` are not wired, lead Stop pauses rather than stopping the swarm, UI session deletion syncs on a 30 s timer, queued member follow-ups bypass refusal, `context_percent` is not reported, and macOS/Linux have not been compiled.
 - **Next steps**:
-  1. Run full `npm run native:check` on Windows and push `feat/gpui-m4` to verify macOS and Linux CI.
+  1. Push `feat/gpui-m4` to verify macOS and Linux CI (Windows `npm run native:check` already passes).
   2. Complete the M4 manual Windows 11 checklist in [docs/native/gpui-migration-roadmap.md](docs/native/gpui-migration-roadmap.md) (shared `natsu.db` alternation with Tauri, live `/swarm` run with out-of-scope write refusal, Antigravity quota footer, and worktree removal guard while a session runs).
   3. Resolve any issues found during manual verification and decide which known M4 gaps to fix before merging `feat/gpui-m4` vs. tracking into M5.
   4. Move to **M5**: end-to-end provider regression, NSIS/macOS/Linux packaging and auto-update verification, brand cleanup, 1–2 week dogfooding, and production cutover.
