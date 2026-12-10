@@ -17,6 +17,21 @@ use natsu_core::swarm::{
 use std::collections::HashSet;
 use std::time::Duration;
 
+/// A small "Copy" link: card text is not selectable outside the transcript,
+/// so posts, briefs and the plan offer their text this way.
+pub(crate) fn copy_button(id: SharedString, text: String) -> impl IntoElement {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .text_size(px(11.))
+        .text_color(content(0.45))
+        .hover(|d| d.text_color(content(0.8)))
+        .child(tr("Copy"))
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+        })
+}
+
 /// The board's own state inside the card.
 pub(crate) struct Board {
     /// Show only posts from or to this member.
@@ -547,7 +562,11 @@ impl SwarmCard {
                     .child(div().ml_auto().child(format!(
                         "#{n} · {}",
                         natsu_core::response::local_clock(post.at.max(0) as u64)
-                    ))),
+                    )))
+                    .child(copy_button(
+                        SharedString::from(format!("swarm-post-copy-{n}")),
+                        post.text.clone(),
+                    )),
             )
             .child(self.post_text(post, handles, run, cx))
             .into_any_element()
