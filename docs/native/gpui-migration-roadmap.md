@@ -272,8 +272,22 @@ flowchart LR
 - [x] **Antigravity 配额页脚**：确认 `usage_footer` 正确展示 5h/周配额桶及未登录/CLI 不可用时的中文状态提示。
 - [x] **活跃会话下的 Worktree 移除守卫**：在会话或终端正运行于某 worktree 时尝试删除该 worktree，确认被活跃占用守卫阻止；无活跃会话时删除成功并正确解绑会话。
 **手工验证（2026-12-10，项目负责人，Windows 11）**：Tauri 与 GPUI 交替读写同一 `natsu.db`、删除主会话与成员后重启均无问题；`/swarm` 规划、开始、多 worktree 执行、看板、合并/退役、重启与 Resume 目检通过（需要 PR #68 的修复：卡片曾以 `Starting` 状态提交计划被引擎拒绝；面板文字改为“复制”按钮；Windows 下刚关闭对话即删除 worktree 时误报权限错误）；Antigravity 配额页脚正常；Worktree 移除守卫正常。`dsh` 未在本阶段单独复测。
-- **未通过：越界拦截。** 测试中在看板要求 `coder`（范围 `src/`）修改 `README.md`，`coder` 照做且未被停下（未标记 boundary），该改动最终出现在主会话检出中；主会话检出与 `coder` 的 worktree 都保留了 `README.md` 改动。整目录比对应在回合结束时无条件拦截范围外改动，与“是否由用户要求”无关，需在 M5 前排查 `NativeHost::changes` / `outside_scopes` 在回合结束与合并路径上的调用，以及主会话是否绕过 `merge` 直接复制了文件。此外，这次运行在开发库的 `swarm_runs` 中未找到记录，需一并确认 Swarm 持久化。
+- **未通过：越界拦截。** 测试中在看板要求 `coder`（范围 `src/`）修改 `README.md`，`coder` 照做且未被停下（未标记 boundary），该改动最终出现在主会话检出中；主会话检出与 `coder` 的 worktree 都保留了 `README.md` 改动。整目录比对应在回合结束时无条件拦截范围外改动，与“是否由用户要求”无关，需在 M5 前排查 `NativeHost::changes` / `outside_scopes` 在回合结束与合并路径上的调用，以及主会话是否绕过 `merge` 直接复制了文件。
+  - 已确认的事实：运行为 worktree 隔离（非 shared）；`coder` 简报记录的范围是 `src`；`coder` 的 worktree 在 16:33:27 重建（种子来自主会话检出，含 writer 已合并的 `docs/notes.md`），16:33:41 写入 `README.md`，两个检出中四个文件的修改时间精确到毫秒一致（Windows `fs::copy` 保留 mtime），符合“经 worktree → 合并进入主会话”的路径，即回合结束与合并两处检查都没有拦住。主会话的转录已随删除丢失，无法确认 `merge` 是否被调用。
+  - 已确认的缺口：Tauri 在每个工具写入事件上调用 `swarm.observe`（实时拦截），GPUI 的 `SwarmEngine::observe_write`（`crates/natsu-core/src/swarm/engine.rs`）只在测试中被调用，只依赖回合结束的整目录比对；`changes` 出错（无基线、HEAD 移动）时被静默忽略；shared 隔离下 GPUI 完全没有越界检查。
+  - 这次运行不在 `swarm_runs` 中是预期行为：测试按清单删除了主会话，删除主会话会级联删除其 Swarm 记录与成员索引（成员会话 coder/writer/reviewer 仍在开发库中）。
 - **后续 UI 打磨**：Swarm 面板文字暂不可拖选（仅提供复制按钮），其余界面细节留待后续迭代。
+
+**Tauri 侧分叉以来的改动在 GPUI 中尚未覆盖（2026-12-10 审计，基于 `09d04436..origin/main`）**：
+- **Claude token 登录（8b2a61ef）**：缺失。GPUI 只读 `.credentials.json` 判断登录与拉取用量（`crates/natsu-core/src/usage/claude.rs`），未运行 `claude auth status --json`；`claude setup-token` / `CLAUDE_CODE_OAUTH_TOKEN` 登录时账户页与用量页脚显示“Sign in with claude auth login…”，会话本身仍可运行（默认账户不剥离该环境变量）。也未从 `rate_limit_event.rate_limit_info.unifiedWindows` 读取 5h/周用量窗口（`Limit::from_claude_info` 只保留拒绝状态与重置时间）。
+- **首次启动引导与外观默认值（7ca9cbae、72b9c318）**：缺失。无引导页、项目发现/会话导入与绣球花园动画；外观默认值仍为旧值（`crates/natsu-gpui/src/settings/preferences.rs`），无界面字体选择。
+- **Antigravity token/缓存用量与历史回填（9fb8b671）**：缺失。ACP 结果未读取 `result.usage`，不接受无前缀的 `cachedReadTokens`/`cachedWriteTokens`，未从 `~/.gemini/antigravity-cli/conversations/*.db` 回填。
+- **用量统计页（e00ad73b，Tauri 端亦为 WIP）**：缺失。
+- **DeepSeek Harness（f62c0ff9）**：部分。二进制查找顺序与 Desktop 启动器一致；但目录探测在 `$HOME` 而非 `harness_scratch_dir` 运行，`session_title::supports` 不含 `Dsh`（不生成标题）。
+- **Swarm 发送动效（d14158b1）**：缺失，`transcript/burst.rs` 无 Swarm 类型。
+- **Swarm 看板上下文占比（6b1b3db2）**：部分，GPUI 发布的 `context_percent` 恒为 `None`。
+- **Swarm 检出占用提示（3c6b9638）**：部分，GPUI 只在发送时拒绝，没有发送前提示与“切换到 Plan 模式”按钮。
+- 已覆盖：官方 `agy` CLI 与配额、Windows 终端 cmd/pwsh、ACP/OMP 空闲超时、i18n 语言选择、品牌更名、Swarm 合并与整目录检查、看板轮次/作者配色/@ 提及、角色与专长模型偏好。
 
 ---
 
