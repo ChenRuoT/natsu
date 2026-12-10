@@ -772,7 +772,16 @@ impl Store {
         settings.account.id = account.unwrap_or_else(|| crate::accounts::DEFAULT.into());
         // Desktop blocks are authoritative. Native-only legacy metadata remains
         // available, but cannot override a saved desktop turn's identity/time.
-        let blocks = self.shared_blocks(id)?;
+        let mut blocks = self.shared_blocks(id)?;
+        // Turns an earlier build saved without agy's usage. A remote session's
+        // conversation file is on the other machine.
+        if provider == "antigravity" {
+            if let Some(conversation) = provider_id.as_deref() {
+                if self.remote_session(id).ok().flatten().is_none() {
+                    super::antigravity_turns::backfill(&mut blocks, conversation);
+                }
+            }
+        }
         settings.operator_enabled |= blocks.iter().any(|block| {
             block["role"] == "user"
                 && block["draft"] != true

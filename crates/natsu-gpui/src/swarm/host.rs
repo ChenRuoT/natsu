@@ -15,7 +15,10 @@ use natsu_core::{
     swarm::{
         LEAD, LeadControl, MemberState, Prepared, QuestionReply, SessionInfo, SwarmEngine,
         SwarmHost, SwarmMember, SwarmRun, SwarmStatus, Workspace, busy, lead_runtime,
-        paths::{checkouts_overlap, path_key, same_checkout, shell_note, shell_path},
+        paths::{
+            checkouts_overlap, path_key, paths_outside_scopes, same_checkout, shell_note,
+            shell_path,
+        },
         read_only, shared_folder,
     },
 };
@@ -422,6 +425,300 @@ impl NativeHost {
     }
 }
 
+/// Refuse a merge of changes outside the member's files. `changed` is
+/// relative to its checkout; it is checked against both the files the lead
+/// gave it (relative) and the scopes they resolved to in its checkout, so a
+/// path either reading lets through is still refused.
+pub(crate) fn refuse_outside(
+    member: &SwarmMember,
+    checkout: &str,
+    changed: &[String],
+    write_scopes: &[String],
+) -> Result<(), String> {
+    let mut outside = natsu_core::checkpoint::outside_scopes(changed, &member.files);
+    let root = checkout.trim_end_matches(['/', '\\']);
+    let absolute: Vec<String> = changed
+        .iter()
+        .map(|path| format!("{root}/{path}"))
+        .collect();
+    for path in paths_outside_scopes(
+        &absolute,
+        write_scopes,
+        natsu_core::swarm::resolve_write_path,
+    ) {
+        let relative = path[root.len() + 1..].to_owned();
+        if !outside.contains(&relative) {
+            outside.push(relative);
+        }
+    }
+    if outside.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} changed files outside its scope: {}",
+        member.name,
+        outside
+            .iter()
+            .take(8)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
+}
+
+/// The files a tool row writes, as the desktop's `write` previews report
+/// them (`previewKind` and `extractPath` in
+/// `src/integrations/harness/core/preview.ts`): an edit, write, delete or
+/// move that is running or finished, not one that failed or was cancelled.
+/// Every path it names counts, not only the first. Paths may be relative to
+/// the session's checkout; `file://` URIs and Antigravity's `/E:/...` come
+/// back as plain paths (`E:/...`).
+pub(crate) fn tool_write_paths(row: &str) -> Vec<String> {
+    use natsu_core::tool::{ToolCall, ToolState};
+    use serde_json::Value;
+    let Ok(tool) = serde_json::from_str::<ToolCall>(row) else {
+        return Vec::new();
+    };
+    if matches!(tool.state, ToolState::Failed | ToolState::Cancelled) {
+        return Vec::new();
+    }
+    let input = parse_record(&Value::String(tool.input.clone()));
+    let desktop = tool
+        .display
+        .clone()
+        .unwrap_or_else(|| input["__desktop"].clone());
+    let title = desktop["title"].as_str().unwrap_or(&tool.name).trim();
+    let kind = desktop["kind"]
+        .as_str()
+        .map(|kind| kind.trim().to_ascii_lowercase())
+        .filter(|kind| !kind.is_empty() && kind != "other");
+    // A provider's own kind decides; without one, the tool's name, a
+    // diff preview or a title such as "Edit file a.rs" does.
+    let writes = match kind.as_deref() {
+        Some(kind) => matches!(kind, "edit" | "write" | "delete" | "move"),
+        None => {
+            matches!(
+                tool.name.to_ascii_lowercase().as_str(),
+                "edit" | "write" | "multiedit" | "notebookedit" | "filechange"
+            ) || desktop["preview"]["kind"] == "write"
+                || title_verb(title).is_some()
+        }
+    };
+    if !writes {
+        return Vec::new();
+    }
+    let moving = kind.as_deref() == Some("move")
+        || ["move", "rename"]
+            .iter()
+            .any(|verb| starts_with_word(title, verb));
+    let mut records = Vec::new();
+    input_records(&input, 0, &mut records);
+    let mut paths: Vec<String> = Vec::new();
+    let add = |paths: &mut Vec<String>, raw: &str| {
+        let raw = raw.trim();
+        if raw.is_empty()
+            || raw.len() > 400
+            || raw.contains(['\n', '\r'])
+            || raw.starts_with("http://")
+            || raw.starts_with("https://")
+        {
+            return;
+        }
+        let path = normalize_tool_path(raw);
+        if !path.is_empty() && !paths.contains(&path) {
+            paths.push(path);
+        }
+    };
+    for field in ["locations", "location"] {
+        let items = match &desktop[field] {
+            Value::Array(items) => items.iter().collect(),
+            Value::Null => Vec::new(),
+            item => vec![item],
+        };
+        for item in items {
+            match item {
+                Value::String(path) => add(&mut paths, path),
+                item => {
+                    if let Some(path) = ["path", "filePath", "uri", "file"]
+                        .iter()
+                        .find_map(|key| item[*key].as_str())
+                    {
+                        add(&mut paths, path)
+                    }
+                }
+            }
+        }
+    }
+    const PATH_KEYS: &[&str] = &[
+        "path",
+        "Path",
+        "filePath",
+        "file_path",
+        "notebook_path",
+        "notebookPath",
+        "targetFile",
+        "TargetFile",
+        "target_file",
+        "relative_workspace_path",
+        "relativeWorkspacePath",
+        "uri",
+        "file",
+        "absolutePath",
+    ];
+    const MOVE_KEYS: &[&str] = &[
+        "source",
+        "sourcePath",
+        "source_path",
+        "from",
+        "oldPath",
+        "old_path",
+        "destination",
+        "destinationPath",
+        "destination_path",
+        "to",
+        "newPath",
+        "new_path",
+    ];
+    for record in &records {
+        let keys = PATH_KEYS.iter().chain(MOVE_KEYS.iter().filter(|_| moving));
+        for key in keys {
+            if let Some(path) = record[*key].as_str() {
+                add(&mut paths, path);
+            }
+        }
+        for path in record["paths"].as_array().into_iter().flatten() {
+            if let Some(path) = path.as_str() {
+                add(&mut paths, path);
+            }
+        }
+    }
+    for value in [&desktop["preview"]["path"], &desktop["paths"]] {
+        match value {
+            Value::String(path) => add(&mut paths, path),
+            Value::Array(items) => items
+                .iter()
+                .filter_map(Value::as_str)
+                .for_each(|path| add(&mut paths, path)),
+            _ => {}
+        }
+    }
+    if paths.is_empty()
+        && let Some(rest) = title_verb(title)
+    {
+        let rest = rest.strip_prefix("file ").unwrap_or(rest).trim();
+        if rest.contains(['/', '\\', '.']) && !rest.contains(char::is_whitespace) {
+            add(&mut paths, rest);
+        }
+    }
+    paths
+}
+
+/// What follows an "Edit", "Write", "Delete" or "Update" title, matched as
+/// the desktop's `/^(edit|write|delete|update)\b/i`.
+fn title_verb(title: &str) -> Option<&str> {
+    ["edit", "write", "delete", "update"]
+        .iter()
+        .find(|verb| starts_with_word(title, verb))
+        .map(|verb| title[verb.len()..].trim())
+}
+
+fn starts_with_word(text: &str, word: &str) -> bool {
+    text.get(..word.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(word))
+        && !text[word.len()..]
+            .chars()
+            .next()
+            .is_some_and(|next| next.is_alphanumeric() || next == '_')
+}
+
+/// A tool input as a JSON record: parsed when it is JSON text.
+fn parse_record(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::String(text) => {
+            let text = text.trim();
+            if !text.starts_with(['{', '[']) {
+                return serde_json::Value::Null;
+            }
+            serde_json::from_str(text).unwrap_or_default()
+        }
+        value => value.clone(),
+    }
+}
+
+/// Every argument record of a tool input, flattening the nested bags ACP
+/// agents put under args/input/rawInput (the desktop's `inputRecords`).
+fn input_records(value: &serde_json::Value, depth: usize, out: &mut Vec<serde_json::Value>) {
+    if depth > 5 {
+        return;
+    }
+    let value = parse_record(value);
+    if let Some(items) = value.as_array() {
+        for item in items {
+            input_records(item, depth + 1, out);
+        }
+        return;
+    }
+    if !value.is_object() {
+        return;
+    }
+    for key in [
+        "arguments",
+        "args",
+        "params",
+        "input",
+        "rawInput",
+        "raw_input",
+    ] {
+        input_records(&value[key], depth + 1, out);
+    }
+    out.push(value);
+}
+
+/// A tool's path as a plain one: `file://` URIs decoded, and `/E:/a`
+/// (`file:///E:/a`, Antigravity's paths) as `E:/a` (the desktop's
+/// `normalizePath`).
+fn normalize_tool_path(path: &str) -> String {
+    let plain = match path
+        .strip_prefix("file://localhost")
+        .or_else(|| path.strip_prefix("file://"))
+    {
+        Some(rest) => percent_decode(rest),
+        None => path.to_owned(),
+    };
+    let bytes = plain.as_bytes();
+    if bytes.len() > 3
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+        && matches!(bytes[3], b'/' | b'\\')
+    {
+        plain[1..].to_owned()
+    } else {
+        plain
+    }
+}
+
+/// `%XX` escapes decoded; text that is not valid UTF-8 afterwards stays as
+/// it was, as the desktop's `decodeURIComponent` fallback.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let hex = |at: usize| bytes.get(at).and_then(|b| (*b as char).to_digit(16));
+        if bytes[index] == b'%'
+            && let (Some(high), Some(low)) = (hex(index + 1), hex(index + 2))
+        {
+            out.push((high * 16 + low) as u8);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}
+
 fn registered(
     lead_checkout: &str,
     path: &str,
@@ -486,9 +783,14 @@ impl SwarmHost for NativeHost {
             let branch = branch_name(&member.name, &member.session_id);
             let tree = natsu_core::git::create_seeded_worktree(Path::new(&lead_checkout), &branch)?;
             // The baseline every later change in this checkout is measured
-            // against; taking it again for the same checkout keeps the first.
-            Self::checkpoints()?
-                .exclusive(|store| store.worker_baseline(&member.session_id, &tree.path))?;
+            // against. The checkout was just seeded from the lead's (a
+            // recovered one only when it still matches it), so a baseline
+            // left from an earlier checkout at the same path is stale: a
+            // recycled member's branch name, and so its path, repeat.
+            Self::checkpoints()?.exclusive(|store| {
+                store.worker_forget(&member.session_id)?;
+                store.worker_baseline(&member.session_id, &tree.path)
+            })?;
             Workspace::identity(&project, &tree.path, tree.branch.as_deref())
         };
         let scratch_dir = control.attach_worker(
@@ -517,24 +819,16 @@ impl SwarmHost for NativeHost {
         let control = self.control()?;
         control.turn_finished(&member.session_id);
         let _merging = control.acquire_merge_lock(lead_checkout)?;
+        let write_scopes = match &member.write_scopes {
+            Some(scopes) => scopes.clone(),
+            None => self.scopes(&workspace.checkout_cwd, &member.files)?,
+        };
         Self::checkpoints()?.exclusive(|store| {
             // The checkout is this member's alone: record all of it,
             // whichever tool or shell command wrote it, and let only its
             // own files through.
             let changed = store.worker_sync(&member.session_id, &workspace.checkout_cwd)?;
-            let outside = natsu_core::checkpoint::outside_scopes(&changed, &member.files);
-            if !outside.is_empty() {
-                return Err(format!(
-                    "{} changed files outside its scope: {}",
-                    member.name,
-                    outside
-                        .iter()
-                        .take(8)
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
-            }
+            refuse_outside(member, &workspace.checkout_cwd, &changed, &write_scopes)?;
             store
                 .worker_apply(&member.session_id, &workspace.checkout_cwd, lead_checkout)
                 .map(|applied| applied.files)
@@ -811,6 +1105,36 @@ pub(crate) fn submission_error(
     None
 }
 
+/// What `submission_error` reads of a run: when this changes, other tabs'
+/// pre-send notices may have to change with it.
+pub(crate) fn notice_key(run: &SwarmRun) -> String {
+    serde_json::json!({
+        "status": run.status,
+        "isolation": run.isolation,
+        "lead": run.lead_id,
+        "checkout": run.workspace.checkout_cwd,
+        "members": run.members.iter().map(|entry| serde_json::json!([
+            entry.session_id,
+            entry.state,
+            entry.workspace.as_ref().map(|workspace| (&workspace.kind, &workspace.checkout_cwd)),
+        ])).collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+/// Whether a conversation on `checkout` may show a notice about `run`: it
+/// works in the lead's checkout or a member's worktree, inside or around it.
+pub(crate) fn run_holds_checkout(run: &SwarmRun, checkout: &str) -> bool {
+    std::iter::once(run.workspace.checkout_cwd.as_str())
+        .chain(
+            run.members
+                .iter()
+                .filter_map(|entry| entry.workspace.as_ref())
+                .map(|workspace| workspace.checkout_cwd.as_str()),
+        )
+        .any(|held| !held.is_empty() && checkouts_overlap(held, checkout))
+}
+
 /// The sidebar's view of a run: its members under the lead, as the desktop
 /// indexes them (`member_status`).
 pub(crate) fn summary(
@@ -858,6 +1182,247 @@ mod tests {
         );
         assert_eq!(branch_name("", "zz"), "natsu/swarm-member-zz");
         assert!(branch_name("x", "").starts_with("natsu/swarm-x-"));
+    }
+
+    /// The owner's M4 manual check, at the merge: a writer of `src` whose
+    /// checkout changed README.md is refused, whichever way the scope reads.
+    #[test]
+    fn a_merge_of_an_out_of_scope_readme_edit_is_refused() {
+        let root = std::env::temp_dir().join(format!(
+            "natsu-swarm-merge-test-{}-{}",
+            std::process::id(),
+            natsu_core::time::now_ms()
+        ));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("README.md"),
+            "edited
+",
+        )
+        .unwrap();
+        let checkout = root.to_string_lossy().into_owned();
+        let member = SwarmMember {
+            name: "coder".into(),
+            files: vec!["src".into()],
+            ..Default::default()
+        };
+        let scopes = natsu_core::swarm::resolve_scopes(&checkout, &member.files).unwrap();
+        let refused = refuse_outside(
+            &member,
+            &checkout,
+            &["src/lib.rs".into(), "README.md".into()],
+            &scopes,
+        )
+        .unwrap_err();
+        assert_eq!(refused, "coder changed files outside its scope: README.md");
+        assert!(refuse_outside(&member, &checkout, &["src/lib.rs".into()], &scopes).is_ok());
+        // Scopes resolved elsewhere (a link, a stale checkout) refuse too.
+        let elsewhere = vec![format!("{checkout}/docs")];
+        assert!(refuse_outside(&member, &checkout, &["src/lib.rs".into()], &elsewhere).is_err());
+        // So do files that name another folder than the scopes.
+        let wide = SwarmMember {
+            files: vec![".".into()],
+            ..member.clone()
+        };
+        assert!(refuse_outside(&wide, &checkout, &["README.md".into()], &scopes).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn write_tools_name_their_files_unless_they_failed() {
+        use natsu_core::tool::{ToolCall, ToolState};
+        let row = |name: &str, state: ToolState, input: serde_json::Value| {
+            let mut tool = ToolCall::new("t", name);
+            tool.state = state;
+            tool.input = input.to_string();
+            serde_json::to_string(&tool).unwrap()
+        };
+        let edit =
+            serde_json::json!({"file_path": "README.md", "old_string": "a", "new_string": "b"});
+        assert_eq!(
+            tool_write_paths(&row("Edit", ToolState::Running, edit.clone())),
+            ["README.md"]
+        );
+        assert_eq!(
+            tool_write_paths(&row(
+                "Write",
+                ToolState::Completed,
+                serde_json::json!({"file_path": "/repo/src/a.rs", "content": "x"})
+            )),
+            ["/repo/src/a.rs"]
+        );
+        assert!(tool_write_paths(&row("Edit", ToolState::Failed, edit.clone())).is_empty());
+        assert!(tool_write_paths(&row("Edit", ToolState::Cancelled, edit)).is_empty());
+        assert!(
+            tool_write_paths(&row(
+                "Read",
+                ToolState::Completed,
+                serde_json::json!({"file_path": "README.md"})
+            ))
+            .is_empty()
+        );
+        assert!(tool_write_paths("not json").is_empty());
+        // Claude's NotebookEdit names its notebook, not a file_path.
+        assert_eq!(
+            tool_write_paths(&row(
+                "NotebookEdit",
+                ToolState::Running,
+                serde_json::json!({"notebook_path": "notes/a.ipynb", "new_source": "x"})
+            )),
+            ["notes/a.ipynb"]
+        );
+        // Codex's file changes list every file.
+        assert_eq!(
+            tool_write_paths(&row(
+                "fileChange",
+                ToolState::Completed,
+                serde_json::json!({"paths": ["/repo/a.rs", "/repo/b.rs"]})
+            )),
+            ["/repo/a.rs", "/repo/b.rs"]
+        );
+    }
+
+    #[test]
+    fn acp_deletes_moves_and_every_location_count_as_writes() {
+        use natsu_core::tool::{ToolCall, ToolState};
+        let acp = |kind: &str, display: serde_json::Value, input: serde_json::Value| {
+            let mut tool = ToolCall::new("t", "Tool");
+            tool.state = ToolState::Completed;
+            tool.input = input.to_string();
+            let mut display = display;
+            display["kind"] = kind.into();
+            tool.display = Some(display);
+            serde_json::to_string(&tool).unwrap()
+        };
+        let none = serde_json::json!({});
+        assert_eq!(
+            tool_write_paths(&acp(
+                "delete",
+                serde_json::json!({"title": "Remove old file", "locations": [{"path": "src/old.rs"}]}),
+                none.clone(),
+            )),
+            ["src/old.rs"]
+        );
+        assert_eq!(
+            tool_write_paths(&acp(
+                "move",
+                serde_json::json!({"locations": [{"path": "src/a.rs"}, {"path": "docs/a.rs"}]}),
+                none.clone(),
+            )),
+            ["src/a.rs", "docs/a.rs"]
+        );
+        // A move's input names both ends.
+        assert_eq!(
+            tool_write_paths(&acp(
+                "move",
+                serde_json::json!({}),
+                serde_json::json!({"source": "src/a.rs", "destination": "README.md"}),
+            )),
+            ["src/a.rs", "README.md"]
+        );
+        assert_eq!(
+            tool_write_paths(&acp(
+                "edit",
+                serde_json::json!({"locations": [{"path": "src/a.rs"}, "src/b.rs"]}),
+                serde_json::json!({"path": "src/a.rs"}),
+            )),
+            ["src/a.rs", "src/b.rs"]
+        );
+        // A provider's read kind is not a write, whatever the title says.
+        assert!(
+            tool_write_paths(&acp(
+                "read",
+                serde_json::json!({"title": "Edit a.rs", "locations": [{"path": "a.rs"}]}),
+                none.clone(),
+            ))
+            .is_empty()
+        );
+        // Desktop history keeps the kind beside the provider's raw input.
+        let mut imported = ToolCall::new("t", "Delete");
+        imported.state = ToolState::Completed;
+        imported.input = serde_json::json!({
+            "__desktop": {"kind": "delete", "title": "Delete"},
+            "rawInput": {"path": "src/gone.rs"},
+        })
+        .to_string();
+        assert_eq!(
+            tool_write_paths(&serde_json::to_string(&imported).unwrap()),
+            ["src/gone.rs"]
+        );
+    }
+
+    #[test]
+    fn antigravity_paths_and_file_uris_read_as_plain_windows_paths() {
+        use natsu_core::tool::{ToolCall, ToolState};
+        let antigravity = |input: serde_json::Value| {
+            let mut tool = ToolCall::new("t", "Edit file");
+            tool.state = ToolState::Running;
+            tool.input = input.to_string();
+            tool.display = Some(serde_json::json!({"title": "Edit file", "kind": "edit"}));
+            serde_json::to_string(&tool).unwrap()
+        };
+        assert_eq!(
+            tool_write_paths(&antigravity(
+                serde_json::json!({"TargetFile": "/E:/repo/src/a.rs", "CodeEdit": "x"})
+            )),
+            ["E:/repo/src/a.rs"]
+        );
+        assert_eq!(
+            tool_write_paths(&antigravity(
+                serde_json::json!({"Path": "file:///E:/repo/My%20Notes/b.md"})
+            )),
+            ["E:/repo/My Notes/b.md"]
+        );
+        assert_eq!(normalize_tool_path("file://localhost/E:/a.rs"), "E:/a.rs");
+        assert_eq!(normalize_tool_path("file:///home/me/a.rs"), "/home/me/a.rs");
+        assert_eq!(normalize_tool_path("/E:\\repo\\a.rs"), "E:\\repo\\a.rs");
+        assert_eq!(normalize_tool_path("/repo/a.rs"), "/repo/a.rs");
+        assert_eq!(percent_decode("bad%zz%E4%B8%AD"), "bad%zz中");
+        // An untitled edit with no arguments still names its file.
+        let mut titled = ToolCall::new("t", "Write file src/new.rs");
+        titled.input = String::new();
+        assert_eq!(
+            tool_write_paths(&serde_json::to_string(&titled).unwrap()),
+            ["src/new.rs"]
+        );
+    }
+
+    #[test]
+    fn notices_follow_status_and_member_changes_on_the_checkouts_a_run_holds() {
+        use natsu_core::swarm::{SwarmRun, SwarmStatus, Workspace};
+        let mut run = SwarmRun {
+            id: "run".into(),
+            lead_id: "lead".into(),
+            status: SwarmStatus::Active,
+            workspace: Workspace {
+                checkout_cwd: "E:/repo".into(),
+                kind: "main".into(),
+                ..Default::default()
+            },
+            members: vec![SwarmMember {
+                name: "coder".into(),
+                session_id: "coder".into(),
+                state: MemberState::Running,
+                workspace: Some(Workspace {
+                    checkout_cwd: "E:/repo-worktrees/coder".into(),
+                    kind: "worktree".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let started = notice_key(&run);
+        assert_eq!(notice_key(&run.clone()), started);
+        run.status = SwarmStatus::Paused;
+        let paused = notice_key(&run);
+        assert_ne!(paused, started);
+        run.members[0].state = MemberState::Retired;
+        assert_ne!(notice_key(&run), paused);
+        assert!(run_holds_checkout(&run, "E:/repo"));
+        assert!(run_holds_checkout(&run, "E:\\repo\\src"));
+        assert!(run_holds_checkout(&run, "E:/repo-worktrees/coder"));
+        assert!(!run_holds_checkout(&run, "E:/elsewhere"));
     }
 
     #[test]

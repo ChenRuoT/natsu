@@ -172,8 +172,7 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
         // Package-manager global dirs and Desktop's launcher sit after PATH.
         candidates.extend(dsh::candidate_launchers());
     }
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        let home = PathBuf::from(home);
+    if let Some(home) = crate::accounts::home() {
         for dir in kind.install_dirs().iter().copied().chain([
             ".local/bin",
             ".bun/bin",
@@ -797,6 +796,14 @@ impl Protocol {
                 }
                 match v["type"].as_str().unwrap_or("") {
                     "rate_limit_event" if v["parent_tool_use_id"].is_null() => {
+                        // A token login's plan usage arrives only here. The
+                        // usage store keeps it only while that is the login.
+                        if self.request.settings.account.id == crate::accounts::DEFAULT {
+                            crate::usage::claude::record_stream_windows(
+                                crate::usage::claude::stream_windows(&v),
+                                crate::usage::now_ms(),
+                            );
+                        }
                         self.claude_usage_limit =
                             crate::usage::Limit::from_claude_info(&v["rate_limit_info"]);
                     }
@@ -1327,6 +1334,7 @@ pub fn run_with_controls(
 /// Never resume the user's conversation or inherit its app capabilities/tools.
 pub fn run_text(mut request: Request, cancel: Arc<AtomicBool>) -> Result<String, String> {
     request.provider_id = None;
+    request.cwd = text_cwd(request.kind, request.cwd)?;
     request.settings = Settings {
         account: request.settings.account.clone(),
         text_only: true,
@@ -1356,12 +1364,37 @@ pub fn run_text(mut request: Request, cancel: Arc<AtomicBool>) -> Result<String,
     Ok(output)
 }
 
+/// An empty directory for runs that must not touch a real folder: dsh edits
+/// its workspace without asking, so its catalog probe and titles run here.
+/// The desktop's `harness_scratch_dir`.
+pub fn harness_scratch_dir() -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join("natsu-harness-scratch");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create the scratch directory: {e}"))?;
+    Ok(dir)
+}
+
+/// dsh has no read-only mode and edits its workspace without asking, so its
+/// titles, branch names and other background text run in the scratch
+/// directory, never the user's project.
+fn text_cwd(kind: Kind, cwd: PathBuf) -> Result<PathBuf, String> {
+    if kind == Kind::Dsh {
+        harness_scratch_dir()
+    } else {
+        Ok(cwd)
+    }
+}
+
 pub(crate) fn catalog_for(kind: Kind, account: crate::accounts::Profile) -> Result<Value, String> {
     let binary = resolve(kind).ok_or_else(|| kind.unavailable_hint())?;
-    let cwd = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    let cwd = if kind == Kind::Dsh {
+        harness_scratch_dir()?
+    } else {
+        match crate::accounts::home() {
+            Some(home) => home,
+            None => std::env::current_dir().map_err(|e| e.to_string())?,
+        }
+    };
     run_process(
         Request {
             kind,
@@ -2035,6 +2068,31 @@ mod tests {
         assert!(claude.claude_usage_limit.is_none());
         let error = claude.frame(json!({"type":"result","is_error":true,"num_turns":1,"result":"Something else went wrong"}), &mut Vec::new()).unwrap_err();
         assert_eq!(error, "Something else went wrong");
+    }
+    #[test]
+    fn claude_streams_plan_windows_only_from_the_default_top_level_turn() {
+        use crate::usage::claude;
+        let _lock = claude::TOKEN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        claude::token_login_for_test(true);
+        let event = |parent: Value| {
+            json!({"type":"rate_limit_event","parent_tool_use_id":parent,"rate_limit_info":
+                {"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.4}}}})
+        };
+        let mut isolated = protocol(Kind::Claude);
+        isolated.request.settings.account.id = "work".into();
+        isolated.frame(event(Value::Null), &mut Vec::new()).unwrap();
+        let mut default = protocol(Kind::Claude);
+        default
+            .frame(event("child".into()), &mut Vec::new())
+            .unwrap();
+        assert!(claude::token_windows(0).0.is_empty());
+        default.frame(event(Value::Null), &mut Vec::new()).unwrap();
+        let windows = claude::token_windows(0).0;
+        assert_eq!((windows.len(), windows[0].used_percent), (1, 40.));
+        assert!(default.claude_usage_limit.is_none());
+        claude::token_login_for_test(false);
     }
     #[test]
     fn codex_handshake_stream_snapshot_and_resume() {

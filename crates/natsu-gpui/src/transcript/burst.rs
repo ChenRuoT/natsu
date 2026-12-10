@@ -1,5 +1,5 @@
-//! One-shot graphics inside freshly sent Operator, Plan, Orchestrator and
-//! Visualize prompt bubbles. Visualize shares the charts' ordered dither grid.
+//! One-shot graphics inside freshly sent Operator, Plan, Orchestrator, Swarm
+//! and Visualize prompt bubbles. Visualize shares the charts' ordered dither grid.
 //! Timings, colors and keyframes follow index.css; CSS's radial gradient and
 //! rounded `overflow: hidden` are approximated with masked linear gradients and
 //! a coverage fade at the bubble's corners.
@@ -7,13 +7,14 @@ use gpui::{
     App, Bounds, BoxShadow, ContentMask, Corners, FontWeight, Hsla, PathBuilder, Pixels, Point,
     TextAlign, TextRun, Window, fill, linear_color_stop, linear_gradient, point, px, size,
 };
-use std::{hash::BuildHasher, time::Instant};
+use std::{collections::HashMap, hash::BuildHasher, time::Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Operator,
     Plan,
     Orchestrator,
+    Swarm,
     Visualize,
 }
 
@@ -24,6 +25,14 @@ impl Kind {
     ) -> Option<Self> {
         if natsu_core::composer::consume_command(prompt, "visualize").is_some() {
             Some(Self::Visualize)
+        } else if settings.plan
+            && settings
+                .prepared_prompt
+                .as_deref()
+                .is_some_and(natsu_core::swarm::is_swarm_planning_prompt)
+        {
+            // A /swarm turn plans read-only, but it is not a Plan turn.
+            Some(Self::Swarm)
         } else if settings.orchestrator {
             Some(Self::Orchestrator)
         } else if settings.plan {
@@ -38,7 +47,7 @@ impl Kind {
     fn duration_ms(self) -> f32 {
         match self {
             Self::Orchestrator => 3100.,
-            Self::Operator | Self::Plan => 3200.,
+            Self::Operator | Self::Plan | Self::Swarm => 3200.,
             Self::Visualize => 2800.,
         }
     }
@@ -105,6 +114,10 @@ impl Burst {
                 Kind::Orchestrator => {
                     paint_network(&bubble, t, &colors, &mut rng, window);
                     paint_ember_glow(&bubble, t, colors.ember_glow, window);
+                }
+                Kind::Swarm => {
+                    paint_ember_glow(&bubble, t, colors.ember_glow, window);
+                    paint_comb(&bubble, t, &colors, &mut rng, window);
                 }
                 Kind::Visualize => unreachable!(),
             }
@@ -237,6 +250,18 @@ impl Palette {
                 hex(0xca8a04, 0.55),
                 hex(0xfefce8, 1.),
                 hex(0xffffff, 1.),
+            ),
+            (Kind::Swarm, false) => (
+                hex(0x86efac, 1.),
+                hex(0x4ade80, 0.85),
+                hex(0xf0fdf4, 1.),
+                hex(0xf0fdf4, 1.),
+            ),
+            (Kind::Swarm, true) => (
+                hex(0x16a34a, 1.),
+                hex(0x16a34a, 0.5),
+                hex(0x4ade80, 1.),
+                hex(0x4ade80, 1.),
             ),
             (_, false) => (
                 hex(0xf0abfc, 1.),
@@ -995,9 +1020,658 @@ fn paint_network(bubble: &Bubble, t: f32, colors: &Palette, rng: &mut Rng, windo
     }
 }
 
+// SwarmComb.tsx: a few separate cells of one honeycomb.
+const COMB_RADIUS: f32 = 7.;
+const COMB_EDGE: f32 = 2.;
+const COMB_APPEAR_MS: f32 = 250.;
+const COMB_APPEAR_SPREAD_MS: f32 = 110.;
+const COMB_FIRST_POST_MS: f32 = 620.;
+const COMB_SECOND_VOICE_MS: f32 = 90.;
+const COMB_PAUSE_MS: f32 = 50.;
+const COMB_WAVE_END_MS: f32 = 1650.;
+const COMB_SYNC_AFTER_MS: f32 = 150.;
+const COMB_LIFT_AFTER_MS: f32 = 350.;
+const COMB_LIFT_SPREAD_MS: f32 = 220.;
+const COMB_FLIGHT_MS: f32 = 800.;
+const COMB_RIPPLE_STEP_MS: f32 = 120.;
+const COMB_RIPPLE_MS: f32 = 680.;
+const COMB_WAKE_RIPPLE: [f32; 2] = [0.78, 0.36];
+const COMB_ECHO_RIPPLE: f32 = 0.4;
+const COMB_SYNC_RIPPLE: f32 = 0.5;
+const COMB_LANE: f32 = 2.5;
+const COMB_POST_TAIL: f32 = 14.;
+const COMB_POST_HEAD: f32 = 4.;
+const COMB_POST: Ease = (0.45, 0.05, 0.4, 1.);
+const COMB_AROUND: [(i32, i32); 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)];
+
+fn comb_step() -> f32 {
+    COMB_RADIUS * 3f32.sqrt() + 2.
+}
+fn comb_row() -> f32 {
+    comb_step() * 3f32.sqrt() / 2.
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct CombCell {
+    pub(super) x: f32,
+    pub(super) y: f32,
+    /// When its outline starts drawing.
+    appear: f32,
+    /// When it first speaks or is first reached by a post.
+    pub(super) wake: f32,
+    /// When it leaves the bubble.
+    lift: f32,
+    drift: f32,
+    /// Which of the six corners the outline starts from.
+    turn: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct CombPost {
+    pub(super) from: usize,
+    pub(super) to: usize,
+    start: (f32, f32),
+    end: (f32, f32),
+    pub(super) depart: f32,
+    pub(super) travel: f32,
+}
+
+/// A neighboring cell lighting up for a moment as a ripple passes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct CombRipple {
+    pub(super) x: f32,
+    pub(super) y: f32,
+    at: f32,
+    strength: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Comb {
+    pub(super) cells: Vec<CombCell>,
+    pub(super) posts: Vec<CombPost>,
+    pub(super) ripples: Vec<CombRipple>,
+    /// When every cell is awake and they pulse together.
+    pub(super) sync: f32,
+}
+
+fn hex_distance(a: (i32, i32), b: (i32, i32)) -> i32 {
+    ((a.0 - b.0).abs() + (a.1 - b.1).abs() + (a.0 + a.1 - b.0 - b.1).abs()) / 2
+}
+
+/// The cells exactly `radius` steps from `center`.
+fn hex_ring(center: (i32, i32), radius: i32) -> Vec<(i32, i32)> {
+    let mut cells = Vec::new();
+    let (mut q, mut r) = (
+        center.0 + COMB_AROUND[4].0 * radius,
+        center.1 + COMB_AROUND[4].1 * radius,
+    );
+    for side in COMB_AROUND {
+        for _ in 0..radius {
+            cells.push((q, r));
+            q += side.0;
+            r += side.1;
+        }
+    }
+    cells
+}
+
+/// SwarmComb's makeComb: a few separate cells of one honeycomb, spread
+/// across the bubble with none at its center. Two speak first; posts hop
+/// between neighbors until every cell is awake, at least one pair answers
+/// each other, and each waking cell ripples through the cells around it.
+pub(super) fn make_comb(width: f32, height: f32, mut random: impl FnMut() -> f32) -> Comb {
+    let (step, row) = (comb_step(), comb_row());
+    let pitch = COMB_RADIUS * 2. + 3.;
+    let crowded = 15. * 15.;
+    let half_width = COMB_RADIUS * 3f32.sqrt() / 2. + COMB_EDGE;
+    let half_height = COMB_RADIUS + COMB_EDGE;
+    let middle = height / 2.;
+    // Two rows straddle the middle, so a one-line bubble holds both in full.
+    let top = middle - row / 2.;
+    let left = random() * step;
+    let place = |(q, r): (i32, i32)| {
+        (
+            left + step * (q as f32 + r as f32 / 2.),
+            top + row * r as f32,
+        )
+    };
+
+    // Seats are the cells that fit inside the bubble whole.
+    let mut seats = Vec::new();
+    let first_row = ((half_height - top) / row).ceil() as i32;
+    let last_row = ((height - half_height - top) / row).floor() as i32;
+    for r in first_row..=last_row {
+        let first = ((half_width - left) / step - r as f32 / 2.).ceil() as i32;
+        let last = ((width - half_width - left) / step - r as f32 / 2.).floor() as i32;
+        for q in first..=last {
+            seats.push((q, r));
+        }
+    }
+    if seats.is_empty() {
+        let r = ((middle - top) / row).round() as i32;
+        seats.push((
+            ((width / 2. - left) / step - r as f32 / 2.).round() as i32,
+            r,
+        ));
+    }
+
+    let count = ((width / 80.).round().clamp(3., 7.) as usize)
+        .min((width / pitch).floor().max(0.) as usize)
+        .min(seats.len())
+        .max(1);
+    let column = width / count as f32;
+    let jitter = (column * 0.25).min((column - pitch) / 2.).max(0.);
+    // Neighbors alternate above and below the middle.
+    let sway = (height * 0.2).clamp(0., (middle - half_height).max(0.));
+    let first: f32 = if random() < 0.5 { -1. } else { 1. };
+    let mut taken: Vec<(i32, i32)> = Vec::new();
+    for i in 0..count {
+        let x = (i as f32 + 0.5) * column + (random() * 2. - 1.) * jitter;
+        let side = if i % 2 == 1 { -first } else { first };
+        let y = middle + side * sway * (0.75 + random() * 0.25);
+        let mut best = None;
+        let mut best_cost = f32::INFINITY;
+        for &seat in &seats {
+            let near = taken
+                .iter()
+                .map(|other| hex_distance(*other, seat))
+                .min()
+                .unwrap_or(i32::MAX);
+            if near == 0 {
+                continue;
+            }
+            let (px_, py_) = place(seat);
+            let cost = (px_ - x).powi(2) + (py_ - y).powi(2) + if near == 1 { crowded } else { 0. };
+            if cost < best_cost {
+                best = Some(seat);
+                best_cost = cost;
+            }
+        }
+        if let Some(best) = best {
+            taken.push(best);
+        }
+    }
+    taken.sort_by(|a, b| place(*a).0.total_cmp(&place(*b).0).then(a.1.cmp(&b.1)));
+    let mut cells: Vec<CombCell> = taken
+        .iter()
+        .map(|hex| {
+            let (x, y) = place(*hex);
+            CombCell {
+                x,
+                y,
+                appear: COMB_APPEAR_MS + random() * COMB_APPEAR_SPREAD_MS,
+                wake: COMB_FIRST_POST_MS,
+                lift: random() * COMB_LIFT_SPREAD_MS,
+                drift: (random() - 0.5) * 16.,
+                turn: ((random() * 6.) as usize).min(5),
+            }
+        })
+        .collect();
+
+    let mut posts: Vec<CombPost> = Vec::new();
+    let travel = |cells: &[CombCell], a: usize, b: usize| {
+        (110. + (cells[a].x - cells[b].x).hypot(cells[a].y - cells[b].y) * 1.3).clamp(170., 280.)
+    };
+    // Posts that cross each other keep to their own side of the gap.
+    let send = |cells: &[CombCell],
+                posts: &mut Vec<CombPost>,
+                from: usize,
+                to: usize,
+                depart: f32,
+                lane: f32| {
+        let (a, b) = (cells[from], cells[to]);
+        let length = (b.x - a.x).hypot(b.y - a.y).max(f32::EPSILON);
+        let (ux, uy) = ((b.x - a.x) / length, (b.y - a.y) / length);
+        let dock = COMB_RADIUS * 0.85;
+        let duration = travel(cells, from, to);
+        posts.push(CombPost {
+            from,
+            to,
+            start: (
+                a.x + ux * dock - uy * lane * COMB_LANE,
+                a.y + uy * dock + ux * lane * COMB_LANE,
+            ),
+            end: (
+                b.x - ux * dock - uy * lane * COMB_LANE,
+                b.y - uy * dock + ux * lane * COMB_LANE,
+            ),
+            depart,
+            travel: duration,
+        });
+        depart + duration
+    };
+    // A post that wakes each cell it reaches, which then passes it on.
+    let relay = |cells: &mut Vec<CombCell>, posts: &mut Vec<CombPost>, from: usize, to: usize| {
+        let mut i = from;
+        while i != to {
+            let next = if to > from { i + 1 } else { i - 1 };
+            let depart = cells[i].wake + COMB_PAUSE_MS;
+            cells[next].wake = send(cells, posts, i, next, depart, 0.);
+            i = next;
+        }
+    };
+
+    if cells.len() == 2 {
+        let speaker = usize::from(random() >= 0.5);
+        relay(&mut cells, &mut posts, speaker, 1 - speaker);
+        let depart = cells[1 - speaker].wake + COMB_PAUSE_MS;
+        send(&cells, &mut posts, 1 - speaker, speaker, depart, 0.);
+    } else if cells.len() > 2 {
+        let last = cells.len() - 1;
+        let half = cells.len() / 2;
+        // Two voices from different halves, never next to each other.
+        let mut low = ((random() * half as f32) as usize).min(half - 1);
+        let mut high = (low + 2)
+            .max(cells.len().div_ceil(2) + ((random() * half as f32) as usize).min(half - 1))
+            .min(last);
+        let low_first = random() < 0.5;
+        cells[low].wake = COMB_FIRST_POST_MS + if low_first { 0. } else { COMB_SECOND_VOICE_MS };
+        cells[high].wake = COMB_FIRST_POST_MS + if low_first { COMB_SECOND_VOICE_MS } else { 0. };
+        relay(&mut cells, &mut posts, low, 0);
+        relay(&mut cells, &mut posts, high, last);
+        // The two voices work toward each other, the earlier one moving first.
+        let reach = |cells: &[CombCell], from: usize, to: usize| {
+            cells[from].wake + COMB_PAUSE_MS + travel(cells, from, to)
+        };
+        while high - low > 3 {
+            if reach(&cells, low, low + 1) <= reach(&cells, high, high - 1) {
+                relay(&mut cells, &mut posts, low, low + 1);
+                low += 1;
+            } else {
+                relay(&mut cells, &mut posts, high, high - 1);
+                high -= 1;
+            }
+        }
+        if high - low == 3 {
+            relay(&mut cells, &mut posts, low, low + 1);
+            relay(&mut cells, &mut posts, high, high - 1);
+            low += 1;
+            high -= 1;
+        }
+        if high - low == 1 {
+            // They meet in a gap and post to each other at the same moment.
+            let depart = cells[low].wake.max(cells[high].wake) + COMB_PAUSE_MS;
+            send(&cells, &mut posts, low, high, depart, 1.);
+            send(&cells, &mut posts, high, low, depart, 1.);
+        } else {
+            // Both reach the same cell; it answers the later one, or both in a trio.
+            let between = low + 1;
+            let from_low = send(
+                &cells,
+                &mut posts,
+                low,
+                between,
+                cells[low].wake + COMB_PAUSE_MS,
+                0.,
+            );
+            let from_high = send(
+                &cells,
+                &mut posts,
+                high,
+                between,
+                cells[high].wake + COMB_PAUSE_MS,
+                0.,
+            );
+            cells[between].wake = from_low.min(from_high);
+            let answer = from_low.max(from_high) + COMB_PAUSE_MS;
+            if last == 2 || from_low >= from_high {
+                send(&cells, &mut posts, between, low, answer, 0.);
+            }
+            if last == 2 || from_low < from_high {
+                send(&cells, &mut posts, between, high, answer, 0.);
+            }
+        }
+        // Posts also skip past a neighbor: anyone can reach anyone.
+        if cells.len() >= 4 {
+            let pairs = cells.len() - 2;
+            let skip = ((random() * pairs as f32) as usize).min(pairs - 1);
+            let mut starts = vec![skip];
+            if cells.len() >= 6 {
+                let other = ((random() * (pairs - 1) as f32) as usize).min(pairs - 2);
+                starts.push((skip + 1 + other) % pairs);
+            }
+            for (index, start) in starts.into_iter().enumerate() {
+                let (from, to) = if random() < 0.5 {
+                    (start, start + 2)
+                } else {
+                    (start + 2, start)
+                };
+                let depart =
+                    cells[from].wake.max(cells[to].wake) + COMB_PAUSE_MS + 80. * (index + 1) as f32;
+                send(&cells, &mut posts, from, to, depart, 0.);
+            }
+        }
+    }
+
+    // However many hops it took, the last post lands in time for the lift-off.
+    let mut end = posts
+        .iter()
+        .map(|post| post.depart + post.travel)
+        .fold(COMB_FIRST_POST_MS, f32::max);
+    if end > COMB_WAVE_END_MS {
+        let scale = (COMB_WAVE_END_MS - COMB_FIRST_POST_MS) / (end - COMB_FIRST_POST_MS);
+        let fit = |time: f32| COMB_FIRST_POST_MS + (time - COMB_FIRST_POST_MS) * scale;
+        for cell in &mut cells {
+            cell.wake = fit(cell.wake);
+        }
+        for post in &mut posts {
+            post.depart = fit(post.depart);
+            post.travel *= scale;
+        }
+        end = COMB_WAVE_END_MS;
+    }
+    let sync = end + COMB_SYNC_AFTER_MS;
+    for cell in &mut cells {
+        cell.lift += sync + COMB_LIFT_AFTER_MS;
+    }
+
+    // Ripples light the cells between the speaking ones, never those themselves.
+    let mut ripples: HashMap<((i32, i32), i32), CombRipple> = HashMap::new();
+    let mut stir = |from: usize, ring: i32, at: f32, strength: f32| {
+        for hex in hex_ring(taken[from], ring) {
+            let (x, y) = place(hex);
+            if taken.contains(&hex)
+                || x < -COMB_RADIUS
+                || x > width + COMB_RADIUS
+                || y < -COMB_RADIUS
+                || y > height + COMB_RADIUS
+            {
+                continue;
+            }
+            // Two ripples reaching a cell at the same moment show as the stronger.
+            let moment = (hex, (at / 40.).round() as i32);
+            if ripples
+                .get(&moment)
+                .is_none_or(|known| known.strength < strength)
+            {
+                ripples.insert(moment, CombRipple { x, y, at, strength });
+            }
+        }
+    };
+    for (index, cell) in cells.iter().enumerate() {
+        for (ring, strength) in COMB_WAKE_RIPPLE.iter().enumerate() {
+            stir(
+                index,
+                ring as i32 + 1,
+                cell.wake + COMB_RIPPLE_STEP_MS * ring as f32,
+                *strength,
+            );
+        }
+        for post in &posts {
+            let landed = post.depart + post.travel;
+            if post.to == index && landed > cell.wake + COMB_RIPPLE_STEP_MS {
+                stir(index, 1, landed, COMB_ECHO_RIPPLE);
+            }
+        }
+        stir(index, 1, sync, COMB_SYNC_RIPPLE);
+    }
+    let mut ripples: Vec<CombRipple> = ripples.into_values().collect();
+    ripples.sort_by(|a, b| a.at.total_cmp(&b.at));
+    Comb {
+        cells,
+        posts,
+        ripples,
+        sync,
+    }
+}
+
+/// The corners of a pointy-top hexagon around `center`, starting `turn`
+/// corners clockwise from the top.
+fn hex_corners(center: Point<Pixels>, radius: f32, turn: usize) -> [Point<Pixels>; 6] {
+    std::array::from_fn(|i| {
+        let angle = std::f32::consts::FRAC_PI_3 * (i + turn) as f32 - std::f32::consts::FRAC_PI_2;
+        center + point(px(angle.cos() * radius), px(angle.sin() * radius))
+    })
+}
+
+fn fill_hex(center: Point<Pixels>, radius: f32, color: Hsla, window: &mut Window) {
+    let corners = hex_corners(center, radius, 0);
+    let mut path = PathBuilder::fill();
+    path.move_to(corners[0]);
+    for corner in &corners[1..] {
+        path.line_to(*corner);
+    }
+    path.close();
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
+/// The outline from its starting corner, `drawn` of the way round.
+fn stroke_hex(
+    center: Point<Pixels>,
+    radius: f32,
+    turn: usize,
+    drawn: f32,
+    width: f32,
+    color: Hsla,
+    window: &mut Window,
+) {
+    if drawn <= 0. {
+        return;
+    }
+    let corners = hex_corners(center, radius, turn);
+    let sides = drawn.clamp(0., 1.) * 6.;
+    let mut path = PathBuilder::stroke(px(width));
+    path.move_to(corners[0]);
+    for side in 0..6 {
+        let (a, b) = (corners[side], corners[(side + 1) % 6]);
+        let part = (sides - side as f32).clamp(0., 1.);
+        if part <= 0. {
+            break;
+        }
+        path.line_to(a + (b - a) * part);
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
+/// SwarmComb: cells outline themselves at once, posts hop across the gaps
+/// and light each cell they reach, every waking cell ripples through the
+/// cells around it, and once all are awake they lift off past the top edge.
+fn paint_comb(bubble: &Bubble, t: f32, colors: &Palette, rng: &mut Rng, window: &mut Window) {
+    let (bx, by) = bubble.origin();
+    let comb = make_comb(bubble.width(), bubble.height(), || rng.next());
+    let at = |x: f32, y: f32| point(px(bx + x), px(by + y));
+    for ripple in &comb.ripples {
+        let p = progress(t, ripple.at, COMB_RIPPLE_MS);
+        if p <= 0. || p >= 1. {
+            continue;
+        }
+        let opacity = frames(p, &[(0., 0.), (0.3, ripple.strength), (1., 0.)], EASE_OUT);
+        let scale = frames(p, &[(0., 0.7), (0.3, 1.), (1., 1.)], EASE_OUT);
+        let center = at(ripple.x, ripple.y);
+        fill_hex(
+            center,
+            COMB_RADIUS * scale,
+            mix(colors.color, 0.3 * opacity),
+            window,
+        );
+        stroke_hex(
+            center,
+            COMB_RADIUS * scale,
+            0,
+            1.,
+            1.,
+            mix(colors.color, opacity),
+            window,
+        );
+    }
+    for post in &comb.posts {
+        let p = progress(t, post.depart, post.travel);
+        if p <= 0. || p >= 1. {
+            continue;
+        }
+        let opacity = frames(p, &[(0., 0.), (0.12, 1.), (0.85, 1.), (1., 0.)], COMB_POST);
+        let length = (post.end.0 - post.start.0).hypot(post.end.1 - post.start.1);
+        if length <= 0. || opacity <= 0.01 {
+            continue;
+        }
+        let along = |s: f32| {
+            let k = s.clamp(0., length) / length;
+            at(
+                post.start.0 + (post.end.0 - post.start.0) * k,
+                post.start.1 + (post.end.1 - post.start.1) * k,
+            )
+        };
+        let k = ease(p, COMB_POST);
+        // A bright head with a dimmer tail behind it shows which way it went.
+        let tail =
+            -COMB_POST_TAIL + (length - COMB_POST_TAIL + COMB_POST_HEAD + COMB_POST_TAIL) * k;
+        if tail + COMB_POST_TAIL > 0. && tail < length {
+            stroke_line(
+                along(tail),
+                along(tail + COMB_POST_TAIL),
+                1.5,
+                mix(colors.color, 0.7 * opacity),
+                window,
+            );
+        }
+        let head = -COMB_POST_HEAD + (length + COMB_POST_HEAD) * k;
+        if head + COMB_POST_HEAD > 0. && head < length {
+            stroke_line(
+                along(head),
+                along(head + COMB_POST_HEAD),
+                5.,
+                mix(colors.glow, 0.35 * opacity),
+                window,
+            );
+            stroke_line(
+                along(head),
+                along(head + COMB_POST_HEAD),
+                2.5,
+                mix(colors.spark, opacity),
+                window,
+            );
+        }
+    }
+    let rise_ease: Ease = (0.5, 0., 0.8, 0.5);
+    for cell in &comb.cells {
+        let flight = progress(t, cell.lift, COMB_FLIGHT_MS);
+        let fade = frames(flight, &[(0., 1.), (0.7, 1.), (1., 0.)], rise_ease);
+        if fade <= 0.01 || t < cell.appear {
+            continue;
+        }
+        let k = ease(flight, rise_ease);
+        let rise = -(cell.y + COMB_RADIUS + 10.);
+        let center = at(cell.x + cell.drift * k, cell.y + rise * k);
+        let wake = progress(t, cell.wake, 360.);
+        let sync = progress(t, comb.sync, 380.);
+        let scale = frames(wake, &[(0., 1.), (0.35, 1.22), (1., 1.)], EASE_OUT)
+            * frames(sync, &[(0., 1.), (0.45, 1.16), (1., 1.)], EASE_IN_OUT);
+        let radius = COMB_RADIUS * scale;
+        let lit = t >= cell.wake;
+        if lit {
+            paint_glow(
+                center,
+                radius * 1.6,
+                6.,
+                mix(colors.glow, 0.5 * fade),
+                window,
+            );
+        }
+        let fill_opacity = if t < comb.sync {
+            frames(
+                progress(t, cell.wake, 420.),
+                &[(0., 0.), (0.35, 0.6), (1., 0.26)],
+                EASE_OUT,
+            )
+        } else {
+            frames(sync, &[(0., 0.26), (0.45, 0.6), (1., 0.26)], EASE_IN_OUT)
+        };
+        if fill_opacity > 0.01 {
+            fill_hex(
+                center,
+                radius,
+                mix(colors.color, fill_opacity * fade),
+                window,
+            );
+        }
+        let draw = progress(t, cell.appear, 320.);
+        let drawn = ease(draw, RISE);
+        let edge_in = frames(draw, &[(0., 0.), (0.15, 1.), (1., 1.)], RISE);
+        let edge_lit = frames(
+            progress(t, cell.wake, 300.),
+            &[(0., 0.55), (1., 1.)],
+            EASE_OUT,
+        );
+        stroke_hex(
+            center,
+            radius,
+            cell.turn,
+            drawn,
+            1.25,
+            mix(colors.color, edge_in * edge_lit * fade),
+            window,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn swarm_turns_get_their_own_burst() {
+        let mut settings = natsu_core::agent::Settings {
+            plan: true,
+            prepared_prompt: Some("Plan a Natsu Swarm for the request below. Investigate".into()),
+            ..Default::default()
+        };
+        assert_eq!(Kind::from_prompt("fix it", &settings), Some(Kind::Swarm));
+        settings.prepared_prompt = Some("Make a plan".into());
+        assert_eq!(Kind::from_prompt("fix it", &settings), Some(Kind::Plan));
+        settings.plan = false;
+        settings.orchestrator = true;
+        assert_eq!(
+            Kind::from_prompt("fix it", &settings),
+            Some(Kind::Orchestrator)
+        );
+    }
+
+    #[test]
+    fn swarm_comb_cells_sit_apart_inside_the_bubble_and_all_wake_before_they_lift() {
+        let mut rng = Rng(11);
+        for (w, h) in [(60., 36.), (240., 36.), (520., 36.), (700., 120.)] {
+            let comb = make_comb(w, h, || rng.next());
+            let count = comb.cells.len();
+            assert!((1..=7).contains(&count), "{w}x{h}: {count}");
+            if w >= 240. {
+                assert!(count >= 3, "{w}x{h}: {count}");
+            }
+            for (i, cell) in comb.cells.iter().enumerate() {
+                assert!(cell.x >= 0. && cell.x <= w, "{cell:?}");
+                assert!(cell.y >= 0. && cell.y <= h, "{cell:?}");
+                assert!(cell.wake >= COMB_FIRST_POST_MS && cell.wake <= COMB_WAVE_END_MS);
+                assert!(cell.lift >= comb.sync + COMB_LIFT_AFTER_MS);
+                assert!(cell.lift + COMB_FLIGHT_MS <= Kind::Swarm.duration_ms());
+                for other in &comb.cells[i + 1..] {
+                    // Separate cells: never two on one seat.
+                    assert!((cell.x - other.x).hypot(cell.y - other.y) > comb_step() * 0.5);
+                }
+            }
+            for post in &comb.posts {
+                assert_ne!(post.from, post.to);
+                assert!(post.depart + post.travel <= COMB_WAVE_END_MS + 0.5);
+            }
+            if count >= 2 {
+                // At least one pair answers each other.
+                assert!(
+                    comb.posts
+                        .iter()
+                        .any(|a| comb.posts.iter().any(|b| a.from == b.to && a.to == b.from))
+                );
+            }
+            for ripple in &comb.ripples {
+                assert!(
+                    comb.cells
+                        .iter()
+                        .all(|cell| (cell.x, cell.y) != (ripple.x, ripple.y))
+                );
+            }
+        }
+    }
 
     #[test]
     fn bursts_lay_out_inside_the_bubble() {

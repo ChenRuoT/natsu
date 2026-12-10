@@ -88,6 +88,9 @@ pub(crate) struct SwarmCard {
     fields: HashMap<(usize, Field), Entity<Input>>,
     show_board: bool,
     pub(crate) board: Board,
+    /// The selected text among posts, the summary and briefs.
+    pub(crate) selection: super::selection::CardSelection,
+    pub(crate) selection_focus: gpui::FocusHandle,
     subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<SwarmCommand> for SwarmCard {}
@@ -216,6 +219,8 @@ impl SwarmCard {
             fields: HashMap::new(),
             show_board: true,
             board: Board::new(cx),
+            selection: Default::default(),
+            selection_focus: cx.focus_handle(),
             subscriptions: Vec::new(),
         }
     }
@@ -565,12 +570,6 @@ impl SwarmCard {
                     .flex()
                     .items_center()
                     .gap(px(2.))
-                    .when(!planning, |d| {
-                        d.child(div().px_1().child(super::board::copy_button(
-                            "swarm-plan-copy".into(),
-                            natsu_core::swarm::swarm_proposal_markdown(&self.proposal),
-                        )))
-                    })
                     .children(buttons),
             )
             .into_any_element()
@@ -670,11 +669,13 @@ impl SwarmCard {
                         .text_size(px(12.))
                         .line_height(px(20.))
                         .text_color(content(0.6))
-                        .child(member.brief.clone())
-                        .child(div().mt_1().child(super::board::copy_button(
-                            SharedString::from(format!("swarm-brief-copy-{ix}")),
+                        .child(self.selectable(
+                            format!("brief-{ix}"),
                             member.brief.clone(),
-                        )))
+                            Vec::new(),
+                            Vec::new(),
+                            cx,
+                        ))
                         .into_any_element(),
                 );
             }
@@ -1076,7 +1077,13 @@ impl Render for SwarmCard {
                     .text_size(px(12.))
                     .line_height(px(20.))
                     .text_color(content(0.55))
-                    .child(self.proposal.summary.clone()),
+                    .child(self.selectable(
+                        "summary",
+                        self.proposal.summary.clone(),
+                        Vec::new(),
+                        Vec::new(),
+                        cx,
+                    )),
             );
         }
         if run.is_none() && self.proposal.isolation == Some(SwarmIsolation::Shared) {
@@ -1188,7 +1195,7 @@ impl Render for SwarmCard {
         if run.is_none() && !planning {
             card = card.child(self.footer(cx));
         }
-        card
+        self.selection_root(card, cx)
     }
 }
 

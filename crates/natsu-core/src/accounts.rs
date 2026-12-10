@@ -172,9 +172,19 @@ impl Profile {
     }
 }
 
+/// The user's home folder, as src-tauri's dirs_home: USERPROFILE first on
+/// Windows (Git Bash sets HOME to `/c/Users/x`, which Windows cannot open),
+/// HOME first elsewhere, skipping a variable that is set but empty.
 pub fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
+    home_from(|key| std::env::var_os(key))
+}
+pub(crate) fn home_from(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    const KEYS: [&str; 2] = ["USERPROFILE", "HOME"];
+    #[cfg(not(windows))]
+    const KEYS: [&str; 2] = ["HOME", "USERPROFILE"];
+    KEYS.into_iter()
+        .find_map(|key| var(key).filter(|value| !value.is_empty()))
         .map(PathBuf::from)
 }
 pub fn supports_profiles(kind: Kind) -> bool {

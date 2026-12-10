@@ -324,7 +324,74 @@ impl Conversation {
         self.add_attachments(pending, cx);
         cx.notify();
     }
+    /// The composer's top strip: what a running swarm would refuse of this
+    /// draft (see [`Self::swarm_send_notice`]), then the attachment chips.
     pub(super) fn attachment_chips(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let notice = self.swarm_notice_strip(cx);
+        let chips = self.attachment_list(cx);
+        match (notice, chips) {
+            (Some(notice), Some(chips)) => Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(notice)
+                    .child(chips)
+                    .into_any_element(),
+            ),
+            (notice, chips) => notice.or(chips),
+        }
+    }
+
+    fn swarm_notice_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (notice, plan) = self.swarm_send_notice(cx)?;
+        Some(
+            div()
+                .debug_selector(|| "composer-swarm-notice".into())
+                .mx_3()
+                .mt_3()
+                .px_3()
+                .py(px(6.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .rounded_lg()
+                .border_1()
+                .border_color(content(0.1))
+                .bg(content(0.03))
+                .text_size(px(12.))
+                .text_color(content(0.75))
+                .child(div().flex_1().min_w_0().child(tr(notice)))
+                .when(plan, |d| {
+                    d.child(
+                        div()
+                            .id("swarm-notice-plan")
+                            .role(Role::Button)
+                            .cursor_pointer()
+                            .flex_shrink_0()
+                            .px_2()
+                            .py(px(2.))
+                            .rounded_md()
+                            .border_1()
+                            .border_color(content(0.12))
+                            .bg(content(0.04))
+                            .text_size(px(11.))
+                            .text_color(content(0.85))
+                            .hover(|s| s.bg(content(0.09)).text_color(content(1.)))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.enable_mode("plan", cx);
+                                window.focus(&this.input.focus_handle(cx), cx);
+                            }))
+                            .child(tr("Plan mode")),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    fn attachment_list(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         // Removed chips release their thumbnail sprites with the entity.
         let attachments = &self.attachments;
         self.attachment_photos
@@ -936,9 +1003,9 @@ impl Conversation {
             self.save_swarm_card(cx);
             return;
         }
+        // A repair turn is an internal message: read only its own reply.
         let rows = self.transcript.read(cx).source_rows();
-        let start = rows.iter().rposition(|row| row.role == "user").unwrap_or(0);
-        let text: String = rows[start..]
+        let text: String = rows[turn_start(rows)..]
             .iter()
             .filter(|row| row.role == "assistant")
             .map(|row| row.text.as_str())
@@ -1163,9 +1230,25 @@ impl Conversation {
             harness: self.summary.provider.clone(),
             busy: self.busy || self.stopping || pending_turn,
             queued: !self.follow_ups.state.messages.is_empty(),
-            context_percent: None,
+            // Whole percent of the window in use, as the desktop's contextPercent.
+            context_percent: self
+                .context
+                .and_then(natsu_core::context::Usage::ratio)
+                .map(|ratio| (f64::from(ratio) * 100.).round()),
             pending,
         }
+    }
+
+    /// Paths the current turn's edit and write tools name, started or
+    /// finished but not failed, for the engine's boundary check. `seen`
+    /// holds the tool rows already read (by position and a hash of their
+    /// text), so a call reads only rows that are new or changed.
+    pub(crate) fn swarm_turn_writes(
+        &self,
+        seen: &mut std::collections::HashMap<usize, u64>,
+        cx: &gpui::App,
+    ) -> Vec<String> {
+        turn_write_paths(self.transcript.read(cx).source_rows(), seen)
     }
 
     /// A managed turn is over once nothing of it is still running or saving.
@@ -1178,14 +1261,9 @@ impl Conversation {
         if self.status != "Ready" {
             return natsu_core::swarm::TurnOutcome::failed(self.status.clone());
         }
-        let rows = self.transcript.read(cx).source_rows();
-        let start = rows.iter().rposition(|row| row.role == "user").unwrap_or(0);
-        let text: Vec<&str> = rows[start..]
-            .iter()
-            .filter(|row| row.role == "assistant" && !row.text.trim().is_empty())
-            .map(|row| row.text.as_str())
-            .collect();
-        natsu_core::swarm::TurnOutcome::completed(text.join("\n\n"))
+        natsu_core::swarm::TurnOutcome::completed(turn_reply(
+            self.transcript.read(cx).source_rows(),
+        ))
     }
 
     /// The lead answers a member's approval.
@@ -1264,19 +1342,40 @@ impl Conversation {
         }
     }
 
+    /// The folder a send from here works in, as a swarm's checks see it.
+    pub(crate) fn swarm_checkout(&self) -> &str {
+        self.settings
+            .worktree_cwd
+            .as_deref()
+            .unwrap_or(&self.summary.cwd)
+    }
+
     /// A swarm refuses this user turn (a member, a paused lead, a checkout
     /// a member or a shared-folder swarm owns).
     fn swarm_refusal(&self, cx: &gpui::App) -> Option<&'static str> {
         if self.is_remote() {
             return None;
         }
-        let checkout = self
-            .settings
-            .worktree_cwd
-            .as_deref()
-            .unwrap_or(&self.summary.cwd);
+        let checkout = self.swarm_checkout();
         let read_only = self.settings.plan || self.settings.access == AccessMode::ReadOnly;
         crate::swarm::host::submission_error(cx, self.summary.id, checkout, read_only)
+    }
+
+    /// What a running swarm would refuse of a send from here, shown before
+    /// sending (the desktop's `submissionBlocked`), and whether Plan mode
+    /// would be let through (its `planSubmissionBlocked` is empty).
+    pub(crate) fn swarm_send_notice(&self, cx: &gpui::App) -> Option<(&'static str, bool)> {
+        if self.is_remote() || self.settings.mono.is_some() || self.swarm_selected {
+            return None;
+        }
+        let checkout = self.swarm_checkout();
+        let plan = self.settings.plan;
+        let read_only = plan || self.settings.access == AccessMode::ReadOnly;
+        let notice =
+            crate::swarm::host::submission_error(cx, self.summary.id, checkout, read_only)?;
+        let switch = !read_only
+            && crate::swarm::host::submission_error(cx, self.summary.id, checkout, true).is_none();
+        Some((notice, switch))
     }
 
     /// Refuse a user send a swarm does not allow; the typed text stays.
@@ -1287,7 +1386,7 @@ impl Conversation {
         let Some(error) = self.swarm_refusal(cx) else {
             return false;
         };
-        self.status = error.into();
+        self.status = tr(error).into();
         cx.notify();
         true
     }
@@ -1295,5 +1394,112 @@ impl Conversation {
     /// The lead's prompt carries the swarm's runtime while it leads one.
     pub(super) fn swarm_lead_prompt(&self, text: &str, cx: &gpui::App) -> Option<String> {
         crate::swarm::host::lead_prompt(cx, self.summary.id, &self.summary.provider, text)
+    }
+}
+
+/// Where the newest turn's rows start: at its prompt, a user's or an
+/// internal one. Swarm's engine turns and plan repairs are internal messages
+/// (role `mono-system`), so a member may have no user row at all.
+fn turn_start(rows: &[natsu_core::transcript::Row]) -> usize {
+    rows.iter()
+        .rposition(natsu_core::transcript::Row::is_prompt)
+        .unwrap_or(0)
+}
+
+/// Paths the newest turn's edit and write tools name, in tool rows `seen`
+/// (by position and a hash of their text) does not hold yet. Earlier turns'
+/// writes are never read again: a member stopped at its boundary, or moved
+/// to another scope, is judged only on what it writes now.
+fn turn_write_paths(
+    rows: &[natsu_core::transcript::Row],
+    seen: &mut std::collections::HashMap<usize, u64>,
+) -> Vec<String> {
+    use std::hash::BuildHasher;
+    let hasher =
+        std::hash::BuildHasherDefault::<std::collections::hash_map::DefaultHasher>::default();
+    let mut paths = Vec::new();
+    for (index, row) in rows.iter().enumerate().skip(turn_start(rows)) {
+        if row.role != "tool" {
+            continue;
+        }
+        let hash = hasher.hash_one(&row.text);
+        if seen.insert(index, hash) == Some(hash) {
+            continue;
+        }
+        paths.extend(crate::swarm::host::tool_write_paths(&row.text));
+    }
+    paths
+}
+
+/// The newest turn's reply, its non-empty assistant rows.
+fn turn_reply(rows: &[natsu_core::transcript::Row]) -> String {
+    rows[turn_start(rows)..]
+        .iter()
+        .filter(|row| row.role == "assistant" && !row.text.trim().is_empty())
+        .map(|row| row.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+#[cfg(test)]
+mod swarm_turn_tests {
+    use super::{turn_reply, turn_write_paths};
+    use natsu_core::tool::{ToolCall, ToolState};
+    use natsu_core::transcript::Row;
+
+    fn row(role: &str, text: &str) -> Row {
+        Row {
+            role: role.into(),
+            text: text.into(),
+            first: true,
+            sent_at: None,
+        }
+    }
+
+    fn write(path: &str) -> Row {
+        let mut tool = ToolCall::new(path, "Write");
+        tool.state = ToolState::Completed;
+        tool.input = serde_json::json!({"file_path": path, "content": "x"}).to_string();
+        row("tool", &serde_json::to_string(&tool).unwrap())
+    }
+
+    #[test]
+    fn a_member_stopped_at_its_boundary_is_not_stopped_again_when_posted_to() {
+        // The first engine turn wrote outside the member's scope and was stopped.
+        let mut rows = vec![
+            row("user", "An old prompt from before the swarm"),
+            row("mono-system", "Write the parser"),
+            write("README.md"),
+            row("assistant", "Stopped."),
+        ];
+        let mut seen = Default::default();
+        assert_eq!(turn_write_paths(&rows, &mut seen), ["README.md"]);
+        // The lead posts again: a new engine turn reads nothing until it writes.
+        rows.push(row(
+            "mono-system",
+            "Revert README.md and stay in src/parse.rs",
+        ));
+        let mut seen = Default::default();
+        assert!(turn_write_paths(&rows, &mut seen).is_empty());
+        rows.push(write("src/parse.rs"));
+        assert_eq!(turn_write_paths(&rows, &mut seen), ["src/parse.rs"]);
+        // Rows already read are not reported twice in one turn.
+        assert!(turn_write_paths(&rows, &mut seen).is_empty());
+    }
+
+    #[test]
+    fn the_reply_is_the_newest_internal_turns_own() {
+        let rows = vec![
+            row("user", "Plan a swarm"),
+            row("assistant", "An invalid plan"),
+            row("mono-system", "Correct the Swarm plan."),
+            row("assistant", "The corrected plan"),
+            row("assistant", "  "),
+        ];
+        assert_eq!(turn_reply(&rows), "The corrected plan");
+        assert_eq!(
+            turn_reply(&[row("assistant", "No prompt yet")]),
+            "No prompt yet"
+        );
     }
 }

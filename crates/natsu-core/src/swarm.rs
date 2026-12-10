@@ -26,10 +26,10 @@ pub use host::{
     PendingInput, PendingKind, Prepared, QuestionReply, SessionInfo, SwarmHost, SwarmStore,
 };
 pub use plan::{
-    complete_swarm_proposal, restore_swarm_proposal, starts_without_confirmation,
-    swarm_planning_prompt, swarm_proposal_markdown, swarm_repair_prompt, validate_limits,
-    validate_model_settings, validate_swarm_members, ProposalStatus, SwarmPlanMember,
-    SwarmProposal, ACTIVE_CHOICES, DEFAULT_LIMITS, TURN_CHOICES,
+    complete_swarm_proposal, is_swarm_planning_prompt, restore_swarm_proposal,
+    starts_without_confirmation, swarm_planning_prompt, swarm_proposal_markdown,
+    swarm_repair_prompt, validate_limits, validate_model_settings, validate_swarm_members,
+    ProposalStatus, SwarmPlanMember, SwarmProposal, ACTIVE_CHOICES, DEFAULT_LIMITS, TURN_CHOICES,
 };
 pub use preferences::{
     resolve_swarm_preferences, ModelPreference, PreferenceChoice, SwarmModelPreferences,

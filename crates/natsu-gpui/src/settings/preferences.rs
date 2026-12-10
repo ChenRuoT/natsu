@@ -47,10 +47,18 @@ pub(crate) struct Preferences {
     pub diff_palette: String,
     pub theme_hue: u32,
     pub theme_saturation: u32,
+    // Fresh installs start lighter and more translucent (25, 30%, 15).
+    // Preferences saved before that change kept the old defaults, so a saved
+    // workspace without these keys reads them, not the new ones.
+    #[serde(default = "legacy_dark_lightness")]
     pub theme_dark_lightness: u32,
+    #[serde(default = "legacy_sidebar_opacity")]
     pub sidebar_opacity: u32,
     // Retain the saved value for compatibility; native window blur is fixed.
+    #[serde(default = "legacy_sidebar_blur")]
     pub sidebar_blur: u32,
+    /// The interface font: `system`, `sans` or `serif` (`natsu.uiFont`).
+    pub ui_font: String,
     pub body_glass: bool,
     pub chat_background: Option<String>,
     pub chat_background_effect: String,
@@ -112,6 +120,21 @@ pub(crate) struct Preferences {
     pub keybindings: HashMap<String, Option<String>>,
 }
 
+/// THEME_DARK_LIGHTNESS_DEFAULT, SIDEBAR_OPACITY_DEFAULT and
+/// SIDEBAR_BLUR_DEFAULT since the first-launch onboarding.
+pub(crate) const DARK_LIGHTNESS_DEFAULT: u32 = 25;
+pub(crate) const SIDEBAR_OPACITY_DEFAULT: u32 = 30;
+pub(crate) const SIDEBAR_BLUR_DEFAULT: u32 = 15;
+fn legacy_dark_lightness() -> u32 {
+    9
+}
+fn legacy_sidebar_opacity() -> u32 {
+    85
+}
+fn legacy_sidebar_blur() -> u32 {
+    24
+}
+
 pub(crate) const UI_SCALE_PERCENTS: [u32; 16] = [
     50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200,
 ];
@@ -145,9 +168,10 @@ impl Default for Preferences {
             diff_palette: "default".into(),
             theme_hue: 240,
             theme_saturation: 0,
-            theme_dark_lightness: 9,
-            sidebar_opacity: 85,
-            sidebar_blur: 24,
+            theme_dark_lightness: DARK_LIGHTNESS_DEFAULT,
+            sidebar_opacity: SIDEBAR_OPACITY_DEFAULT,
+            sidebar_blur: SIDEBAR_BLUR_DEFAULT,
+            ui_font: "system".into(),
             body_glass: true,
             chat_background: None,
             chat_background_effect: "none".into(),
@@ -273,7 +297,24 @@ impl Preferences {
         self.chat_background_effect = d.chat_background_effect;
         self.chat_background = d.chat_background;
         self.ui_scale = d.ui_scale;
+        self.ui_font = d.ui_font;
         self.collapsed_project_rail = d.collapsed_project_rail;
+    }
+
+    /// UI_FONT_OPTIONS: each interface font's value and English label.
+    pub(crate) const UI_FONTS: [(&'static str, &'static str); 3] = [
+        ("system", "System"),
+        ("sans", "Sans serif"),
+        ("serif", "Serif"),
+    ];
+
+    /// The saved interface font, or `system` for anything unknown.
+    pub(crate) fn ui_font(&self) -> &str {
+        Self::UI_FONTS
+            .iter()
+            .map(|(value, _)| *value)
+            .find(|value| *value == self.ui_font)
+            .unwrap_or("system")
     }
 }
 
@@ -306,6 +347,79 @@ impl Preferences {
         hidden.sort();
         hidden.dedup();
         hidden
+    }
+}
+
+#[cfg(test)]
+mod appearance_default_tests {
+    use super::Preferences;
+
+    #[test]
+    fn new_appearance_defaults_apply_only_when_nothing_is_saved() {
+        let fresh = Preferences::default();
+        assert_eq!(
+            (
+                fresh.theme_dark_lightness,
+                fresh.sidebar_opacity,
+                fresh.sidebar_blur
+            ),
+            (25, 30, 15)
+        );
+        // Preferences saved before the change kept the old defaults.
+        let saved: Preferences = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(
+            (
+                saved.theme_dark_lightness,
+                saved.sidebar_opacity,
+                saved.sidebar_blur
+            ),
+            (9, 85, 24)
+        );
+        // Values the user saved are never replaced.
+        let chosen: Preferences = serde_json::from_str(
+            r#"{"theme_dark_lightness":12,"sidebar_opacity":60,"sidebar_blur":40}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                chosen.theme_dark_lightness,
+                chosen.sidebar_opacity,
+                chosen.sidebar_blur
+            ),
+            (12, 60, 40)
+        );
+        // A fresh install keeps its new defaults after its first save.
+        let reopened: Preferences =
+            serde_json::from_str(&serde_json::to_string(&fresh).unwrap()).unwrap();
+        assert_eq!(reopened, fresh);
+        // A saved workspace without preferences starts from the new defaults.
+        let workspace = crate::workspace::Workspace::restore(Some("{}"), &[], "/work/app");
+        assert_eq!(workspace.preferences.theme_dark_lightness, 25);
+        let workspace = crate::workspace::Workspace::restore(
+            Some(r#"{"preferences":{"theme":"light"}}"#),
+            &[],
+            "/work/app",
+        );
+        assert_eq!(workspace.preferences.sidebar_opacity, 85);
+    }
+
+    #[test]
+    fn interface_font_round_trips_and_restores_to_system() {
+        let mut prefs = Preferences::default();
+        assert_eq!(prefs.ui_font(), "system");
+        for (font, _) in Preferences::UI_FONTS {
+            prefs.ui_font = font.into();
+            let saved = serde_json::to_string(&prefs).unwrap();
+            let restored: Preferences = serde_json::from_str(&saved).unwrap();
+            assert_eq!(restored.ui_font(), font);
+        }
+        prefs.ui_font = "comic".into();
+        assert_eq!(prefs.ui_font(), "system", "unknown fonts fall back");
+        prefs.ui_font = "serif".into();
+        prefs.restore_appearance();
+        assert_eq!(prefs.ui_font(), "system");
+        let old: Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.ui_font(), "system");
     }
 }
 

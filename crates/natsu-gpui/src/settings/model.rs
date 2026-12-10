@@ -361,6 +361,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "classic focused new preview sidebar navigation tabs inset workspace card rounded floating linear frame",
     ),
     (
+        "interface-font",
+        Section::Appearance,
+        "Interface font",
+        "font family typography sans serif typeface",
+    ),
+    (
         "interface-scale",
         Section::Appearance,
         "Interface scale",

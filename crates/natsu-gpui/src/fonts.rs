@@ -1,8 +1,85 @@
-use gpui::{App, Font, FontFallbacks};
-use std::sync::OnceLock;
+use gpui::{App, Font, FontFallbacks, SharedString};
+use std::sync::{OnceLock, RwLock};
+
+/// The interface font the Appearance setting chose. Use it wherever a family
+/// is taken (`.font_family(fonts::UI)`, `gpui::font(fonts::UI)`); it reads
+/// the current choice each time it is converted.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct UiFamily;
+pub(crate) const UI: UiFamily = UiFamily;
+impl From<UiFamily> for SharedString {
+    fn from(_: UiFamily) -> Self {
+        ui_family()
+    }
+}
 
 /// GPUI resolves this family to the platform system UI font.
-pub(crate) const UI: &str = ".SystemUIFont";
+const SYSTEM_UI: &str = ".SystemUIFont";
+/// The web build's `html[data-ui-font]` stacks. GPUI takes one family, so the
+/// first installed one wins and the platform supplies missing CJK glyphs.
+const SANS_CANDIDATES: &[&str] = &[
+    "Helvetica Neue",
+    "Arial",
+    "Noto Sans CJK SC",
+    "Microsoft YaHei",
+    "PingFang SC",
+];
+const SERIF_CANDIDATES: &[&str] = &[
+    "Georgia",
+    "Times New Roman",
+    "Noto Serif CJK SC",
+    "SimSun",
+    "Songti SC",
+];
+
+/// The applied choice (`system`, `sans`, `serif`) and the family it found.
+static UI_CHOICE: RwLock<Option<(String, SharedString)>> = RwLock::new(None);
+
+/// The interface family now in use.
+pub(crate) fn ui_family() -> SharedString {
+    UI_CHOICE
+        .read()
+        .ok()
+        .and_then(|choice| choice.as_ref().map(|(_, family)| family.clone()))
+        .unwrap_or_else(|| SYSTEM_UI.into())
+}
+
+/// Applies the Appearance page's interface font. True when the family
+/// changed, so the caller redraws every window.
+pub(crate) fn set_ui(choice: &str, cx: &App) -> bool {
+    let unchanged = UI_CHOICE
+        .read()
+        .ok()
+        .is_some_and(|current| match current.as_ref() {
+            Some((applied, _)) => applied == choice,
+            None => choice == "system",
+        });
+    if unchanged {
+        return false;
+    }
+    let family = if choice == "system" {
+        SharedString::from(SYSTEM_UI)
+    } else {
+        ui_font_family(choice, &cx.text_system().all_font_names())
+    };
+    let before = ui_family();
+    if let Ok(mut current) = UI_CHOICE.write() {
+        *current = Some((choice.to_owned(), family.clone()));
+    }
+    before != family
+}
+
+fn ui_font_family(choice: &str, installed: &[String]) -> SharedString {
+    let candidates = match choice {
+        "sans" => SANS_CANDIDATES,
+        "serif" => SERIF_CANDIDATES,
+        _ => return SYSTEM_UI.into(),
+    };
+    candidates
+        .iter()
+        .find(|name| installed.iter().any(|font| font == *name))
+        .map_or_else(|| SYSTEM_UI.into(), |name| SharedString::from(*name))
+}
 
 /// GPUI matches family names literally outside macOS, so the CSS generic
 /// `monospace` resolves to nothing there and text falls back to a
@@ -122,7 +199,20 @@ fn system_mono() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{pick_mono, terminal_font};
+    use super::{SYSTEM_UI, pick_mono, terminal_font, ui_font_family};
+
+    #[test]
+    fn interface_fonts_take_the_first_installed_family_of_their_stack() {
+        let installed = names(&["Segoe UI", "Arial", "Georgia", "SimSun", "Microsoft YaHei"]);
+        assert_eq!(ui_font_family("sans", &installed).as_ref(), "Arial");
+        assert_eq!(ui_font_family("serif", &installed).as_ref(), "Georgia");
+        assert_eq!(ui_font_family("system", &installed).as_ref(), SYSTEM_UI);
+        let cjk = names(&["Microsoft YaHei", "SimSun"]);
+        assert_eq!(ui_font_family("sans", &cjk).as_ref(), "Microsoft YaHei");
+        assert_eq!(ui_font_family("serif", &cjk).as_ref(), "SimSun");
+        assert_eq!(ui_font_family("serif", &[]).as_ref(), SYSTEM_UI);
+        assert_eq!(ui_font_family("unknown", &installed).as_ref(), SYSTEM_UI);
+    }
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|name| name.to_string()).collect()

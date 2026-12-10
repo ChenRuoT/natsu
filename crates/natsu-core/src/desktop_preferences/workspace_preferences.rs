@@ -155,7 +155,8 @@ impl DesktopPreferences {
                 .unwrap_or(default);
             reconcile_preference(target, baseline, next, field, json!(value));
         }
-        // The native Appearance language and the Windows terminal `+` default.
+        // The native Appearance language and interface font, and the Windows
+        // terminal `+` default.
         // A workspace imported before these fields existed keeps a native
         // choice the user already made instead of resetting it.
         for (field, source, native_default) in [
@@ -172,6 +173,13 @@ impl DesktopPreferences {
                     .filter(|value| ["cmd", "pwsh"].contains(value))
                     .unwrap_or(""),
                 "",
+            ),
+            (
+                "ui_font",
+                self.get("natsu.uiFont")
+                    .filter(|value| ["system", "sans", "serif"].contains(value))
+                    .unwrap_or("system"),
+                "system",
             ),
         ] {
             let imported_without_field = baseline.is_object() && baseline.get(field).is_none();

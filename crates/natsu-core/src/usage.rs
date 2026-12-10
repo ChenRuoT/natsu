@@ -2,6 +2,10 @@
 //! Blocking probes belong on a worker. Credentials are read only, never rotated.
 pub mod antigravity;
 pub(crate) mod claude;
+pub use claude::{
+    clear_token_windows as clear_claude_token_windows, token_windows as claude_token_windows,
+    ClaudeAuth,
+};
 mod devin;
 mod opencode;
 mod pi;
@@ -51,6 +55,10 @@ pub struct Snapshot {
     pub extra_usage_balance: Option<f64>,
     #[serde(default)]
     pub identity: Option<crate::accounts::Identity>,
+    /// The default Claude account signs in some way other than claude.ai:
+    /// the usage endpoint has nothing, and the account shows this instead.
+    #[serde(default)]
+    pub claude_auth: Option<ClaudeAuth>,
 }
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct ResetCredits {

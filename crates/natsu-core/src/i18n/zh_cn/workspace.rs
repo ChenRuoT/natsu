@@ -531,4 +531,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Retry sign-in", "重试登录"),
     ("Waiting for browser", "正在等待浏览器"),
     ("Close sign-in", "关闭登录"),
+    ("Signed in with Claude token", "已通过 Claude 令牌登录"),
+    ("Using API key", "正在使用 API 密钥"),
+    ("Using API key helper", "正在使用 API 密钥助手"),
+    ("Using third-party provider", "正在使用第三方服务"),
+    ("Signed in through Claude CLI", "已通过 Claude CLI 登录"),
+    ("Waiting for usage from a Claude session", "正在等待 Claude 会话报告用量"),
 ];

@@ -767,4 +767,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Language", "语言"),
     ("Interface language", "界面语言"),
     ("Applies immediately. Screens that are not translated yet stay in English.", "切换后立即生效。尚未翻译的页面会保持英文。"),
+    // Interface font (Settings > Appearance and first-launch setup)
+    ("Interface font", "界面字体"),
+    ("Set the font for the interface and conversation text.", "设置界面和对话文本使用的字体。"),
+    ("Sans serif", "无衬线"),
+    ("Serif", "衬线"),
+    ("Color mode", "配色模式"),
 ];

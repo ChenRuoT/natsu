@@ -276,7 +276,7 @@ flowchart LR
   - 已确认的事实：运行为 worktree 隔离（非 shared）；`coder` 简报记录的范围是 `src`；`coder` 的 worktree 在 16:33:27 重建（种子来自主会话检出，含 writer 已合并的 `docs/notes.md`），16:33:41 写入 `README.md`，两个检出中四个文件的修改时间精确到毫秒一致（Windows `fs::copy` 保留 mtime），符合“经 worktree → 合并进入主会话”的路径，即回合结束与合并两处检查都没有拦住。主会话的转录已随删除丢失，无法确认 `merge` 是否被调用。
   - 已确认的缺口：Tauri 在每个工具写入事件上调用 `swarm.observe`（实时拦截），GPUI 的 `SwarmEngine::observe_write`（`crates/natsu-core/src/swarm/engine.rs`）只在测试中被调用，只依赖回合结束的整目录比对；`changes` 出错（无基线、HEAD 移动）时被静默忽略；shared 隔离下 GPUI 完全没有越界检查。
   - 这次运行不在 `swarm_runs` 中是预期行为：测试按清单删除了主会话，删除主会话会级联删除其 Swarm 记录与成员索引（成员会话 coder/writer/reviewer 仍在开发库中）。
-- **后续 UI 打磨**：Swarm 面板文字暂不可拖选（仅提供复制按钮），其余界面细节留待后续迭代。
+- **后续 UI 打磨**：Swarm 面板文字暂不可拖选（仅提供复制按钮），其余界面细节留待后续迭代。（`feat/gpui-parity-gaps` 已改为可选中：看板帖子正文、方案摘要与只读简报可拖选、双击选词、三击选行、Shift 点击扩展，Ctrl/Cmd+C 复制（`crates/natsu-gpui/src/swarm/selection.rs`，键上下文 `SwarmSelection`）；@ 提及仍可点击跳转；复制按钮已移除。帖子头部（作者、收件人、时间）仍不可选。）
 
 **Tauri 侧分叉以来的改动在 GPUI 中尚未覆盖（2026-12-10 审计，基于 `09d04436..origin/main`）**：
 - **Claude token 登录（8b2a61ef）**：缺失。GPUI 只读 `.credentials.json` 判断登录与拉取用量（`crates/natsu-core/src/usage/claude.rs`），未运行 `claude auth status --json`；`claude setup-token` / `CLAUDE_CODE_OAUTH_TOKEN` 登录时账户页与用量页脚显示“Sign in with claude auth login…”，会话本身仍可运行（默认账户不剥离该环境变量）。也未从 `rate_limit_event.rate_limit_info.unifiedWindows` 读取 5h/周用量窗口（`Limit::from_claude_info` 只保留拒绝状态与重置时间）。
@@ -288,6 +288,22 @@ flowchart LR
 - **Swarm 看板上下文占比（6b1b3db2）**：部分，GPUI 发布的 `context_percent` 恒为 `None`。
 - **Swarm 检出占用提示（3c6b9638）**：部分，GPUI 只在发送时拒绝，没有发送前提示与“切换到 Plan 模式”按钮。
 - 已覆盖：官方 `agy` CLI 与配额、Windows 终端 cmd/pwsh、ACP/OMP 空闲超时、i18n 语言选择、品牌更名、Swarm 合并与整目录检查、看板轮次/作者配色/@ 提及、角色与专长模型偏好。
+
+**补齐（`feat/gpui-parity-gaps`，2026-12-10，Swarm 实现 + 评审，`npm run native:check` 通过，待 Windows 11 手工验收）**：除用量统计页外，上述缺口均已补齐。
+- **Claude**：默认账户运行 `claude auth status`（与 Tauri 相同参数），按登录方式显示 token / API key / API key helper / 第三方 / CLI 标签；探测失败时保留上次结果并报告“Claude CLI status unknown”，不弹登录提示；token 登录时把流式 `unifiedWindows` 5h/周窗口写入默认账户的用量缓存，并隐藏 `.claude.json` 里的身份。Windows 主目录改为先 `USERPROFILE` 后 `HOME`，跳过空值（`accounts::home`）。
+- **Antigravity**：读取 prompt 结果的 `result.usage` 与无前缀缓存字段；加载会话时只读 `~/.gemini/antigravity-cli/conversations/<id>.db` 回填缺少用量的回合（`store/antigravity_turns.rs`），下次保存时才写入。
+- **dsh**：目录探测与 `provider::run_text`（标题、分支名、提交说明）都在 `harness_scratch_dir` 运行；支持生成标题。
+- **首次启动**：`crates/natsu-gpui/src/onboarding/`、`crates/natsu-core/src/onboarding/`，三步（外观、Agent、项目与历史导入）与绣球花园；只在没有会话、项目、归档/最近项目且未完成 `natsu.firstLaunchCompleted` 的数据库上出现，完成或跳过前不创建会话与项目。新安装默认外观 25 / 30% / 15；已保存的工作区与桌面端偏好的回退值保持 9 / 85% / 24，避免改写现有用户的设置。新增界面字体（系统 / 无衬线 / 衬线，与桌面端 `natsu.uiFont` 同步）。
+- **Swarm 越界拦截**：
+  - GPUI 现在在每个工具写入时调用 `observe_write`：Edit / Write / MultiEdit / NotebookEdit，以及 ACP 的 edit / write / delete / move 与全部 `locations`，`file://` 与 `/E:/` 路径先规范化。
+  - 回合结束的整目录比对对所有结果都运行，比对出错时以 Boundary 停止成员。
+  - 重建的 worktree 会重新取基线。
+  - 合并同时按 `files` 与解析后的范围拒绝。
+  - shared 隔离也经 `observe_write` 检查。
+  - 每回合只检查本回合的写入（成员提示词角色为 `mono-system`）。
+- **Swarm 界面**：看板显示上下文占比；Swarm 回合有自己的发送动效；检出被占用时发送前即提示，并可切换到 Plan 模式；运行状态变化会刷新其它标签页的提示。
+- **默认布局**：仅 GPUI 的数据库（无桌面端偏好）从未保存过布局时，默认改为 Classic，与 Tauri 的 `INSET_LAYOUT_DEFAULT = false` 一致；共享桌面库本来就跟随桌面端（Classic），已保存的布局不变。
+- 已知遗留：Orchestrator 的 `external_outcome` / `finish_orchestration_plan` 仍按最后一个 `user` 行找回合起点，若 Orchestrator 工作者的提示词也是内部消息会有同样问题；用量统计页随 Tauri 端完成后再移植。
 
 ---
 

@@ -21,6 +21,9 @@ mod new_chat_choice;
 #[cfg(test)]
 mod new_chat_choice_tests;
 mod notifications;
+// First-launch onboarding's shell glue; the setup is `crate::onboarding`.
+#[path = "onboarding/shell_glue.rs"]
+mod onboarding_glue;
 mod orchestration;
 mod picker_preferences;
 mod pinned_tabs;
@@ -650,6 +653,8 @@ pub(crate) struct Shell {
     settings: Option<Entity<crate::settings::SettingsView>>,
     settings_events: Option<Subscription>,
     settings_overlay_watch: Option<Subscription>,
+    /// First-launch setup, shown in place of the workspace while open.
+    onboarding: Option<onboarding_glue::State>,
     app_search: Option<search::Open>,
     saved_search: Option<(String, natsu_core::search::Scope)>,
     order: Vec<i64>,
@@ -1042,6 +1047,7 @@ impl Shell {
             settings: None,
             settings_events: None,
             settings_overlay_watch: None,
+            onboarding: None,
             app_search: None,
             saved_search: None,
             order: Vec::new(),
@@ -4023,7 +4029,7 @@ impl Shell {
         }
     }
     fn save_state(&mut self, cx: &mut Context<Self>) {
-        let state = serde_json::to_string(&self.workspace).unwrap();
+        let state = self.saved_workspace();
         *self.latest_state.lock().unwrap_or_else(|e| e.into_inner()) = state.clone();
         let revision = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let generation = self.generation.clone();
@@ -4434,7 +4440,8 @@ impl Shell {
         cx.notify();
     }
     fn ensure_project_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.workspace.active.is_some() || self.mono_active(cx) {
+        // First-launch setup creates its first session when it ends.
+        if self.workspace.active.is_some() || self.onboarding.is_some() || self.mono_active(cx) {
             return;
         }
         if let Some(id) = self.order.iter().copied().find(|id| {
@@ -8601,6 +8608,9 @@ impl Render for Shell {
         if configure_project(p, project_theme, system_light, animate) {
             cx.refresh_windows();
         }
+        if crate::fonts::set_ui(p.ui_font(), cx) {
+            cx.refresh_windows();
+        }
         if tweening() {
             window.request_animation_frame();
         }
@@ -8613,6 +8623,9 @@ impl Render for Shell {
             window.set_background_appearance(crate::theme::window_backdrop(glass));
         }
         self.sync_settings(cx);
+        if let Some(setup) = self.onboarding_root(window, cx) {
+            return setup;
+        }
         self.sidebar_fraction = match &self.sidebar_slide {
             Some(slide) => {
                 let (fraction, done) = slide.at(std::time::Instant::now());
@@ -8921,6 +8934,7 @@ impl Render for Shell {
                     .children(window_chrome::resize_handles(window));
                 root
             })
+            .into_any_element()
     }
 }
 
@@ -11690,8 +11704,10 @@ mod tests {
             .unwrap();
         a.has_messages = true;
         let ids = (a.id, b.id);
-        // Layout tests start from the rounded frame and opt into boxy.
+        // Layout tests start from Focused on the rounded frame and opt into
+        // Classic or boxy.
         let mut state = Workspace {
+            classic_layout: false,
             new_layout_boxy: false,
             ..Default::default()
         };

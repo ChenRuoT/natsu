@@ -418,6 +418,15 @@ fn choices_json(choices: &[Choice]) -> String {
 }
 
 /// The read-only planning turn's prompt.
+/// How every Swarm planning and repair prompt opens.
+const PLANNING_OPENING: &str = "Plan a Natsu Swarm for the request below.";
+
+/// Whether a turn's prepared prompt plans (or repairs the plan of) a swarm:
+/// the transcript gives such a turn the Swarm send burst.
+pub fn is_swarm_planning_prompt(prompt: &str) -> bool {
+    prompt.starts_with(PLANNING_OPENING)
+}
+
 pub fn swarm_planning_prompt(request: &str, proposal: &SwarmProposal) -> String {
     let cwd = proposal.checkout();
     let cwd_json = Value::String(cwd.to_owned()).to_string();
@@ -429,7 +438,7 @@ pub fn swarm_planning_prompt(request: &str, proposal: &SwarmProposal) -> String 
         r#"Return one JSON object inside <natsu_proposal>...</natsu_proposal>, with no Markdown in its fields: {"title":"Short title","summary":"How the work fits together","members":[{"name":"parser","role":"One line","brief":"...","harness":"exact harness ID","model":"exact model ID","files":["src/parse.ts"],"watches":[],"wake":true}]}"#
     };
     let mut parts = vec![
-        "Plan a Natsu Swarm for the request below. Investigate what you need, but do not edit files, start agents or call the Natsu control CLI: Natsu shows your plan to the user as a card and starts the swarm from it.".to_owned(),
+        format!("{PLANNING_OPENING} Investigate what you need, but do not edit files, start agents or call the Natsu control CLI: Natsu shows your plan to the user as a card and starts the swarm from it."),
         format!(
             "How a Swarm runs. Each member is a CLI agent with its own conversation and, {}. Members talk on a shared board: a member's final reply each turn is its post, and @name delivers it. A post that reaches a member wakes it for a turn, unless it mentions nobody. A member that watches another receives all of its posts. You lead: you read the board, post, add or retire members{}. Natsu enforces only boundaries: each file has one owner, at most {} members run at once, and the swarm has {} turns, yours included. The user can change these limits on the card.",
             if shared {
