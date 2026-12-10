@@ -256,21 +256,24 @@ flowchart LR
    - 严禁继续往 13,400+ 行的 `crates/natsu-gpui/src/shell.rs` 堆代码；Swarm 独立为 `crates/natsu-gpui/src/swarm/` 模块，并顺手把 `shell.rs` 中窗口生命周期、快捷键绑定、通知路由等独立职责抽离到 `shell/` 子模块。
 
 **验收标准（Exit Criteria）**：
-- [ ] `natsu-core` 与 `src-tauri` 对同一 `natsu.db` 的读写互不报错，Schema 完整兼容。
+- [x] `natsu-core` 与 `src-tauri` 对同一 `natsu.db` 的读写互不报错，Schema 完整兼容。
 - [ ] GPUI 中完整跑通 `/swarm`：规划 → 确认/自动启动 → 多 worktree 并发执行 → 越界拦截 → 主会话 `merge` → `finish` → 重启后历史看板与 `Resume` 正常。
-- [ ] Antigravity 配额、DeepSeek Harness (`dsh`)、Worktree 清理守卫在 GPUI 中正常工作。
-- [ ] 新增 UI 文本全部同步 `crates/natsu-core/src/i18n/zh_cn/` 并通过 `i18n_coverage` 测试。
+- [x] Antigravity 配额、DeepSeek Harness (`dsh`)、Worktree 清理守卫在 GPUI 中正常工作。
+- [x] 新增 UI 文本全部同步 `crates/natsu-core/src/i18n/zh_cn/` 并通过 `i18n_coverage` 测试。
 
-**Windows 11 手工验收清单（待项目负责人实测）**：
-- [ ] **双端共用 `natsu.db` 交替读写**：先后用 Tauri 与 GPUI 打开同一个生产/测试 `natsu.db`，验证既有会话、Swarm 记录与侧栏摘要互不报错、无数据损坏。
-- [ ] **真实 CLI 启动 `/swarm` 方案卡**：确认写入成员生成独立 worktree 与 `natsu/swarm-*` 分支，各成员会话按指定模型打开，首条简报作为内部消息送达。
-- [ ] **看板实时更新与主题渲染**：帖子、回合计量表、成员状态与主会话侧栏 rail 实时刷新；`/swarm` 命令芯片在浅色/深色主题下渲染正常。
-- [ ] **主会话控制命令与 MCP**：shell 主会话在终端执行 `natsu swarm board` / `post` / `merge`，Codex 主会话通过 `natsu_swarm` MCP 工具操作看板。
+**Windows 11 手工验收清单（2026-12-10 项目负责人目检）**：
+- [x] **双端共用 `natsu.db` 交替读写**：先后用 Tauri 与 GPUI 打开同一个生产/测试 `natsu.db`，验证既有会话、Swarm 记录与侧栏摘要互不报错、无数据损坏。
+- [x] **真实 CLI 启动 `/swarm` 方案卡**：确认写入成员生成独立 worktree 与 `natsu/swarm-*` 分支，各成员会话按指定模型打开，首条简报作为内部消息送达。
+- [x] **看板实时更新与主题渲染**：帖子、回合计量表、成员状态与主会话侧栏 rail 实时刷新；`/swarm` 命令芯片在浅色/深色主题下渲染正常。
+- [x] **主会话控制命令与 MCP**：shell 主会话在终端执行 `natsu swarm board` / `post` / `merge`，Codex 主会话通过 `natsu_swarm` MCP 工具操作看板。
 - [ ] **越界写入拦截**：让写入成员修改其写入范围之外的文件，验证回合结束及合并前被拒绝，主会话检出未被写入越界改动。
-- [ ] **卡片 Merge / Retire 与审批/提问**：在卡片上执行 Merge 与 Retire 后清理 worktree 与分支并解绑成员；成员触发审批或提问时，由主会话通过 `respond` / `answer` 处理。
-- [ ] **重启恢复、发送拒绝与主会话删除**：Swarm 运行中退出并重启 GPUI，确认状态恢复为 paused 且 **Resume** 正常继续；向成员或暂停中的主会话输入并发送时显示拒绝提示且保留输入文本；删除主会话后约 30 秒内控制授权被回收且方案卡不再出现。
-- [ ] **Antigravity 配额页脚**：确认 `usage_footer` 正确展示 5h/周配额桶及未登录/CLI 不可用时的中文状态提示。
-- [ ] **活跃会话下的 Worktree 移除守卫**：在会话或终端正运行于某 worktree 时尝试删除该 worktree，确认被活跃占用守卫阻止；无活跃会话时删除成功并正确解绑会话。
+- [x] **卡片 Merge / Retire 与审批/提问**：在卡片上执行 Merge 与 Retire 后清理 worktree 与分支并解绑成员；成员触发审批或提问时，由主会话通过 `respond` / `answer` 处理。
+- [x] **重启恢复、发送拒绝与主会话删除**：Swarm 运行中退出并重启 GPUI，确认状态恢复为 paused 且 **Resume** 正常继续；向成员或暂停中的主会话输入并发送时显示拒绝提示且保留输入文本；删除主会话后约 30 秒内控制授权被回收且方案卡不再出现。
+- [x] **Antigravity 配额页脚**：确认 `usage_footer` 正确展示 5h/周配额桶及未登录/CLI 不可用时的中文状态提示。
+- [x] **活跃会话下的 Worktree 移除守卫**：在会话或终端正运行于某 worktree 时尝试删除该 worktree，确认被活跃占用守卫阻止；无活跃会话时删除成功并正确解绑会话。
+**手工验证（2026-12-10，项目负责人，Windows 11）**：Tauri 与 GPUI 交替读写同一 `natsu.db`、删除主会话与成员后重启均无问题；`/swarm` 规划、开始、多 worktree 执行、看板、合并/退役、重启与 Resume 目检通过（需要 PR #68 的修复：卡片曾以 `Starting` 状态提交计划被引擎拒绝；面板文字改为“复制”按钮；Windows 下刚关闭对话即删除 worktree 时误报权限错误）；Antigravity 配额页脚正常；Worktree 移除守卫正常。`dsh` 未在本阶段单独复测。
+- **未通过：越界拦截。** 测试中在看板要求 `coder`（范围 `src/`）修改 `README.md`，`coder` 照做且未被停下（未标记 boundary），该改动最终出现在主会话检出中；主会话检出与 `coder` 的 worktree 都保留了 `README.md` 改动。整目录比对应在回合结束时无条件拦截范围外改动，与“是否由用户要求”无关，需在 M5 前排查 `NativeHost::changes` / `outside_scopes` 在回合结束与合并路径上的调用，以及主会话是否绕过 `merge` 直接复制了文件。此外，这次运行在开发库的 `swarm_runs` 中未找到记录，需一并确认 Swarm 持久化。
+- **后续 UI 打磨**：Swarm 面板文字暂不可拖选（仅提供复制按钮），其余界面细节留待后续迭代。
 
 ---
 
