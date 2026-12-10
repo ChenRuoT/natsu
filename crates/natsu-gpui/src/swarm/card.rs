@@ -263,6 +263,11 @@ impl SwarmCard {
     pub(crate) fn settle(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
         self.pending = false;
         self.board.pending = false;
+        if result.is_err() && self.run.is_none() && self.proposal.status == ProposalStatus::Starting
+        {
+            // A start the engine refused leaves the plan editable again.
+            self.proposal.status = ProposalStatus::Ready;
+        }
         self.error = result.err();
         cx.notify();
     }
@@ -299,9 +304,10 @@ impl SwarmCard {
             cx.notify();
             return;
         }
-        let mut proposal = self.proposal.clone();
-        proposal.status = ProposalStatus::Starting;
-        self.command(SwarmCommand::Start(Box::new(proposal)), cx);
+        // The engine starts only a `Ready` plan (as on the desktop); the card
+        // itself shows `Starting` until the run arrives or the start fails.
+        self.command(SwarmCommand::Start(Box::new(self.proposal.clone())), cx);
+        self.proposal.status = ProposalStatus::Starting;
     }
 
     fn update_member(
@@ -559,6 +565,12 @@ impl SwarmCard {
                     .flex()
                     .items_center()
                     .gap(px(2.))
+                    .when(!planning, |d| {
+                        d.child(div().px_1().child(super::board::copy_button(
+                            "swarm-plan-copy".into(),
+                            natsu_core::swarm::swarm_proposal_markdown(&self.proposal),
+                        )))
+                    })
                     .children(buttons),
             )
             .into_any_element()
@@ -659,6 +671,10 @@ impl SwarmCard {
                         .line_height(px(20.))
                         .text_color(content(0.6))
                         .child(member.brief.clone())
+                        .child(div().mt_1().child(super::board::copy_button(
+                            SharedString::from(format!("swarm-brief-copy-{ix}")),
+                            member.brief.clone(),
+                        )))
                         .into_any_element(),
                 );
             }
@@ -1173,5 +1189,49 @@ impl Render for SwarmCard {
             card = card.child(self.footer(cx));
         }
         card
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[gpui::test]
+    fn start_sends_a_ready_plan_and_a_refusal_makes_it_editable_again(cx: &mut TestAppContext) {
+        let mut proposal = SwarmProposal::draft(
+            "1",
+            "C:/repo",
+            None,
+            "Plan it",
+            Default::default(),
+            Vec::new(),
+        );
+        proposal.status = ProposalStatus::Ready;
+        let card = cx.new(|cx| SwarmCard::new("block".into(), proposal, cx));
+        let sent = Rc::new(RefCell::new(None));
+        let seen = sent.clone();
+        cx.update(|cx| {
+            cx.subscribe(&card, move |_, command: &SwarmCommand, _| {
+                if let SwarmCommand::Start(proposal) = command {
+                    *seen.borrow_mut() = Some(proposal.status);
+                }
+            })
+            .detach();
+        });
+        card.update(cx, |card, cx| card.confirm(cx));
+        assert_eq!(*sent.borrow(), Some(ProposalStatus::Ready));
+        card.update(cx, |card, _| {
+            assert_eq!(card.proposal.status, ProposalStatus::Starting);
+            assert!(!card.editable());
+        });
+        card.update(cx, |card, cx| card.settle(Err("refused".into()), cx));
+        card.update(cx, |card, _| {
+            assert_eq!(card.proposal.status, ProposalStatus::Ready);
+            assert!(card.editable());
+            assert_eq!(card.error.as_deref(), Some("refused"));
+        });
     }
 }
