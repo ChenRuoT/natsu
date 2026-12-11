@@ -9,6 +9,7 @@ pub use claude::{
 mod devin;
 mod opencode;
 mod pi;
+pub mod statistics;
 
 use crate::{catalog, provider::Kind};
 use serde_json::Value;

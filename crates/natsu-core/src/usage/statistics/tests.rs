@@ -1,0 +1,459 @@
+//! Ported from usageStatistics.test.ts, plus the rate and format behaviour
+//! the native page relies on.
+use super::*;
+use crate::i18n::Locale;
+use chrono::{FixedOffset, NaiveDate, Utc};
+
+const HOUR_MS: i64 = 3_600_000;
+
+fn turn() -> UsageTurn {
+    UsageTurn {
+        id: Some("a".into()),
+        at: 10,
+        provider: "codex".into(),
+        model: Some("m".into()),
+        duration: Some(2000.),
+        metrics: Metrics {
+            input_tokens: Some(100.),
+            cache_read_tokens: Some(30.),
+            output_tokens: Some(10.),
+            cache_hit_percent: Some(30.),
+            ..Default::default()
+        },
+    }
+}
+
+fn with(id: &str, change: impl FnOnce(&mut UsageTurn)) -> UsageTurn {
+    let mut row = turn();
+    row.id = Some(id.into());
+    change(&mut row);
+    row
+}
+
+fn metrics(input: f64) -> Metrics {
+    Metrics {
+        input_tokens: Some(input),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn weights_reported_cache_reads_and_counts_shared_fork_history_once() {
+    let rows = vec![
+        turn(),
+        turn(),
+        with("b", |r| {
+            r.provider = "claude".into();
+            r.metrics = Metrics {
+                input_tokens: Some(50.),
+                cache_read_tokens: Some(30.),
+                cache_write_tokens: Some(20.),
+                cache_hit_percent: Some(30.),
+                ..Default::default()
+            };
+        }),
+        with("c", |r| r.metrics = metrics(500.)),
+        with("old", |r| r.at = 1),
+    ];
+    let total = summarize(&Utc, &rows, 86_400_005, Range::Day, &Rates::default()).total;
+    assert_eq!(total.input, 700.);
+    assert_eq!(total.output, 10.);
+    assert_eq!(total.turns, 3);
+    assert_eq!(total.eligible, 200.);
+    assert_eq!(total.reads, 60.);
+    assert_eq!(total.priced, 0);
+}
+
+#[test]
+fn uses_an_explicit_zero_cost_before_an_estimate_and_prices_only_complete_rates() {
+    let rows = vec![turn(), with("b", |r| r.metrics.cost_usd = Some(0.))];
+    let key = model_key("codex", Some("m"));
+    assert_eq!(key, r#"["codex","m"]"#);
+    let rates = Rates::parse(&format!(r#"{{{key:?}: {{"input":"1","output":"10"}}}}"#));
+    let total = summarize(&Utc, &rows, 86_400_000, Range::Day, &rates).total;
+    assert!((total.estimated - 0.0002).abs() < 1e-12);
+    assert_eq!(total.reported, 0.);
+    assert_eq!(total.priced, 2);
+    assert_eq!(total.priced_output, 20.);
+    let mut partial = Rates::default();
+    partial.set(&key, false, "10".into());
+    assert_eq!(
+        summarize(&Utc, &rows, 86_400_000, Range::Day, &partial)
+            .total
+            .priced,
+        1
+    );
+    for bad in ["-1", "abc", " ", "NaN", "Infinity"] {
+        let mut rates = Rates::default();
+        rates.set(&key, true, bad.into());
+        rates.set(&key, false, "10".into());
+        assert_eq!(
+            summarize(&Utc, &rows, 86_400_000, Range::Day, &rates)
+                .total
+                .priced,
+            1,
+            "{bad:?} is not a rate"
+        );
+    }
+    // A turn without a recorded model is never estimated.
+    let unnamed = vec![with("u", |r| r.model = None)];
+    let mut rates = Rates::default();
+    rates.set(&model_key("codex", None), true, "1".into());
+    rates.set(&model_key("codex", None), false, "1".into());
+    assert_eq!(
+        summarize(&Utc, &unnamed, 86_400_000, Range::Day, &rates)
+            .total
+            .priced,
+        0
+    );
+}
+
+#[test]
+fn uses_the_same_weighted_cache_denominator_and_known_costs_in_each_chart_bucket() {
+    let rows = vec![
+        turn(),
+        with("b", |r| {
+            r.metrics = Metrics {
+                input_tokens: Some(900.),
+                cache_read_tokens: Some(0.),
+                cache_hit_percent: Some(0.),
+                cost_usd: Some(0.05),
+                ..Default::default()
+            }
+        }),
+    ];
+    let summary = summarize(&Utc, &rows, 86_400_000, Range::Day, &Rates::default());
+    let bucket = summary.activity.get(&0);
+    assert_eq!(bucket_value(bucket, Metric::Cache), Some(3.));
+    assert_eq!(bucket_value(bucket, Metric::Input), Some(1000.));
+    assert_eq!(bucket_value(bucket, Metric::Output), Some(10.));
+    assert_eq!(bucket_value(bucket, Metric::Cost), Some(0.05));
+    assert_eq!(bucket_value(None, Metric::Cache), None);
+    assert_eq!(bucket_value(None, Metric::Cost), Some(0.));
+    let unpriced = summarize(&Utc, &[turn()], 86_400_000, Range::Day, &Rates::default());
+    assert_eq!(bucket_value(unpriced.activity.get(&0), Metric::Cost), None);
+}
+
+fn local(tz: &FixedOffset, y: i32, m: u32, d: u32, h: u32, min: u32) -> i64 {
+    tz.from_local_datetime(
+        &NaiveDate::from_ymd_opt(y, m, d)
+            .unwrap()
+            .and_hms_opt(h, min, 0)
+            .unwrap(),
+    )
+    .unwrap()
+    .timestamp_millis()
+}
+
+#[test]
+fn uses_24_elapsed_hours_and_includes_both_window_endpoints() {
+    let tz = FixedOffset::east_opt(8 * 3600).unwrap();
+    let end = local(&tz, 2026, 1, 1, 15, 30);
+    let start = range_start(&tz, end, Range::Day);
+    assert_eq!(end - start, 24 * HOUR_MS);
+    let buckets = activity_buckets(&tz, start, Range::Day);
+    assert_eq!(buckets.len(), 24);
+    let rows: Vec<_> = [-1, 0, HOUR_MS, 24 * HOUR_MS, 24 * HOUR_MS + 1]
+        .into_iter()
+        .map(|offset| with("a", |r| r.at = start + offset))
+        // Each row is its own turn.
+        .enumerate()
+        .map(|(i, mut r)| {
+            r.id = Some(i.to_string());
+            r
+        })
+        .collect();
+    let keys: Vec<_> = summarize(&tz, &rows, end, Range::Day, &Rates::default())
+        .activity
+        .into_keys()
+        .collect();
+    assert_eq!(keys, vec![buckets[0], buckets[1], buckets[23]]);
+}
+
+#[test]
+fn includes_today_and_exactly_the_range_of_calendar_dates() {
+    for tz in [
+        FixedOffset::east_opt(0).unwrap(),
+        FixedOffset::east_opt(8 * 3600).unwrap(),
+        FixedOffset::west_opt(5 * 3600).unwrap(),
+    ] {
+        for (range, count) in [(Range::Week, 7), (Range::Month, 30), (Range::Year, 365)] {
+            let end = local(&tz, 2024, 3, 1, 15, 0);
+            let start = range_start(&tz, end, range);
+            let buckets = activity_buckets(&tz, start, range);
+            assert_eq!(buckets.len(), count);
+            let first = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap()
+                - chrono::Duration::days(count as i64 - 1);
+            assert_eq!(
+                start,
+                local(&tz, first.year(), first.month(), first.day(), 0, 0)
+            );
+            assert_eq!(buckets[count - 1], local(&tz, 2024, 3, 1, 0, 0));
+            let rows: Vec<_> = [start - 1, start, end, end + 1]
+                .into_iter()
+                .enumerate()
+                .map(|(i, at)| with(&i.to_string(), |r| r.at = at))
+                .collect();
+            let keys: Vec<_> = summarize(&tz, &rows, end, range, &Rates::default())
+                .activity
+                .into_keys()
+                .collect();
+            assert_eq!(keys, vec![buckets[0], buckets[count - 1]], "{range:?}");
+        }
+    }
+}
+
+use chrono::Datelike;
+
+#[test]
+fn measures_speed_and_expense_per_unit_of_output_whatever_the_turn_size() {
+    let sized = |id: &str, scale: f64, seconds: f64| {
+        with(id, |r| {
+            r.duration = Some(seconds * 1000.);
+            r.metrics = Metrics {
+                input_tokens: Some(400. * scale),
+                output_tokens: Some(10. * scale),
+                cost_usd: Some(0.002 * scale),
+                ..Default::default()
+            };
+        })
+    };
+    let summary = summarize(
+        &Utc,
+        &[
+            sized("small", 1., 1.),
+            sized("large", 100., 50.),
+            sized("slow", 10., 20.),
+            // Neither an untimed turn nor one without output has a speed.
+            {
+                let mut r = sized("untimed", 1., 1.);
+                r.duration = None;
+                r
+            },
+            with("silent", |r| r.metrics = metrics(5.)),
+        ],
+        86_400_000,
+        Range::Day,
+        &Rates::default(),
+    );
+    let efficiency = model_efficiency(&summary);
+    assert_eq!(efficiency.len(), 1);
+    let e = &efficiency[0];
+    assert_eq!(e.key, r#"["codex","m"]"#);
+    assert_eq!((e.provider.as_str(), e.model.as_str()), ("codex", "m"));
+    assert_eq!(e.turns, 3);
+    assert_eq!((e.speed, e.speed_low, e.speed_high), (10., 7.5, 15.));
+    assert!((e.cost.unwrap() - 0.2).abs() < 1e-12);
+    assert!((e.load.unwrap() - (400. * 112. + 5.) / (10. * 112.)).abs() < 1e-12);
+    let unnamed = summarize(
+        &Utc,
+        &[with("x", |r| r.model = None)],
+        86_400_000,
+        Range::Day,
+        &Rates::default(),
+    );
+    assert!(model_efficiency(&unnamed).is_empty());
+}
+
+fn efficiency(name: &str, speed: f64, cost: Option<f64>, turns: usize) -> ModelEfficiency {
+    ModelEfficiency {
+        key: name.into(),
+        provider: "p".into(),
+        model: name.into(),
+        turns,
+        speed,
+        speed_low: speed,
+        speed_high: speed,
+        cost,
+        load: Some(100.),
+    }
+}
+
+#[test]
+fn ranks_a_model_as_beaten_only_by_a_clear_lead_on_speed_or_expense() {
+    let points = efficiency_frontier(
+        &[
+            efficiency("quick", 40., Some(0.4), 10),
+            efficiency("lean", 20., Some(0.1), 10),
+            efficiency("beaten", 15., Some(0.3), 10),
+            efficiency("close", 38., Some(0.42), 10),
+            efficiency("sparse", 90., Some(0.01), 2),
+            efficiency("unpriced", 50., None, 10),
+        ],
+        Expense::Cost,
+    );
+    let summary: Vec<_> = points
+        .iter()
+        .map(|p| {
+            (
+                p.point.model.as_str(),
+                p.status,
+                p.rival.as_ref().map(|r| r.model.as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            ("sparse", Status::Sparse, None),
+            ("lean", Status::Frontier, None),
+            ("beaten", Status::Beaten, Some("lean")),
+            ("quick", Status::Frontier, None),
+            ("close", Status::Near, Some("quick")),
+        ]
+    );
+    assert_eq!(points[2].rival_expense(Expense::Cost), Some(0.1));
+    // Every model reads the same input per output, so only speed separates them.
+    let frontier: Vec<_> = efficiency_frontier(
+        &[
+            efficiency("a", 20., None, 10),
+            efficiency("b", 30., None, 10),
+        ],
+        Expense::Load,
+    )
+    .into_iter()
+    .filter(|p| p.status == Status::Frontier)
+    .map(|p| p.point.model)
+    .collect();
+    assert_eq!(frontier, vec!["b"]);
+}
+
+#[test]
+fn builds_round_axis_ticks_that_cover_the_data() {
+    assert_eq!(
+        linear_scale(0., 103_365_472., 3).ticks,
+        vec![0., 5e7, 1e8, 1.5e8]
+    );
+    assert_eq!(
+        linear_scale(16.2, 33.9, 4).ticks,
+        vec![15., 20., 25., 30., 35.]
+    );
+    assert!(linear_scale(0., 0., 4).ticks.len() > 1);
+    let log = log_scale(0.012, 0.9);
+    assert_eq!(log.ticks, vec![0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.]);
+    assert_eq!(log.at(0.01), 0.);
+    assert!((log.at(1.) - 1.).abs() < 1e-9);
+    assert_eq!(
+        positive_scale(100., 500.).ticks,
+        vec![100., 200., 300., 400., 500.]
+    );
+    assert_eq!(
+        positive_scale(2., 300.).ticks,
+        vec![2., 5., 10., 20., 50., 100., 200., 500.]
+    );
+}
+
+#[test]
+fn rates_round_trip_the_desktop_shape_and_ignore_bad_text() {
+    let raw = r#"{"[\"claude\",\"claude:opus\"]":{"input":"15","output":"75"},"bad":3,"half":{"input":2}}"#;
+    let rates = Rates::parse(raw);
+    assert_eq!(
+        rates.get(r#"["claude","claude:opus"]"#),
+        Some(&Rate {
+            input: "15".into(),
+            output: "75".into()
+        })
+    );
+    assert!(rates.get("bad").is_none());
+    assert_eq!(rates.get("half"), Some(&Rate::default()));
+    let again = Rates::parse(&rates.to_json());
+    assert_eq!(again, rates);
+    for unreadable in ["", "not json", "[]", "null", "3"] {
+        assert_eq!(Rates::parse(unreadable), Rates::default());
+    }
+}
+
+#[test]
+fn turns_read_leniently_from_the_store_projection() {
+    let row = serde_json::json!({
+        "id": null, "at": 12.0, "duration": "x", "provider": "claude", "model": null,
+        "metrics": {"inputTokens": 3, "outputTokens": "7", "costUsd": 0}
+    });
+    let turn = UsageTurn::from_json(&row).unwrap();
+    assert_eq!(turn.id, None);
+    assert_eq!(turn.at, 12);
+    assert_eq!(turn.duration, None);
+    assert_eq!(turn.metrics.input_tokens, Some(3.));
+    assert_eq!(turn.metrics.output_tokens, None);
+    assert_eq!(turn.metrics.cost_usd, Some(0.));
+    assert!(UsageTurn::from_json(&serde_json::json!({"provider":"claude"})).is_none());
+}
+
+#[test]
+fn ranked_models_put_the_most_tokens_first() {
+    let rows = vec![
+        with("1", |r| r.model = Some("small".into())),
+        with("2", |r| {
+            r.model = Some("big".into());
+            r.metrics = metrics(10_000.);
+        }),
+    ];
+    let summary = summarize(&Utc, &rows, 86_400_000, Range::Day, &Rates::default());
+    let names: Vec<_> = summary
+        .ranked()
+        .iter()
+        .map(|m| m.model.clone().unwrap())
+        .collect();
+    assert_eq!(names, vec!["big", "small"]);
+    assert_eq!(summary.models[0].model.as_deref(), Some("small"));
+    assert!(summary.model(r#"["codex","big"]"#).is_some());
+}
+
+#[test]
+fn numbers_read_like_intl_in_english_and_chinese() {
+    let en = Format::new(Locale::En);
+    let zh = Format::new(Locale::ZhCn);
+    for (value, english, chinese) in [
+        (0., "0", "0"),
+        (999., "999", "999"),
+        (999.94, "999.9", "999.9"),
+        (999.96, "1K", "1000"),
+        (1_234., "1.2K", "1234"),
+        (12_345., "12.3K", "1.2万"),
+        (99_999., "100K", "10万"),
+        (999_940., "999.9K", "100万"),
+        (999_960., "1M", "100万"),
+        (123_456_789., "123.5M", "1.2亿"),
+        (2.5e9, "2.5B", "25亿"),
+        (1e12, "1T", "1万亿"),
+    ] {
+        assert_eq!(en.compact(value), english, "{value}");
+        assert_eq!(zh.compact(value), chinese, "{value}");
+    }
+    assert_eq!(en.number(1234.56), "1,234.6");
+    assert_eq!(en.number(2.), "2");
+    assert_eq!(en.speed(12.), "12.0");
+    assert_eq!(en.speed(1234.56), "1,234.6");
+    assert_eq!(en.ratio(1.234), "1.2");
+    assert_eq!(en.ratio(12.5), "13");
+    assert_eq!(en.ratio(123.), "120");
+    assert_eq!(en.percent(45.25), "45.3%");
+    assert_eq!(en.percent(100.), "100%");
+    assert_eq!(en.money(1234.5), "$1,234.50");
+    assert_eq!(en.money(0.), "$0.00");
+    assert_eq!(en.money(0.01234), "$0.012");
+    assert_eq!(en.money(0.0996), "$0.1");
+    assert_eq!(en.usd_fine(0.2), "$0.2");
+    assert_eq!(en.usd_axis(10.), "$10");
+    assert_eq!(en.usd_axis(0.000123), "$0.000123");
+    assert_eq!(en.usd_axis(1.5), "$1.5");
+}
+
+#[test]
+fn dates_read_like_intl_in_english_and_chinese() {
+    let en = Format::new(Locale::En);
+    let zh = Format::new(Locale::ZhCn);
+    let at = NaiveDate::from_ymd_opt(2026, 12, 6)
+        .unwrap()
+        .and_hms_opt(9, 5, 0)
+        .unwrap();
+    assert_eq!(en.date(at), "Dec 6, 2026");
+    assert_eq!(zh.date(at), "2026年12月6日");
+    assert_eq!(en.day(at), "12/6");
+    assert_eq!(zh.day(at), "12/6");
+    assert_eq!(en.month(at), "Dec");
+    assert_eq!(zh.month(at), "12月");
+    assert_eq!(en.weekday(at), "Sun");
+    assert_eq!(zh.weekday(at), "周日");
+    assert_eq!(en.clock(at), "09:05");
+}
