@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) enum Section {
     #[default]
     General,
+    Statistics,
     Connections,
     Appearance,
     Keybindings,
@@ -26,6 +27,7 @@ pub(crate) const GROUPS: [(&str, &[Section]); 3] = [
         "App",
         &[
             Section::General,
+            Section::Statistics,
             Section::Connections,
             Section::Appearance,
             Section::Keybindings,
@@ -48,8 +50,9 @@ pub(crate) const GROUPS: [(&str, &[Section]); 3] = [
 ];
 
 impl Section {
-    pub(crate) const ALL: [Section; 12] = [
+    pub(crate) const ALL: [Section; 13] = [
         Section::General,
+        Section::Statistics,
         Section::Connections,
         Section::Appearance,
         Section::Keybindings,
@@ -65,6 +68,7 @@ impl Section {
     pub(crate) fn id(self) -> &'static str {
         match self {
             Section::General => "general",
+            Section::Statistics => "statistics",
             Section::Connections => "connections",
             Section::Appearance => "appearance",
             Section::Keybindings => "keybindings",
@@ -85,6 +89,7 @@ impl Section {
     fn english_label(self) -> &'static str {
         match self {
             Section::General => "General",
+            Section::Statistics => "Statistics (WIP)",
             Section::Connections => "Connections",
             Section::Appearance => "Appearance",
             Section::Keybindings => "Keybindings",
@@ -102,6 +107,9 @@ impl Section {
         match self {
             Section::General => {
                 tr("The build you are running, how Natsu reaches you, and the panels it shows.")
+            }
+            Section::Statistics => {
+                tr("Token usage and costs across saved conversations on this device.")
             }
             Section::Connections => {
                 tr("Connect your machines and run agents remotely through SSH.")
@@ -135,6 +143,7 @@ impl Section {
     fn keywords(self) -> &'static str {
         match self {
             Section::General => "version update sounds notifications notes rail",
+            Section::Statistics => "analytics tokens billing cost cache activity",
             Section::Connections => "ssh remote host machine server environment always on",
             Section::Appearance => {
                 "theme dark light color accent glass blur zoom scale wallpaper rail sidebar"
@@ -162,6 +171,7 @@ impl Section {
     pub(crate) fn icon(self) -> &'static str {
         match self {
             Section::General => "sliders",
+            Section::Statistics => "chart-square",
             Section::Connections => "internet",
             Section::Appearance => "palette",
             Section::Keybindings => "keyboard",

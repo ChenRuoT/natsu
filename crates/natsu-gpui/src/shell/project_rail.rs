@@ -288,13 +288,31 @@ impl Shell {
                 .child(self.project_rail_compact_actions(cx))
                 .child(div().min_h(px(8.)).flex_1())
                 .child(
-                    div().w_full().py(px(6.)).flex().justify_center().child(
-                        icon_button("rail-settings", tr("Settings"), "settings")
+                    div()
+                        .w_full()
+                        .py(px(6.))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_px()
+                        .child(
+                            icon_button("rail-settings", tr("Settings"), "settings")
+                                .size(px(32.))
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    this.open_settings(crate::settings::Section::General, w, cx)
+                                })),
+                        )
+                        .child(
+                            icon_button(
+                                "rail-statistics",
+                                crate::settings::Section::Statistics.label(),
+                                "chart-square",
+                            )
                             .size(px(32.))
                             .on_click(cx.listener(|this, _, w, cx| {
-                                this.open_settings(crate::settings::Section::General, w, cx)
+                                this.open_settings(crate::settings::Section::Statistics, w, cx)
                             })),
-                    ),
+                        ),
                 )
                 .into_any();
         }
@@ -563,7 +581,37 @@ impl Shell {
                         this.open_settings(crate::settings::Section::General, window, cx)
                     })),
             )
+            .child(self.rail_statistics(compact, cx))
             .into_any()
+    }
+    /// The Statistics entry under Settings, as ProjectRail.tsx's RailAction.
+    fn rail_statistics(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
+        let label = crate::settings::Section::Statistics.label();
+        div()
+            .id("rail-statistics")
+            .debug_selector(|| "rail-statistics".into())
+            .role(Role::Button)
+            .aria_label(label)
+            .mt_px()
+            .cursor_pointer()
+            .h(px(32.))
+            .px_2()
+            .rounded_md()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_size(px(14.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(content(0.5))
+            .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
+            .child(icon("chart-square", 16.).text_color(content(0.35)))
+            .when(!compact, |d| {
+                d.child(div().flex_1().truncate().child(label))
+            })
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_settings(crate::settings::Section::Statistics, window, cx)
+            }))
+            .into_any_element()
     }
     fn original_rail_navigation(&self, cx: &mut Context<Self>) -> AnyElement {
         div()

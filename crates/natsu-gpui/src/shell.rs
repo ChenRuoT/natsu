@@ -845,6 +845,11 @@ impl Shell {
             workspace.desktop_preferences_metadata.as_ref(),
             cx,
         );
+        crate::settings::usage_stats::Source::install(
+            store.clone(),
+            workspace.desktop_preferences_metadata.as_ref(),
+            cx,
+        );
         let latest_state = Arc::new(Mutex::new(serde_json::to_string(&workspace).unwrap()));
         let quit_state = latest_state.clone();
         let quit_store = store.clone();
@@ -8754,7 +8759,7 @@ impl Render for Shell {
             .id("natsu-workspace")
             .relative()
             .role(Role::Application)
-            .aria_label("Natsu Native")
+            .aria_label("Natsu")
             .key_context("Workspace")
             .track_focus(&self.focus)
             .capture_key_up(cx.listener(|this, _, _, _| this.archive_shortcut_held = false))
