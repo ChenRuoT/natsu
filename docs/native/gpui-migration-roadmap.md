@@ -3,7 +3,8 @@
 > **分支**：`feat/gpui-migration`
 > **Worktree**：`E:\natsu-worktrees\gpui-migration`
 > **基线提交**：`main` @ `8c41327b`（2026-12-08，已包含 PR #33 `feat/dsh-gpui-mobile` 与 PR #34 `fix/harness-idle-prompt-timeout`）
-> **目标**：将实验性的 Rust + GPUI 原生桌面端（`crates/natsu-core` + `crates/natsu-gpui`）推进至 **Windows 11 + macOS 双主力生产可用（Linux 次优先）**，正式替代当前 React + Tauri v2 桌面端成为 Natsu 生产主力应用。
+> **目标**：将 Rust + GPUI 原生桌面端（`crates/natsu-core` + `crates/natsu-gpui`）推进至 **Windows 11 + macOS 双主力生产可用（Linux 次优先）**，正式替代 React + Tauri v2 桌面端成为 Natsu 生产主力应用。
+> **当前进度（2026-12-11）**：M0–M4 已全部完成（含 PR #69 手工核对通过），ADR-1 至 ADR-4 已最终拍板，正式进入 **M5（用量统计页移植、ADR-2 直接接管、打包自更新、端到端回归与 Cutover）**。
 
 ---
 
@@ -137,9 +138,9 @@ flowchart LR
 
 **验收标准（Exit Criteria）**：
 - [x] `npm run native:check` 在 Windows 11 本机全绿（0 失败测试、0 Clippy 警告）。（2026-12-10，`feat/gpui-m4`）
-- [ ] `.github/workflows/native.yml` 在 macOS / Windows / Linux 三端均验证 `natsu-core` + `natsu-gpui`。
-- [ ] 在 Windows 上安装新 CLI 或 `setx` 环境变量后，无需重启 GPUI 即可识别。
-- [ ] 强杀 GPUI 进程后，所有派生 Agent 与终端子进程均无残留；关闭运行中终端弹出确认提示。
+- [x] `.github/workflows/native.yml` 在 macOS / Windows / Linux 三端均验证 `natsu-core`，并在 macOS / Windows（必需）与 Linux（`desktop-linux`，当前 `continue-on-error: true`）验证 `natsu-gpui`。
+- [ ] 在 Windows 上安装新 CLI 或 `setx` 环境变量后，无需重启 GPUI 即可识别。（代码与单元测试已完成，真机手工复测转入 M5 [`verification.md`](verification.md) §2）
+- [ ] 强杀 GPUI 进程后，所有派生 Agent 与终端子进程均无残留；关闭运行中终端弹出确认提示。（代码与单元测试已完成，真机手工复测转入 M5 [`verification.md`](verification.md) §2）
 
 ---
 
@@ -165,7 +166,7 @@ flowchart LR
 - [x] Windows 11 下开启 `Close to tray` 后关闭主窗口，后台 Agent 继续运行，可从系统托盘重新打开或彻底退出。
 - [x] Agent 回合结束 / 等待审批 / 定时提醒触发 Windows Toast 通知和提示音，点击通知准确跳回对应会话。
 - [x] Windows 下全局快捷键可随时唤出并提交 Quick Composer，无需先切回主窗口。
-- [ ] 非 macOS 端不再出现将原始 HTML 代码直接打印在面板中的降级 UI。（代码已实现；新 Mono 已不能生成 HTML 产物，开发库无旧数据，尚未手工验证）
+- [ ] 非 macOS 端不再出现将原始 HTML 代码直接打印在面板中的降级 UI。（代码与单元测试已实现；新 Mono 已不能生成 HTML 产物，开发库无旧数据，手工复测转入 M5 [`verification.md`](verification.md) §2 Mono）
 
 **进展（2026-12-09）**：代码已实现，CI 通过（Linux 非必需任务仅剩 mermaid 第三方测试失败）。Windows 11 手工验证通过前三项验收（PR #40）；验证中修复了“打开系统设置”闪退（`ShellExecuteW` 在点击回调内重入 GPUI，改为独立线程）和 Quick Composer 无法拖动（拖动区不能处理 mouse-down，否则取消系统移动）。
 - 托盘：`src/tray.rs`（Windows `Shell_NotifyIconW`，独立消息线程，Explorer 重启后重建图标）；`shell.rs` 的 `sync_tray` 随 Close to tray 偏好创建/移除托盘、随语言更新菜单；Windows 关闭主窗口时隐藏而非退出（通过窗口类名查找主窗口 HWND，找不到时照常关闭）。Toast 点击、Quick Composer “启动并打开”会先取消隐藏。
@@ -206,14 +207,14 @@ flowchart LR
    - 在共享 `natsu.db` 所在目录增加进程活跃锁检查（检测 Tauri 与 GPUI 是否同时指向生产库），防止双端同时运行导致 SQLite 写锁冲突、Automations 重复触发或 Mobile QUIC 端口（UDP 38416）争用。
 
 **验收标准（Exit Criteria）**：
-- [ ] Windows 11 下中文 IME、多屏缩放、万行长对话滚动连续使用半天无崩溃、无明显输入延迟或显存泄漏。
+- [ ] Windows 11 下中文 IME、多屏缩放、万行长对话滚动连续使用半天无崩溃、无明显输入延迟或显存泄漏。（中文 IME 已在 M3 手工通过；多屏 DPI 与长时间连续使用转入 M5 Dogfooding 门禁 [`verification.md`](verification.md) §5）
 - [x] 开启“将侧边栏不透明度应用到主窗口”后，主窗口与侧边栏在任意不透明度下视觉一致，不再出现主窗口更不透明。
 - [x] 从真实 Tauri 安装环境首次启动 GPUI，既有项目、会话历史、主题、语言及偏好完整迁移，零数据损坏。
 - [x] 重复启动 GPUI 或与 Tauri 同时启动时，有清晰的单实例唤醒或冲突保护提示，不会损坏 `natsu.db`。
 
 ---
 
-### M4：核心业务功能对齐与架构减负（预计 6–10 天）
+### M4：核心业务功能对齐与架构减负（已完成，2026-12-11）
 
 **目标**：把 Tauri 生产版近期新增且用户依赖的核心能力全部对齐到 GPUI，确保切换后**零核心功能回退**。
 
@@ -257,16 +258,16 @@ flowchart LR
 
 **验收标准（Exit Criteria）**：
 - [x] `natsu-core` 与 `src-tauri` 对同一 `natsu.db` 的读写互不报错，Schema 完整兼容。
-- [ ] GPUI 中完整跑通 `/swarm`：规划 → 确认/自动启动 → 多 worktree 并发执行 → 越界拦截 → 主会话 `merge` → `finish` → 重启后历史看板与 `Resume` 正常。
+- [x] GPUI 中完整跑通 `/swarm`：规划 → 确认/自动启动 → 多 worktree 并发执行 → 越界拦截 → 主会话 `merge` → `finish` → 重启后历史看板与 `Resume` 正常。（PR #69 手工核对通过）
 - [x] Antigravity 配额、DeepSeek Harness (`dsh`)、Worktree 清理守卫在 GPUI 中正常工作。
 - [x] 新增 UI 文本全部同步 `crates/natsu-core/src/i18n/zh_cn/` 并通过 `i18n_coverage` 测试。
 
-**Windows 11 手工验收清单（2026-12-10 项目负责人目检）**：
+**Windows 11 手工验收清单（2026-12-10 初验 + 2026-12-11 PR #69 复验完成）**：
 - [x] **双端共用 `natsu.db` 交替读写**：先后用 Tauri 与 GPUI 打开同一个生产/测试 `natsu.db`，验证既有会话、Swarm 记录与侧栏摘要互不报错、无数据损坏。
 - [x] **真实 CLI 启动 `/swarm` 方案卡**：确认写入成员生成独立 worktree 与 `natsu/swarm-*` 分支，各成员会话按指定模型打开，首条简报作为内部消息送达。
 - [x] **看板实时更新与主题渲染**：帖子、回合计量表、成员状态与主会话侧栏 rail 实时刷新；`/swarm` 命令芯片在浅色/深色主题下渲染正常。
 - [x] **主会话控制命令与 MCP**：shell 主会话在终端执行 `natsu swarm board` / `post` / `merge`，Codex 主会话通过 `natsu_swarm` MCP 工具操作看板。
-- [ ] **越界写入拦截**：让写入成员修改其写入范围之外的文件，验证回合结束及合并前被拒绝，主会话检出未被写入越界改动。
+- [x] **越界写入拦截**：让写入成员修改其写入范围之外的文件，验证回合中 `observe_write`、回合结束整目录比对及合并前校验均正常拒绝，主会话检出未被写入越界改动。（PR #69 修复并手工核对通过）
 - [x] **卡片 Merge / Retire 与审批/提问**：在卡片上执行 Merge 与 Retire 后清理 worktree 与分支并解绑成员；成员触发审批或提问时，由主会话通过 `respond` / `answer` 处理。
 - [x] **重启恢复、发送拒绝与主会话删除**：Swarm 运行中退出并重启 GPUI，确认状态恢复为 paused 且 **Resume** 正常继续；向成员或暂停中的主会话输入并发送时显示拒绝提示且保留输入文本；删除主会话后约 30 秒内控制授权被回收且方案卡不再出现。
 - [x] **Antigravity 配额页脚**：确认 `usage_footer` 正确展示 5h/周配额桶及未登录/CLI 不可用时的中文状态提示。
@@ -289,7 +290,7 @@ flowchart LR
 - **Swarm 检出占用提示（3c6b9638）**：部分，GPUI 只在发送时拒绝，没有发送前提示与“切换到 Plan 模式”按钮。
 - 已覆盖：官方 `agy` CLI 与配额、Windows 终端 cmd/pwsh、ACP/OMP 空闲超时、i18n 语言选择、品牌更名、Swarm 合并与整目录检查、看板轮次/作者配色/@ 提及、角色与专长模型偏好。
 
-**补齐（`feat/gpui-parity-gaps`，2026-12-10，Swarm 实现 + 评审，`npm run native:check` 通过，待 Windows 11 手工验收）**：除用量统计页外，上述缺口均已补齐。
+**补齐与 M4 收尾（`feat/gpui-parity-gaps` / PR #69，2026-12-11 手工核对完成）**：除用量统计页纳入 M5 外，上述缺口均已补齐并通过 Windows 11 手工核对，M4 正式关闭。
 - **Claude**：默认账户运行 `claude auth status`（与 Tauri 相同参数），按登录方式显示 token / API key / API key helper / 第三方 / CLI 标签；探测失败时保留上次结果并报告“Claude CLI status unknown”，不弹登录提示；token 登录时把流式 `unifiedWindows` 5h/周窗口写入默认账户的用量缓存，并隐藏 `.claude.json` 里的身份。Windows 主目录改为先 `USERPROFILE` 后 `HOME`，跳过空值（`accounts::home`）。
 - **Antigravity**：读取 prompt 结果的 `result.usage` 与无前缀缓存字段；加载会话时只读 `~/.gemini/antigravity-cli/conversations/<id>.db` 回填缺少用量的回合（`store/antigravity_turns.rs`），下次保存时才写入。
 - **dsh**：目录探测与 `provider::run_text`（标题、分支名、提交说明）都在 `harness_scratch_dir` 运行；支持生成标题。
@@ -303,33 +304,39 @@ flowchart LR
   - 每回合只检查本回合的写入（成员提示词角色为 `mono-system`）。
 - **Swarm 界面**：看板显示上下文占比；Swarm 回合有自己的发送动效；检出被占用时发送前即提示，并可切换到 Plan 模式；运行状态变化会刷新其它标签页的提示。
 - **默认布局**：仅 GPUI 的数据库（无桌面端偏好）从未保存过布局时，默认改为 Classic，与 Tauri 的 `INSET_LAYOUT_DEFAULT = false` 一致；共享桌面库本来就跟随桌面端（Classic），已保存的布局不变。
-- 已知遗留：Orchestrator 的 `external_outcome` / `finish_orchestration_plan` 仍按最后一个 `user` 行找回合起点，若 Orchestrator 工作者的提示词也是内部消息会有同样问题；用量统计页随 Tauri 端完成后再移植。
+- **M4 结项说明**：PR #69 已于 2026-12-11 完成手工核对，M4 正式收尾。遗留项处理：**用量统计页**已正式纳入 **M5 范围**移植；Orchestrator 的 `external_outcome` / `finish_orchestration_plan` 仍按最后一个 `user` 行找回合起点（若工作者提示词为内部消息存在同样边界），以及 macOS/Linux 全量真机回归转入 M5 统一验证。
 
 ---
 
-### M5：端到端回归、打包自更新与正式切换（预计 5–7 天 + 1–2 周 Dogfooding）
+### M5：用量统计页移植、ADR-2 直接接管、回归验证与正式切换（进行中，预计 5–7 天 + 1–2 周 Dogfooding）
 
-**目标**：验证真实安装包与升级路径，通过日常自用消除隐蔽 Bug，完成从 Tauri 到 GPUI 的正式发布切换（Cutover）。
+**目标**：在完成用量统计页移植与 ADR-2 正式身份接管的基础上，验证真实安装包与自更新路径，通过系统化回归与日常自用消除隐蔽 Bug，完成从 Tauri 到 GPUI 的正式发布切换（Cutover），并按 ADR-4 在 Cutover 后即刻清理 Tauri 代码。
 
 **具体任务**：
-1. **主力 Provider 端到端真机回归**：
-   - 在 Windows 11 + macOS 上实测主力 Provider（Claude Code、Codex、Antigravity、DeepSeek Harness `dsh`、Cursor、OpenCode）的核心链路：模型发现、流式输出、多轮 resume、取消、steering、compaction、rewind、审批/提问与 MCP 工具确认。
-   - 实测 Automations 定时触发与恢复、Mono 心跳与后台委派、Remote SSH 连接（配 `host/`）与 Mobile QUIC 配对。
-2. **打包、签名与自更新实测**：
-   - 端到端实测 Windows NSIS 安装包（`native-installer.nsi`）的全新安装、覆盖安装以及 `/S /UPDATEPID=...` 自动静默更新重启。
-   - 实测 macOS Universal/Arm64 `.dmg` 签名、公证与自更新；实测 Linux AppImage / `.deb` / `.rpm` 打包与更新。
-3. **品牌身份与发布通道统一**：
-   - 清理 `natsu-gpui`、`docs/native/`、`app_menu.rs`、`main.rs` 中残留的 `Monocode Native` 和实验预览标识（窗口标题、安装包名、App ID 策略确认：是否沿用 `com.chenruot.natsu` 覆盖 Tauri 或平滑切换）。
-   - 将 `.github/workflows/native-release.yml` 升级为正式发布工作流，并在 `release.yml`（Tauri）保留退场期的兜底发布能力。
-4. **1–2 周主力 Dogfooding 与 Cutover 决策**：
+1. **用量统计页移植（Usage Statistics Page，参考 Tauri `e00ad73b`）**：
+   - 在 `crates/natsu-core/src/usage/` 与 `crates/natsu-core/src/store/` 中实现零 GPUI 依赖的用量查询与聚合逻辑，保持与共享 `natsu.db` 的完全兼容：覆盖 `24h` / `7d` / `30d` / `365d` 时间窗口、按 Provider 筛选、分叉会话回合去重（`[id, at]`）、Codex 与非 Codex 缓存命中口径、输入/输出 Token、缓存命中率、上报费用与自定义单价估算（`natsu.statistics.modelRates`）以及模型效率前沿（速度 tokens/s vs 费用/负载）。
+   - 在 `crates/natsu-gpui/src/usage_stats/` 构建原生 GPUI 用量统计视图（汇总指标卡、活动图、模型用量明细表、自定义单价编辑、效率前沿图及加载/空态/错误态），按与 Tauri 一致的交互接入 Settings / 侧栏 / shell（模块化拆分，避免继续膨胀 `shell.rs`），补齐 `crates/natsu-core/src/i18n/zh_cn/` 译文并通过 `tests/i18n_coverage.rs`。
+2. **ADR-2 正式身份直接接管、品牌统一与发布通道升级**：
+   - 按 **ADR-2** 审计并统一应用身份、安装路径、Windows AUMID、单实例锁、日志/数据目录与更新目标，使 Release 构建直接接管 `com.chenruot.natsu`，老用户升级自动导入旧版 Tauri WebView2 偏好，同时保留隔离的开发库（`Natsu Development`）与防止 Tauri/GPUI 并发访问 `natsu.db` 的冲突保护。
+   - 清理 `crates/natsu-core`、`crates/natsu-gpui`、`scripts/`、`.github/workflows/` 与 `docs/native/` 中残留的 `Monocode Native` 与实验预览标识（保留历史审计记录与 MIT/`NOTICE` 归属）。
+   - 将 `.github/workflows/native-release.yml` 升级为正式 **Natsu** 发布流水线，并在正式 Cutover 前暂留 `release.yml`（Tauri）作为兜底；确认 `.github/workflows/native.yml` 完整覆盖 Windows、macOS 与 Linux。
+3. **打包、签名与自更新实测**：
+   - 端到端实测 Windows NSIS 安装包（`scripts/native-installer.nsi`、`scripts/package-native.mjs`）的全新安装、覆盖旧版 Tauri 安装（含 WebView2 偏好自动导入）以及 `/S /UPDATEPID=...` 静默自更新重启。
+   - 实测 macOS Apple Silicon / Intel `.dmg` 签名、公证与自更新；实测 Linux AppImage / `.deb` / `.rpm` 正式 Natsu 命名打包与更新。
+4. **主力 Provider 与核心功能端到端真机回归（详见 [`docs/native/verification.md`](verification.md)）**：
+   - 在 Windows 11 + macOS 上按 [`docs/native/verification.md`](verification.md) 中的 M5 回归与 Dogfooding 清单逐项实测：Claude Code、Codex、Antigravity、DeepSeek Harness (`dsh`)、Cursor、OpenCode、Automations、Mono、Remote SSH（配 `host/`）、Mobile QUIC 配对与用量统计页。
+5. **1–2 周主力 Dogfooding、Cutover 签收与 Tauri 清理（ADR-4）**：
    - 日常开发 Natsu 本身全程使用 GPUI 版本，记录并清零所有 P0/P1 体验问题。
-   - 更新 `README.md`、`AGENTS.md`、`handoff.md`、`docs/native/parity.md` 与 `docs/native/migration.md`，正式宣布 GPUI 成为 Natsu 生产桌面端。
+   - 正式宣布 GPUI 成为 Natsu 生产桌面端，更新 `README.md`、`AGENTS.md`、`handoff.md` 与 `docs/native/`。
+   - **Cutover 签收后按 ADR-4 立即清理 Tauri 代码**（移除 `src/`、`src-tauri/` 及 Tauri 专属构建/发布配置；保留 `host/`、`mobile/`、`crates/mobile-link/`、MIT 双版权与 `NOTICE` 第三方声明）。注：M5 实施与 Dogfooding 期间暂不删除 `src/` 与 `src-tauri/`。
 
 **验收标准（Exit Criteria）**：
-- [ ] 主力 Provider 与核心功能回归矩阵在 Windows 11 和 macOS 全部通过。
-- [ ] 至少完成一次真实环境下的“旧版本 → 新版本”自更新全流程验证（Windows NSIS + macOS）。
+- [ ] 用量统计页在 GPUI 中完成移植，口径与 Tauri 一致，通过单元测试、`zh-CN` `i18n_coverage` 与 strict Clippy。
+- [ ] ADR-2 直接接管落地：全新安装、从旧版 Tauri 覆盖升级（自动导入 WebView2 偏好）、单实例锁、防 Tauri 并发与开发库隔离全部验证通过。
+- [ ] [`docs/native/verification.md`](verification.md) 中的 M5 回归矩阵（主力 Provider、Automations、Mono、Remote SSH + `host/`、Mobile QUIC、用量统计页）在 Windows 11 和 macOS 全部通过。
+- [ ] 至少完成一次真实环境下的“旧版本 → 新版本”自更新全流程验证（Windows NSIS `/S /UPDATEPID` + macOS `.dmg`/`.app` + Linux 包检查）。
 - [ ] 连续 1–2 周日常高强度自用无崩溃、无数据丢失、无影响主流程的回归 Bug。
-- [ ] 文档与 CI/CD 全部切换完毕。
+- [ ] 文档、品牌文案与 CI/CD 全部切换完毕，Cutover 签收后按 ADR-4 清理 Tauri 代码。
 
 ---
 
@@ -337,31 +344,31 @@ flowchart LR
 
 | 投入模式 / 交付标准 | 纯开发与跑通 | 含 Dogfooding 与正式发布 Cutover |
 | --- | --- | --- |
-| **AI 高强度协作 + 全职推进（Windows 11 + macOS 达标，HTML 面板走方案 A）** | **约 4 周（21–33 工作日）** | **约 5–6 周（1.5 个月）** |
+| **AI 高强度协作 + 全职推进（Windows 11 + macOS 达标，HTML 面板走 ADR-1 原生 + 浏览器安全预览）** | **约 4 周（21–33 工作日）** | **约 5–6 周（1.5 个月）** |
 | **一次拉满（含 Windows 内嵌 WebView2 HTML 面板 + Linux 全量桌面验收 + 全 12 Provider 深度认证）** | **约 6–8 周** | **约 2–2.5 个月** |
 | **兼职 / 碎片时间推进** | 按全职周期 × 2–2.5 倍 | **约 3–4 个月** |
 
-> **关键路径提示**：总工期波动的最大因子是 **M0 + M3（Windows `gpui-pre-windows` 底层排雷）**。若 M0 验证中文 IME、DPI 与渲染无深层框架 Bug，整体工期会紧贴下限（~4–5 周）；若需深度修补 `vendor/gpui-pre-windows`，需预留额外 1–2 周缓冲。
+> **关键路径提示**：M0–M4 已在未修改 `vendor/gpui-pre-windows` 的情况下顺利完成，整体进度贴近下限；当前 M5 的关键路径为 **用量统计页移植 + ADR-2 接管打包自更新 + Windows 11 / macOS 全量真机回归与 Dogfooding**。
 
 ---
 
-## 5. 关键架构决策点（需在对应阶段前拍板）
+## 5. 关键架构决策记录（ADR-1 至 ADR-4，2026-12-11 已全部拍板）
 
-| 编号 | 决策主题 | 建议方案 | 备选方案 |
+| 编号 | 决策主题 | 最终决议（已拍板） | 实施要求与说明 |
 | --- | --- | --- | --- |
-| **ADR-1** | 非 macOS 端 HTML Artifact 渲染 | **Cutover 期走原生 `visuals` + 外部浏览器安全预览**，不阻塞切换 | 在 Windows 嵌入 WebView2 子窗口（增加 COM 生命周期与 Z-order 复杂度，+3–5 天） |
-| **ADR-2** | 正式切换后的 App ID 与安装包覆盖策略 | 正式版沿用或平滑接管 `com.chenruot.natsu` 数据目录与安装路径，老用户升级自动导入 WebView2 偏好 | 保持独立 `com.chenruot.natsu.gpui` 并存（降低风险，但老用户需手动卸载 Tauri） |
-| **ADR-3** | `vendor/gpui-pre 0.3.9` 补丁策略 | **Cutover 期锁定 0.3.9，只打最小必需的 Windows 修复补丁**，避免同时叠加框架大升级风险 | 同步升级到最新上游 GPUI（改动面极大，易导致周期失控，建议放 Post-Cutover） |
-| **ADR-4** | Tauri 退场节奏 | Cutover 后保留 `src/` + `src-tauri/` 约 1–2 个稳定版本作为回滚逃生舱，随后再做代码归档与清理 | Cutover 当天立即删除 Tauri 代码（回滚成本过高，不推荐） |
+| **ADR-1** | 非 macOS 端 HTML Artifact 渲染 | **保持现状：原生 `visuals` + 外部浏览器安全预览** | 不在 Windows 嵌入 WebView2 子窗口；交互式可视化统一走 GPUI 原生 `visuals`，历史 HTML 产物在非 macOS 通过结构化预览卡 + 沙箱临时文件在默认浏览器打开。 |
+| **ADR-2** | 正式切换后的 App ID 与安装包覆盖策略 | **直接接管 `com.chenruot.natsu`，升级时自动导入旧版 Tauri WebView2 偏好** | 正式版统一应用 ID（`com.chenruot.natsu`）、安装路径、Windows AUMID、日志与更新通道；首次启动从 Tauri WebView2 存储自动导入偏好并写入完成标记；保留隔离开发库（`Natsu Development`）与防 Tauri/GPUI 并发打开 `natsu.db` 保护。 |
+| **ADR-3** | `vendor/gpui-pre 0.3.9` 补丁策略 | **锁定 `gpui-pre 0.3.9`，仅打最小必需补丁** | Cutover 期不做框架大版本升级，严格保持最小改动并在 `docs/native/migration.md` 与 `NOTICE` 中记录；维持禁用 `zed-scap` / `screen-capture` 的构建守卫。框架升级留待 Post-Cutover。 |
+| **ADR-4** | Tauri 退场与代码清理节奏 | **Cutover 完成后即刻清理 Tauri 代码** | M5 实施与 Dogfooding 期间暂保留 `src/`、`src-tauri/` 与 `release.yml` 兜底；正式 Cutover 验收通过后立即清理 Tauri 桌面端代码与依赖（不再额外维护 1–2 个双端过渡版本），保留 `host/`、`mobile/`、`crates/mobile-link/` 及 MIT/`NOTICE` 归属。 |
 
 ---
 
 ## 6. Post-Cutover 长尾清单（明确不阻塞切换）
 
-以下事项在正式切到 GPUI 成为唯一主力端后按优先级持续迭代，不再重复投入 Tauri：
+以下事项在正式切到 GPUI 成为唯一主力端并按 ADR-4 完成 Tauri 清理后，按优先级持续迭代：
 
 1. **Phase 2 新特性直接在 GPUI 落地**：Worktree Lifecycle Hooks（自动建 `node_modules` junction、复制 `.env` 等）、按 Agent Profile 的代理与环境变量覆盖、自定义 Prompt / Agent 预设。
-2. **Linux 桌面深度打磨**：Wayland/X11 客户端装饰、Wayland 全局热键 portal、各发行版打包与桌面集成实测。
+2. **Linux 桌面深度打磨**：Wayland/X11 客户端装饰、Linux 托盘与 Close to tray、Wayland 全局热键 portal、各发行版打包与桌面集成实测。
 3. **编辑器与文件系统进阶**：非 Git 仓库 Checkpoint、单文件粒度 Checkpoint Undo/Keep、非 macOS 原生视频/AVIF 播放与拼写检查。
 4. **可访问性与超大规模优化**：完整键盘焦点遍历、屏幕阅读器语义树、超大历史库数据库分页查询、显式会话导入/导出。
-5. **框架演进与技术债清理**：评估升级上游新版 GPUI、持续拆分 `shell.rs`、归档退役的 Tauri 前端代码与依赖。
+5. **框架演进与技术债清理**：评估升级上游新版 GPUI（ADR-3 后续）、持续拆分 `shell.rs`、在老用户升级周期结束后退役 WebView2 偏好导入兼容层。

@@ -1,76 +1,77 @@
-# Native preview limitations
+# Native feature parity and status
 
-The native app is still experimental. A feature being present in source does not
-establish runtime or platform parity with the production React/Tauri app. See
-[verification](verification.md) for recorded checks.
+Natsu's Rust + GPUI desktop app (`crates/natsu-core` + `crates/natsu-gpui`) has
+completed milestones **M0–M4** (including PR #69 Windows 11 manual verification)
+and is in **M5 cutover execution**. A feature being present in source still
+requires real-machine verification across target platforms before cutover; see
+[verification](verification.md) for the active M5 E2E regression & dogfooding
+matrix and recorded results.
 
 ## Providers
 
-All eleven providers have discovery, model selection and native transports.
-The live results below are historical spot checks, not certification of every
-provider feature or the current revision.
+All twelve providers have discovery, model selection and native transports.
+The table below summarizes transport architecture and recorded live checks;
+M5 requires fresh Windows 11 and macOS end-to-end verification of the primary
+providers (see [verification](verification.md)).
 
-| Provider | Transport | Last recorded live coverage |
+| Provider | Transport | Recorded live coverage |
 | --- | --- | --- |
-| Claude Code | stream-json | Streaming, resume and cancellation during the initial native slice |
-| Codex | app-server | Streaming, relaunch persistence, resumed context and cancellation (Oct 22) |
-| Cursor | ACP | Catalog, streaming, two-turn resume and read-only Plan mode (Oct 19) |
-| Grok Build | ACP | Catalog, streaming and two-turn resume (Oct 19) |
-| OpenCode | HTTP/SSE v1/v2 | Current transport has source review only; earlier ACP checks do not cover it |
-| Pi | RPC | Catalog, streaming and two-turn resume (Oct 19) |
-| omp | RPC | Catalog, streaming and two-turn resume (Oct 19) |
-| fx | ACP | Catalog, streaming and two-turn resume (Oct 19) |
-| Hermes Agent | ACP | Catalog; prompt blocked by upstream account credit (Oct 19) |
-| Antigravity | ACP | Protocol fixtures only; no installed server for a live check |
-| Devin | ACP | Catalog, streaming, two-turn resume and supervised write approval (Oct 19) |
+| Claude Code | stream-json | Streaming, resume, cancellation, `claude auth status` / token login & `unifiedWindows` quota (M0/M4 Windows 11 + historical macOS) |
+| Codex | app-server | Streaming, relaunch persistence, resumed context, cancellation, Swarm MCP (M0/M4 Windows 11 + Oct 22 macOS) |
+| Antigravity (`agy`) | ACP | Live conversation in M0 Windows 11; `agy -p /usage` quota footer & token/cache history backfill verified in M4 Windows 11 |
+| DeepSeek Harness (`dsh`) | ACP | Live conversation in M0 Windows 11; `harness_scratch_dir` probing & title generation added in M4 (PR #69); full M5 regression pending |
+| Cursor | ACP | Catalog, streaming, two-turn resume and read-only Plan mode (Oct 19 macOS); M5 Windows 11 + macOS regression pending |
+| OpenCode | HTTP/SSE v1/v2 | Source & unit-test coverage; live M5 Windows 11 + macOS regression pending |
+| Grok Build | ACP | Catalog, streaming and two-turn resume (Oct 19 macOS) |
+| Pi | RPC | Catalog, streaming and two-turn resume (Oct 19 macOS) |
+| omp | RPC | Catalog, streaming and two-turn resume (Oct 19 macOS) |
+| fx | ACP | Catalog, streaming and two-turn resume (Oct 19 macOS) |
+| Hermes Agent | ACP | Catalog; prompt previously blocked by upstream account credit (Oct 19 macOS) |
+| Devin | ACP | Catalog, streaming, two-turn resume and supervised write approval (Oct 19 macOS) |
 
-Changes to provider lifecycles on Oct 21 still need live checks, especially
-steering, compaction, rewind, warm resume, questions and MCP confirmations.
-Command discovery before the first turn is incomplete outside Pi/omp.
-Provider permissions depend on the CLI: Cursor's default policy did not request
-approval for every edit. Native Supervised mode does not add that guarantee.
+Command discovery before the first turn remains limited outside Pi/omp.
+Provider permissions depend on each CLI: for example, Cursor's default policy
+may not request approval for every edit, and Native Supervised mode does not add
+an independent sandbox guarantee beyond the provider CLI.
 
-## Application work
+## Application status
 
-| Area | Remaining verification or work |
+| Area | Current status and remaining work |
 | --- | --- |
-| Chat | Live attachment/steering/rewind checks, complete keyboard selection and screen-reader navigation, richer nested task artifacts and provider-specific task controls |
-| History and workspace | Transcript/database paging, cache runtime checks, remaining desktop layout consumers, explicit import/export |
-| Files and Git | Platform visual/IME checks, Linux/Windows media hosting, non-Git checkpoints, per-file checkpoint Undo/Keep and live worker/orchestration checkpoint checks (worker baseline, scope diff and three-way apply are implemented in `checkpoint/worker.rs` with Windows unit tests) |
-| Worktree guard | Spawn/removal reservations (`worktree_management/lifecycle.rs`, `process::spawn`, `provider/parked.rs`, `terminal.rs`) and the crash-safe `worktree_removals` journal (`store/worktree_removals.rs`, startup reconcile, `shell/settings.rs`) are implemented on `feat/gpui-m4` with Windows unit tests; macOS/Linux builds and live removal while a session runs remain unverified |
-| Accounts and settings | Live OAuth/MCP authentication checks and remaining platform-specific settings behavior |
-| Antigravity quota | `usage/antigravity.rs` (`agy -p /usage --output-format json`) is wired into `fetch_for(Kind::Antigravity)` and `usage_footer.rs` with Windows unit tests; live CLI quota rendering and macOS/Linux builds remain unverified |
-| Inbox | Runtime/visual checks, inline video, linked-update notices and richer CI evidence/repair progress |
-| Notes | Runtime/visual checks and composer note-card presentation |
-| Automations | Scheduler, provider and recovery checks; current implementation has source review only |
-| Monos | Existing-data checks, live heartbeat and background delegation checks, native visual/document accessibility, floating-document interactions and durable orchestration recovery |
-| Swarm | Native `/swarm` domain, engine, loopback control bridge (`natsu swarm` / `natsu swarm mcp`), `SwarmCard`, `SwarmBoard`, sidebar summary, preferences and `zh-CN` entries are implemented on `feat/gpui-m4` with the full Windows `native:check` passing, but no macOS/Linux build or manual UI verification yet. Known gaps: mid-turn `observe_write` and `authorize_turn` are not wired, lead Stop pauses rather than stopping the swarm, UI session deletion syncs on a 30 s timer, queued member follow-ups skip the refusal check, and `context_percent` is not reported |
-| Remote connections | Real-machine installation/update, existing-data restoration and cross-platform checks; the existing host's feature limits still apply |
-| Integrations | Completion/approval notifications, sounds and Dock badges; Quick Composer attachments/shortcut checks, MCP/skills checks and remaining app-control endpoints. macOS reminder delivery and click routing passed on Oct 22 |
-| Shared data | Concurrent Tauri/native use with active scheduled tasks or phone connections remains unverified and deferred |
+| Chat & onboarding | M4/PR #69 added first-launch onboarding (3 steps + hydrangea garden), UI font selection, and default Classic layout alignment. M5 covers live steering/compaction/rewind/MCP checks on Windows 11 + macOS; complete keyboard focus traversal and screen-reader semantics are Post-Cutover |
+| History & workspace | Shared `natsu.db` (v19+ idempotent schema ensure) verified alternating between Tauri and GPUI in M4. Large-history DB paging and explicit import/export are Post-Cutover |
+| Files, Git & checkpoints | Windows path/IME/editor fixes done in M1/M3; worker baseline, whole-checkout scope diff, and atomic three-way apply (`checkpoint/worker.rs`) verified in M4. Non-Git checkpoints, per-file Undo/Keep, and non-macOS native video/AVIF playback remain Post-Cutover |
+| Worktree guard | Spawn/removal reservations (`worktree_management/lifecycle.rs`, `process::spawn`, `provider/parked.rs`, `terminal.rs`) and crash-safe `worktree_removals` journal (`store/worktree_removals.rs`) verified on Windows 11 in M4; macOS/Linux live checks in M5 |
+| Accounts, quota & Usage Statistics | Claude token/`claude auth status` login, Antigravity `agy -p /usage` quota footer, and Antigravity token/cache backfill verified on Windows 11 in M4/PR #69. **M5 active work:** port the Usage Statistics page (`24h`/`7d`/`30d`/`365d`, provider filter, activity chart, model table, custom rates, efficiency frontier) from Tauri (`e00ad73b`) into `natsu-core` + `natsu-gpui` |
+| Inbox & Notes | Core native UI implemented; live verification included in M5 dogfooding; inline video on non-macOS remains Post-Cutover |
+| Automations | Native scheduler implemented; live trigger, notification, and recovery checks required in M5 Windows 11 + macOS regression |
+| Monos | Overview, contribution counts, heartbeats, background delegation, and native `visuals` implemented; live heartbeat and delegation checks required in M5 Windows 11 + macOS regression |
+| Swarm (`/swarm`) | Full native `/swarm` domain, engine, loopback control bridge (`natsu swarm` / `natsu swarm mcp`), `SwarmCard`, `SwarmBoard` (with text selection, `@member` jump, context percentage, send burst, checkout occupancy banner), mid-turn `observe_write` + end-of-turn/pre-merge whole-checkout boundary checks, sidebar summary, model preferences, and `zh-CN` translations verified on Windows 11 (M4 + PR #69). Remaining items: macOS/Linux regression in M5; minor follow-ups (lead Stop vs full swarm stop, immediate vs 30 s UI delete sync, Orchestrator `external_outcome` turn boundary) |
+| Remote connections | Core + UI + loopback SSH fixtures pass; live Remote SSH + `host/` install/update and reconnect checks required in M5 |
+| Desktop integrations | **Windows 11 verified (M2/M3):** system tray & Close to tray, WinRT Toast notifications + click routing, `PlaySoundW` sound, Win32 `RegisterHotKey` Quick Composer, Job Object process tree cleanup, dynamic registry PATH refresh, terminal `cmd`/`pwsh` selection & foreground detection, IME composition, and ADR-1 HTML artifact safe browser preview card. **macOS:** notifications/reminders verified previously; full M5 regression required. **Post-Cutover:** Linux tray/Close to tray and Wayland global hotkey portal |
+| Shared data & ADR-2 takeover | Single-instance lock (Named Mutex / `flock` + loopback TCP `--cwd` handoff), concurrent Tauri/GPUI guard, and real Windows 11 WebView2 preference migration verified in M3. **M5 active work:** ADR-2 direct takeover of `com.chenruot.natsu`, upgrade-over-Tauri installer testing, and NSIS `/S /UPDATEPID` / DMG / Linux self-update verification |
 
 ## Platform and distribution
 
-macOS is the primary verified preview target. Remaining verification includes
-accessibility, IME and scroll profiling, crash/recovery testing and actual
-packaged upgrades.
-
-On October 25, a Linux ARM64 source build was launched and exercised in an
-Ubuntu 24.04 Noodle VM using Rust 1.98 and a VM-specific graphics workaround.
-This covered launch and basic UI interaction, not live provider requests or
-installation/upgrades of the downloadable Linux x64 packages. On October 27,
-a Windows 10 x64 source build passed manual title-bar interaction checks;
-broader Windows GUI behavior and the downloadable packages still need runtime
-testing.
-
-On Linux and Windows, HTML panels currently use a text fallback, native
-notification delivery is unavailable, and media hosting still needs platform support.
-Windows close-to-tray behavior also needs implementation/verification.
-Desktop webview preferences (theme, projects, model defaults, and related
-settings) are read from the installed app on Linux as well as macOS. The Windows
-WebView2 reader has synthetic fixture coverage on Linux; real Windows profile
-compatibility remains unverified. The reader opens only a temporary copy;
-copying an actively written profile is best-effort.
-
-The preview workflow checks core on macOS, Linux and Windows, but checks/builds
-the GUI only on macOS.
+- **Primary cutover targets (Windows 11 + macOS):**
+  - CI (`.github/workflows/native.yml`) validates `natsu-core` across macOS,
+    Windows, and Linux, and runs `natsu-gpui` formatting, strict Clippy
+    (`-D warnings`), and tests on both **macOS and Windows** (plus an advisory
+    Linux GUI job under `xvfb`).
+  - Windows 11 local `npm run native:check` and M0–M4 manual checkpoints are
+    green. M5 completes formal **ADR-2** `com.chenruot.natsu` takeover,
+    Windows NSIS clean/upgrade/`/S /UPDATEPID` self-update verification, macOS
+    `.dmg` signing/notarization/self-update verification, and 1–2 weeks of daily
+    dogfooding.
+- **Secondary target (Linux x64):**
+  - Package generation (AppImage, `.deb`, `.rpm`) is wired in
+    `scripts/package-native.mjs` and `.github/workflows/native-release.yml`
+    (promoted to formal Natsu naming in M5). Historical Ubuntu 24.04 ARM64 VM
+    smoke testing covered basic launch/UI; full Wayland/X11 desktop integration
+    (Linux tray, Close to tray, Wayland global shortcuts) is explicitly scoped
+    to Post-Cutover.
+- **Tauri retirement (ADR-4):**
+  - `.github/workflows/native-release.yml` becomes the formal Natsu release
+    pipeline in M5, while `release.yml` (Tauri) stays as a temporary fallback
+    until M5 cutover sign-off, after which `src/` and `src-tauri/` will be
+    removed immediately.
