@@ -200,13 +200,12 @@ export async function packageNative({
       },
     );
     const app = join(dirname(binary), `${appName}.app`);
-    if (
-      !process.env.APPLE_SIGNING_IDENTITY ||
-      process.env.APPLE_SIGNING_IDENTITY === "-"
-    )
-      throw new Error(
-        "Public releases require a Developer ID signing identity",
-      );
+    // Without a Developer ID identity the app is ad-hoc signed and neither
+    // notarized nor stapled (like the Tauri release); Gatekeeper blocks the
+    // first launch until the user opens it from the context menu.
+    const signed =
+      !!process.env.APPLE_SIGNING_IDENTITY &&
+      process.env.APPLE_SIGNING_IDENTITY !== "-";
     const submit = async (file, staple) => {
       const result = run(
         "xcrun",
@@ -235,11 +234,13 @@ export async function packageNative({
         await runStapler("validate", staple);
       }
     };
-    const zip = join(work, "notarize.zip");
-    run("ditto", ["-c", "-k", "--keepParent", app, zip]);
-    await submit(zip, app);
+    if (signed) {
+      const zip = join(work, "notarize.zip");
+      run("ditto", ["-c", "-k", "--keepParent", app, zip]);
+      await submit(zip, app);
+    }
     run("codesign", ["--verify", "--deep", "--strict", app]);
-    run("spctl", ["--assess", "--type", "execute", app]);
+    if (signed) run("spctl", ["--assess", "--type", "execute", app]);
     const name = arch === "aarch64" ? "aarch64" : "x64";
     const archive = add(
       `${appName}_${version}_${name}.app.tar.gz`,
@@ -270,13 +271,15 @@ export async function packageNative({
       `${imageSizeMiB}m`,
       dmg,
     ]);
-    run("codesign", [
-      "--sign",
-      process.env.APPLE_SIGNING_IDENTITY,
-      "--timestamp",
-      dmg,
-    ]);
-    await submit(dmg, dmg);
+    if (signed) {
+      run("codesign", [
+        "--sign",
+        process.env.APPLE_SIGNING_IDENTITY,
+        "--timestamp",
+        dmg,
+      ]);
+      await submit(dmg, dmg);
+    }
   } else if (kind === "linux") {
     const debRoot = join(work, "deb");
     await linuxTree(debRoot, binary, "deb");

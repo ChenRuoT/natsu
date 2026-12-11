@@ -72,6 +72,10 @@ management, diff/code editing, and native visuals in a single native process.
 
 - **Platforms:** Windows x64 (NSIS installer), macOS Apple Silicon & Intel
   (`.dmg`), and Linux x64 (AppImage, `.deb`, `.rpm`).
+- **macOS is not notarized:** the app is ad-hoc signed without an Apple
+  Developer ID, so Gatekeeper blocks the first launch. Drag Natsu to
+  Applications, then right-click it and choose **Open**, or run
+  `xattr -cr /Applications/Natsu.app`.
 - **Upgrading from Tauri (ADR-2):** Release builds directly take over
   `com.chenruot.natsu` and continue using your existing `natsu.db` database.
   Close any running legacy Tauri Natsu instance before upgrading or launching
