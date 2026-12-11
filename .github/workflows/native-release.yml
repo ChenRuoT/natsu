@@ -83,11 +83,13 @@ jobs:
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#native-v}"
           node --input-type=module -e 'import { releaseVersion } from "./scripts/package-native.mjs"; releaseVersion(process.argv[1]);' "$VERSION"
-          test -n "$TAURI_UPDATER_PUBKEY"
-          test -n "$R2_PUBLIC_BASE_URL"
           echo "NATSU_NATIVE_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
-          echo "NATSU_NATIVE_UPDATER_PUBKEY=$TAURI_UPDATER_PUBKEY" >> "$GITHUB_ENV"
+          # With the update secrets the app checks the signed feed; without
+          # them it is built with automatic updates disabled.
+          if [ -n "$TAURI_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ]; then
+            echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
+            echo "NATSU_NATIVE_UPDATER_PUBKEY=$TAURI_UPDATER_PUBKEY" >> "$GITHUB_ENV"
+          fi
       - name: Install native Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -234,11 +236,13 @@ jobs:
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#native-v}"
           node --input-type=module -e 'import { releaseVersion } from "./scripts/package-native.mjs"; releaseVersion(process.argv[1]);' "$VERSION"
-          test -n "$TAURI_UPDATER_PUBKEY"
-          test -n "$R2_PUBLIC_BASE_URL"
           echo "NATSU_NATIVE_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
-          echo "NATSU_NATIVE_UPDATER_PUBKEY=$TAURI_UPDATER_PUBKEY" >> "$GITHUB_ENV"
+          # With the update secrets the app checks the signed feed; without
+          # them it is built with automatic updates disabled.
+          if [ -n "$TAURI_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ]; then
+            echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
+            echo "NATSU_NATIVE_UPDATER_PUBKEY=$TAURI_UPDATER_PUBKEY" >> "$GITHUB_ENV"
+          fi
       - run: cargo test --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --profile native-dev app_update
       - run: cargo build --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --release
       - run: node scripts/package-native.mjs rpm crates/natsu-gpui/target/release/natsu-gpui native-dist x86_64
@@ -286,11 +290,25 @@ jobs:
         with:
           workspaces: crates/natsu-gpui
           key: native-publication-verifier
-      - name: Sign all update packages and the native manifest
+      # The signed update feed needs the updater and R2 secrets. Without them
+      # (like release.yml) only the installers are attached to the GitHub
+      # release and the builds have automatic updates disabled.
+      - name: Choose feed or installers only
         run: |
           echo "NATSU_NATIVE_VERSION=${GITHUB_REF_NAME#native-v}" >> "$GITHUB_ENV"
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$TAURI_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ] && [ -n "$R2_ACCOUNT_ID" ] && [ -n "$R2_BUCKET_NAME" ]; then
+            echo "FEED=true" >> "$GITHUB_ENV"
+          else
+            echo "FEED=false" >> "$GITHUB_ENV"
+            echo "::notice::Update secrets are not configured; publishing installers without an update feed."
+            node --input-type=module -e 'import { readFileSync, readdirSync, writeFileSync } from "node:fs"; const files = []; for (const name of readdirSync("native-dist").filter((n) => /^artifacts-.*\.json$/.test(n))) for (const r of JSON.parse(readFileSync("native-dist/" + name, "utf8"))) if (!r.filename.endsWith(".app.tar.gz")) files.push(r.filename); writeFileSync("native-dist/release-files.json", JSON.stringify(files));'
+          fi
+      - name: Sign all update packages and the native manifest
+        if: env.FEED == 'true'
+        run: |
           NATSU_NATIVE_VERSION="${GITHUB_REF_NAME#native-v}" node scripts/native-release.mjs native-dist
       - name: Verify the signed feed and all packages with the native client
+        if: env.FEED == 'true'
         run: cargo run --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --example verify_native_update --profile native-dev -- native-dist
       - name: Publish release assets
         env:
@@ -313,11 +331,13 @@ jobs:
           fi
           FILES=()
           while IFS= read -r file; do
-            aws s3 cp "native-dist/$file" "s3://${R2_BUCKET_NAME}/stable/${NATSU_NATIVE_VERSION}/$file" --cache-control 'public,max-age=31536000,immutable' --endpoint-url "$ENDPOINT"
+            if [ "$FEED" = true ]; then
+              aws s3 cp "native-dist/$file" "s3://${R2_BUCKET_NAME}/stable/${NATSU_NATIVE_VERSION}/$file" --cache-control 'public,max-age=31536000,immutable' --endpoint-url "$ENDPOINT"
+            fi
             FILES+=("native-dist/$file")
           done < "$RUNNER_TEMP/native-files.txt"
           gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
           gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease="$PRERELEASE" --latest="$LATEST"
           # This is the only mutable feed written by the release job.
           # Publish after every platform asset and the GitHub release exist.
-          aws s3 cp native-dist/latest.json "s3://${R2_BUCKET_NAME}/stable/latest.json" --content-type application/json --cache-control 'no-store,max-age=0,must-revalidate' --endpoint-url "$ENDPOINT"
+          if [ "$FEED" = true ]; then aws s3 cp native-dist/latest.json "s3://${R2_BUCKET_NAME}/stable/latest.json" --content-type application/json --cache-control 'no-store,max-age=0,must-revalidate' --endpoint-url "$ENDPOINT"; fi
