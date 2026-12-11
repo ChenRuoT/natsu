@@ -72,6 +72,9 @@ management, diff/code editing, and native visuals in a single native process.
 
 - **Platforms:** Windows x64 (NSIS installer), macOS Apple Silicon & Intel
   (`.dmg`), and Linux x64 (AppImage, `.deb`, `.rpm`).
+- **No automatic updates yet:** this beta is published without an update feed,
+  so **Settings → General → About** reports that updates are not configured.
+  Download new versions from the GitHub release page.
 - **macOS is not notarized:** the app is ad-hoc signed without an Apple
   Developer ID, so Gatekeeper blocks the first launch. Drag Natsu to
   Applications, then right-click it and choose **Open**, or run
