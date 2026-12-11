@@ -158,7 +158,7 @@ impl Shell {
         };
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            tr("Reload Natsu Native?"),
+            tr("Reload Natsu?"),
             Some(detail),
             &[tr("Reload"), tr("Cancel")],
             cx,

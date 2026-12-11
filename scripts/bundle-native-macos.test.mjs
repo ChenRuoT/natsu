@@ -45,8 +45,14 @@ test("Finder launches use development data for dev bundles and installed data fo
       });
       assert.ifError(packaged.error);
       assert.equal(packaged.status, 0, packaged.stdout + packaged.stderr);
-      const bundle = join(output, "Natsu Native.app/Contents");
+      const [name, identifier] =
+        profile === "release"
+          ? ["Natsu", "com.chenruot.natsu"]
+          : ["Natsu Development", "com.chenruot.natsu.dev"];
+      const bundle = join(output, `${name}.app/Contents`);
       const plist = await readFile(join(bundle, "Info.plist"), "utf8");
+      assert.ok(plist.includes(`<key>CFBundleIdentifier</key><string>${identifier}</string>`));
+      assert.ok(plist.includes(`<key>CFBundleName</key><string>${name}</string>`));
       assert.ok(plist.includes(`<key>NatsuDataMode</key><string>${mode}</string>`));
       // macOS rejects menu bar items from a process that exec'd after launch.
       assert.ok(plist.includes("<key>CFBundleExecutable</key><string>natsu-gpui</string>"));

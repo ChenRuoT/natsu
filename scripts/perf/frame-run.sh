@@ -11,7 +11,7 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-app=${1:-"/Applications/Natsu Native.app/Contents/MacOS/natsu-gpui"}
+app=${1:-"/Applications/Natsu.app/Contents/MacOS/natsu-gpui"}
 seconds=${2:-20}
 replay="$here/fake-claude-stream.py"
 

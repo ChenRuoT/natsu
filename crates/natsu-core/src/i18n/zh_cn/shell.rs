@@ -7,13 +7,12 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Hide Terminal (⌘J)", "隐藏终端 (⌘J)"),
     ("Hide Terminal (Ctrl+J)", "隐藏终端 (Ctrl+J)"),
     // Application menu bar (app_menu.rs)
-    ("About Natsu Native", "关于 Natsu Native"),
+    ("About Natsu", "关于 Natsu"),
     ("Settings…", "设置…"),
     ("Check for Updates…", "检查更新…"),
-    ("Hide Natsu Native", "隐藏 Natsu Native"),
+    ("Hide Natsu", "隐藏 Natsu"),
     ("Hide Others", "隐藏其他"),
     ("Show All", "全部显示"),
-    ("Quit Natsu Native", "退出 Natsu Native"),
     ("File", "文件"),
     ("Open Project…", "打开项目…"),
     ("Search…", "搜索…"),
@@ -206,7 +205,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     // Shell: title bar, tabs, pane menus and dialogs (shell.rs)
     ("Running agents and terminals will stop, and unsaved file edits will be lost.", "运行中的 Agent 和终端将会停止，未保存的文件编辑将会丢失。"),
     ("Running agents and terminals will stop.", "运行中的 Agent 和终端将会停止。"),
-    ("Reload Natsu Native?", "要重新加载 Natsu Native 吗？"),
+    ("Reload Natsu?", "要重新加载 Natsu 吗？"),
     ("Quit with unsaved file edits?", "有未保存的文件编辑，仍要退出吗？"),
     ("Save your files before quitting to keep your changes.", "退出前请保存文件，以保留你的修改。"),
     ("Quit Without Saving", "不保存并退出"),
@@ -464,7 +463,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Close {label}", "关闭 {label}"),
     ("Open in editor", "在编辑器中打开"),
     // Startup dialogs: single instance and the desktop database guard (main.rs).
-    ("Natsu Native is already running", "Natsu Native 已在运行"),
+    ("Natsu is already running", "Natsu 已在运行"),
     ("It did not respond. Close it from the taskbar or Task Manager, then open it again.", "它未响应。请从任务栏或任务管理器关闭它，然后重新打开。"),
     ("Quit Natsu first", "请先退出 Natsu"),
     ("Natsu is open and uses the same database:\n{path}\n\nRunning both would conflict over the database, run Automations twice and compete for the Mobile connection port (UDP 38416). Quit Natsu, then try again.", "Natsu 已打开，并使用同一个数据库：\n{path}\n\n同时运行两者会争用数据库、使自动化重复运行，并争用手机连接端口（UDP 38416）。请退出 Natsu，然后重试。"),

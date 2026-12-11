@@ -14,6 +14,52 @@ impl DesktopPreferences {
         Self::parse_swarm_model_preferences(self.get("natsu.swarm.modelPreferences")?)
     }
 
+    /// The desktop Usage Statistics custom per-model rates
+    /// (`natsu.statistics.modelRates`), or `None` when nothing usable is saved.
+    pub fn model_rates(&self) -> Option<Map<String, Value>> {
+        Self::parse_model_rates(self.get(super::MODEL_RATES_KEY)?)
+    }
+
+    /// The imported rates string kept in a workspace's
+    /// `desktop_preferences_metadata`, verbatim as the desktop saved it.
+    pub fn imported_model_rates(workspace: &Value) -> Option<&str> {
+        workspace["desktop_preferences_metadata"][super::MODEL_RATES_KEY].as_str()
+    }
+
+    /// Parse a saved `natsu.statistics.modelRates` string the way the
+    /// desktop's Statistics page uses it: an object keyed by
+    /// `JSON.stringify([provider, model | null])`, each value
+    /// `{input, output}` holding the typed USD per million tokens as strings.
+    /// Entries with another key shape or non-string rates are dropped; a
+    /// missing field becomes `""`, as the desktop editor writes it.
+    pub fn parse_model_rates(raw: &str) -> Option<Map<String, Value>> {
+        let Value::Object(raw) = serde_json::from_str(raw).ok()? else {
+            return None;
+        };
+        let rates: Map<String, Value> = raw
+            .into_iter()
+            .filter(|(key, _)| {
+                serde_json::from_str::<Value>(key).is_ok_and(|key| {
+                    key.as_array().is_some_and(|parts| {
+                        parts.len() == 2
+                            && parts[0].is_string()
+                            && (parts[1].is_string() || parts[1].is_null())
+                    })
+                })
+            })
+            .filter_map(|(key, rate)| {
+                let field = |name: &str| match rate.get(name) {
+                    None | Some(Value::Null) => Some(String::new()),
+                    Some(Value::String(text)) => Some(text.clone()),
+                    Some(_) => None,
+                };
+                let rate = json!({"input": field("input")?, "output": field("output")?});
+                Some((key, rate))
+            })
+            .collect();
+        (!rates.is_empty()).then_some(rates)
+    }
+
     /// Parse a saved `natsu.swarm.modelPreferences` string, such as the copy
     /// kept in `desktop_preferences_metadata`, the way the desktop's
     /// `parseSwarmModelPreferences` does: `{version:1, kinds, specialties?}`,
@@ -189,6 +235,43 @@ mod tests {
                 .collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn model_rates_parse_like_the_desktop_and_drop_bad_entries() {
+        let source = preferences(&[(
+            "natsu.statistics.modelRates",
+            json!({
+                r#"["claude","claude-opus-4-8"]"#: {"input":"15", "output":"75"},
+                r#"["codex",null]"#: {"input":"1.25"},
+                r#"["dsh","chat"]"#: {"input":2, "output":"3"},
+                "claude-opus-4-8": {"input":"1", "output":"2"},
+                r#"["claude"]"#: {"input":"1", "output":"2"}
+            }),
+        )]);
+        let rates = source.model_rates().unwrap();
+        assert_eq!(
+            Value::Object(rates),
+            json!({
+                r#"["claude","claude-opus-4-8"]"#: {"input":"15", "output":"75"},
+                r#"["codex",null]"#: {"input":"1.25", "output":""}
+            })
+        );
+        for raw in ["{}", "[]", "not json", r#"{"x":{"input":"1"}}"#] {
+            assert_eq!(DesktopPreferences::parse_model_rates(raw), None);
+        }
+    }
+
+    #[test]
+    fn imported_model_rates_survive_the_workspace_import() {
+        let raw = json!({r#"["claude","claude-opus-4-8"]"#: {"input":"15", "output":"75"}});
+        let source = preferences(&[("natsu.statistics.modelRates", raw.clone())]);
+        let mut workspace = json!({});
+        source.apply_workspace(&mut workspace);
+        let imported = DesktopPreferences::imported_model_rates(&workspace).unwrap();
+        assert_eq!(imported, raw.to_string());
+        assert!(DesktopPreferences::parse_model_rates(imported).is_some());
+        assert_eq!(DesktopPreferences::imported_model_rates(&json!({})), None);
     }
 
     #[test]

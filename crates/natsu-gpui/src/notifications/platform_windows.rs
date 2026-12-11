@@ -33,8 +33,8 @@ use windows_sys::Win32::{
 
 use super::{Notification, Permission, Target, spawned};
 
-const APP_ID: &str = natsu_core::app_update::APP_ID;
-const APP_NAME: &str = "Natsu Native";
+const APP_ID: &str = crate::notifications::SHELL_APP_ID;
+const APP_NAME: &str = crate::notifications::SHELL_APP_NAME;
 /// Windows PowerShell's AppUserModelID; always registered, so toasts show
 /// (with the wrong branding) when our own ID cannot be used.
 const POWERSHELL_APP_ID: &str =

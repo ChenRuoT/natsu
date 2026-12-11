@@ -566,6 +566,9 @@ impl DesktopPreferences {
             // Native Swarm arrives in M4; parse with
             // DesktopPreferences::parse_swarm_model_preferences.
             "natsu.swarm.modelPreferences",
+            // Usage Statistics rates; parse with
+            // DesktopPreferences::parse_model_rates.
+            super::MODEL_RATES_KEY,
         ]
         .into_iter()
         .filter_map(|key| self.get(key).map(|value| (key.to_owned(), json!(value))))

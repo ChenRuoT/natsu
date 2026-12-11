@@ -556,7 +556,9 @@ pub fn desktop_conflict(database: &Path) -> Option<DesktopApp> {
 
 /// The desktop app's executable: `Natsu.exe` installed, `natsu.exe` from
 /// Cargo, `Natsu` in the macOS bundle and `natsu` on Linux. The native
-/// app's `natsu-gpui` never matches.
+/// app's `natsu-gpui` never matches, even after the ADR-2 takeover installs
+/// it in the desktop app's place (`%LOCALAPPDATA%\Natsu`, `Natsu.app`,
+/// `/usr/lib/natsu`).
 fn is_desktop_executable(path: &str) -> bool {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let stem = match name.len().checked_sub(4).and_then(|end| name.get(end..)) {
@@ -892,6 +894,9 @@ mod tests {
             "natsu-gpui.exe",
             "natsu-gpui",
             "/Applications/Natsu Native.app/Contents/MacOS/natsu-gpui",
+            "/Applications/Natsu.app/Contents/MacOS/natsu-gpui",
+            r"C:\Users\Me\AppData\Local\Natsu\natsu-gpui.exe",
+            "/usr/lib/natsu/natsu-gpui",
             "natsu.exe.old",
             "exe",
             "",
@@ -904,7 +909,7 @@ mod tests {
     fn ps_output_keeps_this_users_desktop_apps() {
         let text = "  10  501 /Applications/Natsu.app/Contents/MacOS/Natsu\n\
                     11  502 /Applications/Natsu.app/Contents/MacOS/Natsu\n\
-                    12  501 /Applications/Natsu Native.app/Contents/MacOS/natsu-gpui\n\
+                    12  501 /Applications/Natsu.app/Contents/MacOS/natsu-gpui\n\
                     13  501 natsu\n\
                     garbage\n";
         assert_eq!(parse_ps(text, 501, 13), vec![10]);

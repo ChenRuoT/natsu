@@ -42,6 +42,13 @@ pub enum ImportState {
 /// native workspace.
 const MIGRATION_MARKER: &str = "migration";
 
+/// The desktop Usage Statistics page's custom per-model rates
+/// (`localStorage`), kept verbatim in the sidecar workspace under
+/// `desktop_preferences_metadata[MODEL_RATES_KEY]`. Read it with
+/// [`DesktopPreferences::imported_model_rates`] and parse it with
+/// [`DesktopPreferences::parse_model_rates`].
+pub const MODEL_RATES_KEY: &str = "natsu.statistics.modelRates";
+
 impl DesktopPreferences {
     pub(crate) fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
         self.values

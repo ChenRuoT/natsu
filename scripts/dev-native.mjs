@@ -175,7 +175,7 @@ export async function startDev({
             log("App packaging failed. Fix the error, then type r to retry.");
             continue;
           }
-          executable = join(target, "native-dev", "Natsu Native.app", "Contents", "MacOS", "natsu-gpui");
+          executable = join(target, "native-dev", "Natsu Development.app", "Contents", "MacOS", "natsu-gpui");
         }
         if (builtRevision !== revision) continue;
         await stopApp();

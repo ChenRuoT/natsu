@@ -12,7 +12,7 @@ fn verify() -> Result<(), String> {
     let expected =
         env::var("NATSU_NATIVE_VERSION").map_err(|_| "Missing native release version")?;
     let config = Config::new(
-        "https://offline.example.test/native-preview/latest.json",
+        "https://offline.example.test/stable/latest.json",
         &key,
         "0.0.0-0",
     )?;
@@ -42,8 +42,8 @@ fn verify() -> Result<(), String> {
             {
                 return Err("Invalid package filename".into());
             }
-            let update = verify_feed(&feed, &config, target)?
-                .ok_or("No native preview update in the signed feed")?;
+            let update =
+                verify_feed(&feed, &config, target)?.ok_or("No update in the signed feed")?;
             if update.version.to_string() != expected {
                 return Err("Signed feed version does not match the native release".into());
             }

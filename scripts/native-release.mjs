@@ -2,7 +2,10 @@ import { spawnSync } from "node:child_process";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { previewVersion } from "./package-native.mjs";
+import { appId, releaseVersion } from "./package-native.mjs";
+
+/** The update channel; app_update::CHANNEL in natsu-core must match. */
+export const channel = "stable";
 
 export const nativeTargets = [
   "darwin-aarch64-app",
@@ -13,7 +16,7 @@ export const nativeTargets = [
   "linux-x86_64-rpm",
 ];
 export function nativeManifest({ version, baseUrl, artifacts, notes = "" }) {
-  previewVersion(version);
+  releaseVersion(version);
   const base = new URL(baseUrl);
   if (
     base.protocol !== "https:" ||
@@ -40,7 +43,7 @@ export function nativeManifest({ version, baseUrl, artifacts, notes = "" }) {
     if (!artifact.signature?.trim())
       throw new Error(`Missing signature for ${artifact.target}`);
     platforms[artifact.target] = {
-      url: `${base.href.replace(/\/$/, "")}/native-preview/${version}/${encodeURIComponent(artifact.filename)}`,
+      url: `${base.href.replace(/\/$/, "")}/${channel}/${version}/${encodeURIComponent(artifact.filename)}`,
       signature: artifact.signature.trim(),
     };
   }
@@ -48,8 +51,8 @@ export function nativeManifest({ version, baseUrl, artifacts, notes = "" }) {
     if (!platforms[target])
       throw new Error(`Missing native package: ${target}`);
   return {
-    app_id: "com.chenruot.natsu.gpui",
-    channel: "native-preview",
+    app_id: appId,
+    channel,
     version,
     notes,
     platforms,
@@ -58,7 +61,7 @@ export function nativeManifest({ version, baseUrl, artifacts, notes = "" }) {
 
 export async function prepareNativeRelease(directory, env = process.env) {
   const version = env.NATSU_NATIVE_VERSION;
-  previewVersion(version);
+  releaseVersion(version);
   if (!env.TAURI_SIGNING_PRIVATE_KEY || !env.TAURI_UPDATER_PUBKEY)
     throw new Error(
       "The existing Tauri signing key and public key are required",

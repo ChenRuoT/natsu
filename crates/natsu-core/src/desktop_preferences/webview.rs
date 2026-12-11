@@ -724,6 +724,10 @@ mod tests {
             ),
             ("natsu.terminalShell", "pwsh"),
             ("natsu.swarm.modelPreferences", swarm),
+            (
+                "natsu.statistics.modelRates",
+                r#"{"[\"claude\",\"claude-opus-4-8\"]":{"input":"15","output":"75"}}"#,
+            ),
             ("natsu:tab-group:labels", r#"{"C:/code/alpha":"Alpha ☀"}"#),
         ] {
             db.put(&chromium_key(app, name), &chromium_value(value))
@@ -783,6 +787,9 @@ mod tests {
         );
         let swarm = &workspace["desktop_preferences_metadata"]["natsu.swarm.modelPreferences"];
         assert!(swarm.is_string());
+        let rates = DesktopPreferences::imported_model_rates(&workspace).unwrap();
+        let rates = DesktopPreferences::parse_model_rates(rates).unwrap();
+        assert_eq!(rates[r#"["claude","claude-opus-4-8"]"#]["output"], "75");
         let parsed = loaded.swarm_model_preferences().unwrap();
         assert_eq!(parsed["kinds"]["decide"]["harness"], "claude");
         assert_eq!(parsed["kinds"]["decide"]["modelSettings"]["effort"], "high");

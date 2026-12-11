@@ -5,7 +5,7 @@ const KEY: &str = include_str!("fixtures/public-key.txt");
 const PACKAGE: &[u8] = include_bytes!("fixtures/package.txt");
 fn config(version: &str) -> Config {
     Config::new(
-        "https://updates.example.test/native-preview/latest.json",
+        "https://updates.example.test/stable/latest.json",
         KEY,
         version,
     )
@@ -67,16 +67,22 @@ fn another_architecture_is_not_used_when_a_target_is_missing() {
     assert!(
         verify_feed(FEED, &config("0.16.0-preview.1"), "windows-aarch64-nsis")
             .unwrap_err()
-            .contains("No native update package")
+            .contains("No update package")
     );
 }
 #[test]
 fn wrong_application_and_channel_are_rejected_even_in_a_signed_payload() {
     let envelope: Envelope = serde_json::from_slice(FEED).unwrap();
     let payload = STANDARD.decode(envelope.payload).unwrap();
-    for field in ["app_id", "channel"] {
+    for (field, value) in [
+        ("app_id", "production-tauri"),
+        ("channel", "production-tauri"),
+        // The native preview identity before the ADR-2 takeover.
+        ("app_id", "com.chenruot.natsu.gpui"),
+        ("channel", "native-preview"),
+    ] {
         let mut manifest: serde_json::Value = serde_json::from_slice(&payload).unwrap();
-        manifest[field] = serde_json::json!("production-tauri");
+        manifest[field] = serde_json::json!(value);
         assert!(select(
             serde_json::from_value(manifest).unwrap(),
             &config("0.16.0-preview.1"),
