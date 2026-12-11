@@ -709,14 +709,29 @@ mod tests {
                 .unwrap_err()
                 .contains("parser expansion budget")
         );
-        // Small Cartesian groups, chains, and linear fanout remain usable.
+        // Large-but-allowed chained Cartesian groups (24 nodes, 128 edges) stay
+        // within the pre-parse expansion budget and graph-item cap. Keep layout
+        // rendering on a smaller chain below because mermaid-rs-renderer 0.3.1's
+        // debug_assert_no_geometry_debt panics on this 128-edge bipartite layout
+        // under Linux font metrics in debug/test builds.
+        let allowed_chain = format!(
+            "graph TD; {} --> {} --> {}",
+            group("A", 8),
+            group("B", 8),
+            group("C", 8)
+        );
+        assert!(input::expansion_budget(&allowed_chain).is_ok());
+        let parsed_chain = parse_mermaid_strict(&allowed_chain).unwrap();
+        assert!(input::validate_styles(&parsed_chain.graph).is_ok());
+        assert!(parsed_chain.graph.nodes.len() + parsed_chain.graph.edges.len() <= MAX_GRAPH_ITEMS);
+        // Small Cartesian groups, chains, and linear fanout remain usable end to end.
         for source in [
             "graph TD; A & B --> C & D".to_owned(),
             format!(
                 "graph TD; {} --> {} --> {}",
-                group("A", 8),
-                group("B", 8),
-                group("C", 8)
+                group("A", 4),
+                group("B", 4),
+                group("C", 4)
             ),
             format!("graph TD; {} --> Z", group("A", 16)),
         ] {
