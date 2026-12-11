@@ -1,26 +1,33 @@
-# Natsu Native preview
+# Natsu Native (GPUI)
 
-Natsu Native is the experimental Rust + GPUI app. The production app still
-uses React/Tauri. Native builds have their own Cargo workspace and lockfile.
+Natsu Native is the Rust + GPUI desktop application (`crates/natsu-core` +
+`crates/natsu-gpui`). Native builds use their own Cargo workspace and lockfile
+under `crates/natsu-gpui/Cargo.toml`.
+
+Following completion of milestones M0–M4 (see the
+[GPUI migration roadmap](gpui-migration-roadmap.md)), the GPUI desktop app is
+in **M5 cutover readiness** to become Natsu's primary production desktop app on
+**Windows 11 and macOS** (with Linux secondary). The legacy React/Tauri app
+remains a temporary fallback only until M5 cutover sign-off (ADR-4).
 
 ## Requirements
 
 - Node.js 22+ and a current stable Rust toolchain.
+- On Windows 11, Visual Studio C++ Build Tools (`x86_64-pc-windows-msvc`).
 - On macOS, Xcode with macOS components.
-- Linux core checks need D-Bus headers and pkg-config (`libdbus-1-dev` and
-  `pkg-config` on Debian/Ubuntu).
+- On Linux, D-Bus headers and `pkg-config` (`libdbus-1-dev` and `pkg-config` on
+  Debian/Ubuntu) for core checks; GUI builds additionally require Wayland/X11,
+  Vulkan, ALSA, Fontconfig, FreeType, and OpenSSL development headers.
 - At least one installed, signed-in agent CLI. See [provider setup](../providers.md).
 
 The native commands do not require `npm install` or a frontend build.
-macOS is the primary preview target. A Linux ARM64 source build has been
-smoke-tested in a VM; Linux x64 packages and Windows GUI interaction still need
-runtime testing. See [preview limitations](parity.md).
 
 Fenced `mermaid` blocks render as native diagrams in Markdown previews and
 conversations. See [Mermaid diagrams](mermaid.md) for examples and limitations.
 For interactive visuals, use `/visualize` in an idle local desktop conversation
-or ask a Mono directly. See [session visuals](visuals.md) and the
-[preview release notes](preview-release-notes.md).
+or ask a Mono directly. See [session visuals](visuals.md),
+[feature parity and status](parity.md), and the
+[native release notes](preview-release-notes.md).
 
 ## Monos
 
@@ -48,10 +55,9 @@ Heartbeats keep the Mono's selected permission mode and use its provider account
 with a smaller model when its catalog offers one. Quiet checks leave no report
 or retained side session, and repeated quiet results extend the interval up to
 four hours. Recent suggestions and the last check time are saved in the Mono's
-`heartbeat.json` file to avoid repeating
-the same follow-ups after a restart. Scheduled habits take priority over
-heartbeats. Live scheduler and provider behavior still need broader testing;
-see [verification](verification.md).
+`heartbeat.json` file to avoid repeating the same follow-ups after a restart.
+Scheduled habits take priority over heartbeats. Live scheduler and provider
+checks are tracked in [verification](verification.md).
 
 ## Develop
 
@@ -61,7 +67,7 @@ From the repository root:
 npm run native:dev
 ```
 
-Development uses a separate database. To open a particular project:
+Development uses an isolated database. To open a particular project:
 
 ```sh
 npm run native:dev -- --cwd /path/to/project
@@ -71,8 +77,8 @@ Type `r` then Enter in the terminal to rebuild and restart. The current app stay
 open until the new build succeeds. Ctrl+C stops the app and runner. There is no
 hot reload or automatic rebuild on save.
 
-On macOS, the command packages and launches `Natsu Native.app`. Other
-platforms launch the executable directly.
+On macOS, the command packages and launches the `.app` bundle. Other platforms
+launch the executable directly.
 
 ## Build
 
@@ -81,23 +87,20 @@ npm run native:build
 ```
 
 This creates an optimized build without launching it. **The release app uses the
-installed Natsu database, and changes save there.** No extra flags are needed.
+installed Natsu database (`com.chenruot.natsu/natsu.db`), and changes save
+there.** No extra flags are needed.
 
-On macOS, open:
+Per **ADR-2**, M5 release packaging transitions the native app to directly take
+over the formal `com.chenruot.natsu` application identity, install paths, and
+updater channel while keeping development builds isolated under
+`Natsu Development/`. Local source builds are signed locally without Apple
+notarization or configured automatic updates. Linux and Windows builds produce a
+standalone executable under `crates/natsu-gpui/target/release/`.
+`CARGO_TARGET_DIR` and `CARGO_BUILD_TARGET` can change these output paths.
 
-```sh
-open "crates/natsu-gpui/target/release/Natsu Native.app"
-```
-
-The app has a separate name and application ID (`com.chenruot.natsu.gpui`) so it can be
-installed alongside Natsu. Local source builds are signed locally, without
-Apple notarization or configured automatic updates. Linux and Windows builds
-produce a standalone executable
-under `crates/natsu-gpui/target/release/`. `CARGO_TARGET_DIR` and
-`CARGO_BUILD_TARGET` can change these output paths.
-
-The **Natsu Native Preview** GitHub Actions workflow runs checks and build
-verification.
+The `.github/workflows/native.yml` GitHub Actions workflow runs cross-platform
+checks for `natsu-core` (macOS, Windows, Linux) and `natsu-gpui` (macOS and
+Windows required, Linux advisory).
 
 ## Data and configuration
 
@@ -112,22 +115,24 @@ Development stores `natsu.db` under:
 `NATSU_NATIVE_DATA_DIR` overrides this development directory.
 
 Release builds open `com.chenruot.natsu/natsu.db` under macOS Application
-Support, Linux's XDG data directory, or Windows' `%APPDATA%`. The app uses the
-existing desktop schema and session IDs. GPUI preferences are saved beside the
-database in `natsu.db.gpui.sqlite3`.
+Support, Linux's XDG data directory, or Windows' `%APPDATA%`. The app shares the
+desktop schema and session IDs. GPUI preferences are saved beside the database
+in `natsu.db.gpui.sqlite3`.
 
-Supported desktop preferences and workspace state are read from the installed
-app's webview localStorage on macOS and Linux. The Windows WebView2 reader is
-implemented and covered by synthetic fixtures on Linux; reading a real Windows
-profile remains unverified. Native preference edits are stored separately.
-Some desktop layout concepts still need native support; see
-[preview limitations](parity.md).
+Supported desktop preferences and workspace state (theme, language, projects,
+model defaults, terminal shell, and Swarm model preferences) are automatically
+imported from legacy Tauri webview storage on macOS, Linux, and Windows
+(WebView2 `Local Storage/leveldb`). Real Windows 11 WebView2 profile migration
+was verified in M3. Once a clean import finishes while legacy Tauri is closed, a
+migration marker is recorded so subsequent native edits are never overwritten.
+Single-instance locking and a concurrent-Tauri guard prevent both apps from
+opening `natsu.db` simultaneously.
 
-The Windows reader always opens a temporary copy of localStorage. Copying while
-Tauri is writing is best-effort: an inconsistent copy can leave desktop
-preferences incomplete or unavailable for that launch. Close Tauri before
-starting GPUI for the first time. See [verification](verification.md) for
-recorded checks.
+The Windows WebView2 reader always reads a temporary copy of localStorage.
+Close any running legacy Tauri instance before launching GPUI for the first time
+on a production database so the snapshot is complete. See
+[verification](verification.md) for recorded checks and the M5 regression
+matrix.
 
 To inspect the installed database without opening a window or changing it, use
 the executable from a release build:
@@ -136,10 +141,12 @@ the executable from a release build:
 crates/natsu-gpui/target/release/natsu-gpui --check-data
 ```
 
-On Windows, the terminal prefers PowerShell 7 (`pwsh.exe`), then Windows
-PowerShell (`powershell.exe`), with `COMSPEC`/`cmd.exe` as the fallback. A `SHELL`
-environment variable pointing to an installed native executable overrides this
-order. Missing executables and Unix-only shell paths are ignored.
+On Windows, the terminal supports choosing `cmd` or `pwsh` per tab (and setting
+a persistent default from the terminal `+` menu, imported from legacy
+`natsu.terminalShell`). By default it resolves PowerShell 7 (`pwsh.exe`), then
+Windows PowerShell (`powershell.exe`), falling back to `COMSPEC`/`cmd.exe`; a
+`SHELL` environment variable pointing to an installed native executable
+overrides this order. Missing executables and Unix-only shell paths are ignored.
 
 Provider CLI paths can be changed in Settings → Providers. CLI authentication
 continues to use each provider's existing sign-in.
@@ -152,7 +159,7 @@ npm run native:check
 
 This runs the script tests, Rust formatting, strict Clippy and native tests.
 See [verification](verification.md) for individual commands, optional provider
-checks and the latest recorded results.
+checks, the M5 E2E regression checklist, and recorded results.
 
 A synthetic long-history fixture uses development data and makes no provider
 request:
@@ -166,7 +173,9 @@ you want an empty fixture store.
 
 ## Contributing
 
-See [architecture](migration.md) for the crate boundaries and renderer patches,
-and [preview limitations](parity.md) for remaining work. The
+See [architecture](migration.md) for the crate boundaries, finalized ADR
+decisions, and renderer patches, [feature parity and status](parity.md) for
+current status and remaining work, and the
+[GPUI migration roadmap](gpui-migration-roadmap.md) for milestone tracking. The
 [session visuals guide](visuals.md) documents the agent-facing visual API and
 examples.

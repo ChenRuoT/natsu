@@ -1,29 +1,59 @@
 # Native architecture
 
-The GPUI app is an experimental preview alongside the production React/Tauri
-app. The existing implementation in `src/` and `src-tauri/` is the behavior
-reference. Production builds, CI, releases and updater feeds continue to use Tauri.
+`crates/natsu-core` and `crates/natsu-gpui` implement Natsu's Rust + GPUI
+desktop application. After completing milestones M0–M4, the GPUI desktop app is
+in **M5 cutover** to replace the React/Tauri desktop build as Natsu's primary
+production app on Windows 11 and macOS (Linux secondary). The legacy Tauri
+implementation in `src/` and `src-tauri/` serves as a temporary behavioral
+reference and release fallback during M5 and will be removed immediately after
+cutover sign-off per **ADR-4**.
 
 ## Code layout
 
 | Location | Responsibility |
 | --- | --- |
-| `crates/natsu-core/` | Provider transports, persistence, accounts, Git/files, remote connections and shared services |
-| `crates/natsu-gpui/` | Native shell, composer, transcript, editor, settings and platform UI |
+| `crates/natsu-core/` | Provider transports, persistence (`natsu.db` + sidecar), accounts, usage/statistics, Git/files, worktree lifecycle, worker checkpoints, Swarm domain/engine/control bridge, remote connections, single-instance lock, updater, and shared services |
+| `crates/natsu-gpui/` | Native shell, composer, transcript, editor, terminal, Swarm UI, Usage Statistics UI, settings, system tray, notifications, Quick Composer, and platform UI |
 | `crates/natsu-gpui/Cargo.toml` | Independent native Cargo workspace, profiles and dependency patches |
 | `scripts/dev-native.mjs` | Development build and manual restart runner |
-| `scripts/build-native.mjs` | Optimized build and macOS packaging |
+| `scripts/build-native.mjs` | Optimized build, parallel nextest/cargo test runner, and macOS bundling |
+| `scripts/package-native.mjs`, `scripts/native-installer.nsi` | Cross-platform native packaging (NSIS, DMG, AppImage, `.deb`, `.rpm`) |
 | `scripts/native-editor/`, `scripts/native-settings/` | Generators for embedded JavaScript assets |
-| `vendor/gpui-pre*/` | Pinned framework and platform patches |
+| `vendor/gpui-pre*/` | Pinned `gpui-pre 0.3.9` framework and minimal platform patches |
 
-`natsu-core` has no Tauri or GPUI dependency. Keep provider and storage
-behavior in core services, with UI work in GPUI views. Development uses isolated
-data; release builds use the installed desktop database. See the
+`natsu-core` has no Tauri or GPUI dependency. Keep provider, storage,
+aggregation, and lifecycle behavior in core services, with UI work in GPUI
+views. Development uses isolated data (`Natsu Development/`); release builds use
+the installed desktop database (`com.chenruot.natsu/natsu.db`). See the
 [native guide](README.md#data-and-configuration) for paths and commands.
 
-Provider transports use Codex app-server, Claude stream-json, OpenCode HTTP/SSE,
-ACP for Cursor/Grok/Antigravity/fx/Hermes/Devin, and Pi/omp RPC. They reuse the
-providers' CLI authentication and conversation IDs.
+All twelve providers are supported natively: Codex app-server, Claude
+stream-json, OpenCode HTTP/SSE, ACP for Cursor / Grok / Antigravity / DeepSeek
+Harness (`dsh`) / fx / Hermes / Devin, and Pi / omp RPC. They reuse each
+provider's existing CLI authentication and conversation IDs.
+
+## Finalized architecture decisions (ADR-1 – ADR-4)
+
+The following decisions were finalized at M4 closure (2026-12-11) and govern M5
+cutover (full details in Section 5 of
+[gpui-migration-roadmap.md](gpui-migration-roadmap.md)):
+
+- **ADR-1 (Non-macOS HTML artifacts):** Keep GPUI native `visuals` for
+  interactive content plus a structured preview card that opens legacy HTML
+  artifacts safely in the user's default browser via sandboxed temporary files.
+  Do not embed a Windows WebView2 child window.
+- **ADR-2 (Direct takeover of `com.chenruot.natsu`):** Release builds directly
+  take over the `com.chenruot.natsu` app identity, install path, Windows AUMID,
+  logs, and updater channel, automatically importing legacy Tauri WebView2
+  preferences on upgrade while preserving isolated dev databases and single-
+  instance / concurrent-Tauri guards.
+- **ADR-3 (`vendor/gpui-pre 0.3.9` policy):** Stay pinned to `gpui-pre 0.3.9`
+  through cutover with only minimal necessary patches; defer upstream GPUI
+  major upgrades to Post-Cutover.
+- **ADR-4 (Post-cutover Tauri cleanup):** Remove `src/`, `src-tauri/`, and
+  Tauri-only release workflows immediately after M5 cutover sign-off (while
+  retaining `host/`, `mobile/`, `crates/mobile-link/`, MIT dual copyright, and
+  all third-party notices in [NOTICE](../../NOTICE)).
 
 ## Rendering and responsiveness
 
@@ -39,13 +69,17 @@ in the repository.
 
 ## Framework patches
 
-GPUI and its platform crate are pinned to `gpui-pre` 0.3.9. Local Apple renderer
-patches cover alpha blending, font matching, backdrop blur and shadows. The
-headless Metal regression is documented in [verification](verification.md).
+GPUI and its platform crates are pinned to `gpui-pre` 0.3.9 (ADR-3). Local Apple
+renderer patches cover alpha blending, font matching, backdrop blur and shadows.
+The headless Metal regression is documented in [verification](verification.md).
+No custom patches to `vendor/gpui-pre-windows` were required through M0–M4; any
+future minimal patch must be documented here and in [NOTICE](../../NOTICE).
 
 The vendored framework/platform crates remove the unused `zed-scap` dependency.
 The native build rejects lockfiles that reintroduce it, and the `screen-capture`
-feature remains disabled. Preserve these guards and the licenses in [NOTICE](../../NOTICE).
+feature remains disabled. Preserve these guards and the licenses in
+[NOTICE](../../NOTICE).
 
-See [preview limitations](parity.md) for current release work and [GPUI migration roadmap](gpui-migration-roadmap.md) for the phased cutover plan. Tauri remains the
-production app until an explicit cutover.
+See [feature parity and status](parity.md) for current release work and the
+[GPUI migration roadmap](gpui-migration-roadmap.md) for milestone status and M5
+cutover criteria.

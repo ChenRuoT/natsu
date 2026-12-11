@@ -55,17 +55,17 @@ pub(crate) fn install(prefs: &crate::settings::Preferences, cx: &mut App) {
         // The product name stays as written; the menus below are localized.
         // "Window" and "Help" keep their English titles: AppKit recognizes
         // those two menus by name and adds its own items to them.
-        Menu::new("Natsu Native").items([
-            MenuItem::action(tr("About Natsu Native"), About),
+        Menu::new(natsu_core::app_update::APP_NAME).items([
+            MenuItem::action(tr("About Natsu"), About),
             MenuItem::separator(),
             MenuItem::action(tr("Settings…"), OpenSettings),
             MenuItem::action(tr("Check for Updates…"), CheckForUpdates),
             MenuItem::separator(),
-            MenuItem::action(tr("Hide Natsu Native"), Hide),
+            MenuItem::action(tr("Hide Natsu"), Hide),
             MenuItem::action(tr("Hide Others"), HideOthers),
             MenuItem::action(tr("Show All"), ShowAll),
             MenuItem::separator(),
-            MenuItem::action(tr("Quit Natsu Native"), Quit),
+            MenuItem::action(tr("Quit Natsu"), Quit),
         ]),
         Menu::new(tr("File")).items([
             MenuItem::action(tr("Open Project…"), OpenProject),

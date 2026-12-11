@@ -20,7 +20,17 @@ case "$native_data_mode" in
   dev-data|natsu-data) ;;
   *) echo "Unknown data mode: $native_data_mode" >&2; exit 1 ;;
 esac
-native_bundle="$native_target/Natsu Native.app"
+# ADR-2: release bundles take over the desktop app's identity and replace its
+# /Applications/Natsu.app; development bundles keep their own name and ID so
+# they never share notifications, permissions or Dock state with it.
+if [ "$native_profile" = release ]; then
+  native_name="Natsu"
+  native_identifier="com.chenruot.natsu"
+else
+  native_name="Natsu Development"
+  native_identifier="com.chenruot.natsu.dev"
+fi
+native_bundle="$native_target/$native_name.app"
 native_binary="$native_target/natsu-gpui"
 if [ ! -f "$native_binary" ]; then
   echo "Missing native executable: $native_binary" >&2
@@ -50,8 +60,9 @@ rm -f "$native_licenses/Geist-OFL.txt"
 native_executable="natsu-gpui"
 native_short_version="${native_version%%-*}"
 native_build_version="$native_short_version"
-if [[ "$native_version" == *-preview.* ]]; then
-  native_build_version="${native_version##*-preview.}"
+# A prerelease such as 0.2.0-alpha.3 builds as 3; a final release as 0.2.0.
+if [[ "$native_version" =~ -[a-z]+\.([0-9]+)$ ]]; then
+  native_build_version="${BASH_REMATCH[1]}"
 fi
 rm -f "$native_bundle/Contents/MacOS/natsu-launcher"
 cat > "$native_bundle/Contents/Info.plist" <<PLIST
@@ -60,13 +71,13 @@ cat > "$native_bundle/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>$native_executable</string>
 <key>NatsuDataMode</key><string>$native_data_mode</string>
-<key>CFBundleIdentifier</key><string>com.chenruot.natsu.gpui</string>
-<key>CFBundleName</key><string>Natsu Native</string>
-<key>CFBundleDisplayName</key><string>Natsu Native</string>
+<key>CFBundleIdentifier</key><string>$native_identifier</string>
+<key>CFBundleName</key><string>$native_name</string>
+<key>CFBundleDisplayName</key><string>$native_name</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$native_short_version</string>
 <key>CFBundleVersion</key><string>$native_build_version</string>
-<key>NatsuNativeVersion</key><string>$native_version</string>
+<key>NatsuVersion</key><string>$native_version</string>
 <key>CFBundleIconFile</key><string>natsu.icns</string>
 <key>CFBundleIconName</key><string>AppIcon</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>

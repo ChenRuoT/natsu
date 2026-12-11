@@ -12,8 +12,8 @@ use notify_rust::{Hint, NotificationResponse};
 
 use super::{Notification, Permission, Target, spawned};
 
-/// Matches the packaged `natsu-native.desktop` and its icon.
-const DESKTOP_ENTRY: &str = "natsu-native";
+/// Matches the packaged `natsu.desktop` and its icon.
+const DESKTOP_ENTRY: &str = "natsu";
 const SHOW: &str = "show";
 
 /// Notifications still listened to. Some servers (GNOME) keep notifications in
@@ -46,7 +46,7 @@ pub fn show(notification: Notification) -> Receiver<Result<(), String>> {
     std::thread::spawn(move || {
         let mut native = notify_rust::Notification::new();
         native
-            .appname("Natsu Native")
+            .appname(natsu_core::app_update::APP_NAME)
             .summary(&notification.subtitle)
             .body(&escape_markup(&notification.body))
             .icon(DESKTOP_ENTRY)

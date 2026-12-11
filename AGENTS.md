@@ -63,7 +63,7 @@ This repository houses **four** cooperating surfaces across **two separate Cargo
 - **WebView `localStorage`**: `natsu.*` and `natsu:*` keys (no `sessionStorage` or `IndexedDB`).
 - **GPUI Data**: Release shares Tauri's `natsu.db` + sidecar `<db>.gpui.sqlite3`; Dev uses `NATSU_NATIVE_DATA_DIR` or `<LOCALAPPDATA>/Natsu Development/natsu.db`.
 - **GPUI single instance** (`crates/natsu-core/src/instance.rs`): one native app per database, held by a named mutex `Local\natsu-gpui-<key>` on Windows (an `flock` on `<db>.gpui-instance.lock` elsewhere); the running app records `{pid, port, token}` in `<db>.gpui-instance.json` and takes later launches' `--cwd` over loopback TCP. Before opening the desktop database it refuses to start while the Tauri app runs on it (process list, plus its `com.chenruot.natsu-sim` mutex on Windows).
-- **GPUI logs**: `%LOCALAPPDATA%\com.chenruot.natsu.gpui\logs` (Windows), `~/Library/Logs/Natsu Native` (macOS), `$XDG_STATE_HOME/natsu-native/logs` (Linux).
+- **GPUI logs**: `%LOCALAPPDATA%\com.chenruot.natsu\logs` (Windows), `~/Library/Logs/Natsu` (macOS), `$XDG_STATE_HOME/natsu/logs` (Linux). Release builds use app ID `com.chenruot.natsu` (ADR-2 direct takeover); dev builds use `com.chenruot.natsu.dev`.
 - **Host Daemon**: `~/.natsu-host/{host.db,owner.db,running.json,host.log,service.ps1,attachments}`; OS services: `com.chenruot.natsu.host` (macOS), `natsu-host.service` (systemd), `Natsu Host-$sid` (Windows Scheduled Task).
 - **IPC & Protocols**: Local control/bridge servers bind loopback TCP `127.0.0.1:0` with bearer tokens (no named pipes / Unix sockets). Custom schemes: `natsuartifact:` (Tauri), `natsu://pair?i=...` (Mobile QUIC), `natsu-file:`. Keyring service: `com.chenruot.natsu.mobile`.
 

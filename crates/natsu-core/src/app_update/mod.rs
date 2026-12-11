@@ -1,6 +1,6 @@
-//! Native app updates. Uses the same Minisign keys and package signatures as
-//! Tauri. The native feed is additionally signed, binding version, channel and
-//! platform to the package; it cannot dispatch a production Tauri update.
+//! App updates. Uses the same Minisign keys and package signatures as Tauri.
+//! The feed is additionally signed, binding app ID, version, channel and
+//! platform to the package; the Tauri app never reads it.
 mod install;
 #[cfg(test)]
 mod tests;
@@ -17,8 +17,13 @@ use std::{
     time::Duration,
 };
 
-pub const APP_ID: &str = "com.chenruot.natsu.gpui";
-pub const CHANNEL: &str = "native-preview";
+/// ADR-2: the native app takes over the desktop app's identity — bundle ID,
+/// Windows AppUserModelID, Linux app ID, log directory and update feed.
+pub const APP_ID: &str = "com.chenruot.natsu";
+pub const APP_NAME: &str = "Natsu";
+/// The macOS bundle's folder name, also the top folder of the update archive.
+pub const BUNDLE_NAME: &str = "Natsu.app";
+pub const CHANNEL: &str = "stable";
 const MAX_FEED: u64 = 2 * 1024 * 1024;
 const MAX_PACKAGE: u64 = 1024 * 1024 * 1024;
 
@@ -60,9 +65,9 @@ impl Installation {
                 .nth(3)
                 .ok_or("Cannot locate the app bundle")?;
             let plist = std::fs::read_to_string(app.join("Contents/Info.plist"))
-                .map_err(|_| "Updates require an installed Natsu Native app bundle")?;
+                .map_err(|_| "Updates require an installed Natsu app bundle")?;
             if !plist.contains(&format!("<string>{APP_ID}</string>")) {
-                return Err("This is not a Natsu Native bundle".into());
+                return Err("This is not a Natsu bundle".into());
             }
             Ok(Self {
                 kind: PackageKind::App,
@@ -91,8 +96,7 @@ impl Installation {
                 kind: PackageKind,
             }
             let marker: Marker = serde_json::from_slice(
-                &std::fs::read(marker)
-                    .map_err(|_| "Updates require an installed Natsu Native package")?,
+                &std::fs::read(marker).map_err(|_| "Updates require an installed Natsu package")?,
             )
             .map_err(|e| e.to_string())?;
             let supported = if cfg!(windows) {
@@ -101,7 +105,7 @@ impl Installation {
                 matches!(marker.kind, PackageKind::Deb | PackageKind::Rpm)
             };
             if marker.app_id != APP_ID || !supported {
-                return Err("Unsupported native installation".into());
+                return Err("Unsupported installation".into());
             }
             Ok(Self {
                 kind: marker.kind,
@@ -206,7 +210,7 @@ pub fn schedule_relaunch(executable: &Path) -> Result<(), String> {
         command
             .arg("-c")
             .arg(script)
-            .arg("natsu-native-relaunch")
+            .arg("natsu-relaunch")
             .arg(std::process::id().to_string())
             .arg(path)
             .args(std::env::args_os().skip(1))
@@ -262,7 +266,7 @@ fn select(manifest: Manifest, config: &Config, target: &str) -> Result<Option<Up
     let artifact = manifest
         .platforms
         .get(target)
-        .ok_or_else(|| format!("No native update package is available for {target}"))?
+        .ok_or_else(|| format!("No update package is available for {target}"))?
         .clone();
     https_url(&artifact.url)?;
     Signature::decode(&decoded(&artifact.signature)?)
@@ -277,7 +281,7 @@ fn select(manifest: Manifest, config: &Config, target: &str) -> Result<Option<Up
 
 pub fn verify_feed(bytes: &[u8], config: &Config, target: &str) -> Result<Option<Update>, String> {
     let envelope: Envelope =
-        serde_json::from_slice(bytes).map_err(|e| format!("Invalid native update feed: {e}"))?;
+        serde_json::from_slice(bytes).map_err(|e| format!("Invalid update feed: {e}"))?;
     let payload = STANDARD
         .decode(envelope.payload)
         .map_err(|e| e.to_string())?;
@@ -296,7 +300,7 @@ fn request(url: &str) -> Result<ureq::Response, String> {
         .timeout_read(Duration::from_secs(60))
         .build()
         .get(url)
-        .set("User-Agent", "Natsu-Native-Updater")
+        .set("User-Agent", "Natsu-Updater")
         .set("Accept-Encoding", "identity")
         .call()
         .map_err(|e| e.to_string())?;
@@ -316,7 +320,7 @@ pub fn check(config: &Config, installation: &Installation) -> Result<Option<Upda
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_FEED {
-        return Err("Native update feed exceeds its size limit".into());
+        return Err("Update feed exceeds its size limit".into());
     }
     verify_feed(&bytes, config, &installation.target()?)
 }
@@ -331,7 +335,7 @@ impl Update {
             return Err("Update package exceeds its size limit".into());
         }
         let directory = tempfile::Builder::new()
-            .prefix("natsu-native-update-")
+            .prefix("natsu-update-")
             .tempdir()
             .map_err(|e| e.to_string())?;
         let path = directory.path().join("package");

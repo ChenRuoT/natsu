@@ -1,72 +1,101 @@
-# Monocode Native 0.16.0-preview.14
+# Natsu Native (GPUI) Release Notes
 
-This experimental Monocode Native preview is built with Rust + GPUI. React/Tauri remains the production app.
+Natsu's desktop application is built with Rust + GPUI (`crates/natsu-core` +
+`crates/natsu-gpui`), unifying multi-agent conversations, terminals, Git/worktree
+management, diff/code editing, and native visuals in a single native process.
 
-## Changes since preview 13
+## Highlights
 
-### Terminals, tabs, and split sessions
+### Swarm (`/swarm`) and multi-agent workflows
 
-- **Settings → General → Terminal** offers **Bottom, Side panel, or Title bar** placement. Your previous side-panel preference is preserved. Side-panel placement uses the Focused layout; title-bar terminals are available for local projects. With Title bar selected, **Cmd/Ctrl+J** opens a fresh terminal tab, and the title-strip plus button offers New Session or New Terminal.
-- **Split Terminal Right**, available from the app menu and **Cmd/Ctrl+Shift+J**, opens a shell beside the focused pane when using Title bar placement. In Bottom or Side panel placement, it adds a terminal there instead.
-- Dragging the last terminal out of the side panel into a split or title tab keeps the panel open with a fresh shell. The original shell moves with its running commands.
-- Closing a terminal pane or title tab **asks for confirmation when a foreground process is running**. Bulk tab closes list the affected running terminals together; Cancel keeps the tabs open. Idle shells close without a prompt.
-- **Close All and Close Others shortcuts preserve pinned tabs**, matching the tab menu.
-- Title tabs containing a chat with a **saved draft** show a dashed border, including chats inside split tabs.
-- New split chats use the selected provider's model choice, account, preferred effort, and default access mode, just like new chat tabs. Their working-copy scope is preserved.
+- Full native **`/swarm`** support: planning card (`SwarmCard`), live board
+  (`SwarmBoard`) with turn-grouped posts, author accents, clickable `@member`
+  mentions, text selection and copy, context percentage reporting, checkout
+  occupancy prompts, and role/specialty model preferences in
+  **Settings → Providers**.
+- Local loopback control bridge supporting both `natsu swarm ACTION --json` and
+  `natsu swarm mcp` (`board`, `post`, `add`, `merge`, `steer`, `stop`, `retire`,
+  `respond`, `answer`, `finish`), with environment isolation for non-lead child
+  processes.
+- End-to-end write-scope boundary enforcement: mid-turn `observe_write` checks
+  plus end-of-turn and pre-merge whole-checkout checkpoint diffs
+  (`checkpoint/worker.rs`) with atomic three-way merge and crash-safe worktree
+  removal guards (`worktree_removals`).
 
-### Composers, sidebar, and settings
+### Providers, usage, and onboarding
 
-- Session composers start **one line tall** and grow with the message. Transcript text lines up with the composer, and clicking its toolbar keeps the input focused.
-- Mono chats use the same composer layout and action button as sessions. Model, model settings, and access controls sit inside the toolbar; attachment and emoji controls remain beneath it, with the context meter aligned below the action button.
-- An **amber bolt** on model controls shows when a supported model's fast mode is active, including Mono chats and Quick Composer.
-- The Focused sidebar has a **New** navigation row, a live **Notes count**, and a compact **Search** button beside Sidebar options. New is highlighted while an empty chat is open, and hints, counts, unread dots, and section controls have consistent alignment.
-- A collapsed sidebar now **peeks in the boxy Focused layout** as well as the rounded layout when hovering at the left edge or sidebar toggle. Glass blur eases with the slide animation.
-- Settings keeps **Search at the top** of its navigation and **Back to app at the bottom**, with the pages scrolling between them.
-- Mono transcript signatures use mascot tiles. Menu text has more line height to prevent clipped letter descenders on Windows.
+- Native transports and discovery for all **12 providers**, including **Claude
+  Code**, **Codex**, **Antigravity (`agy`)**, **DeepSeek Harness (`dsh`)**,
+  **Cursor**, **OpenCode**, **Grok**, **Pi**, **omp**, **fx**, **Hermes**, and
+  **Devin**.
+- **Claude Code:** supports `claude auth status` detection across token, API
+  key, helper, third-party, and CLI logins; caches `unifiedWindows` 5h/weekly
+  usage windows; cancels waiting browser logins cleanly; and gives processes a
+  graceful exit window so rotating refresh tokens finish writing.
+- **Antigravity (`agy`):** local 5h/weekly quota footer via `agy -p /usage` plus
+  token and cache usage backfilling from local conversation history.
+- **DeepSeek Harness (`dsh`):** scratch-directory catalog/title probing and
+  session title generation.
+- **Usage Statistics (M5):** native Usage Statistics page covering `24h` / `7d`
+  / `30d` / `365d` time ranges, provider filters, input/output/cache/cost
+  activity charts, per-model breakdown with custom rates, and efficiency
+  frontier.
+- **First-launch onboarding & appearance:** guided 3-step onboarding with
+  project/history import, UI font selection (System / Sans / Serif), and
+  consistent glass/opacity compositing.
 
-### Claude sign-in and resumed replies
+### Windows 11, macOS, and desktop integration
 
-- On Unix, provider cleanup and app quit give processes time to finish credential writes before forceful termination. This addresses Claude Code being signed out when a rotating refresh token was saved to macOS Keychain.
-- Claude model catalogs are cached for **six hours**, reducing cold CLI starts. CLI updates invalidate every account's catalog, and Claude reloads it for the account in use.
-- An expired Claude access token with a refresh token keeps the last usage reading instead of asking you to sign in again; usage updates after the CLI renews it on its next run. A cleared macOS Keychain login correctly shows Sign in, even if an old credentials file remains.
-- A browser sign-in that is still waiting can be **cancelled** from the usage footer or the add-account editor. Returning to the app gives an unfinished login a short grace period, then resets it so you can try again.
-- Resuming a Claude session no longer lets a replayed background-task notification end the real turn early or leave behind a stale usage-limit error. The actual reply or error can arrive normally.
+- **Windows 11 first-class support:** Windows Job Object process-tree cleanup
+  (`KILL_ON_JOB_CLOSE`), dynamic registry `PATH` / environment refresh without
+  restarting Natsu, per-tab `cmd` / `pwsh` shell selection with foreground
+  process close confirmation, system tray & **Close to tray**, WinRT Toast
+  notifications with click-to-session routing, native sound (`PlaySoundW`),
+  global Quick Composer hotkey (`Ctrl+Shift+Space`), IME composition in
+  composer, editor, and terminal, and `mimalloc` memory management.
+- **Terminals, tabs, and split sessions:** Bottom, Side panel, or Title bar
+  terminal placement, **Split Terminal Right** (`Cmd/Ctrl+Shift+J`), drag-out
+  preserving running shells, pinned-tab protection, and dashed draft borders.
+- **Visuals and artifacts (ADR-1):** native GPUI `/visualize` interactive charts,
+  tables, 2D canvas, and 3D scenes plus native Mermaid diagram rendering; legacy
+  HTML artifacts on non-macOS open via a structured preview card in the default
+  browser using sandboxed temporary files.
+- **Single-instance and shared data safety:** single-instance launch handoff
+  (`--cwd`), concurrent Tauri/GPUI database conflict guard, and automatic
+  import of legacy Tauri WebView2 / WebKit preferences on upgrade.
+- **Diagnostics:** opt-in frame profiling via `NATSU_FRAME_LOG` and
+  `scripts/perf/frame-run.sh`, with rotating logs in the platform standard log
+  directory (`%LOCALAPPDATA%\com.chenruot.natsu\logs` on Windows under ADR-2,
+  `~/Library/Logs/Natsu` on macOS, `$XDG_STATE_HOME/natsu/logs` on Linux).
 
-### Rendering and macOS reliability
+## Installation, upgrade, and updates
 
-- Streaming reply updates share the animation clock's redraws while it is running. Sized CoreText fonts are cached, and per-frame notification checks avoid copying preferences, reducing repeated rendering work.
-- macOS windows keep retrying outstanding frame requests after a display-link stall, including when recovery was temporarily blocked by occlusion or a missing screen. Hidden windows remain stopped.
-- Screenshot-thumbnail drops no longer rely on a two-buffer Metal layer that could block the main thread waiting for a drawable. The renderer also tracks whether drawn frames reached the screen and attempts recovery when an active window's frames go unshown.
-- GPUI warnings and macOS repaint diagnostics are saved to **`~/Library/Logs/Monocode Native/gpui.log`**, including slow renderer waits and frame summaries after file drops. The log rotates and suppresses repeated messages.
+- **Platforms:** Windows x64 (NSIS installer), macOS Apple Silicon & Intel
+  (`.dmg`), and Linux x64 (AppImage, `.deb`, `.rpm`).
+- **Upgrading from Tauri (ADR-2):** Release builds directly take over
+  `com.chenruot.natsu` and continue using your existing `natsu.db` database.
+  Close any running legacy Tauri Natsu instance before upgrading or launching
+  for the first time so legacy WebView2 / WebKit preferences import cleanly.
+  Back up your `natsu.db` directory with the app closed before major upgrades.
+- **Automatic updates:** Use **Settings → General → About** to check for and
+  install signed updates. Windows NSIS updates run silently via
+  `/S /UPDATEPID=<pid>` and relaunch automatically; Linux `.deb`/`.rpm` updates
+  use `pkexec`. If an automatic update fails, download and run the installer
+  directly.
+- **Status and verification:** See [feature parity and status](parity.md) and
+  [verification](verification.md) for current platform status and the M5
+  regression matrix.
 
-### Phone companion
+Please report the Natsu version, operating system/architecture, installation
+format, provider, and reproduction steps with any issue. Remove credentials and
+private conversation content from logs and screenshots.
 
-This change requires a separately distributed phone companion update; installing the native desktop preview alone does not update the phone UI.
+---
 
-- You can **keep writing while the desktop reconnects**. The composer shows a reconnecting placeholder, keeps the draft editable, and leaves dictation available. Send and Stop wait for reconnection; Send shows a pulsing status dot and an accessibility hint when a draft is ready. Session errors wait until the desktop is back before replacing the field.
-
-### Development and coverage
-
-- **`MONOCODE_FRAME_LOG`** provides opt-in frame counts, draw times, main-thread CPU on macOS, view reuse, redraw origins, transcript measurement time, and text-shaping counts. **`scripts/perf/frame-run.sh`** runs repeatable scripted streaming or scrolling captures with isolated development data and optional stack profiling. See the [performance guide](https://github.com/hardbeat920/monocode/blob/native-v0.16.0-preview.14/scripts/perf/README.md).
-- Regression coverage was added or updated for Claude replay and credential handling, graceful provider shutdown, sign-in cancellation, terminal placement/splitting/drag-out/close confirmation, new-session defaults, pinned tabs, composer focus and layout, sidebar navigation and peeking, frame-demand recovery, and offline phone composition. Process-escalation fixtures tolerate delayed group exit, and logger setup is included in test builds for strict Clippy.
-- The root README now separates Native and Tauri downloads and refreshes its screenshot and image links. The [complete change audit](https://github.com/hardbeat920/monocode/blob/native-v0.16.0-preview.14/docs/native/preview-14-change-audit.md) records every commit since preview 13, merged contributions, and the parallel React/Tauri Claude usage fixes.
-
-Thanks to @keyCat and @Kaloyanes for their contributions since preview 13.
-
-## Installation and testing
-
-Choose the download for your platform: macOS Apple Silicon or Intel, Windows x64, or Linux x64 (AppImage, Debian/Ubuntu `.deb`, or Fedora/Enterprise Linux `.rpm`). Install it alongside your existing Monocode application.
-
-**Testing status:** macOS is the primary tested platform. A Linux ARM64 source build was exercised in an Ubuntu VM with a graphics workaround, and a Windows 10 source build passed manual title-bar checks. The downloadable Linux x64 and Windows packages still need broader runtime testing. Native system notifications currently support macOS only. HTML panels and media support remain limited on Linux and Windows.
-
-Local automated checks, the native dependency audit, and the long-history CPU comparison are recorded in [verification](https://github.com/hardbeat920/monocode/blob/native-v0.16.0-preview.14/docs/native/verification.md).
-
-**Data:** this preview uses your existing Monocode database and saves changes there. Back up your Monocode data with the app closed before testing. Native preferences are stored separately. Avoid editing the same conversations in both apps at once.
-
-**Updates:** use Settings → General → About to check for updates and install the next native preview. Packaged upgrades still need runtime testing; if updating fails, download the new installer manually. Linux `.deb`/`.rpm` installs use the system authentication prompt (`pkexec`) to install the downloaded package. Cancelling authentication leaves the current version installed. Native previews receive native preview updates; production Tauri releases use their own feed.
-
-The initial installation requires a download. macOS completion/approval notifications, sounds, and Dock badges still need testing in the distributed app.
-
-Feature and platform parity are still being tested. Read [preview limitations](https://github.com/hardbeat920/monocode/blob/native-v0.16.0-preview.14/docs/native/parity.md) at this release's tag for known limitations. A successfully built package does not establish that every feature works on that platform.
-
-Please report the preview version, operating system/architecture, installation format, provider, and reproduction steps with any issue. Remove credentials and private conversation content from logs and screenshots.
+*Lineage & attribution:* Natsu is an independent MIT-licensed fork and
+continuation of `hardbeat920/monocode`. Historical upstream native release
+inventories (including upstream `0.16.0-preview.13` and `0.16.0-preview.14`,
+with contributions from `@keyCat`, `@Kaloyanes`, and upstream contributors) are
+preserved in [preview-13-change-audit.md](preview-13-change-audit.md) and
+[preview-14-change-audit.md](preview-14-change-audit.md); see [LICENSE](../../LICENSE)
+and [NOTICE](../../NOTICE) for complete copyright and third-party notices.

@@ -1,4 +1,4 @@
-name: Natsu Native Preview
+name: Natsu GPUI
 
 on:
   push:
@@ -88,7 +88,7 @@ jobs:
       - run: cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --cargo-profile native-dev --config-file .config/nextest.toml --profile ci
 
   desktop:
-    name: Natsu Native (${{ matrix.name }})
+    name: Natsu GPUI (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
@@ -141,7 +141,7 @@ jobs:
   # Linux runs the same checks but does not gate a merge yet: the GUI tests
   # have never run on a Linux runner, so a failure here is information first.
   desktop-linux:
-    name: Natsu Native (Linux, not required)
+    name: Natsu GPUI (Linux, not required)
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:

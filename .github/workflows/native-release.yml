@@ -1,13 +1,27 @@
-name: Native preview release
+name: Natsu release (GPUI)
+
+# The formal Natsu release pipeline (ADR-2): packages the native app as Natsu
+# (com.chenruot.natsu), replacing the Tauri app's installs, and publishes the
+# signed `stable` update feed. release.yml (Tauri) stays as the fallback until
+# the cutover; afterwards (ADR-4) this workflow takes over its v* tags.
+#
+# Run it from a tag such as native-v0.2.0 or native-v0.2.0-alpha.1 (Actions >
+# Natsu release (GPUI) > Run workflow, choose the tag). A tag with a suffix
+# publishes a GitHub prerelease.
 
 on:
   workflow_dispatch:
+    inputs:
+      mark_latest:
+        description: Mark a final (non-prerelease) version as the repository's latest release. Leave off until the cutover.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-preview-release
+  group: natsu-native-release
   cancel-in-progress: false
 
 env:
@@ -16,7 +30,7 @@ env:
 
 jobs:
   build:
-    name: Native preview (${{ matrix.target }})
+    name: Natsu (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
@@ -66,11 +80,11 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#native-v}"
-          node --input-type=module -e 'import { previewVersion } from "./scripts/package-native.mjs"; previewVersion(process.argv[1]);' "$VERSION"
+          node --input-type=module -e 'import { releaseVersion } from "./scripts/package-native.mjs"; releaseVersion(process.argv[1]);' "$VERSION"
           test -n "$TAURI_UPDATER_PUBKEY"
           test -n "$R2_PUBLIC_BASE_URL"
           echo "NATSU_NATIVE_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/native-preview/latest.json" >> "$GITHUB_ENV"
+          echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
           echo "NATSU_NATIVE_UPDATER_PUBKEY=$TAURI_UPDATER_PUBKEY" >> "$GITHUB_ENV"
       - name: Install native Linux build dependencies
         if: runner.os == 'Linux'
@@ -186,7 +200,7 @@ jobs:
           rm -f "$RUNNER_TEMP/native-signing.p12" "$RUNNER_TEMP/native-notary.p8"
 
   rpm:
-    name: Native preview (Enterprise Linux rpm)
+    name: Natsu (Enterprise Linux rpm)
     runs-on: ubuntu-latest
     container: almalinux:10
     env:
@@ -217,11 +231,11 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#native-v}"
-          node --input-type=module -e 'import { previewVersion } from "./scripts/package-native.mjs"; previewVersion(process.argv[1]);' "$VERSION"
+          node --input-type=module -e 'import { releaseVersion } from "./scripts/package-native.mjs"; releaseVersion(process.argv[1]);' "$VERSION"
           test -n "$TAURI_UPDATER_PUBKEY"
           test -n "$R2_PUBLIC_BASE_URL"
           echo "NATSU_NATIVE_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/native-preview/latest.json" >> "$GITHUB_ENV"
+          echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
           echo "NATSU_NATIVE_UPDATER_PUBKEY=$TAURI_UPDATER_PUBKEY" >> "$GITHUB_ENV"
       - run: cargo test --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --profile native-dev app_update
       - run: cargo build --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --release
@@ -235,7 +249,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish native preview and its update feed
+    name: Publish Natsu and its update feed
     needs: [build, rpm]
     runs-on: macos-latest
     permissions:
@@ -276,26 +290,32 @@ jobs:
           NATSU_NATIVE_VERSION="${GITHUB_REF_NAME#native-v}" node scripts/native-release.mjs native-dist
       - name: Verify the signed feed and all packages with the native client
         run: cargo run --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --example verify_native_update --profile native-dev -- native-dist
-      - name: Publish native preview assets
+      - name: Publish release assets
+        env:
+          MARK_LATEST: ${{ inputs.mark_latest }}
         run: |
           set -euo pipefail
           ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          PRERELEASE=false
+          case "$NATSU_NATIVE_VERSION" in *-*) PRERELEASE=true ;; esac
+          LATEST=false
+          if [ "$PRERELEASE" = false ] && [ "$MARK_LATEST" = true ]; then LATEST=true; fi
           node --input-type=module -e 'import { readFileSync } from "node:fs"; for (const file of JSON.parse(readFileSync("native-dist/release-files.json"))) console.log(file);' > "$RUNNER_TEMP/native-files.txt"
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --draft --prerelease --latest=false --target "$GITHUB_SHA" --title "Natsu Native ${NATSU_NATIVE_VERSION}" --notes-file docs/native/preview-release-notes.md
+            gh release create "$GITHUB_REF_NAME" --draft --prerelease="$PRERELEASE" --latest=false --target "$GITHUB_SHA" --title "Natsu ${NATSU_NATIVE_VERSION}" --notes-file docs/native/preview-release-notes.md
           fi
           IS_DRAFT=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)
           if [ "$IS_DRAFT" != true ]; then
-            echo 'Published native previews are immutable. Use a new preview tag.' >&2
+            echo 'Published releases are immutable. Use a new tag.' >&2
             exit 1
           fi
           FILES=()
           while IFS= read -r file; do
-            aws s3 cp "native-dist/$file" "s3://${R2_BUCKET_NAME}/native-preview/${NATSU_NATIVE_VERSION}/$file" --cache-control 'public,max-age=31536000,immutable' --endpoint-url "$ENDPOINT"
+            aws s3 cp "native-dist/$file" "s3://${R2_BUCKET_NAME}/stable/${NATSU_NATIVE_VERSION}/$file" --cache-control 'public,max-age=31536000,immutable' --endpoint-url "$ENDPOINT"
             FILES+=("native-dist/$file")
           done < "$RUNNER_TEMP/native-files.txt"
           gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
-          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
-          # This is the only mutable feed written by the native release job.
+          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease="$PRERELEASE" --latest="$LATEST"
+          # This is the only mutable feed written by the release job.
           # Publish after every platform asset and the GitHub release exist.
-          aws s3 cp native-dist/latest.json "s3://${R2_BUCKET_NAME}/native-preview/latest.json" --content-type application/json --cache-control 'no-store,max-age=0,must-revalidate' --endpoint-url "$ENDPOINT"
+          aws s3 cp native-dist/latest.json "s3://${R2_BUCKET_NAME}/stable/latest.json" --content-type application/json --cache-control 'no-store,max-age=0,must-revalidate' --endpoint-url "$ENDPOINT"

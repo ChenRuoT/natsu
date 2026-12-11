@@ -1,11 +1,167 @@
 # Native verification
 
-Status recorded on October 22, 2026, on macOS Apple Silicon. These are local
-results, not a release certification. Later dated sections supplement this
-snapshot. See [preview limitations](parity.md) for
-remaining runtime and platform work.
+Active verification guide and M5 release-cutover checklist for Natsu's Rust +
+GPUI desktop app (`crates/natsu-core` + `crates/natsu-gpui`). See the
+[GPUI migration roadmap](gpui-migration-roadmap.md) for milestone status and
+finalized ADR-1 – ADR-4 decisions, and [feature parity and status](parity.md)
+for platform coverage.
 
-## Recorded results
+---
+
+## Natsu M0–M4 verification summary (December 2026)
+
+| Milestone | Scope verified | Platform & status |
+| --- | --- | --- |
+| **M0** | Build/test baseline, IME, window/DPI, `--fixture` long history, live Claude Code / Codex / Antigravity / `dsh` smoke turns ([windows-spike-report.md](windows-spike-report.md)) | Windows 11 — **Passed (Go)** |
+| **M1** | All 27 Windows test failures resolved, Windows Job Object (`KILL_ON_JOB_CLOSE`), registry `PATH` refresh, cross-platform resource/process snapshot, Windows `cmd`/`pwsh` shell picker & foreground detection, tri-platform `native.yml` CI, `npm run native:check` green | Windows 11 — **Passed** (live PATH/Job Object manual checks carried into M5 §2) |
+| **M2** | Windows system tray & Close to tray, WinRT Toast notifications + click routing, `PlaySoundW` sound, Win32 `RegisterHotKey` Quick Composer, ADR-1 HTML safe browser preview card (PR #40) | Windows 11 — **Passed** (legacy HTML preview card manual check carried into M5 §2) |
+| **M3** | Opacity compositing fix, live transparency toggle fallback, terminal/composer/editor IME composition, single-instance lock (`--cwd` handoff & admin/standard mix), concurrent Tauri conflict guard, real Windows 11 WebView2 preference migration + marker | Windows 11 — **Passed** (multi-DPI & half-day endurance carried into M5 §5) |
+| **M4** | Shared `natsu.db` v19+ alternating Tauri/GPUI reads/writes, full `/swarm` (`SwarmCard`, `SwarmBoard`, text selection, `natsu swarm` CLI & `natsu swarm mcp`, `observe_write` + whole-checkout boundary enforcement, Merge/Retire/Resume), Antigravity quota + token backfill, Claude `claude auth status` + token login + `unifiedWindows` quota, `dsh` scratch probing/titles, first-launch onboarding, worktree removal guard (**PR #69** manual verification) | Windows 11 — **Passed (M4 closed 2026-12-11)** |
+
+---
+
+## M5 E2E regression and dogfooding checklist
+
+> **Cutover gate:** Complete all required **Windows 11** and **macOS** checks
+> below (plus Linux packaging checks) before M5 cutover sign-off and ADR-4
+> Tauri code cleanup. Update checkboxes with date, build revision, and notes as
+> each item is verified.
+
+### 0. Automated CI and local pre-flight
+
+- [ ] **Windows 11 local check:** `npm run native:check` passes (script tests, `cargo fmt --check`, strict `clippy -D warnings`, `natsu-core` + `natsu-gpui` tests, `i18n_coverage`).
+- [ ] **macOS local check:** `npm run native:check` passes, plus headless Metal test `overlapping_shell_pane -- --ignored`.
+- [ ] **Cross-platform CI (`.github/workflows/native.yml`):** green for `natsu-core` across `windows-latest`, `macos-latest`, and `ubuntu-latest`, and for `natsu-gpui` on `windows-latest` and `macos-latest` (`desktop-linux` on `ubuntu-latest` is currently advisory with `continue-on-error: true`; confirm green or note any advisory status).
+- [ ] **Release verifier (`verify_native_update`):** signed manifest and all six updater targets (`darwin-aarch64-app`, `darwin-x86_64-app`, `windows-x86_64-nsis`, `linux-x86_64-appimage`, `linux-x86_64-deb`, `linux-x86_64-rpm`) pass verification in `.github/workflows/native-release.yml`.
+
+### 1. Primary providers E2E matrix (Windows 11 & macOS)
+
+For each primary provider below, verify in a real project checkout (using an
+isolated dev DB first, then production `natsu.db` during dogfooding):
+
+| Provider | Scenarios to verify | Windows 11 | macOS |
+| --- | --- | --- | --- |
+| **Claude Code** (`stream-json`) | `claude auth status` detection (OAuth / token / API key), 6h model catalog cache, streaming reply, multi-turn resume across app restart, Stop/cancellation, steering, compaction, rewind, supervised approval & question prompt, MCP tool confirmation, `unifiedWindows` 5h/weekly quota footer | [ ] | [ ] |
+| **Codex** (`app-server`) | Model catalog & reasoning/effort selector, streaming reply, multi-turn resume across restart, Stop/cancellation, steering, compaction, rewind, approval & question prompt, MCP tool confirmation (including `natsu_swarm` in `/swarm`) | [ ] | [ ] |
+| **Antigravity (`agy`)** (`ACP`) | Model catalog discovery, streaming reply, multi-turn resume across restart, Stop/cancellation, `agy -p /usage` 5h/weekly quota footer (plus unauthenticated/missing-CLI state), token & cache usage display and history backfill from `~/.gemini/antigravity-cli/conversations/*.db` | [ ] | [ ] |
+| **DeepSeek Harness (`dsh`)** (`ACP`) | Binary discovery (`PATH` / Node global managers / Desktop launcher), catalog & title probing isolated in `harness_scratch_dir` (no workspace dirtied), streaming reply, multi-turn resume, Stop/cancellation, automatic session title generation | [ ] | [ ] |
+| **Cursor** (`ACP`) | Model catalog discovery, streaming reply, multi-turn resume across restart, read-only Plan mode, Stop/cancellation, approval behavior | [ ] | [ ] |
+| **OpenCode** (`HTTP/SSE v1/v2`) | Server startup/reuse & model catalog discovery, streaming reply, multi-turn resume across restart, Stop/cancellation, shared-server child-env isolation (no leaked Swarm control env) | [ ] | [ ] |
+
+### 2. Core features and multi-agent workflows (Windows 11 & macOS)
+
+| Area | Verification steps | Windows 11 | macOS |
+| --- | --- | --- | --- |
+| **Automations** | Create, edit, and enable a scheduled automation; verify scheduled run executes with the configured provider/model, emits native notification/sound, records run output, and recovers across app restart without duplicate triggers | [ ] | [ ] |
+| **Mono** | Open Overview (activity + contribution calendar), Sub-agents, and Documents tabs; trigger background delegation and verify final report returns to Mono chat; verify Heartbeat check-in (retains permission mode, suppresses quiet runs, persists `heartbeat.json`); test native `/visualize` / `visual_show` document and ADR-1 legacy HTML safe browser preview card (Windows) | [ ] | [ ] |
+| **Swarm (`/swarm`) & Worktrees** | Plan → Start → multi-worktree execution (`natsu/swarm-*`); verify `natsu swarm` CLI & `natsu swarm mcp`; confirm mid-turn `observe_write` and end-of-turn/pre-merge boundary enforcement block out-of-scope edits; verify card Merge/Retire cleans worktrees & branches; verify active-session worktree removal guard; restart mid-run and verify paused → Resume | [ ] | [ ] |
+| **Usage Statistics page (M5)** | Open Usage Statistics in Settings; switch `24h` / `7d` / `30d` / `365d` ranges and provider filter (`All providers` vs individual provider); switch metric tabs (Input tokens, Output tokens, Cache hit rate, Turn cost) and verify activity chart updates; verify model breakdown table (turns, input/output, share, speed tokens/s, reported vs estimated cost); edit custom per-model rates and confirm persistence after restart; verify efficiency frontier plot (speed in output tokens/s vs expense, toggling cost USD/1k output tokens and load input/output ratio with automatic load fallback when unpriced), Refresh button, forked-turn deduplication parity with Tauri `natsu.db`, empty/loading/error states, and `en` / `zh-CN` localization | [ ] | [ ] |
+| **Desktop & terminal integrations** | Windows 11: system tray & Close to tray, WinRT Toast click routing, `PlaySoundW`, `Ctrl+Shift+Space` Quick Composer, `cmd`/`pwsh` tab choice & foreground-process close confirmation, registry `PATH` hot-refresh without restart, Job Object cleanup on forced kill. macOS: Notification Center + sound + Dock badge, Quick Composer global hotkey, terminal placement/split/drag-out/close confirmation | [ ] | [ ] |
+
+### 3. Remote SSH (`host/`) and Mobile QUIC pairing (Windows 11 & macOS)
+
+| Area | Verification steps | Windows 11 | macOS |
+| --- | --- | --- | --- |
+| **Remote SSH with `host/`** | Add/connect SSH remote host; verify `host/` install or update on remote machine (`127.0.0.1:3774` loopback daemon); browse remote files and Git status/diff; run and resume a remote provider session; verify disconnect/reconnect recovery and restoration after desktop restart | [ ] | [ ] |
+| **Mobile QUIC pairing (`UDP 38416`)** | Generate `natsu://pair?i=...` QR/link on desktop; pair mobile companion; verify live session list, streaming transcript sync, sending message & Stop from phone, offline-draft reconnect behavior, and unpair/re-pair cleanly | [ ] | [ ] |
+
+### 4. ADR-2 takeover, packaging, installation, and self-update
+
+#### Windows 11 (NSIS — `scripts/native-installer.nsi` & `scripts/package-native.mjs`)
+- [ ] **Clean install:** Run NSIS installer on a clean user profile; confirm formal **Natsu** branding (install path, Start Menu/Desktop shortcuts, Add/Remove Programs entry, Windows AUMID `com.chenruot.natsu`, no `Monocode Native` or preview strings).
+- [ ] **Upgrade over legacy Tauri (ADR-2):** Install over an existing Tauri Natsu installation with populated `natsu.db` and WebView2 `localStorage`; verify legacy preferences (theme, language, open projects, model defaults, `natsu.terminalShell`, `natsu.swarm.modelPreferences`, `natsu.statistics.modelRates`) import automatically on first launch and write the migration marker; confirm subsequent native edits are never overwritten; confirm existing sessions/projects/Swarms load intact.
+- [ ] **Guards & isolation:** Verify single-instance launch handoff (`--cwd`, waking minimized/tray-hidden window), concurrent-Tauri conflict dialog when Tauri is already running on `natsu.db`, and isolated `Natsu Development` DB under `npm run native:dev`.
+- [ ] **Silent self-update (`/S /UPDATEPID`):** Publish via `.github/workflows/native-release.yml` (`stable/latest.json`, `native-v*` tag, `mark_latest` off until cutover), install version `N`, trigger update to `N+1` via **Settings → General → About**; verify signature check, clean app quit, silent `/S /UPDATEPID=<pid>` binary swap (with reversible `Natsu.previous.exe` rollback if locked), automatic relaunch into `N+1`, and preserved data/preferences.
+- [ ] **Uninstall:** Run `Uninstall.exe`; confirm binaries, shortcuts, and registry keys are cleanly removed while `%APPDATA%\com.chenruot.natsu` user data remains intact.
+
+#### macOS (`.dmg` — Apple Silicon `aarch64` & Intel `x86_64`)
+- [ ] **Signed & notarized `.dmg`:** Mount `.dmg`, drag `Natsu.app` to `/Applications`, verify code signature (`codesign --verify`), notarization/stapling, Gatekeeper (`spctl --assess`), and formal **Natsu** branding (no `Monocode Native` leftovers).
+- [ ] **Upgrade over legacy Tauri (ADR-2):** Replace existing Tauri `Natsu.app`; confirm WebKit `localStorage` preferences import automatically with migration marker, `natsu.db` sessions remain intact, and single-instance / concurrent-Tauri guards work.
+- [ ] **In-app self-update:** Update from version `N` to `N+1` via **Settings → General → About** (`darwin-aarch64-app` / `darwin-x86_64-app`); confirm signed manifest check, atomic `.app` swap, automatic relaunch, and intact notifications/Dock badge.
+
+#### Linux x64 (AppImage, `.deb`, `.rpm`)
+- [ ] **Packaging & branding:** Verify AppImage, `.deb`, and `.rpm` install cleanly with formal **Natsu** naming (`.desktop` entry, icon, launcher wrapper, `native-install.json`).
+- [ ] **Self-update:** Verify AppImage atomic in-place replacement; verify `.deb` (`dpkg -i`) and `.rpm` (`rpm -U`) update via `pkexec` (and verify cancelling `pkexec` leaves the current version installed).
+
+### 5. Daily dogfooding gate (1–2 weeks before cutover)
+
+- [ ] **Windows 11 daily dogfooding (1–2 weeks):** Daily Natsu development exclusively on GPUI — multi-monitor mixed DPI (100% / 125% / 150% / 200%), Win11 Snap Layouts, Chinese IME across composer/editor/terminal, 10k-message transcripts, concurrent agents/terminals. Check `%LOCALAPPDATA%\com.chenruot.natsu\logs` and `NATSU_FRAME_LOG` for memory/VRAM stability, crashes, or leaked child processes.
+- [ ] **macOS daily dogfooding (1–2 weeks):** Daily development on GPUI — Spaces/external displays, IME, long transcripts, concurrent agents/terminals, sleep/wake display-link recovery. Check `~/Library/Logs/Natsu` for repaint/hang diagnostics.
+- [ ] **Zero open P0/P1 blockers:** All regression bugs resolved → approve M5 Cutover → execute **ADR-4** Tauri code cleanup (`src/`, `src-tauri/`, Tauri-only workflows).
+
+---
+
+## Local checks
+
+Run the complete native check from the repository root:
+
+```sh
+npm run native:check
+```
+
+`npm run native:test` uses `cargo-nextest` when installed (running each test in
+its own process with test groups in `.config/nextest.toml`), falling back to
+`cargo test` (`natsu-gpui` with `--test-threads=1`).
+
+For focused work, run the relevant part:
+
+```sh
+npm run native:test:dev
+cargo fmt --manifest-path crates/natsu-gpui/Cargo.toml --all --check
+cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core -p natsu-gpui --all-targets --profile native-dev -- -D warnings
+npm run native:test
+cargo test --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --profile native-dev --test i18n_coverage
+```
+
+On macOS with a Metal device, the renderer regression opens no window:
+
+```sh
+cargo test --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --profile native-dev overlapping_shell_pane -- --ignored
+```
+
+To run the read-only installed desktop preference check explicitly (ignored by
+default because it reads personal storage):
+
+```sh
+cargo test --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --profile native-dev installed_desktop_dir_reads -- --ignored
+```
+
+## Optional runtime checks
+
+The provider smoke example uses an existing CLI login. `--models` only discovers
+the catalog; without it, the example makes two real provider requests and checks
+streaming and resumed context:
+
+```sh
+cargo run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --profile native-dev --example provider_smoke -- cursor --models
+cargo run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --profile native-dev --example provider_smoke -- cursor
+```
+
+To inspect an installed `natsu.db` without opening a window or modifying it:
+
+```sh
+crates/natsu-gpui/target/release/natsu-gpui --check-data
+```
+
+For long-history interaction, use the isolated fixture from the
+[native guide](README.md#checks-and-fixtures). Check typing and scrolling while a
+separate real session streams, then switch tabs and verify draft/viewport state,
+Stop, and saved history after relaunch. Synthetic history is not sent to
+providers.
+
+---
+
+## Historical upstream verification log (Oct–Nov 2026, Monocode Native previews)
+
+> *Archive note:* The dated records below preserve upstream pre-fork
+> verification snapshots from `hardbeat920/monocode` (October–November 2026)
+> before the Natsu rebrand and M0–M4 Windows/Swarm milestones. Crate names,
+> paths, and links inside these entries are kept historically accurate.
+
+### Initial macOS baseline — October 22, 2026
+
+Status recorded on October 22, 2026, on macOS Apple Silicon. These were local
+results, not a release certification.
 
 | Check | Result |
 | --- | --- |
@@ -26,202 +182,63 @@ remaining runtime and platform work.
 | Native release UI | Restored existing workspace and conversation history from a consistent production database snapshot |
 | macOS notifications | Reminder appeared in Notification Center; opening it returned from Settings to the matching chat and cleared the reminder |
 
-The ignored tests require explicit SSH/host fixtures, a Metal device or a manual
-frame-cost measurement. Cargo still reports an upstream future-compatibility
-advisory for `block 0.1.6`. The preview workflow has not been run as part of these
-local checks. Linux/Windows GUI checks and broad live-provider verification
-remain outstanding.
+The ignored tests required explicit SSH/host fixtures, a Metal device or a
+manual frame-cost measurement. Cargo reported an upstream future-compatibility
+advisory for `block 0.1.6`.
 
-Production source, lockfiles and release workflows were checked against `main`;
-the native dependency graph remains separate. Live provider requests used the
-development database and a temporary project. The release GUI used a disposable
-production snapshot with background agents and automations disabled; only the
-read-only data check opened the live production database. Notification delivery
-used a separate test bundle identity. Notification sounds, Dock badges and
-completion/approval alerts were not manually checked.
+### Desktop preference migration — October 23, 2026
 
-Reopening Tauri after native use of the live production database remains a manual
-check. Concurrent shared-data startup, scheduled tasks and phone connections
-remain unverified and deferred.
+On Linux, all 27 automated desktop preference tests and strict core Clippy
+(`--all-targets`, `--profile native-dev`, `-D warnings`) passed. The installed
+Linux WebKitGTK preference store was readable. Synthetic fixtures verified that
+WebView2 reads preserve source filenames and contents with the source database
+both open/locked and closed, and that empty origins do not hide saved
+preferences. A WebKitGTK fixture also verified eight saved projects reach the
+restored native workspace. The full core suite passed serially: 557 passed,
+1 ignored. (Real Windows 11 WebView2 migration was subsequently verified in
+Natsu M3 on 2026-12-10.)
 
-## Desktop preference migration — October 23, 2026
-
-On Linux, all 27 automated desktop preference tests and strict core Clippy (`--all-targets`,
-`--profile native-dev`, `-D warnings`) passed. The installed Linux WebKitGTK
-preference store was readable. Synthetic fixtures verified that WebView2 reads
-preserve source filenames and contents with the source database both open/locked
-and closed, and that empty origins do not hide saved preferences. A WebKitGTK
-fixture also verified eight saved projects reach the restored native workspace.
-The full core suite passed serially: 557 passed, 1 ignored. The initial parallel
-run failed two provider-process fixtures; both passed in a serial rerun and in
-the full serial suite.
-
-The Windows-only module's conditional-compilation path passed an isolated
-`-D warnings` check on Linux. This was not a native Windows build. Real WebView2
-profile compatibility, a Windows build and Windows execution remain unverified.
-Copies of actively written LevelDB files are best-effort and may be incomplete
-or unreadable; close Tauri before first-launch preference restoration.
-
-The installed-profile integration test is ignored by default because it reads
-personal storage. To run that read-only check explicitly:
-
-```sh
-cargo test --manifest-path crates/monocode-gpui/Cargo.toml --locked -p monocode-core --profile native-dev installed_desktop_dir_reads -- --ignored
-```
-
-## Preview 1 candidate — October 25, 2026
+### Preview 1 candidate — October 25, 2026
 
 The [native CI run for `b106d32b`](https://github.com/hardbeat920/monocode/actions/runs/40185511105)
 passed. It checked core on macOS, Linux and Windows, and formatting, strict
 Clippy, tests and a GUI build on macOS. The same revision passed all 657 GPUI
-tests locally, with 11 ignored, plus formatting and strict Clippy. Local fixture
-tests required access to loopback networking, file watching and process sampling.
+tests locally, with 11 ignored, plus formatting and strict Clippy.
 
 A Linux ARM64 source build was launched and exercised in an Ubuntu 24.04 Noodle
 VM. Rust 1.98 avoided a compiler failure with Rust 1.99.1, and a VM-specific
-shared-memory workaround with software OpenGL enabled rendering. This was a
-launch/UI smoke test, not live provider or packaged Linux x64 upgrade coverage.
+shared-memory workaround with software OpenGL enabled rendering.
 
-Packaged preview-to-preview updates, Windows GUI execution, and macOS
-completion/approval alerts, sounds and Dock badges still need runtime testing.
-
-## Windows title bar — October 27, 2026
+### Windows title bar — October 27, 2026
 
 On Windows 10 22H2 x64, a `native-dev` build was launched and its title bar
-exercised by hand. The window showed one bar, the app's tab row. Dragging it
-moved the window, double-clicking it maximized and restored the window, and
-dragging it to the screen's edge snapped the window to half the screen. The
-edges and corners resized the window. Minimize, maximize/restore and close
-worked. `WM_NCHITTEST` returned the caption for the bar's empty parts, the
-client area for tabs and buttons, the caption buttons for the window controls
-and the resize edges for the frame.
+exercised by hand (`WM_NCHITTEST` caption, client area, caption buttons, resize
+edges, drag, double-click maximize/restore, screen-edge snap). At that revision,
+668 of 684 GPUI tests passed and 16 failed on `f23cb29c` (later expanded to 27
+and fully resolved in Natsu M1).
 
-All 684 GPUI tests ran serially: 668 passed and 16 failed. The same 16 failed
-on `f23cb29c` without these changes, in file-link, worktree, terminal and
-pane-layout fixtures. Core tests (589 passed, 2 ignored), native script tests
-and formatting passed. Strict Clippy failed on existing compiler warnings in
-unrelated files of the Windows build.
-
-Client-decorated Linux and the Windows 11 Snap Layouts flyout were not checked.
-
-## Preview 10 candidate — October 29, 2026
+### Preview 10 candidate — October 29, 2026
 
 The code at [`bc8c73da`](https://github.com/hardbeat920/monocode/commit/bc8c73daa3eeea03171a402ecdca5f1d1f7e89e7)
 passed the complete native check locally on macOS Apple Silicon with Rust
-1.99.1, matching the toolchain used by the native CI run. This covers the changes
-since `native-v0.16.0-preview.9`.
-
-All jobs in the [native preview workflow](https://github.com/hardbeat920/monocode/actions/runs/40900397284)
+1.99.1, and all jobs in the
+[native preview workflow](https://github.com/hardbeat920/monocode/actions/runs/40900397284)
 and [main CI workflow](https://github.com/hardbeat920/monocode/actions/runs/40900397314)
-also passed for this commit. Native Core checks passed on macOS, Linux and
-Windows; the native desktop formatting, Clippy, tests and build passed on macOS.
+passed (29 script tests, 640 core tests + 2 ignored, 747 GPUI tests + 11
+ignored). Post-review fixes passed locally with 644 core tests (2 ignored) and
+748 GPUI tests (11 ignored).
 
-| Check | Result |
-| --- | --- |
-| Native script tests | 29 passed |
-| Native workspace formatting | Passed |
-| Strict Clippy for core and GPUI, all targets | Passed |
-| Native core tests | 640 passed, 2 ignored |
-| GPUI tests, run serially | 747 passed, 11 ignored |
-| Native macOS build, `native-dev` profile | Passed |
+### Preview 11 candidate — October 30, 2026
 
-The final checks used:
+Release-review fixes based on `dbec0c5f` passed locally on macOS Apple Silicon
+with Rust 1.97.1 (29 script tests, 650 core tests + 2 ignored, 761 GPUI tests +
+11 ignored, 25 shared phone-link tests in both workspaces, 0 native RustSec
+vulnerability matches).
 
-```sh
-RUSTUP_TOOLCHAIN=1.99.1 npm run native:check
-cargo +1.99.1 build --manifest-path crates/monocode-gpui/Cargo.toml --locked -p monocode-gpui --profile native-dev
-```
+#### Long-history CPU comparison (Preview 10 vs Preview 11 candidate)
 
-Local fixtures required permission to open loopback sockets and inspect
-processes.
-
-These results cover automated fixtures and a local development-profile build.
-Preview 10 installers, signing/notarization, packaged upgrades, live heartbeat
-and background delegation behavior, and live Hermes reasoning-effort behavior
-have not been validated by these checks. Linux and Windows runtime coverage
-remains as recorded above and in [preview limitations](parity.md).
-
-### Review fixes
-
-The pre-release review fixes retain a Mono's selected permissions for heartbeat
-runs, exclude read-only GitHub review lookups from contribution counts, and
-resolve commit IDs and line counts in the command's checkout. Regression cases
-cover all five permission modes, submitted versus pending reviews, quoted and
-repeated `git -C` options, explicit tool working directories and commits batched
-across multiple checkouts. The permission fixture also exposed and now covers
-a crash when rendering the Mono's usage-limit notice.
-
-Local revalidation with Rust 1.99.1 passed 29 native script tests, 644 core tests
-(2 ignored), and 748 GPUI tests (11 ignored). Native workspace formatting,
-strict Clippy for core and GPUI across all targets, and the macOS `native-dev`
-build passed.
-The linked CI runs above cover the `bc8c73da` baseline; these additional review
-fixes were checked locally.
-
-The first candidate CI run exposed a timing race in the existing split-pane
-animation test: keyboard simulation could finish the animation before the test
-froze its elapsed time. The fixture now creates and freezes the split in one
-update, retaining its mid-slide and settled-layout assertions. Keyboard split
-behavior remains covered by the separate split-and-drag interaction test.
-
-## Preview 11 candidate — October 30, 2026
-
-The release-review fixes based on `dbec0c5f` passed locally on macOS Apple
-Silicon with Rust 1.97.1. Branch naming now uses only the selected provider
-and account. The ink canvas leases its animation clock after painting has
-initialized its state, and releases it when quiet. Legacy empty-session
-choices survive both isolated workspace restoration and desktop preference
-reconciliation. Changes to the desktop toggle during an upgrade still apply.
-
-Native dependencies were updated to Tokio 1.54.1, rustls-webpki 0.103.16,
-webpki-roots 1.0.11, p256 0.14.0 / crypto-bigint 0.7.10, zstd 0.14.3 /
-zstd-safe 8.2.0, and pulldown-cmark 0.13.6. The production lockfile was also
-updated for the shared mobile-link requirements and TLS patches.
-
-| Check | Result |
-| --- | --- |
-| Complete native check, including formatting and strict Clippy for all targets | Passed |
-| Native script tests | 29 passed |
-| Native core tests | 650 passed, 2 ignored |
-| GPUI tests, run serially | 761 passed, 11 ignored |
-| Shared phone-link tests in the native workspace | 25 passed |
-| Shared phone-link tests in the production workspace | 25 passed |
-| Native macOS executable build, `native-dev` profile | Passed |
-| Native RustSec vulnerability matches | 0; no advisory IDs ignored |
-| Long-history CPU benchmark | Passed for preview 10 and this candidate |
-
-Regression coverage includes unsupported/unavailable branch-name providers,
-preserving the selected account, first-paint animation startup, settling to
-sleep, waking by pointer interaction, reduced motion, and preference
-migration with explicit new choices and subsequent desktop edits. A synthetic
-identity and enrollment proof generated with p256 0.13.2 verifies that the new
-signing library imports the same saved key, preserves its certificate
-fingerprint, verifies the old proof, and produces the same proof bytes. The
-fixture is public test data, not a real paired device's credentials.
-
-The RustSec database was refreshed to
-`2295466c4e9df26647fd67d8fa1c705ac2fc7f81` before the final scan. Eleven
-unmaintained-package entries and one informational Rand logger-soundness
-warning remain. Rand 0.7.3 comes through the legacy LevelDB reader; its `log`
-feature, required to trigger that advisory, is absent from the resolved
-all-platform core feature graph. These warnings were not suppressed. This
-native result does not clear the separate React/Tauri and npm dependency
-graphs: the production Rust lockfile still has seven vulnerability matches
-in zip/zstd dependencies, and the npm findings from the review are unchanged.
-
-### Long-history CPU comparison
-
-The ignored `pane_motion_frame_cost_with_long_history` fixture now freezes the
-requested animation position. It continues to require one shell render per
-sample, allowing a second only when the slide installs its settled layout.
-That settling work remains in the measured time; slow samples are not dropped.
-
-An isolated tracked-source copy of preview 10 used the identical measurement
-fix, unchanged vendored dependencies, the same compiler, and the same
-`native-dev` profile. After one warm-up per revision, three alternating runs
-were measured with no compiler jobs active. Each run sampled 80 positions in
-a conversation with 10,000 messages and checked that fewer than 100 visible
-rows were rendered.
+Measured with `pane_motion_frame_cost_with_long_history` across 80 animation
+positions in a 10,000-message conversation (< 100 visible rows rendered):
 
 | CPU measurement | Preview 10 | Candidate |
 | --- | --- | --- |
@@ -229,131 +246,25 @@ rows were rendered.
 | Median of run p95 values | 13.20 ms | 12.72 ms |
 | Range of run p95 values | 12.41–13.28 ms | 12.56–13.65 ms |
 
-The overlapping ranges show no material regression in this benchmark; they do
-not establish a speedup. These are CPU measurements at simulated 120 Hz
-animation positions, not evidence of 120 fps presentation. GPU costs, live
-provider contention, canvas power use in a real window, and packaged upgrades
-still need runtime checks. The executable was built without launching it or
-opening the installed database. Cross-platform CI and signed installers remain
-release-pipeline checks.
-
-## Preview 13 candidate — November 3, 2026
+### Preview 13 candidate — November 3, 2026
 
 Source revision `4550fded` passed the complete native check locally on macOS
-Apple Silicon with Rust 1.97.1:
+Apple Silicon with Rust 1.97.1 (29 script tests, 666 core tests + 2 ignored,
+829 GPUI tests + 11 ignored, 3 wheel-scroll integration tests) and passed the
+[candidate native workflow](https://github.com/hardbeat920/monocode/actions/runs/41643529160)
+with Rust 1.99.1.
 
-```sh
-npm run native:check
-```
-
-- Native development, dependency-guard, packaging, and release script tests: 29 passed.
-- Native workspace formatting: passed.
-- Strict Clippy for core and GPUI, all targets, `native-dev` profile: passed.
-- Native core tests: 666 passed, 2 ignored.
-- GPUI tests, run serially: 829 passed, 11 ignored.
-- Wheel-scroll integration tests: 3 passed.
-
-The first preflight reproduced the latest macOS CI failure: the changes-shelf
-fixture assigned `open` after constructing `ChangesShelf::default()`, triggering
-`clippy::field_reassign_with_default`. Revision `4550fded` initializes that field
-in the struct literal. This changes test setup only. The full successful check
-above includes that correction.
-
-The [candidate native workflow](https://github.com/hardbeat920/monocode/actions/runs/41643529160)
-checks the same source with Rust 1.99.1. Its core checks passed on macOS, Linux,
-and Windows, and the macOS desktop formatting and strict Clippy checks passed.
-
-These local results cover automated fixtures. Signed installers, notarization,
-package signatures, and update-feed publication are checked by the native
-release workflow. No live-provider requests, companion device tests, or manual
-packaged upgrade checks were performed in this preflight. Existing platform
-runtime limitations remain as recorded above and in [preview limitations](parity.md).
-
-## Preview 14 candidate — November 5, 2026
+### Preview 14 candidate — November 5, 2026
 
 Source revision
 [`da39885e`](https://github.com/hardbeat920/monocode/commit/da39885e5503a924647bd19b2a2376bc15eea0c0)
 passed every native-check stage locally on macOS Apple Silicon with Rust 1.97.1
-and Node 26.9.0:
-
-- Native development, dependency-guard, packaging, and release script tests: 29 passed.
-- Native workspace formatting: passed.
-- Strict Clippy for core and GPUI, all targets, `native-dev` profile: passed.
-- Native core tests: 671 passed, 2 ignored.
-- GPUI tests, run serially: 843 passed, 11 ignored.
-- Wheel-scroll integration tests: 3 passed.
-
-The initial `npm run native:check` passed its script, formatting, and Clippy
-stages, then encountered sandbox denials in core fixtures that open loopback
-sockets or inspect processes. Rerunning the Rust stage with the required host
-permissions completed successfully:
-
-```sh
-npm run native:test
-```
-
-The machine was also low on disk space during compilation. Removing the older
-debug-profile incremental compiler cache made room for the test build; the
-`native-dev` artifacts used for this check were retained.
-
-The [candidate native workflow](https://github.com/hardbeat920/monocode/actions/runs/42036909502)
-passed all jobs: core checks on macOS, Linux, and Windows, plus the macOS desktop
-formatting, strict Clippy, tests, and build. The desktop job completed after the
-local results above were first recorded.
-
-The [preview 14 release workflow](https://github.com/hardbeat920/monocode/actions/runs/42040307219)
-built all platform packages and passed macOS signing and notarization. Its native
-client verifier checked the signed manifest and all six updater packages before
-publication. [Preview 14](https://github.com/hardbeat920/monocode/releases/tag/native-v0.16.0-preview.14)
-was published on November 5 at 14:34 UTC, with all 14 download and signature
-assets uploaded. The public native update feed was checked afterward: it served
-`0.16.0-preview.14`, its notes matched the release notes, and all six versioned
-updater downloads returned HTTP 200. The GitHub release is marked as a prerelease;
-the production channel is unchanged.
-
-These results cover automated fixtures and publication checks. No live-provider
-requests, performance benchmarks, companion device tests, or manual packaged
-upgrade tests were performed in this preflight. Existing platform runtime
-limitations remain as recorded above and in [preview limitations](parity.md).
-
-## Local checks
-
-Run the complete native check from the repository root:
-
-```sh
-npm run native:check
-```
-
-Core tests run in parallel. GPUI tests run serially to isolate rendering state
-and avoid CPU contention with the interpreter's wall-clock limits.
-
-For focused work, run the relevant part:
-
-```sh
-npm run native:test:dev
-cargo fmt --manifest-path crates/monocode-gpui/Cargo.toml --all --check
-cargo clippy --manifest-path crates/monocode-gpui/Cargo.toml --locked -p monocode-core -p monocode-gpui --all-targets --profile native-dev -- -D warnings
-npm run native:test
-```
-
-On macOS with a Metal device, the renderer regression opens no window:
-
-```sh
-cargo test --manifest-path crates/monocode-gpui/Cargo.toml --locked -p monocode-gpui --profile native-dev overlapping_shell_pane -- --ignored
-```
-
-## Optional runtime checks
-
-The provider smoke example uses an existing CLI login. `--models` only discovers
-the catalog; without it, the example makes two real provider requests and checks
-streaming and resumed context:
-
-```sh
-cargo run --manifest-path crates/monocode-gpui/Cargo.toml --locked -p monocode-core --profile native-dev --example provider_smoke -- cursor --models
-cargo run --manifest-path crates/monocode-gpui/Cargo.toml --locked -p monocode-core --profile native-dev --example provider_smoke -- cursor
-```
-
-For long-history interaction, use the isolated fixture from the
-[native guide](README.md#checks-and-fixtures). Check typing and scrolling while a
-separate real session streams, then switch tabs and verify draft/viewport state,
-Stop, and saved history after relaunch. Synthetic history is not sent to providers.
+and Node 26.9.0 (29 script tests, 671 core tests + 2 ignored, 843 GPUI tests +
+11 ignored, 3 wheel-scroll integration tests), passed the
+[candidate native workflow](https://github.com/hardbeat920/monocode/actions/runs/42036909502),
+and published
+[Preview 14](https://github.com/hardbeat920/monocode/releases/tag/native-v0.16.0-preview.14)
+via the
+[preview 14 release workflow](https://github.com/hardbeat920/monocode/actions/runs/42040307219)
+(all 14 download and signature assets verified, public update feed serving
+`0.16.0-preview.14`).

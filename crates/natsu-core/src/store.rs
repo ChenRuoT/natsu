@@ -20,6 +20,7 @@ mod side_threads;
 mod teams;
 pub use teams::{validate_id as validate_team_id, MAX_SWARM_STATE};
 mod thread_files;
+mod usage_turns;
 mod worktree_removals;
 use crate::transcript::{Row, Transcript};
 pub use edit::EditSnapshot;

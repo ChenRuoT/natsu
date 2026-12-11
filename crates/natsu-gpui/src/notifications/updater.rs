@@ -262,7 +262,7 @@ impl Updater {
                         this.phase = Phase::Available;
                         this.message = Some(error.clone());
                         cx.emit(Event::Error(tr_fmt(
-                            "The update was installed. Reopen Natsu Native to finish: {error}",
+                            "The update was installed. Reopen Natsu to finish: {error}",
                             &[("error", &error)],
                         )));
                         this.changed(cx);
@@ -413,7 +413,7 @@ pub(crate) fn row(entity: Entity<Updater>, cx: &App) -> gpui::AnyElement {
         );
     if available {
         button = button
-            .aria_label(tr("Install the available Natsu Native update"))
+            .aria_label(tr("Install the available Natsu update"))
             .cursor_pointer()
             .hover(|s| s.bg(accent_color().opacity(0.2)))
             .on_click(move |_, _, cx| action.update(cx, |updater, cx| updater.install(cx)));

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { nativeManifest, nativeTargets } from "./native-release.mjs";
-import { previewVersion } from "./package-native.mjs";
+import { releaseVersion } from "./package-native.mjs";
 
 const artifacts = nativeTargets.map((target) => ({
   target,
@@ -19,8 +19,8 @@ function manifest(changes = {}) {
 
 test("all native architectures and installation types have isolated versioned URLs", () => {
   const result = manifest();
-  assert.equal(result.app_id, "com.chenruot.natsu.gpui");
-  assert.equal(result.channel, "native-preview");
+  assert.equal(result.app_id, "com.chenruot.natsu");
+  assert.equal(result.channel, "stable");
   assert.deepEqual(
     Object.keys(result.platforms).sort(),
     [...nativeTargets].sort(),
@@ -28,7 +28,7 @@ test("all native architectures and installation types have isolated versioned UR
   for (const artifact of Object.values(result.platforms)) {
     assert.match(
       artifact.url,
-      /^https:\/\/dl\.example\.test\/native-preview\/0\.16\.0-preview\.2\//,
+      /^https:\/\/dl\.example\.test\/stable\/0\.16\.0-preview\.2\//,
     );
     assert.ok(artifact.url.includes("%20"));
   }
@@ -64,15 +64,18 @@ test("duplicate targets, unsigned packages and path traversal are refused", () =
     );
   }
 });
-test("production tags and insecure download bases cannot create native releases", () => {
+test("final and prerelease versions publish; tags and malformed versions do not", () => {
+  for (const version of ["0.2.0", "0.2.0-alpha.1", "0.2.0-beta.3", "0.2.0-rc.1"])
+    assert.equal(manifest({ version }).version, version);
   for (const version of [
-    "0.16.0",
     "v0.16.0",
     "native-v0.16.0-preview.1",
-    "0.16.0-beta.1",
+    "0.16.0-nightly.1",
+    "0.16.0-beta",
     "0.16.0-preview.1/../latest.json",
+    undefined,
   ]) {
-    assert.throws(() => manifest({ version }), /native preview version/);
+    assert.throws(() => manifest({ version }), /Natsu release version/);
   }
   for (const baseUrl of [
     "http://dl.example.test",
@@ -82,7 +85,14 @@ test("production tags and insecure download bases cannot create native releases"
     assert.throws(() => manifest({ baseUrl }), /HTTPS URL/);
   }
 });
-test("preview sequence fits native Windows version resources", () => {
-  assert.equal(previewVersion("0.16.0-preview.12").windows, "0.16.0.12");
-  assert.throws(() => previewVersion("0.16.0-preview.65536"));
+test("versions fit Windows version resources and sort below finals in dpkg and rpm", () => {
+  assert.equal(releaseVersion("0.16.0-preview.12").windows, "0.16.0.12");
+  assert.equal(releaseVersion("0.2.0").windows, "0.2.0.0");
+  assert.throws(() => releaseVersion("0.16.0-preview.65536"));
+  assert.equal(releaseVersion("0.2.0-alpha.3").debian, "0.2.0~alpha.3");
+  assert.equal(releaseVersion("0.2.0").debian, "0.2.0");
+  assert.equal(releaseVersion("0.2.0-rc.1").rpmRelease, "0.rc.1");
+  assert.equal(releaseVersion("0.2.0").rpmRelease, "1");
+  assert.equal(releaseVersion("0.2.0").prerelease, false);
+  assert.equal(releaseVersion("0.2.0-beta.2").prerelease, true);
 });

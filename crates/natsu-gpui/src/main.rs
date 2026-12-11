@@ -222,20 +222,18 @@ fn claim_database(
         Ok(Acquired::First(instance)) => Some(instance),
         Ok(Acquired::Running(running)) => {
             if fixtures {
-                eprintln!(
-                    "Natsu Native is already running with this database; no fixtures were added."
-                );
+                eprintln!("Natsu is already running with this database; no fixtures were added.");
             }
             match running.hand_off(&Launch { cwd }) {
                 Ok(()) => std::process::exit(0),
                 Err(HandOffError::NoAnswer(error)) => {
                     eprintln!(
-                        "Natsu Native is already running with {} but did not respond: {error}",
+                        "Natsu is already running with {} but did not respond: {error}",
                         database.display()
                     );
                     init_early_locale(database);
                     alert::inform(
-                        tr("Natsu Native is already running"),
+                        tr("Natsu is already running"),
                         tr(
                             "It did not respond. Close it from the taskbar or Task Manager, then open it again.",
                         ),
@@ -244,12 +242,12 @@ fn claim_database(
                 }
                 Err(HandOffError::Refused(error)) => {
                     eprintln!(
-                        "Natsu Native is already running with {} and refused this launch: {error}",
+                        "Natsu is already running with {} and refused this launch: {error}",
                         database.display()
                     );
                     init_early_locale(database);
                     alert::inform(
-                        tr("Natsu Native is already running"),
+                        tr("Natsu is already running"),
                         &tr_fmt(
                             "It could not take this launch: {error}",
                             &[("error", &error)],
@@ -261,7 +259,7 @@ fn claim_database(
         }
         // Starting matters more than the lock.
         Err(error) => {
-            eprintln!("Cannot check for another Natsu Native: {error}");
+            eprintln!("Cannot check for another Natsu: {error}");
             None
         }
     }
@@ -274,7 +272,7 @@ fn guard_desktop_database(database: &Path) {
     let mut localized = false;
     while let Some(desktop) = natsu_core::instance::desktop_conflict(database) {
         eprintln!(
-            "Natsu{} is running and uses {}; quit it before starting Natsu Native.",
+            "The previous version of Natsu{} is running and uses {}; quit it before starting this one.",
             desktop
                 .pid
                 .map(|pid| format!(" (pid {pid})"))
@@ -398,7 +396,11 @@ fn main() {
         .first()
         .is_some_and(|arg| arg == "--version" || arg == "-V")
     {
-        println!("Natsu Native {}", notifications::updater::version());
+        println!(
+            "{} {}",
+            natsu_core::app_update::APP_NAME,
+            notifications::updater::version()
+        );
         return;
     }
     if cli_args.first().is_some_and(|a| a == "visual-mcp") {
@@ -660,7 +662,7 @@ fn main() {
             // One AppUserModelID for the process, the same one toasts use,
             // so the taskbar groups the window with its notifications.
             #[cfg(windows)]
-            cx.set_app_identity(natsu_core::app_update::APP_ID, "Natsu Native");
+            cx.set_app_identity(notifications::SHELL_APP_ID, notifications::SHELL_APP_NAME);
             cx.set_global(title_raster);
             image_memory::init(cx);
             memory_log::start(cx);
@@ -705,13 +707,13 @@ fn main() {
                         .wayland_decorations(cx.compositor_name()),
                     // Linux desktops match this to the .desktop file's
                     // StartupWMClass to show the app icon.
-                    app_id: Some("com.chenruot.natsu.gpui".into()),
+                    app_id: Some(notifications::SHELL_APP_ID.into()),
                     window_background: theme::window_backdrop(true),
                     // GPUI owns the custom chrome. AppKit must not reinterpret
                     // its controls as native titlebar double-click/drag gestures.
                     app_owns_titlebar_drag: cfg!(target_os = "macos"),
                     titlebar: Some(TitlebarOptions {
-                        title: Some("Natsu Native".into()),
+                        title: Some(natsu_core::app_update::APP_NAME.into()),
                         // Windows also drops its caption: the app's drag areas
                         // hit-test as the caption and the frame still resizes.
                         appears_transparent: cfg!(any(target_os = "macos", target_os = "windows")),

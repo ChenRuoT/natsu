@@ -31,26 +31,25 @@ struct State {
     recent: HashMap<String, (Instant, u32)>,
 }
 
-/// Where the native app keeps its logs:
-/// - macOS: `~/Library/Logs/Natsu Native`
-/// - Windows: `%LOCALAPPDATA%\com.chenruot.natsu.gpui\logs` (the GPUI bundle
-///   id, so these never mix with the Tauri app's `com.chenruot.natsu\logs`)
-/// - Linux: `$XDG_STATE_HOME/natsu-native/logs`, else
-///   `~/.local/state/natsu-native/logs`
+/// Where the app keeps its logs (ADR-2: the desktop app's identity):
+/// - macOS: `~/Library/Logs/Natsu`
+/// - Windows: `%LOCALAPPDATA%\com.chenruot.natsu\logs`, next to the Tauri
+///   app's logs, which use other file names (`gpui.log` here)
+/// - Linux: `$XDG_STATE_HOME/natsu/logs`, else `~/.local/state/natsu/logs`
 pub(crate) fn log_dir() -> Option<PathBuf> {
     let env = |key: &str| std::env::var_os(key).filter(|value| !value.is_empty());
     #[cfg(target_os = "macos")]
-    let directory = PathBuf::from(env("HOME")?).join("Library/Logs/Natsu Native");
+    let directory = PathBuf::from(env("HOME")?).join("Library/Logs/Natsu");
     #[cfg(windows)]
     let directory = PathBuf::from(env("LOCALAPPDATA")?)
-        .join("com.chenruot.natsu.gpui")
+        .join(natsu_core::app_update::APP_ID)
         .join("logs");
     #[cfg(not(any(target_os = "macos", windows)))]
     let directory = env("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| env("HOME").map(|home| PathBuf::from(home).join(".local/state")))?
-        .join("natsu-native/logs");
+        .join("natsu/logs");
     Some(directory)
 }
 

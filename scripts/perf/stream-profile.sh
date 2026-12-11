@@ -11,7 +11,7 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-app=${1:-"/Applications/Natsu Native.app/Contents/MacOS/natsu-gpui"}
+app=${1:-"/Applications/Natsu.app/Contents/MacOS/natsu-gpui"}
 seconds=${2:-30}
 profiler=${NATSU_PROFILER:-"$HOME/code/mono-perf-chip/dist/Natsu Performance.app/Contents/MacOS/NatsuPerformance"}
 replay="$here/fake-claude-stream.py"

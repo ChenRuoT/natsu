@@ -253,7 +253,7 @@ impl Shell {
             );
             drop(window.prompt(
                 gpui::PromptLevel::Info,
-                "Natsu Native",
+                "Natsu",
                 Some(&detail),
                 &[tr("OK")],
                 cx,

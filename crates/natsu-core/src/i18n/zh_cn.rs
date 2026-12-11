@@ -8,6 +8,7 @@ mod conversation;
 mod monos;
 mod settings;
 mod shell;
+mod statistics;
 mod swarm;
 mod workspace;
 
@@ -22,4 +23,5 @@ pub(super) const TABLES: &[&[(&str, &str)]] = &[
     conversation::ENTRIES,
     changes::ENTRIES,
     swarm::ENTRIES,
+    statistics::ENTRIES,
 ];

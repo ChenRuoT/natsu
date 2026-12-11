@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { packageNative, runStapler } from "./package-native.mjs";
 
 test(
-  "Mac preview packaging checks notarization, preserves preview identity and emits both download and updater packages",
+  "Mac packaging checks notarization, takes over the Natsu identity and emits both download and updater packages",
   { skip: process.platform === "win32" },
   async (t) => {
     const directory = await mkdtemp(
@@ -28,7 +28,7 @@ test(
     const binary = join(release, "natsu-gpui");
     await writeFile(
       binary,
-      "#!/bin/sh\nprintf 'Natsu Native 0.16.0-preview.2\\n'\n",
+      "#!/bin/sh\nprintf 'Natsu 0.16.0-preview.2\\n'\n",
     );
     await chmod(binary, 0o755);
     const fakeTool = `#!/usr/bin/env node
@@ -132,7 +132,7 @@ if (name === 'xcrun' && args[0] === 'stapler' && process.env.NATIVE_TEST_STAPLER
       "Applications symlink is not traversed",
     );
     const plist = await readFile(
-      join(release, "Natsu Native.app/Contents/Info.plist"),
+      join(release, "Natsu.app/Contents/Info.plist"),
       "utf8",
     );
     assert.ok(
@@ -143,10 +143,10 @@ if (name === 'xcrun' && args[0] === 'stapler' && process.env.NATIVE_TEST_STAPLER
     assert.ok(plist.includes("<key>CFBundleVersion</key><string>2</string>"));
     assert.ok(
       plist.includes(
-        "<key>NatsuNativeVersion</key><string>0.16.0-preview.2</string>",
+        "<key>NatsuVersion</key><string>0.16.0-preview.2</string>",
       ),
     );
-    assert.ok(plist.includes("<string>com.chenruot.natsu.gpui</string>"));
+    assert.ok(plist.includes("<key>CFBundleIdentifier</key><string>com.chenruot.natsu</string>"));
     for (const action of ["staple", "validate"]) {
       await t.test(
         `${action} recovers from ticket-service failures`,
@@ -220,7 +220,7 @@ if (name === 'xcrun' && args[0] === 'stapler' && process.env.NATIVE_TEST_STAPLER
     );
     await writeFile(
       binary,
-      "#!/bin/sh\nprintf 'Natsu Native 0.16.0-preview.3\\n'\n",
+      "#!/bin/sh\nprintf 'Natsu 0.16.0-preview.3\\n'\n",
     );
     await assert.rejects(
       () =>
@@ -235,3 +235,37 @@ if (name === 'xcrun' && args[0] === 'stapler' && process.env.NATIVE_TEST_STAPLER
     );
   },
 );
+
+test("the Windows installer takes over the Tauri install and keeps app data", async () => {
+  const script = await readFile(
+    new URL("./native-installer.nsi", import.meta.url),
+    "utf8",
+  );
+  // Same folder, registry keys and shortcuts as the Tauri NSIS installer.
+  assert.match(script, /^InstallDir "\$LOCALAPPDATA\\Natsu"$/m);
+  assert.match(script, /^InstallDirRegKey HKCU "Software\\chenruot\\Natsu" ""$/m);
+  assert.match(script, /Uninstall\\Natsu"$/m);
+  assert.match(script, /CreateShortcut "\$SMPROGRAMS\\Natsu\.lnk"/);
+  // Waits for a running Tauri app (also an elevated one, which denies access
+  // to its mutex), then sets its executable aside, restoring it on failure.
+  assert.match(script, /com\.chenruot\.natsu-sim/);
+  assert.match(script, /StrCmp \$2 5 prompt closed/);
+  assert.match(script, /Rename "\$INSTDIR\\Natsu\.exe" "\$INSTDIR\\Natsu\.previous\.exe"/);
+  assert.match(script, /Rename "\$INSTDIR\\Natsu\.previous\.exe" "\$INSTDIR\\Natsu\.exe"/);
+  const failed = script.slice(script.search(/^\s*install_failed:/m));
+  assert.match(failed.slice(0, failed.indexOf("Abort")), /Call RestoreTauriProgram/);
+  // Tauri's files go only after natsu-gpui.exe is in place.
+  assert.ok(
+    script.indexOf("Call FinishTauriRemoval") >
+      script.indexOf('Rename "$INSTDIR\\natsu-gpui.next.exe"'),
+  );
+  // Self-update relaunch.
+  assert.match(script, /\/UPDATEPID=/);
+  // The app data the native app imports from is never removed.
+  for (const line of script.split(/\r?\n/))
+    if (/^\s*(Delete|RMDir)\b/.test(line))
+      assert.doesNotMatch(line, /\$APPDATA|com\.chenruot\.natsu|EBWebView/, line);
+  // "Natsu Native" survives only in the preview cleanup.
+  for (const line of script.split(/\r?\n/).filter((l) => l.includes("Natsu Native")))
+    assert.match(line, /PREVIEW_KEY|Natsu Native\.lnk/, line);
+});

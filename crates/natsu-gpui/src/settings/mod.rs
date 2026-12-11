@@ -12,6 +12,7 @@ mod pages;
 mod palettes;
 mod preferences;
 mod skill_document;
+pub(crate) mod usage_stats;
 pub(crate) use palettes::{PALETTES, palette};
 pub(crate) mod widgets;
 
@@ -260,6 +261,8 @@ pub(crate) struct SettingsView {
     accent_custom_open: bool,
     accent_anchor: AnchorSlot,
     mobile: pages::MobileState,
+    /// Settings › Statistics, made the first time it opens.
+    usage_stats: Option<Entity<usage_stats::UsageStats>>,
     _subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -415,6 +418,7 @@ impl SettingsView {
             accent_custom_open: false,
             accent_anchor: AnchorSlot::default(),
             mobile: pages::MobileState::default(),
+            usage_stats: None,
             _subscriptions: subscriptions,
         };
         this.watch_mobile(cx);
