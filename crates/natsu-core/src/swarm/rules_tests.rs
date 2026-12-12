@@ -388,9 +388,15 @@ fn writes_the_meter_member_turn_and_lead_wake_as_descriptions() {
     run.board_file = Some("/tmp/board.md".into());
     post_to(&mut run, "lead", &["tests"], "Cover the lexer");
     assert_eq!(
-        meter(&run, AT + 18 * 60_000),
+        meter_with_memory(&run, AT + 18 * 60_000, Default::default()),
         "[swarm] turn 3/10 · running: parser · stopped: tests · board #1 · 18m"
     );
+    let memory = crate::resources::MemoryUsage {
+        physical_percent: Some(64),
+        commit_percent: Some(96),
+        kernel_pressure: None,
+    };
+    assert!(meter_with_memory(&run, AT, memory).ends_with("memory: RAM 64%, commit 96%"));
     let context = TurnContext {
         now: AT,
         checkout: Some("/wt/tests"),

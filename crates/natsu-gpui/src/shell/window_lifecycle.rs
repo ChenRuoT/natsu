@@ -195,6 +195,11 @@ impl Shell {
         }
     }
 
+    /// Also covers turns between process launches and foreground terminal jobs.
+    pub(super) fn has_background_work(&self, cx: &App) -> bool {
+        !self.running_work(cx).is_empty()
+    }
+
     fn running_work(&self, cx: &App) -> Vec<String> {
         let mut names: Vec<_> = self
             .notification_chats(cx)
@@ -203,6 +208,12 @@ impl Shell {
             .filter(|chat| chat.responding() && !chat.summary.cwd.starts_with("remote://"))
             .map(|chat| chat.display_title())
             .collect();
+        names.extend(self.terminal_programs(cx));
+        names
+    }
+
+    pub(super) fn terminal_programs(&self, cx: &App) -> Vec<String> {
+        let mut names = Vec::new();
         let mut seen = HashSet::new();
         for terminal in self
             .terminals
@@ -214,7 +225,9 @@ impl Shell {
                 continue;
             }
             let terminal = terminal.read(cx);
-            if let Some(process) = &terminal.foreground {
+            if !terminal.exited
+                && let Some(process) = &terminal.foreground
+            {
                 names.push(format!("{} — {}", process, project_name(&terminal.cwd)));
             }
         }
@@ -400,6 +413,28 @@ impl Shell {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn terminal_programs_are_counted_once_and_ignore_closed_shells(cx: &mut TestAppContext) {
+        let (window, _, _) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                let terminal = cx.new(|cx| Terminal::new("C:/test/work".into(), cx));
+                terminal.update(cx, |t, _| {
+                    t.foreground = Some("compiler".into());
+                    t.exited = false;
+                });
+                shell
+                    .terminals
+                    .insert("work".into(), vec![terminal.clone()]);
+                shell.terminal_pane_views.insert(999, terminal.clone());
+                assert_eq!(shell.terminal_programs(cx), vec!["compiler — work"]);
+                assert!(shell.has_background_work(cx));
+                terminal.update(cx, |t, _| t.exited = true);
+                assert!(shell.terminal_programs(cx).is_empty());
+            })
+            .unwrap();
+    }
 
     #[gpui::test]
     fn quit_and_install_warn_for_background_work_and_cancel_safely(cx: &mut TestAppContext) {

@@ -364,6 +364,7 @@ pub struct Agent {
 }
 struct RegisteredChild {
     agent: Option<Agent>,
+    idle: bool,
     #[cfg(windows)]
     close_input: Option<Box<dyn FnOnce() + Send>>,
 }
@@ -386,14 +387,35 @@ pub fn owned_by<T>(session: i64, run: impl FnOnce() -> T) -> T {
     let _restore = Restore(OWNER.replace(Some(session)));
     run()
 }
-/// Live provider children that belong to a session.
-pub fn agents() -> Vec<Agent> {
+/// Cheap enough for the resource sampler. Parked CLI processes have no active turn.
+pub fn has_running_agents() -> bool {
     active()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .values()
-        .filter_map(|child| child.agent.clone())
-        .collect()
+        .any(|child| !child.idle && child.agent.is_some())
+}
+
+/// A single registry snapshot prevents a CLI changing turns from appearing
+/// both as running and parked. Only the first set is eligible for Stop.
+pub(crate) fn provider_inventory() -> (Vec<Agent>, Vec<Agent>) {
+    let mut running = Vec::new();
+    let mut parked = Vec::new();
+    for child in active().lock().unwrap_or_else(|e| e.into_inner()).values() {
+        if let Some(agent) = child.agent.clone() {
+            if child.idle {
+                parked.push(agent)
+            } else {
+                running.push(agent)
+            }
+        }
+    }
+    (running, parked)
+}
+
+/// Live provider children that belong to a running session.
+pub fn agents() -> Vec<Agent> {
+    provider_inventory().0
 }
 pub(crate) fn owner() -> Option<i64> {
     OWNER.get()
@@ -401,15 +423,14 @@ pub(crate) fn owner() -> Option<i64> {
 pub(crate) fn mark_idle(pid: u32, idle: bool) {
     let mut processes = active().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(slot) = processes.get_mut(&pid) {
-        slot.agent = if idle {
-            None
-        } else {
-            OWNER.get().map(|session| Agent {
+        slot.idle = idle;
+        if !idle {
+            slot.agent = OWNER.get().map(|session| Agent {
                 session,
                 pid,
                 identity: crate::resources::identity(pid),
-            })
-        };
+            });
+        }
     }
 }
 pub(crate) struct Registration(u32);
@@ -423,6 +444,7 @@ pub(crate) fn register(pid: u32) -> Registration {
         pid,
         RegisteredChild {
             agent,
+            idle: false,
             #[cfg(windows)]
             close_input: None,
         },

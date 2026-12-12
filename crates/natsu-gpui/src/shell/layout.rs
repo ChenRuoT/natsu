@@ -874,9 +874,9 @@ impl Shell {
         if let Some(m) = &self.monos {
             sessions.extend(m.read(cx).resource_sessions(cx));
         }
-        let content = self
-            .resources
-            .update(cx, |monitor, cx| monitor.dialog(&sessions, window, cx));
+        let content = self.resources.update(cx, |monitor, cx| {
+            monitor.dialog(&sessions, &self.terminal_programs(cx), window, cx)
+        });
         let viewport = window.viewport_size();
         let width = 420f32.min(viewport.width.as_f32() - 24.);
         let height = (self.resources.read(cx).measured_height().unwrap_or(240.) + 2.)

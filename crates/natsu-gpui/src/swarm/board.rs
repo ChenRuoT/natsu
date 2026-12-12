@@ -586,6 +586,19 @@ impl SwarmCard {
             "·".into_any_element(),
             minutes(now - run.started_at).into_any_element(),
         ];
+        if active && let Some(reading) = cx.try_global::<crate::resource_pressure::LatestMemory>() {
+            let text = reading.label();
+            if !text.is_empty() {
+                meter.push(
+                    div()
+                        .id("swarm-memory")
+                        .debug_selector(|| "swarm-memory".into())
+                        .when(reading.high(), |d| d.text_color(super::amber(1.)))
+                        .child(format!("· {text}"))
+                        .into_any_element(),
+                );
+            }
+        }
         if shared_folder(run) {
             meter.push(
                 div()
@@ -963,6 +976,55 @@ mod tests {
             ],
             ..Default::default()
         }
+    }
+
+    #[gpui::test]
+    fn active_board_tracks_published_memory_without_changing_the_run(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    let proposal = natsu_core::swarm::SwarmProposal::draft(
+                        "1",
+                        "C:/repo",
+                        None,
+                        "Plan it",
+                        Default::default(),
+                        vec![],
+                    );
+                    let mut card = SwarmCard::new("run".into(), proposal, cx);
+                    card.set_run(Some(run()), cx);
+                    card
+                })
+            })
+            .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("swarm-memory").is_none());
+        window
+            .update(visual, |_, _, cx| {
+                cx.set_global(crate::resource_pressure::LatestMemory(
+                    natsu_core::resources::MemoryUsage {
+                        physical_percent: Some(91),
+                        ..Default::default()
+                    },
+                ))
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("swarm-memory").is_some());
+        window
+            .update(visual, |card, _, cx| {
+                assert_eq!(card.run.as_ref().unwrap().limits.active, 3);
+                let mut finished = run();
+                finished.status = SwarmStatus::Finished;
+                card.set_run(Some(finished), cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("swarm-memory").is_none());
     }
 
     #[gpui::test]

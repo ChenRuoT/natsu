@@ -73,6 +73,7 @@ pub fn should_notify(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Target {
     Session(i64),
+    RunningWork,
     /// Preserve the due timestamp when clearing: stale clicks must never clear a
     /// newer reminder. The host must clear with Some(due_at) before opening.
     Reminder {
@@ -86,6 +87,7 @@ impl Target {
     pub fn tag(self, sequence: u64) -> String {
         match self {
             Self::Session(id) => format!("natsu-session:{id}:{sequence}"),
+            Self::RunningWork => "natsu-running-work".into(),
             Self::Reminder { session_id, due_at } => {
                 format!("natsu-reminder:{session_id}:{due_at}")
             }
@@ -94,6 +96,9 @@ impl Target {
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn from_tag(tag: &str) -> Option<Self> {
+        if tag == "natsu-running-work" {
+            return Some(Self::RunningWork);
+        }
         if let Some(rest) = tag.strip_prefix("natsu-session:") {
             let (id, sequence) = rest.split_once(':')?;
             sequence.parse::<u64>().ok()?;

@@ -11,10 +11,37 @@ unsafe extern "C" {
     fn mach_host_self() -> u32;
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MemoryUsage {
+    pub physical_percent: Option<u32>,
+    pub commit_percent: Option<u32>,
+    /// On macOS use the kernel's pressure signal, not an inferred RAM ratio.
+    pub kernel_pressure: Option<u32>,
+}
+
+impl MemoryUsage {
+    /// The same 1 / 2 / 4 levels macOS reports: normal, warning, critical.
+    pub fn pressure(self) -> Option<u32> {
+        let load = self.physical_percent.max(self.commit_percent);
+        self.kernel_pressure.or_else(|| {
+            load.map(|percent| match percent {
+                0..=89 => 1,
+                90..=94 => 2,
+                _ => 4,
+            })
+        })
+    }
+}
+
+#[cfg(any(windows, target_os = "linux", test))]
+fn percent(used: u64, limit: u64) -> Option<u32> {
+    (limit > 0).then(|| ((used as u128 * 100 / limit as u128).min(100)) as u32)
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Usage {
     pub cpu_percent: Option<f64>,
-    pub memory_pressure: Option<u32>,
+    pub memory: MemoryUsage,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -52,7 +79,7 @@ impl Pressure {
     /// Three high samples to enter, six healthy samples to recover, 60s cooldown.
     pub fn sample(&mut self, sample: Sample, now: Instant) {
         let cpu = sample.usage.cpu_percent.unwrap_or(0.);
-        let memory = sample.usage.memory_pressure.unwrap_or(0);
+        let memory = sample.usage.memory.pressure().unwrap_or(0);
         let reasons: Vec<_> = [
             (cpu >= 85.).then_some(Reason::Cpu),
             (memory >= 2).then_some(Reason::Memory),
@@ -170,6 +197,30 @@ pub fn usage() -> Usage {
             }
             *previous = Some(ticks);
         }
+        Usage {
+            cpu_percent,
+            memory: memory_usage(),
+        }
+    }
+    #[cfg(windows)]
+    {
+        win::usage()
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    Usage {
+        cpu_percent: None,
+        memory: memory_usage(),
+    }
+}
+
+/// A read for the Swarm meter must not reset the CPU sampler's baseline.
+pub fn memory_usage() -> MemoryUsage {
+    #[cfg(windows)]
+    {
+        win::memory_usage()
+    }
+    #[cfg(target_os = "macos")]
+    unsafe {
         let mut pressure: u32 = 0;
         let mut length = std::mem::size_of_val(&pressure);
         let ok = libc::sysctlbyname(
@@ -179,17 +230,38 @@ pub fn usage() -> Usage {
             std::ptr::null_mut(),
             0,
         ) == 0;
-        Usage {
-            cpu_percent,
-            memory_pressure: ok.then_some(pressure),
+        MemoryUsage {
+            kernel_pressure: ok.then_some(pressure),
+            ..Default::default()
         }
     }
-    #[cfg(windows)]
+    #[cfg(target_os = "linux")]
     {
-        win::usage()
+        std::fs::read_to_string("/proc/meminfo")
+            .map(|text| linux_memory_usage(&text))
+            .unwrap_or_default()
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    Usage::default()
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    MemoryUsage::default()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_memory_usage(text: &str) -> MemoryUsage {
+    let read = |name: &str| -> Option<u64> {
+        text.lines()
+            .find_map(|line| line.strip_prefix(name))?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()
+    };
+    let physical_percent = read("MemTotal:")
+        .zip(read("MemAvailable:"))
+        .and_then(|(total, available)| percent(total.saturating_sub(available), total));
+    MemoryUsage {
+        physical_percent,
+        ..Default::default()
+    }
 }
 
 /// Executable names of the live descendants of `root`, nearest first, so the
@@ -269,21 +341,55 @@ fn owner<'a>(pid: u32, processes: &HashMap<u32, Process>, roots: &'a [Agent]) ->
     None
 }
 
-fn verified_roots() -> Vec<Agent> {
-    process::agents()
+fn verified(roots: Vec<Agent>) -> Vec<Agent> {
+    roots
         .into_iter()
         .filter(|root| root.identity.is_some() && identity(root.pid) == root.identity)
         .collect()
 }
 
-/// Every live provider process and its descendants, busiest first. Blocking.
-pub fn processes() -> Result<Vec<OwnedProcess>, String> {
-    let roots = verified_roots();
-    if roots.is_empty() {
-        return Ok(Vec::new());
+fn verified_roots() -> Vec<Agent> {
+    verified(process::agents())
+}
+
+#[derive(Default)]
+pub struct RunningWork {
+    pub active: Vec<OwnedProcess>,
+    /// Idle clients are informational only; they must not target a new turn.
+    pub parked: Vec<OwnedProcess>,
+}
+
+pub fn running_work() -> Result<RunningWork, String> {
+    let (active, parked) = process::provider_inventory();
+    let (active, parked) = (verified(active), verified(parked));
+    if active.is_empty() && parked.is_empty() {
+        return Ok(RunningWork::default());
     }
     let processes = process_snapshot()?;
-    Ok(owned(&processes, &roots, identity))
+    let parked = parked
+        .iter()
+        .filter_map(|agent| {
+            let process = processes.get(&agent.pid)?;
+            Some(OwnedProcess {
+                pid: agent.pid,
+                identity: agent.identity.clone()?,
+                session: agent.session,
+                command: process.command.clone(),
+                cpu_percent: process.cpu,
+                memory_bytes: process.memory,
+                agent: true,
+            })
+        })
+        .collect();
+    Ok(RunningWork {
+        active: owned(&processes, &active, identity),
+        parked,
+    })
+}
+
+/// Every live provider process and its descendants, busiest first. Blocking.
+pub fn processes() -> Result<Vec<OwnedProcess>, String> {
+    Ok(running_work()?.active)
 }
 
 fn owned(
@@ -469,7 +575,10 @@ mod win {
             CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
             TH32CS_SNAPPROCESS,
         },
-        ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+        ProcessStatus::{
+            GetPerformanceInfo, GetProcessMemoryInfo, PERFORMANCE_INFORMATION,
+            PROCESS_MEMORY_COUNTERS,
+        },
         SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
         Threading::{
             GetProcessTimes, GetSystemTimes, OpenProcess, TerminateProcess,
@@ -538,18 +647,31 @@ mod win {
             }
             *previous = Some(now);
         }
-        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
-        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-        let ok = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
-        let level = match status.dwMemoryLoad {
-            0..=89 => 1,
-            90..=94 => 2,
-            _ => 4,
-        };
-        let memory_pressure = ok.then_some(level);
         Usage {
             cpu_percent,
-            memory_pressure,
+            memory: memory_usage(),
+        }
+    }
+
+    pub(super) fn memory_usage() -> MemoryUsage {
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        let physical_percent = (unsafe { GlobalMemoryStatusEx(&mut status) } != 0)
+            .then_some(status.dwMemoryLoad.min(100));
+
+        // MEMORYSTATUSEX's page-file fields can be process-limited. The
+        // performance counters give system-wide commit and limit in pages.
+        let mut perf: PERFORMANCE_INFORMATION = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32;
+        let commit_percent = if unsafe { GetPerformanceInfo(&mut perf, size) } != 0 {
+            percent(perf.CommitTotal as u64, perf.CommitLimit as u64)
+        } else {
+            None
+        };
+        MemoryUsage {
+            physical_percent,
+            commit_percent,
+            kernel_pressure: None,
         }
     }
 
@@ -661,10 +783,41 @@ mod tests {
         Sample {
             usage: Usage {
                 cpu_percent: Some(95.),
-                memory_pressure: Some(1),
+                memory: MemoryUsage {
+                    physical_percent: Some(60),
+                    ..Default::default()
+                },
             },
             stall_share: 0.,
         }
+    }
+
+    #[test]
+    fn memory_pressure_uses_either_limit_and_handles_missing_and_overflowing_counters() {
+        assert_eq!(percent(u64::MAX, u64::MAX), Some(100));
+        assert_eq!(percent(21, 20), Some(100));
+        assert_eq!(percent(15, 0), None);
+        for (ram, commit, level) in [
+            (Some(89), Some(89), Some(1)),
+            (Some(60), Some(90), Some(2)),
+            (Some(94), Some(10), Some(2)),
+            (Some(95), None, Some(4)),
+            (None, Some(96), Some(4)),
+            (None, None, None),
+        ] {
+            assert_eq!(
+                MemoryUsage {
+                    physical_percent: ram,
+                    commit_percent: commit,
+                    kernel_pressure: None
+                }
+                .pressure(),
+                level
+            );
+        }
+        let linux = linux_memory_usage("MemTotal: 1000 kB\nMemFree: 1 kB\nMemAvailable: 350 kB\n");
+        assert_eq!(linux.physical_percent, Some(65));
+        assert_eq!(linux_memory_usage("MemTotal: 5 kB").pressure(), None);
     }
 
     #[test]
@@ -682,7 +835,7 @@ mod tests {
         let middling = Sample {
             usage: Usage {
                 cpu_percent: Some(70.),
-                memory_pressure: None,
+                memory: MemoryUsage::default(),
             },
             stall_share: 0.,
         };
@@ -784,10 +937,45 @@ mod windows_tests {
     use super::*;
 
     #[test]
+    fn parked_provider_is_visible_but_not_a_stop_target_and_can_resume_for_another_session() {
+        let mut child = std::process::Command::new("more.com")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let registration = process::owned_by(42, || process::register(pid));
+        process::mark_idle(pid, true);
+        let parked = running_work().unwrap();
+        assert!(parked.active.iter().all(|row| row.pid != pid));
+        let idle = parked.parked.iter().find(|row| row.pid == pid).unwrap();
+        assert_eq!(idle.session, 42);
+        assert!(validate_tool(
+            pid,
+            &idle.identity,
+            &process_snapshot().unwrap(),
+            &verified_roots()
+        )
+        .is_err());
+        process::owned_by(84, || process::mark_idle(pid, false));
+        let resumed = running_work().unwrap();
+        assert!(resumed.parked.iter().all(|row| row.pid != pid));
+        assert!(resumed
+            .active
+            .iter()
+            .any(|row| row.pid == pid && row.session == 84));
+        drop(registration);
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+    }
+
+    #[test]
     fn usage_reports_memory_pressure_and_cpu_after_two_samples() {
         let first = usage();
+        assert!(first.memory.physical_percent.is_some_and(|p| p <= 100));
+        assert!(first.memory.commit_percent.is_some_and(|p| p <= 100));
         assert!(
-            matches!(first.memory_pressure, Some(1 | 2 | 4)),
+            matches!(first.memory.pressure(), Some(1 | 2 | 4)),
             "{first:?}"
         );
         std::thread::sleep(Duration::from_millis(100));
@@ -820,25 +1008,25 @@ mod descendant_tests {
     #[test]
     fn a_running_child_is_listed_under_its_parent() {
         let mut child = std::process::Command::new("cmd.exe")
-            .args(["/D", "/C", "ping -n 20 127.0.0.1 >nul"])
+            .args(["/D", "/C", "more.com >nul"])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap();
-        // cmd starts ping a moment after it starts itself.
+        // more waits for EOF, so both generations exit cleanly at the end.
         let mut names = Vec::new();
         for _ in 0..50 {
             names = descendant_names(std::process::id());
             if names
                 .iter()
-                .any(|name| name.eq_ignore_ascii_case("ping.exe"))
+                .any(|name| name.eq_ignore_ascii_case("more.com"))
             {
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        let _ = child.kill();
-        let _ = child.wait();
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
         assert!(
             names
                 .iter()
@@ -848,7 +1036,7 @@ mod descendant_tests {
         assert!(
             names
                 .iter()
-                .any(|name| name.eq_ignore_ascii_case("ping.exe")),
+                .any(|name| name.eq_ignore_ascii_case("more.com")),
             "{names:?}"
         );
     }

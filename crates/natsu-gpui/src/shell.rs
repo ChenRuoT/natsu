@@ -935,7 +935,29 @@ impl Shell {
                 }
             }
         });
-        let resources = cx.new(ResourceMonitor::new);
+        let shell = cx.entity().downgrade();
+        let resources = cx.new(|cx| {
+            ResourceMonitor::new(
+                move |cx| {
+                    let Some(shell) = shell.upgrade() else {
+                        return (false, false);
+                    };
+                    let shell = shell.read(cx);
+                    let focused = shell.window_active;
+                    let working = !focused
+                        && (natsu_core::process::has_running_agents()
+                            || shell.has_background_work(cx));
+                    (focused, working)
+                },
+                cx,
+            )
+        });
+        let resource_notices = cx.subscribe(
+            &resources,
+            |this, _, notice: &crate::resource_pressure::MemoryNotice, _| {
+                this.deliver_memory_notice(notice);
+            },
+        );
         let resource_observation = cx.observe(&resources, |_, _, cx| cx.notify());
         let resource_stops = cx.subscribe(&resources, |this, _, StopSession(id), cx| {
             if let Some(session) = this.sessions.get(id) {
@@ -1149,6 +1171,7 @@ impl Shell {
                 git_observation,
                 git_changes,
                 resource_observation,
+                resource_notices,
                 resource_stops,
                 classic_search_subscription,
             ],

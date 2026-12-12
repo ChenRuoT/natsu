@@ -622,6 +622,36 @@ impl Shell {
         });
     }
 
+    /// Machine-wide notice. Never include prompts, paths or session titles
+    /// and do not forward a desktop resource warning to linked devices.
+    pub(super) fn deliver_memory_notice(&self, notice: &crate::resource_pressure::MemoryNotice) {
+        use crate::resource_pressure::MemoryNotice;
+        let tag = Target::RunningWork.tag(0);
+        let MemoryNotice::High(reading) = notice else {
+            platform::dismiss(&tag);
+            return;
+        };
+        if let Some(notification) = self.memory_notification(reading) {
+            let _ = platform::show(notification);
+        }
+    }
+
+    fn memory_notification(&self, reading: &str) -> Option<platform::Notification> {
+        let prefs = &self.workspace.preferences;
+        delivery::should_notify(
+            prefs.notifications,
+            self.notification_state.permission,
+            self.window_active,
+            true,
+        )
+        .then(|| platform::Notification {
+            tag: Target::RunningWork.tag(0),
+            subtitle: tr("Low available memory").into(),
+            body: tr_fmt("{reasons} · Review running work", &[("reasons", &reading)]),
+            sound: prefs.sounds,
+        })
+    }
+
     pub(super) fn deliver_session_notice(
         &mut self,
         summary: &Session,
@@ -668,7 +698,7 @@ impl Shell {
     ) {
         let now = natsu_core::time::now_ms();
         let occurred = match target {
-            Target::Session(_) => now,
+            Target::Session(_) | Target::RunningWork => now,
             Target::Reminder { due_at, .. } => due_at,
         };
         let prefs = &self.workspace.preferences;
@@ -736,6 +766,15 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let _ = this.update_in(cx, |this, window, cx| {
                 let id = match target {
+                    Target::RunningWork => {
+                        #[cfg(all(windows, not(test)))]
+                        super::tray_window::show(window, cx);
+                        window.activate_window();
+                        this.resources
+                            .update(cx, |monitor, cx| monitor.open(window, cx));
+                        cx.notify();
+                        return;
+                    }
                     Target::Session(id) => id,
                     Target::Reminder { session_id, due_at } => {
                         this.clear_notification_reminder(session_id, due_at, cx);
@@ -1389,6 +1428,39 @@ impl Shell {
 mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext};
+
+    #[gpui::test]
+    fn memory_notifications_follow_settings_and_open_running_work(cx: &mut TestAppContext) {
+        let (window, _, _) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.window_active = false;
+                shell.notification_state.permission = Permission::Granted;
+                shell.workspace.preferences.notifications = false;
+                assert!(shell.memory_notification("RAM 96%").is_none());
+                shell.workspace.preferences.notifications = true;
+                shell.notification_state.permission = Permission::Denied;
+                assert!(shell.memory_notification("RAM 96%").is_none());
+                shell.notification_state.permission = Permission::Granted;
+                shell.window_active = true;
+                assert!(shell.memory_notification("RAM 96%").is_none());
+                shell.window_active = false;
+                shell.workspace.preferences.sounds = false;
+                let notice = shell.memory_notification("RAM 96%").unwrap();
+                assert!(!notice.sound);
+                assert!(notice.body.contains("RAM 96%"));
+                let target = Target::from_tag(&notice.tag).unwrap();
+                assert_eq!(target, Target::RunningWork);
+                shell.open_notice_target(target, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(shell.resources.read(cx).is_open())
+            })
+            .unwrap();
+    }
 
     #[gpui::test]
     fn error_cards_share_top_right_stack_and_dismiss_independently(cx: &mut TestAppContext) {
