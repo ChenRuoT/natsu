@@ -3,6 +3,76 @@
 use super::*;
 
 impl Shell {
+    /// A title-bar file gets its own pane without moving the chat's attached
+    /// review or replacing another file's editor. Closed panes retain edits.
+    pub(super) fn open_title_file(
+        &mut self,
+        tab: &crate::review::ReviewTab,
+        pin: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(active) = self.workspace.active else {
+            return false;
+        };
+        let owner = self.workspace.session_for_pane(active);
+        if !self.session_summaries.contains_key(&owner) || self.deleting.contains(&owner) {
+            return false;
+        }
+        let eligible = |pane: i64| {
+            let session = self.workspace.session_for_pane(pane);
+            self.session_summaries.contains_key(&session)
+                && !self.deleting.contains(&session)
+                && self.session_metadata(session, cx).summary.cwd == self.workspace.project
+                && self.in_worktree_scope(pane, cx)
+        };
+        let existing = self.workspace.review_owners.keys().copied().find(|id| {
+            eligible(*id)
+                && self
+                    .reviews
+                    .get(id)
+                    .map(|v| &v.read(cx).state)
+                    .or_else(|| self.workspace.reviews.get(id))
+                    .is_some_and(|r| r.tabs.iter().any(|t| t.same_tab(tab)))
+        });
+        let target = existing.or_else(|| {
+            if pin != Some(false) {
+                return None;
+            }
+            self.workspace.review_owners.keys().copied().find(|id| {
+                self.workspace.tab_of(*id).is_some()
+                    && eligible(*id)
+                    && self
+                        .reviews
+                        .get(id)
+                        .is_some_and(|v| v.read(cx).reusable_preview(cx))
+            })
+        });
+        let (id, review) = if let Some(id) = target {
+            let Some(review) = self.review_for(id, cx) else {
+                return false;
+            };
+            (id, review)
+        } else {
+            let id = self.workspace.next_pane_id();
+            self.workspace.review_owners.insert(id, owner);
+            let state = crate::review::ReviewState {
+                chat_hidden: true,
+                ..Default::default()
+            };
+            (id, self.make_review(id, state, cx))
+        };
+        review.update(cx, |review, cx| {
+            review.open_file(tab.clone(), pin.unwrap_or(true), cx);
+            review.set_visible(true, cx);
+        });
+        self.workspace
+            .reviews
+            .insert(id, review.read(cx).state.clone());
+        self.open_file_pane(id, window, cx);
+        true
+    }
+
     pub(super) fn independent_file_pane(&mut self, id: i64, cx: &mut Context<Self>) -> Option<i64> {
         let pane = self.take_review_pane(id, cx)?;
         self.workspace.open(pane);
@@ -110,6 +180,49 @@ mod tests {
     use super::*;
     use crate::{review::ReviewTab, shell::tests::window};
     use gpui::{EntityInputHandler, TestAppContext, VisualTestContext, point};
+
+    #[gpui::test]
+    fn top_bar_files_preserve_chat_review_and_reuse_only_clean_previews(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let (window, _, owner) = window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                let cwd = shell.workspace.project.clone();
+                let file = |path: &str| ReviewTab::File {
+                    cwd: cwd.clone(),
+                    path: path.into(),
+                };
+                shell.open_review(file("attached.txt"), w, cx);
+                let attached = shell.active_review(cx).unwrap();
+                assert_eq!(shell.workspace.active, Some(owner));
+                shell.workspace.preferences.file_tabs = "workspace".into();
+                shell.open_review(file("one.txt"), w, cx);
+                let first = shell.workspace.active.unwrap();
+                let original = shell.active_review(cx).unwrap();
+                assert_ne!(first, owner);
+                assert_eq!(shell.workspace.session_for_pane(first), owner);
+                assert!(original.read(cx).state.chat_hidden);
+                shell.open_review(file("two.txt"), w, cx);
+                let second = shell.workspace.active.unwrap();
+                assert_ne!(first, second);
+                assert!(shell.workspace.tab_of(first).is_some());
+                assert_eq!(shell.reviews[&owner], attached);
+                shell.open_review(file("one.txt"), w, cx);
+                assert_eq!(shell.active_review(cx).unwrap(), original);
+                shell.open_review_with_preview(file("three.txt"), Some(false), w, cx);
+                let preview = shell.workspace.active.unwrap();
+                shell.open_review_with_preview(file("four.txt"), Some(false), w, cx);
+                assert_eq!(shell.workspace.active, Some(preview));
+                shell.open_review(file("four.txt"), w, cx);
+                shell.open_review_with_preview(file("five.txt"), Some(false), w, cx);
+                assert_ne!(shell.workspace.active, Some(preview));
+                assert_eq!(shell.reviews[&preview].read(cx).state.tabs.len(), 1);
+                shell.workspace.close(first);
+                shell.open_review(file("one.txt"), w, cx);
+                assert_eq!(shell.active_review(cx).unwrap(), original);
+            })
+            .unwrap();
+    }
 
     #[gpui::test]
     fn mono_file_link_opens_visible_editor_and_preserves_its_chat(cx: &mut TestAppContext) {

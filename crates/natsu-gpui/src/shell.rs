@@ -2026,6 +2026,11 @@ impl Shell {
             recent.retain(|old| old != path);
             recent.insert(0, path.clone());
             recent.truncate(30);
+            if self.workspace.preferences.file_tabs == "workspace"
+                && self.open_title_file(&tab, pin, window, cx)
+            {
+                return;
+            }
         }
         // Closing a title tab retains its pane, like a conversation tab.
         // Reopening one of its files must recover the existing dirty editor.

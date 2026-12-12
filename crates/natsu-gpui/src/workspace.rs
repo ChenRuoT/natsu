@@ -134,7 +134,6 @@ pub(crate) struct Workspace {
     /// The new single-sidebar layout can keep its full-height, square frame.
     pub new_layout_boxy: bool,
     pub project_rail_open: bool,
-    pub project_rail_monos_pinned: bool,
     pub project_rail_width: f32,
     pub project_rail_pinned: HashSet<String>,
     pub project_rail_groups: Vec<ProjectRailGroup>,
@@ -370,7 +369,6 @@ impl Default for Workspace {
             // Focused starts on the boxy frame.
             new_layout_boxy: true,
             project_rail_open: true,
-            project_rail_monos_pinned: false,
             project_rail_width: 220.,
             project_rail_pinned: HashSet::new(),
             project_rail_groups: Vec::new(),
@@ -401,9 +399,6 @@ impl Workspace {
                 .as_str()
                 .and_then(|s| serde_json::from_str(s).ok())
         };
-        if let Some(value) = read("natsu.railMonosPinned") {
-            self.project_rail_monos_pinned = value.as_bool().unwrap_or(false);
-        }
         if self.classic_sidebar_tab_order.is_empty()
             && let Some(value) = read("natsu.sidebarTabOrder")
         {
@@ -467,6 +462,22 @@ impl Workspace {
             // Keep the native empty-session choice when upgrading from the
             // old games toggle. An explicitly saved new choice always wins.
             let preferences = &saved["preferences"];
+            // Older snapshots had a second flag for the compact rail. A
+            // choice made in Settings always wins, including explicit false.
+            if preferences.get("rail_monos_pinned").is_none() {
+                state.preferences.rail_monos_pinned = saved["project_rail_monos_pinned"]
+                    .as_bool()
+                    .or_else(|| {
+                        state
+                            .desktop_preferences_metadata
+                            .as_ref()?
+                            .get("natsu.railMonosPinned")?
+                            .as_str()?
+                            .parse()
+                            .ok()
+                    })
+                    .unwrap_or_default();
+            }
             if preferences.get("empty_session").is_none()
                 && let Some(games) = preferences["empty_session_games"].as_bool()
             {
@@ -1314,6 +1325,27 @@ mod tests {
         assert_eq!(state.visible_project_order(), state.projects);
         assert!(state.move_project_to_end("/e", -1));
         assert_eq!(state.projects[0], "/e");
+    }
+
+    #[test]
+    fn rail_pins_use_the_saved_preference_after_migration() {
+        let saved = r#"{"project_rail_monos_pinned":true}"#;
+        let mut state = Workspace::restore(Some(saved), &[], "/work");
+        assert!(state.preferences.rail_monos_pinned);
+        state.preferences.rail_monos_pinned = false;
+        let saved = serde_json::to_string(&state).unwrap();
+        assert!(
+            !Workspace::restore(Some(&saved), &[], "/work")
+                .preferences
+                .rail_monos_pinned
+        );
+        let stale =
+            r#"{"project_rail_monos_pinned":false,"preferences":{"rail_monos_pinned":true}}"#;
+        assert!(
+            Workspace::restore(Some(stale), &[], "/work")
+                .preferences
+                .rail_monos_pinned
+        );
     }
 
     #[test]
