@@ -534,6 +534,13 @@ fn main() {
     let mut db = if check_data {
         Store::read_natsu(&database)
     } else {
+        #[cfg(windows)]
+        if let Some(data) = database.parent() {
+            let default = natsu_core::accounts::Profile::default()
+                .home(natsu_core::provider::Kind::Codex)
+                .ok();
+            natsu_core::mono::windows_auth::repair(data, default.as_deref());
+        }
         Store::open_natsu(&database)
     }
     .unwrap_or_else(|error| {

@@ -1486,6 +1486,11 @@ fn run_operation(
                 if let Some(home) =
                     crate::mono::codex_home(&mono.root, &request.settings.account.id)?
                 {
+                    #[cfg(windows)]
+                    crate::mono::windows_auth::prepare(
+                        &request.settings.account.home(Kind::Codex)?,
+                        &home,
+                    )?;
                     let sqlite_home = serde_json::to_string(&home).map_err(|e| e.to_string())?;
                     command
                         .env("CODEX_HOME", &home)

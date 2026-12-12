@@ -1,5 +1,7 @@
 # Project Handoff: Natsu (Multi-Agent CLI Workbench)
 
+See the [Natsu issue roadmap](docs/native/issue-roadmap-2026-12-12.md) for #43–#66. Windows Codex Mono upgrade testing starts with [M5 verification](docs/native/verification.md). Both desktops share the credential migration and keep existing private rollouts. File-backed login in a private home requires Windows file symlink permission.
+
 ## 1. Project Context & Background
 - **Repository Path**: `E:\natsu`
 - **GitHub Remote (`origin`)**: `https://github.com/ChenRuoT/natsu` (Independent open-source repository)

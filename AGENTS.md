@@ -60,6 +60,7 @@ This repository houses **four** cooperating surfaces across **two separate Cargo
 
 ### 4.1 Local Storage, State & IPC (Natsu Isolated Paths)
 - **Tauri SQLite & AppData**: `<app_data_dir>/com.chenruot.natsu/natsu.db` (`%APPDATA%\com.chenruot.natsu\natsu.db` on Windows), plus `mobile-access.json`, `provider-accounts/`, `codex-monos/`.
+- **Windows Codex Mono credentials** — Tauri and GPUI share `crates/natsu-core/src/mono/windows_auth.rs` across workspaces. Keep `auth.json` and `.credentials.json` out of generic hard-linking. Verify upgrades per [M5](docs/native/verification.md).
 - **WebView `localStorage`**: `natsu.*` and `natsu:*` keys (no `sessionStorage` or `IndexedDB`).
 - **GPUI Data**: Release shares Tauri's `natsu.db` + sidecar `<db>.gpui.sqlite3`; Dev uses `NATSU_NATIVE_DATA_DIR` or `<LOCALAPPDATA>/Natsu Development/natsu.db`.
 - **GPUI single instance** (`crates/natsu-core/src/instance.rs`): one native app per database, held by a named mutex `Local\natsu-gpui-<key>` on Windows (an `flock` on `<db>.gpui-instance.lock` elsewhere); the running app records `{pid, port, token}` in `<db>.gpui-instance.json` and takes later launches' `--cwd` over loopback TCP. Before opening the desktop database it refuses to start while the Tauri app runs on it (process list, plus its `com.chenruot.natsu-sim` mutex on Windows).

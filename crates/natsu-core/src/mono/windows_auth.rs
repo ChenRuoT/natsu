@@ -1,0 +1,143 @@
+//! Both Windows desktops share this migration. Codex refuses to replace
+//! credentials with multiple hard links, including from the ordinary CLI.
+use std::{fs, path::Path};
+
+pub(crate) const NAMES: [&str; 2] = ["auth.json", ".credentials.json"];
+
+fn detach(source: &Path, home: &Path) -> Result<(), String> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    for dir in home.ancestors().take(2) {
+        let meta = fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err("Unexpected redirected Mono storage directory".into());
+        }
+    }
+    let private = home.canonicalize().map_err(|e| e.to_string())?;
+    if private.starts_with(source) || source.starts_with(&private) {
+        return Err("Mono storage overlaps the Codex account directory".into());
+    }
+    let mut result = Ok(());
+    for name in NAMES {
+        if let Err(e) = remove_if_same_file(&home.join(name), &source.join(name)) {
+            result = Err(e);
+        }
+    }
+    result
+}
+
+/// Run before any Mono is opened, including inactive accounts.
+pub fn repair(data: &Path, default: Option<&Path>) {
+    let Ok(accounts) = fs::read_dir(data.join("codex-monos")) else {
+        return;
+    };
+    for entry in accounts.flatten() {
+        let id = entry.file_name();
+        let source = if id.eq_ignore_ascii_case("default") {
+            let Some(path) = default else { continue };
+            path.to_owned()
+        } else {
+            data.join("provider-accounts/codex").join(id)
+        };
+        if let Ok(source) = source.canonicalize() {
+            if let Err(error) = detach(&source, &entry.path()) {
+                eprintln!("Cannot detach legacy Mono credentials: {error}");
+            }
+        }
+    }
+}
+
+pub(crate) fn prepare(source: &Path, home: &Path) -> Result<(), String> {
+    let source = source.canonicalize().map_err(|e| e.to_string())?;
+    detach(&source, home)?;
+    for name in NAMES {
+        let from = source.join(name);
+        let to = home.join(name);
+        // read_link may strip the verbatim Windows prefix. Resolve only
+        // the parent, so the comparison also works after logout.
+        let points_to_account = || {
+            fs::read_link(&to).is_ok_and(|link| {
+                link.is_absolute()
+                    && link.file_name() == from.file_name()
+                    && link.parent().and_then(|p| p.canonicalize().ok()).as_ref() == Some(&source)
+            })
+        };
+        if points_to_account() {
+            continue;
+        }
+        if fs::symlink_metadata(&to).is_ok() {
+            return Err(format!(
+                "Refusing to replace an independent Mono credential: {}",
+                to.display()
+            ));
+        }
+        if !from.try_exists().map_err(|e| e.to_string())? {
+            continue;
+        }
+        if let Err(e) = std::os::windows::fs::symlink_file(&from, &to) {
+            if !points_to_account() {
+                return Err(format!("Codex Mono requires Windows file symlink permission (Developer Mode). Cannot link {name}: {e}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+// Delete through the verified handle, never by a second path lookup.
+// Do not follow a file symlink to the account credential itself.
+pub(crate) fn remove_if_same_file(path: &Path, reference: &Path) -> Result<(), String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileDispositionInfo, GetFileInformationByHandle, SetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION, DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+
+    fn identity(file: &std::fs::File) -> Option<(u32, u64)> {
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) };
+        if ok == 0 || info.nNumberOfLinks < 2 {
+            return None;
+        }
+        let index = ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64;
+        Some((info.dwVolumeSerialNumber, index))
+    }
+
+    // FileDispositionInfo requires DELETE access on the handle; plain read
+    // access (GENERIC_READ via `.read(true)`) does not include it.
+    fn open_shared(path: &Path) -> std::io::Result<std::fs::File> {
+        std::fs::OpenOptions::new()
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .access_mode(FILE_READ_ATTRIBUTES | DELETE)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .open(path)
+    }
+
+    let Ok(target) = open_shared(path) else {
+        return Ok(());
+    };
+    let Ok(reference) = open_shared(reference) else {
+        return Ok(());
+    };
+    let (Some(target_id), Some(reference_id)) = (identity(&target), identity(&reference)) else {
+        return Ok(());
+    };
+    if target_id != reference_id {
+        return Ok(());
+    }
+
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            target.as_raw_handle() as _,
+            FileDispositionInfo,
+            &disposition as *const FILE_DISPOSITION_INFO as *const core::ffi::c_void,
+            std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    Ok(())
+}
