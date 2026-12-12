@@ -4,6 +4,10 @@
 
 Type `/operator` at the start of a composer message to enable Natsu access in that thread. For example, `/operator start two Codex sessions: one to inspect the API and one to review the UI`, or `/operator list my notes`. The slash picker also offers this command. The transcript shows only the request text in a translucent amber bubble; Natsu removes the command from the request sent to the agent and supplies the local `app` CLI path and instructions on that turn. Later turns in the same thread can use the CLI without repeating `/operator`; other threads receive no CLI instructions or app access. The CLI can act only during an active agent turn. The agent can run the shown `app --help` command for the exact JSON input fields.
 
+In native Codex sessions, Operator enables network access in the Codex sandbox so the CLI can reach Natsu's local bridge. This allows network access beyond loopback, including on later turns with Operator enabled. Full access already includes networking. Plan and read-only turns still restrict app actions to reads.
+
+On Windows the desktop executable is a GUI application. In PowerShell, pipe each invocation to `Out-String` to receive output. Use the call operator `&` before a quoted executable path.
+
 ## CLI actions
 
 Sessions started by an ordinary Operator remain visible in project history.

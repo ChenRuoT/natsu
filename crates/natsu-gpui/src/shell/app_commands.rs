@@ -152,6 +152,11 @@ impl Shell {
             .map(|v| v.read(cx))
             .filter(|v| v.settings.operator_enabled)
             .ok_or("Operator is not enabled for this thread.")?;
+        // The grant lives on the thread. A parked provider (or a stale
+        // bridge request) must not use it between turns, even for reads.
+        if !caller.responding() {
+            return Err("Operator requires an active agent turn.".into());
+        }
         if caller.summary.cwd.starts_with("remote://") {
             return Err("Operator is not available on remote projects".into());
         }

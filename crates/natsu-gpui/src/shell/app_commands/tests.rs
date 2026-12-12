@@ -4,6 +4,17 @@ use natsu_core::store::Store;
 use std::sync::mpsc;
 
 fn setup(cx: &mut TestAppContext) -> (WindowHandle<Shell>, i64, i64) {
+    let (window, other, caller) = enabled(cx);
+    // Keep the fake caller active across asynchronous receipt lookups.
+    window
+        .update(cx, |shell, _, cx| {
+            shell.sessions[&caller].update(cx, |v, _| v.busy = true)
+        })
+        .unwrap();
+    (window, other, caller)
+}
+
+fn enabled(cx: &mut TestAppContext) -> (WindowHandle<Shell>, i64, i64) {
     let (window, other, caller) = crate::shell::tests::window(cx);
     window
         .update(cx, |shell, _, cx| {
@@ -99,7 +110,11 @@ fn submitted_operator_access_survives_the_composer_reset(cx: &mut TestAppContext
         })
         .unwrap();
     cx.run_until_parked();
-    assert!(call(window, caller, "later", "sessions.list", json!({}), cx).is_ok());
+    assert!(
+        call(window, caller, "later", "sessions.list", json!({}), cx)
+            .unwrap_err()
+            .contains("active agent turn")
+    );
     window
         .update(cx, |shell, _, cx| {
             let saved = locked(&shell.store)
@@ -117,13 +132,34 @@ fn submitted_operator_access_survives_the_composer_reset(cx: &mut TestAppContext
         })
         .unwrap();
     assert!(call(window, caller, "next-turn", "sessions.list", json!({}), cx).is_ok());
+}
+
+#[gpui::test]
+fn stopped_operator_cannot_replay_a_result_or_start_another_session(cx: &mut TestAppContext) {
+    let (window, _, caller) = setup(cx);
     let child = launch(
         window,
         caller,
-        "after-reset",
+        "before-stop",
         json!({"harness":"codex"}),
         cx,
     );
+    window
+        .update(cx, |shell, _, cx| {
+            shell.sessions[&caller].update(cx, |v, cx| v.stop_if_busy(cx));
+        })
+        .unwrap();
+    for request in ["before-stop", "after-stop"] {
+        let result = call(
+            window,
+            caller,
+            request,
+            "sessions.start",
+            json!({"harness":"codex", "draft":true, "prompt":"Review this project"}),
+            cx,
+        );
+        assert!(result.unwrap_err().contains("active agent turn"));
+    }
     window
         .update(cx, |shell, _, cx| {
             assert!(!shell.sessions[&child].read(cx).settings.operator_enabled);
@@ -148,7 +184,7 @@ fn unsent_operator_selection_does_not_grant_app_access(cx: &mut TestAppContext) 
 #[gpui::test]
 fn operator_planning_turns_keep_read_only_app_access_after_submission(cx: &mut TestAppContext) {
     for mode in ["plan", "orchestrator"] {
-        let (window, _, caller) = setup(cx);
+        let (window, _, caller) = enabled(cx);
         window
             .update(cx, |shell, _, cx| {
                 shell.sessions[&caller].update(cx, |view, cx| {
@@ -163,19 +199,33 @@ fn operator_planning_turns_keep_read_only_app_access_after_submission(cx: &mut T
                 });
             })
             .unwrap();
-        assert!(call(window, caller, "plan-read", "sessions.list", json!({}), cx).is_ok());
-        assert!(
-            call(
-                window,
-                caller,
-                "plan-write",
-                "notes.write",
-                json!({"title":"Do not save", "body":"Plan only"}),
-                cx,
-            )
-            .unwrap_err()
-            .contains("read-only")
-        );
+        // Authorize both before the failed fixture provider finishes its turn.
+        window
+            .update(cx, |shell, _, cx| {
+                let authorize = |action: &str, input| {
+                    shell.authorize_app_call(
+                        &Call {
+                            session: caller,
+                            request_id: "plan".into(),
+                            action: action.into(),
+                            input,
+                            reply: mpsc::channel().0,
+                        },
+                        cx,
+                    )
+                };
+                authorize("sessions.list", json!({})).unwrap();
+                assert!(
+                    authorize(
+                        "notes.write",
+                        json!({"title":"Do not save","body":"Plan only"})
+                    )
+                    .unwrap_err()
+                    .contains("read-only")
+                );
+            })
+            .unwrap();
+        cx.run_until_parked();
     }
 }
 
@@ -546,6 +596,7 @@ fn operator_creates_selects_and_validates_real_worktrees(cx: &mut TestAppContext
                     None,
                     cx,
                 );
+                v.busy = true;
             })
         })
         .unwrap();
