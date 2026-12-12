@@ -130,6 +130,9 @@ pub fn enroll(pid: u32) {
 }
 
 #[cfg(windows)]
+pub(crate) use job::spawn_scoped;
+
+#[cfg(windows)]
 mod job {
     use std::io;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -191,6 +194,18 @@ mod job {
         let Ok(job) = handle() else {
             return command.spawn();
         };
+        spawn_in(command, job)
+    }
+
+    /// A single cancellable Git invocation must not share the lifetime of
+    /// unrelated provider processes in the application-wide job.
+    pub(crate) fn spawn_scoped(command: &mut Command) -> io::Result<(Child, OwnedHandle)> {
+        let job = create()?;
+        let child = spawn_in(command, &job)?;
+        Ok((child, job))
+    }
+
+    fn spawn_in(command: &mut Command, job: &OwnedHandle) -> io::Result<Child> {
         // Enroll it while suspended: a child that spawns helpers before it is
         // enrolled would leave them outside the job.
         command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED);

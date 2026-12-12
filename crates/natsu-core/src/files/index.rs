@@ -149,7 +149,8 @@ pub(crate) fn git_output_with_input(
     if patterns.len() > 512 || cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
         return None;
     }
-    let mut child = git_cmd()
+    let mut command = git_cmd();
+    command
         .arg("--no-pager")
         .arg("-C")
         .arg(root)
@@ -162,9 +163,15 @@ pub(crate) fn git_output_with_input(
             Stdio::piped()
         })
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    // Filters and shell helpers may inherit stdout. Give this invocation
+    // its own lifetime so a cancelled read also releases their pipe ends.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    #[cfg(windows)]
+    let (mut child, _job) = crate::process::spawn_scoped(&mut command).ok()?;
+    #[cfg(not(windows))]
+    let mut child = command.spawn().ok()?;
     if let Some(mut stdin) = child.stdin.take() {
         if stdin.write_all(patterns).is_err() {
             let _ = child.kill();
@@ -209,11 +216,15 @@ pub(crate) fn git_output_with_input(
         }
     };
     let stop = |child: &mut std::process::Child, reader: &mut Option<thread::JoinHandle<()>>| {
+        // The group leader is still unreaped, so its group ID cannot be reused.
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(-(child.id() as i32), libc::SIGKILL);
+        }
         let _ = child.kill();
         let _ = child.wait();
-        // Dropping the handle detaches the reader. A killed git process can leave
-        // a shell descendant holding the pipe, so joining here would re-block the
-        // cancelled search until that unrelated descendant exits.
+        // Returning drops the receiver and, on Windows, the private job.
+        // A reader blocked in send must not be joined before that happens.
         reader.take();
     };
 
@@ -452,6 +463,45 @@ pub(crate) fn is_indexable_root(root: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cancelling_git_output_stops_a_silent_helper_as_well_as_git() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        assert!(git_cmd()
+            .args(["init", "-q"])
+            .arg(root)
+            .status()
+            .unwrap()
+            .success());
+        let cancel = AtomicBool::new(false);
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let start = std::time::Instant::now();
+                while !root.join("started").exists() && start.elapsed() < Duration::from_secs(4) {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                cancel.store(true, Ordering::Release);
+            });
+            assert!(git_output_capped(
+                root,
+                &[
+                    "-c",
+                    "alias.slow=!echo ready > started && sleep 1 && echo finished > leaked",
+                    "slow"
+                ],
+                1024,
+                Some(&cancel)
+            )
+            .is_none());
+        });
+        assert!(root.join("started").exists());
+        thread::sleep(Duration::from_millis(1100));
+        assert!(
+            !root.join("leaked").exists(),
+            "the cancelled helper survived Git"
+        );
+    }
+
     #[test]
     fn indexes_untracked_files_respects_ignores_and_cancels() {
         let temp = tempfile::tempdir().unwrap();
