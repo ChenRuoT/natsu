@@ -74,9 +74,55 @@ pub(crate) fn bind(cx: &mut App) {
 #[action(namespace = file_editor, no_json)]
 pub(crate) struct OpenPath(pub String);
 
+/// A tool's path as a plain one: `file://` URIs decoded, and `/E:/a`
+/// (`file:///E:/a`, Antigravity's paths) as `E:/a` (the desktop's
+/// `normalizePath`).
+pub(crate) fn normalize_tool_path(path: &str) -> String {
+    let plain = match path
+        .strip_prefix("file://localhost")
+        .filter(|rest| rest.starts_with('/'))
+        .or_else(|| path.strip_prefix("file://"))
+    {
+        Some(rest) => percent_decode(rest),
+        None => path.to_owned(),
+    };
+    let bytes = plain.as_bytes();
+    if bytes.len() > 3
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+        && matches!(bytes[3], b'/' | b'\\')
+    {
+        plain[1..].to_owned()
+    } else {
+        plain
+    }
+}
+
+/// `%XX` escapes decoded; text that is not valid UTF-8 afterwards stays as
+/// it was, as the desktop's `decodeURIComponent` fallback.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let hex = |at: usize| bytes.get(at).and_then(|b| (*b as char).to_digit(16));
+        if bytes[index] == b'%'
+            && let (Some(high), Some(low)) = (hex(index + 1), hex(index + 2))
+        {
+            out.push((high * 16 + low) as u8);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}
+
 /// File links may include a one-based line and column (`:12:4` or `#L12`).
 pub(crate) fn file_location(raw: &str, cwd: &str) -> (String, Option<(usize, usize)>) {
-    let mut path = raw.strip_prefix("file://").unwrap_or(raw).to_owned();
+    let mut path = raw.to_owned();
     let mut location = None;
     if let Some((file, line)) = path.rsplit_once("#L")
         && let Ok(line) = line.split('-').next().unwrap_or("").parse::<usize>()
@@ -96,25 +142,13 @@ pub(crate) fn file_location(raw: &str, cwd: &str) -> (String, Option<(usize, usi
             path = prefix.into();
         }
     }
-    if raw.starts_with("file://") || raw.contains('%') {
-        let bytes = path.as_bytes();
-        let mut decoded = Vec::new();
-        let mut at = 0;
-        while at < bytes.len() {
-            if bytes[at] == b'%'
-                && at + 2 < bytes.len()
-                && let Ok(hex) = std::str::from_utf8(&bytes[at + 1..at + 3])
-                && let Ok(byte) = u8::from_str_radix(hex, 16)
-            {
-                decoded.push(byte);
-                at += 3;
-            } else {
-                decoded.push(bytes[at]);
-                at += 1;
-            }
-        }
-        path = String::from_utf8_lossy(&decoded).into_owned();
-    }
+    path = if path.starts_with("file://") {
+        normalize_tool_path(&path)
+    } else if path.contains('%') {
+        percent_decode(&path)
+    } else {
+        path
+    };
     let path = document::resolve_path(std::path::Path::new(&path), std::path::Path::new(cwd));
     (path.to_string_lossy().into_owned(), location)
 }
@@ -1364,6 +1398,19 @@ mod tests {
         (path.replace('\\', "/"), location)
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn drive_uris_keep_their_drive_and_decode_exactly_once() {
+        for prefix in ["file:///", "file://localhost/"] {
+            assert_eq!(
+                located(
+                    &format!("{prefix}C:/my%20notes/%E4%B8%AD%2520.md#L7"),
+                    "D:/work"
+                ),
+                ("C:/my notes/中%20.md".into(), Some((7, 1)))
+            );
+        }
+    }
     #[test]
     fn file_links_resolve_relative_paths_and_line_locations() {
         assert_eq!(

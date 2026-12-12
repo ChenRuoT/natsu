@@ -674,50 +674,7 @@ fn input_records(value: &serde_json::Value, depth: usize, out: &mut Vec<serde_js
     out.push(value);
 }
 
-/// A tool's path as a plain one: `file://` URIs decoded, and `/E:/a`
-/// (`file:///E:/a`, Antigravity's paths) as `E:/a` (the desktop's
-/// `normalizePath`).
-fn normalize_tool_path(path: &str) -> String {
-    let plain = match path
-        .strip_prefix("file://localhost")
-        .or_else(|| path.strip_prefix("file://"))
-    {
-        Some(rest) => percent_decode(rest),
-        None => path.to_owned(),
-    };
-    let bytes = plain.as_bytes();
-    if bytes.len() > 3
-        && bytes[0] == b'/'
-        && bytes[1].is_ascii_alphabetic()
-        && bytes[2] == b':'
-        && matches!(bytes[3], b'/' | b'\\')
-    {
-        plain[1..].to_owned()
-    } else {
-        plain
-    }
-}
-
-/// `%XX` escapes decoded; text that is not valid UTF-8 afterwards stays as
-/// it was, as the desktop's `decodeURIComponent` fallback.
-fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        let hex = |at: usize| bytes.get(at).and_then(|b| (*b as char).to_digit(16));
-        if bytes[index] == b'%'
-            && let (Some(high), Some(low)) = (hex(index + 1), hex(index + 2))
-        {
-            out.push((high * 16 + low) as u8);
-            index += 3;
-        } else {
-            out.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
-}
+use crate::file_editor::normalize_tool_path;
 
 fn registered(
     lead_checkout: &str,
@@ -1377,7 +1334,7 @@ mod tests {
         assert_eq!(normalize_tool_path("file:///home/me/a.rs"), "/home/me/a.rs");
         assert_eq!(normalize_tool_path("/E:\\repo\\a.rs"), "E:\\repo\\a.rs");
         assert_eq!(normalize_tool_path("/repo/a.rs"), "/repo/a.rs");
-        assert_eq!(percent_decode("bad%zz%E4%B8%AD"), "bad%zz中");
+        assert_eq!(normalize_tool_path("file:///bad%zz%E4%B8%AD"), "/bad%zz中");
         // An untitled edit with no arguments still names its file.
         let mut titled = ToolCall::new("t", "Write file src/new.rs");
         titled.input = String::new();

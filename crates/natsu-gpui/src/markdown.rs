@@ -33,6 +33,44 @@ pub(crate) fn link_menu(url: &str, position: Point<Pixels>, window: &mut Window,
     );
 }
 
+/// The label is untrusted Markdown. Use the destination for both the
+/// tooltip and the decision to show a file icon.
+struct LinkTip(String);
+impl gpui::Render for LinkTip {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(480.))
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(pane_fill())
+            .border_1()
+            .border_color(content(0.15))
+            .text_color(content(1.))
+            .text_size(px(12.))
+            .child(self.0.clone())
+    }
+}
+
+pub(crate) fn web_link(url: &str) -> bool {
+    ["https://", "http://", "mailto:"].iter().any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+    })
+}
+
+pub(crate) fn local_link(url: &str) -> bool {
+    if url.is_empty() || url.starts_with(['#', '?']) {
+        return false;
+    }
+    if url.starts_with("file://") {
+        return true;
+    }
+    // Keep Windows drives and file:line[:column], never dispatch an
+    // unsupported scheme as a system URL.
+    !url.contains("://") && !web_link(url)
+}
+
 fn activate_link(event: &ClickEvent, selection: Option<&TextSelection>) -> bool {
     event.click_count() == 1
         && !event.modifiers().shift
@@ -452,9 +490,20 @@ fn inline_selected(
     let menu_links = links.clone();
     let clicked_urls = urls.clone();
     let text_id: SharedString = format!("{id}-text").into();
+    let mut interactive = InteractiveText::new(text_id, styled);
+    if !links.is_empty() {
+        let tips = urls.clone();
+        interactive =
+            interactive
+                .on_click(links.clone(), |_, _, _| {})
+                .tooltip(move |byte, _, cx| {
+                    let index = links.iter().position(|range| range.contains(&byte))?;
+                    Some(cx.new(|_| LinkTip(tips[index].clone())).into())
+                });
+    }
     let child = div()
         .id(id)
-        .child(InteractiveText::new(text_id, styled).on_click(links, |_, _, _| {}))
+        .child(interactive)
         .on_click(move |event, window, cx| {
             if !activate_link(event, clicked_selection.as_ref()) {
                 return;
@@ -507,12 +556,15 @@ fn rich_inline(
         let style = &run.style;
         if style.code {
             let text = run.text.clone();
-            let file = is_file_chip(&text);
+            let target = style
+                .link
+                .clone()
+                .or_else(|| is_file_chip(&text).then(|| text.clone()));
             let styled = StyledText::new(text.clone());
             let layout = styled.layout().clone();
             let selected = selection.as_ref().map(|s| {
                 let selected = s.offset(offset);
-                if file {
+                if target.is_some() {
                     selected.with_cursor(gpui::CursorStyle::PointingHand)
                 } else {
                     selected
@@ -528,6 +580,7 @@ fn rich_inline(
             children.push(
                 div()
                     .id(SharedString::from(format!("{id}-code-{run_ix}")))
+                    .debug_selector(move || format!("rich-code-{run_ix}"))
                     .flex()
                     .items_center()
                     .gap_1()
@@ -542,22 +595,32 @@ fn rich_inline(
                     .font_family(crate::fonts::mono())
                     .text_size(px(font_size * 0.8))
                     .line_height(px(24.))
-                    .text_color(content(1.))
-                    .when(file, |d| {
-                        let path = style.link.clone().unwrap_or_else(|| text.clone());
+                    .text_color(if style.link.is_some() {
+                        accent_color()
+                    } else {
+                        content(1.)
+                    })
+                    .when_some(target, |d, path| {
                         let menu_path = path.clone();
-                        d.cursor(gpui::CursorStyle::PointingHand)
-                            .hover(|s| s.bg(content(0.13)))
-                            .on_click(move |event, window, cx| {
-                                if activate_link(event, clicked_selection.as_ref()) {
-                                    open_link(&path, window, cx)
-                                }
-                            })
-                            .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                        let tip = path.clone();
+                        d.when(local_link(&path), |d| {
+                            d.child(crate::activity::file_icon(&path, 14.))
+                        })
+                        .tooltip(move |_, cx| cx.new(|_| LinkTip(tip.clone())).into())
+                        .cursor(gpui::CursorStyle::PointingHand)
+                        .hover(|s| s.bg(content(0.13)))
+                        .on_click(move |event, window, cx| {
+                            if activate_link(event, clicked_selection.as_ref()) {
+                                open_link(&path, window, cx)
+                            }
+                        })
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            move |event, window, cx| {
                                 link_menu(&menu_path, event.position, window, cx);
                                 cx.stop_propagation();
-                            })
-                            .child(crate::activity::file_icon(&text, 14.))
+                            },
+                        )
                     })
                     .child(child)
                     .into_any_element(),
@@ -625,8 +688,9 @@ fn rich_inline(
                         .text_size(px(font_size))
                         .line_height(px(24.))
                         .opacity(alpha)
-                        .when(link.is_some(), |d| {
+                        .when_some(link.clone(), |d, url| {
                             d.cursor(gpui::CursorStyle::PointingHand)
+                                .tooltip(move |_, cx| cx.new(|_| LinkTip(url.clone())).into())
                         })
                         .child(child)
                         .on_click(move |event, window, cx| {
@@ -665,11 +729,20 @@ fn rich_inline(
         .into_any_element()
 }
 fn is_file_chip(text: &str) -> bool {
-    !text.chars().any(char::is_whitespace)
-        && text
-            .rsplit('/')
-            .next()
-            .is_some_and(|name| name.contains('.'))
+    if text.chars().any(char::is_whitespace) || !text.contains('.') || !local_link(text) {
+        return false;
+    }
+    let name = text.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name = name.split([':', '#']).next().unwrap_or_default();
+    let Some((_, extension)) = name.rsplit_once('.') else {
+        return false;
+    };
+    // Bare identifiers such as array.length and versions like v0.1.0
+    // are common in code. An explicit Markdown target never needs this guess.
+    !extension.is_empty()
+        && (name.starts_with('.')
+            || text.contains(['/', '\\'])
+            || crate::file_icons::file_icon_name(name) != "file")
 }
 /// Bind preview links to their document, independent of the focused pane.
 pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
@@ -680,9 +753,7 @@ pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
                     (run.style.code && is_file_chip(&run.text)).then(|| run.text.clone())
                 });
             if let Some(target) = target
-                && !target.starts_with('#')
-                && !target.starts_with("mailto:")
-                && (!target.contains("://") || target.starts_with("file://"))
+                && local_link(&target)
             {
                 let (path, location) = crate::file_editor::file_location(&target, base);
                 run.style.link = Some(location.map_or_else(
@@ -704,9 +775,9 @@ pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
 }
 
 fn open_link(url: &str, window: &mut Window, cx: &mut App) {
-    if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") {
+    if web_link(url) {
         cx.open_url(url);
-    } else if !url.starts_with('#') && (!url.contains("://") || url.starts_with("file://")) {
+    } else if local_link(url) {
         window.dispatch_action(Box::new(crate::file_editor::OpenPath(url.into())), cx);
     }
 }
@@ -1041,6 +1112,65 @@ mod file_link_tests {
     /// Windows joins the document base with `\`; the test names paths with `/`.
     fn slashes(link: Option<&str>) -> Option<String> {
         link.map(|link| link.replace('\\', "/"))
+    }
+
+    #[test]
+    fn file_chips_distinguish_identifiers_from_paths() {
+        for code in [
+            "array.length",
+            "v0.1.0",
+            "obj.method()",
+            "example.com",
+            "useState",
+        ] {
+            assert!(!is_file_chip(code), "{code}");
+        }
+        for file in [
+            "Cargo.toml",
+            "README.md",
+            "src/code.xyz:2:3",
+            r"C:\notes\a.md",
+            ".gitignore",
+        ] {
+            assert!(is_file_chip(file), "{file}");
+        }
+        assert!(!local_link("https://example.com/file.rs"));
+        assert!(web_link("HTTPS://example.com/file.rs"));
+    }
+
+    struct CodeLink;
+    impl gpui::Render for CodeLink {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let tree =
+                crate::markdown_model::parse_full("[`useState`](https://react.dev) and `v0.1.0`");
+            let Block::Paragraph { runs } = &tree.blocks[0].block else {
+                panic!()
+            };
+            rich_inline(
+                runs,
+                "code-link".into(),
+                Tone::Normal,
+                None,
+                Instant::now(),
+                0,
+                14.,
+                None,
+            )
+        }
+    }
+    #[gpui::test]
+    fn explicit_code_label_opens_the_web_destination(cx: &mut gpui::TestAppContext) {
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| cx.new(|_| CodeLink))
+                .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+        let bounds = visual.debug_bounds("rich-code-0").unwrap();
+        visual.simulate_click(bounds.center(), Default::default());
+        visual.run_until_parked();
+        assert_eq!(visual.opened_url().as_deref(), Some("https://react.dev"));
     }
 
     #[test]

@@ -26,17 +26,10 @@ enum Target {
 }
 impl Target {
     fn resolve(url: &str, base: Option<&str>) -> Option<Self> {
-        let lower = url.to_ascii_lowercase();
-        if lower.starts_with("https://")
-            || lower.starts_with("http://")
-            || lower.starts_with("mailto:")
-        {
+        if markdown::web_link(url) {
             return Some(Self::Web(url.into()));
         }
-        if url.is_empty()
-            || url.starts_with(['#', '?'])
-            || (url.contains("://") && !url.starts_with("file://"))
-        {
+        if !markdown::local_link(url) {
             return None;
         }
         let (path, location) = crate::file_editor::file_location(url, base.unwrap_or(""));
