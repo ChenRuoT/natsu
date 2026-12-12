@@ -203,6 +203,10 @@ impl Monos {
         self.parent_window = Some(window.window_handle());
         self.sync_status(cx);
     }
+    #[cfg(all(target_os = "macos", not(test)))]
+    pub(crate) fn has_status_icon(&self) -> bool {
+        self.status.is_some() && !self.roster.monos.is_empty()
+    }
     fn sync_status(&mut self, _cx: &mut Context<Self>) {
         #[cfg(all(target_os = "macos", not(test)))]
         {
@@ -218,7 +222,18 @@ impl Monos {
             let run = std::rc::Rc::new(move |id: &str| {
                 let _ = entity.update(&mut *app.borrow_mut(), |this, cx| {
                     if id == "quit" {
-                        cx.quit();
+                        if let Some(handle) = this.parent_window {
+                            let owner = this.owner.clone();
+                            let app: &mut App = cx;
+                            app.defer(move |cx| {
+                                let _ = handle.update(cx, |_, window, cx| {
+                                    window.activate_window();
+                                    cx.activate(true);
+                                    let _ = owner
+                                        .update(cx, |shell, cx| shell.request_quit(window, cx));
+                                });
+                            });
+                        }
                     } else if id == "composer" {
                         // The composer is its own panel: the workspace window
                         // stays where it is, as in the Tauri menu.

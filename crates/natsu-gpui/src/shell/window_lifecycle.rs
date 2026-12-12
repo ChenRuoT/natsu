@@ -87,6 +87,23 @@ pub(super) mod tray_window {
     }
 }
 
+enum ExitRequest {
+    Quit,
+    Install(async_channel::Sender<bool>),
+}
+
+impl ExitRequest {
+    fn resolve(self, confirmed: bool, cx: &mut App) {
+        match self {
+            Self::Quit if confirmed => crate::quit(cx),
+            Self::Quit => {}
+            Self::Install(reply) => {
+                let _ = reply.try_send(confirmed);
+            }
+        }
+    }
+}
+
 impl Shell {
     pub(super) fn unsaved_files(&self, cx: &App) -> bool {
         self.reviews
@@ -107,33 +124,27 @@ impl Shell {
                 }),
             );
         }
+        self.observations.push(cx.subscribe_in(
+            &self.notification_state.updater,
+            window,
+            |this, _, event: &crate::notifications::updater::Event, window, cx| {
+                if let crate::notifications::updater::Event::ConfirmInstall(reply) = event {
+                    this.confirm_exit(ExitRequest::Install(reply.clone()), window, cx);
+                }
+            },
+        ));
         let shell = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             shell
                 .update(cx, |shell, cx| {
                     shell.save_window_state(window, cx);
-                    // The tray icon is the way back, so hide only while it exists.
-                    #[cfg(all(windows, not(test)))]
-                    if shell.workspace.preferences.close_to_tray
-                        && cx.has_global::<crate::TrayIcon>()
-                        && !shell.unsaved_files(cx)
-                        && tray_window::hide()
-                    {
+                    if shell.quit_prompted {
                         return false;
                     }
-                    #[cfg(all(target_os = "macos", not(test)))]
-                    if shell.workspace.preferences.close_to_tray
-                        && shell.workspace.preferences.mono_menu_bar_icon
-                        && shell
-                            .monos
-                            .as_ref()
-                            .is_some_and(|m| !m.read(cx).roster.monos.is_empty())
-                        && !shell.unsaved_files(cx)
-                    {
-                        crate::traffic_lights::hide(window);
+                    if !shell.unsaved_files(cx) && shell.hide_to_tray(window, cx) {
                         return false;
                     }
-                    if shell.unsaved_files(cx) {
+                    if shell.unsaved_files(cx) || !shell.running_work(cx).is_empty() {
                         shell.request_quit(window, cx);
                         false
                     } else {
@@ -143,6 +154,73 @@ impl Shell {
                 .unwrap_or(true)
         });
     }
+
+    // Hiding is safe only when there is a working way to restore the window.
+    fn tray_label(&self, _cx: &App) -> Option<&'static str> {
+        if !self.workspace.preferences.close_to_tray {
+            return None;
+        }
+        #[cfg(all(windows, not(test)))]
+        if _cx.has_global::<crate::TrayIcon>() {
+            return Some(tr("Keep running in the tray"));
+        }
+        #[cfg(all(target_os = "macos", not(test)))]
+        if self.workspace.preferences.mono_menu_bar_icon
+            && self
+                .monos
+                .as_ref()
+                .is_some_and(|m| m.read(_cx).has_status_icon())
+        {
+            return Some(tr("Keep running in the menu bar"));
+        }
+        None
+    }
+
+    fn hide_to_tray(&self, _window: &Window, cx: &App) -> bool {
+        if self.tray_label(cx).is_none() {
+            return false;
+        }
+        #[cfg(all(windows, not(test)))]
+        {
+            tray_window::hide()
+        }
+        #[cfg(all(target_os = "macos", not(test)))]
+        {
+            crate::traffic_lights::hide(_window);
+            true
+        }
+        #[cfg(any(test, not(any(windows, target_os = "macos"))))]
+        {
+            false
+        }
+    }
+
+    fn running_work(&self, cx: &App) -> Vec<String> {
+        let mut names: Vec<_> = self
+            .notification_chats(cx)
+            .iter()
+            .map(|view| view.read(cx))
+            .filter(|chat| chat.responding() && !chat.summary.cwd.starts_with("remote://"))
+            .map(|chat| chat.display_title())
+            .collect();
+        let mut seen = HashSet::new();
+        for terminal in self
+            .terminals
+            .values()
+            .flatten()
+            .chain(self.terminal_pane_views.values())
+        {
+            if !seen.insert(terminal.entity_id()) {
+                continue;
+            }
+            let terminal = terminal.read(cx);
+            if let Some(process) = &terminal.foreground {
+                names.push(format!("{} — {}", process, project_name(&terminal.cwd)));
+            }
+        }
+        names
+    }
+
     /// The native stand-in for the web app's Reload: restart the process.
     /// Unlike a webview reload this stops running agents and terminals, so it
     /// always asks first.
@@ -174,29 +252,71 @@ impl Shell {
         })
         .detach();
     }
-    pub(super) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.unsaved_files(cx) {
-            crate::quit(cx);
+    pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_exit(ExitRequest::Quit, window, cx);
+    }
+
+    fn confirm_exit(&mut self, request: ExitRequest, window: &mut Window, cx: &mut Context<Self>) {
+        if self.quit_prompted {
+            request.resolve(false, cx);
             return;
         }
-        if self.quit_prompted {
+        let unsaved = self.unsaved_files(cx);
+        let work = self.running_work(cx);
+        if !unsaved && work.is_empty() {
+            request.resolve(true, cx);
             return;
+        }
+        let (title, action) = if matches!(request, ExitRequest::Install(_)) {
+            (tr("Install the update and quit?"), tr("Install and Quit"))
+        } else if unsaved {
+            (
+                tr("Quit with unsaved file edits?"),
+                tr("Quit Without Saving"),
+            )
+        } else {
+            (tr("Quit while work is running?"), tr("Quit"))
+        };
+        let mut detail = Vec::new();
+        if unsaved {
+            detail.push(tr("Unsaved file edits will be lost.").to_owned());
+        }
+        if !work.is_empty() {
+            detail.push(tr("The following work will stop:").to_owned());
+            for name in work.iter().take(8) {
+                detail.push(format!("• {}", name.chars().take(96).collect::<String>()));
+            }
+            if work.len() > 8 {
+                detail.push(tr_fmt("And {count} more", &[("count", &(work.len() - 8))]));
+            }
+        }
+        let mut buttons = vec![
+            gpui::PromptButton::cancel(tr("Cancel")),
+            gpui::PromptButton::new(action),
+        ];
+        if let Some(label) = self.tray_label(cx) {
+            buttons.push(gpui::PromptButton::new(label));
         }
         self.quit_prompted = true;
+        #[cfg(all(windows, not(test)))]
+        if self.tray_label(cx).is_some() && !window.is_window_active() {
+            tray_window::show(window, cx);
+        }
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            tr("Quit with unsaved file edits?"),
-            Some(tr("Save your files before quitting to keep your changes.")),
-            &[tr("Quit Without Saving"), tr("Cancel")],
+            title,
+            Some(&detail.join("\n")),
+            &buttons,
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.quit_prompted = false;
-                if matches!(answer, Ok(0)) {
-                    crate::quit(cx);
+                if answer == Ok(2) {
+                    this.hide_to_tray(window, cx);
                 }
+                request.resolve(answer == Ok(1), cx);
             });
         })
         .detach();
@@ -248,13 +368,7 @@ impl Shell {
             // Like the global shortcut: the composer opens over other apps
             // and the workspace window stays where it is.
             crate::tray::TrayEvent::QuickComposer => self.show_quick_composer(window, cx),
-            crate::tray::TrayEvent::Quit => {
-                // The unsaved-files prompt needs the window on screen.
-                if self.unsaved_files(cx) {
-                    tray_window::show(window, cx);
-                }
-                self.request_quit(window, cx);
-            }
+            crate::tray::TrayEvent::Quit => self.request_quit(window, cx),
         }
     }
     /// Another launch of the app handed over its arguments: bring the window
@@ -279,5 +393,59 @@ impl Shell {
             window.activate_window();
             cx.activate(true);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn quit_and_install_warn_for_background_work_and_cancel_safely(cx: &mut TestAppContext) {
+        let (window, a, _) = crate::shell::tests::window(cx);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                shell.sessions[&a].update(cx, |chat, _| {
+                    chat.summary.title = "Review database migration".into();
+                    chat.busy = true;
+                });
+                shell.request_quit(window, cx);
+                shell.request_quit(window, cx);
+            })
+            .unwrap();
+        assert!(
+            cx.pending_prompt()
+                .unwrap()
+                .1
+                .contains("Review database migration")
+        );
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+        assert!(!cx.has_pending_prompt());
+        let (tx, rx) = async_channel::bounded(1);
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(shell.sessions[&a].read(cx).responding());
+                shell.notification_state.updater.update(cx, |_, cx| {
+                    cx.emit(crate::notifications::updater::Event::ConfirmInstall(tx));
+                });
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(cx.pending_prompt().unwrap().0.contains("update"));
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+        assert_eq!(rx.try_recv(), Ok(false));
+        let (tx, rx) = async_channel::bounded(1);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.sessions[&a].update(cx, |chat, _| chat.busy = false);
+                shell.confirm_exit(ExitRequest::Install(tx), window, cx);
+            })
+            .unwrap();
+        assert_eq!(rx.try_recv(), Ok(true));
+        assert!(!cx.has_pending_prompt());
     }
 }

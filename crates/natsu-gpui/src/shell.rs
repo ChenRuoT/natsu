@@ -628,6 +628,7 @@ pub(crate) struct Shell {
     /// The dock terminal each action last ran in, by project and action id.
     action_terminals: HashMap<(String, String), gpui::WeakEntity<Terminal>>,
     deleting: HashSet<i64>,
+    delete_prompted: bool,
     group_writes: Option<gpui::Task<()>>,
     selected_sessions: HashSet<i64>,
     selection_anchor: Option<i64>,
@@ -1028,6 +1029,7 @@ impl Shell {
             new_tab_anchor: AnchorSlot::default(),
             action_terminals: HashMap::new(),
             deleting: HashSet::new(),
+            delete_prompted: false,
             group_writes: None,
             selected_sessions: HashSet::new(),
             selection_anchor: None,

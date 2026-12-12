@@ -362,8 +362,14 @@ pub struct Agent {
     /// Birth stamp at spawn; a reused PID no longer matches it.
     pub identity: Option<String>,
 }
-fn active() -> &'static Mutex<HashMap<u32, Option<Agent>>> {
-    static ACTIVE: OnceLock<Mutex<HashMap<u32, Option<Agent>>>> = OnceLock::new();
+struct RegisteredChild {
+    agent: Option<Agent>,
+    #[cfg(windows)]
+    close_input: Option<Box<dyn FnOnce() + Send>>,
+}
+
+fn active() -> &'static Mutex<HashMap<u32, RegisteredChild>> {
+    static ACTIVE: OnceLock<Mutex<HashMap<u32, RegisteredChild>>> = OnceLock::new();
     ACTIVE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 thread_local! {
@@ -386,8 +392,7 @@ pub fn agents() -> Vec<Agent> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .values()
-        .flatten()
-        .cloned()
+        .filter_map(|child| child.agent.clone())
         .collect()
 }
 pub(crate) fn owner() -> Option<i64> {
@@ -396,7 +401,7 @@ pub(crate) fn owner() -> Option<i64> {
 pub(crate) fn mark_idle(pid: u32, idle: bool) {
     let mut processes = active().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(slot) = processes.get_mut(&pid) {
-        *slot = if idle {
+        slot.agent = if idle {
             None
         } else {
             OWNER.get().map(|session| Agent {
@@ -414,14 +419,38 @@ pub(crate) fn register(pid: u32) -> Registration {
         pid,
         identity: crate::resources::identity(pid),
     });
-    active()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(pid, agent);
+    active().lock().unwrap_or_else(|e| e.into_inner()).insert(
+        pid,
+        RegisteredChild {
+            agent,
+            #[cfg(windows)]
+            close_input: None,
+        },
+    );
     // Registered: a removal now sees the child, so the start may end.
     PENDING.take();
     Registration(pid)
 }
+#[cfg(windows)]
+impl Registration {
+    /// A Windows pipe has no SIGTERM. Ask the writer to drain queued messages
+    /// and drop stdin on quit without keeping a retired provider alive.
+    pub(crate) fn close_on_shutdown<T: Send + 'static>(&self, sender: &async_channel::Sender<T>) {
+        let weak = sender.downgrade();
+        if let Some(child) = active()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_mut(&self.0)
+        {
+            child.close_input = Some(Box::new(move || {
+                if let Some(sender) = weak.upgrade() {
+                    sender.close();
+                }
+            }));
+        }
+    }
+}
+
 impl Drop for Registration {
     fn drop(&mut self) {
         active()
@@ -433,26 +462,42 @@ impl Drop for Registration {
 /// Explicit native-app quit hook. Run off the UI thread and wait briefly for the
 /// workers to reap their children, rather than leaving isolated provider groups.
 ///
-/// Leaders get SIGTERM first so a CLI that is saving a rotated OAuth token
-/// (Claude Code) can finish; only what is still running after that is killed.
+/// Unix leaders get SIGTERM and Windows providers get stdin EOF first so a
+/// CLI can finish saving a rotated OAuth token before forced termination.
 pub fn shutdown_all() {
+    shutdown_matching(|_| true);
+}
+
+fn shutdown_matching(include: impl Fn(u32) -> bool) {
     let registered = || -> Vec<u32> {
         active()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .keys()
             .copied()
+            .filter(|pid| include(*pid))
             .collect()
     };
     #[cfg(unix)]
+    for pid in registered() {
+        unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+    }
+    #[cfg(windows)]
     {
-        for pid in registered() {
-            unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+        let callbacks: Vec<_> = active()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter_mut()
+            .filter(|(pid, _)| include(**pid))
+            .filter_map(|(_, child)| child.close_input.take())
+            .collect();
+        for close in callbacks {
+            close();
         }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while !registered().is_empty() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !registered().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let pids = registered();
     for pid in pids {
@@ -470,12 +515,7 @@ pub fn shutdown_all() {
         }
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-    while !active()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .is_empty()
-        && std::time::Instant::now() < deadline
-    {
+    while !registered().is_empty() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
@@ -483,6 +523,38 @@ pub fn shutdown_all() {
 #[cfg(test)]
 mod reservation_tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn shutdown_lets_a_windows_child_write_on_stdin_eof() {
+        use std::process::Stdio;
+        let dir = tempfile::tempdir().unwrap();
+        let mut cmd = Command::new("cmd.exe");
+        cmd.current_dir(dir.path())
+            .args(["/D", "/Q", "/C", "set /p answer= & echo saved>done.txt"])
+            .stdin(Stdio::piped());
+        isolate(&mut cmd);
+        let mut child = spawn(&mut cmd).unwrap();
+        let pid = child.id();
+        let registration = register(pid);
+        let (writes, requests) = async_channel::unbounded::<()>();
+        registration.close_on_shutdown(&writes);
+        mark_idle(pid, true);
+        let waiter = std::thread::spawn(move || {
+            let _registration = registration;
+            requests.recv_blocking().unwrap_err();
+            drop(child.stdin.take());
+            child.wait().unwrap()
+        });
+        shutdown_matching(|id| id == pid);
+        assert!(waiter.join().unwrap().success());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("done.txt"))
+                .unwrap()
+                .trim(),
+            "saved"
+        );
+    }
 
     /// A worktree removal cannot slip in between a spawn and the child's
     /// registration, and a probe that runs outside worktrees reserves nothing.

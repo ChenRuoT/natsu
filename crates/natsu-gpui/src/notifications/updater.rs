@@ -32,6 +32,7 @@ pub(crate) fn defer_quit(cx: &App) -> bool {
     gate.installing
 }
 pub(crate) enum Event {
+    ConfirmInstall(async_channel::Sender<bool>),
     Changed,
     Error(String),
 }
@@ -46,6 +47,7 @@ enum Phase {
     Installing,
 }
 enum Progress {
+    ConfirmInstall(async_channel::Sender<bool>),
     Download(u64, Option<u64>),
     Installing,
 }
@@ -216,6 +218,14 @@ impl Updater {
                         last_bytes = n;
                     }
                 })?;
+                // The download may take minutes. Check for work started since
+                // the click immediately before touching installation state.
+                let (confirm, decision) = async_channel::bounded(1);
+                if tx.send_blocking(Progress::ConfirmInstall(confirm)).is_err()
+                    || decision.recv_blocking() != Ok(true)
+                {
+                    return Ok(None);
+                }
                 {
                     let mut gate = gate.lock().unwrap_or_else(|e| e.into_inner());
                     if gate.quitting { return Err(tr("The app is closing; the update was not installed").into()); }
@@ -227,7 +237,7 @@ impl Updater {
                     &serde_json::json!({"version": update.version.to_string()}).to_string(),
                 )?;
                 locked(&store)?.save_setting("natsu.nativeReleaseNotes", &serde_json::json!({"version": update.version.to_string(), "body": update.notes}).to_string())?;
-                update.install(download, &installation)
+                update.install(download, &installation).map(Some)
             })();
             if result.is_err() {
                 let _ = locked(&store)
@@ -241,6 +251,10 @@ impl Updater {
                 if this
                     .update(cx, |this, cx| {
                         match progress {
+                            Progress::ConfirmInstall(confirm) => {
+                                cx.emit(Event::ConfirmInstall(confirm));
+                                return;
+                            }
                             Progress::Download(n, total) => {
                                 this.progress = total
                                     .filter(|n| *n > 0)
@@ -257,7 +271,12 @@ impl Updater {
             }
             let result = work.await;
             let _ = this.update(cx, |this, cx| match result {
-                Ok(Installed::Relaunch(path)) => {
+                Ok(None) => {
+                    this.phase = Phase::Available;
+                    this.progress = None;
+                    this.changed(cx);
+                }
+                Ok(Some(Installed::Relaunch(path))) => {
                     if let Err(error) = app_update::schedule_relaunch(&path) {
                         this.phase = Phase::Available;
                         this.message = Some(error.clone());
@@ -270,7 +289,7 @@ impl Updater {
                         crate::quit(cx);
                     }
                 }
-                Ok(Installed::InstallerStarted) => crate::quit(cx),
+                Ok(Some(Installed::InstallerStarted)) => crate::quit(cx),
                 Err(error) => {
                     this.phase = Phase::Available;
                     this.message = Some(error.clone());
