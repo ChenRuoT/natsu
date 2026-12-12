@@ -190,6 +190,8 @@ fn prepare_files(source: &Path, home: &Path) -> Result<(), String> {
     // link_entry and the lock cleanup below are check-then-act sequences, so
     // concurrent preparations of the same home would otherwise race.
     let _serialized = PREPARE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    #[cfg(windows)]
+    windows_auth::check_storage(home)?;
     std::fs::create_dir_all(source)
         .map_err(|e| format!("Could not open the Codex account directory: {e}"))?;
     std::fs::create_dir_all(home)
@@ -210,6 +212,8 @@ fn prepare_files(source: &Path, home: &Path) -> Result<(), String> {
             return Err("Mono Codex state must remain in its private storage directory".into());
         }
     }
+    #[cfg(windows)]
+    windows_auth::prepare(&source, home)?;
     // Monos provisioned before session_index.jsonl.lock became private may
     // still have it symlinked (or, on Windows, hard-linked) to the account
     // home from an earlier sync; drop the link so a fresh private lock
@@ -244,8 +248,6 @@ fn prepare_files(source: &Path, home: &Path) -> Result<(), String> {
     for name in ["auth.json", ".credentials.json"] {
         link_entry(&source.join(name), &home.join(name))?;
     }
-    #[cfg(windows)]
-    windows_auth::prepare(&source, home)?;
     // Encrypted auth/MCP files are replaced atomically. Sharing their directory,
     // rather than individual files, preserves those writes in both homes.
     std::fs::create_dir_all(source.join("secrets")).map_err(|e| e.to_string())?;
@@ -906,6 +908,29 @@ mod tests {
                 "first login"
             );
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_redirected_storage_before_creating_or_replacing_any_files() {
+        use std::fs;
+        let fixture = Fixture::new();
+        let source = fixture.source();
+        let elsewhere = fixture.0.join("elsewhere");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(source.join("config.toml"), "account").unwrap();
+        fs::write(elsewhere.join("config.toml"), "unrelated").unwrap();
+        let redirect = fixture.0.join("codex-monos");
+        junction::create(&elsewhere, &redirect).unwrap();
+        assert!(prepare_files(&source, &redirect.join("default")).is_err());
+        assert!(!elsewhere.join("default").exists());
+        assert!(prepare_files(&source, &redirect).is_err());
+        assert_eq!(
+            fs::read_to_string(elsewhere.join("config.toml")).unwrap(),
+            "unrelated"
+        );
+        assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 1);
     }
 
     #[cfg(windows)]

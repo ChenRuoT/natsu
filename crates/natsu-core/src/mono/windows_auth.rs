@@ -4,15 +4,26 @@ use std::{fs, path::Path};
 
 pub(crate) const NAMES: [&str; 2] = ["auth.json", ".credentials.json"];
 
-fn detach(source: &Path, home: &Path) -> Result<(), String> {
+/// Tauri can be creating either directory. Reject redirects before creating
+/// the account subdirectory or syncing any files into an existing home.
+pub(crate) fn check_storage(home: &Path) -> Result<(), String> {
     use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
     for dir in home.ancestors().take(2) {
-        let meta = fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
+        let meta = match fs::symlink_metadata(dir) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.to_string()),
+        };
         if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
             return Err("Unexpected redirected Mono storage directory".into());
         }
     }
+    Ok(())
+}
+
+fn detach(source: &Path, home: &Path) -> Result<(), String> {
+    check_storage(home)?;
     let private = home.canonicalize().map_err(|e| e.to_string())?;
     if private.starts_with(source) || source.starts_with(&private) {
         return Err("Mono storage overlaps the Codex account directory".into());
