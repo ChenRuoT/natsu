@@ -668,6 +668,8 @@ pub(crate) struct TranscriptView {
     links: links::State,
     work_item_cards: user_links::Cards,
     source: Vec<Row>,
+    /// Incremented on content edits, independent of scrolling and highlighting.
+    pub(crate) text_revision: u64,
     source_bytes: usize,
     attachment_images: HashMap<String, gpui::Entity<attachments::Photo>>,
     visuals: HashMap<usize, visuals::CachedVisual>,
@@ -835,6 +837,12 @@ impl TranscriptView {
         self.list = ListState::new(self.rows.len() + 1, ListAlignment::Bottom, px(320.));
         self.list.set_follow_mode(FollowMode::Tail);
         self.scroll_bound = false;
+    }
+    pub(crate) fn clear_search(&mut self, cx: &mut Context<Self>) {
+        self.history_search = None;
+        if self.search_match.take().is_some() {
+            cx.notify();
+        }
     }
     pub(crate) fn reveal_search(&mut self, row: usize, query: &str, cx: &mut Context<Self>) {
         if row < self.history_start {
@@ -2500,6 +2508,7 @@ impl TranscriptView {
             links: Default::default(),
             work_item_cards: Default::default(),
             source: Vec::new(),
+            text_revision: 0,
             source_bytes: 0,
             attachment_images: HashMap::new(),
             visuals: HashMap::new(),
@@ -2936,6 +2945,7 @@ impl TranscriptView {
             start <= self.source.len(),
             "transcript patches must be contiguous"
         );
+        self.text_revision = self.text_revision.wrapping_add(1);
         let known = self.source.len();
         for (ix, row) in rows.into_iter().enumerate() {
             let ix = start + ix;

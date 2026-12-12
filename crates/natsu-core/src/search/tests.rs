@@ -134,6 +134,19 @@ fn live_search_finds_split_phrases_tools_and_skips_reasoning() {
 }
 
 #[test]
+fn chat_find_rejoins_rows_and_only_navigates_searchable_messages() {
+    let rows = [
+        row("user", "中文 [", true),
+        row("user", "ABC] 中文 [abc]", false),
+        row("reasoning", "中文 [abc]", true),
+        row("assistant", "中文 [abc]", true),
+    ];
+    assert_eq!(matching_message_rows(&rows, "中文 [abc]"), [0, 3]);
+    assert_eq!(matching_message_rows(&rows, "[a"), [0, 3]);
+    assert!(matching_message_rows(&rows, "").is_empty());
+}
+
+#[test]
 fn grouping_matches_react_limits_order_and_live_deduplication() {
     let store = Store::open(std::path::Path::new(":memory:")).unwrap();
     let mut s = store.create("codex", "/a").unwrap();

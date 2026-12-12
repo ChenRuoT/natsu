@@ -9,6 +9,8 @@ mod commands;
 pub(crate) mod composer_features;
 mod composer_shelf;
 mod edit_last_turn;
+mod find;
+pub(crate) use find::bind_find;
 mod follow_up;
 pub(crate) mod git_actions;
 mod history;
@@ -129,6 +131,7 @@ pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The review card asked to open the session's recorded changes.
 pub(crate) struct OpenSessionChanges(pub(crate) crate::review::ReviewTab);
 pub(crate) struct Conversation {
+    find: Option<find::State>,
     editing_last_turn: edit_last_turn::State,
     btw: Option<Entity<btw::Btw>>,
     /// The composer box the /btw sheet morphs out of, and how visible the
@@ -608,6 +611,7 @@ impl Conversation {
         });
         perf_prompt(cx);
         Self {
+            find: None,
             editing_last_turn: Default::default(),
             btw: None,
             btw_home: (AnchorSlot::default(), 1.),
@@ -722,6 +726,8 @@ impl Conversation {
         }
     }
     pub(crate) fn reveal_search(&mut self, row: usize, query: String, cx: &mut Context<Self>) {
+        // The user chose a global result. Cancel any in-flight local jump.
+        self.find = None;
         if !self.loaded || self.history_unloaded {
             self.pending_search = Some((row, query));
             self.load(cx);
@@ -3903,6 +3909,7 @@ impl Render for Conversation {
             return self.empty(window, cx);
         }
         self.attachment_drop_target("session-chat", cx)
+            .children(self.find_bar(cx))
             .relative()
             .capture_action(
                 cx.listener(|this, _: &crate::shell::DismissMenu, window, cx| {

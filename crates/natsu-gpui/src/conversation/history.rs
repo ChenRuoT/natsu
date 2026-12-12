@@ -99,6 +99,11 @@ impl Conversation {
             .transcript
             .update(cx, |view, cx| view.suspend_history(cx));
         self.history_unloaded = suspended;
+        // A hidden search must neither pin an inactive transcript in memory
+        // nor re-open a released history when its background read completes.
+        if suspended && self.find.take().is_some() {
+            self.transcript.update(cx, |view, cx| view.clear_search(cx));
+        }
         if suspended && self.is_remote() {
             self.release_remote_snapshot();
         }

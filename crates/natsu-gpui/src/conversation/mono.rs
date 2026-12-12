@@ -665,8 +665,9 @@ impl Conversation {
                 .into_any_element()
         };
         self.attachment_drop_target("mono-chat", cx)
-            .capture_action(cx.listener(|this, _: &input::Paste, _, cx| {
-                if this.paste_attachments(cx) {
+            .children(self.find_bar(cx))
+            .capture_action(cx.listener(|this, _: &input::Paste, window, cx| {
+                if this.input.focus_handle(cx).is_focused(window) && this.paste_attachments(cx) {
                     cx.stop_propagation();
                 }
             }))

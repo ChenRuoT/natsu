@@ -300,6 +300,60 @@ pub fn snippet(text: &str, query: &str) -> String {
         if end < compact.len() { "…" } else { "" }
     )
 }
+fn searchable_text<'a>(role: &str, text: &'a str) -> Option<std::borrow::Cow<'a, str>> {
+    use std::borrow::Cow;
+    match role {
+        "tool" => Some(
+            serde_json::from_str::<crate::tool::ToolCall>(text)
+                .ok()
+                .map(|t| {
+                    let (a, b) = t.summary();
+                    Cow::Owned(format!("{a}\n{b}\n{}\n{}", t.input, t.output))
+                })
+                .unwrap_or(Cow::Borrowed(text)),
+        ),
+        "user" | "assistant" | "tasks" | "plan" | "image" => Some(Cow::Borrowed(text)),
+        _ => None,
+    }
+}
+
+/// Search the same public message text as global search, without building
+/// snippets or a new pattern for every hit in a long conversation.
+pub fn matching_message_rows(rows: &[Row], query: &str) -> Vec<usize> {
+    if query.is_empty() {
+        return vec![];
+    }
+    let Ok(pattern) = regex::RegexBuilder::new(&regex::escape(query))
+        .case_insensitive(true)
+        .build()
+    else {
+        return vec![];
+    };
+    let mut hits = Vec::new();
+    let mut start = 0;
+    while start < rows.len() {
+        let mut end = start + 1;
+        while end < rows.len() && !rows[end].first {
+            end += 1;
+        }
+        let joined;
+        let text = if end == start + 1 {
+            rows[start].text.as_str()
+        } else {
+            joined = rows[start..end]
+                .iter()
+                .map(|row| row.text.as_str())
+                .collect::<String>();
+            &joined
+        };
+        if searchable_text(&rows[start].role, text).is_some_and(|s| pattern.is_match(&s)) {
+            hits.push(start);
+        }
+        start = end;
+    }
+    hits
+}
+
 pub fn message_hit(
     session: &Session,
     row: usize,
@@ -308,23 +362,7 @@ pub fn message_hit(
     query: &str,
     live: bool,
 ) -> Option<Hit> {
-    if !matches!(
-        role,
-        "user" | "assistant" | "tool" | "tasks" | "plan" | "image"
-    ) {
-        return None;
-    }
-    let text = if role == "tool" {
-        serde_json::from_str::<crate::tool::ToolCall>(text)
-            .ok()
-            .map(|t| {
-                let (a, b) = t.summary();
-                format!("{a}\n{b}\n{}\n{}", t.input, t.output)
-            })
-            .unwrap_or_else(|| text.to_owned())
-    } else {
-        text.to_owned()
-    };
+    let text = searchable_text(role, text)?;
     if !text.to_lowercase().contains(&query.to_lowercase()) {
         return None;
     }
