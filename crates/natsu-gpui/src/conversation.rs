@@ -1837,13 +1837,24 @@ impl Conversation {
     fn load_git(&mut self, cx: &mut Context<Self>) {
         let cwd = self.execution_cwd().to_owned();
         let work_cwd = cwd.clone();
-        let work = cx
-            .background_executor()
-            .spawn(async move { crate::git_cache::load(Path::new(&work_cwd)).ok() });
+        let work = cx.background_executor().spawn(async move {
+            let path = Path::new(&work_cwd);
+            let git = crate::git_cache::load(path).ok();
+            // A missing project or an unreadable checkout is not proof that
+            // the user is working without Git. Check the directory as well.
+            let unversioned = git.is_none()
+                && path.is_absolute()
+                && path.is_dir()
+                && path
+                    .ancestors()
+                    .all(|p| matches!(p.join(".git").try_exists(), Ok(false)));
+            (git, unversioned)
+        });
         cx.spawn(async move |this, cx| {
-            let git = work.await;
+            let (git, unversioned) = work.await;
             let _ = this.update(cx, |this, cx| {
                 if this.execution_cwd() == cwd {
+                    this.changes.unversioned = unversioned.then_some(cwd);
                     this.branch = git.as_ref().and_then(|s| s.current.clone());
                     this.git = git;
                     cx.notify();
@@ -2907,6 +2918,7 @@ impl Conversation {
             .children(self.orchestration_card(cx))
             .children(self.swarm_card.clone())
             .children(if self.is_remote() { None } else { self.usage_notice(false, cx) })
+            .children(self.review_notice(cx))
             .child(self.changes_shelf(window, cx))
             .child(self.background_shelf(window, cx))
             .child(self.message_queue(window, cx))

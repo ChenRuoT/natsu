@@ -286,4 +286,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Unified diff", "统一差异视图"),
     ("Your unsaved edits will be lost if you discard them.", "如果放弃，你尚未保存的编辑将会丢失。"),
     ("Couldn’t record changes", "无法记录更改"),
+    ("Changed 1 file", "已更改 1 个文件"),
+    ("Changed {count} files", "已更改 {count} 个文件"),
+    ("This folder has no Git repository. Change tracking and Undo are unavailable.", "此文件夹没有 Git 仓库，无法记录或撤销更改。"),
+    ("Some changes in this shared folder could not be attributed to this chat.", "此文件夹由多个会话共用，部分更改无法确认归属，未列入此聊天。"),
 ];
