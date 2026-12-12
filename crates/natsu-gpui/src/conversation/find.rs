@@ -248,7 +248,7 @@ impl Conversation {
                     .on_click(cx.listener(|this, _, _, cx| this.step_find(1, cx))),
                 )
                 .child(
-                    icon_button("chat-find-close", tr("Close Search"), "x")
+                    icon_button("chat-find-close", tr("Close Search"), "close")
                         .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
                 )
                 .into_any_element(),

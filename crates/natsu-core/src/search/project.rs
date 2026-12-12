@@ -1,7 +1,7 @@
 //! Project content search ported from the Tauri search service.
 use crate::files::{
     document::{decode_text, TextEncoding, MAX_TEXT_BYTES},
-    list_project_files_sync_cancellable, ProjectFile,
+    list_project_files_with_status, ProjectFile,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -322,11 +322,14 @@ fn scan_files(
     query: &str,
     cancel: &AtomicBool,
 ) -> Result<SearchResult, String> {
-    let files = list_project_files_sync_cancellable(&root.to_string_lossy(), Some(cancel))?;
+    let (files, truncated) = list_project_files_with_status(&root.to_string_lossy(), Some(cancel))?;
     let include = glob_tokens(&options.include);
     let exclude = glob_tokens(&options.exclude);
     let matcher = line_matcher(options, query)?;
-    let mut result = SearchResult::default();
+    let mut result = SearchResult {
+        truncated,
+        ..Default::default()
+    };
 
     for file in files {
         if cancel.load(Ordering::Acquire) {

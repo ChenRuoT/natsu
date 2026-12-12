@@ -53,6 +53,8 @@ pub(crate) struct SearchView {
     /// Floating command panel; otherwise the original full page.
     panel: bool,
     files: Vec<natsu_core::files::ProjectFile>,
+    /// None while the filename index is being read.
+    listing_limited: Option<bool>,
     scope: Scope,
     query: String,
     hits: Vec<Hit>,
@@ -114,15 +116,19 @@ impl SearchView {
         let flag = listing_cancel.clone();
         let root = cwd.clone();
         let work = cx.background_executor().spawn(async move {
-            natsu_core::files::list_project_files_sync_cancellable(&root, Some(&flag))
+            natsu_core::files::list_project_files_with_status(&root, Some(&flag))
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                if let Ok(files) = result {
-                    this.files = files;
-                    this.rank(cx);
+                match result {
+                    Ok((files, limited)) => {
+                        this.files = files;
+                        this.listing_limited = Some(limited);
+                    }
+                    Err(_) => this.listing_limited = Some(true),
                 }
+                this.rank(cx);
             });
         })
         .detach();
@@ -139,6 +145,7 @@ impl SearchView {
             original_header: None,
             panel: sources.panel,
             files: vec![],
+            listing_limited: None,
             scope: Scope::All,
             query: String::new(),
             hits: vec![],
@@ -264,17 +271,20 @@ impl SearchView {
             };
             (hits, 0)
         } else {
-            search::grouped(
-                search::titles(&self.summaries, &self.query)
-                    .into_iter()
-                    .chain(self.local.clone())
-                    .chain(self.remote.clone())
-                    .chain(search::filenames(&self.files, &self.query, &self.recent))
-                    .chain(self.content.clone())
-                    .chain(search::projects(&self.projects, &self.query)),
-                self.scope,
-                self.pages,
-            )
+            let mut matches = Vec::new();
+            if self.scope.sessions() {
+                matches.extend(search::titles(&self.summaries, &self.query));
+                matches.extend(self.local.iter().cloned());
+                matches.extend(self.remote.iter().cloned());
+            }
+            if self.scope.files() {
+                matches.extend(search::filenames(&self.files, &self.query, &self.recent));
+                matches.extend(self.content.iter().cloned());
+            }
+            if matches!(self.scope, Scope::All | Scope::Projects) {
+                matches.extend(search::projects(&self.projects, &self.query));
+            }
+            search::grouped(matches, self.scope, self.pages)
         };
         if self.active >= self.hits.len() {
             self.active = 0;
@@ -775,11 +785,27 @@ impl Render for SearchView {
     }
 }
 impl SearchView {
-    /// The original page: a title-strip field, scope tabs and full-height rows.
+    fn loading(&self) -> bool {
+        self.sessions_loading
+            || self.files_loading
+            || (!self.query.is_empty() && self.scope.files() && self.listing_limited.is_none())
+    }
+
+    fn incomplete(&self) -> bool {
+        self.truncated.0
+            || self.truncated.1
+            || self.error.is_some()
+            || (self.scope.files() && self.listing_limited == Some(true))
+    }
+
     fn result_count(&self) -> String {
         let shown = self.hits.len();
         let vars: &[(&str, &dyn std::fmt::Display)] = &[("shown", &shown), ("total", &self.total)];
-        if self.truncated.0 || self.truncated.1 {
+        if self.loading() {
+            tr("Searching…").into()
+        } else if self.incomplete() && self.total == 0 {
+            tr("Search incomplete").into()
+        } else if self.incomplete() {
             tr_fmt("{shown} of at least {total}", vars)
         } else {
             tr_fmt("{shown} of {total}", vars)
@@ -921,7 +947,7 @@ impl SearchView {
         } else {
             div()
         };
-        let loading = self.sessions_loading || self.files_loading;
+        let loading = self.loading();
         let stroke = content(if self.classic { 0.07 } else { 0.04 });
         let selection = if content(1.).l < 0.5 { 0.06 } else { 0.10 };
         div()
@@ -1048,11 +1074,13 @@ impl SearchView {
                                 .py_1p5()
                                 .text_size(px(12.))
                                 .text_color(content(0.5))
-                                .child(
-                                    self.error
-                                        .clone()
-                                        .unwrap_or_else(|| tr("No results").into()),
-                                ),
+                                .child(self.error.clone().unwrap_or_else(|| {
+                                    if self.incomplete() {
+                                        tr("No matches in the searched portion").into()
+                                    } else {
+                                        tr("No results").into()
+                                    }
+                                })),
                         )
                     })
                     .into_any_element()
@@ -1097,7 +1125,7 @@ impl SearchView {
             list.push(self.row(ix, hit, cx));
         }
         self.hits = hits;
-        let loading = self.sessions_loading || self.files_loading;
+        let loading = self.loading();
         div()
             .id("app-search")
             .key_context("Workspace")
@@ -1244,7 +1272,11 @@ impl SearchView {
                             }
                         } else {
                             self.error.clone().unwrap_or_else(|| {
-                                tr_fmt("No results for “{query}”", &[("query", &self.query)])
+                                if self.incomplete() {
+                                    tr("No matches in the searched portion").into()
+                                } else {
+                                    tr_fmt("No results for “{query}”", &[("query", &self.query)])
+                                }
                             })
                         }))
                     }),
@@ -1336,10 +1368,22 @@ mod tests {
                     view.select_scope(Scope::All, cx);
                     view.active = 2;
                     assert_eq!((view.hits.len(), view.total), (6, 13));
+                    view.sessions_loading = false;
+                    view.files_loading = false;
+                    view.listing_limited = Some(false);
+                    view.error = None;
                     let exact = view.result_count();
                     view.truncated.1 = true;
-                    assert_ne!(view.result_count(), exact);
+                    let lower_bound = view.result_count();
+                    assert_ne!(lower_bound, exact);
                     view.truncated.1 = false;
+                    view.listing_limited = Some(true);
+                    assert_eq!(view.result_count(), lower_bound);
+                    view.listing_limited = Some(false);
+                    view.error = Some("Partial read".into());
+                    assert_eq!(view.result_count(), lower_bound);
+                    view.error = None;
+                    assert_eq!(view.result_count(), exact);
                 })
                 .unwrap();
             visual.run_until_parked();

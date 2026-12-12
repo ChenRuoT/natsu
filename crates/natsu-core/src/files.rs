@@ -3,7 +3,10 @@
 pub mod document;
 mod index;
 pub(crate) use index::{git_output_capped, git_output_with_input, is_indexable_root};
-pub use index::{list_project_files, list_project_files_sync_cancellable, ProjectFile};
+pub use index::{
+    list_project_files, list_project_files_sync_cancellable, list_project_files_with_status,
+    ProjectFile,
+};
 mod name;
 mod paths;
 pub mod remote;

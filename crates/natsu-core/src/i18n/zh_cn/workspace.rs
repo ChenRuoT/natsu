@@ -498,6 +498,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("files to exclude", "要排除的文件"),
     ("No project folder", "没有项目文件夹"),
     ("Searching…", "正在搜索…"),
+    ("Search incomplete", "搜索结果不完整"),
+    ("No matches in the searched portion", "已搜索的内容中没有匹配项"),
     ("Type to search across the project", "输入以搜索整个项目"),
     ("Search in files", "在文件中搜索"),
     ("Back to files", "返回文件"),
