@@ -50,14 +50,7 @@ pub fn entry(fact: &str, day: &str, until: Option<&str>) -> Result<String, Strin
 }
 pub fn topic(value: &str) -> Result<String, String> {
     let name = value.trim().trim_end_matches(".md");
-    if name.is_empty()
-        || name.len() > 80
-        || name.starts_with('.')
-        || name.eq_ignore_ascii_case("archive")
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " ._-".contains(c))
-    {
+    if !files::valid_topic_stem(name) || name.eq_ignore_ascii_case("archive") {
         return Err("Use a topic name containing letters, numbers, spaces, dots or dashes".into());
     }
     Ok(name.into())
