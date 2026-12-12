@@ -630,14 +630,12 @@ impl Monos {
                     });
                 }
                 if card["type"] == "pr" {
-                    let cwd =
-                        mono.projects.first().cloned().unwrap_or_else(|| {
-                            std::env::var("HOME").unwrap_or_else(|_| ".".into())
-                        });
+                    let project = mono.projects.first().cloned();
                     self.call_work(
                         call,
                         target,
                         move |_| {
+                            let cwd = project.map_or_else(mono_home, Ok)?;
                             let metadata = mono::cards::pull_request(
                                 &cwd,
                                 card["repo"].as_str(),

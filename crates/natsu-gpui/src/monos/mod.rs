@@ -52,6 +52,18 @@ use std::{
     path::PathBuf,
     time::Duration,
 };
+/// Resolve the same home for chats and unattended runs. Never inherit the
+/// application's launch directory if the platform has no usable home.
+fn mono_home() -> Result<String, String> {
+    checked_home(natsu_core::accounts::home())
+}
+
+fn checked_home(path: Option<PathBuf>) -> Result<String, String> {
+    path.filter(|p| p.is_absolute() && p.is_dir())
+        .and_then(|p| p.into_os_string().into_string().ok())
+        .ok_or_else(|| "Cannot find an accessible home directory for Mono.".to_owned())
+}
+
 pub(crate) struct Changed;
 pub(crate) struct TabOpened(pub String);
 pub(crate) struct ShowDetails(pub String);
@@ -717,9 +729,7 @@ impl Monos {
                     .collect::<Vec<_>>();
                 return Ok::<_, String>((summary, None, delivered));
             }
-            let home = std::env::var("HOME")
-                .or_else(|_| std::env::var("USERPROFILE"))
-                .unwrap_or_else(|_| ".".into());
+            let home = mono_home()?;
             let provider = prefs
                 .default_provider
                 .as_deref()
