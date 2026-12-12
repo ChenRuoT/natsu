@@ -36,7 +36,7 @@ use crate::{
         menu_popover, popover,
     },
     response_actions::{Request as ResponseRequest, Transfer},
-    runtime::{Database, locked, run_turn},
+    runtime::{Database, TurnInput, locked, run_turn},
     theme::*,
     transcript::TranscriptView,
 };
@@ -1245,6 +1245,9 @@ impl Conversation {
             .is_remote()
             .then(|| self.remote_state.client.clone())
             .flatten();
+        let control = cx
+            .try_global::<crate::swarm::host::SwarmGlobal>()
+            .and_then(|global| global.control.clone());
         cx.background_executor()
             .spawn(async move {
                 if let Some(client) = remote_client {
@@ -1252,7 +1255,18 @@ impl Conversation {
                         client, summary, prompt, settings, control_rx, store, cancel, tx,
                     );
                 } else {
-                    run_turn(summary, prompt, settings, control_rx, store, cancel, tx);
+                    run_turn(
+                        TurnInput {
+                            summary,
+                            prompt,
+                            settings,
+                            control,
+                        },
+                        control_rx,
+                        store,
+                        cancel,
+                        tx,
+                    );
                 }
             })
             .detach();

@@ -93,7 +93,10 @@ fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
 }
 
 /// The UI's view of the swarm state, for conversations.
-pub(crate) struct SwarmGlobal(pub(crate) Arc<Mutex<Shared>>);
+pub(crate) struct SwarmGlobal {
+    pub(crate) shared: Arc<Mutex<Shared>>,
+    pub(crate) control: Option<ControlHost>,
+}
 impl gpui::Global for SwarmGlobal {}
 
 type Job = Box<dyn FnOnce(&mut SwarmEngine, &mut NativeHost) + Send>;
@@ -774,7 +777,6 @@ impl SwarmHost for NativeHost {
             return Err("The member's worktree is no longer registered with Git.".into());
         }
         let control = self.control()?;
-        control.turn_finished(&member.session_id);
         let _merging = control.acquire_merge_lock(lead_checkout)?;
         let write_scopes = match &member.write_scopes {
             Some(scopes) => scopes.clone(),
@@ -827,14 +829,12 @@ impl SwarmHost for NativeHost {
         } else if exists {
             // Re-verify right before removing it; repeating an applied merge
             // is a no-op, so this also finishes a partial one.
+            let _merging = self.control()?.acquire_merge_lock(lead_checkout)?;
             checkpoints
                 .exclusive(|store| store.worker_apply(&member.session_id, path, lead_checkout))?;
         }
         if exists {
             self.send(UiCommand::Stop(member.session_id.clone()));
-            if let Some(control) = &self.control {
-                control.turn_finished(&member.session_id);
-            }
             self.remove_worktree(lead_checkout, path)?;
         }
         if let Some(control) = &self.control {
@@ -876,9 +876,6 @@ impl SwarmHost for NativeHost {
 
     fn stop(&mut self, session_id: &str) {
         self.set_busy(session_id, false);
-        if let Some(control) = &self.control {
-            control.turn_finished(session_id);
-        }
         self.send(UiCommand::Stop(session_id.to_owned()));
     }
 
@@ -975,7 +972,7 @@ pub(crate) fn lead_prompt(
     harness: &str,
     text: &str,
 ) -> Option<String> {
-    let shared = lock(&cx.try_global::<SwarmGlobal>()?.0);
+    let shared = lock(&cx.try_global::<SwarmGlobal>()?.shared);
     let id = shared.ids.get(&handle)?;
     let run = shared
         .runs
@@ -1004,7 +1001,7 @@ pub(crate) fn submission_error(
     checkout: &str,
     read_only: bool,
 ) -> Option<&'static str> {
-    let shared = lock(&cx.try_global::<SwarmGlobal>()?.0);
+    let shared = lock(&cx.try_global::<SwarmGlobal>()?.shared);
     let id = shared.ids.get(&handle).map(String::as_str);
     let live_run = |run: &SwarmRun| {
         matches!(run.status, SwarmStatus::Active | SwarmStatus::Paused)
