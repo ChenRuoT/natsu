@@ -61,12 +61,11 @@ pub(crate) fn decode_text(bytes: &[u8]) -> Result<(Cow<'_, str>, TextEncoding), 
     const BAD_UTF16: &str = "Invalid UTF-16 text.";
     let (text, encoding) = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         let little = bytes[0] == 0xff;
-        let pairs = bytes[2..].chunks_exact(2);
-        if !pairs.remainder().is_empty() {
+        let (pairs, remainder) = bytes[2..].as_chunks::<2>();
+        if !remainder.is_empty() {
             return Err(BAD_UTF16);
         }
-        let units = pairs.map(|pair| {
-            let bytes = [pair[0], pair[1]];
+        let units = pairs.iter().map(|&bytes| {
             if little {
                 u16::from_le_bytes(bytes)
             } else {

@@ -459,7 +459,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let topic = "中文项目".repeat(20);
         memory::edit(dir.path(), "m", Some(&topic), |_| Ok("记忆内容".to_owned())).unwrap();
-        assert_eq!(load(dir.path(), "m", None).unwrap().topics, [topic.clone()]);
+        assert_eq!(
+            load(dir.path(), "m", None).unwrap().topics,
+            std::slice::from_ref(&topic)
+        );
         assert_eq!(
             memory::read(dir.path(), "m", Some(&topic))
                 .unwrap()
