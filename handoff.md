@@ -1,6 +1,8 @@
 # Project Handoff: Natsu (Multi-Agent CLI Workbench)
 
-See the [Natsu issue roadmap](docs/native/issue-roadmap-2026-12-12.md) for #43–#66. Windows Codex Mono upgrade testing starts with [M5 verification](docs/native/verification.md). Both desktops share the credential migration and keep existing private rollouts. File-backed login in a private home requires Windows file symlink permission.
+The [Natsu issue roadmap](docs/native/issue-roadmap-2026-12-12.md) tracks the 26 open reports from AmadeusZhang021 (#43–#66, #73 and #74), rechecked on 2026-12-13. Local branch `fix/native-open-issues` fixes the reported bugs and includes the approved search (#54) and resource (#55) extensions. Unsent draft storage (#50) is on hold. The roadmap separates partial fixes from outstanding design proposals.
+
+Start with the [Windows M5 upgrade checks](docs/native/verification.md). Both desktops remove verified legacy credential hard links and keep private Mono rollouts. File-backed login in an existing private home requires Windows file symlink permission. The isolated Codex CLI test covers saving file credentials. Interactive OAuth refresh and continuing a real Tauri Mono still need an upgrade run.
 
 ## 1. Project Context & Background
 - **Repository Path**: `E:\natsu`
