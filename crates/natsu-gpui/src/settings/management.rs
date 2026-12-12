@@ -596,9 +596,10 @@ impl SettingsView {
                     });
                 }
                 if tree.dirty != Some(false) {
-                    consequences = consequences.child(div().text_color(gpui::rgb(0xfbbf24)).child(
-                        tr("All uncommitted and untracked changes here are discarded."),
-                    ));
+                    consequences =
+                        consequences.child(div().text_color(crate::theme::warning_ink()).child(
+                            tr("All uncommitted and untracked changes here are discarded."),
+                        ));
                 }
                 consequences = consequences.child(tr_fmt(
                     "The {branch} branch and its commits are kept.",

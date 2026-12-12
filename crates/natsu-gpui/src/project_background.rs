@@ -253,12 +253,11 @@ impl ProjectBackground {
                 if !begin {
                     // Other backends have an opaque chat surface. Reveal that
                     // surface with the same view-relative stops while it resizes.
-                    use crate::theme::CHAT;
                     use natsu_core::project_appearance::background_fade;
                     let _ = (preview, &clip, opacity);
                     let height = bounds.size.height.as_f32().ceil() as usize;
+                    let mut color = crate::theme::background_base();
                     for y in 0..height {
-                        let mut color: gpui::Hsla = gpui::rgb(CHAT).into();
                         color.a =
                             1. - background_fade((y as f32 + 0.5) / height as f32, empty, haze);
                         window.paint_quad(gpui::fill(

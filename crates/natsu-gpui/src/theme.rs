@@ -294,7 +294,18 @@ pub(crate) fn primary_action(enabled: bool) -> Option<(Hsla, Hsla)> {
     if !enabled {
         return Some((accent.opacity(0.28), content(0.35)));
     }
-    let rgba = accent.to_rgb();
+    Some((
+        accent,
+        if relative_luminance(accent) > 0.179 {
+            black(1.)
+        } else {
+            white(1.)
+        },
+    ))
+}
+
+fn relative_luminance(color: Hsla) -> f32 {
+    let rgba = color.to_rgb();
     let linear = |v: f32| {
         if v <= 0.04045 {
             v / 12.92
@@ -302,15 +313,12 @@ pub(crate) fn primary_action(enabled: bool) -> Option<(Hsla, Hsla)> {
             ((v + 0.055) / 1.055).powf(2.4)
         }
     };
-    let luminance = 0.2126 * linear(rgba.r) + 0.7152 * linear(rgba.g) + 0.0722 * linear(rgba.b);
-    Some((
-        accent,
-        if luminance > 0.179 {
-            black(1.)
-        } else {
-            white(1.)
-        },
-    ))
+    0.2126 * linear(rgba.r) + 0.7152 * linear(rgba.g) + 0.0722 * linear(rgba.b)
+}
+
+/// Amber warning text for a destructive action on a themed surface.
+pub(crate) fn warning_ink() -> Hsla {
+    rgb(if is_light() { 0x92400e } else { 0xfbbf24 }).into()
 }
 
 /// Selected text is tinted with the accent; light surfaces get a paler wash
@@ -716,6 +724,38 @@ mod composer_tests {
         assert_eq!(composer_blur(), 0.);
         assert_eq!(composer_border(false), content(0.1));
         assert_eq!(composer_border(true), content(0.2));
+    }
+
+    #[test]
+    fn preset_surfaces_keep_inverse_buttons_and_discard_warnings_readable() {
+        let contrast = |a, b| {
+            let a = relative_luminance(a);
+            let b = relative_luminance(b);
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for &(id, _, _, _) in crate::settings::PALETTES {
+            for theme in ["light", "dark"] {
+                configure(
+                    &crate::settings::Preferences {
+                        theme: theme.into(),
+                        workspace_theme: id.into(),
+                        sidebar_opacity: 30,
+                        body_glass: true,
+                        ..Default::default()
+                    },
+                    false,
+                );
+                let base = background_base();
+                assert_eq!(base.a, 1., "{id} {theme}");
+                for ink in [content(1.), warning_ink()] {
+                    assert!(
+                        contrast(ink, base) >= 4.5,
+                        "{id} {theme} {ink:?} on {base:?}"
+                    );
+                }
+            }
+        }
+        configure(&crate::settings::Preferences::default(), false);
     }
 
     /// `layers` painted in order over an opaque `backdrop` (source-over).
