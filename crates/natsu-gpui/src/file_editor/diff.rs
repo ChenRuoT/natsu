@@ -78,8 +78,23 @@ impl FileEditor {
             )
             .into_any_element()
     }
+    pub(super) fn can_stage_chunk(&self) -> bool {
+        // The chunk patcher produces a UTF-8 string with one line ending.
+        // Other files can still be staged as a whole from Changes.
+        !self.git_staged
+            && self.document.as_ref().is_some_and(|doc| {
+                !doc.read_only
+                    && !doc.mixed
+                    && matches!(
+                        doc.encoding,
+                        document::TextEncoding::Utf8 | document::TextEncoding::Utf8Bom
+                    )
+            })
+    }
     pub(super) fn apply_change(&mut self, stage: bool, cx: &mut Context<Self>) {
-        if stage && self.git_staged {
+        if self.document.as_ref().is_none_or(|doc| doc.read_only)
+            || stage && !self.can_stage_chunk()
+        {
             return;
         }
         let input = self.input.read(cx);
@@ -99,15 +114,9 @@ impl FileEditor {
         let at = change.from;
         let cursor = at;
         let line_ending = if original.is_empty() {
-            self.document.as_ref().map_or("\n", |d| {
-                if d.crlf {
-                    "\r\n"
-                } else if d.cr {
-                    "\r"
-                } else {
-                    "\n"
-                }
-            })
+            self.document
+                .as_ref()
+                .map_or("\n", |d| d.ending.separator())
         } else {
             self.git_line_ending
         };

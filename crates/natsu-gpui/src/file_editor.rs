@@ -447,9 +447,11 @@ impl FileEditor {
                         this.unsupported = None;
                         let first = this.document.is_none();
                         let text = doc.text.clone();
+                        let read_only = doc.read_only;
                         this.document = Some(doc);
                         this.input.update(cx, |input, cx| {
                             input.reload_file(text, !first && !force, cx);
+                            input.set_read_only(read_only);
                         });
                         this.dirty = false;
                         if first && !this.show_diff && (this.is_markdown() || this.is_svg()) {
@@ -713,7 +715,10 @@ impl FileEditor {
         }));
     }
     fn format_document(&mut self, cx: &mut Context<Self>) {
-        if self.document.is_none() || self.saving || self.input.read(cx).is_composing() {
+        if self.document.as_ref().is_none_or(|doc| doc.read_only)
+            || self.saving
+            || self.input.read(cx).is_composing()
+        {
             return;
         }
         let source = self.input.read(cx).content.clone();
@@ -739,7 +744,10 @@ impl FileEditor {
         }));
     }
     pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
-        if self.saving || self.input.read(cx).is_composing() || self.document.is_none() {
+        if self.saving
+            || self.input.read(cx).is_composing()
+            || self.document.as_ref().is_none_or(|doc| doc.read_only)
+        {
             return;
         }
         let source = self.input.read(cx).content.clone();
@@ -967,6 +975,9 @@ impl FileEditor {
         cx.notify();
     }
     fn replace_matches(&mut self, all: bool, cx: &mut Context<Self>) {
+        if self.document.as_ref().is_none_or(|doc| doc.read_only) {
+            return;
+        }
         if self.input.read(cx).is_composing() || self.matches.is_empty() {
             return;
         }
@@ -1033,7 +1044,7 @@ impl gpui::Render for FileEditor {
         });
         let selection_menu = self.code_selection_menu(window, cx);
         self.input.update(cx, |i, _| {
-            i.set_editor_diff(self.show_diff, !self.git_staged)
+            i.set_editor_diff(self.show_diff, self.can_stage_chunk())
         });
         if ((!ready || self.preview) && self.input.focus_handle(cx).is_focused(window))
             || (!self.search_open
@@ -1098,9 +1109,9 @@ impl gpui::Render for FileEditor {
                 .text_size(px(12.))
                 .text_color(content(0.5))
                 .child(
-                    self.unsupported
+                    self.error
                         .clone()
-                        .or(self.error.clone())
+                        .or(self.unsupported.clone())
                         .unwrap_or_else(|| tr("Opening file…").into()),
                 )
                 .when(!self.loading, |d| {
@@ -1115,14 +1126,19 @@ impl gpui::Render for FileEditor {
                             .hover(|s| s.bg(content(0.1)))
                             .child(tr("Open externally"))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                cx.open_url(&format!(
-                                    "file://{}",
-                                    this.path
-                                        .replace('%', "%25")
-                                        .replace(' ', "%20")
-                                        .replace('#', "%23")
-                                        .replace('?', "%3F")
-                                ))
+                                let path = PathBuf::from(&this.path);
+                                let work = cx.background_executor().spawn(async move {
+                                    natsu_core::files::open_path_with_default_app(&path)
+                                });
+                                cx.spawn(async move |this, cx| {
+                                    if let Err(error) = work.await {
+                                        let _ = this.update(cx, |this, cx| {
+                                            this.error = Some(error);
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .detach();
                             })),
                     )
                 })

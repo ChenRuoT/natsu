@@ -173,15 +173,24 @@ impl FileEditor {
         let (line, column) = input.cursor_location();
         let lines = input.editor_line_count();
         let document = self.document.as_ref();
+        use natsu_core::files::document::{LineEnding, TextEncoding};
         let ending = match document {
-            Some(document) if document.crlf => "CRLF",
-            Some(document) if document.cr => "CR",
+            Some(doc) if doc.mixed => tr("Mixed line endings"),
+            Some(doc) if doc.ending == LineEnding::CrLf => "CRLF",
+            Some(doc) if doc.ending == LineEnding::Cr => "CR",
             _ => "LF",
         };
-        let encoding = if document.is_some_and(|document| document.bom) {
-            "UTF-8 BOM"
+        let encoding = match document.map(|doc| doc.encoding) {
+            Some(TextEncoding::Utf8Bom) => "UTF-8 BOM",
+            Some(TextEncoding::Utf16Le) => "UTF-16 LE",
+            Some(TextEncoding::Utf16Be) => "UTF-16 BE",
+            Some(TextEncoding::GuessedGbk) => tr("GBK (estimated)"),
+            _ => "UTF-8",
+        };
+        let encoding = if document.is_some_and(|doc| doc.read_only) {
+            tr_fmt("{encoding} · Read-only", &[("encoding", &encoding)])
         } else {
-            "UTF-8"
+            encoding.to_owned()
         };
         let position = tr_fmt(
             "Ln {line}, Col {column}",

@@ -144,3 +144,45 @@ fn saving_a_clean_file_still_applies_the_format_on_save_preference(cx: &mut Test
     );
     std::fs::remove_file(path).unwrap();
 }
+
+#[gpui::test]
+fn gbk_is_read_only_and_reloading_utf16_restores_editing(cx: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!("natsu gbk {}.txt", std::process::id()));
+    let original = b"\xd6\xd0\xce\xc4\r\n";
+    std::fs::write(&path, original).unwrap();
+    let window = cx.update(|cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            let git = cx
+                .new(|cx| ProjectGit::new(std::env::temp_dir().to_string_lossy().into_owned(), cx));
+            cx.new(|cx| FileEditor::new(path.to_string_lossy().into_owned(), git, cx))
+        })
+        .unwrap()
+    });
+    cx.run_until_parked();
+    window
+        .update(cx, |e, w, cx| {
+            assert_eq!(e.input.read(cx).content.as_ref(), "中文\n");
+            e.input.update(cx, |input, cx| {
+                input.replace_text_in_range(None, "edit", w, cx)
+            });
+            e.save(cx);
+            assert!(!e.saving && !e.dirty);
+            assert_eq!(e.input.read(cx).content.as_ref(), "中文\n");
+        })
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::write(&path, [0xff, 0xfe, b'A', 0]).unwrap();
+    window.update(cx, |e, _, cx| e.load(true, cx)).unwrap();
+    cx.run_until_parked();
+    window
+        .update(cx, |e, w, cx| {
+            e.input.update(cx, |input, cx| {
+                input.replace_text_in_range(Some(0..1), "B", w, cx)
+            });
+            e.save(cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0xfe, b'B', 0]);
+    std::fs::remove_file(path).unwrap();
+}
