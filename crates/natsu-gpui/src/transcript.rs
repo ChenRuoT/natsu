@@ -922,7 +922,29 @@ impl TranscriptView {
         // A document reads from its top. Chat's tail-follow would open it
         // scrolled to the end and keep it pinned there on every rebuild.
         view.list.set_follow_mode(FollowMode::Normal);
-        view.patch(
+        view.refresh_document(text, cx);
+        view.list.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        });
+        view
+    }
+
+    /// A watched Markdown file changed. Preserve the visible paragraph even
+    /// when earlier blocks were inserted or removed. If it was rewritten,
+    /// patch's ordinary row anchor is the closest available position.
+    pub(crate) fn refresh_document(&mut self, text: String, cx: &mut Context<Self>) {
+        debug_assert!(self.document);
+        let offset = self.list.logical_scroll_top();
+        let anchor = self
+            .rows
+            .get(offset.item_ix)
+            .and_then(|row| match &row.body {
+                Body::Markdown(md) => Some(md.clone()),
+                _ => None,
+            });
+        self.selection.clear();
+        self.patch(
             0,
             vec![Row {
                 role: "assistant".into(),
@@ -932,11 +954,22 @@ impl TranscriptView {
             }],
             cx,
         );
-        view.list.scroll_to(ListOffset {
-            item_ix: 0,
-            offset_in_item: px(0.),
-        });
-        view
+        if let Some(anchor) = anchor {
+            let same = |r: &UiRow| matches!(&r.body, Body::Markdown(md) if md.part == anchor.part);
+            if !self.rows.get(offset.item_ix).is_some_and(same)
+                && let Some((item_ix, _)) = self
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, row)| same(row))
+                    .min_by_key(|(ix, _)| ix.abs_diff(offset.item_ix))
+            {
+                self.list.scroll_to(ListOffset {
+                    item_ix,
+                    offset_in_item: offset.offset_in_item,
+                });
+            }
+        }
     }
     /// liveAgents.ts's toLiveAgent: the last turn's latest tool, as "Read
     /// src/app.rs", when that turn was sent, and how long it ran once done.
@@ -3985,7 +4018,9 @@ impl TranscriptView {
             }
         }
         let target = self.rows.split_off(display_start);
-        let merged = if self.visible && !cx.reduce_motion() {
+        // Removed paragraphs must disappear before resolving a refreshed
+        // document's anchor, not linger as outgoing chat rows.
+        let merged = if !self.document && self.visible && !cx.reduce_motion() {
             let replaced_work = self
                 .fold_targets
                 .get(&current_turn)
@@ -6366,6 +6401,37 @@ mod scroll_tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn markdown_refresh_keeps_the_reading_position_across_insertions_and_deletions(
+        cx: &mut TestAppContext,
+    ) {
+        let original = (1..=30)
+            .map(|n| format!("Paragraph {n}\n\n"))
+            .collect::<String>();
+        let view = cx.new(|cx| TranscriptView::document(original.clone(), cx));
+        view.update(cx, |view, cx| {
+            let index = |v: &TranscriptView| v.rows.iter().position(|row|
+                matches!(&row.body, Body::Markdown(md) if markdown::row_text(md) == "Paragraph 12")).unwrap();
+            let initial = index(view);
+            assert!(initial > 0);
+            view.list.scroll_to(ListOffset { item_ix: initial, offset_in_item: px(8.) });
+            for (text, expected) in [
+                (format!("New first paragraph\n\n{original}"), initial + 1),
+                (original.replace("Paragraph 1\n\n", ""), initial - 1),
+                (format!("{original}New last paragraph"), initial),
+            ] {
+                view.refresh_document(text, cx);
+                let top = view.list.logical_scroll_top();
+                assert_eq!(index(view), expected);
+                assert_eq!(top.item_ix, expected);
+                assert_eq!(top.offset_in_item, px(8.));
+                assert!(!view.list.is_following_tail());
+            }
+            view.refresh_document("Only one left".into(), cx);
+            assert_eq!(view.list.logical_scroll_top().item_ix, 0);
+        });
     }
 
     #[gpui::test]

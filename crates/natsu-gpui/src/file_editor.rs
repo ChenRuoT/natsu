@@ -874,6 +874,10 @@ impl FileEditor {
             let text = self.input.read(cx).content.clone();
             if self.markdown.is_none() || self.markdown_source != text {
                 self.markdown_source = text.clone();
+                if let Some(markdown) = &self.markdown {
+                    markdown.update(cx, |view, cx| view.refresh_document(text.to_string(), cx));
+                    return;
+                }
                 let base = PathBuf::from(&self.path)
                     .parent()
                     .map(|p| p.to_string_lossy().into_owned());
