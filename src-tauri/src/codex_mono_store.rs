@@ -778,6 +778,25 @@ mod tests {
         fn home(&self) -> PathBuf {
             self.0.join("mono")
         }
+        fn can_link_files(&self) -> bool {
+            #[cfg(windows)]
+            {
+                let link = self.0.join("permission-probe");
+                match std::os::windows::fs::symlink_file(self.0.join("absent"), &link) {
+                    Ok(()) => std::fs::remove_file(link).unwrap(),
+                    Err(e)
+                        if e.raw_os_error()
+                            == Some(
+                                windows_sys::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD as i32,
+                            ) =>
+                    {
+                        return false
+                    }
+                    Err(e) => panic!("Cannot check symlink capability: {e}"),
+                }
+            }
+            true
+        }
         fn rollout(&self, id: &str, base: Option<&str>) -> PathBuf {
             let dir = self.source().join("archived_sessions");
             std::fs::create_dir_all(&dir).unwrap();
@@ -818,6 +837,16 @@ mod tests {
                 assert!(!home.join(name).exists());
                 assert_eq!(fs::read_to_string(source.join(name)).unwrap(), id);
             }
+            if !fixture.can_link_files() {
+                assert!(prepare_files(source, &home)
+                    .unwrap_err()
+                    .contains("Developer Mode"));
+                assert_eq!(
+                    fs::read_to_string(home.join("sessions/thread")).unwrap(),
+                    id
+                );
+                continue;
+            }
             prepare_files(source, &home).unwrap();
             windows_auth::repair(&fixture.0, Some(&default));
             for name in windows_auth::NAMES {
@@ -831,6 +860,50 @@ mod tests {
             assert_eq!(
                 fs::read_to_string(home.join("sessions/thread")).unwrap(),
                 id
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn missing_symlink_privilege_never_restores_a_hard_link_or_copies_the_login() {
+        let fixture = Fixture::new();
+        let source = fixture.source();
+        let home = fixture.0.join("codex-monos/default");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let original = source.join("auth.json");
+        let linked = home.join("auth.json");
+        let denied = |_: &std::path::Path, _: &std::path::Path| {
+            Err(std::io::Error::from_raw_os_error(
+                windows_sys::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD as i32,
+            ))
+        };
+        windows_auth::prepare_with(&source, &home, denied).unwrap();
+        std::fs::write(&original, "fixture login").unwrap();
+        std::fs::hard_link(&original, &linked).unwrap();
+        let error = windows_auth::prepare_with(&source, &home, denied).unwrap_err();
+        assert!(error.contains("Developer Mode"));
+        assert!(std::fs::symlink_metadata(linked).is_err());
+        assert_eq!(std::fs::read_to_string(original).unwrap(), "fixture login");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn first_login_writes_to_the_account_even_if_the_mono_was_prepared_signed_out() {
+        let fixture = Fixture::new();
+        let source = fixture.source();
+        let home = fixture.home();
+        prepare_files(&source, &home).unwrap();
+        for name in windows_auth::NAMES {
+            assert_eq!(home.join(name).is_symlink(), fixture.can_link_files());
+            if !home.join(name).is_symlink() {
+                continue;
+            }
+            std::fs::write(home.join(name), "first login").unwrap();
+            assert_eq!(
+                std::fs::read_to_string(source.join(name)).unwrap(),
+                "first login"
             );
         }
     }
@@ -864,9 +937,12 @@ mod tests {
         let source = fixture.source();
         let home = fixture.home();
         std::fs::create_dir_all(source.join("sessions")).unwrap();
+        let login = fixture.can_link_files();
+        if login {
+            std::fs::write(source.join("auth.json"), "auth.json").unwrap();
+        }
         for name in [
             "config.toml",
-            "auth.json",
             "history.jsonl",
             "state_5.sqlite",
             "session_index.jsonl",
@@ -880,11 +956,13 @@ mod tests {
             std::fs::read_to_string(home.join("config.toml")).unwrap(),
             "config.toml"
         );
-        std::fs::write(home.join("auth.json"), "refreshed login").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(source.join("auth.json")).unwrap(),
-            "refreshed login"
-        );
+        if login {
+            std::fs::write(home.join("auth.json"), "refreshed login").unwrap();
+            assert_eq!(
+                std::fs::read_to_string(source.join("auth.json")).unwrap(),
+                "refreshed login"
+            );
+        }
         assert!(home.join("skills").is_dir());
         assert!(home.join("sessions").is_dir());
         for name in ["history.jsonl", "state_5.sqlite", "session_index.jsonl"] {

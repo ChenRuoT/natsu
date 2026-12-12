@@ -48,6 +48,16 @@ pub fn repair(data: &Path, default: Option<&Path>) {
 }
 
 pub(crate) fn prepare(source: &Path, home: &Path) -> Result<(), String> {
+    prepare_with(source, home, |from, to| {
+        std::os::windows::fs::symlink_file(from, to)
+    })
+}
+
+pub(super) fn prepare_with(
+    source: &Path,
+    home: &Path,
+    link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
     let source = source.canonicalize().map_err(|e| e.to_string())?;
     detach(&source, home)?;
     for name in NAMES {
@@ -71,13 +81,23 @@ pub(crate) fn prepare(source: &Path, home: &Path) -> Result<(), String> {
                 to.display()
             ));
         }
-        if !from.try_exists().map_err(|e| e.to_string())? {
-            continue;
-        }
-        if let Err(e) = std::os::windows::fs::symlink_file(&from, &to) {
-            if !points_to_account() {
+        // A file symlink can be dangling until the first login. Without
+        // one, a login from the Mono would create a private, divergent file.
+        if let Err(e) = link(&from, &to) {
+            if points_to_account() {
+                continue;
+            }
+            // An absent secondary file or a keyring-only account need not
+            // block launch on systems without file symlink privileges.
+            if !from.try_exists().map_err(|error| error.to_string())? {
+                continue;
+            }
+            if e.raw_os_error()
+                == Some(windows_sys::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD as i32)
+            {
                 return Err(format!("Codex Mono requires Windows file symlink permission (Developer Mode). Cannot link {name}: {e}"));
             }
+            return Err(format!("Cannot link Codex Mono credential {name}: {e}"));
         }
     }
     Ok(())
@@ -106,24 +126,48 @@ pub(crate) fn remove_if_same_file(path: &Path, reference: &Path) -> Result<(), S
 
     // FileDispositionInfo requires DELETE access on the handle; plain read
     // access (GENERIC_READ via `.read(true)`) does not include it.
-    fn open_shared(path: &Path) -> std::io::Result<std::fs::File> {
+    fn open_shared(path: &Path, access: u32) -> std::io::Result<std::fs::File> {
         std::fs::OpenOptions::new()
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .access_mode(FILE_READ_ATTRIBUTES | DELETE)
+            .access_mode(FILE_READ_ATTRIBUTES | access)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
             .open(path)
     }
 
-    let Ok(target) = open_shared(path) else {
+    let target = match open_shared(path, DELETE) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            // A busy *private* session index lock is normal. No deletion
+            // is needed if it could not be a surviving hard link.
+            if open_shared(path, 0)
+                .ok()
+                .as_ref()
+                .and_then(identity)
+                .is_none()
+            {
+                return Ok(());
+            }
+            return Err(format!(
+                "Cannot detach legacy Mono file {}: {error}",
+                path.display()
+            ));
+        }
+    };
+    let Some(target_id) = identity(&target) else {
         return Ok(());
     };
-    let Ok(reference) = open_shared(reference) else {
-        return Ok(());
+    let reference = match open_shared(reference, 0) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(format!(
+                "Cannot check legacy Mono file {}: {error}",
+                path.display()
+            ))
+        }
     };
-    let (Some(target_id), Some(reference_id)) = (identity(&target), identity(&reference)) else {
-        return Ok(());
-    };
-    if target_id != reference_id {
+    if identity(&reference) != Some(target_id) {
         return Ok(());
     }
 
