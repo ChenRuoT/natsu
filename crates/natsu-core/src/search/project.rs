@@ -359,17 +359,32 @@ impl SearchResult {
     ) -> bool {
         use std::io::Read;
         let Ok(meta) = std::fs::symlink_metadata(&file.path) else {
+            self.truncated = true;
             return true;
         };
-        if !meta.is_file() || meta.len() > MAX_TEXT_BYTES as u64 {
+        if !meta.is_file() {
             return true;
         }
+        let oversized = meta.len() > MAX_TEXT_BYTES as u64;
+        // A large binary can contain the UTF-16 signature anywhere. Inspect
+        // its prefix before deciding whether we skipped a possible text hit.
+        let limit = if oversized {
+            8192
+        } else {
+            MAX_TEXT_BYTES as u64 + 1
+        };
         let mut bytes = Vec::new();
         if std::fs::File::open(&file.path)
-            .and_then(|f| f.take(MAX_TEXT_BYTES as u64 + 1).read_to_end(&mut bytes))
+            .and_then(|f| f.take(limit).read_to_end(&mut bytes))
             .is_err()
-            || bytes.len() > MAX_TEXT_BYTES
         {
+            self.truncated = true;
+            return true;
+        }
+        if oversized || bytes.len() > MAX_TEXT_BYTES {
+            self.truncated |= bytes.starts_with(b"\xff\xfe")
+                || bytes.starts_with(b"\xfe\xff")
+                || !bytes.contains(&0);
             return true;
         }
         let Ok((content, encoding)) = decode_text(&bytes) else {
@@ -626,6 +641,55 @@ mod tests {
             opts.exclude = Some("be.txt".into());
             assert_eq!(search(opts).matches.len(), 2);
         }
+    }
+
+    #[test]
+    fn missing_or_oversized_text_limits_results_even_with_no_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let cancel = AtomicBool::new(false);
+        let opts = options("needle");
+        let run = || search_project(root, &opts, &cancel).unwrap();
+        let binary = root.join("image.bin");
+        std::fs::write(&binary, b"\0image\xff\xfe").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&binary)
+            .unwrap()
+            .set_len(MAX_TEXT_BYTES as u64 + 10)
+            .unwrap();
+        assert!(!run().truncated);
+        let utf16 = root.join("note.txt");
+        let text = "\u{feff}needle"
+            .encode_utf16()
+            .chain(std::iter::repeat_n(32, MAX_TEXT_BYTES / 2))
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>();
+        std::fs::write(&utf16, text).unwrap();
+        for git_repo in [false, true] {
+            if git_repo {
+                git(root, &["init", "--quiet"]);
+            }
+            let result = run();
+            assert!(result.truncated);
+            assert!(result.matches.is_empty());
+        }
+        std::fs::remove_file(utf16).unwrap();
+        assert!(!run().truncated);
+        let missing = ProjectFile {
+            path: crate::scm::path_to_js(&root.join("gone.txt")),
+            relative: "gone.txt".into(),
+            name: "gone.txt".into(),
+        };
+        let mut result = SearchResult::default();
+        assert!(result.scan_text(
+            &missing,
+            &line_matcher(&opts, &opts.query).unwrap(),
+            false,
+            false,
+            &cancel
+        ));
+        assert!(result.truncated);
     }
 
     #[test]
