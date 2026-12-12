@@ -90,6 +90,8 @@ pub(crate) fn init() {
     }
     let path = directory.join(file_name("gpui"));
     rotate(&path);
+    #[cfg(windows)]
+    install_panic_log(path.clone());
     let logger = FileLog {
         state: Mutex::new(State {
             file: open(&path),
@@ -100,6 +102,38 @@ pub(crate) fn init() {
     if log::set_boxed_logger(Box::new(logger)).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
     }
+}
+
+/// Windows GUI builds normally have no stderr. Record only the compiled
+/// source location; panic payloads and backtraces may contain user data.
+#[cfg(windows)]
+fn install_panic_log(path: PathBuf) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info
+            .location()
+            .map(|at| (at.file(), at.line(), at.column()));
+        record_panic(&path, location);
+        previous(info);
+    }));
+}
+
+#[cfg(windows)]
+fn record_panic(path: &PathBuf, location: Option<(&str, u32, u32)>) {
+    // Logging itself may have panicked while holding FileLog's mutex.
+    // Use an independent append handle and leave rotation to the logger.
+    let Some(mut file) = open(path) else { return };
+    if !file.metadata().is_ok_and(|meta| meta.len() < MAX_BYTES) {
+        return;
+    }
+    let (source, line, column) = location.unwrap_or(("unknown", 0, 0));
+    let name = source.rsplit(['/', '\\']).next().unwrap_or("unknown");
+    let _ = writeln!(
+        file,
+        "{} ERROR panic version={} source={name}:{line}:{column}",
+        chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ"),
+        env!("CARGO_PKG_VERSION"),
+    );
 }
 
 fn open(path: &PathBuf) -> Option<File> {
@@ -220,6 +254,28 @@ mod tests {
             resolve_diagnostics_path(OsStr::new("1"), "frames", None),
             None
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn panic_marker_is_bounded_and_does_not_include_the_build_directory() {
+        let path =
+            std::env::temp_dir().join(format!("natsu-panic-{}.log", natsu_core::mono::new_id()));
+        record_panic(&path, Some((r"C:\Users\private\src/ui.rs", 22, 7)));
+        record_panic(&path, None);
+        let log = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(log.lines().count(), 2);
+        assert!(log.contains("source=ui.rs:22:7") && log.contains("source=unknown:0:0"));
+        assert!(!log.contains("private"));
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(MAX_BYTES)
+            .unwrap();
+        record_panic(&path, None);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), MAX_BYTES);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

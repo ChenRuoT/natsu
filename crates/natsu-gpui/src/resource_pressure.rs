@@ -77,7 +77,7 @@ fn stall_sample(focused: bool, working: bool, stalls: f64) -> Option<f64> {
 }
 
 pub(crate) struct ResourceMonitor {
-    high_memory: u8,
+    memory_pressure: Pressure,
     memory_announced: bool,
     pressure: Pressure,
     open: bool,
@@ -111,6 +111,7 @@ impl ResourceMonitor {
                 let mut last_poll = last_tick;
                 let mut stalls = Duration::ZERO;
                 let mut was_focused = false;
+                let mut notice_pending = false;
                 loop {
                     cx.background_executor().timer(TICK).await;
                     let now = Instant::now();
@@ -133,11 +134,15 @@ impl ResourceMonitor {
                     let (focused, working) = cx.update(|cx| activity(cx));
                     let stall_share = if was_focused { stall_share } else { 0. };
                     was_focused = focused;
-                    let Some(stall_share) = stall_sample(focused, working, stall_share) else {
+                    // Finish withdrawing a notification even if the last
+                    // background job just ended and the app is still hidden.
+                    let Some(stall_share) =
+                        stall_sample(focused, working || notice_pending, stall_share)
+                    else {
                         if this
                             .update(cx, |this, _| {
                                 this.pressure.pause();
-                                this.high_memory = 0;
+                                this.memory_pressure.pause();
                             })
                             .is_err()
                         {
@@ -151,17 +156,18 @@ impl ResourceMonitor {
                         .await;
                     last_tick = Instant::now();
                     let sample = Sample { usage, stall_share };
-                    if this
-                        .update(cx, |this, cx| this.observe(sample, now, !focused, cx))
-                        .is_err()
-                    {
+                    let Ok(pending) = this.update(cx, |this, cx| {
+                        this.observe(sample, now, !focused, cx);
+                        this.memory_announced
+                    }) else {
                         break;
-                    }
+                    };
+                    notice_pending = pending;
                 }
             })
         });
         Self {
-            high_memory: 0,
+            memory_pressure: Pressure::default(),
             memory_announced: false,
             pressure: Pressure::default(),
             open: false,
@@ -188,19 +194,26 @@ impl ResourceMonitor {
         if changed {
             cx.set_global(memory);
         }
-        self.high_memory = if memory.high() {
-            self.high_memory.saturating_add(1)
-        } else {
-            0
-        };
+        // CPU load must neither consume the memory notification cooldown
+        // nor keep a recovered memory warning on the desktop.
+        self.memory_pressure.sample(
+            Sample {
+                usage: resources::Usage {
+                    memory: memory.0,
+                    cpu_percent: None,
+                },
+                stall_share: 0.,
+            },
+            now,
+        );
         let before = (self.pressure.active, self.pressure.reasons.clone());
         self.pressure.sample(sample, now);
         // Enter only on sustained memory pressure, even if CPU alone had
         // already enabled the chip. Never issue a StopSession automatically.
-        if background && self.pressure.active && self.high_memory >= 3 && !self.memory_announced {
+        if background && self.memory_pressure.active && memory.high() && !self.memory_announced {
             self.memory_announced = true;
             cx.emit(MemoryNotice::High(memory.label()));
-        } else if !self.pressure.active && self.memory_announced {
+        } else if !self.memory_pressure.active && self.memory_announced {
             self.memory_announced = false;
             cx.emit(MemoryNotice::Recovered);
         }
@@ -1002,9 +1015,21 @@ mod tests {
             matches!(notices.try_recv(), Ok(MemoryNotice::High(reason)) if reason.contains("93%") && reason.contains("50%"))
         );
         assert!(notices.try_recv().is_err());
+        let cpu_only = Sample {
+            usage: Usage {
+                cpu_percent: Some(97.),
+                memory: resources::MemoryUsage {
+                    physical_percent: Some(40),
+                    commit_percent: Some(60),
+                    kernel_pressure: None,
+                },
+            },
+            stall_share: 0.,
+        };
         for i in 7..13 {
             monitor.update(cx, |m, cx| {
-                m.observe(Sample::default(), start + POLL * i, true, cx)
+                m.observe(cpu_only, start + POLL * i, true, cx);
+                assert!(m.pressure.active, "the CPU warning is independent");
             });
         }
         assert!(matches!(notices.try_recv(), Ok(MemoryNotice::Recovered)));
