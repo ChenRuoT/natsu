@@ -111,6 +111,13 @@ it("reports tracked and untracked changes and commits staged files", async () =>
   writeFileSync(join(root, "app.ts"), "after\n");
   writeFileSync(join(root, "new.ts"), "new\n");
 
+  writeFileSync(join(root, "a.bin"), "\0after\nnew\n");
+  writeFileSync(join(root, ".gitignore"), "ignored.ts\n");
+  writeFileSync(join(root, "ignored.ts"), "new\n");
+  expect((await searchHostContent(root, { query: "new" })).matches).toEqual([
+    expect.objectContaining({ relative: "new.ts", line: 1, column: 1 }),
+  ]);
+
   const index = await hostGitIndex(root);
   expect(
     await searchHostContent(root, {

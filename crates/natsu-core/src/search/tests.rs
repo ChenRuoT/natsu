@@ -143,12 +143,17 @@ fn grouping_matches_react_limits_order_and_live_deduplication() {
         hits.push(message_hit(&s, i, "assistant", "search here", "search", false).unwrap());
         hits.push(message_hit(&s, i, "assistant", "search live", "search", true).unwrap());
     }
-    let all = grouped(hits.clone(), Scope::All);
+    let (all, total) = grouped(hits.clone(), Scope::All, 1);
+    assert_eq!(total, 31);
+    assert_eq!(grouped(hits.clone(), Scope::All, 2).0.len(), 17);
+    assert_eq!(grouped(hits.clone(), Scope::All, 4).0.len(), total);
     assert_eq!(all.len(), 9);
     assert!(matches!(all[0].target, Target::Conversation(_)));
     assert!(all[1..].iter().all(|h| h.title == "search live"));
-    assert_eq!(grouped(hits.clone(), Scope::Conversations).len(), 25);
-    assert!(grouped(hits, Scope::Files).is_empty());
+    assert_eq!(grouped(hits.clone(), Scope::Conversations, 1).0.len(), 25);
+    let (empty, count) = grouped(hits, Scope::Files, 1);
+    assert!(empty.is_empty());
+    assert_eq!(count, 0);
 }
 
 #[test]

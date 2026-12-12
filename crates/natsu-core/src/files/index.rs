@@ -4,7 +4,7 @@ use super::Ignore;
 use crate::scm::{expand_home, git_cmd, path_to_js, shell::dirs_home};
 use serde::{Deserialize, Serialize};
 use std::{
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::Stdio,
     sync::{
@@ -134,6 +134,21 @@ pub(crate) fn git_output_capped(
     max_bytes: usize,
     cancel: Option<&AtomicBool>,
 ) -> Option<(Vec<u8>, bool)> {
+    git_output_with_input(root, args, max_bytes, cancel, &[])
+}
+
+/// Small, fixed-size grep patterns can include non-UTF-8 bytes even on Windows.
+/// Close stdin before reading stdout. Never fill a pipe with user data here.
+pub(crate) fn git_output_with_input(
+    root: &Path,
+    args: &[&str],
+    max_bytes: usize,
+    cancel: Option<&AtomicBool>,
+    patterns: &[u8],
+) -> Option<(Vec<u8>, bool)> {
+    if patterns.len() > 512 || cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        return None;
+    }
     let mut child = git_cmd()
         .arg("--no-pager")
         .arg("-C")
@@ -141,11 +156,22 @@ pub(crate) fn git_output_capped(
         .args(args)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
+        .stdin(if patterns.is_empty() {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        if stdin.write_all(patterns).is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+    }
     let Some(mut stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();

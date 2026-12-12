@@ -158,7 +158,10 @@ fn git_grep_capped(
     max_bytes: usize,
     cancel: &AtomicBool,
 ) -> Option<SearchResult> {
-    let mut args = vec!["grep".to_string(), "-z".to_string(), "-n".to_string()];
+    // Match the filename index, and keep binary diagnostics out of the NUL-delimited records.
+    let mut args = ["grep", "--untracked", "-I", "-z", "-n"]
+        .map(String::from)
+        .to_vec();
     if !options.case_sensitive {
         args.push("-i".to_string());
     }
@@ -546,6 +549,28 @@ mod tests {
             crate::fs::list_project_files_sync_cancellable(&dir.0.to_string_lossy(), Some(&live))
                 .unwrap();
         assert!(listed.iter().any(|file| file.relative == "app.ts"));
+    }
+
+    #[test]
+    fn git_grep_finds_new_files_and_skips_ignored_and_binary_files() {
+        let dir = tmp("git-grep-new");
+        if !git(&dir.0, &["init", "--quiet"]) {
+            return;
+        }
+        std::fs::write(dir.0.join("a.bin"), b"\0needle").unwrap();
+        assert!(git(&dir.0, &["add", "a.bin"]));
+        std::fs::write(dir.0.join(".gitignore"), "ignored\n").unwrap();
+        std::fs::write(dir.0.join("ignored"), "needle").unwrap();
+        std::fs::write(dir.0.join("new.txt"), "needle").unwrap();
+        let found = git_grep(
+            &dir.0,
+            &options(&dir.0, "needle"),
+            "needle",
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(found.matches.len(), 1);
+        assert_eq!(found.matches[0].relative, "new.txt");
     }
 
     #[test]
