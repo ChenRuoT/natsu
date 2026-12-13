@@ -814,13 +814,23 @@ impl SearchView {
 
     fn result_status(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
+            .debug_selector(|| "app-search-status".into())
+            .w_full()
+            .h(px(40.))
             .flex()
             .items_center()
+            .justify_center()
             .gap_2()
             .flex_shrink_0()
             .text_size(px(12.))
             .text_color(content(0.7))
-            .child(self.result_count())
+            .child(
+                div()
+                    .debug_selector(|| "app-search-count".into())
+                    .min_w_0()
+                    .truncate()
+                    .child(self.result_count()),
+            )
             .when(self.hits.len() < self.total, |d| {
                 d.child(
                     div()
@@ -829,12 +839,18 @@ impl SearchView {
                         .role(Role::Button)
                         .aria_label(tr("Show more"))
                         .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .flex_shrink_0()
+                        .gap_1()
                         .rounded_md()
+                        .bg(accent_color().opacity(0.09))
                         .px_2()
                         .py_1()
                         .text_color(accent_color())
-                        .hover(|s| s.bg(content(0.06)))
+                        .hover(|s| s.bg(accent_color().opacity(0.16)))
                         .child(tr("Show more"))
+                        .child(icon("chevron-down", 12.).text_color(accent_color()))
                         .on_click(cx.listener(|this, _, _, cx| {
                             let active = this.hits.get(this.active).map(|h| h.id.clone());
                             this.pages += 1;
@@ -1059,9 +1075,10 @@ impl SearchView {
             } else {
                 div()
                     .id("app-search-results")
+                    .debug_selector(|| "app-search-results".into())
                     .role(Role::ListBox)
                     .aria_label(tr("Search results"))
-                    .flex_1()
+                    .flex_initial()
                     .min_h_0()
                     .p_1p5()
                     .overflow_y_scroll()
@@ -1085,20 +1102,7 @@ impl SearchView {
                     })
                     .into_any_element()
             })
-            .when(!self.query.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .h(px(36.))
-                        .px_3()
-                        .border_t_1()
-                        .border_color(content(0.07))
-                        .child(self.result_status(cx)),
-                )
-            })
+            .when(!self.query.is_empty(), |d| d.child(self.result_status(cx)))
     }
     fn render_panel(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let suggesting = self.query.is_empty();
@@ -1133,6 +1137,7 @@ impl SearchView {
             .role(Role::Dialog)
             .aria_label(tr("Search"))
             .w_full()
+            .min_h_0()
             .flex()
             .flex_col()
             .text_color(content(1.))
@@ -1254,9 +1259,13 @@ impl SearchView {
             .child(
                 div()
                     .id("app-search-results")
+                    .debug_selector(|| "app-search-results".into())
                     .role(Role::ListBox)
                     .aria_label(tr("Search results"))
-                    .h(px(400.))
+                    // Fit the first ten filenames, their section heading and the list padding.
+                    .max_h(px(420.))
+                    .min_h_0()
+                    .when(suggesting || self.hits.is_empty(), |d| d.h(px(400.)))
                     .px(px(8.))
                     .py(px(6.))
                     .flex()
@@ -1281,6 +1290,7 @@ impl SearchView {
                         }))
                     }),
             )
+            .when(!suggesting, |d| d.child(self.result_status(cx)))
             .child(
                 div()
                     .h(px(36.))
@@ -1295,9 +1305,7 @@ impl SearchView {
                     .text_color(content(0.45))
                     .child(hint(&["↑", "↓"], tr("Navigate")))
                     .child(hint(&["↵"], tr("Open")))
-                    .child(hint(&["⇥"], tr("Switch scope")))
-                    .child(div().flex_1())
-                    .when(!suggesting, |d| d.child(self.result_status(cx))),
+                    .child(hint(&["⇥"], tr("Switch scope"))),
             )
     }
 }
@@ -1389,6 +1397,15 @@ mod tests {
             visual.run_until_parked();
             for size in [12, 13] {
                 let more = visual.debug_bounds("app-search-more").unwrap();
+                let count = visual.debug_bounds("app-search-count").unwrap();
+                let list = visual.debug_bounds("app-search-results").unwrap();
+                let status = visual.debug_bounds("app-search-status").unwrap();
+                assert!((status.top() - list.bottom()).abs() <= px(1.));
+                assert!(((count.left() + more.right()) / 2. - list.center().x).abs() <= px(1.));
+                if size == 12 {
+                    let last = visual.debug_bounds("app-search-row-5").unwrap();
+                    assert!((status.top() - last.bottom()).abs() <= px(8.));
+                }
                 visual.simulate_click(more.center(), Default::default());
                 visual.run_until_parked();
                 window
@@ -1399,6 +1416,9 @@ mod tests {
                     .unwrap();
             }
             assert!(visual.debug_bounds("app-search-more").is_none());
+            let count = visual.debug_bounds("app-search-count").unwrap();
+            let list = visual.debug_bounds("app-search-results").unwrap();
+            assert!((count.center().x - list.center().x).abs() <= px(1.));
             window
                 .update(visual, |view, _, cx| {
                     view.select_scope(Scope::Projects, cx);
@@ -1568,6 +1588,11 @@ mod tests {
     }
     #[gpui::test]
     fn search_panel_suggests_recent_work_and_tabs_through_scopes(cx: &mut TestAppContext) {
+        let dir = TempDir::new();
+        for ix in 0..11 {
+            std::fs::write(dir.path().join(format!("sample-{ix}.ts")), "").unwrap();
+        }
+        let cwd = dir.path().to_string_lossy().into_owned();
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let mut session = store.create("codex", "/project").unwrap();
         session.title = "Recent work".into();
@@ -1578,7 +1603,7 @@ mod tests {
             cx.open_window(Default::default(), |w, cx| {
                 let view = cx.new(|cx| {
                     SearchView::new(
-                        "/nonexistent-search-panel".into(),
+                        cwd,
                         Arc::new(Mutex::new(store)),
                         Sources {
                             summaries: vec![session],
@@ -1615,6 +1640,7 @@ mod tests {
                 ));
             })
             .unwrap();
+        assert!(visual.debug_bounds("app-search-status").is_none());
         visual.simulate_keystrokes("tab");
         window
             .update(visual, |view, _, _| {
@@ -1625,5 +1651,12 @@ mod tests {
         window
             .update(visual, |view, _, _| assert_eq!(view.scope, Scope::All))
             .unwrap();
+        visual.simulate_input("sample");
+        visual.run_until_parked();
+        let last = visual.debug_bounds("app-search-row-9").unwrap();
+        let status = visual.debug_bounds("app-search-status").unwrap();
+        assert!(visual.debug_bounds("app-search-more").is_some());
+        assert!(last.bottom() <= status.top());
+        assert!(status.top() - last.bottom() <= px(8.));
     }
 }
