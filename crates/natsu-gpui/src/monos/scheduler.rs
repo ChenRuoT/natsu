@@ -1526,10 +1526,10 @@ impl Monos {
         triage: bool,
         cx: &mut Context<Self>,
     ) {
-        self.active_run = Some(-1);
         let Some(mono) = self.roster.get(id).cloned() else {
             return;
         };
+        self.active_run = Some(-1);
         self.ensure_chat(id, cx);
         let mut inherited = self
             .chats
@@ -1544,8 +1544,8 @@ impl Monos {
         let store = self.store.clone();
         let target = id.to_string();
         let work = cx.background_executor().spawn(async move {
+            let cwd = mono_home()?;
             let db = locked(&store)?;
-            let cwd = std::env::var("HOME").unwrap_or_else(|_| ".".into());
             let mut s = db.create(&provider, &cwd)?;
             s.title = format!("{} · {}", mono.label(), name);
             db.title(s.id, &s.title)?;
@@ -1831,6 +1831,22 @@ mod tests {
             t + 2 * heartbeat::IDLE_MS + 31 * min
         );
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn scheduled_runs_require_a_real_home_and_never_default_to_the_launch_directory() {
+        assert!(checked_home(None).is_err());
+        assert!(checked_home(Some(PathBuf::from("."))).is_err());
+        assert!(checked_home(Some(PathBuf::from("relative"))).is_err());
+        let home = std::env::temp_dir();
+        assert_eq!(
+            checked_home(Some(home.clone())).unwrap(),
+            home.to_string_lossy()
+        );
+        #[cfg(windows)]
+        if let Some(profile) = std::env::var_os("USERPROFILE").filter(|p| !p.is_empty()) {
+            assert_eq!(PathBuf::from(mono_home().unwrap()), PathBuf::from(profile));
+        }
     }
 
     #[test]

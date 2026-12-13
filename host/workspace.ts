@@ -301,7 +301,7 @@ export async function searchHostContent(
 ): Promise<ProjectSearchResult> {
   const options = searchOptions(input);
   if (!options.query) return { matches: [], truncated: false };
-  const args = ["grep", "-z", "-n"];
+  const args = ["grep", "--untracked", "-I", "-z", "-n"];
   if (!options.caseSensitive) args.push("-i");
   if (options.wholeWord) args.push("-w");
   args.push(options.regex ? "-E" : "-F", "-e", options.query, "--");

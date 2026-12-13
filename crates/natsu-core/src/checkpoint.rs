@@ -39,6 +39,10 @@ pub struct CheckpointFile {
 #[serde(rename_all = "camelCase")]
 pub struct CheckpointStatus {
     pub files: Vec<CheckpointFile>,
+    /// Some pending changes in a shared checkout have no edit evidence
+    /// for this session. They must stay out of its commit/undo selection.
+    #[serde(skip)]
+    pub unattributed: bool,
 }
 
 enum FileState {
@@ -556,10 +560,15 @@ impl Store {
         let turn = completed_turn(&review)?;
         let can_restore =
             !turn.shared && head == turn.head && self.active_turns(&root, session_id)?.is_empty();
+        let mut unattributed = false;
         let files = recorded
             .into_iter()
             .filter(|change| !turn.dismissed.contains(&change.relative))
-            .filter(|change| !turn.shared || turn.edited.contains(&change.relative))
+            .filter(|change| {
+                let include = !turn.shared || turn.edited.contains(&change.relative);
+                unattributed |= !include;
+                include
+            })
             .map(|change| {
                 let undoable = can_restore && restorable(&root, &change);
                 CheckpointFile {
@@ -573,7 +582,10 @@ impl Store {
                 }
             })
             .collect();
-        Ok(Some(CheckpointStatus { files }))
+        Ok(Some(CheckpointStatus {
+            files,
+            unattributed,
+        }))
     }
 
     fn turn_file_diff(

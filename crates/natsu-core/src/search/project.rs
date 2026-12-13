@@ -1,10 +1,13 @@
 //! Project content search ported from the Tauri search service.
-use crate::files::list_project_files_sync_cancellable;
+use crate::files::{
+    document::{decode_text, TextEncoding, MAX_TEXT_BYTES},
+    list_project_files_with_status, ProjectFile,
+};
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
+use std::path::{Component, Path};
 use std::sync::atomic::{AtomicBool, Ordering};
 const MAX_MATCHES: usize = 500;
-const MAX_FILE_BYTES: u64 = 512 * 1024;
 const MAX_GIT_GREP_BYTES: usize = 4 * 1024 * 1024;
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,7 +36,7 @@ pub struct SearchMatch {
     pub preview: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
     pub matches: Vec<SearchMatch>,
@@ -46,15 +49,7 @@ pub fn preview_ranges(
     matches: &[SearchMatch],
     options: &SearchOptions,
 ) -> Vec<Option<std::ops::Range<usize>>> {
-    let pattern = if options.regex {
-        options.query.trim().to_owned()
-    } else {
-        regex::escape(options.query.trim())
-    };
-    let matcher = regex::RegexBuilder::new(&pattern)
-        .case_insensitive(!options.case_sensitive)
-        .build()
-        .ok();
+    let matcher = line_matcher(options, options.query.trim()).ok();
     matches
         .iter()
         .map(|m| {
@@ -127,7 +122,10 @@ fn git_grep_capped(
     max_bytes: usize,
     cancel: &AtomicBool,
 ) -> Option<SearchResult> {
-    let mut args = vec!["grep".to_string(), "-z".to_string(), "-n".to_string()];
+    // Match the filename index, and keep binary diagnostics out of the NUL-delimited records.
+    let mut args = ["grep", "--untracked", "-I", "-z", "-n"]
+        .map(String::from)
+        .to_vec();
     if !options.case_sensitive {
         args.push("-i".to_string());
     }
@@ -165,7 +163,8 @@ fn git_grep_capped(
         }
     }
 
-    let root = root.to_path_buf();
+    let matcher = line_matcher(options, query).ok();
+    let mut encoded = BTreeSet::new();
     let mut matches = Vec::new();
     let mut offset = 0;
     while offset < raw.len() {
@@ -190,20 +189,33 @@ fn git_grep_capped(
         let preview_bytes = &raw[offset..line_end];
         offset = line_end + (usize::from(line_end < raw.len()));
 
-        let relative = String::from_utf8_lossy(path_bytes).replace('\\', "/");
+        let relative =
+            crate::scm::path_to_js(Path::new(String::from_utf8_lossy(path_bytes).as_ref()));
         let line = std::str::from_utf8(line_bytes)
             .ok()
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(1);
-        let preview = String::from_utf8_lossy(preview_bytes).to_string();
+        // An ASCII term can also match a GBK line. Decode the whole file
+        // before trusting the match, since it may be part of a multi-byte character.
+        let Ok(preview) = std::str::from_utf8(preview_bytes) else {
+            encoded.insert(relative);
+            continue;
+        };
+        let preview = if line == 1 {
+            preview.trim_start_matches('\u{feff}')
+        } else {
+            preview
+        };
+        let preview = preview.trim_end_matches('\r').to_owned();
         let path = crate::scm::path_to_js(&root.join(&relative));
-        let column = match_column(
-            &preview,
-            query,
-            options.case_sensitive,
-            options.whole_word,
-            options.regex,
-        );
+        let column = matcher
+            .as_ref()
+            .and_then(|m| find_with_matcher(&preview, m, options.whole_word))
+            .unwrap_or(1);
+        if matches.len() == MAX_MATCHES {
+            truncated = true;
+            break;
+        }
         matches.push(SearchMatch {
             path,
             relative,
@@ -211,13 +223,92 @@ fn git_grep_capped(
             column,
             preview,
         });
-        if matches.len() >= MAX_MATCHES {
-            truncated = true;
+    }
+
+    let mut result = SearchResult { matches, truncated };
+    if !truncated && !cancel.load(Ordering::Acquire) {
+        // Git's -I deliberately skips UTF-16, and the UTF-8 query cannot
+        // match GBK bytes. Ask Git only for candidate *paths* so that we
+        // keep its ignore rules and never walk an entire checkout in Rust.
+        let (paths, limited) = encoded_candidates(root, options, query, cancel)?;
+        encoded.extend(paths);
+        result.truncated |= limited;
+        if !encoded.is_empty() {
+            let matcher = matcher?;
+            for relative in encoded {
+                if cancel.load(Ordering::Acquire) {
+                    return Some(SearchResult::default());
+                }
+                if !Path::new(&relative)
+                    .components()
+                    .all(|c| matches!(c, Component::Normal(_)))
+                {
+                    continue;
+                }
+                let path = crate::scm::path_to_js(&root.join(&relative));
+                let file = ProjectFile {
+                    path,
+                    relative,
+                    name: String::new(),
+                };
+                if !result.scan_text(&file, &matcher, options.whole_word, true, cancel) {
+                    break;
+                }
+            }
+        }
+    }
+    if cancel.load(Ordering::Acquire) {
+        return Some(SearchResult::default());
+    }
+    Some(result)
+}
+
+fn encoded_candidates(
+    root: &Path,
+    options: &SearchOptions,
+    query: &str,
+    cancel: &AtomicBool,
+) -> Option<(Vec<String>, bool)> {
+    let mut patterns = b"\xff\xfe\n\xfe\xff\n".to_vec();
+    // One non-ASCII character suffices for a literal. For a regex include
+    // alternatives as well. The actual match is always checked after decoding.
+    for ch in query.chars().filter(|ch| !ch.is_ascii()) {
+        let mut buf = [0; 4];
+        let (bytes, _, invalid) = encoding_rs::GBK.encode(ch.encode_utf8(&mut buf));
+        if !invalid {
+            patterns.extend_from_slice(&bytes);
+            patterns.push(b'\n');
+        }
+        if !options.regex || patterns.len() >= 500 {
             break;
         }
     }
-
-    Some(SearchResult { matches, truncated })
+    let specs = pathspecs(&options.include, &options.exclude);
+    let mut args = vec![
+        "grep",
+        "--untracked",
+        "-a",
+        "-l",
+        "-z",
+        "-F",
+        "-f",
+        "-",
+        "--",
+    ];
+    args.extend(specs.iter().map(String::as_str));
+    let (raw, limited) = crate::files::git_output_with_input(
+        root,
+        &args,
+        MAX_GIT_GREP_BYTES,
+        Some(cancel),
+        &patterns,
+    )?;
+    let paths = raw
+        .split_inclusive(|b| *b == 0)
+        .filter_map(|bytes| std::str::from_utf8(bytes.strip_suffix(&[0])?).ok())
+        .map(|s| crate::scm::path_to_js(Path::new(s)))
+        .collect();
+    Some((paths, limited))
 }
 
 fn read_until(bytes: &[u8], delimiter: u8) -> Option<(&[u8], usize)> {
@@ -231,90 +322,120 @@ fn scan_files(
     query: &str,
     cancel: &AtomicBool,
 ) -> Result<SearchResult, String> {
-    if options.regex || cancel.load(Ordering::Acquire) {
-        return Ok(SearchResult {
-            matches: Vec::new(),
-            truncated: false,
-        });
-    }
-
-    let files = list_project_files_sync_cancellable(&root.to_string_lossy(), Some(cancel))?;
-    if cancel.load(Ordering::Acquire) {
-        return Ok(SearchResult {
-            matches: Vec::new(),
-            truncated: false,
-        });
-    }
+    let (files, truncated) = list_project_files_with_status(&root.to_string_lossy(), Some(cancel))?;
     let include = glob_tokens(&options.include);
     let exclude = glob_tokens(&options.exclude);
-    let needle = query.to_string();
+    let matcher = line_matcher(options, query)?;
+    let mut result = SearchResult {
+        truncated,
+        ..Default::default()
+    };
 
-    let matcher = regex::RegexBuilder::new(&regex::escape(&needle))
-        .case_insensitive(!options.case_sensitive)
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut matches = Vec::new();
-    let mut truncated = false;
-
-    'files: for file in files {
+    for file in files {
         if cancel.load(Ordering::Acquire) {
-            return Ok(SearchResult {
-                matches: Vec::new(),
-                truncated: false,
-            });
+            return Ok(SearchResult::default());
         }
-        if !matches_pathspec(&file.relative, &include, &exclude) {
-            continue;
+        if matches_pathspec(&file.relative, &include, &exclude)
+            && !result.scan_text(&file, &matcher, options.whole_word, false, cancel)
+        {
+            break;
         }
-        let path = PathBuf::from(&file.path);
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
-        if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
-        };
-        if bytes.contains(&0) {
-            continue;
-        }
-        let Ok(content) = String::from_utf8(bytes) else {
-            continue;
-        };
+    }
+    Ok(if cancel.load(Ordering::Acquire) {
+        SearchResult::default()
+    } else {
+        result
+    })
+}
 
+impl SearchResult {
+    fn scan_text(
+        &mut self,
+        file: &ProjectFile,
+        matcher: &regex::Regex,
+        whole_word: bool,
+        encoded_only: bool,
+        cancel: &AtomicBool,
+    ) -> bool {
+        use std::io::Read;
+        let Ok(meta) = std::fs::symlink_metadata(&file.path) else {
+            self.truncated = true;
+            return true;
+        };
+        if !meta.is_file() {
+            return true;
+        }
+        let oversized = meta.len() > MAX_TEXT_BYTES as u64;
+        // A large binary can contain the UTF-16 signature anywhere. Inspect
+        // its prefix before deciding whether we skipped a possible text hit.
+        let limit = if oversized {
+            8192
+        } else {
+            MAX_TEXT_BYTES as u64 + 1
+        };
+        let mut bytes = Vec::new();
+        if std::fs::File::open(&file.path)
+            .and_then(|f| f.take(limit).read_to_end(&mut bytes))
+            .is_err()
+        {
+            self.truncated = true;
+            return true;
+        }
+        if oversized || bytes.len() > MAX_TEXT_BYTES {
+            self.truncated |= bytes.starts_with(b"\xff\xfe")
+                || bytes.starts_with(b"\xfe\xff")
+                || !bytes.contains(&0);
+            return true;
+        }
+        let Ok((content, encoding)) = decode_text(&bytes) else {
+            return true;
+        };
+        if encoded_only {
+            if matches!(encoding, TextEncoding::Utf8 | TextEncoding::Utf8Bom) {
+                return true;
+            }
+            // A GBK file can have some entirely ASCII lines already found by Git.
+            self.matches.retain(|m| m.relative != file.relative);
+        }
+        let normalized;
+        let content = if content.contains('\r') {
+            normalized = content.replace("\r\n", "\n").replace('\r', "\n");
+            &normalized
+        } else {
+            content.as_ref()
+        };
         for (index, line) in content.lines().enumerate() {
             if cancel.load(Ordering::Acquire) {
-                return Ok(SearchResult {
-                    matches: vec![],
-                    truncated: false,
-                });
+                return false;
             }
-            if let Some(column) = find_with_matcher(line, &matcher, options.whole_word) {
-                matches.push(SearchMatch {
+            if let Some(column) = find_with_matcher(line, matcher, whole_word) {
+                if self.matches.len() == MAX_MATCHES {
+                    self.truncated = true;
+                    return false;
+                }
+                self.matches.push(SearchMatch {
                     path: file.path.clone(),
                     relative: file.relative.clone(),
                     line: (index + 1) as u32,
                     column,
-                    preview: line.to_string(),
+                    preview: line.to_owned(),
                 });
-                if matches.len() >= MAX_MATCHES {
-                    truncated = true;
-                    break 'files;
-                }
             }
         }
+        true
     }
-
-    Ok(SearchResult { matches, truncated })
 }
 
-fn find_on_line(line: &str, needle: &str, options: &SearchOptions) -> Option<u32> {
-    let matcher = regex::RegexBuilder::new(&regex::escape(needle))
+fn line_matcher(options: &SearchOptions, query: &str) -> Result<regex::Regex, String> {
+    let pattern = if options.regex {
+        query.to_owned()
+    } else {
+        regex::escape(query)
+    };
+    regex::RegexBuilder::new(&pattern)
         .case_insensitive(!options.case_sensitive)
         .build()
-        .ok()?;
-    find_with_matcher(line, &matcher, options.whole_word)
+        .map_err(|e| e.to_string())
 }
 
 fn find_with_matcher(line: &str, matcher: &regex::Regex, whole_word: bool) -> Option<u32> {
@@ -329,34 +450,6 @@ fn is_word_boundary(line: &str, start: usize, len: usize) -> bool {
     let word = |ch: char| ch.is_alphanumeric() || ch == '_';
     !line[..start].chars().next_back().is_some_and(word)
         && !line[start + len..].chars().next().is_some_and(word)
-}
-
-fn match_column(
-    line: &str,
-    query: &str,
-    case_sensitive: bool,
-    whole_word: bool,
-    regex: bool,
-) -> u32 {
-    if regex {
-        return 1;
-    }
-    let needle = query.to_string();
-    find_on_line(
-        line,
-        &needle,
-        &SearchOptions {
-            cwd: String::new(),
-            query: query.to_string(),
-            case_sensitive,
-            whole_word,
-            regex: false,
-            include: None,
-            exclude: None,
-            search_id: String::new(),
-        },
-    )
-    .unwrap_or(1)
 }
 
 fn glob_tokens(value: &Option<String>) -> Vec<String> {
@@ -478,9 +571,145 @@ mod tests {
             .is_empty());
     }
     #[test]
+    fn git_matches_new_and_tracked_files_without_binary_diagnostics_or_ignored_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "--quiet"]);
+        std::fs::write(root.join("a.bin"), b"\0needle\n").unwrap();
+        std::fs::write(root.join("b.txt"), "needle").unwrap();
+        git(root, &["add", "."]);
+        std::fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
+        std::fs::write(root.join("ignored.txt"), "needle").unwrap();
+        std::fs::write(root.join("new file.txt"), "my needle").unwrap();
+        let cancel = AtomicBool::new(false);
+        let found = git_grep(root, &options("needle"), "needle", &cancel).unwrap();
+        assert_eq!(
+            found
+                .matches
+                .iter()
+                .map(|m| (m.relative.as_str(), m.column))
+                .collect::<Vec<_>>(),
+            vec![("b.txt", 1), ("new file.txt", 4)]
+        );
+        assert!(!found.truncated);
+    }
+
+    #[test]
+    fn git_and_plain_folders_search_bom_text_and_gbk_with_unicode_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let text = "needle\r\n前缀中文 needle\r后缀";
+        for (file, little) in [("le.txt", true), ("be.txt", false)] {
+            let bytes = "\u{feff}"
+                .encode_utf16()
+                .chain(text.encode_utf16())
+                .flat_map(|u| {
+                    if little {
+                        u.to_le_bytes()
+                    } else {
+                        u.to_be_bytes()
+                    }
+                })
+                .collect::<Vec<_>>();
+            std::fs::write(root.join(file), bytes).unwrap();
+        }
+        std::fs::write(root.join("gbk.txt"), encoding_rs::GBK.encode(text).0).unwrap();
+        let cancel = AtomicBool::new(false);
+        for git_repo in [false, true] {
+            if git_repo {
+                git(root, &["init", "--quiet"]);
+                git(root, &["add", "be.txt"]);
+                std::fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
+                std::fs::copy(root.join("le.txt"), root.join("ignored.txt")).unwrap();
+            }
+            let search = |opts: SearchOptions| {
+                if git_repo {
+                    git_grep(root, &opts, &opts.query, &cancel).unwrap()
+                } else {
+                    search_project(root, &opts, &cancel).unwrap()
+                }
+            };
+            let found = search(options("中文"));
+            assert_eq!(found.matches.len(), 3, "{found:?}");
+            assert!(found
+                .matches
+                .iter()
+                .all(|m| (m.line, m.column, m.preview.as_str()) == (2, 3, "前缀中文 needle")));
+            assert_eq!(search(options("needle")).matches.len(), 6);
+            let mut opts = options("中.");
+            opts.regex = true;
+            opts.exclude = Some("be.txt".into());
+            assert_eq!(search(opts).matches.len(), 2);
+        }
+    }
+
+    #[test]
+    fn missing_or_oversized_text_limits_results_even_with_no_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let cancel = AtomicBool::new(false);
+        let opts = options("needle");
+        let run = || search_project(root, &opts, &cancel).unwrap();
+        let binary = root.join("image.bin");
+        std::fs::write(&binary, b"\0image\xff\xfe").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&binary)
+            .unwrap()
+            .set_len(MAX_TEXT_BYTES as u64 + 10)
+            .unwrap();
+        assert!(!run().truncated);
+        let utf16 = root.join("note.txt");
+        let text = "\u{feff}needle"
+            .encode_utf16()
+            .chain(std::iter::repeat_n(32, MAX_TEXT_BYTES / 2))
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>();
+        std::fs::write(&utf16, text).unwrap();
+        for git_repo in [false, true] {
+            if git_repo {
+                git(root, &["init", "--quiet"]);
+            }
+            let result = run();
+            assert!(result.truncated);
+            assert!(result.matches.is_empty());
+        }
+        std::fs::remove_file(utf16).unwrap();
+        assert!(!run().truncated);
+        let missing = ProjectFile {
+            path: crate::scm::path_to_js(&root.join("gone.txt")),
+            relative: "gone.txt".into(),
+            name: "gone.txt".into(),
+        };
+        let mut result = SearchResult::default();
+        assert!(result.scan_text(
+            &missing,
+            &line_matcher(&opts, &opts.query).unwrap(),
+            false,
+            false,
+            &cancel
+        ));
+        assert!(result.truncated);
+    }
+
+    #[test]
+    fn exactly_the_match_budget_is_not_truncated() {
+        let dir = tempfile::tempdir().unwrap();
+        git(dir.path(), &["init", "--quiet"]);
+        std::fs::write(dir.path().join("many.txt"), "needle\n".repeat(MAX_MATCHES)).unwrap();
+        let result =
+            search_project(dir.path(), &options("needle"), &AtomicBool::new(false)).unwrap();
+        assert_eq!(result.matches.len(), MAX_MATCHES);
+        assert!(!result.truncated);
+    }
+
+    #[test]
     fn whole_word_unicode_does_not_slice_inside_utf8() {
         let mut opts = options("é");
         opts.whole_word = true;
-        assert_eq!(find_on_line("café é!", "é", &opts), Some(6));
+        assert_eq!(
+            find_with_matcher("café é!", &line_matcher(&opts, "é").unwrap(), true),
+            Some(6)
+        );
     }
 }

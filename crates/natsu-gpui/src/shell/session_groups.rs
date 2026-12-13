@@ -173,10 +173,12 @@ impl Shell {
         }
     }
     pub(super) fn delete_sidebar_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ids: Vec<_> = self.selected_sessions.iter().copied().collect();
-        for id in ids {
-            self.delete_session(id, window, cx);
-        }
+        let ids = self
+            .sidebar_session_ids(cx)
+            .into_iter()
+            .filter(|id| self.selected_sessions.contains(id))
+            .collect();
+        self.confirm_delete_sessions(ids, window, cx);
     }
     pub(super) fn sidebar_drop_at(
         &self,
@@ -618,11 +620,7 @@ impl Shell {
                     }
                 }
             }
-            "delete" => {
-                for id in ids {
-                    self.delete_session(id, window, cx);
-                }
-            }
+            "delete" => self.confirm_delete_sessions(ids, window, cx),
             _ => {}
         }
     }
@@ -2446,6 +2444,40 @@ mod tests {
     }
 
     #[gpui::test]
+    fn sidebar_delete_confirms_visible_selection_and_keeps_the_original_ids(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, a, b) = setup(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                shell.selected_sessions.extend([a, b]);
+                shell.delete_sidebar_selection(w, cx);
+                shell.delete_sidebar_selection(w, cx);
+            })
+            .unwrap();
+        assert!(cx.pending_prompt().unwrap().0.contains('2'));
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+        assert!(!cx.has_pending_prompt());
+        window
+            .update(cx, |shell, w, cx| {
+                assert!(shell.sessions.contains_key(&a) && shell.sessions.contains_key(&b));
+                shell.run_menu(MenuTarget::Session(a), "delete", None, w, cx);
+                shell.selected_sessions.clear();
+            })
+            .unwrap();
+        assert!(cx.pending_prompt().unwrap().0.contains('2'));
+        cx.simulate_prompt_answer("Delete");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.session_summaries.contains_key(&a));
+                assert!(!shell.session_summaries.contains_key(&b));
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
     fn delete_closes_the_session_and_cleans_up_folders_and_reminders(cx: &mut TestAppContext) {
         let (window, a, b) = setup(cx);
         window
@@ -2457,14 +2489,10 @@ mod tests {
                 });
                 shell.open(a, w, cx);
                 shell.run_menu(MenuTarget::Session(a), "delete", None, w, cx);
-                shell.open(a, w, cx);
-                assert_ne!(
-                    shell.workspace.active,
-                    Some(a),
-                    "deleting sessions cannot reopen"
-                );
+                assert!(shell.deleting.is_empty());
             })
             .unwrap();
+        cx.simulate_prompt_answer("Delete");
         cx.run_until_parked();
         window
             .update(cx, |shell, _, _| {

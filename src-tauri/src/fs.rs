@@ -4652,7 +4652,8 @@ pub(crate) fn git_output_capped(
     max_bytes: usize,
     cancel: Option<&AtomicBool>,
 ) -> Option<(Vec<u8>, bool)> {
-    let mut child = git_cmd()
+    let mut command = git_cmd();
+    command
         .arg("--no-pager")
         .arg("-C")
         .arg(root)
@@ -4661,9 +4662,15 @@ pub(crate) fn git_output_capped(
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    // Filters and shell helpers may inherit stdout. Give this invocation
+    // its own lifetime so a cancelled read also releases their pipe ends.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    #[cfg(windows)]
+    let (mut child, _job) = crate::windows::spawn_scoped(&mut command).ok()?;
+    #[cfg(not(windows))]
+    let mut child = command.spawn().ok()?;
     let Some(mut stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
@@ -4701,11 +4708,15 @@ pub(crate) fn git_output_capped(
         }
     };
     let stop = |child: &mut std::process::Child, reader: &mut Option<thread::JoinHandle<()>>| {
+        // The group leader is still unreaped, so its group ID cannot be reused.
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(-(child.id() as i32), libc::SIGKILL);
+        }
         let _ = child.kill();
         let _ = child.wait();
-        // Dropping the handle detaches the reader. A killed git process can leave
-        // a shell descendant holding the pipe, so joining here would re-block the
-        // cancelled search until that unrelated descendant exits.
+        // Returning drops the receiver and, on Windows, the private job.
+        // A reader blocked in send must not be joined before that happens.
         reader.take();
     };
 

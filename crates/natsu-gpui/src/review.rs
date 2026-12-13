@@ -527,6 +527,13 @@ impl ReviewPane {
         cx.emit(ReviewEvent::Changed);
         cx.notify();
     }
+    /// Only a standalone clean preview can be recycled as a whole title tab.
+    pub(crate) fn reusable_preview(&self, cx: &gpui::App) -> bool {
+        self.preview_path.is_some()
+            && self.sources.len() == 1
+            && self.pending_close.is_none()
+            && !self.unsaved_files(cx)
+    }
     /// Single-clicked search matches reuse a clean preview; explicit opens pin it.
     pub(crate) fn open_file(&mut self, tab: ReviewTab, pin: bool, cx: &mut Context<Self>) {
         let ReviewTab::File { path, .. } = &tab else {

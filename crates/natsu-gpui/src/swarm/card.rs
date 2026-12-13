@@ -207,6 +207,17 @@ fn primary_button(id: &'static str, label: &'static str, enabled: bool) -> State
 
 impl SwarmCard {
     pub(crate) fn new(block_id: String, proposal: SwarmProposal, cx: &mut Context<Self>) -> Self {
+        cx.observe_global::<crate::resource_pressure::LatestMemory>(|this, cx| {
+            if this.show_board
+                && this
+                    .run
+                    .as_ref()
+                    .is_some_and(|run| run.status == SwarmStatus::Active)
+            {
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             block_id,
             proposal,

@@ -25,13 +25,65 @@ pub(crate) struct SessionInfo {
 }
 
 /// Native turns run one provider process each; stopping it is stopping the turn.
+#[derive(Clone)]
 pub(crate) struct StopSession(pub(crate) i64);
 
+/// Publish the existing sample to the board; no OS probes during rendering.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LatestMemory(pub(crate) resources::MemoryUsage);
+impl gpui::Global for LatestMemory {}
+impl LatestMemory {
+    pub(crate) fn high(self) -> bool {
+        self.0.pressure().is_some_and(|level| level >= 2)
+    }
+
+    pub(crate) fn label(self) -> String {
+        let mut parts = Vec::new();
+        if let Some(ram) = self.0.physical_percent {
+            parts.push(tr_fmt("RAM {n}%", &[("n", &ram)]));
+        }
+        if let Some(commit) = self.0.commit_percent {
+            parts.push(tr_fmt("Commit {n}%", &[("n", &commit)]));
+        }
+        if let Some(level) = self.0.kernel_pressure {
+            parts.push(
+                match level {
+                    0 | 1 => tr("Normal memory pressure"),
+                    2 => tr("High memory pressure"),
+                    _ => tr("Critical memory pressure"),
+                }
+                .to_owned(),
+            );
+        }
+        parts.join(" · ")
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum MemoryNotice {
+    High(String),
+    Recovered,
+}
+
+/// Background throttling is expected and must never be counted as UI stalls.
+fn stall_sample(focused: bool, working: bool, stalls: f64) -> Option<f64> {
+    if focused {
+        Some(stalls)
+    } else if working {
+        Some(0.)
+    } else {
+        None
+    }
+}
+
 pub(crate) struct ResourceMonitor {
+    memory_pressure: Pressure,
+    memory_announced: bool,
     pressure: Pressure,
     open: bool,
     classic: bool,
     processes: Vec<OwnedProcess>,
+    parked: Vec<OwnedProcess>,
     loading: bool,
     error: Option<String>,
     stop_error: Option<String>,
@@ -46,14 +98,20 @@ pub(crate) struct ResourceMonitor {
     refresh: Option<Task<()>>,
 }
 impl EventEmitter<StopSession> for ResourceMonitor {}
+impl EventEmitter<MemoryNotice> for ResourceMonitor {}
 impl ResourceMonitor {
-    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(
+        activity: impl Fn(&gpui::App) -> (bool, bool) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // Tests drive `observe` directly rather than the machine's load.
         let sampler = (!cfg!(test)).then(|| {
             cx.spawn(async move |this, cx| {
                 let mut last_tick = Instant::now();
                 let mut last_poll = last_tick;
                 let mut stalls = Duration::ZERO;
+                let mut was_focused = false;
+                let mut notice_pending = false;
                 loop {
                     cx.background_executor().timer(TICK).await;
                     let now = Instant::now();
@@ -61,15 +119,6 @@ impl ResourceMonitor {
                         .saturating_duration_since(last_tick)
                         .saturating_sub(TICK);
                     last_tick = now;
-                    // A hidden app's timers are throttled; that is not a stall.
-                    if cx.update(|cx| cx.active_window().is_none()) {
-                        stalls = Duration::ZERO;
-                        last_poll = now;
-                        if this.update(cx, |this, _| this.pressure.pause()).is_err() {
-                            break;
-                        }
-                        continue;
-                    }
                     if late > Duration::from_millis(100) {
                         stalls += late;
                     }
@@ -80,26 +129,51 @@ impl ResourceMonitor {
                     let stall_share = (stalls.as_secs_f64() / elapsed.as_secs_f64()).min(1.);
                     stalls = Duration::ZERO;
                     last_poll = now;
+                    // Use the workspace window's own activation state, the
+                    // same signal the system notification policy consumes.
+                    let (focused, working) = cx.update(|cx| activity(cx));
+                    let stall_share = if was_focused { stall_share } else { 0. };
+                    was_focused = focused;
+                    // Finish withdrawing a notification even if the last
+                    // background job just ended and the app is still hidden.
+                    let Some(stall_share) =
+                        stall_sample(focused, working || notice_pending, stall_share)
+                    else {
+                        if this
+                            .update(cx, |this, _| {
+                                this.pressure.pause();
+                                this.memory_pressure.pause();
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        continue;
+                    };
                     let usage = cx
                         .background_executor()
                         .spawn(async { resources::usage() })
                         .await;
                     last_tick = Instant::now();
                     let sample = Sample { usage, stall_share };
-                    if this
-                        .update(cx, |this, cx| this.observe(sample, now, cx))
-                        .is_err()
-                    {
+                    let Ok(pending) = this.update(cx, |this, cx| {
+                        this.observe(sample, now, !focused, cx);
+                        this.memory_announced
+                    }) else {
                         break;
-                    }
+                    };
+                    notice_pending = pending;
                 }
             })
         });
         Self {
+            memory_pressure: Pressure::default(),
+            memory_announced: false,
             pressure: Pressure::default(),
             open: false,
             classic: false,
             processes: Vec::new(),
+            parked: Vec::new(),
             loading: false,
             error: None,
             stop_error: None,
@@ -114,10 +188,38 @@ impl ResourceMonitor {
             refresh: None,
         }
     }
-    fn observe(&mut self, sample: Sample, now: Instant, cx: &mut Context<Self>) {
+    fn observe(&mut self, sample: Sample, now: Instant, background: bool, cx: &mut Context<Self>) {
+        let memory = LatestMemory(sample.usage.memory);
+        let changed = cx.try_global::<LatestMemory>() != Some(&memory);
+        if changed {
+            cx.set_global(memory);
+        }
+        // CPU load must neither consume the memory notification cooldown
+        // nor keep a recovered memory warning on the desktop.
+        self.memory_pressure.sample(
+            Sample {
+                usage: resources::Usage {
+                    memory: memory.0,
+                    cpu_percent: None,
+                },
+                stall_share: 0.,
+            },
+            now,
+        );
         let before = (self.pressure.active, self.pressure.reasons.clone());
         self.pressure.sample(sample, now);
-        if before != (self.pressure.active, self.pressure.reasons.clone()) {
+        // Enter only on sustained memory pressure, even if CPU alone had
+        // already enabled the chip. Never issue a StopSession automatically.
+        if background && self.memory_pressure.active && memory.high() && !self.memory_announced {
+            self.memory_announced = true;
+            cx.emit(MemoryNotice::High(memory.label()));
+        } else if !self.memory_pressure.active && self.memory_announced {
+            self.memory_announced = false;
+            cx.emit(MemoryNotice::Recovered);
+        }
+        if changed && self.pressure.active
+            || before != (self.pressure.active, self.pressure.reasons.clone())
+        {
             cx.notify();
         }
     }
@@ -126,13 +228,16 @@ impl ResourceMonitor {
         let high = Sample {
             usage: resources::Usage {
                 cpu_percent: Some(97.),
-                memory_pressure: Some(4),
+                memory: resources::MemoryUsage {
+                    kernel_pressure: Some(4),
+                    ..Default::default()
+                },
             },
             stall_share: 0.,
         };
         let start = Instant::now();
         for s in 0..3 {
-            self.observe(high, start + Duration::from_secs(s * 3), cx);
+            self.observe(high, start + Duration::from_secs(s * 3), false, cx);
         }
     }
     pub(crate) fn set_classic(&mut self, classic: bool, cx: &mut Context<Self>) {
@@ -155,7 +260,11 @@ impl ResourceMonitor {
         self.pressure
             .reasons
             .iter()
-            .map(|r| r.label())
+            .map(|r| match r {
+                resources::Reason::Cpu => tr("High CPU usage"),
+                resources::Reason::Memory => tr("Low available memory"),
+                resources::Reason::Stalls => tr("Slow response"),
+            })
             .collect::<Vec<_>>()
             .join(" · ")
     }
@@ -179,6 +288,7 @@ impl ResourceMonitor {
         self.open = false;
         self.refresh = None;
         self.processes.clear();
+        self.parked.clear();
         self.expanded.clear();
         let focus = self.previous_focus.take();
         if self.pressure.active {
@@ -194,7 +304,7 @@ impl ResourceMonitor {
             loop {
                 let rows = cx
                     .background_executor()
-                    .spawn(async { resources::processes() })
+                    .spawn(async { resources::running_work() })
                     .await;
                 if this
                     .update(cx, |this, cx| {
@@ -202,7 +312,8 @@ impl ResourceMonitor {
                         this.stopping = None;
                         match rows {
                             Ok(rows) => {
-                                this.processes = stable_order(&this.processes, rows);
+                                this.processes = stable_order(&this.processes, rows.active);
+                                this.parked = stable_order(&this.parked, rows.parked);
                                 this.error = None;
                             }
                             Err(error) => this.error = Some(error),
@@ -250,11 +361,15 @@ impl ResourceMonitor {
     pub(crate) fn dialog(
         &mut self,
         sessions: &HashMap<i64, SessionInfo>,
+        terminals: &[String],
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let active = self.pressure.active;
-        let reasons = self.reasons();
+        let mut reasons = self.reasons();
+        if let Some(memory) = cx.try_global::<LatestMemory>().filter(|m| m.high()) {
+            reasons.push_str(&format!(" · {}", memory.label()));
+        }
         let mut groups: Vec<(i64, Vec<&OwnedProcess>)> = Vec::new();
         for process in &self.processes {
             match groups.iter_mut().find(|(id, _)| *id == process.session) {
@@ -262,6 +377,7 @@ impl ResourceMonitor {
                 None => groups.push((process.session, vec![process])),
             }
         }
+        let empty = groups.is_empty() && self.parked.is_empty() && terminals.is_empty();
         let busy = self.stopping.is_some();
         let list_height = 320f32.min(window.viewport_size().height.as_f32() * 0.45);
         let error_line = |id: &'static str, text: &'static str| {
@@ -372,7 +488,7 @@ impl ResourceMonitor {
                             tr("Couldn't stop this work. Please try again."),
                         ))
                     })
-                    .when(self.loading && self.processes.is_empty(), |d| {
+                    .when(self.loading && empty, |d| {
                         d.child(
                             div()
                                 .id("resource-loading-status")
@@ -389,7 +505,7 @@ impl ResourceMonitor {
                         )
                     })
                     .when(
-                        !self.loading && self.processes.is_empty() && self.error.is_none(),
+                        !self.loading && empty && self.error.is_none(),
                         |d| {
                             d.child(
                                 div()
@@ -406,15 +522,25 @@ impl ResourceMonitor {
                             )
                         },
                     )
-                    .when(!groups.is_empty(), |d| {
+                    .when(!empty, |d| {
                         let count = groups.len();
-                        let rows: Vec<AnyElement> = groups
+                        let mut rows: Vec<AnyElement> = groups
                             .iter()
                             .enumerate()
                             .map(|(ix, (id, rows))| {
                                 self.session_group(ix, *id, rows, sessions.get(id), busy, cx)
                             })
                             .collect();
+                        // A parked CLI can already have been reused by a new turn.
+                        // These and the terminal's labels are read-only, never Stop targets.
+                        rows.extend(self.parked.iter().map(|process| {
+                            let title = sessions.get(&process.session)
+                                .map(|s| s.title.to_string())
+                                .filter(|title| !title.is_empty())
+                                .unwrap_or_else(|| process.command.clone());
+                            extra_work(("idle-provider", process.pid as usize), tr("Idle CLI"), &title, &format_memory(process.memory_bytes))
+                        }));
+                        rows.extend(terminals.iter().enumerate().map(|(ix, title)| extra_work(("resource-terminal", ix), tr("Terminal"), title, "")));
                         d.child(
                             div()
                                 .mt_4()
@@ -422,7 +548,7 @@ impl ResourceMonitor {
                                 .text_size(px(11.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(content(0.45))
-                                .child(if count == 1 {
+                                .child(if count == 0 { tr("Other processes").into() } else if count == 1 {
                                     tr_fmt("{count} session running", &[("count", &count)])
                                 } else {
                                     tr_fmt("{count} sessions running", &[("count", &count)])
@@ -438,7 +564,7 @@ impl ResourceMonitor {
                                 .track_scroll(&self.scroll)
                                 .children(rows),
                         )
-                        .child(
+                        .when(count > 0, |d| d.child(
                             div()
                                 .mt_3()
                                 .pt_3()
@@ -447,7 +573,7 @@ impl ResourceMonitor {
                                 .text_size(px(11.))
                                 .text_color(content(0.4))
                                 .child(tr("Stopping work keeps your conversations saved.")),
-                        )
+                        ))
                     }),
             )
             .into_any_element()
@@ -750,6 +876,34 @@ fn red(alpha: f32) -> gpui::Hsla {
     color
 }
 
+fn extra_work(
+    id: (&'static str, usize),
+    kind: &'static str,
+    title: &str,
+    memory: &str,
+) -> AnyElement {
+    div()
+        .id(id)
+        .debug_selector(move || format!("{}-{}", id.0, id.1))
+        .role(Role::ListItem)
+        .flex()
+        .items_center()
+        .gap_2()
+        .py_2()
+        .border_t_1()
+        .border_color(content(0.07))
+        .text_size(px(12.))
+        .child(div().flex_shrink_0().text_color(content(0.6)).child(kind))
+        .child(div().flex_1().min_w_0().truncate().child(title.to_owned()))
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_color(content(0.7))
+                .child(memory.to_owned()),
+        )
+        .into_any_element()
+}
+
 /// Keep controls under the pointer while CPU usage changes between polls:
 /// known processes keep their place and sessions keep their order.
 fn stable_order(previous: &[OwnedProcess], rows: Vec<OwnedProcess>) -> Vec<OwnedProcess> {
@@ -831,23 +985,92 @@ mod tests {
     }
 
     #[gpui::test]
+    fn background_memory_alerts_once_without_stopping_then_recovers(cx: &mut gpui::TestAppContext) {
+        assert_eq!(stall_sample(true, false, 0.4), Some(0.4));
+        assert_eq!(stall_sample(false, true, 0.4), Some(0.));
+        assert_eq!(stall_sample(false, false, 0.4), None);
+        let monitor = cx.new(|cx| ResourceMonitor::new(|_| (false, true), cx));
+        let mut notices = cx.events::<MemoryNotice, _>(&monitor);
+        let mut stops = cx.events::<StopSession, _>(&monitor);
+        let start = Instant::now();
+        let high = Sample {
+            usage: Usage {
+                cpu_percent: Some(5.),
+                memory: resources::MemoryUsage {
+                    physical_percent: Some(50),
+                    commit_percent: Some(93),
+                    kernel_pressure: None,
+                },
+            },
+            stall_share: 0.,
+        };
+        for i in 0..3 {
+            monitor.update(cx, |m, cx| m.observe(high, start + POLL * i, false, cx));
+        }
+        assert!(notices.try_recv().is_err());
+        for i in 3..7 {
+            monitor.update(cx, |m, cx| m.observe(high, start + POLL * i, true, cx));
+        }
+        assert!(
+            matches!(notices.try_recv(), Ok(MemoryNotice::High(reason)) if reason.contains("93%") && reason.contains("50%"))
+        );
+        assert!(notices.try_recv().is_err());
+        let cpu_only = Sample {
+            usage: Usage {
+                cpu_percent: Some(97.),
+                memory: resources::MemoryUsage {
+                    physical_percent: Some(40),
+                    commit_percent: Some(60),
+                    kernel_pressure: None,
+                },
+            },
+            stall_share: 0.,
+        };
+        for i in 7..13 {
+            monitor.update(cx, |m, cx| {
+                m.observe(cpu_only, start + POLL * i, true, cx);
+                assert!(m.pressure.active, "the CPU warning is independent");
+            });
+        }
+        assert!(matches!(notices.try_recv(), Ok(MemoryNotice::Recovered)));
+        for i in 13..16 {
+            monitor.update(cx, |m, cx| m.observe(high, start + POLL * i, true, cx));
+        }
+        assert!(
+            notices.try_recv().is_err(),
+            "a new burst inside the cooldown is suppressed"
+        );
+        // Pressure was first confirmed on the third reading (t=6s).
+        monitor.update(cx, |m, cx| m.observe(high, start + POLL * 21, true, cx));
+        assert!(notices.try_recv().is_err());
+        monitor.update(cx, |m, cx| m.observe(high, start + POLL * 22, true, cx));
+        assert!(matches!(notices.try_recv(), Ok(MemoryNotice::High(_))));
+        assert!(stops.try_recv().is_err());
+    }
+
+    #[gpui::test]
     fn chip_opens_running_work_and_escape_restores_focus(cx: &mut gpui::TestAppContext) {
         let window = cx.update(|cx| {
-            cx.open_window(Default::default(), |_, cx| cx.new(ResourceMonitor::new))
-                .unwrap()
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| ResourceMonitor::new(|_| (true, false), cx))
+            })
+            .unwrap()
         });
         window
             .update(cx, |monitor, w, cx| {
                 let high = Sample {
                     usage: Usage {
                         cpu_percent: Some(97.),
-                        memory_pressure: Some(4),
+                        memory: resources::MemoryUsage {
+                            kernel_pressure: Some(4),
+                            ..Default::default()
+                        },
                     },
                     stall_share: 0.,
                 };
                 let start = Instant::now();
                 for s in 0..3 {
-                    monitor.observe(high, start + Duration::from_secs(s * 3), cx);
+                    monitor.observe(high, start + Duration::from_secs(s * 3), false, cx);
                 }
                 assert!(monitor.chip_shown());
                 assert_eq!(monitor.reasons(), "High CPU usage · Low available memory");

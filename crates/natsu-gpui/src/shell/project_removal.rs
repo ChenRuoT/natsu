@@ -146,21 +146,62 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let title = self.session_metadata(id, cx).display_title();
+        self.confirm_delete_sessions(vec![id], window, cx);
+    }
+
+    pub(super) fn confirm_delete_sessions(
+        &mut self,
+        mut ids: Vec<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.delete_prompted {
+            return;
+        }
+        let mut seen = HashSet::new();
+        ids.retain(|id| {
+            self.session_summaries.contains_key(id)
+                && !self.deleting.contains(id)
+                && seen.insert(*id)
+        });
+        let count = ids.len();
+        let (title, mut detail) = match ids.as_slice() {
+            [] => return,
+            [id] => (
+                tr_fmt("Delete “{title}”?", &[("title", &self.session_metadata(*id, cx).display_title())]),
+                tr("This conversation and its saved settings will be removed permanently.").to_owned(),
+            ),
+            _ => (
+                tr_fmt("Delete {count} conversations?", &[("count", &count)]),
+                tr("The selected conversations and their saved settings will be removed permanently.").to_owned(),
+            ),
+        };
+        if ids.iter().any(|id| self.session_metadata(*id, cx).busy) {
+            detail.push('\n');
+            detail.push_str(tr("Running work in these conversations will stop."));
+        }
+        self.delete_prompted = true;
         let prompt = window.prompt(
             gpui::PromptLevel::Warning,
-            &tr_fmt("Delete “{title}”?", &[("title", &title)]),
-            Some(tr(
-                "This conversation and its saved settings will be removed permanently.",
-            )),
-            &[tr("Delete"), tr("Cancel")],
+            &title,
+            Some(&detail),
+            &[
+                gpui::PromptButton::cancel(tr("Cancel")),
+                gpui::PromptButton::new(tr("Delete")),
+            ],
             cx,
         );
-        cx.spawn(async move |this, cx| {
-            if prompt.await != Ok(0) {
-                return;
-            }
-            let _ = this.update_in(cx, |this, window, cx| this.delete_session(id, window, cx));
+        // Bind approval to this snapshot, even if the sidebar selection changes.
+        cx.spawn_in(window, async move |this, cx| {
+            let confirmed = prompt.await == Ok(1);
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.delete_prompted = false;
+                if confirmed {
+                    for id in ids {
+                        this.delete_session(id, window, cx);
+                    }
+                }
+            });
         })
         .detach();
     }

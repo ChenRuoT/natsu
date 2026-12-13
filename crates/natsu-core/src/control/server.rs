@@ -238,6 +238,11 @@ impl Inner {
         cwd: String,
         read_only: bool,
     ) -> Result<(), String> {
+        // A cancelled provider can still be draining its final events. Do
+        // not replace its entry: its eventual release would unlock both.
+        if self.active.contains_key(session_id) {
+            return Err("The previous turn is still finishing. Try again in a moment.".into());
+        }
         // Worker worktrees are exclusive: nobody but the owning worker runs
         // turns there, even in Plan mode.
         if let Some(worker) = self.workers.iter().find_map(|(worker_id, worker)| {

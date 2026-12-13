@@ -1,5 +1,9 @@
 # Project Handoff: Natsu (Multi-Agent CLI Workbench)
 
+The [Natsu issue roadmap](docs/native/issue-roadmap-2026-12-12.md) tracks the 26 open reports from AmadeusZhang021 (#43–#66, #73 and #74), rechecked on 2026-12-13. Local branch `fix/native-open-issues` fixes the reported bugs and includes the approved search (#54) and resource (#55) extensions. Unsent draft storage (#50) is on hold. The roadmap separates partial fixes from outstanding design proposals.
+
+Start with the [Windows M5 upgrade checks](docs/native/verification.md). Both desktops remove verified legacy credential hard links and keep private Mono rollouts. File-backed login in an existing private home requires Windows file symlink permission. The isolated Codex CLI test covers saving file credentials. Interactive OAuth refresh and continuing a real Tauri Mono still need an upgrade run.
+
 ## 1. Project Context & Background
 - **Repository Path**: `E:\natsu`
 - **GitHub Remote (`origin`)**: `https://github.com/ChenRuoT/natsu` (Independent open-source repository)
@@ -63,7 +67,8 @@ Once Phase 1 builds and passes smoke tests cleanly, future tasks will include:
   - `natsu_core::swarm` domain + synchronous `SwarmEngine`, loopback control bridge + `natsu swarm` CLI/MCP (`crates/natsu-core/src/control/`), GPUI `/swarm` mode, `SwarmCard`, `SwarmBoard`, `NativeHost`, sidebar summary, preferences, `zh-CN` entries (`crates/natsu-gpui/src/swarm/`), and `shell.rs` slimming (`window_lifecycle.rs`, `shortcuts.rs`, `notifications.rs`).
 - **Verification & known gaps**:
   - Per-member narrow Windows unit tests, `i18n_coverage`, `cargo fmt --check`, and `cargo clippy --all-targets -- -D warnings` passed, and the full `npm run native:check` passed on Windows 11 (2026-12-10). macOS/Linux builds and manual Windows 11 UI checks have not been run yet.
-  - Known gaps: mid-turn `observe_write` and `authorize_turn` are not wired, lead Stop pauses rather than stopping the swarm, UI session deletion syncs on a 30 s timer, queued member follow-ups bypass refusal, `context_percent` is not reported, and macOS/Linux have not been compiled.
+  - GPUI observes structured writes during turns (#69). The local turn runner also registers the actual checkout with `authorize_turn` until its final checkpoint (#64), so a merge cannot race another session writing to the same checkout. A worker's role alone does not enforce a read-only sandbox.
+  - Known gaps: lead Stop pauses rather than stopping the swarm, UI session deletion syncs on a 30 s timer, queued member follow-ups bypass refusal, `context_percent` is not reported, and macOS/Linux have not been compiled.
 - **Next steps**:
   1. Push `feat/gpui-m4` to verify macOS and Linux CI (Windows `npm run native:check` already passes).
   2. Complete the M4 manual Windows 11 checklist in [docs/native/gpui-migration-roadmap.md](docs/native/gpui-migration-roadmap.md) (shared `natsu.db` alternation with Tauri, live `/swarm` run with out-of-scope write refusal, Antigravity quota footer, and worktree removal guard while a session runs).

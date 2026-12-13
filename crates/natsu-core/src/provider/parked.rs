@@ -4,7 +4,7 @@ use super::*;
 use std::sync::{atomic::AtomicUsize, OnceLock};
 type WriteRequest = (Vec<u8>, mpsc::Sender<std::io::Result<()>>);
 pub(super) struct Input {
-    sender: Option<mpsc::Sender<WriteRequest>>,
+    sender: Option<async_channel::Sender<WriteRequest>>,
 }
 impl Write for Input {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -14,7 +14,7 @@ impl Write for Input {
             .ok_or_else(|| {
                 std::io::Error::new(std::io::ErrorKind::BrokenPipe, "Provider input closed")
             })?
-            .send((bytes.to_vec(), reply))
+            .try_send((bytes.to_vec(), reply))
             .map_err(|_| {
                 std::io::Error::new(std::io::ErrorKind::BrokenPipe, "Provider input closed")
             })?;
@@ -66,9 +66,11 @@ impl Wire {
         let mut stdin = child.stdin.take().unwrap();
         // Tauri's JSON-RPC transport has a 15s write deadline. A wedged child
         // must not leave a worker stuck forever in a full stdin pipe.
-        let (writes, requests) = mpsc::channel::<WriteRequest>();
+        let (writes, requests) = async_channel::unbounded::<WriteRequest>();
+        #[cfg(windows)]
+        registration.close_on_shutdown(&writes);
         let writer = thread::spawn(move || {
-            while let Ok((bytes, reply)) = requests.recv() {
+            while let Ok((bytes, reply)) = requests.recv_blocking() {
                 let result = stdin.write_all(&bytes).and_then(|_| stdin.flush());
                 let failed = result.is_err();
                 let _ = reply.send(result);
@@ -156,8 +158,22 @@ impl Drop for Wire {
     }
     #[cfg(not(unix))]
     fn drop(&mut self) {
-        process::terminate(&mut self.child);
-        self.stdin.sender.take();
+        let shutting_down = self
+            .stdin
+            .sender
+            .take()
+            .is_some_and(|input| input.is_closed());
+        if shutting_down {
+            // The pipe can also close due to a write error. Bound this wait
+            // independently in case there is no concurrent shutdown_all.
+            let until = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < until && matches!(self.child.try_wait(), Ok(None)) {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            process::terminate(&mut self.child);
+        }
         if let Some(writer) = self.writer.take() {
             let _ = writer.join();
         }

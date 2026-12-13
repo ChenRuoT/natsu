@@ -23,11 +23,26 @@ mod visual_discovery;
 mod visual_tests;
 use persistence::PendingSave;
 pub(crate) type Database = Arc<Mutex<Store>>;
-struct TurnInput {
-    summary: Session,
-    prompt: String,
-    settings: Settings,
+pub(crate) struct TurnInput {
+    pub(crate) summary: Session,
+    pub(crate) prompt: String,
+    pub(crate) settings: Settings,
+    pub(crate) control: Option<natsu_core::control::ControlHost>,
 }
+
+// Owned by the provider job, including its final checkpoint. Stopping the
+// UI does not release a checkout while the provider is still draining.
+struct CheckoutTurn {
+    control: natsu_core::control::ControlHost,
+    session: String,
+}
+
+impl Drop for CheckoutTurn {
+    fn drop(&mut self) {
+        self.control.turn_finished(&self.session);
+    }
+}
+
 pub(crate) struct Update {
     pub(crate) worktree_cwd: Option<String>,
     pub(crate) commands: Option<Vec<provider::NativeCommand>>,
@@ -81,30 +96,25 @@ pub(crate) fn locked(store: &Database) -> Result<std::sync::MutexGuard<'_, Store
 }
 
 pub(crate) fn run_turn(
-    summary: Session,
-    prompt: String,
-    settings: Settings,
+    input: TurnInput,
     controls: std::sync::mpsc::Receiver<Control>,
     store: Database,
     cancel: Arc<AtomicBool>,
     tx: async_channel::Sender<Update>,
 ) {
-    if summary.cwd.starts_with("remote://") {
-        remote::run(summary, prompt, settings, controls, store, cancel, tx);
+    if input.summary.cwd.starts_with("remote://") {
+        remote::run(
+            input.summary,
+            input.prompt,
+            input.settings,
+            controls,
+            store,
+            cancel,
+            tx,
+        );
         return;
     }
-    run_turn_using(
-        TurnInput {
-            summary,
-            prompt,
-            settings,
-        },
-        controls,
-        store,
-        cancel,
-        tx,
-        provider::resolve,
-    );
+    run_turn_using(input, controls, store, cancel, tx, provider::resolve);
 }
 
 fn run_turn_using(
@@ -119,6 +129,7 @@ fn run_turn_using(
         summary,
         prompt,
         mut settings,
+        control,
     } = input;
     if settings.account.root.is_none() && settings.account.id != natsu_core::accounts::DEFAULT {
         settings.account.root = locked(&store)
@@ -151,6 +162,21 @@ fn run_turn_using(
         .and_then(|s| s.context_usage(summary.id).ok().flatten())
         .unwrap_or_default();
     let mut usage_limit = None;
+    let mut checkout = None;
+    let read_only = settings.plan || settings.access == natsu_core::agent::AccessMode::ReadOnly;
+    let reserve_checkout = |cwd: &str| -> Result<Option<CheckoutTurn>, String> {
+        let Some(control) = &control else {
+            return Ok(None);
+        };
+        // Native handles are hashes when using the shared desktop database.
+        // Compare the same persisted IDs that hold lead and worker grants.
+        let session = locked(&store)?.persisted_session_id(summary.id)?;
+        control.authorize_turn(&session, cwd, read_only)?;
+        Ok(Some(CheckoutTurn {
+            control: control.clone(),
+            session,
+        }))
+    };
     let result = (|| {
         if let Some(reason) = locked(&store)?.edit_recovery_reason(summary.id)? {
             return Err(reason);
@@ -167,6 +193,10 @@ fn run_turn_using(
                 "This provider account was removed. Choose another account to continue.",
             )
             .into());
+        }
+        let creating_worktree = settings.new_worktree && settings.worktree_cwd.is_none();
+        if !creating_worktree {
+            checkout = reserve_checkout(settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd))?;
         }
         transcript = locked(&store)?.load(summary.id)?;
         history_loaded = true;
@@ -227,7 +257,6 @@ fn run_turn_using(
         persistence::save_turn_receipt(&store, summary.id, turn, info.clone())?;
         turn_receipt = Some((turn, info));
         initial_delivery = settings.mono_message_id.clone();
-        let creating_worktree = settings.new_worktree && settings.worktree_cwd.is_none();
         publish(
             &tx,
             &cancel,
@@ -283,6 +312,7 @@ fn run_turn_using(
                 persisted.new_worktree = false;
                 store.save_agent_settings(summary.id, &persisted)?;
             }
+            checkout = reserve_checkout(&cwd)?;
             publish(
                 &tx,
                 &cancel,
@@ -555,9 +585,10 @@ fn run_turn_using(
         }
         if !raw_native_command && settings.operator_enabled {
             let cli = std::env::current_exe().map_err(|e| e.to_string())?;
+            let command = natsu_core::swarm::paths::shell_path(&cli.to_string_lossy());
+            let shell_note = natsu_core::swarm::paths::shell_note(&command);
             prompt = format!(
-                "You have Natsu app access for this project. Use the CLI: {} app ACTION --json JSON. Supported actions: models.list {{}}, sessions.list {{}}, sessions.read {{sessionId}}, sessions.start {{prompt,harness?,model?,title?,draft?,reveal?}}, sessions.send/draft {{sessionId,prompt}}, sessions.stop {{sessionId}}, folders.list {{}}, folders.move {{sessionId,folderId?,newFolderName?}}, notes.list {{}}, notes.read {{id}}, notes.write {{id?,title,body}}, worktrees.list {{}}. Scope is this thread's project. App credentials are in the environment; never print them. Respect the user’s request and selected access policy.\n\n{prompt}",
-                shlex_quote(&cli.to_string_lossy())
+                "You have Natsu app access for this project during this turn. Use the CLI: {command} app ACTION --json JSON.{shell_note} Supported actions: models.list {{}}, sessions.list {{}}, sessions.read {{sessionId}}, sessions.start {{prompt,harness?,model?,title?,draft?,reveal?}}, sessions.send/draft {{sessionId,prompt}}, sessions.stop {{sessionId}}, folders.list {{}}, folders.move {{sessionId,folderId?,newFolderName?}}, notes.list {{}}, notes.read {{id}}, notes.write {{id?,title,body}}, worktrees.list {{}}. Scope is this thread's project. App credentials are in the environment; never print them. Respect the user’s request and selected access policy.\n\n{prompt}"
             );
         }
         // Every foreground session receives an independent visual capability.
@@ -1001,6 +1032,7 @@ fn run_turn_using(
             store.finish_turn(&session, cwd, id)
         });
     }
+    drop(checkout);
     let (start, rows, mut status) = if !history_loaded {
         // A rejected preflight has no row baseline. Writing an error at row 0
         // would replace a real conversation's first saved message.

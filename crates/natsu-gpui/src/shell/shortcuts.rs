@@ -131,6 +131,7 @@ pub(super) fn install(owner: WeakEntity<Shell>, window: &Window, cx: &mut App) -
 /// The workspace's keys, after TitleBar/App's `tabCommand` and the settings
 /// keybinding table: tabs, history, sessions, projects and the sidebar.
 pub(crate) fn bind_keys(cx: &mut App) {
+    crate::conversation::bind_find(cx);
     session_groups::bind(cx);
     session_folders::bind(cx);
     let modifier = if cfg!(target_os = "macos") {

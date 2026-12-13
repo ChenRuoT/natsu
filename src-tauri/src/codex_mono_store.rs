@@ -1,6 +1,10 @@
 //! Mono threads retain native Codex rollouts, but outside the Codex app's home.
 //! Configuration and credentials remain shared with the selected provider account.
 
+#[cfg(windows)]
+#[path = "../../crates/natsu-core/src/mono/windows_auth.rs"]
+pub(crate) mod windows_auth;
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -186,6 +190,8 @@ fn prepare_files(source: &Path, home: &Path) -> Result<(), String> {
     // link_entry and the lock cleanup below are check-then-act sequences, so
     // concurrent preparations of the same home would otherwise race.
     let _serialized = PREPARE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    #[cfg(windows)]
+    windows_auth::check_storage(home)?;
     std::fs::create_dir_all(source)
         .map_err(|e| format!("Could not open the Codex account directory: {e}"))?;
     std::fs::create_dir_all(home)
@@ -206,6 +212,8 @@ fn prepare_files(source: &Path, home: &Path) -> Result<(), String> {
             return Err("Mono Codex state must remain in its private storage directory".into());
         }
     }
+    #[cfg(windows)]
+    windows_auth::prepare(&source, home)?;
     // Monos provisioned before session_index.jsonl.lock became private may
     // still have it symlinked (or, on Windows, hard-linked) to the account
     // home from an earlier sync; drop the link so a fresh private lock
@@ -219,10 +227,17 @@ fn prepare_files(source: &Path, home: &Path) -> Result<(), String> {
         }
     }
     #[cfg(windows)]
-    remove_if_same_file(&mono_lock, &source.join("session_index.jsonl.lock"))?;
+    windows_auth::remove_if_same_file(&mono_lock, &source.join("session_index.jsonl.lock"))?;
     for entry in std::fs::read_dir(&source).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name();
+        #[cfg(windows)]
+        if windows_auth::NAMES
+            .iter()
+            .any(|n| name.eq_ignore_ascii_case(n))
+        {
+            continue;
+        }
         if private_entry(&name.to_string_lossy()) {
             continue;
         }
@@ -233,86 +248,11 @@ fn prepare_files(source: &Path, home: &Path) -> Result<(), String> {
     for name in ["auth.json", ".credentials.json"] {
         link_entry(&source.join(name), &home.join(name))?;
     }
-    #[cfg(windows)]
-    if !source.join("auth.json").exists() && home.join("auth.json").exists() {
-        std::fs::remove_file(home.join("auth.json")).map_err(|e| e.to_string())?;
-    }
     // Encrypted auth/MCP files are replaced atomically. Sharing their directory,
     // rather than individual files, preserves those writes in both homes.
     std::fs::create_dir_all(source.join("secrets")).map_err(|e| e.to_string())?;
     link_entry(&source.join("secrets"), &home.join("secrets"))?;
     std::fs::create_dir_all(home.join("sessions")).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Removes `path` only if it identifies the same on-disk file as
-/// `reference` (matching volume serial and file index) — the Windows
-/// counterpart of the Unix symlink cleanup, for a stale hard link.
-/// `std::os::windows::fs::MetadataExt` exposes the same identity fields but
-/// is still gated behind the unstable `windows_by_handle` feature, so this
-/// goes through the raw API directly.
-///
-/// Deletes through the same handle the identity check was made on, rather
-/// than re-resolving `path` for the delete: `prepare_files` has no lock
-/// serializing concurrent preparations of the same home, so whatever sits
-/// at `path` by the time of a separate path-based delete could already be a
-/// different file — e.g. a fresh private lock the real Codex CLI just wrote.
-/// Fails closed throughout: any open/query failure is treated as "nothing
-/// to remove", never as a reason to fall back to deleting by path.
-#[cfg(windows)]
-fn remove_if_same_file(path: &Path, reference: &Path) -> Result<(), String> {
-    use std::os::windows::fs::OpenOptionsExt;
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileDispositionInfo, GetFileInformationByHandle, SetFileInformationByHandle,
-        BY_HANDLE_FILE_INFORMATION, DELETE, FILE_DISPOSITION_INFO, FILE_READ_ATTRIBUTES,
-        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    };
-
-    fn identity(file: &std::fs::File) -> Option<(u32, u64)> {
-        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-        let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) };
-        if ok == 0 {
-            return None;
-        }
-        let index = ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64;
-        Some((info.dwVolumeSerialNumber, index))
-    }
-
-    // FileDispositionInfo requires DELETE access on the handle; plain read
-    // access (GENERIC_READ via `.read(true)`) does not include it.
-    fn open_shared(path: &Path) -> std::io::Result<std::fs::File> {
-        std::fs::OpenOptions::new()
-            .access_mode(FILE_READ_ATTRIBUTES | DELETE)
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-            .open(path)
-    }
-
-    let Ok(target) = open_shared(path) else {
-        return Ok(());
-    };
-    let Ok(reference) = open_shared(reference) else {
-        return Ok(());
-    };
-    let (Some(target_id), Some(reference_id)) = (identity(&target), identity(&reference)) else {
-        return Ok(());
-    };
-    if target_id != reference_id {
-        return Ok(());
-    }
-
-    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
-    let ok = unsafe {
-        SetFileInformationByHandle(
-            target.as_raw_handle() as _,
-            FileDispositionInfo,
-            &disposition as *const FILE_DISPOSITION_INFO as *const core::ffi::c_void,
-            std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
-        )
-    };
-    if ok == 0 {
-        return Err(std::io::Error::last_os_error().to_string());
-    }
     Ok(())
 }
 
@@ -840,6 +780,25 @@ mod tests {
         fn home(&self) -> PathBuf {
             self.0.join("mono")
         }
+        fn can_link_files(&self) -> bool {
+            #[cfg(windows)]
+            {
+                let link = self.0.join("permission-probe");
+                match std::os::windows::fs::symlink_file(self.0.join("absent"), &link) {
+                    Ok(()) => std::fs::remove_file(link).unwrap(),
+                    Err(e)
+                        if e.raw_os_error()
+                            == Some(
+                                windows_sys::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD as i32,
+                            ) =>
+                    {
+                        return false
+                    }
+                    Err(e) => panic!("Cannot check symlink capability: {e}"),
+                }
+            }
+            true
+        }
         fn rollout(&self, id: &str, base: Option<&str>) -> PathBuf {
             let dir = self.source().join("archived_sessions");
             std::fs::create_dir_all(&dir).unwrap();
@@ -855,15 +814,160 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn upgrades_credentials_without_moving_rollouts_or_losing_atomic_refreshes() {
+        use std::fs;
+        let fixture = Fixture::new();
+        let default = fixture.source();
+        let named = fixture.0.join("provider-accounts/codex/profile");
+        for (id, source) in [("default", &default), ("profile", &named)] {
+            let home = fixture.0.join("codex-monos").join(id);
+            fs::create_dir_all(source).unwrap();
+            fs::create_dir_all(home.join("sessions")).unwrap();
+            fs::write(home.join("sessions/thread"), id).unwrap();
+            for name in windows_auth::NAMES {
+                fs::write(source.join(name), id).unwrap();
+                fs::hard_link(source.join(name), home.join(name)).unwrap();
+            }
+        }
+        windows_auth::repair(&fixture.0, Some(&default));
+        windows_auth::repair(&fixture.0, Some(&default));
+        for (id, source) in [("default", &default), ("profile", &named)] {
+            let home = fixture.0.join("codex-monos").join(id);
+            for name in windows_auth::NAMES {
+                assert!(!home.join(name).exists());
+                assert_eq!(fs::read_to_string(source.join(name)).unwrap(), id);
+            }
+            if !fixture.can_link_files() {
+                assert!(prepare_files(source, &home)
+                    .unwrap_err()
+                    .contains("Developer Mode"));
+                assert_eq!(
+                    fs::read_to_string(home.join("sessions/thread")).unwrap(),
+                    id
+                );
+                continue;
+            }
+            prepare_files(source, &home).unwrap();
+            windows_auth::repair(&fixture.0, Some(&default));
+            for name in windows_auth::NAMES {
+                assert!(home.join(name).is_symlink());
+                fs::write(source.join("new"), "updated").unwrap();
+                fs::rename(source.join("new"), source.join(name)).unwrap();
+                assert_eq!(fs::read_to_string(home.join(name)).unwrap(), "updated");
+                fs::remove_file(source.join(name)).unwrap();
+            }
+            prepare_files(source, &home).unwrap();
+            assert_eq!(
+                fs::read_to_string(home.join("sessions/thread")).unwrap(),
+                id
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn missing_symlink_privilege_never_restores_a_hard_link_or_copies_the_login() {
+        let fixture = Fixture::new();
+        let source = fixture.source();
+        let home = fixture.0.join("codex-monos/default");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let original = source.join("auth.json");
+        let linked = home.join("auth.json");
+        let denied = |_: &std::path::Path, _: &std::path::Path| {
+            Err(std::io::Error::from_raw_os_error(
+                windows_sys::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD as i32,
+            ))
+        };
+        windows_auth::prepare_with(&source, &home, denied).unwrap();
+        std::fs::write(&original, "fixture login").unwrap();
+        std::fs::hard_link(&original, &linked).unwrap();
+        let error = windows_auth::prepare_with(&source, &home, denied).unwrap_err();
+        assert!(error.contains("Developer Mode"));
+        assert!(std::fs::symlink_metadata(linked).is_err());
+        assert_eq!(std::fs::read_to_string(original).unwrap(), "fixture login");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn first_login_writes_to_the_account_even_if_the_mono_was_prepared_signed_out() {
+        let fixture = Fixture::new();
+        let source = fixture.source();
+        let home = fixture.home();
+        prepare_files(&source, &home).unwrap();
+        for name in windows_auth::NAMES {
+            assert_eq!(home.join(name).is_symlink(), fixture.can_link_files());
+            if !home.join(name).is_symlink() {
+                continue;
+            }
+            std::fs::write(home.join(name), "first login").unwrap();
+            assert_eq!(
+                std::fs::read_to_string(source.join(name)).unwrap(),
+                "first login"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_redirected_storage_before_creating_or_replacing_any_files() {
+        use std::fs;
+        let fixture = Fixture::new();
+        let source = fixture.source();
+        let elsewhere = fixture.0.join("elsewhere");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(source.join("config.toml"), "account").unwrap();
+        fs::write(elsewhere.join("config.toml"), "unrelated").unwrap();
+        let redirect = fixture.0.join("codex-monos");
+        junction::create(&elsewhere, &redirect).unwrap();
+        assert!(prepare_files(&source, &redirect.join("default")).is_err());
+        assert!(!elsewhere.join("default").exists());
+        assert!(prepare_files(&source, &redirect).is_err());
+        assert_eq!(
+            fs::read_to_string(elsewhere.join("config.toml")).unwrap(),
+            "unrelated"
+        );
+        assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn preserves_unrelated_private_credentials_and_rejects_redirected_storage() {
+        use std::fs;
+        let fixture = Fixture::new();
+        let source = fixture.source();
+        let home = fixture.0.join("codex-monos/default");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::write(source.join("auth.json"), "login").unwrap();
+        fs::write(home.join("auth.json"), "other").unwrap();
+        windows_auth::repair(&fixture.0, Some(&source));
+        assert!(windows_auth::prepare(&source, &home).is_err());
+        assert_eq!(fs::read_to_string(home.join("auth.json")).unwrap(), "other");
+        let redirected = fixture.0.join("redirected");
+        junction::create(&source, &redirected).unwrap();
+        assert!(windows_auth::prepare(&source, &redirected).is_err());
+        assert_eq!(
+            fs::read_to_string(source.join("auth.json")).unwrap(),
+            "login"
+        );
+    }
+
     #[test]
     fn shares_settings_and_login_but_not_codex_state() {
         let fixture = Fixture::new();
         let source = fixture.source();
         let home = fixture.home();
         std::fs::create_dir_all(source.join("sessions")).unwrap();
+        let login = fixture.can_link_files();
+        if login {
+            std::fs::write(source.join("auth.json"), "auth.json").unwrap();
+        }
         for name in [
             "config.toml",
-            "auth.json",
             "history.jsonl",
             "state_5.sqlite",
             "session_index.jsonl",
@@ -877,11 +981,13 @@ mod tests {
             std::fs::read_to_string(home.join("config.toml")).unwrap(),
             "config.toml"
         );
-        std::fs::write(home.join("auth.json"), "refreshed login").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(source.join("auth.json")).unwrap(),
-            "refreshed login"
-        );
+        if login {
+            std::fs::write(home.join("auth.json"), "refreshed login").unwrap();
+            assert_eq!(
+                std::fs::read_to_string(source.join("auth.json")).unwrap(),
+                "refreshed login"
+            );
+        }
         assert!(home.join("skills").is_dir());
         assert!(home.join("sessions").is_dir());
         for name in ["history.jsonl", "state_5.sqlite", "session_index.jsonl"] {

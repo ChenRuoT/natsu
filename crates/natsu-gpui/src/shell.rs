@@ -628,6 +628,7 @@ pub(crate) struct Shell {
     /// The dock terminal each action last ran in, by project and action id.
     action_terminals: HashMap<(String, String), gpui::WeakEntity<Terminal>>,
     deleting: HashSet<i64>,
+    delete_prompted: bool,
     group_writes: Option<gpui::Task<()>>,
     selected_sessions: HashSet<i64>,
     selection_anchor: Option<i64>,
@@ -934,7 +935,29 @@ impl Shell {
                 }
             }
         });
-        let resources = cx.new(ResourceMonitor::new);
+        let shell = cx.entity().downgrade();
+        let resources = cx.new(|cx| {
+            ResourceMonitor::new(
+                move |cx| {
+                    let Some(shell) = shell.upgrade() else {
+                        return (false, false);
+                    };
+                    let shell = shell.read(cx);
+                    let focused = shell.window_active;
+                    let working = !focused
+                        && (natsu_core::process::has_running_agents()
+                            || shell.has_background_work(cx));
+                    (focused, working)
+                },
+                cx,
+            )
+        });
+        let resource_notices = cx.subscribe(
+            &resources,
+            |this, _, notice: &crate::resource_pressure::MemoryNotice, _| {
+                this.deliver_memory_notice(notice);
+            },
+        );
         let resource_observation = cx.observe(&resources, |_, _, cx| cx.notify());
         let resource_stops = cx.subscribe(&resources, |this, _, StopSession(id), cx| {
             if let Some(session) = this.sessions.get(id) {
@@ -1028,6 +1051,7 @@ impl Shell {
             new_tab_anchor: AnchorSlot::default(),
             action_terminals: HashMap::new(),
             deleting: HashSet::new(),
+            delete_prompted: false,
             group_writes: None,
             selected_sessions: HashSet::new(),
             selection_anchor: None,
@@ -1147,6 +1171,7 @@ impl Shell {
                 git_observation,
                 git_changes,
                 resource_observation,
+                resource_notices,
                 resource_stops,
                 classic_search_subscription,
             ],
@@ -2024,6 +2049,11 @@ impl Shell {
             recent.retain(|old| old != path);
             recent.insert(0, path.clone());
             recent.truncate(30);
+            if self.workspace.preferences.file_tabs == "workspace"
+                && self.open_title_file(&tab, pin, window, cx)
+            {
+                return;
+            }
         }
         // Closing a title tab retains its pane, like a conversation tab.
         // Reopening one of its files must recover the existing dirty editor.

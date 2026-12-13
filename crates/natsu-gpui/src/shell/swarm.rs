@@ -57,7 +57,10 @@ impl Shell {
         if let Err(error) = bridge {
             eprintln!("Swarm control: {error}");
         }
-        cx.set_global(SwarmGlobal(runtime.shared.clone()));
+        cx.set_global(SwarmGlobal {
+            shared: runtime.shared.clone(),
+            control: runtime.control.clone(),
+        });
         self.swarm.runtime = Some(runtime);
         cx.spawn(async move |this, cx| {
             while let Ok(command) = rx.recv().await {

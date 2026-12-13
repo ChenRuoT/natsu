@@ -529,6 +529,10 @@ fn minutes(ms: i64) -> String {
 
 /// The one-line status every turn starts with.
 pub fn meter(run: &SwarmRun, now: i64) -> String {
+    meter_with_memory(run, now, crate::resources::memory_usage())
+}
+
+fn meter_with_memory(run: &SwarmRun, now: i64, memory: crate::resources::MemoryUsage) -> String {
     let named = |state: MemberState| {
         run.members
             .iter()
@@ -554,6 +558,27 @@ pub fn meter(run: &SwarmRun, now: i64) -> String {
     }
     parts.push(format!("board #{}", run.posts.len()));
     parts.push(minutes(now - run.started_at));
+    // Advisory only. No memory sample changes a turn budget or a member's state.
+    let mut readings = Vec::new();
+    if let Some(ram) = memory.physical_percent {
+        readings.push(format!("RAM {ram}%"));
+    }
+    if let Some(commit) = memory.commit_percent {
+        readings.push(format!("commit {commit}%"));
+    }
+    if let Some(level) = memory.kernel_pressure {
+        readings.push(format!(
+            "pressure {}",
+            match level {
+                0 | 1 => "normal",
+                2 => "high",
+                _ => "critical",
+            }
+        ));
+    }
+    if !readings.is_empty() {
+        parts.push(format!("memory: {}", readings.join(", ")));
+    }
     format!("[swarm] {}", parts.join(" · "))
 }
 
@@ -708,7 +733,7 @@ pub fn member_turn(run: &SwarmRun, to: &SwarmMember, context: &TurnContext) -> S
     };
     let mut description = vec![
         format!("You are \"{}\" in a Natsu Swarm: CLI agents working toward one goal and talking on a shared board. Nothing else is decided for you; how you approach your part is yours to manage.", to.name),
-        "- Each turn starts with a status line (turns spent against the swarm's budget, who is running, board size, elapsed time) and the posts that reached you since your last turn.".to_owned(),
+        "- Each turn starts with a status line (turns spent against the swarm's budget, who is running, board size, elapsed time, and local memory usage when available) and the posts that reached you since your last turn.".to_owned(),
         format!("- Your final reply is posted to the board under your name and ends your turn. A post holds {MAX_POST} characters; a longer reply loses its middle. Mention @name to deliver it to a member, @lead for the lead, @all for everyone; members who watch you receive it either way. A post that mentions nobody wakes no one: watchers read it at their next turn, and the lead when the swarm goes quiet."),
         "- A post that reaches you and mentions someone wakes you for another turn; you keep this conversation between turns.".to_owned(),
     ];

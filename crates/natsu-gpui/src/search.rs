@@ -53,9 +53,13 @@ pub(crate) struct SearchView {
     /// Floating command panel; otherwise the original full page.
     panel: bool,
     files: Vec<natsu_core::files::ProjectFile>,
+    /// None while the filename index is being read.
+    listing_limited: Option<bool>,
     scope: Scope,
     query: String,
     hits: Vec<Hit>,
+    total: usize,
+    pages: usize,
     remote: Vec<Hit>,
     local: Vec<Hit>,
     live_task: Option<Task<()>>,
@@ -112,15 +116,19 @@ impl SearchView {
         let flag = listing_cancel.clone();
         let root = cwd.clone();
         let work = cx.background_executor().spawn(async move {
-            natsu_core::files::list_project_files_sync_cancellable(&root, Some(&flag))
+            natsu_core::files::list_project_files_with_status(&root, Some(&flag))
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                if let Ok(files) = result {
-                    this.files = files;
-                    this.rank(cx);
+                match result {
+                    Ok((files, limited)) => {
+                        this.files = files;
+                        this.listing_limited = Some(limited);
+                    }
+                    Err(_) => this.listing_limited = Some(true),
                 }
+                this.rank(cx);
             });
         })
         .detach();
@@ -137,9 +145,12 @@ impl SearchView {
             original_header: None,
             panel: sources.panel,
             files: vec![],
+            listing_limited: None,
             scope: Scope::All,
             query: String::new(),
             hits: vec![],
+            total: 0,
+            pages: 1,
             remote: vec![],
             local: vec![],
             live_task: None,
@@ -252,23 +263,28 @@ impl SearchView {
         }));
     }
     fn rank(&mut self, cx: &mut Context<Self>) {
-        self.hits = if self.query.is_empty() {
-            if self.panel {
+        (self.hits, self.total) = if self.query.is_empty() {
+            let hits = if self.panel {
                 self.suggestions()
             } else {
                 vec![]
-            }
+            };
+            (hits, 0)
         } else {
-            search::grouped(
-                search::titles(&self.summaries, &self.query)
-                    .into_iter()
-                    .chain(self.local.clone())
-                    .chain(self.remote.clone())
-                    .chain(search::filenames(&self.files, &self.query, &self.recent))
-                    .chain(self.content.clone())
-                    .chain(search::projects(&self.projects, &self.query)),
-                self.scope,
-            )
+            let mut matches = Vec::new();
+            if self.scope.sessions() {
+                matches.extend(search::titles(&self.summaries, &self.query));
+                matches.extend(self.local.iter().cloned());
+                matches.extend(self.remote.iter().cloned());
+            }
+            if self.scope.files() {
+                matches.extend(search::filenames(&self.files, &self.query, &self.recent));
+                matches.extend(self.content.iter().cloned());
+            }
+            if matches!(self.scope, Scope::All | Scope::Projects) {
+                matches.extend(search::projects(&self.projects, &self.query));
+            }
+            search::grouped(matches, self.scope, self.pages)
         };
         if self.active >= self.hits.len() {
             self.active = 0;
@@ -286,6 +302,7 @@ impl SearchView {
         self.content.clear();
         self.error = None;
         self.truncated = (false, false);
+        self.pages = 1;
         self.sessions_loading = !self.query.is_empty() && self.scope.sessions();
         self.files_loading = !self.query.is_empty() && self.scope.files();
         self.rank(cx);
@@ -620,10 +637,10 @@ impl SearchView {
         }));
         hits
     }
-    /// The list child that holds hit `ix`, counting the notice and headings.
+    /// The list child that holds hit `ix`, counting section headings.
     fn child_index(&self, ix: usize) -> usize {
         let suggesting = self.query.is_empty();
-        let mut child = usize::from(self.truncated.0 || self.truncated.1);
+        let mut child = 0;
         if !self.panel {
             return child + ix;
         }
@@ -768,7 +785,87 @@ impl Render for SearchView {
     }
 }
 impl SearchView {
-    /// The original page: a title-strip field, scope tabs and full-height rows.
+    fn loading(&self) -> bool {
+        self.sessions_loading
+            || self.files_loading
+            || (!self.query.is_empty() && self.scope.files() && self.listing_limited.is_none())
+    }
+
+    fn incomplete(&self) -> bool {
+        self.truncated.0
+            || self.truncated.1
+            || self.error.is_some()
+            || (self.scope.files() && self.listing_limited == Some(true))
+    }
+
+    fn result_count(&self) -> String {
+        let shown = self.hits.len();
+        let vars: &[(&str, &dyn std::fmt::Display)] = &[("shown", &shown), ("total", &self.total)];
+        if self.loading() {
+            tr("Searching…").into()
+        } else if self.incomplete() && self.total == 0 {
+            tr("Search incomplete").into()
+        } else if self.incomplete() {
+            tr_fmt("{shown} of at least {total}", vars)
+        } else {
+            tr_fmt("{shown} of {total}", vars)
+        }
+    }
+
+    fn result_status(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .debug_selector(|| "app-search-status".into())
+            .w_full()
+            .h(px(40.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .flex_shrink_0()
+            .text_size(px(12.))
+            .text_color(content(0.7))
+            .child(
+                div()
+                    .debug_selector(|| "app-search-count".into())
+                    .min_w_0()
+                    .truncate()
+                    .child(self.result_count()),
+            )
+            .when(self.hits.len() < self.total, |d| {
+                d.child(
+                    div()
+                        .id("app-search-more")
+                        .debug_selector(|| "app-search-more".into())
+                        .role(Role::Button)
+                        .aria_label(tr("Show more"))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .flex_shrink_0()
+                        .gap_1()
+                        .rounded_md()
+                        .bg(accent_color().opacity(0.09))
+                        .px_2()
+                        .py_1()
+                        .text_color(accent_color())
+                        .hover(|s| s.bg(accent_color().opacity(0.16)))
+                        .child(tr("Show more"))
+                        .child(icon("chevron-down", 12.).text_color(accent_color()))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let active = this.hits.get(this.active).map(|h| h.id.clone());
+                            this.pages += 1;
+                            this.rank(cx);
+                            if let Some(id) = active
+                                && let Some(ix) = this.hits.iter().position(|h| h.id == id)
+                            {
+                                this.active = ix;
+                            }
+                        })),
+                )
+            })
+            .into_any_element()
+    }
+
     fn render_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows: Vec<_> = self
             .hits
@@ -866,7 +963,7 @@ impl SearchView {
         } else {
             div()
         };
-        let loading = self.sessions_loading || self.files_loading;
+        let loading = self.loading();
         let stroke = content(if self.classic { 0.07 } else { 0.04 });
         let selection = if content(1.).l < 0.5 { 0.06 } else { 0.10 };
         div()
@@ -978,23 +1075,14 @@ impl SearchView {
             } else {
                 div()
                     .id("app-search-results")
+                    .debug_selector(|| "app-search-results".into())
                     .role(Role::ListBox)
                     .aria_label(tr("Search results"))
-                    .flex_1()
+                    .flex_initial()
                     .min_h_0()
                     .p_1p5()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .when(self.truncated.0 || self.truncated.1, |d| {
-                        d.child(
-                            div()
-                                .px_2p5()
-                                .py_1()
-                                .text_size(px(11.))
-                                .text_color(content(0.45))
-                                .child(tr("Results limited to the first matches")),
-                        )
-                    })
                     .children(rows)
                     .when(self.hits.is_empty() && !loading, |d| {
                         d.child(
@@ -1003,30 +1091,22 @@ impl SearchView {
                                 .py_1p5()
                                 .text_size(px(12.))
                                 .text_color(content(0.5))
-                                .child(
-                                    self.error
-                                        .clone()
-                                        .unwrap_or_else(|| tr("No results").into()),
-                                ),
+                                .child(self.error.clone().unwrap_or_else(|| {
+                                    if self.incomplete() {
+                                        tr("No matches in the searched portion").into()
+                                    } else {
+                                        tr("No results").into()
+                                    }
+                                })),
                         )
                     })
                     .into_any_element()
             })
+            .when(!self.query.is_empty(), |d| d.child(self.result_status(cx)))
     }
     fn render_panel(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let suggesting = self.query.is_empty();
         let mut list: Vec<AnyElement> = vec![];
-        if self.truncated.0 || self.truncated.1 {
-            list.push(
-                div()
-                    .px(px(10.))
-                    .pt_1()
-                    .text_size(px(11.))
-                    .text_color(content(0.4))
-                    .child(tr("Showing the first matches"))
-                    .into_any_element(),
-            );
-        }
         let mut last = None;
         let hits = std::mem::take(&mut self.hits);
         for (ix, hit) in hits.iter().enumerate() {
@@ -1049,8 +1129,7 @@ impl SearchView {
             list.push(self.row(ix, hit, cx));
         }
         self.hits = hits;
-        let loading = self.sessions_loading || self.files_loading;
-        let count = self.hits.len();
+        let loading = self.loading();
         div()
             .id("app-search")
             .key_context("Workspace")
@@ -1058,6 +1137,7 @@ impl SearchView {
             .role(Role::Dialog)
             .aria_label(tr("Search"))
             .w_full()
+            .min_h_0()
             .flex()
             .flex_col()
             .text_color(content(1.))
@@ -1179,9 +1259,13 @@ impl SearchView {
             .child(
                 div()
                     .id("app-search-results")
+                    .debug_selector(|| "app-search-results".into())
                     .role(Role::ListBox)
                     .aria_label(tr("Search results"))
-                    .h(px(400.))
+                    // Fit the first ten filenames, their section heading and the list padding.
+                    .max_h(px(420.))
+                    .min_h_0()
+                    .when(suggesting || self.hits.is_empty(), |d| d.h(px(400.)))
                     .px(px(8.))
                     .py(px(6.))
                     .flex()
@@ -1197,11 +1281,16 @@ impl SearchView {
                             }
                         } else {
                             self.error.clone().unwrap_or_else(|| {
-                                tr_fmt("No results for “{query}”", &[("query", &self.query)])
+                                if self.incomplete() {
+                                    tr("No matches in the searched portion").into()
+                                } else {
+                                    tr_fmt("No results for “{query}”", &[("query", &self.query)])
+                                }
                             })
                         }))
                     }),
             )
+            .when(!suggesting, |d| d.child(self.result_status(cx)))
             .child(
                 div()
                     .h(px(36.))
@@ -1216,20 +1305,7 @@ impl SearchView {
                     .text_color(content(0.45))
                     .child(hint(&["↑", "↓"], tr("Navigate")))
                     .child(hint(&["↵"], tr("Open")))
-                    .child(hint(&["⇥"], tr("Switch scope")))
-                    .child(div().flex_1())
-                    .when(!suggesting && count > 0, |d| {
-                        d.child(tr_fmt(
-                            "{count} {results}",
-                            &[
-                                ("count", &count),
-                                (
-                                    "results",
-                                    &tr(if count == 1 { "result" } else { "results" }),
-                                ),
-                            ],
-                        ))
-                    }),
+                    .child(hint(&["⇥"], tr("Switch scope"))),
             )
     }
 }
@@ -1264,6 +1340,95 @@ mod tests {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
+    #[gpui::test]
+    fn more_results_preserves_selection_and_resets_on_scope_change(cx: &mut TestAppContext) {
+        let dir = TempDir::new();
+        let cwd = dir.path().to_string_lossy().into_owned();
+        let mut sources = Sources {
+            projects: (0..13).map(|n| format!("/needle-{n}")).collect(),
+            ..Default::default()
+        };
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let window = cx.update(|cx| {
+            input::bind(cx);
+            cx.open_window(Default::default(), |w, cx| {
+                let view = cx.new(|cx| {
+                    SearchView::new(
+                        cwd,
+                        Arc::new(Mutex::new(store)),
+                        std::mem::take(&mut sources),
+                        cx,
+                    )
+                });
+                w.focus(&view.focus_handle(cx), cx);
+                view
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+        cx.simulate_input(window.into(), "needle");
+        cx.run_until_parked();
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        for panel in [false, true] {
+            window
+                .update(visual, |view, _, cx| {
+                    view.panel = panel;
+                    view.select_scope(Scope::All, cx);
+                    view.active = 2;
+                    assert_eq!((view.hits.len(), view.total), (6, 13));
+                    view.sessions_loading = false;
+                    view.files_loading = false;
+                    view.listing_limited = Some(false);
+                    view.error = None;
+                    let exact = view.result_count();
+                    view.truncated.1 = true;
+                    let lower_bound = view.result_count();
+                    assert_ne!(lower_bound, exact);
+                    view.truncated.1 = false;
+                    view.listing_limited = Some(true);
+                    assert_eq!(view.result_count(), lower_bound);
+                    view.listing_limited = Some(false);
+                    view.error = Some("Partial read".into());
+                    assert_eq!(view.result_count(), lower_bound);
+                    view.error = None;
+                    assert_eq!(view.result_count(), exact);
+                })
+                .unwrap();
+            visual.run_until_parked();
+            for size in [12, 13] {
+                let more = visual.debug_bounds("app-search-more").unwrap();
+                let count = visual.debug_bounds("app-search-count").unwrap();
+                let list = visual.debug_bounds("app-search-results").unwrap();
+                let status = visual.debug_bounds("app-search-status").unwrap();
+                assert!((status.top() - list.bottom()).abs() <= px(1.));
+                assert!(((count.left() + more.right()) / 2. - list.center().x).abs() <= px(1.));
+                if size == 12 {
+                    let last = visual.debug_bounds("app-search-row-5").unwrap();
+                    assert!((status.top() - last.bottom()).abs() <= px(8.));
+                }
+                visual.simulate_click(more.center(), Default::default());
+                visual.run_until_parked();
+                window
+                    .update(visual, |view, _, _| {
+                        assert_eq!(view.hits.len(), size);
+                        assert_eq!(view.active, 2);
+                    })
+                    .unwrap();
+            }
+            assert!(visual.debug_bounds("app-search-more").is_none());
+            let count = visual.debug_bounds("app-search-count").unwrap();
+            let list = visual.debug_bounds("app-search-results").unwrap();
+            assert!((count.center().x - list.center().x).abs() <= px(1.));
+            window
+                .update(visual, |view, _, cx| {
+                    view.select_scope(Scope::Projects, cx);
+                    assert_eq!(view.pages, 1);
+                    assert_eq!((view.hits.len(), view.total), (13, 13));
+                })
+                .unwrap();
+        }
+    }
+
     #[gpui::test]
     fn app_search_debounce_scope_keyboard_and_stale_results(cx: &mut TestAppContext) {
         let dir = TempDir::new();
@@ -1423,6 +1588,11 @@ mod tests {
     }
     #[gpui::test]
     fn search_panel_suggests_recent_work_and_tabs_through_scopes(cx: &mut TestAppContext) {
+        let dir = TempDir::new();
+        for ix in 0..11 {
+            std::fs::write(dir.path().join(format!("sample-{ix}.ts")), "").unwrap();
+        }
+        let cwd = dir.path().to_string_lossy().into_owned();
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let mut session = store.create("codex", "/project").unwrap();
         session.title = "Recent work".into();
@@ -1433,7 +1603,7 @@ mod tests {
             cx.open_window(Default::default(), |w, cx| {
                 let view = cx.new(|cx| {
                     SearchView::new(
-                        "/nonexistent-search-panel".into(),
+                        cwd,
                         Arc::new(Mutex::new(store)),
                         Sources {
                             summaries: vec![session],
@@ -1470,6 +1640,7 @@ mod tests {
                 ));
             })
             .unwrap();
+        assert!(visual.debug_bounds("app-search-status").is_none());
         visual.simulate_keystrokes("tab");
         window
             .update(visual, |view, _, _| {
@@ -1480,5 +1651,12 @@ mod tests {
         window
             .update(visual, |view, _, _| assert_eq!(view.scope, Scope::All))
             .unwrap();
+        visual.simulate_input("sample");
+        visual.run_until_parked();
+        let last = visual.debug_bounds("app-search-row-9").unwrap();
+        let status = visual.debug_bounds("app-search-status").unwrap();
+        assert!(visual.debug_bounds("app-search-more").is_some());
+        assert!(last.bottom() <= status.top());
+        assert!(status.top() - last.bottom() <= px(8.));
     }
 }

@@ -752,7 +752,7 @@ impl Shell {
             }
         }
         let mono_rail =
-            if self.workspace.project_rail_monos_pinned && self.workspace.preferences.monos {
+            if self.workspace.preferences.rail_monos_pinned && self.workspace.preferences.monos {
                 self.monos
                     .clone()
                     .filter(|m| !m.read(cx).roster.monos.is_empty())
@@ -801,8 +801,13 @@ impl Shell {
             .items_center()
             .gap(px(6.))
             .when_some(mono_rail, |d, monos| {
-                d.child(monos)
-                    .child(div().w(px(24.)).h(px(1.)).bg(content(0.07)))
+                d.child(
+                    div()
+                        .w_full()
+                        .debug_selector(|| "pinned-mono-rail".into())
+                        .child(monos),
+                )
+                .child(div().w(px(24.)).h(px(1.)).bg(content(0.07)))
             })
             .child(
                 div()
@@ -1855,6 +1860,36 @@ impl Shell {
 mod tests {
     use super::*;
     use gpui::{EntityInputHandler, TestAppContext, VisualTestContext, size};
+
+    #[gpui::test]
+    fn compact_rail_follows_the_live_mono_pin_preference(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let (window, _, _) = super::super::tests::window(cx);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.simulate_resize(size(px(1500.), px(900.)));
+        window
+            .update(visual, |shell, w, cx| {
+                shell.toggle_layout(cx);
+                shell.workspace.project_rail_open = false;
+                shell
+                    .mono_manager()
+                    .update(cx, |m, cx| m.create(Vec::new(), w, cx));
+            })
+            .unwrap();
+        visual.run_until_parked();
+        for pinned in [false, true, false] {
+            window
+                .update(visual, |shell, _, cx| {
+                    shell.workspace.preferences.rail_monos_pinned = pinned;
+                    shell.apply_preferences(cx);
+                    shell.invalidate_chrome(cx);
+                    cx.notify();
+                })
+                .unwrap();
+            visual.run_until_parked();
+            assert_eq!(visual.debug_bounds("pinned-mono-rail").is_some(), pinned);
+        }
+    }
 
     #[gpui::test]
     fn original_layout_keeps_project_icons_when_sessions_are_hidden(cx: &mut TestAppContext) {

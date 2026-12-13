@@ -72,8 +72,8 @@ fn icon_action_with(
         .text_color(content(0.7))
         .cursor_pointer()
         .hover(move |s| {
-            if ink == shell_fill() {
-                s.bg(shell_fill().opacity(0.1)).text_color(ink)
+            if ink == background_base() {
+                s.bg(background_base().opacity(0.1)).text_color(ink)
             } else {
                 s.bg(content(0.07)).text_color(content(1.))
             }
@@ -939,7 +939,7 @@ impl Inbox {
                                     action("inbox-send-agent", tr("Open in new session"))
                                         .px(px(12.))
                                         .bg(content(1.))
-                                        .text_color(shell_fill())
+                                        .text_color(background_base())
                                         .font_weight(FontWeight::MEDIUM)
                                         .when(self.detail_loading || self.details.is_none(), |d| {
                                             d.opacity(0.4)
@@ -1134,18 +1134,18 @@ impl Inbox {
                         .items_stretch()
                         .rounded(px(6.))
                         .bg(content(1.))
-                        .text_color(shell_fill())
+                        .text_color(background_base())
                         .child(self.action_anchor.probe())
                         .child(
                             icon_action_ink(
                                 "inbox-pr-merge",
                                 merge_label,
                                 "git-merge",
-                                shell_fill(),
+                                background_base(),
                             )
                             .px(px(12.))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(shell_fill())
+                            .text_color(background_base())
                             .when(self.acting, |d| d.opacity(0.4))
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
@@ -1169,9 +1169,9 @@ impl Inbox {
                                 .items_center()
                                 .justify_center()
                                 .border_l_1()
-                                .border_color(shell_fill().opacity(0.2))
+                                .border_color(background_base().opacity(0.2))
                                 .cursor_pointer()
-                                .child(icon("chevron-down", 12.).text_color(shell_fill()))
+                                .child(icon("chevron-down", 12.).text_color(background_base()))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if !this.acting {
                                         this.action_menu = !this.action_menu;
@@ -2017,7 +2017,7 @@ impl Inbox {
                                             )
                                             .px(px(12.))
                                             .bg(content(1.))
-                                            .text_color(shell_fill())
+                                            .text_color(background_base())
                                             .when(!can_post, |d| d.opacity(0.4))
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.post_comment(cx)),
@@ -2835,7 +2835,7 @@ impl Inbox {
                         } else if matches!(action_name.as_str(), "merge" | "squash" | "rebase") {
                             rgb(0x6ee7b7).into()
                         } else {
-                            shell_fill()
+                            background_base()
                         })
                         .when(self.acting, |d| d.opacity(0.6))
                         .on_click(cx.listener(|this, _, _, cx| this.run_action(cx))),
@@ -3269,7 +3269,7 @@ mod tests {
     #[test]
     fn toolbar_icons_have_explicit_ink_and_the_original_distinct_assets() {
         for (name, ink) in [
-            ("git-merge", shell_fill()),
+            ("git-merge", background_base()),
             ("git-pull-request-draft", content(0.7)),
             ("git-pull-request-closed", content(0.7)),
             ("external-link", content(0.7)),

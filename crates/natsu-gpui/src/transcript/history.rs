@@ -82,6 +82,11 @@ impl TranscriptView {
         self.history_pager = pager;
         self.history_failed = false;
     }
+    /// Only unread turns belong above history_rows(), which can already
+    /// include older pages fetched by scrolling.
+    pub(crate) fn unread_history(&self) -> Option<(i64, HistoryPager)> {
+        self.history_before.zip(self.history_pager.clone())
+    }
     /// The store cursor for the turns just above the window, for a paired
     /// phone, which sees only the window's rows, to page in the rest itself.
     pub(crate) fn older_history_cursor(&self) -> Option<i64> {
@@ -324,6 +329,7 @@ impl TranscriptView {
     }
 
     pub(crate) fn replace_history(&mut self, rows: Vec<Row>, cx: &mut Context<Self>) {
+        self.text_revision = self.text_revision.wrapping_add(1);
         let len = rows.len();
         self.drop_older_history();
         self.selection.clear();

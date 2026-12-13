@@ -317,24 +317,38 @@ impl Terminal {
                 }
             }
         });
-        // TerminalView's 1s foreground poll; a hidden dock has no title to paint.
+        // Hidden terminals contribute to Running work and exit prompts too.
+        // Keep polling visible or busy shells each second. Recheck idle
+        // hidden ones less often so we still discover a newly started job.
         let poll = cx.spawn(async move |this, cx| {
+            let mut phase = 0;
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                let Ok(Some((fd, pid))) = this.update(cx, |this, _| {
-                    (this.visible && !this.exited).then_some((this.master_fd, this.shell_pid))
+                let check_idle = phase == 0;
+                phase = (phase + 1) % 3;
+                let Ok((exited, probe)) = this.update(cx, |this, _| {
+                    (
+                        this.exited,
+                        (this.visible || this.foreground.is_some() || check_idle)
+                            .then_some((this.master_fd, this.shell_pid)),
+                    )
                 }) else {
-                    if this.update(cx, |_, _| ()).is_err() {
-                        break;
-                    }
-                    continue;
+                    break;
                 };
+                if exited {
+                    break;
+                }
+                let Some((fd, pid)) = probe else { continue };
                 let label = cx
                     .background_executor()
                     .spawn(async move { foreground_label(fd, pid) })
                     .await;
                 if this
-                    .update(cx, |this, cx| this.set_foreground(label, cx))
+                    .update(cx, |this, cx| {
+                        if !this.exited {
+                            this.set_foreground(label, cx);
+                        }
+                    })
                     .is_err()
                 {
                     break;
@@ -1943,6 +1957,24 @@ mod tests {
         assert_eq!(agent_cli("pi-coding-agent"), Some("pi"));
         assert_eq!(agent_cli("vim"), None);
     }
+    #[gpui::test]
+    fn hidden_terminals_clear_finished_programs_from_running_work(cx: &mut gpui::TestAppContext) {
+        let terminal = cx.new(|cx| Terminal::new("work".into(), cx));
+        cx.run_until_parked();
+        // Test terminals have no live subprocess. The next foreground
+        // poll should clear an optimistic label even with the dock hidden.
+        terminal.update(cx, |t, cx| {
+            t.visible = false;
+            t.set_foreground(Some("compiler".into()), cx);
+        });
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        terminal.read_with(cx, |t, _| {
+            assert!(t.foreground.is_none());
+            assert_eq!(t.title, "work");
+        });
+    }
+
     #[test]
     fn foreground_labels_name_the_script_an_interpreter_runs() {
         assert_eq!(

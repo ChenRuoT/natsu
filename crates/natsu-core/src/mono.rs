@@ -8,6 +8,8 @@ pub mod files;
 pub mod habits;
 pub mod heartbeat;
 pub mod memory;
+#[cfg(windows)]
+pub mod windows_auth;
 pub mod work;
 pub(crate) use desktop::codex_home;
 #[cfg(test)]

@@ -31,6 +31,7 @@ pub(crate) struct SessionReview {
     session: i64,
     cwd: String,
     files: Vec<CheckpointFile>,
+    unattributed: bool,
     error: Option<String>,
     expanded: bool,
     acting: Option<Action>,
@@ -49,6 +50,7 @@ impl SessionReview {
             session,
             cwd,
             files: Vec::new(),
+            unattributed: false,
             error: None,
             expanded: false,
             acting: None,
@@ -94,7 +96,13 @@ impl SessionReview {
     }
     #[cfg(test)]
     pub(crate) fn set_files(&mut self, files: Vec<CheckpointFile>, cx: &mut Context<Self>) {
-        self.publish(Ok(CheckpointStatus { files }), cx);
+        self.publish(
+            Ok(CheckpointStatus {
+                files,
+                unattributed: false,
+            }),
+            cx,
+        );
     }
     /// Reread the recorded turn, as after a turn, Git change or reload.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -120,15 +128,16 @@ impl SessionReview {
         }));
     }
     fn publish(&mut self, status: Result<CheckpointStatus, String>, cx: &mut Context<Self>) {
-        let (files, error) = match status {
-            Ok(status) => (status.files, None),
-            Err(error) => (Vec::new(), Some(error)),
+        let (files, unattributed, error) = match status {
+            Ok(status) => (status.files, status.unattributed, None),
+            Err(error) => (Vec::new(), false, Some(error)),
         };
         if files.len() <= COLLAPSED {
             self.expanded = false;
         }
-        if self.files != files || self.error != error {
+        if self.files != files || self.error != error || self.unattributed != unattributed {
             self.files = files;
+            self.unattributed = unattributed;
             self.error = error;
             cx.notify();
         }
@@ -223,6 +232,19 @@ fn card() -> gpui::Div {
 }
 
 impl SessionReview {
+    /// The changes pill is absent when no file can be attributed. Surface
+    /// limitations independently so a missing pill never hides a failed capture.
+    pub(crate) fn notice(&self) -> Option<&'static str> {
+        if self.error.is_some() {
+            Some(tr("Couldn’t record changes"))
+        } else if self.unattributed {
+            Some(tr(
+                "Some changes in this shared folder could not be attributed to this chat.",
+            ))
+        } else {
+            None
+        }
+    }
     /// The recorded files' absolute paths.
     pub(crate) fn paths(&self) -> Vec<String> {
         self.files.iter().map(|file| file.path.clone()).collect()
@@ -283,11 +305,11 @@ impl SessionReview {
         let additions = self.files.iter().map(|f| f.additions).sum();
         let deletions = self.files.iter().map(|f| f.deletions).sum();
         let count = self.files.len();
-        let title: SharedString = format!(
-            "Changed {count} {}",
-            if count == 1 { "file" } else { "files" }
-        )
-        .into();
+        let title: SharedString = if count == 1 {
+            tr("Changed 1 file").into()
+        } else {
+            tr_fmt("Changed {count} files", &[("count", &count)]).into()
+        };
         let header = div()
             .min_w_0()
             .flex()
@@ -492,5 +514,33 @@ impl SessionReview {
 impl Render for SessionReview {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.contents(card(), cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn missing_files_do_not_hide_recording_errors_or_incomplete_attribution(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let review = cx.new(|_| SessionReview::new(1, "folder".into()));
+        review.update(cx, |review, cx| {
+            assert!(review.notice().is_none());
+            review.publish(Err("checkpoint failed".into()), cx);
+            assert_eq!(review.notice(), Some(tr("Couldn’t record changes")));
+            review.publish(
+                Ok(CheckpointStatus {
+                    files: vec![],
+                    unattributed: true,
+                }),
+                cx,
+            );
+            assert!(review.notice().is_some());
+            assert!(review.paths().is_empty());
+            review.publish(Ok(CheckpointStatus::default()), cx);
+            assert!(review.notice().is_none());
+        });
     }
 }

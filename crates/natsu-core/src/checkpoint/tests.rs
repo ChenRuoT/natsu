@@ -335,8 +335,11 @@ fn shared_turns_only_review_files_with_their_own_successful_edit_events() {
     f.store.finish_turn("writer", f.cwd(), "second").unwrap();
 
     let reopened = Store::new(f.dir.join("checkpoints"));
-    assert!(reopened.status("reader", f.cwd()).unwrap().files.is_empty());
+    let reader = reopened.status("reader", f.cwd()).unwrap();
+    assert!(reader.files.is_empty());
+    assert!(reader.unattributed);
     let status = reopened.status("writer", f.cwd()).unwrap();
+    assert!(!status.unattributed);
     assert_eq!(status.files.len(), 1);
     assert_eq!(status.files[0].relative, "a.txt");
     assert!(!status.files[0].undoable);
@@ -376,6 +379,7 @@ fn shared_turns_with_different_edits_do_not_claim_each_others_files() {
     f.store.finish_turn("b", f.cwd(), "second").unwrap();
     for (id, relative) in [("a", "a.txt"), ("b", literal)] {
         let status = f.store.status(id, f.cwd()).unwrap();
+        assert!(status.unattributed);
         assert_eq!(status.files.len(), 1);
         assert_eq!(status.files[0].relative, relative);
     }

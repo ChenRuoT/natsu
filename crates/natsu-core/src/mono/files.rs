@@ -81,6 +81,37 @@ pub struct AgentFiles {
     pub topics: Vec<String>,
 }
 
+/// One portable filename stem, shared by the tool, save and list paths.
+/// The character limit must count Unicode characters; reserve room for .md.tmp
+/// in a 255-byte directory entry on Unix.
+pub(super) fn valid_topic_stem(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|n| {
+                matches!(
+                    n,
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            });
+    !name.is_empty()
+        && name.len() <= 248
+        && name.chars().count() <= 80
+        && !name.starts_with('.')
+        && !name.trim().is_empty()
+        && !device
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_'))
+}
+
 /// The files the app reads and writes for an agent, relative to its folder:
 /// SOUL.md, MEMORY.md, habits.json, heartbeat.json, or one `memory/<name>.md`. Nothing nested, nothing
 /// hidden, so a path from the agent's CLI can never leave the folder.
@@ -92,13 +123,7 @@ fn resolve_file(dir: &Path, relative: &str) -> Result<PathBuf, String> {
         .strip_prefix("memory/")
         .and_then(|rest| rest.strip_suffix(".md"))
         .ok_or_else(|| format!("Not an agent file: {relative}"))?;
-    let valid = !name.is_empty()
-        && name.len() <= 80
-        && !name.starts_with('.')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_'));
-    if !valid {
+    if !valid_topic_stem(name) {
         return Err(format!("Not an agent file: {relative}"));
     }
     Ok(dir.join(MEMORY_DIR).join(format!("{name}.md")))
@@ -113,7 +138,8 @@ fn topics(dir: &Path) -> Vec<String> {
                 .filter_map(|entry| {
                     let name = entry.file_name().to_string_lossy().into_owned();
                     let topic = name.strip_suffix(".md")?.to_string();
-                    (topic != "archive" && !topic.starts_with('.')).then_some(topic)
+                    (!topic.eq_ignore_ascii_case("archive") && valid_topic_stem(&topic))
+                        .then_some(topic)
                 })
                 .collect()
         })
@@ -425,6 +451,40 @@ mod tests {
         assert_eq!(saved.text.as_ref(), Some(&winners[0].0));
         assert_eq!(saved.hash, content_hash(&winners[0].0));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn chinese_topics_round_trip_through_memory_and_keep_path_checks() {
+        use crate::mono::memory;
+        let dir = tempfile::tempdir().unwrap();
+        let topic = "中文项目".repeat(20);
+        memory::edit(dir.path(), "m", Some(&topic), |_| Ok("记忆内容".to_owned())).unwrap();
+        assert_eq!(
+            load(dir.path(), "m", None).unwrap().topics,
+            std::slice::from_ref(&topic)
+        );
+        assert_eq!(
+            memory::read(dir.path(), "m", Some(&topic))
+                .unwrap()
+                .text
+                .as_deref(),
+            Some("记忆内容")
+        );
+        assert!(memory::topic(&format!("{topic}字")).is_err());
+        for name in [
+            "../越界",
+            "中/文",
+            "中\\文",
+            "中文:附加",
+            ".隐藏",
+            "CON",
+            "LPT¹",
+            "NUL.x",
+        ] {
+            assert!(memory::topic(name).is_err(), "{name}");
+            assert!(resolve_file(dir.path(), &format!("memory/{name}.md")).is_err());
+        }
+        assert!(memory::topic("archive").is_err());
     }
 
     #[test]

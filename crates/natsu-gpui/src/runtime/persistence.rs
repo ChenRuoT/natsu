@@ -262,15 +262,24 @@ mod tests {
         summary.provider = "invalid-test-provider".into();
         let (tx, rx) = async_channel::bounded(8);
         let (_control, controls) = std::sync::mpsc::channel();
+        let (control, _requests) = natsu_core::control::ControlHost::start().unwrap();
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
         run_turn(
-            summary,
-            "Accepted before stopping".into(),
-            Settings::default(),
+            TurnInput {
+                summary,
+                prompt: "Accepted before stopping".into(),
+                settings: Settings {
+                    worktree_cwd: Some(cwd.clone()),
+                    ..Default::default()
+                },
+                control: Some(control.clone()),
+            },
             controls,
             store.clone(),
             Arc::new(AtomicBool::new(true)),
             tx,
         );
+        assert!(control.acquire_merge_lock(&cwd).is_ok());
         let result = rx.try_recv().unwrap();
         assert!(result.finished);
         assert_eq!(result.status, "Ready");
@@ -285,18 +294,107 @@ mod tests {
     }
 
     #[test]
+    fn checkout_turn_protects_the_actual_worktree_and_releases_on_provider_failure() {
+        let (control, _requests) = natsu_core::control::ControlHost::start().unwrap();
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        for (plan, access, writer) in [
+            (false, natsu_core::agent::AccessMode::FullAccess, true),
+            (true, natsu_core::agent::AccessMode::FullAccess, false),
+            (false, natsu_core::agent::AccessMode::ReadOnly, false),
+        ] {
+            let (store, id, _) = conversation();
+            let summary = locked(&store).unwrap().sessions().unwrap().pop().unwrap();
+            let (tx, rx) = async_channel::bounded(8);
+            let (_sender, controls) = std::sync::mpsc::channel();
+            let mut resolved = false;
+            run_turn_using(
+                TurnInput {
+                    summary,
+                    prompt: "Check my changes".into(),
+                    settings: Settings {
+                        worktree_cwd: Some(cwd.clone()),
+                        access,
+                        plan,
+                        ..Default::default()
+                    },
+                    control: Some(control.clone()),
+                },
+                controls,
+                store.clone(),
+                Arc::new(AtomicBool::new(false)),
+                tx,
+                |_| {
+                    resolved = true;
+                    let session = locked(&store).unwrap().persisted_session_id(id).unwrap();
+                    // The same session cannot replace its own reservation while it drains.
+                    assert!(control.authorize_turn(&session, &cwd, true).is_err());
+                    assert_eq!(control.acquire_merge_lock(&cwd).is_err(), writer);
+                    None
+                },
+            );
+            assert!(resolved);
+            assert!(
+                std::iter::from_fn(|| rx.try_recv().ok())
+                    .last()
+                    .unwrap()
+                    .finished
+            );
+            assert!(control.acquire_merge_lock(&cwd).is_ok());
+        }
+    }
+
+    #[test]
+    fn merge_in_progress_refuses_a_writer_before_accepting_the_message() {
+        let (control, _requests) = natsu_core::control::ControlHost::start().unwrap();
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        let _merge = control.acquire_merge_lock(&cwd).unwrap();
+        let (store, id, history) = conversation();
+        let summary = locked(&store).unwrap().sessions().unwrap().pop().unwrap();
+        let (tx, rx) = async_channel::bounded(8);
+        let (_sender, controls) = std::sync::mpsc::channel();
+        run_turn_using(
+            TurnInput {
+                summary,
+                prompt: "Pending write".into(),
+                settings: Settings {
+                    worktree_cwd: Some(cwd),
+                    access: natsu_core::agent::AccessMode::FullAccess,
+                    ..Default::default()
+                },
+                control: Some(control),
+            },
+            controls,
+            store.clone(),
+            Arc::new(AtomicBool::new(false)),
+            tx,
+            |_| panic!("A refused turn must never resolve or start a provider"),
+        );
+        let update = rx.try_recv().unwrap();
+        assert!(update.finished && update.rows.is_empty());
+        assert!(
+            update.status.contains("merge into this checkout"),
+            "{}",
+            update.status
+        );
+        assert_eq!(locked(&store).unwrap().load(id).unwrap().rows, history.rows);
+    }
+
+    #[test]
     fn rejected_preflight_preserves_existing_history_without_a_provider_launch() {
         let (store, id, transcript) = conversation();
         let summary = locked(&store).unwrap().sessions().unwrap().pop().unwrap();
         let (tx, rx) = async_channel::bounded(2);
         let (_control, controls) = std::sync::mpsc::channel();
         run_turn(
-            summary,
-            "Unsent".into(),
-            Settings {
-                worktree_removed: true,
-                mono_message_id: Some("not-accepted".into()),
-                ..Default::default()
+            TurnInput {
+                summary,
+                prompt: "Unsent".into(),
+                settings: Settings {
+                    worktree_removed: true,
+                    mono_message_id: Some("not-accepted".into()),
+                    ..Default::default()
+                },
+                control: None,
             },
             controls,
             store.clone(),
@@ -356,12 +454,18 @@ mod tests {
         let store = Arc::new(Mutex::new(store));
         let (tx, rx) = async_channel::bounded(8);
         let (_control, controls) = std::sync::mpsc::channel();
+        // A merge into the original project must not block an independent new checkout.
+        let (control, _requests) = natsu_core::control::ControlHost::start().unwrap();
+        let _merge = control.acquire_merge_lock(&summary.cwd).unwrap();
         run_turn(
-            summary,
-            "Create the checkout".into(),
-            Settings {
-                new_worktree: true,
-                ..Default::default()
+            TurnInput {
+                summary,
+                prompt: "Create the checkout".into(),
+                settings: Settings {
+                    new_worktree: true,
+                    ..Default::default()
+                },
+                control: Some(control),
             },
             controls,
             store.clone(),

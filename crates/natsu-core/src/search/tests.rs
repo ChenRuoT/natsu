@@ -134,6 +134,19 @@ fn live_search_finds_split_phrases_tools_and_skips_reasoning() {
 }
 
 #[test]
+fn chat_find_rejoins_rows_and_only_navigates_searchable_messages() {
+    let rows = [
+        row("user", "中文 [", true),
+        row("user", "ABC] 中文 [abc]", false),
+        row("reasoning", "中文 [abc]", true),
+        row("assistant", "中文 [abc]", true),
+    ];
+    assert_eq!(matching_message_rows(&rows, "中文 [abc]"), [0, 3]);
+    assert_eq!(matching_message_rows(&rows, "[a"), [0, 3]);
+    assert!(matching_message_rows(&rows, "").is_empty());
+}
+
+#[test]
 fn grouping_matches_react_limits_order_and_live_deduplication() {
     let store = Store::open(std::path::Path::new(":memory:")).unwrap();
     let mut s = store.create("codex", "/a").unwrap();
@@ -143,12 +156,17 @@ fn grouping_matches_react_limits_order_and_live_deduplication() {
         hits.push(message_hit(&s, i, "assistant", "search here", "search", false).unwrap());
         hits.push(message_hit(&s, i, "assistant", "search live", "search", true).unwrap());
     }
-    let all = grouped(hits.clone(), Scope::All);
+    let (all, total) = grouped(hits.clone(), Scope::All, 1);
+    assert_eq!(total, 31);
+    assert_eq!(grouped(hits.clone(), Scope::All, 2).0.len(), 17);
+    assert_eq!(grouped(hits.clone(), Scope::All, 4).0.len(), total);
     assert_eq!(all.len(), 9);
     assert!(matches!(all[0].target, Target::Conversation(_)));
     assert!(all[1..].iter().all(|h| h.title == "search live"));
-    assert_eq!(grouped(hits.clone(), Scope::Conversations).len(), 25);
-    assert!(grouped(hits, Scope::Files).is_empty());
+    assert_eq!(grouped(hits.clone(), Scope::Conversations, 1).0.len(), 25);
+    let (empty, count) = grouped(hits, Scope::Files, 1);
+    assert!(empty.is_empty());
+    assert_eq!(count, 0);
 }
 
 #[test]

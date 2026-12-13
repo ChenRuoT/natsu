@@ -74,9 +74,55 @@ pub(crate) fn bind(cx: &mut App) {
 #[action(namespace = file_editor, no_json)]
 pub(crate) struct OpenPath(pub String);
 
+/// A tool's path as a plain one: `file://` URIs decoded, and `/E:/a`
+/// (`file:///E:/a`, Antigravity's paths) as `E:/a` (the desktop's
+/// `normalizePath`).
+pub(crate) fn normalize_tool_path(path: &str) -> String {
+    let plain = match path
+        .strip_prefix("file://localhost")
+        .filter(|rest| rest.starts_with('/'))
+        .or_else(|| path.strip_prefix("file://"))
+    {
+        Some(rest) => percent_decode(rest),
+        None => path.to_owned(),
+    };
+    let bytes = plain.as_bytes();
+    if bytes.len() > 3
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+        && matches!(bytes[3], b'/' | b'\\')
+    {
+        plain[1..].to_owned()
+    } else {
+        plain
+    }
+}
+
+/// `%XX` escapes decoded; text that is not valid UTF-8 afterwards stays as
+/// it was, as the desktop's `decodeURIComponent` fallback.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let hex = |at: usize| bytes.get(at).and_then(|b| (*b as char).to_digit(16));
+        if bytes[index] == b'%'
+            && let (Some(high), Some(low)) = (hex(index + 1), hex(index + 2))
+        {
+            out.push((high * 16 + low) as u8);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}
+
 /// File links may include a one-based line and column (`:12:4` or `#L12`).
 pub(crate) fn file_location(raw: &str, cwd: &str) -> (String, Option<(usize, usize)>) {
-    let mut path = raw.strip_prefix("file://").unwrap_or(raw).to_owned();
+    let mut path = raw.to_owned();
     let mut location = None;
     if let Some((file, line)) = path.rsplit_once("#L")
         && let Ok(line) = line.split('-').next().unwrap_or("").parse::<usize>()
@@ -96,25 +142,13 @@ pub(crate) fn file_location(raw: &str, cwd: &str) -> (String, Option<(usize, usi
             path = prefix.into();
         }
     }
-    if raw.starts_with("file://") || raw.contains('%') {
-        let bytes = path.as_bytes();
-        let mut decoded = Vec::new();
-        let mut at = 0;
-        while at < bytes.len() {
-            if bytes[at] == b'%'
-                && at + 2 < bytes.len()
-                && let Ok(hex) = std::str::from_utf8(&bytes[at + 1..at + 3])
-                && let Ok(byte) = u8::from_str_radix(hex, 16)
-            {
-                decoded.push(byte);
-                at += 3;
-            } else {
-                decoded.push(bytes[at]);
-                at += 1;
-            }
-        }
-        path = String::from_utf8_lossy(&decoded).into_owned();
-    }
+    path = if path.starts_with("file://") {
+        normalize_tool_path(&path)
+    } else if path.contains('%') {
+        percent_decode(&path)
+    } else {
+        path
+    };
     let path = document::resolve_path(std::path::Path::new(&path), std::path::Path::new(cwd));
     (path.to_string_lossy().into_owned(), location)
 }
@@ -413,9 +447,11 @@ impl FileEditor {
                         this.unsupported = None;
                         let first = this.document.is_none();
                         let text = doc.text.clone();
+                        let read_only = doc.read_only;
                         this.document = Some(doc);
                         this.input.update(cx, |input, cx| {
                             input.reload_file(text, !first && !force, cx);
+                            input.set_read_only(read_only);
                         });
                         this.dirty = false;
                         if first && !this.show_diff && (this.is_markdown() || this.is_svg()) {
@@ -679,7 +715,10 @@ impl FileEditor {
         }));
     }
     fn format_document(&mut self, cx: &mut Context<Self>) {
-        if self.document.is_none() || self.saving || self.input.read(cx).is_composing() {
+        if self.document.as_ref().is_none_or(|doc| doc.read_only)
+            || self.saving
+            || self.input.read(cx).is_composing()
+        {
             return;
         }
         let source = self.input.read(cx).content.clone();
@@ -705,7 +744,10 @@ impl FileEditor {
         }));
     }
     pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
-        if self.saving || self.input.read(cx).is_composing() || self.document.is_none() {
+        if self.saving
+            || self.input.read(cx).is_composing()
+            || self.document.as_ref().is_none_or(|doc| doc.read_only)
+        {
             return;
         }
         let source = self.input.read(cx).content.clone();
@@ -832,6 +874,10 @@ impl FileEditor {
             let text = self.input.read(cx).content.clone();
             if self.markdown.is_none() || self.markdown_source != text {
                 self.markdown_source = text.clone();
+                if let Some(markdown) = &self.markdown {
+                    markdown.update(cx, |view, cx| view.refresh_document(text.to_string(), cx));
+                    return;
+                }
                 let base = PathBuf::from(&self.path)
                     .parent()
                     .map(|p| p.to_string_lossy().into_owned());
@@ -933,6 +979,9 @@ impl FileEditor {
         cx.notify();
     }
     fn replace_matches(&mut self, all: bool, cx: &mut Context<Self>) {
+        if self.document.as_ref().is_none_or(|doc| doc.read_only) {
+            return;
+        }
         if self.input.read(cx).is_composing() || self.matches.is_empty() {
             return;
         }
@@ -999,7 +1048,7 @@ impl gpui::Render for FileEditor {
         });
         let selection_menu = self.code_selection_menu(window, cx);
         self.input.update(cx, |i, _| {
-            i.set_editor_diff(self.show_diff, !self.git_staged)
+            i.set_editor_diff(self.show_diff, self.can_stage_chunk())
         });
         if ((!ready || self.preview) && self.input.focus_handle(cx).is_focused(window))
             || (!self.search_open
@@ -1064,9 +1113,9 @@ impl gpui::Render for FileEditor {
                 .text_size(px(12.))
                 .text_color(content(0.5))
                 .child(
-                    self.unsupported
+                    self.error
                         .clone()
-                        .or(self.error.clone())
+                        .or(self.unsupported.clone())
                         .unwrap_or_else(|| tr("Opening file…").into()),
                 )
                 .when(!self.loading, |d| {
@@ -1081,14 +1130,19 @@ impl gpui::Render for FileEditor {
                             .hover(|s| s.bg(content(0.1)))
                             .child(tr("Open externally"))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                cx.open_url(&format!(
-                                    "file://{}",
-                                    this.path
-                                        .replace('%', "%25")
-                                        .replace(' ', "%20")
-                                        .replace('#', "%23")
-                                        .replace('?', "%3F")
-                                ))
+                                let path = PathBuf::from(&this.path);
+                                let work = cx.background_executor().spawn(async move {
+                                    natsu_core::files::open_path_with_default_app(&path)
+                                });
+                                cx.spawn(async move |this, cx| {
+                                    if let Err(error) = work.await {
+                                        let _ = this.update(cx, |this, cx| {
+                                            this.error = Some(error);
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .detach();
                             })),
                     )
                 })
@@ -1364,6 +1418,19 @@ mod tests {
         (path.replace('\\', "/"), location)
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn drive_uris_keep_their_drive_and_decode_exactly_once() {
+        for prefix in ["file:///", "file://localhost/"] {
+            assert_eq!(
+                located(
+                    &format!("{prefix}C:/my%20notes/%E4%B8%AD%2520.md#L7"),
+                    "D:/work"
+                ),
+                ("C:/my notes/中%20.md".into(), Some((7, 1)))
+            );
+        }
+    }
     #[test]
     fn file_links_resolve_relative_paths_and_line_locations() {
         assert_eq!(

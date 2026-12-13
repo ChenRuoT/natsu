@@ -14,6 +14,7 @@ const SQUARES: usize = 5;
 #[derive(Default)]
 pub(super) struct ChangesShelf {
     pub open: bool,
+    pub unversioned: Option<String>,
     /// The card growing up from the composer or folding back down into it.
     slide: RefCell<Option<PaneSlide>>,
 }
@@ -52,6 +53,36 @@ impl ChangesShelf {
 }
 
 impl Conversation {
+    pub(super) fn review_notice(&self, cx: &gpui::App) -> Option<AnyElement> {
+        if self.busy
+            || !self.summary.has_messages
+            || self.is_remote()
+            || self.settings.worktree_removed
+            || self.settings.mono.is_some()
+        {
+            return None;
+        }
+        let message = if self.git.is_none()
+            && self.changes.unversioned.as_deref() == Some(self.execution_cwd())
+        {
+            tr("This folder has no Git repository. Change tracking and Undo are unavailable.")
+        } else {
+            self.review.read(cx).notice()?
+        };
+        Some(
+            div()
+                .id("session-review-notice")
+                .debug_selector(|| "session-review-notice".into())
+                .role(Role::Status)
+                .text_size(px(12.))
+                .text_color(content(0.7))
+                .px_3()
+                .py_1()
+                .child(message)
+                .into_any_element(),
+        )
+    }
+
     /// The turn's totals while the pill has something to show.
     fn change_totals(&self, cx: &gpui::App) -> Option<(usize, i64, i64)> {
         if self.busy || self.is_remote() || self.settings.worktree_removed {

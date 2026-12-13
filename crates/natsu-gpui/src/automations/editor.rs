@@ -539,7 +539,7 @@ impl Automations {
             )
             .h(px(26.))
             .bg(content(1.))
-            .text_color(shell_fill())
+            .text_color(background_base())
             .font_weight(gpui::FontWeight::MEDIUM)
             .when(disabled, |d| d.opacity(0.4))
             .on_click(cx.listener(move |this, _, _, cx| {

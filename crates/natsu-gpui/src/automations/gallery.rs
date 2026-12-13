@@ -208,7 +208,9 @@ impl Automations {
                                     .flex()
                                     .items_center()
                                     .text_size(px(12.))
-                                    .when(selected, |d| d.bg(content(1.)).text_color(shell_fill()))
+                                    .when(selected, |d| {
+                                        d.bg(content(1.)).text_color(background_base())
+                                    })
                                     .when(!selected, |d| {
                                         d.text_color(content(0.55)).hover(|s| s.bg(content(0.08)))
                                     })

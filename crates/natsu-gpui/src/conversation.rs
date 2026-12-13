@@ -9,6 +9,8 @@ mod commands;
 pub(crate) mod composer_features;
 mod composer_shelf;
 mod edit_last_turn;
+mod find;
+pub(crate) use find::bind_find;
 mod follow_up;
 pub(crate) mod git_actions;
 mod history;
@@ -34,7 +36,7 @@ use crate::{
         menu_popover, popover,
     },
     response_actions::{Request as ResponseRequest, Transfer},
-    runtime::{Database, locked, run_turn},
+    runtime::{Database, TurnInput, locked, run_turn},
     theme::*,
     transcript::TranscriptView,
 };
@@ -129,6 +131,7 @@ pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The review card asked to open the session's recorded changes.
 pub(crate) struct OpenSessionChanges(pub(crate) crate::review::ReviewTab);
 pub(crate) struct Conversation {
+    find: Option<find::State>,
     editing_last_turn: edit_last_turn::State,
     btw: Option<Entity<btw::Btw>>,
     /// The composer box the /btw sheet morphs out of, and how visible the
@@ -608,6 +611,7 @@ impl Conversation {
         });
         perf_prompt(cx);
         Self {
+            find: None,
             editing_last_turn: Default::default(),
             btw: None,
             btw_home: (AnchorSlot::default(), 1.),
@@ -722,6 +726,8 @@ impl Conversation {
         }
     }
     pub(crate) fn reveal_search(&mut self, row: usize, query: String, cx: &mut Context<Self>) {
+        // The user chose a global result. Cancel any in-flight local jump.
+        self.find = None;
         if !self.loaded || self.history_unloaded {
             self.pending_search = Some((row, query));
             self.load(cx);
@@ -1239,6 +1245,9 @@ impl Conversation {
             .is_remote()
             .then(|| self.remote_state.client.clone())
             .flatten();
+        let control = cx
+            .try_global::<crate::swarm::host::SwarmGlobal>()
+            .and_then(|global| global.control.clone());
         cx.background_executor()
             .spawn(async move {
                 if let Some(client) = remote_client {
@@ -1246,7 +1255,18 @@ impl Conversation {
                         client, summary, prompt, settings, control_rx, store, cancel, tx,
                     );
                 } else {
-                    run_turn(summary, prompt, settings, control_rx, store, cancel, tx);
+                    run_turn(
+                        TurnInput {
+                            summary,
+                            prompt,
+                            settings,
+                            control,
+                        },
+                        control_rx,
+                        store,
+                        cancel,
+                        tx,
+                    );
                 }
             })
             .detach();
@@ -1831,13 +1851,24 @@ impl Conversation {
     fn load_git(&mut self, cx: &mut Context<Self>) {
         let cwd = self.execution_cwd().to_owned();
         let work_cwd = cwd.clone();
-        let work = cx
-            .background_executor()
-            .spawn(async move { crate::git_cache::load(Path::new(&work_cwd)).ok() });
+        let work = cx.background_executor().spawn(async move {
+            let path = Path::new(&work_cwd);
+            let git = crate::git_cache::load(path).ok();
+            // A missing project or an unreadable checkout is not proof that
+            // the user is working without Git. Check the directory as well.
+            let unversioned = git.is_none()
+                && path.is_absolute()
+                && path.is_dir()
+                && path
+                    .ancestors()
+                    .all(|p| matches!(p.join(".git").try_exists(), Ok(false)));
+            (git, unversioned)
+        });
         cx.spawn(async move |this, cx| {
-            let git = work.await;
+            let (git, unversioned) = work.await;
             let _ = this.update(cx, |this, cx| {
                 if this.execution_cwd() == cwd {
+                    this.changes.unversioned = unversioned.then_some(cwd);
                     this.branch = git.as_ref().and_then(|s| s.current.clone());
                     this.git = git;
                     cx.notify();
@@ -2901,6 +2932,7 @@ impl Conversation {
             .children(self.orchestration_card(cx))
             .children(self.swarm_card.clone())
             .children(if self.is_remote() { None } else { self.usage_notice(false, cx) })
+            .children(self.review_notice(cx))
             .child(self.changes_shelf(window, cx))
             .child(self.background_shelf(window, cx))
             .child(self.message_queue(window, cx))
@@ -3903,6 +3935,7 @@ impl Render for Conversation {
             return self.empty(window, cx);
         }
         self.attachment_drop_target("session-chat", cx)
+            .children(self.find_bar(cx))
             .relative()
             .capture_action(
                 cx.listener(|this, _: &crate::shell::DismissMenu, window, cx| {

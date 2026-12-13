@@ -285,6 +285,14 @@ pub fn run() {
         .manage(window_transfer::WindowTransferState::new())
         .setup(|app| {
             harness::reap_orphaned_harness_processes();
+            #[cfg(windows)]
+            if let Ok(data) = app.path().app_data_dir() {
+                let default = std::env::var_os("CODEX_HOME")
+                    .filter(|v| !v.is_empty())
+                    .map(std::path::PathBuf::from)
+                    .or_else(|| dirs_home().map(|p| std::path::PathBuf::from(p).join(".codex")));
+                codex_mono_store::windows_auth::repair(&data, default.as_deref());
+            }
             session_store::init(app.handle())?;
             control::init(app.handle())?;
             mobile_access::init(app.handle())?;

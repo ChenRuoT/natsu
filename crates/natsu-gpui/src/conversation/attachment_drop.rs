@@ -17,6 +17,9 @@ impl Conversation {
         div()
             .id(id)
             .key_context("Session")
+            .on_action(cx.listener(|this, _: &find::FindInChat, window, cx| {
+                this.open_find(window, cx)
+            }))
             .relative()
             .child(self.completion.read(cx).container_probe())
             .on_drag_move::<ExternalPaths>(cx.listener(

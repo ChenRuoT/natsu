@@ -429,7 +429,7 @@ mod tests {
 
     struct Repo(std::path::PathBuf);
     impl Repo {
-        fn new() -> Self {
+        fn plain_folder() -> Self {
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let root = std::env::temp_dir().join(format!(
                 "natsu-git-actions-{}-{}",
@@ -437,7 +437,10 @@ mod tests {
                 NEXT.fetch_add(1, Ordering::SeqCst),
             ));
             std::fs::create_dir_all(&root).unwrap();
-            let repo = Self(std::fs::canonicalize(root).unwrap());
+            Self(std::fs::canonicalize(root).unwrap())
+        }
+        fn new() -> Self {
+            let repo = Self::plain_folder();
             repo.git(&["init"]);
             repo.git(&["config", "core.autocrlf", "false"]);
             for name in ["own.rs", "other.rs"] {
@@ -642,6 +645,36 @@ mod tests {
             .update(visual, |view, _, cx| view.refresh_git_actions(cx))
             .unwrap();
         assert!(!shown(visual), "reverting the edits also hides the pill");
+    }
+
+    #[gpui::test]
+    fn non_git_review_notice_clears_when_the_folder_becomes_a_repository(cx: &mut TestAppContext) {
+        let dir = Repo::plain_folder();
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let mut summary = store.create("codex", &dir.cwd()).unwrap();
+        summary.has_messages = true;
+        let window = cx.update(|cx| {
+            input::bind(cx);
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    let mut chat = Conversation::new(summary, Arc::new(Mutex::new(store)), cx);
+                    chat.loaded = true;
+                    chat.load_git(cx);
+                    chat
+                })
+            })
+            .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("session-review-notice").is_some());
+        assert!(visual.debug_bounds("changes-pill").is_none());
+        dir.git(&["init", "--quiet"]);
+        window
+            .update(visual, |chat, _, cx| chat.refresh_git(cx))
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("session-review-notice").is_none());
     }
 
     #[gpui::test]

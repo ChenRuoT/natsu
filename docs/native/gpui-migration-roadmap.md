@@ -187,7 +187,7 @@ flowchart LR
 - 中文输入法：终端实现 `EntityInputHandler`（组合文本在光标处带下划线绘制，提交后写入 PTY；普通字符与 AltGr 字符改走输入处理器）；Composer 与代码编辑器在组合中光标位置变化（换行、滚动）时调用 `invalidate_character_coordinates`，候选框随之移动。
 - 单实例：`natsu-core/src/instance.rs`（Windows 命名互斥量 / Unix flock + 回环 TCP + token）；二次启动转交 `--cwd` 并唤醒窗口（含托盘隐藏状态）；管理员实例的互斥量拒绝访问时视为已在运行；端点记录仅在 pid 存活时使用，退出时由 `on_app_quit` 删除；对方明确拒绝时不再重试 5 秒；每个连接独立线程并限制整体读取时限；启动期提示的语言从 WebView 存储读取，不打开 `natsu.db`。与 Tauri 同库运行时弹窗要求先退出 Natsu。
 - 偏好迁移：语言、终端 Shell、Swarm 模型偏好可导入；检测 Tauri 仍在运行；迁移完成标记避免覆盖原生修改。
-- 日志与内存：日志写入平台标准目录（Windows `%LOCALAPPDATA%\com.chenruot.natsu.gpui\logs`）；内存日志在 Windows/Linux 启用；Windows 使用 mimalloc。
+- 日志与内存：日志写入平台标准目录（Windows `%LOCALAPPDATA%\com.chenruot.natsu\logs`）；内存日志在 Windows/Linux 启用；Windows 使用 mimalloc。
 - 已验证（2026-12-10，项目负责人，Windows 11 主力机）：微软拼音在终端（cmd/pwsh）与换行 Composer 中组合、上屏、候选框跟随，普通字符无重复；关闭/开启透明效果实时切换且不发黑；不透明度各档主窗口与侧边栏一致；二次启动唤醒（含托盘、最小化、`--cwd`）、管理员/普通权限混合启动、端点文件退出即删；Tauri 运行时的冲突对话框（中文）、取消与重试；从真实 Tauri 数据首次迁移（项目、会话、主题、语言、终端 Shell，Swarm 模型偏好已存入 sidecar 待 M4 使用），迁移标记写入后原生修改不被覆盖，回到 Tauri 无报错；日志写入平台目录。
 - 尚未覆盖：多屏 DPI 与长时间（半天）连续使用。
 
@@ -228,9 +228,9 @@ flowchart LR
 - GPUI `/swarm` 全栈与侧栏/偏好：`crates/natsu-gpui/src/swarm/` 实现独立 `natsu-swarm` 线程上的 `NativeHost`、规划/运行切换的 `SwarmCard`、按回合分组/作者色条/`@成员` 跳转高亮/发帖操作的 `SwarmBoard` 与 `harness:model` 目录映射；补齐 `/swarm` Composer 模式与命令芯片/补全（`conversation/composer_features.rs`、`input/command.rs`、`composer_completion.rs`）、`main.rs` 的 `natsu swarm` / `natsu swarm mcp` 入口、`shell/swarm.rs` 与侧栏 `orchestration_summaries` 投影、Settings → Providers 偏好模型配置（读取 M3 迁移至 sidecar 的值）以及 `crates/natsu-core/src/i18n/zh_cn/swarm.rs` 译文。
 - `shell.rs` 拆分：将窗口生命周期（`shell/window_lifecycle.rs`）、快捷键注册与动作（`shell/shortcuts.rs`）和通知窗口监听（`shell/notifications.rs`）从 `shell.rs` 抽离，Swarm 逻辑独立在 `swarm/` 与 `shell/swarm.rs`。
 - 验证状态：各成员在 Windows 上分别运行了对应的窄范围单元测试（`store::`、`swarm`、`control`、`checkpoint`、`worktree`、`usage`、`process`、`provider`、GPUI `swarm`/`composer`/`command`/`shell`/`usage_footer`/`terminal`/`settings`、`i18n_coverage`）、`cargo fmt --check` 与 `cargo clippy --all-targets -- -D warnings`，均已通过；全部合并后在主检出上对 `natsu-core` + `natsu-gpui` 合并运行 `cargo clippy --all-targets --profile native-dev -- -D warnings`（通过）与 `natsu-core` 的 `store`/`checkpoint`/`swarm`/`control`/`worktree` 测试（269/269 通过）；2026-12-10 项目负责人在 Windows 11 本机运行完整 `npm run native:check` 通过；**尚未进行**任何 Windows 11 手工实测，且 **macOS / Linux 从未编译过**。
-- 已知缺口（见看板 #39）：
-  1. 回合中结构化写入拦截 `observe_write` 尚未接入（当前在回合结束与合并前通过整目录 checkpoint 比对拦截越界改动）。
-  2. `authorize_turn` 尚未接入（用户发送依赖发送拒绝检查，合并锁无法感知进行中的回合）。
+- 看板 #39 的缺口及修复进度
+  1. PR #69 已接入回合中的结构化写入检查 `observe_write`，并保留回合结束及合并前的检查点比对。
+  2. 本地分支已接入 `authorize_turn`（#64）。合并锁可感知其他会话正在写入的目标目录。独立工作树的操作和只读回合可以继续。
   3. 在主会话点击 Stop 仅取消当前回合使 Swarm 暂停，而不是像 Tauri 的 `stopForSession` 那样停止整个 Swarm；宿主 `stop` 在调用返回后才异步生效。
   4. UI 删除会话通过 `shell.rs` 的 30 秒定时轮询通知 Swarm 引擎，而非即时生效（删除入口在 `session_groups.rs`）。
   5. 发往成员的排队跟进消息（queued follow-ups）会跳过拒绝检查；成员上下文占用率 `context_percent` 尚未上报。

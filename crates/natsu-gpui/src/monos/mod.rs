@@ -52,6 +52,18 @@ use std::{
     path::PathBuf,
     time::Duration,
 };
+/// Resolve the same home for chats and unattended runs. Never inherit the
+/// application's launch directory if the platform has no usable home.
+fn mono_home() -> Result<String, String> {
+    checked_home(natsu_core::accounts::home())
+}
+
+fn checked_home(path: Option<PathBuf>) -> Result<String, String> {
+    path.filter(|p| p.is_absolute() && p.is_dir())
+        .and_then(|p| p.into_os_string().into_string().ok())
+        .ok_or_else(|| "Cannot find an accessible home directory for Mono.".to_owned())
+}
+
 pub(crate) struct Changed;
 pub(crate) struct TabOpened(pub String);
 pub(crate) struct ShowDetails(pub String);
@@ -203,6 +215,10 @@ impl Monos {
         self.parent_window = Some(window.window_handle());
         self.sync_status(cx);
     }
+    #[cfg(all(target_os = "macos", not(test)))]
+    pub(crate) fn has_status_icon(&self) -> bool {
+        self.status.is_some() && !self.roster.monos.is_empty()
+    }
     fn sync_status(&mut self, _cx: &mut Context<Self>) {
         #[cfg(all(target_os = "macos", not(test)))]
         {
@@ -218,7 +234,18 @@ impl Monos {
             let run = std::rc::Rc::new(move |id: &str| {
                 let _ = entity.update(&mut *app.borrow_mut(), |this, cx| {
                     if id == "quit" {
-                        cx.quit();
+                        if let Some(handle) = this.parent_window {
+                            let owner = this.owner.clone();
+                            let app: &mut App = cx;
+                            app.defer(move |cx| {
+                                let _ = handle.update(cx, |_, window, cx| {
+                                    window.activate_window();
+                                    cx.activate(true);
+                                    let _ = owner
+                                        .update(cx, |shell, cx| shell.request_quit(window, cx));
+                                });
+                            });
+                        }
                     } else if id == "composer" {
                         // The composer is its own panel: the workspace window
                         // stays where it is, as in the Tauri menu.
@@ -702,9 +729,7 @@ impl Monos {
                     .collect::<Vec<_>>();
                 return Ok::<_, String>((summary, None, delivered));
             }
-            let home = std::env::var("HOME")
-                .or_else(|_| std::env::var("USERPROFILE"))
-                .unwrap_or_else(|_| ".".into());
+            let home = mono_home()?;
             let provider = prefs
                 .default_provider
                 .as_deref()

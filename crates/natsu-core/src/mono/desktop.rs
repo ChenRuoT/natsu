@@ -321,6 +321,82 @@ mod tests {
         assert!(codex_home(&root, "../escape").is_err());
     }
 
+    /// Exercise the installed CLI's file replacement policy, offline. Neither
+    /// real provider settings nor credentials are inherited by the subprocess.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires NATSU_TEST_CODEX_CLI and Windows file symlink permission"]
+    fn codex_cli_login_survives_a_legacy_mono_upgrade() {
+        use crate::mono::windows_auth;
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        let exe = std::env::var_os("NATSU_TEST_CODEX_CLI")
+            .map(PathBuf::from)
+            .unwrap();
+        assert!(exe.is_absolute() && exe.is_file());
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path();
+        let profile = data.join("test-profile");
+        let account = profile.join(".codex");
+        let home = data.join("codex-monos/default");
+        for dir in [&account, &home] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(
+                dir.join("config.toml"),
+                "cli_auth_credentials_store = \"file\"\n[analytics]\nenabled = false\n",
+            )
+            .unwrap();
+        }
+        let original = account.join("auth.json");
+        let link = home.join("auth.json");
+        let save = |dir: &Path, label: &str| {
+            let mut cmd = Command::new(&exe);
+            cmd.env_clear().current_dir(data);
+            for key in ["SystemRoot", "WINDIR", "PATH", "COMSPEC", "PATHEXT", "OS"] {
+                if let Some(value) = std::env::var_os(key) {
+                    cmd.env(key, value);
+                }
+            }
+            let mut child = cmd
+                .env("USERPROFILE", &profile)
+                .env("HOME", &profile)
+                .env("APPDATA", profile.join("AppData/Roaming"))
+                .env("LOCALAPPDATA", profile.join("AppData/Local"))
+                .env("TEMP", data)
+                .env("TMP", data)
+                .env("CODEX_HOME", dir)
+                .args(["login", "--with-api-key"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            writeln!(child.stdin.take().unwrap(), "natsu-offline-fixture-{label}").unwrap();
+            child.wait_with_output().unwrap()
+        };
+        assert!(save(&account, "old").status.success());
+        std::fs::hard_link(&original, &link).unwrap();
+        let refused = save(&account, "blocked");
+        assert!(!refused.status.success());
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("hard-link"));
+        windows_auth::repair(data, Some(&account));
+        assert!(!link.exists());
+        assert!(save(&account, "fresh").status.success());
+        let mono = codex_home(&data.join("monos"), "default").unwrap().unwrap();
+        windows_auth::prepare(&account, &mono).unwrap();
+        assert!(save(&mono, "updated").status.success());
+        assert!(std::fs::read_to_string(&original)
+            .unwrap()
+            .contains("natsu-offline-fixture-updated"));
+        assert!(save(&account, "again").status.success());
+        assert!(link.is_symlink());
+        assert_eq!(
+            std::fs::read(link).unwrap(),
+            std::fs::read(original).unwrap()
+        );
+    }
+
     #[test]
     fn native_rail_order_survives_source_refresh_and_new_desktop_identity() {
         let mono = |id: &str| Mono {
