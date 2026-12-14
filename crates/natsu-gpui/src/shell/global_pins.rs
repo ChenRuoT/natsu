@@ -237,6 +237,9 @@ impl Shell {
                             .child(project),
                     ),
             )
+            .when(self.is_detached(id), |d| {
+                d.child(icon("external-link", 13.).text_color(content(0.65)))
+            })
             .when(approval || busy, |d| {
                 d.child(
                     div()

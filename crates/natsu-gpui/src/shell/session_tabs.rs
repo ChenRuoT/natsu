@@ -67,6 +67,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if self.workspace.tab_of(id).is_some()
+            || self.is_detached(id)
             || !self.session_summaries.contains_key(&id)
             || self.deleting.contains(&id)
         {

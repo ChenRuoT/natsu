@@ -151,6 +151,7 @@ pub(crate) struct Conversation {
     _completion_event: Subscription,
     _command_removal: Subscription,
     _draft_observation: Subscription,
+    bound_window: Option<gpui::AnyWindowHandle>,
     _input_focus: Option<[Subscription; 2]>,
     draft_has_value: bool,
     folder_selected: bool,
@@ -637,6 +638,7 @@ impl Conversation {
             _completion_event: completion_event,
             _command_removal: command_removal,
             _draft_observation: draft_observation,
+            bound_window: None,
             _input_focus: None,
             draft_has_value: false,
             folder_selected: false,
@@ -3920,6 +3922,12 @@ mod composer_motion_tests {
 }
 impl Render for Conversation {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A moved chat must dispatch focus and transcript events in its new window.
+        if self.bound_window != Some(window.window_handle()) {
+            self.bound_window = Some(window.window_handle());
+            self._input_focus = None;
+            self.response_events = None;
+        }
         if self._input_focus.is_none() {
             let focus = self.input.focus_handle(cx);
             self._input_focus = Some([

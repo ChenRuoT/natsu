@@ -464,6 +464,7 @@ impl Shell {
                 )
                 .into(),
             ]);
+            self.chat_window_menu(id, &mut items, cx);
         }
         items.extend([
             MenuAction::new("reminder", tr("Remind me"))
@@ -532,6 +533,14 @@ impl Shell {
         let summary = self.session_metadata(id, cx).summary.clone();
         let ids = self.session_menu_ids(id, cx);
         match action {
+            "open-side" => self.open_to_side(id, window, cx),
+            "detach-window" => self.detach_chat(id, window, cx),
+            "return-window" => self.dock_chat(id, window, cx),
+            action if action.starts_with("move-window:") => {
+                if let Ok(dest) = action["move-window:".len()..].parse() {
+                    self.move_chat_to_window(id, dest, window, cx);
+                }
+            }
             "copy-harness-session-id" | "copy-natsu-session-id" => {
                 let text = if action == "copy-harness-session-id" {
                     summary.provider_id
@@ -841,6 +850,7 @@ impl Shell {
             self.session_preview = None;
             self.preview_close = None;
         }
+        self.take_detached(id, cx);
         self.sessions.remove(&id);
         self.session_summaries.remove(&id);
         self.draft_sessions.remove(&id);

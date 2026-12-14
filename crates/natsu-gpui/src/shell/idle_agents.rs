@@ -3,7 +3,12 @@ use super::*;
 
 impl Shell {
     pub(crate) fn keep_visible_idle_agents(&self, cx: &App) {
-        let mut ids = Vec::new();
+        let mut ids: Vec<_> = self
+            .workspace
+            .chat_windows
+            .iter()
+            .map(|w| w.active)
+            .collect();
         if !self.app_view_open()
             && !self.mono_active(cx)
             && let Some(tab) = self.workspace.active_tab()

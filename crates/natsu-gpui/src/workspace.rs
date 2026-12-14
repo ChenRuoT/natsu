@@ -67,6 +67,7 @@ pub(crate) struct ProjectRailGroup {
 #[serde(default)]
 pub(crate) struct Workspace {
     pub window: crate::window_state::WindowState,
+    pub chat_windows: Vec<crate::shell::ChatWindow>,
     pub tabs: Vec<i64>,
     pub title_order: Vec<TitleTab>,
     /// Tabs pinned to the strip's left edge as icon cards, in pin order.
@@ -331,6 +332,7 @@ impl Default for Workspace {
     fn default() -> Self {
         Self {
             window: Default::default(),
+            chat_windows: Vec::new(),
             tabs: Vec::new(),
             title_order: Vec::new(),
             pinned_tabs: Vec::new(),

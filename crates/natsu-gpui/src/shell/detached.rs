@@ -1,0 +1,801 @@
+//! Standalone chat windows own presentation only. The main shell retains each
+//! Conversation, its subscriptions, provider, pending approvals and draft.
+use super::*;
+use gpui::{WindowBounds, WindowHandle, WindowOptions, point, size};
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ChatWindow {
+    tabs: Vec<i64>,
+    pub(super) active: i64,
+    rect: Option<[f32; 4]>,
+    maximized: bool,
+}
+
+impl ChatWindow {
+    fn bounds(&self, cx: &App) -> WindowBounds {
+        let rect = self
+            .rect
+            .and_then(|[x, y, w, h]| {
+                if ![x, y, w, h].into_iter().all(f32::is_finite) || w < 320. || h < 240. {
+                    return None;
+                }
+                // A secondary monitor may no longer exist. Keep the title bar reachable.
+                let display = cx.displays().into_iter().find(|d| {
+                    d.visible_bounds()
+                        .contains(&point(px(x + 50.), px(y + 16.)))
+                })?;
+                let area = display.visible_bounds();
+                let width = px(w).min(area.size.width);
+                let height = px(h).min(area.size.height);
+                Some(Bounds::new(
+                    point(
+                        px(x).max(area.left()).min(area.right() - width),
+                        px(y).max(area.top()).min(area.bottom() - height),
+                    ),
+                    size(width, height),
+                ))
+            })
+            .unwrap_or_else(|| Bounds::centered(None, size(px(720.), px(700.)), cx));
+        if self.maximized {
+            WindowBounds::Maximized(rect)
+        } else {
+            WindowBounds::Windowed(rect)
+        }
+    }
+
+    fn record(&mut self, bounds: WindowBounds) -> bool {
+        let maximized = matches!(bounds, WindowBounds::Maximized(_));
+        let rect = match bounds {
+            WindowBounds::Windowed(b) if b.size.width > px(0.) && b.size.height > px(0.) => Some([
+                b.left().as_f32(),
+                b.top().as_f32(),
+                b.size.width.as_f32(),
+                b.size.height.as_f32(),
+            ]),
+            _ => self.rect,
+        };
+        if (rect, maximized) == (self.rect, self.maximized) {
+            return false;
+        }
+        self.rect = rect;
+        self.maximized = maximized;
+        true
+    }
+}
+
+type Main = WindowHandle<Shell>;
+
+pub(super) struct Detached {
+    main: Main,
+    tabs: Vec<(i64, Entity<Conversation>)>,
+    active: i64,
+    _bounds: Subscription,
+    pressed_tab: Option<i64>,
+}
+
+// A child action can move its last tab and remove that very window. Let
+// GPUI finish dispatch before updating either window.
+fn route(
+    main: Main,
+    cx: &mut App,
+    f: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+) {
+    cx.defer(move |cx| {
+        let _ = main.update(cx, f);
+    });
+}
+
+impl Detached {
+    fn focus(&self, window: &mut Window, cx: &mut App) {
+        if let Some((_, chat)) = self.tabs.iter().find(|(id, _)| *id == self.active) {
+            window.focus(&chat.read(cx).input.focus_handle(cx), cx);
+        }
+    }
+    fn cycle(&self, delta: isize, cx: &mut App) {
+        let n = self.tabs.len() as isize;
+        let pos = self
+            .tabs
+            .iter()
+            .position(|(id, _)| *id == self.active)
+            .unwrap_or_default();
+        let id = self.tabs[(pos as isize + delta).rem_euclid(n) as usize].0;
+        route(self.main, cx, move |shell, _, cx| {
+            shell.focus_detached(id, cx);
+        });
+    }
+}
+impl Render for Detached {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let main = self.main;
+        let active = self.active;
+        let Some((_, chat)) = self.tabs.iter().find(|(id, _)| *id == active) else {
+            return div().into_any_element();
+        };
+        let title = format!(
+            "{} — {} — Natsu",
+            chat.read(cx).display_title(),
+            project_name(&chat.read(cx).summary.cwd)
+        );
+        if window.window_title() != title {
+            window.set_window_title(&title);
+        }
+        let tabs = self
+            .tabs
+            .iter()
+            .map(|(id, chat)| {
+                let id = *id;
+                let current = id == active;
+                let chat = chat.read(cx);
+                div()
+                    .id(("chat-window-tab", id as usize))
+                    .role(Role::Tab)
+                    .aria_selected(current)
+                    .cursor_pointer()
+                    .min_w(px(80.))
+                    .max_w(px(224.))
+                    .flex_shrink_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .px_3()
+                    .gap_2()
+                    .when(current, |d| {
+                        d.bg(content(0.06))
+                            .border_b_2()
+                            .border_color(accent_color())
+                    })
+                    .hover(|s| s.bg(content(0.08)))
+                    .text_color(content(if current { 1. } else { 0.6 }))
+                    .child(provider_icon(&chat.summary.provider, 14.))
+                    .child(div().min_w_0().truncate().child(chat.display_title()))
+                    .when(chat.responding(), |d| {
+                        d.child(div().size(px(6.)).rounded_full().bg(accent_color()))
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, _| this.pressed_tab = Some(id)),
+                    )
+                    .on_click(move |_, _, cx| {
+                        route(main, cx, move |shell, _, cx| {
+                            shell.focus_detached(id, cx);
+                        })
+                    })
+            })
+            .collect::<Vec<_>>();
+        div()
+            .id("detached-chat")
+            .key_context("Workspace")
+            .size_full()
+            .flex()
+            .flex_col()
+            .font_family(crate::fonts::UI)
+            .text_color(content(1.))
+            .bg(background_base())
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.pressed_tab = None),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseUpEvent, w, cx| {
+                    if let Some(id) = this.pressed_tab.take()
+                        && let Some(pos) = outside(w, e.position)
+                    {
+                        route(main, cx, move |s, w, cx| {
+                            s.transfer_dragged_chat(id, pos, w, cx)
+                        });
+                    }
+                }),
+            )
+            .on_action(move |_: &crate::Quit, _, cx| {
+                route(main, cx, |s, w, cx| {
+                    w.activate_window();
+                    s.request_quit(w, cx)
+                })
+            })
+            .on_action(move |_: &CloseTab, _, cx| {
+                route(main, cx, move |s, w, cx| s.dock_chat(active, w, cx))
+            })
+            .on_action(cx.listener(|this, _: &NextTab, _, cx| this.cycle(1, cx)))
+            .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.cycle(-1, cx)))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(40.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .text_size(px(12.))
+                    .border_b_1()
+                    .border_color(content(0.08))
+                    .child(
+                        div()
+                            .id("window-tabs")
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_x_scroll()
+                            .flex()
+                            .items_center()
+                            .children(tabs),
+                    )
+                    .child(
+                        div()
+                            .id("dock-chat")
+                            .debug_selector(|| "dock-chat".into())
+                            .role(Role::Button)
+                            .cursor_pointer()
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .rounded_md()
+                            .mx_2()
+                            .px_2()
+                            .py_1()
+                            .text_color(content(0.8))
+                            .hover(|s| s.bg(content(0.08)))
+                            .child(icon("arrow-left", 13.))
+                            .child(tr("Move back to main window"))
+                            .on_click(move |_, _, cx| {
+                                route(main, cx, move |s, w, cx| s.dock_chat(active, w, cx))
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .bg(inset_pane_fill())
+                    .child(chat.clone()),
+            )
+            .into_any_element()
+    }
+}
+
+// GPUI reports captured mouse releases in the source window's zoomed
+// coordinate system. Convert to desktop points before testing other windows.
+fn outside(window: &Window, point: Point<Pixels>) -> Option<Point<Pixels>> {
+    let pos = window.bounds().origin + point.map(|v| v * window.content_zoom());
+    (!window.bounds().contains(&pos)).then_some(pos)
+}
+
+impl Shell {
+    pub(super) fn release_window_drag(
+        &mut self,
+        e: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pos) = outside(window, e.position) else {
+            return;
+        };
+        let dragged = self
+            .tab_drag
+            .take()
+            .filter(|drag| drag.active || drag.armed)
+            .and_then(|drag| drag.id.session())
+            .or_else(|| {
+                self.pane_drag
+                    .as_ref()
+                    .filter(|drag| drag.active)
+                    .and_then(|drag| match drag.source {
+                        DragSource::Session(id) | DragSource::Tab(id) | DragSource::Pane(id) => {
+                            Some(id)
+                        }
+                        _ => None,
+                    })
+            });
+        self.cancel_pane_drag(cx);
+        if let Some(id) = dragged.filter(|id| self.session_summaries.contains_key(id)) {
+            self.transfer_dragged_chat(id, pos, window, cx);
+        }
+    }
+    fn transfer_dragged_chat(
+        &mut self,
+        id: i64,
+        pos: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let source = self.window_index(id);
+        let target = self
+            .detached
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(ix, handle)| {
+                if Some(ix) == source {
+                    return None;
+                }
+                handle
+                    .update(cx, |_, w, _| w.bounds().contains(&pos))
+                    .unwrap_or(false)
+                    .then_some(self.workspace.chat_windows[ix].active)
+            });
+        if let Some(dest) = target {
+            self.move_chat_to_window(id, dest, window, cx);
+        } else if source.is_some() && window.bounds().contains(&pos) {
+            self.dock_chat(id, window, cx);
+        } else {
+            self.detach_chat(id, window, cx);
+        }
+    }
+
+    fn window_index(&self, id: i64) -> Option<usize> {
+        self.workspace
+            .chat_windows
+            .iter()
+            .position(|w| w.tabs.contains(&id))
+    }
+    pub(super) fn is_detached(&self, id: i64) -> bool {
+        self.window_index(id).is_some()
+    }
+
+    pub(super) fn chat_window_menu(&self, id: i64, items: &mut Vec<MenuItem>, cx: &App) {
+        items.push(MenuItem::Separator);
+        items.push(
+            MenuAction::new("open-side", tr("Open to the side"))
+                .disabled(self.workspace.active.is_none() || self.workspace.active == Some(id))
+                .into(),
+        );
+        if self.is_detached(id) {
+            items.push(MenuAction::new("return-window", tr("Move back to main window")).into());
+        }
+        if self
+            .window_index(id)
+            .is_none_or(|ix| self.workspace.chat_windows[ix].tabs.len() > 1)
+        {
+            items.push(MenuAction::new("detach-window", tr("Move to new window")).into());
+        }
+        let targets: Vec<_> = self
+            .workspace
+            .chat_windows
+            .iter()
+            .filter(|w| !w.tabs.contains(&id) && self.session_summaries.contains_key(&w.active))
+            .map(|w| {
+                MenuAction::new(
+                    format!("move-window:{}", w.active),
+                    self.session_metadata(w.active, cx).display_title(),
+                )
+            })
+            .collect();
+        if !targets.is_empty() {
+            items.push(
+                MenuAction::new("move-window", tr("Move to window"))
+                    .submenu(targets)
+                    .into(),
+            );
+        }
+        items.push(MenuItem::Separator);
+    }
+
+    fn window_chats(&self, state: &ChatWindow) -> Vec<(i64, Entity<Conversation>)> {
+        state
+            .tabs
+            .iter()
+            .filter_map(|id| self.sessions.get(id).map(|chat| (*id, chat.clone())))
+            .collect()
+    }
+
+    fn create_chat_window(
+        &mut self,
+        state: ChatWindow,
+        main: Main,
+        focus: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let tabs = self.window_chats(&state);
+        let active = state.active;
+        let zoom = self.workspace.preferences.ui_scale.clamp(50, 200) as f32 / 100.;
+        let options = WindowOptions {
+            window_bounds: Some(state.bounds(cx)),
+            window_min_size: Some(size(px(420.), px(360.))),
+            focus,
+            ..Default::default()
+        };
+        let result = cx.open_window(options, move |window, cx| {
+            window.set_content_zoom(zoom, cx);
+            let handle = window.window_handle();
+            window.on_window_should_close(cx, move |_, cx| {
+                route(main, cx, move |s, w, cx| s.dock_window(handle, w, cx));
+                false
+            });
+            cx.new(|cx| {
+                let bounds = cx.observe_window_bounds(window, move |_, w, cx| {
+                    let rect = w.inner_window_bounds();
+                    route(main, cx, move |s, _, cx| {
+                        if let Some(ix) = s
+                            .detached
+                            .iter()
+                            .position(|h| gpui::AnyWindowHandle::from(*h) == handle)
+                            && s.workspace.chat_windows[ix].record(rect)
+                        {
+                            s.save_state(cx);
+                        }
+                    });
+                });
+                let view = Detached {
+                    main,
+                    tabs,
+                    active,
+                    _bounds: bounds,
+                    pressed_tab: None,
+                };
+                view.focus(window, cx);
+                view
+            })
+        });
+        match result {
+            Ok(handle) => {
+                self.detached.push(handle);
+                self.workspace.chat_windows.push(state);
+                true
+            }
+            Err(err) => {
+                self.error = Some(err.to_string());
+                cx.notify();
+                false
+            }
+        }
+    }
+
+    pub(super) fn restore_chat_windows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.workspace.chat_windows.is_empty() || !self.detached.is_empty() {
+            return;
+        }
+        let Some(main) = window.window_handle().downcast::<Shell>() else {
+            return;
+        };
+        route(main, cx, move |shell, _, cx| {
+            let mut seen: HashSet<_> = shell.workspace.open_sessions().into_iter().collect();
+            for mut state in std::mem::take(&mut shell.workspace.chat_windows) {
+                state.tabs.retain(|id| {
+                    seen.insert(*id)
+                        && shell.session_summaries.contains_key(id)
+                        && shell.ensure_session(*id, cx).is_some()
+                });
+                let Some(first) = state.tabs.first().copied() else {
+                    continue;
+                };
+                if !state.tabs.contains(&state.active) {
+                    state.active = first;
+                }
+                let ids = state.tabs.clone();
+                if !shell.create_chat_window(state, main, false, cx) {
+                    let active = shell.workspace.active;
+                    for id in ids {
+                        shell.workspace.open(id);
+                    }
+                    if let Some(id) = active {
+                        shell.workspace.open(id);
+                    }
+                }
+            }
+            shell.persist(cx);
+            cx.notify();
+        });
+    }
+
+    fn sync_window(&self, ix: usize, focus: bool, cx: &mut Context<Self>) {
+        let state = &self.workspace.chat_windows[ix];
+        let chats = self.window_chats(state);
+        let Some(handle) = self.detached.get(ix) else {
+            return;
+        };
+        let _ = handle.update(cx, |view, w, cx| {
+            view.tabs = chats;
+            view.active = state.active;
+            if focus {
+                w.activate_window();
+            }
+            view.focus(w, cx);
+            cx.notify();
+        });
+    }
+
+    pub(super) fn foreground_detached(&self, id: i64, cx: &App) -> bool {
+        self.workspace
+            .chat_windows
+            .iter()
+            .zip(&self.detached)
+            .any(|(state, handle)| {
+                state.active == id && cx.active_window() == Some((*handle).into())
+            })
+    }
+
+    pub(super) fn focus_detached(&mut self, id: i64, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.window_index(id) else {
+            return false;
+        };
+        if ix >= self.detached.len() {
+            return false;
+        }
+        let changed = self.workspace.chat_windows[ix].active != id;
+        self.workspace.chat_windows[ix].active = id;
+        self.unseen_finished.remove(&id);
+        self.close_preview(cx);
+        self.sync_window(ix, true, cx);
+        if changed {
+            self.update_chat_visibility(cx);
+            self.save_state(cx);
+        }
+        self.invalidate_chrome(cx);
+        cx.notify();
+        true
+    }
+
+    pub(super) fn take_detached(&mut self, id: i64, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.window_index(id) else {
+            return false;
+        };
+        let state = &mut self.workspace.chat_windows[ix];
+        state.tabs.retain(|tab| *tab != id);
+        if state.tabs.is_empty() {
+            self.workspace.chat_windows.remove(ix);
+            if ix < self.detached.len() {
+                let _ = self
+                    .detached
+                    .remove(ix)
+                    .update(cx, |_, w, _| w.remove_window());
+            }
+        } else {
+            if state.active == id {
+                state.active = state.tabs[0];
+            }
+            self.sync_window(ix, false, cx);
+        }
+        true
+    }
+
+    fn finish_detaching(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_preview(cx);
+        self.pane_motion = None;
+        let active = self.workspace.active;
+        if self.workspace.tab_of(id).is_some() {
+            if self.separate_session_review(id, cx).is_some()
+                && active != Some(id)
+                && let Some(previous) = active
+            {
+                self.workspace.open(previous);
+            }
+            if !self.workspace.close_pane(id) {
+                self.workspace.close(id);
+            }
+            if active == Some(id) {
+                if let Some(next) = self.workspace.active {
+                    self.activate_session(next, window, cx);
+                } else {
+                    self.ensure_project_session(window, cx);
+                }
+            }
+        }
+        if let Some(chat) = self.sessions.get(&id) {
+            chat.update(cx, |chat, cx| chat.set_beside_pane(false, cx));
+        }
+        self.history
+            .prune(&self.workspace.open_sessions(), self.workspace.active);
+        self.persist(cx);
+        self.focus_detached(id, cx);
+    }
+
+    pub(super) fn detach_chat(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(main) = window.window_handle().downcast::<Shell>() else {
+            return;
+        };
+        if self.deleting.contains(&id) || self.ensure_session(id, cx).is_none() {
+            return;
+        }
+        let old = self.window_index(id);
+        if old.is_some_and(|ix| self.workspace.chat_windows[ix].tabs.len() == 1) {
+            self.focus_detached(id, cx);
+            return;
+        }
+        let state = ChatWindow {
+            tabs: vec![id],
+            active: id,
+            rect: None,
+            maximized: false,
+        };
+        if self.create_chat_window(state, main, true, cx) {
+            if old.is_some() {
+                self.take_detached(id, cx);
+            }
+            self.finish_detaching(id, window, cx);
+        }
+    }
+
+    pub(super) fn move_chat_to_window(
+        &mut self,
+        id: i64,
+        dest: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.window_index(dest).is_none()
+            || self.window_index(id) == self.window_index(dest)
+            || self.deleting.contains(&id)
+            || self.ensure_session(id, cx).is_none()
+        {
+            return;
+        }
+        self.take_detached(id, cx);
+        if let Some(ix) = self.window_index(dest) {
+            self.workspace.chat_windows[ix].tabs.push(id);
+            self.workspace.chat_windows[ix].active = id;
+            self.finish_detaching(id, window, cx);
+        }
+    }
+
+    pub(super) fn dock_chat(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.take_detached(id, cx) {
+            self.close_settings(window, cx);
+            self.open(id, window, cx);
+            #[cfg(all(windows, not(test)))]
+            super::tray_window::show(window, cx);
+            window.activate_window();
+        }
+    }
+
+    fn dock_window(
+        &mut self,
+        handle: gpui::AnyWindowHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self
+            .detached
+            .iter()
+            .position(|h| gpui::AnyWindowHandle::from(*h) == handle)
+        else {
+            return;
+        };
+        let state = self.workspace.chat_windows.remove(ix);
+        let _ = self
+            .detached
+            .remove(ix)
+            .update(cx, |_, w, _| w.remove_window());
+        for id in state.tabs {
+            self.workspace.open(id);
+        }
+        self.close_settings(window, cx);
+        self.open(state.active, window, cx);
+        #[cfg(all(windows, not(test)))]
+        super::tray_window::show(window, cx);
+        window.activate_window();
+    }
+
+    pub(super) fn open_to_side(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = self.workspace.active else {
+            return;
+        };
+        if target == id || self.deleting.contains(&id) || self.ensure_session(id, cx).is_none() {
+            return;
+        }
+        self.take_detached(id, cx);
+        self.workspace.place(id, target, Edge::Right);
+        self.activate_session(id, window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn moving_a_live_chat_preserves_identity_draft_and_single_ownership(cx: &mut TestAppContext) {
+        let (main, a, b) = super::super::tests::window(cx);
+        let (child, chat) = main
+            .update(cx, |s, w, cx| {
+                let chat = s.sessions[&a].clone();
+                chat.update(cx, |chat, cx| {
+                    chat.busy = true;
+                    chat.input
+                        .update(cx, |input, cx| input.set_text("draft".into(), cx));
+                });
+                s.run_session_menu(a, "detach-window", w, cx);
+                assert_eq!(s.workspace.tabs, vec![b]);
+                assert!(s.is_detached(a));
+                (s.detached[0], chat)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        child
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.tabs[0].1, chat);
+                assert!(chat.read(cx).busy);
+                assert_eq!(chat.read(cx).input.read(cx).content, "draft");
+            })
+            .unwrap();
+        main.update(cx, |s, w, cx| {
+            s.workspace.preferences.session_tabs = "reuse".into();
+            s.open_sidebar_session(a, w, cx);
+            assert_eq!(s.workspace.active, Some(b));
+            assert_eq!(s.workspace.tabs, vec![b]);
+            assert_eq!(s.detached.len(), 1);
+            let snapshot = Workspace::restore(
+                Some(&s.saved_workspace()),
+                &[
+                    (a, "/work/another-project".into()),
+                    (b, "/work/natsu".into()),
+                ],
+                "/work/natsu",
+            );
+            assert_eq!(snapshot.chat_windows[0].tabs, vec![a]);
+        })
+        .unwrap();
+        let visual = &mut gpui::VisualTestContext::from_window(child.into(), cx);
+        visual.run_until_parked();
+        let back = visual.debug_bounds("dock-chat").unwrap();
+        visual.simulate_click(back.center(), Default::default());
+        visual.run_until_parked();
+        main.update(cx, |s, _, cx| {
+            assert!(s.detached.is_empty());
+            assert!(s.workspace.chat_windows.is_empty());
+            assert_eq!(s.workspace.active, Some(a));
+            assert_eq!(s.sessions[&a], chat);
+            assert_eq!(chat.read(cx).input.read(cx).content, "draft");
+            chat.update(cx, |chat, _| chat.busy = false);
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    fn closing_a_detached_window_returns_all_its_tabs_and_allows_side_by_side(
+        cx: &mut TestAppContext,
+    ) {
+        let (main, a, b) = super::super::tests::window(cx);
+        main.update(cx, |s, w, cx| {
+            s.run_session_menu(a, "open-side", w, cx);
+            assert_eq!(s.workspace.tab_of(a), s.workspace.tab_of(b));
+            s.detach_chat(a, w, cx);
+            assert!(s.workspace.tab_of(a).is_none());
+            assert!(s.workspace.tab_of(b).is_some());
+            let summary = locked(&s.store)
+                .unwrap()
+                .create("codex", "/work/natsu")
+                .unwrap();
+            let other = summary.id;
+            s.add(summary, cx);
+            s.move_chat_to_window(other, a, w, cx);
+            assert_eq!(s.workspace.chat_windows[0].tabs, vec![a, other]);
+            assert_eq!(s.workspace.chat_windows[0].active, other);
+            s.open(a, w, cx);
+            assert_eq!(s.workspace.chat_windows[0].active, a);
+            s.dock_window(s.detached[0].into(), w, cx);
+            assert_eq!(s.workspace.active, Some(a));
+            assert!(s.workspace.tab_of(other).is_some());
+            assert!(s.workspace.tab_of(b).is_some());
+            assert!(s.detached.is_empty());
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn restore_skips_missing_and_already_open_chats(cx: &mut TestAppContext) {
+        let (main, a, b) = super::super::tests::window(cx);
+        main.update(cx, |s, w, cx| {
+            s.workspace.close(a);
+            s.workspace.chat_windows = vec![ChatWindow {
+                tabs: vec![b, a, a, i64::MAX],
+                active: i64::MAX,
+                rect: Some([90000., 0., 640., 520.]),
+                maximized: false,
+            }];
+            s.restore_chat_windows(w, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        main.update(cx, |s, w, cx| {
+            assert_eq!(s.workspace.chat_windows.len(), 1);
+            assert_eq!(s.workspace.chat_windows[0].tabs, vec![a]);
+            assert_eq!(s.workspace.chat_windows[0].active, a);
+            assert_eq!(s.workspace.tabs, vec![b]);
+            s.dock_chat(a, w, cx);
+        })
+        .unwrap();
+    }
+}

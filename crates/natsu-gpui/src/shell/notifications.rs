@@ -705,11 +705,12 @@ impl Shell {
         if !prefs.allows_project_notification(&summary.cwd, category, Some(occurred), now) {
             return;
         }
+        let foreground = self.foreground_detached(summary.id, cx);
         let notify = delivery::should_notify(
             prefs.notifications,
             self.notification_state.permission,
-            self.window_active,
-            category != "reminders" && self.notice_session_visible(summary.id, cx),
+            self.window_active || foreground,
+            category != "reminders" && (foreground || self.notice_session_visible(summary.id, cx)),
         );
         if !notify {
             if prefs.sounds
@@ -781,6 +782,9 @@ impl Shell {
                         session_id
                     }
                 };
+                if this.focus_detached(id, cx) {
+                    return;
+                }
                 this.close_settings(window, cx);
                 this.leave_app_views(cx);
                 this.leave_app_search(cx);

@@ -7,6 +7,8 @@ mod classic_sidebar;
 #[cfg(test)]
 mod classic_surface_tests;
 mod classic_surfaces;
+mod detached;
+pub(crate) use detached::ChatWindow;
 mod file_panes;
 mod github_star;
 mod global_pins;
@@ -597,6 +599,7 @@ pub(crate) struct Shell {
     remote_marks: HashMap<i64, (bool, bool)>,
     _remote_clock: gpui::Task<()>,
     sessions: HashMap<i64, Entity<Conversation>>,
+    detached: Vec<gpui::WindowHandle<detached::Detached>>,
     /// Lightweight history index; only opened or previewed chats own GPUI entities.
     session_summaries: HashMap<i64, Session>,
     draft_sessions: HashSet<i64>,
@@ -1027,6 +1030,7 @@ impl Shell {
             remote_marks: HashMap::new(),
             _remote_clock: remote_clock,
             sessions: HashMap::new(),
+            detached: Vec::new(),
             session_summaries: HashMap::new(),
             draft_sessions: sidebar_metadata.drafts,
             history_recency: HashMap::new(),
@@ -1335,6 +1339,7 @@ impl Shell {
                     .and_then(|m| m.read(cx).routed_session()),
             );
         }
+        shown.extend(self.workspace.chat_windows.iter().map(|w| w.active));
         // Hidden tabs keep their prepared image and any in-flight load. Only
         // closing a tab/pane should discard its background.
         let open: HashSet<i64> = self.workspace.open_sessions().into_iter().collect();
@@ -1463,7 +1468,8 @@ impl Shell {
         };
         let session = view.read(cx);
         let busy = session.responding();
-        let focused = !self.app_view_open() && self.workspace.active == Some(id);
+        let focused = (!self.app_view_open() && self.workspace.active == Some(id))
+            || self.foreground_detached(id, cx);
         if busy {
             self.busy_sessions.insert(id);
             self.unseen_finished.remove(&id);
@@ -1524,7 +1530,10 @@ impl Shell {
                             });
                         }
                         this.refresh_session_mark(id, cx);
-                        if archived && this.workspace.tab_of(id).is_some() {
+                        if archived && this.take_detached(id, cx) {
+                            this.persist(cx);
+                            cx.notify();
+                        } else if archived && this.workspace.tab_of(id).is_some() {
                             this.close_pane(id, window, cx);
                         } else {
                             this.invalidate_chrome(cx);
@@ -3862,6 +3871,7 @@ impl Shell {
                 self.begin_pane_motion(before, cx);
             }
             (DragSource::Pane(_) | DragSource::Session(_), Some((target, edge)), _) => {
+                self.take_detached(id, cx);
                 self.workspace.place(id, target, edge);
                 self.begin_pane_motion(before, cx);
             }
@@ -4164,6 +4174,9 @@ impl Shell {
         if !self.session_summaries.contains_key(&id) || self.deleting.contains(&id) {
             return;
         }
+        if self.focus_detached(id, cx) {
+            return;
+        }
         self.navigation_revision += 1;
         self.replace_blank_pane(id, cx);
         self.activate_session(id, window, cx);
@@ -4211,6 +4224,9 @@ impl Shell {
         }
     }
     fn activate_session(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_detached(id, cx) {
+            return;
+        }
         if self.workspace.review_owners.contains_key(&id) {
             self.open_file_pane(id, window, cx);
             return;
@@ -4497,6 +4513,7 @@ impl Shell {
                     .get(id)
                     .is_none_or(|v| v.read(cx).input.read(cx).content.is_empty())
                 && self.workspace.tab_of(*id).is_none()
+                && !self.is_detached(*id)
                 && self
                     .workspace
                     .reviews
@@ -6066,7 +6083,7 @@ impl Shell {
         if previous != self.session_hover {
             self.sidebar_frame.update(cx, |_, cx| cx.notify());
         }
-        if hovered && compact {
+        if hovered && compact && !self.is_detached(id) {
             self.preview_close = None;
             if self
                 .session_preview
@@ -6555,6 +6572,9 @@ impl Shell {
         cx: &Context<Self>,
     ) -> AnyElement {
         let detailed = !compact;
+        if self.is_detached(id) && !session.needs_approval() && !session.responding() {
+            return icon("external-link", 13.).into_any_element();
+        }
         if self.session_hover == Some(id) {
             return self.session_archive_button(id, session, cx);
         }
@@ -6698,6 +6718,7 @@ impl Shell {
             return;
         }
         if in_tab
+            && !self.is_detached(next)
             && self.workspace.tab_of(next).is_none()
             && let Some(active) = current
         {
@@ -8716,6 +8737,7 @@ impl Render for Shell {
         let sidebar_width = self.workspace.sidebar_width * self.sidebar_fraction;
         if !self.window_observed {
             self.window_observed = true;
+            self.restore_chat_windows(window, cx);
             self.shortcuts = Some(shortcuts::install(cx.weak_entity(), window, cx));
             self.observations
                 .push(cx.on_focus_lost(window, |this, window, cx| {
@@ -8932,6 +8954,7 @@ impl Render for Shell {
                     }
                 }),
             )
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_window_drag))
             .relative()
             .child(self.right_panel_resize_watch(cx))
             .children(self.layout_body(sidebar_width, right_shown, right_width, full, window, cx))
