@@ -345,6 +345,14 @@ impl Conversation {
             self.draft_hint
         }
     }
+    pub(crate) fn has_unsent_input(&self, cx: &gpui::App) -> bool {
+        let input = self.input.read(cx);
+        !input.content.is_empty()
+            || input.is_composing()
+            || !self.attachments.is_empty()
+            || !self.pending_attachments.is_empty()
+            || self.has_saved_draft()
+    }
     pub(crate) fn archive_shortcut_blocked(&self, cx: &gpui::App) -> bool {
         self.menu.is_some()
             || self.response_menu.is_some()

@@ -285,7 +285,7 @@ impl Shell {
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     if local {
-                        this.select_sidebar_session(id, event.modifiers(), window, cx)
+                        this.click_sidebar_session(id, event, window, cx)
                     } else {
                         this.close_menu(cx);
                         this.selected_sessions.clear();

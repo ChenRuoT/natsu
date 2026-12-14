@@ -43,6 +43,7 @@ mod session_groups;
 mod session_loading;
 mod session_preview;
 mod session_shortcuts;
+mod session_tabs;
 mod settings;
 mod shortcuts;
 mod sidebar_list;
@@ -678,6 +679,7 @@ pub(crate) struct Shell {
     title_tab_selection: (Option<TitleTab>, Option<TitleTab>, std::time::Instant),
     session_hover: Option<i64>,
     session_preview: Option<SessionPreview>,
+    preview_tab: Option<(i64, Subscription)>,
     preview_close: Option<gpui::Task<()>>,
     preview_open: Option<gpui::Task<()>>,
     sidebar_last_scroll: Option<std::time::Instant>,
@@ -1094,6 +1096,7 @@ impl Shell {
             title_tab_selection: (None, None, std::time::Instant::now()),
             session_hover: None,
             session_preview: None,
+            preview_tab: None,
             preview_close: None,
             preview_open: None,
             sidebar_last_scroll: None,
@@ -4193,7 +4196,7 @@ impl Shell {
                 && self
                     .sessions
                     .get(&pane)
-                    .is_none_or(|v| v.read(cx).input.read(cx).content.is_empty())
+                    .is_none_or(|v| !v.read(cx).has_unsent_input(cx))
         };
         let focused = self.workspace.tab_focus(tab);
         let Some(pane) = std::iter::once(focused)
@@ -6470,7 +6473,7 @@ impl Shell {
                     if std::mem::take(&mut this.skip_session_click) {
                         return;
                     }
-                    this.select_sidebar_session(id, event.modifiers(), window, cx)
+                    this.click_sidebar_session(id, event, window, cx)
                 }),
             )
             // Sidebar.tsx: a session card dragged onto a pane edge opens there.
@@ -8144,6 +8147,24 @@ impl Shell {
                                 )
                             })
                             .child(self.pane_tile_stack(&copy, leaving, shuffle))
+                            .when(
+                                self.is_preview_tab(id)
+                                    && tab_width(&TitleTab::Session(id)) >= 148.,
+                                |d| {
+                                    d.child(
+                                        div()
+                                            .debug_selector(move || format!("preview-tab-{id}"))
+                                            .flex_shrink_0()
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(accent_color().opacity(0.12))
+                                            .text_color(accent_color())
+                                            .text_size(px(11.))
+                                            .line_height(px(17.))
+                                            .child(tr("Preview")),
+                                    )
+                                },
+                            )
                             .child(self.pane_headline(
                                 &copy,
                                 (leaving, dir, progress),
@@ -8250,12 +8271,17 @@ impl Shell {
                             this.close(id, window, cx);
                         }),
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if std::mem::take(&mut this.skip_tab_click) {
-                            return;
-                        }
-                        this.open_title_tab(&TitleTab::Session(id), window, cx);
-                    }));
+                    .on_click(
+                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                            if std::mem::take(&mut this.skip_tab_click) {
+                                return;
+                            }
+                            if event.click_count() == 2 {
+                                this.keep_preview_tab(id, cx);
+                            }
+                            this.open_title_tab(&TitleTab::Session(id), window, cx);
+                        }),
+                    );
                 let element = if dragging {
                     gpui::deferred(tab).with_priority(1).into_any()
                 } else {
@@ -8562,6 +8588,7 @@ fn enter_from(leaf: &LayoutLeaf) -> (Edge, Rect) {
 }
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.prune_preview_tab(cx);
         self.keep_visible_idle_agents(cx);
         self.sync_ui_scale(window, cx);
         if self.mono_panes_unsettled(cx) {

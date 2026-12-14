@@ -417,7 +417,7 @@ impl Shell {
         } else {
             self.selected_sessions.clear();
             self.selection_anchor = Some(id);
-            self.open(id, window, cx);
+            self.open_sidebar_session(id, window, cx);
         }
         if modifiers.shift || additive {
             window.focus(&self.sidebar_focus, cx);

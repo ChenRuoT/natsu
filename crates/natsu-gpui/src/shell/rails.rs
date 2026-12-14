@@ -563,7 +563,7 @@ impl Shell {
                     if std::mem::take(&mut this.skip_session_click) {
                         return;
                     }
-                    this.select_sidebar_session(id, event.modifiers(), window, cx);
+                    this.click_sidebar_session(id, event, window, cx);
                 }),
             )
             .on_mouse_down(
