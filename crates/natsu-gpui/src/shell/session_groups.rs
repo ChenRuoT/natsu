@@ -360,7 +360,7 @@ impl Shell {
                     }
             })
             .collect();
-        navigation_ids(&entries, !self.query.is_empty())
+        self.ordered_pin_navigation(navigation_ids(&entries, !self.query.is_empty()), cx)
     }
 
     fn session_menu_ids(&self, id: i64, cx: &App) -> Vec<i64> {

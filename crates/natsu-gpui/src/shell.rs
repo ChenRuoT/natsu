@@ -9,6 +9,7 @@ mod classic_surface_tests;
 mod classic_surfaces;
 mod file_panes;
 mod github_star;
+mod global_pins;
 mod idle_agents;
 #[cfg(test)]
 mod image_lightbox_tests;
@@ -6945,6 +6946,7 @@ impl Shell {
                                     )),
                                 ),
                         )
+                        .children(self.global_pins(cx))
                         .child(self.virtual_sidebar(cx))
                         .children(live_agents)
                         .child(self.app_update_footer(cx))
