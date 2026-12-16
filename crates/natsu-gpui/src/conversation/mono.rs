@@ -85,10 +85,7 @@ impl Conversation {
             return;
         }
         self.input.update(cx, |i, cx| {
-            i.set_text(
-                natsu_core::composer::append_selection_quote(&i.content, text),
-                cx,
-            );
+            i.append_quote(text, cx);
         });
         window.focus(&self.input.focus_handle(cx), cx);
     }

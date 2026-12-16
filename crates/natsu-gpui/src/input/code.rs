@@ -37,8 +37,6 @@ pub(super) struct Code {
     visible: Vec<(usize, WrappedLine)>,
     reveal: bool,
     max_width: Pixels,
-    undo: Vec<(SharedString, Range<usize>)>,
-    redo: Vec<(SharedString, Range<usize>)>,
     wrap: bool,
     layout_width: Option<Pixels>,
     tops: Vec<f32>,
@@ -71,8 +69,6 @@ impl Code {
             visible: Vec::new(),
             reveal: true,
             max_width: px(0.),
-            undo: Vec::new(),
-            redo: Vec::new(),
             wrap: true,
             layout_width: None,
             tops: vec![TOP_PADDING, TOP_PADDING + 20.],
@@ -641,9 +637,9 @@ impl Input {
         }
     }
     pub(crate) fn reset_editor_history(&mut self) {
-        if let Some(code) = &mut self.code {
-            code.undo.clear();
-            code.redo.clear();
+        if self.code.is_some() {
+            self.undo.clear();
+            self.redo.clear();
         }
     }
     pub(super) fn accept_code_edit(
@@ -736,23 +732,21 @@ impl Input {
         }
     }
     pub(super) fn record_undo(&mut self) {
-        if let Some(code) = &mut self.code
-            && self.marked.is_none()
-        {
-            code.undo
+        if (self.code.is_some() || self.inline_commands) && !self.secret && self.marked.is_none() {
+            self.undo
                 .push((self.content.clone(), self.selection.clone()));
             let mut bytes = 0;
             let mut keep = 0;
-            for (text, _) in code.undo.iter().rev().take(100) {
+            for (text, _) in self.undo.iter().rev().take(100) {
                 bytes += text.len();
                 if bytes > 8 * 1024 * 1024 {
                     break;
                 }
                 keep += 1;
             }
-            let discard = code.undo.len().saturating_sub(keep.max(1));
-            code.undo.drain(..discard);
-            code.redo.clear();
+            let discard = self.undo.len().saturating_sub(keep.max(1));
+            self.undo.drain(..discard);
+            self.redo.clear();
         }
     }
     pub(super) fn undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
@@ -761,27 +755,25 @@ impl Input {
     pub(super) fn history_available(&self, redo: bool) -> bool {
         !self.read_only
             && self.marked.is_none()
-            && self
-                .code
-                .as_ref()
-                .is_some_and(|code| !(if redo { &code.redo } else { &code.undo }).is_empty())
+            && (self.code.is_some() || self.inline_commands)
+            && !(if redo { &self.redo } else { &self.undo }).is_empty()
     }
     pub(super) fn redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
         self.history(true, cx);
     }
     fn history(&mut self, redo: bool, cx: &mut Context<Self>) {
-        let Some(code) = &mut self.code else {
+        if self.code.is_none() && !self.inline_commands {
             cx.propagate();
             return;
-        };
-        if self.marked.is_some() {
+        }
+        if self.read_only || self.marked.is_some() {
             return;
         }
-        let source = if redo { &mut code.redo } else { &mut code.undo };
+        let source = if redo { &mut self.redo } else { &mut self.undo };
         let Some((text, selection)) = source.pop() else {
             return;
         };
-        let target = if redo { &mut code.undo } else { &mut code.redo };
+        let target = if redo { &mut self.undo } else { &mut self.redo };
         target.push((self.content.clone(), self.selection.clone()));
         self.clear_folds();
         self.content = text;
