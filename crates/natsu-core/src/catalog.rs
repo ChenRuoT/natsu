@@ -5,11 +5,11 @@ use crate::{
     provider::{self, Kind},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     process::{Command, Stdio},
-    sync::{Arc, Mutex, OnceLock, mpsc},
+    sync::{mpsc, Arc, Mutex, OnceLock},
     thread,
     time::{Duration, Instant},
 };
@@ -789,20 +789,18 @@ fn query_provider(
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     let (tx, rx) = mpsc::sync_channel(8);
-    let reader = thread::spawn(move || {
-        loop {
-            let mut line = Vec::new();
-            match stdout
-                .by_ref()
-                .take((CATALOG_BYTES + 1) as u64)
-                .read_until(b'\n', &mut line)
-            {
-                Ok(0) | Err(_) => break,
-                Ok(_) if line.len() > CATALOG_BYTES => break,
-                Ok(_) => {
-                    if tx.send(line).is_err() {
-                        break;
-                    }
+    let reader = thread::spawn(move || loop {
+        let mut line = Vec::new();
+        match stdout
+            .by_ref()
+            .take((CATALOG_BYTES + 1) as u64)
+            .read_until(b'\n', &mut line)
+        {
+            Ok(0) | Err(_) => break,
+            Ok(_) if line.len() > CATALOG_BYTES => break,
+            Ok(_) => {
+                if tx.send(line).is_err() {
+                    break;
                 }
             }
         }
