@@ -444,6 +444,31 @@ fn parse_with_breaks(text: &str, hard_breaks: bool) -> BlockTree {
     parse_at(text, 0, hard_breaks)
 }
 
+/// Pulldown can pair the opening dollars of two prices as one math
+/// span. Use the original byte offsets so we can inspect the next amount
+/// without changing source positions or the parsing of code and display math.
+fn currency_pair(source: &str, span: std::ops::Range<usize>) -> bool {
+    if !source[span.end..].starts_with(|c: char| c.is_ascii_digit()) {
+        return false;
+    }
+    let Some(body) = source[span]
+        .strip_prefix('$')
+        .and_then(|s| s.strip_suffix('$'))
+    else {
+        return false;
+    };
+    if !body.starts_with(|c: char| c.is_ascii_digit()) {
+        return false;
+    }
+    let rest = body.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, ',' | '.'));
+    matches!(rest.trim(), "-" | "\u{2013}" | "\u{2014}" | "~" | "to")
+        || (rest.starts_with(char::is_whitespace)
+            && rest.ends_with('(')
+            && rest[..rest.len() - 1]
+                .chars()
+                .all(|c| c.is_alphabetic() || c.is_whitespace()))
+}
+
 fn parse_at(text: &str, base: usize, hard_breaks: bool) -> BlockTree {
     let parser = Parser::new_ext(
         text,
@@ -465,10 +490,12 @@ fn parse_at(text: &str, base: usize, hard_breaks: bool) -> BlockTree {
             Event::End(_) => depth = depth.saturating_sub(1),
             _ => {}
         }
-        pending.push(if hard_breaks && matches!(event, Event::SoftBreak) {
-            Event::HardBreak
-        } else {
-            event
+        pending.push(match event {
+            Event::SoftBreak if hard_breaks => Event::HardBreak,
+            Event::InlineMath(_) if currency_pair(text, range.clone()) => {
+                Event::Text(text[range.clone()].into())
+            }
+            other => other,
         });
         if depth == 0 {
             let mut events = std::mem::take(&mut pending).into_iter().peekable();
@@ -748,7 +775,7 @@ mod note_break_tests {
             "Costs $1,000 and ($7,800).",
             "$1-$2",
             "Prices $20 and $30",
-            "$1.50?$2.75",
+            "$1.50\u{2013}$2.75",
         ] {
             let tree = parse_full(text);
             let Block::Paragraph { runs } = &tree.blocks[0].block else {
