@@ -265,6 +265,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn idle_and_edited_habits_keep_unrecognized_data() {
+        let root = std::env::temp_dir().join(format!("habit-{}", crate::mono::new_id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let raw = r#"[{"id":"a","name":"A","instructions":"Read","enabled":false,
+          "extra":{"flag":true},"schedule":{"kind":"daily","zone":"local"},
+          "runs":[{"at":1,"outcome":"quiet","extra":3},{"outcome":"future"}]},
+          {"id":"b","schedule":{"kind":"monthly"}},null]"#;
+        let save = |text| files::save(&root, "qa", None, "habits.json", text, None).unwrap();
+        let read = || {
+            files::read(&root, "qa", None, "habits.json")
+                .unwrap()
+                .text
+                .unwrap()
+        };
+        save(raw);
+        update(&root, "qa", |rows| {
+            assert_eq!(rows.len(), 1);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(read(), raw);
+        update(&root, "qa", |rows| {
+            rows[0].enabled = true;
+            rows[0].schedule.minute = 12;
+            rows[0].finish(Run {
+                at: 2,
+                duration_ms: 10,
+                outcome: "posted".into(),
+                report: None,
+                error: None,
+            })
+        })
+        .unwrap();
+        let original: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let after: serde_json::Value = serde_json::from_str(&read()).unwrap();
+        assert_eq!(after[0]["extra"], original[0]["extra"]);
+        assert_eq!(after[0]["schedule"]["zone"], "local");
+        assert_eq!(after[0]["runs"][1], original[0]["runs"][0]);
+        assert_eq!(after[0]["runs"][2], original[0]["runs"][1]);
+        assert_eq!(after[1], original[1]);
+        let edited = load(&root, "qa").unwrap();
+        assert!(edited[0].enabled);
+        assert_eq!(edited[0].schedule.minute, 12);
+        assert_eq!(edited[0].runs.len(), 2);
+        update(&root, "qa", |rows| {
+            rows.clear();
+            Ok(())
+        })
+        .unwrap();
+        let deleted: Vec<serde_json::Value> = serde_json::from_str(&read()).unwrap();
+        assert_eq!(deleted, vec![original[1].clone(), serde_json::Value::Null]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn desktop_habit_optional_timestamps_and_partial_history_remain_editable() {
         let text = r#"[{"id":"desktop","name":"Digest","instructions":"Check the news",
             "schedule":{"scheduleKind":"daily"},"fromCard":"suggestion-1",
