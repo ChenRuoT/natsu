@@ -5,11 +5,11 @@ use crate::{
     provider::{self, Kind},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     process::{Command, Stdio},
-    sync::{mpsc, Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -196,10 +196,14 @@ pub struct ModelControl {
     pub current: String,
     pub choices: Vec<(String, String)>,
 }
+type Profile = crate::accounts::Profile;
+type Flight = Arc<OnceLock<Result<Vec<Model>, String>>>;
+
 #[derive(Default)]
 struct CatalogCache {
     entries: Vec<(Kind, crate::accounts::Profile, Vec<Model>, Instant)>,
-    generation: std::collections::HashMap<(Kind, crate::accounts::Profile), u64>,
+    flights: std::collections::HashMap<(Kind, Profile), Flight>,
+    installations: Option<(Instant, Vec<Kind>)>,
 }
 fn cache() -> &'static Mutex<CatalogCache> {
     static CACHE: OnceLock<Mutex<CatalogCache>> = OnceLock::new();
@@ -217,23 +221,13 @@ fn fresh_for(kind: Kind) -> Duration {
 /// A CLI update changes every account's catalog for that provider.
 pub fn invalidate_all(kind: Kind) {
     let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
-    // Bump fetches still in flight too, so none stores a pre-update catalog.
-    let accounts: Vec<_> = cache
-        .entries
-        .iter()
-        .map(|(k, profile, ..)| (*k, profile))
-        .chain(cache.generation.keys().map(|(k, profile)| (*k, profile)))
-        .filter(|(k, _)| *k == kind)
-        .map(|(_, profile)| profile.clone())
-        .collect();
-    for account in accounts {
-        *cache.generation.entry((kind, account)).or_default() += 1;
-    }
+    cache.installations = None;
+    cache.flights.retain(|(k, _), _| *k != kind);
     cache.entries.retain(|(k, ..)| *k != kind);
 }
 pub fn invalidate(kind: Kind, account: &crate::accounts::Profile) {
     let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
-    *cache.generation.entry((kind, account.clone())).or_default() += 1;
+    cache.flights.remove(&(kind, account.clone()));
     cache
         .entries
         .retain(|(k, p, _, _)| *k != kind || p != account);
@@ -261,19 +255,80 @@ pub fn models(kind: Kind) -> Result<Vec<Model>, String> {
     models_for(kind, &crate::accounts::Profile::default())
 }
 pub fn models_for(kind: Kind, account: &crate::accounts::Profile) -> Result<Vec<Model>, String> {
-    let cache = cache();
-    let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, _, rows, _)) = guard.entries.iter().find(|(k, profile, _, at)| {
-        *k == kind && profile == account && at.elapsed() < fresh_for(kind)
-    }) {
-        return Ok(rows.clone());
+    load_models(cache(), kind, account, || fetch_models(kind, account))
+}
+
+/// Share concurrent requests without holding the cache lock while running a CLI.
+/// Invalidating a profile detaches its flight, even on the first cold fetch.
+fn load_models(
+    store: &Mutex<CatalogCache>,
+    kind: Kind,
+    account: &Profile,
+    fetch: impl FnOnce() -> Result<Vec<Model>, String>,
+) -> Result<Vec<Model>, String> {
+    let key = (kind, account.clone());
+    let flight = {
+        let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, _, rows, _)) = guard.entries.iter().find(|(k, profile, _, at)| {
+            *k == kind && profile == account && at.elapsed() < fresh_for(kind)
+        }) {
+            return Ok(rows.clone());
+        }
+        guard.flights.entry(key.clone()).or_default().clone()
+    };
+    flight
+        .get_or_init(|| {
+            let result = fetch();
+            let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+            if !guard
+                .flights
+                .get(&key)
+                .is_some_and(|active| Arc::ptr_eq(active, &flight))
+            {
+                return Err("Model discovery was invalidated".into());
+            }
+            guard.flights.remove(&key);
+            if let Ok(rows) = &result {
+                guard
+                    .entries
+                    .retain(|(k, profile, _, _)| *k != kind || profile != account);
+                guard
+                    .entries
+                    .push((kind, account.clone(), rows.clone(), Instant::now()));
+            }
+            result
+        })
+        .clone()
+}
+
+/// Reuse an expired local snapshot while refreshing it in the background.
+pub fn installation_snapshot() -> Option<(Vec<Kind>, bool)> {
+    let guard = cache().lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .installations
+        .as_ref()
+        .map(|(at, missing)| (missing.clone(), at.elapsed() < Duration::from_secs(30)))
+}
+
+/// Worker only. Serialize filesystem scans independently of model probes.
+pub fn missing_providers() -> Vec<Kind> {
+    static SCAN: Mutex<()> = Mutex::new(());
+    let _scan = SCAN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((missing, true)) = installation_snapshot() {
+        return missing;
     }
-    let generation = guard
-        .generation
-        .get(&(kind, account.clone()))
-        .copied()
-        .unwrap_or(0);
-    drop(guard);
+    let missing: Vec<_> = Kind::ALL
+        .into_iter()
+        .filter(|kind| provider::resolve(*kind).is_none())
+        .collect();
+    cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .installations = Some((Instant::now(), missing.clone()));
+    missing
+}
+
+fn fetch_models(kind: Kind, account: &Profile) -> Result<Vec<Model>, String> {
     let value = if kind == Kind::Fx {
         cli_json(kind, &["models", "--json"])?
     } else if kind.is_acp() || kind.is_pi() {
@@ -383,21 +438,6 @@ pub fn models_for(kind: Kind, account: &crate::accounts::Profile) -> Result<Vec<
     }
     if models.is_empty() {
         return Err(format!("{} returned an empty model catalog", kind.label()));
-    }
-    let mut cache = cache.lock().unwrap();
-    if cache
-        .generation
-        .get(&(kind, account.clone()))
-        .copied()
-        .unwrap_or(0)
-        == generation
-    {
-        cache
-            .entries
-            .retain(|(k, profile, _, _)| *k != kind || profile != account);
-        cache
-            .entries
-            .push((kind, account.clone(), models.clone(), Instant::now()));
     }
     Ok(models)
 }
@@ -749,18 +789,20 @@ fn query_provider(
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     let (tx, rx) = mpsc::sync_channel(8);
-    let reader = thread::spawn(move || loop {
-        let mut line = Vec::new();
-        match stdout
-            .by_ref()
-            .take((CATALOG_BYTES + 1) as u64)
-            .read_until(b'\n', &mut line)
-        {
-            Ok(0) | Err(_) => break,
-            Ok(_) if line.len() > CATALOG_BYTES => break,
-            Ok(_) => {
-                if tx.send(line).is_err() {
-                    break;
+    let reader = thread::spawn(move || {
+        loop {
+            let mut line = Vec::new();
+            match stdout
+                .by_ref()
+                .take((CATALOG_BYTES + 1) as u64)
+                .read_until(b'\n', &mut line)
+            {
+                Ok(0) | Err(_) => break,
+                Ok(_) if line.len() > CATALOG_BYTES => break,
+                Ok(_) => {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
                 }
             }
         }
@@ -891,6 +933,59 @@ fn query_provider(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simultaneous_probes_share_one_result_without_blocking_other_profiles() {
+        let store = Mutex::new(CatalogCache::default());
+        let profile = Profile::default();
+        let ready = std::sync::Barrier::new(2);
+        thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                load_models(&store, Kind::Pi, &profile, || {
+                    ready.wait();
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    loop {
+                        let readers = Arc::strong_count(
+                            &store.lock().unwrap().flights[&(Kind::Pi, profile.clone())],
+                        );
+                        if readers >= 3 {
+                            break;
+                        }
+                        assert!(Instant::now() < deadline);
+                        thread::yield_now();
+                    }
+                    Ok(vec![model("first", "first")])
+                })
+            });
+            ready.wait();
+            let other = Profile {
+                id: "other".into(),
+                root: None,
+            };
+            assert!(load_models(&store, Kind::Pi, &other, || Err("offline".into())).is_err());
+            assert!(load_models(&store, Kind::Pi, &other, || Ok(vec![])).is_ok());
+            let second =
+                load_models(&store, Kind::Pi, &profile, || panic!("duplicate probe")).unwrap();
+            assert_eq!(second[0].id, first.join().unwrap().unwrap()[0].id);
+            assert_eq!(
+                load_models(&store, Kind::Pi, &profile, || panic!("missed cache")).unwrap()[0].id,
+                "first"
+            );
+        });
+    }
+
+    #[test]
+    fn invalidation_rejects_an_older_first_probe_even_after_refresh() {
+        let store = Mutex::new(CatalogCache::default());
+        let profile = Profile::default();
+        let old = load_models(&store, Kind::Pi, &profile, || {
+            store.lock().unwrap().flights.clear();
+            load_models(&store, Kind::Pi, &profile, || Ok(vec![model("new", "new")]))?;
+            Ok(vec![model("old", "old")])
+        });
+        assert!(old.is_err());
+        assert_eq!(store.lock().unwrap().entries[0].2[0].id, "new");
+    }
 
     #[test]
     fn cached_catalogs_are_account_scoped_and_invalidated_together() {

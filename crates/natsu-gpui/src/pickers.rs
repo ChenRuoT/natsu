@@ -616,25 +616,22 @@ impl ModelList {
         if cfg!(test) || self.remote_project.is_some() {
             return;
         }
-        let work = cx.background_executor().spawn(async move {
-            Kind::ALL
-                .into_iter()
-                .filter(|kind| natsu_core::provider::resolve(*kind).is_none())
-                .collect::<Vec<_>>()
-        });
+        if let Some((missing, fresh)) = catalog::installation_snapshot() {
+            self.apply_missing(missing);
+            if fresh {
+                return;
+            }
+        }
+        let work = cx
+            .background_executor()
+            .spawn(async { catalog::missing_providers() });
         cx.spawn(async move |this, cx| {
             let missing = work.await;
             let _ = this.update(cx, |this, cx| {
-                for kind in missing {
-                    if !this.missing.contains(&kind) {
-                        this.missing.push(kind);
-                    }
-                }
-                if let ModelTab::Harness(selected) = this.tab
-                    && selected != this.provider
-                    && this.missing.contains(&selected)
-                {
-                    this.tab = ModelTab::Harness(this.provider);
+                let previous = this.tab;
+                this.apply_missing(missing);
+                if this.tab != previous {
+                    this.discover(this.provider, cx);
                 }
                 if this.query(cx).is_empty() {
                     this.highlighted = this.current_index(cx);
@@ -644,6 +641,16 @@ impl ModelList {
         })
         .detach();
     }
+    fn apply_missing(&mut self, missing: Vec<Kind>) {
+        self.missing = missing;
+        if let ModelTab::Harness(selected) = self.tab
+            && selected != self.provider
+            && self.missing.contains(&selected)
+        {
+            self.tab = ModelTab::Harness(self.provider);
+        }
+    }
+
     fn discover(&mut self, kind: Kind, cx: &mut Context<Self>) {
         if cfg!(test) || self.loading.contains(&kind) {
             return;
@@ -687,10 +694,15 @@ impl ModelList {
             .detach();
             return;
         }
+        let profile = self.profiles.get(&kind).cloned().unwrap_or_default();
+        if let Some(models) = catalog::cached_models_for(kind, &profile) {
+            self.catalogs.retain(|(k, _)| *k != kind);
+            self.catalogs.push((kind, models));
+            self.highlighted = self.current_index(cx);
+        }
         self.loading.push(kind);
         self.errors.retain(|(k, _)| *k != kind);
         let work = cx.background_executor().spawn({
-            let profile = self.profiles.get(&kind).cloned().unwrap_or_default();
             async move {
                 let result = catalog::models_for(kind, &profile);
                 // Missing is a fact about the binary, not about the message it
