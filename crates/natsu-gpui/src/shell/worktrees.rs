@@ -5,6 +5,51 @@ use crate::worktree_switcher::{Event, TabSession, WorktreeFocus, WorktreeSwitche
 use natsu_core::files::path_key;
 
 impl Shell {
+    /// Build only on demand. The shell already has archive summaries and the
+    /// small saved metadata rows even when no Conversation has been restored.
+    pub(super) fn workspace_preview(
+        &self,
+        cx: &App,
+    ) -> Vec<crate::worktree_switcher::PreviewSession> {
+        let mut sessions = Vec::new();
+        for &id in &self.order {
+            if self.sidebar_hidden_sessions.contains(&id)
+                || !self.session_summaries.contains_key(&id)
+            {
+                continue;
+            }
+            let view = self.session_metadata(id, cx);
+            let summary = view.summary;
+            if summary.cwd.starts_with("remote://") {
+                continue;
+            }
+            let saved = self.session_details.get(&id);
+            let live = self.sessions.get(&id).map(|v| &v.read(cx).settings);
+            let removed = live
+                .map(|v| v.worktree_removed)
+                .unwrap_or_else(|| saved.is_some_and(|d| d.worktree_removed));
+            let path = live
+                .and_then(|v| v.worktree_cwd.clone())
+                .or_else(|| self.session_worktrees.get(&id).cloned().flatten())
+                .or_else(|| saved.and_then(|d| d.worktree_cwd.clone()))
+                .unwrap_or_else(|| summary.cwd.clone());
+            sessions.push(crate::worktree_switcher::PreviewSession {
+                title: view.display_title(),
+                provider: summary.provider.clone(),
+                path,
+                project: summary.cwd.clone(),
+                branch: saved.and_then(|d| d.branch.clone()),
+                model: saved.and_then(|d| d.model.clone()),
+                archived: summary.archived,
+                removed,
+                current: self.workspace.active == Some(id),
+                busy: view.busy,
+                waiting: view.needs_approval(),
+            });
+        }
+        sessions
+    }
+
     pub(super) fn working_copy(&self) -> &str {
         self.worktree_focus
             .get(&self.workspace.project)
@@ -96,9 +141,15 @@ impl Shell {
                 cx,
             )
         });
-        events.push(
-            cx.subscribe_in(&view, window, move |this, _, event: &Event, window, cx| {
+        events.push(cx.subscribe_in(
+            &view,
+            window,
+            move |this, picker, event: &Event, window, cx| {
                 match event {
+                    Event::Preview => {
+                        let sessions = this.workspace_preview(cx);
+                        picker.update(cx, |view, cx| view.show_preview(sessions, cx));
+                    }
                     Event::Metadata(paths) => {
                         for (id, path) in paths {
                             this.session_worktrees.insert(*id, path.clone());
@@ -122,8 +173,8 @@ impl Shell {
                     }
                 }
                 cx.notify();
-            }),
-        );
+            },
+        ));
         Flyout {
             focus: Some(view.read(cx).focus(cx)),
             view: view.into(),

@@ -32,7 +32,51 @@ pub(crate) struct TabSession {
     pub workspace: Option<String>,
     pub busy: bool,
 }
+pub(crate) struct PreviewSession {
+    pub title: String,
+    pub provider: String,
+    pub path: String,
+    pub project: String,
+    pub branch: Option<String>,
+    pub model: Option<String>,
+    pub archived: bool,
+    pub removed: bool,
+    pub current: bool,
+    pub busy: bool,
+    pub waiting: bool,
+}
+
+impl PreviewSession {
+    fn checkout(&self, state: &Snapshot) -> Option<usize> {
+        if self.removed {
+            return None;
+        }
+        state
+            .worktrees
+            .iter()
+            .enumerate()
+            .filter(|(_, tree)| natsu_core::files::is_equal_or_inside(&self.path, &tree.path))
+            .max_by_key(|(_, tree)| tree.path.len())
+            .filter(|(_, tree)| !tree.missing)
+            .map(|(index, _)| index)
+    }
+
+    fn matches(&self, query: &str) -> bool {
+        query.is_empty()
+            || [
+                self.title.as_str(),
+                &self.path,
+                &self.provider,
+                self.branch.as_deref().unwrap_or_default(),
+                self.model.as_deref().unwrap_or_default(),
+            ]
+            .iter()
+            .any(|field| field.to_lowercase().contains(query))
+    }
+}
+
 pub(crate) enum Event {
+    Preview,
     Selected(Option<WorktreeFocus>),
     Metadata(Vec<(i64, Option<String>)>),
     Dismissed,
@@ -145,6 +189,9 @@ pub(crate) struct WorktreeSwitcher {
     load_error: Option<String>,
     error: Option<String>,
     tabs: HashMap<String, Tabs>,
+    preview: Option<Vec<PreviewSession>>,
+    show_archived: bool,
+    preview_limit: usize,
     _changed: Subscription,
 }
 impl EventEmitter<Event> for WorktreeSwitcher {}
@@ -169,6 +216,7 @@ impl WorktreeSwitcher {
         });
         let changed = cx.subscribe(&search, |this, _, _: &input::Changed, cx| {
             this.active = 0;
+            this.preview_limit = 40;
             this.scroll.scroll_to_item(0);
             this.error = None;
             cx.notify();
@@ -232,6 +280,9 @@ impl WorktreeSwitcher {
             load_error: None,
             error: None,
             tabs,
+            preview: None,
+            show_archived: false,
+            preview_limit: 40,
             _changed: changed,
         }
     }
@@ -242,13 +293,14 @@ impl WorktreeSwitcher {
         self.search.read(cx).content.trim().to_owned()
     }
     fn can_create(&self, cx: &gpui::App) -> bool {
-        self.state.is_some()
+        self.preview.is_none()
+            && self.state.is_some()
             && self.load_error.is_none()
             && !self.query(cx).is_empty()
             && rows(&self.cwd, self.state.as_ref(), &self.query(cx)).is_empty()
     }
     fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
-        if self.creating {
+        if self.creating || self.preview.is_some() {
             return;
         }
         let count = rows(&self.cwd, self.state.as_ref(), &self.query(cx)).len();
@@ -260,7 +312,7 @@ impl WorktreeSwitcher {
         cx.notify();
     }
     fn pick(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.creating {
+        if self.creating || self.preview.is_some() {
             return;
         }
         if let Some(row) = rows(&self.cwd, self.state.as_ref(), &self.query(cx)).get(index) {
@@ -301,10 +353,168 @@ impl WorktreeSwitcher {
         cx.notify();
     }
 }
+impl WorktreeSwitcher {
+    pub(crate) fn show_preview(&mut self, sessions: Vec<PreviewSession>, cx: &mut Context<Self>) {
+        self.preview = Some(sessions);
+        self.scroll.scroll_to_item(0);
+        cx.notify();
+    }
+
+    fn preview_groups(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let (Some(sessions), Some(state)) = (&self.preview, &self.state) else {
+            return Vec::new();
+        };
+        let query = self.query(cx).to_lowercase();
+        let trees = &state.worktrees;
+        let mut groups = vec![Vec::new(); trees.len() + 1];
+        for session in sessions {
+            if let Some(ix) = session.checkout(state) {
+                groups[ix].push(session);
+            } else if trees
+                .iter()
+                .any(|tree| natsu_core::files::is_equal_or_inside(&session.project, &tree.path))
+            {
+                groups[trees.len()].push(session);
+            }
+        }
+        let mut result = Vec::new();
+        let mut left = self.preview_limit;
+        let mut more = false;
+        for (ix, group) in groups.into_iter().enumerate() {
+            let (label, path) = if let Some(tree) = trees.get(ix) {
+                if tree.missing {
+                    continue;
+                }
+                (
+                    tree.branch.clone().unwrap_or_else(|| {
+                        tr_fmt(
+                            "Detached {head}",
+                            &[("head", &tree.head.chars().take(7).collect::<String>())],
+                        )
+                    }),
+                    tree.path.clone(),
+                )
+            } else {
+                if group.is_empty() {
+                    continue;
+                }
+                (tr("Unavailable working copies").to_owned(), String::new())
+            };
+            let tree_matches = query.is_empty()
+                || label.to_lowercase().contains(&query)
+                || path.to_lowercase().contains(&query);
+            if !tree_matches && !group.iter().any(|s| s.matches(&query)) {
+                continue;
+            }
+            let archived = group.iter().filter(|s| s.archived).count();
+            let counts = tr_fmt(
+                "{active} active · {archived} archived",
+                &[
+                    ("active", &(group.len() - archived)),
+                    ("archived", &archived),
+                ],
+            );
+            let mut card = div()
+                .flex_shrink_0()
+                .flex()
+                .flex_col()
+                .p_2()
+                .gap_1()
+                .border_b_1()
+                .border_color(content(0.08))
+                .text_size(px(12.))
+                .child(div().text_color(accent_color()).child(label))
+                .when(!path.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(content(0.6))
+                            .child(path),
+                    )
+                })
+                .child(div().text_color(content(0.6)).child(counts));
+            for session in group {
+                if (session.archived && !self.show_archived && query.is_empty())
+                    || (!tree_matches && !session.matches(&query))
+                {
+                    continue;
+                }
+                if left == 0 {
+                    more = true;
+                    break;
+                }
+                left -= 1;
+                let mut tags = vec![session.provider.clone()];
+                if let Some(model) = &session.model {
+                    tags.push(model.clone());
+                }
+                if let Some(branch) = &session.branch {
+                    tags.push(tr_fmt("Recorded branch: {branch}", &[("branch", branch)]));
+                }
+                if session.archived {
+                    tags.push(tr("Archived").to_owned());
+                }
+                if session.waiting {
+                    tags.push(tr("Waiting for approval").to_owned());
+                } else if session.busy {
+                    tags.push(tr("Working").to_owned());
+                }
+                if ix == trees.len() {
+                    tags.push(session.path.clone());
+                }
+                card = card.child(
+                    div()
+                        .pl_2()
+                        .border_l_1()
+                        .border_color(if session.current {
+                            accent_color()
+                        } else {
+                            content(0.14)
+                        })
+                        .child(div().child(session.title.clone()))
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .text_color(content(0.6))
+                                .child(tags.join(" · ")),
+                        ),
+                );
+            }
+            result.push(card.into_any_element());
+        }
+        if result.is_empty() {
+            result.push(
+                div()
+                    .p_2()
+                    .child(tr("No matching working copies"))
+                    .into_any_element(),
+            );
+        }
+        if more {
+            result.push(
+                div()
+                    .id("map-more")
+                    .role(Role::Button)
+                    .cursor_pointer()
+                    .p_2()
+                    .text_size(px(12.))
+                    .child(tr("Show more sessions"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.preview_limit += 40;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        result
+    }
+}
 impl Render for WorktreeSwitcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = rows(&self.cwd, self.state.as_ref(), &self.query(cx));
-        let empty = rows.is_empty();
+        let preview = self.preview.is_some();
+        let empty = !preview && rows.is_empty();
+        let rows = if preview { Vec::new() } else { rows };
         let can_create = self.can_create(cx);
         div()
             .id("worktree-switcher")
@@ -363,6 +573,59 @@ impl Render for WorktreeSwitcher {
                             .child(self.search.clone()),
                     ),
             )
+            .when(
+                self.state.as_ref().is_some_and(|s| !s.worktrees.is_empty())
+                    && !self.creating
+                    && self.load_error.is_none(),
+                |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .justify_between()
+                            .px_3()
+                            .py_2()
+                            .text_size(px(12.))
+                            .child(
+                                div()
+                                    .id("workspace-map")
+                                    .role(Role::Button)
+                                    .cursor_pointer()
+                                    .text_color(accent_color())
+                                    .child(if preview {
+                                        tr("Back to switcher")
+                                    } else {
+                                        tr("View workspace map")
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if this.preview.take().is_none() {
+                                            cx.emit(Event::Preview);
+                                        }
+                                        this.scroll.scroll_to_item(0);
+                                        cx.notify();
+                                    })),
+                            )
+                            .when(preview && self.query(cx).is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .id("map-archives")
+                                        .role(Role::Button)
+                                        .cursor_pointer()
+                                        .child(if self.show_archived {
+                                            tr("Hide archived")
+                                        } else {
+                                            tr("Show archived")
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.show_archived = !this.show_archived;
+                                            cx.notify();
+                                        })),
+                                )
+                            }),
+                    )
+                },
+            )
             .child(
                 div()
                     .id("worktree-switcher-list")
@@ -389,6 +652,7 @@ impl Render for WorktreeSwitcher {
                                 .child(tr("Loading working copies…")),
                         )
                     })
+                    .children(self.preview_groups(cx))
                     .children(rows.into_iter().enumerate().map(|(index, row)| {
                         let selected = if row.all {
                             self.focused.is_none()
@@ -612,6 +876,31 @@ mod tests {
             ],
             ..Default::default()
         }
+    }
+    #[test]
+    fn archived_history_matches_the_saved_branch_and_never_reattaches_on_path_reuse() {
+        let state = snapshot();
+        let mut session = PreviewSession {
+            title: "Review".into(),
+            provider: "codex".into(),
+            project: "/repo/project".into(),
+            path: "/repo/project-worktrees/feature/sub".into(),
+            archived: true,
+            removed: false,
+            branch: Some("OLD/topic".into()),
+            model: None,
+            busy: false,
+            waiting: false,
+            current: false,
+        };
+        assert_eq!(session.checkout(&state), Some(1));
+        assert!(session.matches("old/topic"));
+        assert!(!session.matches("other"));
+        session.removed = true;
+        assert_eq!(session.checkout(&state), None);
+        session.removed = false;
+        session.path = "/repo/project-worktrees/gone".into();
+        assert_eq!(session.checkout(&state), None);
     }
     #[test]
     fn rows_match_the_react_main_entry_filter_and_detached_names() {

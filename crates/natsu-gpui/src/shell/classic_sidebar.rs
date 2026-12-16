@@ -856,32 +856,40 @@ impl Shell {
             )
         });
         let observed_project = project.clone();
-        let events = cx.subscribe_in(&view, window, move |this, _, event: &Event, window, cx| {
-            match event {
-                Event::Metadata(paths) => {
-                    for (id, path) in paths {
-                        this.session_worktrees.insert(*id, path.clone());
-                        if let Some(session) = this.sessions.get(id) {
-                            let path = session.update(cx, |session, cx| {
-                                session.restore_worktree(path.clone(), None, cx)
-                            });
-                            this.session_worktrees.insert(*id, path);
-                        }
+        let events = cx.subscribe_in(
+            &view,
+            window,
+            move |this, picker, event: &Event, window, cx| {
+                match event {
+                    Event::Preview => {
+                        let sessions = this.workspace_preview(cx);
+                        picker.update(cx, |view, cx| view.show_preview(sessions, cx));
                     }
-                    this.sync_git(cx);
-                    this.invalidate_chrome(cx);
+                    Event::Metadata(paths) => {
+                        for (id, path) in paths {
+                            this.session_worktrees.insert(*id, path.clone());
+                            if let Some(session) = this.sessions.get(id) {
+                                let path = session.update(cx, |session, cx| {
+                                    session.restore_worktree(path.clone(), None, cx)
+                                });
+                                this.session_worktrees.insert(*id, path);
+                            }
+                        }
+                        this.sync_git(cx);
+                        this.invalidate_chrome(cx);
+                    }
+                    Event::Selected(focus) if this.workspace.project == observed_project => {
+                        this.classic_worktree_picker = None;
+                        this.select_worktree(focus.clone(), window, cx);
+                        this.notify_sidebar(cx);
+                    }
+                    Event::Selected(_) | Event::Dismissed => {
+                        this.close_classic_worktree_picker(window, cx);
+                    }
                 }
-                Event::Selected(focus) if this.workspace.project == observed_project => {
-                    this.classic_worktree_picker = None;
-                    this.select_worktree(focus.clone(), window, cx);
-                    this.notify_sidebar(cx);
-                }
-                Event::Selected(_) | Event::Dismissed => {
-                    this.close_classic_worktree_picker(window, cx);
-                }
-            }
-            cx.notify();
-        });
+                cx.notify();
+            },
+        );
         let restore = window.focused(cx);
         window.focus(&view.read(cx).focus(cx), cx);
         self.classic_worktree_picker = Some(WorktreePicker {
