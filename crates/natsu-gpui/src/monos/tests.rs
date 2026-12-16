@@ -2820,3 +2820,34 @@ fn completion_report_flags_a_child_stopped_before_a_restart(cx: &mut TestAppCont
         );
     });
 }
+
+#[gpui::test]
+fn outbox_failed_rows_are_retryable_without_blocking_later_sends(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    s.manager.update(cx, |m, _| {
+        let row = |id: &str, internal, error| Message {
+            id: id.into(),
+            text: id.into(),
+            sent_at: None,
+            internal,
+            error,
+            attachments: Vec::new(),
+        };
+        m.roster.get_mut(&s.id).unwrap().outbox = vec![
+            row("failed", false, Some("offline".into())),
+            row("report", true, None),
+            row("user", false, None),
+        ];
+        m.persisted_messages
+            .extend(["failed".to_owned(), "user".to_owned()]);
+        // A pending write must still hold the queue even if later rows are durable.
+        assert!(m.next_outbox_message(&s.id, false).is_none());
+        assert_eq!(m.next_outbox_message(&s.id, true).unwrap().id, "user");
+        m.persisted_messages.insert("report".into());
+        assert_eq!(m.next_outbox_message(&s.id, false).unwrap().id, "report");
+        let failed = &mut m.roster.get_mut(&s.id).unwrap().outbox[0];
+        assert_eq!(failed.error.as_deref(), Some("offline"));
+        failed.error = None;
+        assert_eq!(m.next_outbox_message(&s.id, false).unwrap().id, "failed");
+    });
+}

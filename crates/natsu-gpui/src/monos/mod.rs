@@ -966,6 +966,14 @@ impl Monos {
             self.dispatch(id, cx);
         }
     }
+    fn next_outbox_message(&self, id: &str, busy: bool) -> Option<&Message> {
+        self.roster
+            .get(id)?
+            .outbox
+            .iter()
+            .find(|message| !busy || !message.internal)
+            .filter(|m| m.error.is_none() && self.persisted_messages.contains(&m.id))
+    }
     fn dispatch(&mut self, id: &str, cx: &mut Context<Self>) {
         let delivered = self
             .chats
@@ -1043,13 +1051,7 @@ impl Monos {
             return;
         };
         let busy = view.read(cx).busy;
-        let Some(message) = self
-            .roster
-            .get(id)
-            .and_then(|m| m.outbox.iter().find(|message| !busy || !message.internal))
-            .cloned()
-            .filter(|m| m.error.is_none() && self.persisted_messages.contains(&m.id))
-        else {
+        let Some(message) = self.next_outbox_message(id, busy).cloned() else {
             return;
         };
         if view.update(cx, |v, cx| v.mono_dispatch(&message, cx)) && !busy {
