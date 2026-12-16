@@ -25,6 +25,37 @@ pub struct FileDiff {
     pub too_large: bool,
 }
 
+/// Pick the editor baseline for one file. Only a staged-only change uses
+/// HEAD. Mixed changes compare the working copy with the index.
+pub fn editor_staged_only(cwd: &Path, relative: &str) -> Result<bool, String> {
+    if remote_workspace::is_remote(cwd) {
+        return Ok(diff_files(cwd)?
+            .files
+            .iter()
+            .any(|f| f.relative == relative && f.staged && !f.unstaged));
+    }
+    let root = expand_home(cwd);
+    let path = resolve_repo_path(&root, relative)?;
+    let status = git_output(
+        &root,
+        &[
+            "--literal-pathspecs",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--no-renames",
+            "--untracked-files=no",
+            "--",
+            &path,
+        ],
+    )
+    .ok_or("Could not read Git status")?;
+    Ok(matches!(
+        status.as_slice(),
+        [b'M' | b'A' | b'D' | b'T', b' ', ..]
+    ))
+}
+
 /// Changed files and counts, without the branch and upstream reads.
 pub fn diff_files(cwd: &Path) -> Result<DiffIndex, String> {
     if remote_workspace::is_remote(cwd) {
