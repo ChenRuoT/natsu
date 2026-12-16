@@ -971,8 +971,10 @@ impl Monos {
             .get(id)?
             .outbox
             .iter()
-            .find(|message| !busy || !message.internal)
-            .filter(|m| m.error.is_none() && self.persisted_messages.contains(&m.id))
+            // Failed rows wait for Retry or Discard. Stop at the first eligible
+            // row even while its save is pending so later rows cannot pass it.
+            .find(|message| message.error.is_none() && (!busy || !message.internal))
+            .filter(|m| self.persisted_messages.contains(&m.id))
     }
     fn dispatch(&mut self, id: &str, cx: &mut Context<Self>) {
         let delivered = self
