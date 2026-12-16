@@ -41,8 +41,21 @@ fn capture_output(
     cwd: &Path,
     timeout: Duration,
 ) -> Result<(String, String), String> {
+    capture_for_profile(binary, args, cwd, timeout, None)
+}
+
+pub(crate) fn capture_for_profile(
+    binary: &Path,
+    args: &[String],
+    cwd: &Path,
+    timeout: Duration,
+    profile: Option<&crate::accounts::Profile>,
+) -> Result<(String, String), String> {
     let mut command = Command::new(binary);
     crate::scm::shell::apply_gui_env(&mut command);
+    if let Some(profile) = profile {
+        profile.apply(Kind::Claude, &mut command)?;
+    }
     command
         .args(args)
         .current_dir(cwd)
