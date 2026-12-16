@@ -621,7 +621,6 @@ fn setup_with(cx: &mut TestAppContext, open: impl FnOnce(&std::path::Path) -> St
     }
 }
 
-
 #[gpui::test]
 fn mono_switch_updates_inherited_model_before_save_completes(cx: &mut TestAppContext) {
     let s = setup(cx);
@@ -629,7 +628,13 @@ fn mono_switch_updates_inherited_model_before_save_completes(cx: &mut TestAppCon
         m.chats[&s.id].update(cx, |chat, cx| {
             chat.settings.model = Some("old".into());
             for model in [Some("new".to_owned()), None] {
-                chat.mono_config(natsu_core::provider::Kind::Claude, model.clone(), Default::default(), cx).unwrap();
+                chat.mono_config(
+                    natsu_core::provider::Kind::Claude,
+                    model.clone(),
+                    Default::default(),
+                    cx,
+                )
+                .unwrap();
                 // Both the scheduler and sessions.start clone this live snapshot.
                 assert_eq!(chat.settings.model, model);
             }
