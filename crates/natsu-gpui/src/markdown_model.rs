@@ -743,6 +743,37 @@ mod note_break_tests {
     use super::*;
 
     #[test]
+    fn currency_pairs_preserve_dollars_alongside_math() {
+        for text in [
+            "Costs $1,000 and ($7,800).",
+            "$1-$2",
+            "Prices $20 and $30",
+            "$1.50?$2.75",
+        ] {
+            let tree = parse_full(text);
+            let Block::Paragraph { runs } = &tree.blocks[0].block else {
+                panic!()
+            };
+            assert_eq!(
+                runs.iter().map(|r| r.text.as_str()).collect::<String>(),
+                text
+            );
+            assert!(runs.iter().all(|r| !r.style.math));
+        }
+        let tree = parse_full(r"Range $1-$2 and $x+y$, $2x$, $1-2$ and $\alpha$.");
+        let Block::Paragraph { runs } = &tree.blocks[0].block else {
+            panic!()
+        };
+        assert_eq!(
+            runs.iter()
+                .filter(|r| r.style.math)
+                .map(|r| r.text.as_str())
+                .collect::<Vec<_>>(),
+            ["x+y", "2x", "1-2", r"\alpha"]
+        );
+    }
+
+    #[test]
     fn notes_preserve_prose_breaks_without_changing_chat_or_code() {
         fn prose(tree: &BlockTree) -> String {
             let Block::Paragraph { runs } = &tree.blocks[0].block else {
