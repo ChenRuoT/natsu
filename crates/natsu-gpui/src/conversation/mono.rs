@@ -547,9 +547,6 @@ impl Conversation {
             self.summary.provider_id = None;
             self.catalog.clear();
         }
-        // Child sessions and habits inherit the live settings before the
-        // asynchronous save finishes, including a return to the default.
-        self.settings.model = model.clone();
         self.model = model;
         self.settings.effort = super::preferred_effort(provider.id(), cx);
         self.settings.fast = false;

@@ -2055,8 +2055,10 @@ impl Conversation {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos() as u64;
-        let mut settings = self.settings.clone();
-        settings.model = self.model.clone();
+        // The Mono settings dialog and the composer picker both save here.
+        // Children and habits inherit the live snapshot before persistence.
+        self.settings.model.clone_from(&self.model);
+        let settings = self.settings.clone();
         let store = self.store.clone();
         let id = self.summary.id;
         let provider = self.summary.provider.clone();
@@ -4824,6 +4826,19 @@ mod menu_tests {
     }
 
     #[gpui::test]
+    fn composer_model_pick_updates_inheritance_before_persistence(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        window
+            .update(cx, |c, _, cx| {
+                for model in [Some("sonnet".to_owned()), None] {
+                    c.apply_model_pick(&ModelPicked(Kind::Claude, model.clone()), cx);
+                    assert_eq!(c.settings.model, model);
+                }
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
     fn model_menu_picks_by_keyboard_and_returns_focus(cx: &mut TestAppContext) {
         let window = conversation(cx);
         open(window, ComposerMenu::Model, cx);
@@ -4839,6 +4854,7 @@ mod menu_tests {
             .update(cx, |c, _, _| {
                 assert!(c.menu.is_none());
                 assert_eq!(c.model.as_deref(), Some("sonnet"));
+                assert_eq!(c.settings.model, c.model);
                 // The pill drops the catalog's "Claude " prefix, as React's does.
                 assert_eq!(c.model_label(), "Sonnet");
             })
