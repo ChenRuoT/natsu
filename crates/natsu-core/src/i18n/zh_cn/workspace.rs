@@ -1,6 +1,13 @@
 //! Chinese text for the workspace screens, keyed by the exact English text.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("Show more sessions", "显示更多会话"),
+    ("View workspace map", "查看工作区地图"),
+    ("Back to switcher", "返回切换列表"),
+    ("Hide archived", "隐藏归档"),
+    ("Unavailable working copies", "不可用的工作副本"),
+    ("Recorded branch: {branch}", "记录的分支：{branch}"),
+    ("{active} active · {archived} archived", "{active} 个未归档 · {archived} 个已归档"),
     ("Filter inbox", "筛选收件箱"),
     ("Instance URL", "实例地址"),
     ("Email", "邮箱"),
