@@ -1346,7 +1346,12 @@ impl Monos {
         self.roster
             .monos
             .iter()
-            .filter(|m| m.heartbeat_minutes > 0 && m.session_id.is_some() && m.outbox.is_empty())
+            .filter(|m| {
+                m.heartbeat_minutes > 0
+                    && m.session_id.is_some()
+                    && m.outbox.is_empty()
+                    && !self.legacy_conflicts.contains(&m.id)
+            })
             .filter(|m| !self.chats.get(&m.id).is_some_and(|v| v.read(cx).busy))
             .filter(|m| !self.inflight.contains_key(&m.id))
             .map(|m| HeartbeatCandidate {
@@ -1375,7 +1380,7 @@ impl Monos {
         self.check_habits(cx);
         cx.notify();
     }
-    fn check_habits(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn check_habits(&mut self, cx: &mut Context<Self>) {
         let now = now_ms();
         if let Some(id) = self.active.clone() {
             self.refresh_work(&id, cx);
@@ -1435,7 +1440,13 @@ impl Monos {
         }
         self.scheduling = true;
         let root = self.root.clone();
-        let ids: Vec<_> = self.roster.monos.iter().map(|m| m.id.clone()).collect();
+        let ids: Vec<_> = self
+            .roster
+            .monos
+            .iter()
+            .filter(|m| !self.legacy_conflicts.contains(&m.id))
+            .map(|m| m.id.clone())
+            .collect();
         let beats = self.heartbeat_candidates(cx);
         let store = self.store.clone();
         let work = cx.background_executor().spawn(async move {
