@@ -2,6 +2,7 @@
 use super::files;
 use chrono::{DateTime, Datelike, Duration, Local, Timelike};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::path::Path;
 pub const MAX: usize = 20;
 pub const GRACE_MS: u64 = 2 * 60 * 60 * 1000;
@@ -102,7 +103,7 @@ impl Schedule {
         Err("No next habit run found".into())
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Habit {
     pub id: String,
@@ -130,7 +131,7 @@ pub struct Habit {
 fn yes() -> bool {
     true
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     pub at: u64,
@@ -192,40 +193,106 @@ pub fn load(root: &Path, id: &str) -> Result<Vec<Habit>, String> {
     parse(file.text.as_deref())
 }
 fn parse(text: Option<&str>) -> Result<Vec<Habit>, String> {
-    let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
-        return Ok(Vec::new());
-    };
-    let values: Vec<serde_json::Value> =
-        serde_json::from_str(text).map_err(|e| format!("Cannot read habits: {e}"))?;
-    Ok(values
-        .into_iter()
-        .filter_map(|mut value| {
-            // The desktop parser accepts each recent run independently. A bad
-            // history item must not make the habit (and its controls) disappear.
-            if let Some(items) = value.get_mut("runs") {
-                let runs: Vec<Run> = items
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|run| serde_json::from_value::<Run>(run.clone()).ok())
-                    .filter(|run| {
-                        ["posted", "quiet", "failed", "interrupted"].contains(&run.outcome.as_str())
-                    })
-                    .take(20)
-                    .collect();
-                *items = serde_json::to_value(runs).ok()?;
-            }
-            serde_json::from_value::<Habit>(value).ok()
-        })
-        .filter(|h| {
-            !h.id.trim().is_empty()
-                && !h.name.trim().is_empty()
-                && !h.instructions.trim().is_empty()
-                && h.schedule.validate().is_ok()
-        })
+    Ok(read_rows(text)?
+        .iter()
+        .filter_map(decode)
         .take(MAX)
         .collect())
 }
+
+fn read_rows(text: Option<&str>) -> Result<Vec<Value>, String> {
+    let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
+        return Ok(Vec::new());
+    };
+    serde_json::from_str(text).map_err(|e| format!("Cannot read habits: {e}"))
+}
+
+fn known_run(value: &Value) -> Option<Run> {
+    let run: Run = serde_json::from_value(value.clone()).ok()?;
+    matches!(
+        run.outcome.as_str(),
+        "posted" | "quiet" | "failed" | "interrupted"
+    )
+    .then_some(run)
+}
+
+fn decode(row: &Value) -> Option<Habit> {
+    let mut value = row.clone();
+    // A bad history item must not hide an otherwise usable habit.
+    if let Some(items) = value.get_mut("runs") {
+        let runs: Vec<_> = items
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(known_run)
+            .take(20)
+            .collect();
+        *items = serde_json::to_value(runs).ok()?;
+    }
+    let h: Habit = serde_json::from_value(value).ok()?;
+    (!h.id.trim().is_empty()
+        && !h.name.trim().is_empty()
+        && !h.instructions.trim().is_empty()
+        && h.schedule.validate().is_ok())
+    .then_some(h)
+}
+
+// Keep the original objects for retained runs, including their extension fields.
+// Only recognized runs count against the history limit.
+fn merge_runs(raw: &Value, runs: &[Run]) -> Result<Value, String> {
+    let mut original: Vec<_> = raw
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| (known_run(v), v))
+        .collect();
+    let mut merged = Vec::new();
+    for run in runs {
+        if let Some(pos) = original.iter().position(|(r, _)| r.as_ref() == Some(run)) {
+            merged.push(original.remove(pos).1.clone());
+        } else {
+            merged.push(serde_json::to_value(run).map_err(|e| e.to_string())?);
+        }
+    }
+    merged.extend(
+        original
+            .into_iter()
+            .filter(|(r, _)| r.is_none())
+            .map(|(_, v)| v.clone()),
+    );
+    Ok(Value::Array(merged))
+}
+
+fn patch_habit(raw: &mut Value, before: &Habit, after: &Habit) -> Result<(), String> {
+    let old = serde_json::to_value(before).map_err(|e| e.to_string())?;
+    let new = serde_json::to_value(after).map_err(|e| e.to_string())?;
+    for (key, value) in new.as_object().ok_or("Expected habit object")? {
+        if old.get(key) == Some(value) {
+            continue;
+        }
+        match key.as_str() {
+            "schedule" => {
+                let schedule = raw["schedule"].as_object_mut().ok_or("Expected schedule")?;
+                schedule.remove("kind");
+                schedule.extend(value.as_object().ok_or("Expected schedule")?.clone());
+            }
+            "runs" => {
+                if raw.get(key).is_some_and(|v| !v.is_array() && !v.is_null()) {
+                    return Err("Cannot replace unrecognized habit history".into());
+                }
+                raw[key] = merge_runs(&raw[key], &after.runs)?;
+            }
+            _ => raw[key] = value.clone(),
+        }
+    }
+    if before.from_card.is_some() && after.from_card.is_none() {
+        raw.as_object_mut()
+            .ok_or("Expected habit object")?
+            .remove("fromCard");
+    }
+    Ok(())
+}
+
 pub fn update<T>(
     root: &Path,
     id: &str,
@@ -233,12 +300,41 @@ pub fn update<T>(
 ) -> Result<T, String> {
     for _ in 0..5 {
         let file = files::read(root, id, None, "habits.json")?;
-        let mut habits = parse(file.text.as_deref())?;
+        let mut rows = read_rows(file.text.as_deref())?;
+        let visible: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| decode(v).map(|h| (i, h)))
+            .take(MAX)
+            .collect();
+        let mut habits: Vec<_> = visible.iter().map(|(_, h)| h.clone()).collect();
         let result = change(&mut habits)?;
         if habits.len() > MAX {
             return Err("At most 20 habits per Mono".into());
         }
-        let text = serde_json::to_string_pretty(&habits).map_err(|e| e.to_string())? + "\n";
+        if habits.iter().eq(visible.iter().map(|(_, h)| h)) {
+            return Ok(result);
+        }
+        // Only mutate rows exposed to the callback. Reverse traversal keeps
+        // source indices stable when a habit is deleted.
+        let mut ids = std::collections::HashSet::new();
+        if visible.iter().any(|(_, h)| !ids.insert(&h.id)) {
+            return Err("Cannot edit habits with duplicate IDs".into());
+        }
+        for (index, before) in visible.iter().rev() {
+            if let Some(pos) = habits.iter().position(|h| h.id == before.id) {
+                let after = habits.remove(pos);
+                if &after != before {
+                    patch_habit(&mut rows[*index], before, &after)?;
+                }
+            } else {
+                rows.remove(*index);
+            }
+        }
+        for added in habits {
+            rows.push(serde_json::to_value(added).map_err(|e| e.to_string())?);
+        }
+        let text = serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())? + "\n";
         match files::save(root, id, None, "habits.json", &text, Some(&file.hash)) {
             Ok(_) => return Ok(result),
             Err(e) if e == files::CONFLICT => continue,
@@ -263,6 +359,95 @@ pub fn report(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_and_edited_habits_keep_unrecognized_data() {
+        let root = std::env::temp_dir().join(format!("habit-{}", crate::mono::new_id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let raw = r#"[{"id":"a","name":"A","instructions":"Read","enabled":false,
+          "extra":{"flag":true},"schedule":{"kind":"daily","zone":"local"},
+          "runs":[{"at":1,"outcome":"quiet","extra":3},{"outcome":"future"}]},
+          {"id":"b","schedule":{"kind":"monthly"}},null]"#;
+        let save = |text| files::save(&root, "qa", None, "habits.json", text, None).unwrap();
+        let read = || {
+            files::read(&root, "qa", None, "habits.json")
+                .unwrap()
+                .text
+                .unwrap()
+        };
+        save(raw);
+        update(&root, "qa", |rows| {
+            assert_eq!(rows.len(), 1);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(read(), raw);
+        update(&root, "qa", |rows| {
+            rows[0].enabled = true;
+            rows[0].schedule.minute = 12;
+            rows[0].finish(Run {
+                at: 2,
+                duration_ms: 10,
+                outcome: "posted".into(),
+                report: None,
+                error: None,
+            })
+        })
+        .unwrap();
+        let original: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let after: serde_json::Value = serde_json::from_str(&read()).unwrap();
+        assert_eq!(after[0]["extra"], original[0]["extra"]);
+        assert_eq!(after[0]["schedule"]["zone"], "local");
+        assert_eq!(after[0]["runs"][1], original[0]["runs"][0]);
+        assert_eq!(after[0]["runs"][2], original[0]["runs"][1]);
+        assert_eq!(after[1], original[1]);
+        let edited = load(&root, "qa").unwrap();
+        assert!(edited[0].enabled);
+        assert_eq!(edited[0].schedule.minute, 12);
+        assert_eq!(edited[0].runs.len(), 2);
+        update(&root, "qa", |rows| {
+            rows.clear();
+            Ok(())
+        })
+        .unwrap();
+        let deleted: Vec<serde_json::Value> = serde_json::from_str(&read()).unwrap();
+        assert_eq!(deleted, vec![original[1].clone(), serde_json::Value::Null]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn habit_conflict_reapplies_the_edit_to_fresh_rows() {
+        let root = std::env::temp_dir().join(format!("habit-{}", crate::mono::new_id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let raw = r#"[{"id":"a","name":"A","instructions":"Read","schedule":{"kind":"daily"}},{"future":1}]"#;
+        files::save(&root, "qa", None, "habits.json", raw, None).unwrap();
+        let calls = std::cell::Cell::new(0);
+        update(&root, "qa", |rows| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 {
+                files::save(
+                    &root,
+                    "qa",
+                    None,
+                    "habits.json",
+                    &raw.replace(":1}", ":2}"),
+                    None,
+                )?;
+            }
+            rows[0].enabled = false;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(calls.get(), 2);
+        let text = files::read(&root, "qa", None, "habits.json")
+            .unwrap()
+            .text
+            .unwrap();
+        let rows = read_rows(Some(&text)).unwrap();
+        assert_eq!(rows[1]["future"], 2);
+        assert_eq!(rows[0]["enabled"], false);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn desktop_habit_optional_timestamps_and_partial_history_remain_editable() {
