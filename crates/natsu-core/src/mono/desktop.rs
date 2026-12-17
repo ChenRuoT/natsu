@@ -14,6 +14,7 @@ const IDENTITY_FIELDS: &[&str] = &[
     "showStartedSessionsInSidebar",
     "useSidebarFolders",
     "background",
+    "legacyProject",
 ];
 
 impl Roster {
@@ -172,6 +173,12 @@ fn desktop_mono(store: &Store, value: &Value, backgrounds: Option<&Value>) -> Op
             .and_then(Value::as_bool)
             .unwrap_or(false),
         background,
+        legacy_project: value
+            .get("legacyProject")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|project| !project.is_empty())
+            .map(str::to_owned),
         ..Default::default()
     };
     mono.normalize();
@@ -419,5 +426,64 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["two", "one", "three"]
         );
+    }
+
+    #[test]
+    fn desktop_legacy_project_imports_once_and_does_not_reappear_after_adoption() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("monos");
+        let old = root.join("old-folder");
+        std::fs::create_dir_all(old.join("memory")).unwrap();
+        std::fs::write(old.join("MEMORY.md"), "- legacy memory\n").unwrap();
+        std::fs::write(
+            root.join("index.json"),
+            r#"{"agents":[{"id":"old-folder","projects":["/code/app"]}]}"#,
+        )
+        .unwrap();
+
+        let store = Store::open_natsu(Path::new(":memory:")).unwrap();
+        let incoming = desktop_mono(
+            &store,
+            &json!({
+                "id": "mono-upgraded",
+                "name": "Upgraded",
+                "projects": ["/code/app"],
+                "legacyProject": "/code/app"
+            }),
+            None,
+        )
+        .unwrap();
+        assert_eq!(incoming.legacy_project.as_deref(), Some("/code/app"));
+
+        let mut roster = Roster::default();
+        roster.merge_desktop(vec![incoming.clone()]).unwrap();
+        let first = reconcile_legacy_storage(&root, &mut roster);
+        assert!(first.changed);
+        assert!(first.error.is_none());
+        assert!(first.conflicted.is_empty());
+        assert!(roster
+            .get("mono-upgraded")
+            .unwrap()
+            .legacy_project
+            .is_none());
+        assert_eq!(
+            load_files(&root, roster.get("mono-upgraded").unwrap())
+                .unwrap()
+                .memory,
+            "- legacy memory\n"
+        );
+
+        // Next launch re-reads the unchanged desktop localStorage carrying legacyProject.
+        let saved = serde_json::to_string(&roster).unwrap();
+        let mut reopened: Roster = serde_json::from_str(&saved).unwrap();
+        reopened.merge_desktop(vec![incoming]).unwrap();
+        assert!(reopened
+            .get("mono-upgraded")
+            .unwrap()
+            .legacy_project
+            .is_none());
+        let second = reconcile_legacy_storage(&root, &mut reopened);
+        assert!(!second.changed);
+        assert!(second.error.is_none());
     }
 }

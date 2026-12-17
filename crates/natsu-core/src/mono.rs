@@ -67,6 +67,10 @@ pub struct Mono {
     /// The model and effort for sessions it starts without naming any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subsessions: Option<Subsessions>,
+    /// From when each project had its own Mono: the project whose legacy folder
+    /// should be adopted into this Mono's folder before normal file access.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legacy_project: Option<String>,
 }
 
 /// What a Mono's sessions start with when it names no provider, model or
@@ -136,6 +140,7 @@ impl Default for Mono {
             seen_rows: 0,
             heartbeat_minutes: heartbeat::DEFAULT_MINUTES,
             subsessions: None,
+            legacy_project: None,
         }
     }
 }
@@ -341,14 +346,65 @@ pub fn root(store: &Store) -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join(format!("natsu-test-{}", new_id())))
         .join("monos")
 }
+/// Result of reconciling legacy Mono storage before any scan or default write.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LegacyReconcile {
+    /// True when at least one Mono cleared its `legacy_project` after adoption.
+    pub changed: bool,
+    /// Mono IDs whose legacy folder could not be adopted cleanly (e.g. both
+    /// old and new folders contain user edits). Background scans skip these
+    /// until the conflict is resolved.
+    pub conflicted: HashSet<String>,
+    /// Conflict or filesystem error that prevented adopting one or more folders.
+    pub error: Option<String>,
+}
+
+/// Migrate `<app data>/agents` and adopt every pending `legacy_project` folder
+/// before background schedulers or UI readers touch Mono storage.
+pub fn reconcile_legacy_storage(root: &Path, roster: &mut Roster) -> LegacyReconcile {
+    let mut outcome = LegacyReconcile::default();
+    if let Err(error) = files::ensure_root(root) {
+        outcome.conflicted = roster
+            .monos
+            .iter()
+            .filter(|mono| mono.legacy_project.is_some())
+            .map(|mono| mono.id.clone())
+            .collect();
+        outcome.error = Some(error);
+        return outcome;
+    }
+    let mut errors = Vec::new();
+    for mono in &mut roster.monos {
+        let Some(project) = mono.legacy_project.clone() else {
+            continue;
+        };
+        match files::adopt_legacy(root, &mono.id, &project) {
+            Ok(files::Adoption::Adopted | files::Adoption::NotFound) => {
+                mono.legacy_project = None;
+                outcome.changed = true;
+            }
+            Ok(files::Adoption::MissingLegacy) => {}
+            Err(error) => {
+                outcome.conflicted.insert(mono.id.clone());
+                errors.push(error);
+            }
+        }
+    }
+    if !errors.is_empty() {
+        outcome.error = Some(errors.join("\n"));
+    }
+    outcome
+}
+
 pub fn load_files(root: &Path, mono: &Mono) -> Result<files::AgentFiles, String> {
-    let mut files = files::load(root, &mono.id, None)?;
+    let legacy = mono.legacy_project.as_deref();
+    let mut files = files::load(root, &mono.id, legacy)?;
     if files.soul.is_none() {
         let soul = DEFAULT_SOUL;
         match files::save(
             root,
             &mono.id,
-            None,
+            legacy,
             "SOUL.md",
             soul,
             Some(&files.soul_hash),
@@ -357,7 +413,7 @@ pub fn load_files(root: &Path, mono: &Mono) -> Result<files::AgentFiles, String>
                 files.soul = Some(soul.into());
                 files.soul_hash = hash;
             }
-            Err(error) if error == files::CONFLICT => files = files::load(root, &mono.id, None)?,
+            Err(error) if error == files::CONFLICT => files = files::load(root, &mono.id, legacy)?,
             Err(error) => return Err(error),
         }
     }
