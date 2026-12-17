@@ -2676,10 +2676,10 @@ impl Conversation {
                         self.model.clone(),
                         &self.summary.cwd,
                         self.settings.account.clone(),
+                        hidden,
+                        true,
                         cx,
                     )
-                    .hide_providers(hidden)
-                    .allow_provider_switch(true)
                 });
                 events.push(cx.subscribe_in(
                     &list,
@@ -4871,6 +4871,27 @@ mod menu_tests {
             })
             .unwrap();
         assert!(input_focused(window, cx));
+    }
+
+    #[gpui::test]
+    fn account_changes_close_open_model_pickers(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        open(window, ComposerMenu::Model, cx);
+        window
+            .update(cx, |c, _, cx| {
+                assert!(c.menu_is(ComposerMenu::Model));
+                c.account_unavailable(cx);
+                assert!(c.menu.is_none());
+            })
+            .unwrap();
+        window
+            .update(cx, |c, window, cx| {
+                c.toggle_mono_models(window, cx);
+                assert!(c.mono_ui.models.is_some());
+                c.account_authenticated(cx);
+                assert!(c.mono_ui.models.is_none());
+            })
+            .unwrap();
     }
 
     #[gpui::test]

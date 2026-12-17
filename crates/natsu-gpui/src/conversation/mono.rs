@@ -860,10 +860,10 @@ impl Conversation {
                 self.model.clone(),
                 &self.summary.cwd,
                 self.settings.account.clone(),
+                hidden,
+                true,
                 cx,
             )
-            .hide_providers(hidden)
-            .allow_provider_switch(true)
         });
         let events = vec![cx.subscribe_in(
             &list,

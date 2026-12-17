@@ -1036,6 +1036,18 @@ impl Menu {
         self.style = style;
         self
     }
+    /// Each row's label (notes included), for tests.
+    #[cfg(test)]
+    pub(crate) fn item_labels(&self) -> Vec<String> {
+        self.items
+            .iter()
+            .filter_map(|item| match item {
+                MenuItem::Action(action) => Some(action.label.to_string()),
+                MenuItem::Note(text) | MenuItem::Header(text) => Some(text.to_string()),
+                _ => None,
+            })
+            .collect()
+    }
     /// Replace a loading placeholder in place, retaining the flyout and focus.
     pub(crate) fn set_items(&mut self, items: Vec<MenuItem>, cx: &mut Context<Self>) {
         self.active = items
