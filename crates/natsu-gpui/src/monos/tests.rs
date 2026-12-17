@@ -2872,3 +2872,183 @@ fn outbox_failed_rows_are_retryable_without_blocking_later_sends(cx: &mut TestAp
         assert_eq!(m.next_outbox_message(&s.id, false).unwrap().id, "failed");
     });
 }
+
+#[gpui::test]
+fn upgraded_legacy_mono_recovers_memory_and_habits_whether_opened_or_scanned_first(
+    cx: &mut TestAppContext,
+) {
+    for (scan_first, legacy_root_name) in [(false, "monos"), (true, "monos"), (true, "agents")] {
+        let dir = std::env::temp_dir().join(format!("natsu-mono-legacy-{}", mono::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("natsu.db");
+        let legacy_root = dir.join(legacy_root_name);
+        let old = legacy_root.join("old-project-mono");
+        std::fs::create_dir_all(old.join("memory")).unwrap();
+        std::fs::write(old.join("MEMORY.md"), "- legacy fact\n").unwrap();
+        std::fs::write(
+            old.join("habits.json"),
+            r#"[{"id":"h1","name":"Check CI","instructions":"Review failing builds","enabled":false,"schedule":{"kind":"daily"}}]"#,
+        )
+        .unwrap();
+        std::fs::write(
+            legacy_root.join("index.json"),
+            r#"{"agents":[{"id":"old-project-mono","projects":["/legacy/app"]}]}"#,
+        )
+        .unwrap();
+
+        let db = Store::open_natsu(&db_path).unwrap();
+        let mut roster = Roster::default();
+        roster.monos.push(Mono {
+            id: "upgraded-mono".into(),
+            name: "Upgraded".into(),
+            projects: vec!["/legacy/app".into()],
+            legacy_project: Some("/legacy/app".into()),
+            ..Default::default()
+        });
+        roster.save(&db).unwrap();
+        let summaries = db.sessions().unwrap();
+        let store = Arc::new(Mutex::new(db));
+        let database = store.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| Shell::new(database, summaries, "/legacy/app".into(), None, cx))
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+        let manager = window
+            .update(cx, |shell, _, _| shell.mono_manager())
+            .unwrap();
+        if scan_first {
+            manager.update(cx, |m, cx| m.check_habits(cx));
+            cx.run_until_parked();
+        }
+        window
+            .update(cx, |_, window, cx| {
+                manager.update(cx, |m, cx| m.open("upgraded-mono", window, cx));
+            })
+            .unwrap();
+        cx.run_until_parked();
+        manager.read_with(cx, |m, _| {
+            assert!(m.error.is_none(), "{:?}", m.error);
+            assert!(
+                m.roster
+                    .get("upgraded-mono")
+                    .unwrap()
+                    .legacy_project
+                    .is_none()
+            );
+            assert_eq!(m.files.as_ref().unwrap().memory, "- legacy fact\n");
+            assert_eq!(m.habits.len(), 1);
+            assert_eq!(m.habits[0].name, "Check CI");
+        });
+
+        // Reopen with a fresh Shell/Monos against the same database: imported once.
+        let reopened_db = Store::open_natsu(&db_path).unwrap();
+        let reopened_summaries = reopened_db.sessions().unwrap();
+        let reopened_store = Arc::new(Mutex::new(reopened_db));
+        let reopened_window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    Shell::new(
+                        reopened_store,
+                        reopened_summaries,
+                        "/legacy/app".into(),
+                        None,
+                        cx,
+                    )
+                })
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+        let reopened_manager = reopened_window
+            .update(cx, |shell, _, _| shell.mono_manager())
+            .unwrap();
+        reopened_window
+            .update(cx, |_, window, cx| {
+                reopened_manager.update(cx, |m, cx| m.open("upgraded-mono", window, cx));
+            })
+            .unwrap();
+        cx.run_until_parked();
+        reopened_manager.read_with(cx, |m, _| {
+            assert!(m.error.is_none(), "{:?}", m.error);
+            assert_eq!(m.files.as_ref().unwrap().memory, "- legacy fact\n");
+            assert_eq!(m.habits.len(), 1);
+            assert_eq!(m.habits[0].name, "Check CI");
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[gpui::test]
+fn upgraded_legacy_mono_conflict_reports_error_and_keeps_both_folders(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("natsu-mono-conflict-{}", mono::new_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("natsu.db");
+    let root = dir.join("monos");
+    let old = root.join("old-project-mono");
+    let dest = root.join("upgraded-mono");
+    std::fs::create_dir_all(old.join("memory")).unwrap();
+    std::fs::create_dir_all(dest.join("memory")).unwrap();
+    std::fs::write(old.join("MEMORY.md"), "- old edit\n").unwrap();
+    std::fs::write(dest.join("MEMORY.md"), "- new edit\n").unwrap();
+    std::fs::write(
+        root.join("index.json"),
+        r#"{"agents":[{"id":"old-project-mono","projects":["/legacy/app"]}]}"#,
+    )
+    .unwrap();
+
+    let db = Store::open_natsu(&db_path).unwrap();
+    let mut roster = Roster::default();
+    roster.monos.push(Mono {
+        id: "upgraded-mono".into(),
+        name: "Upgraded".into(),
+        projects: vec!["/legacy/app".into()],
+        legacy_project: Some("/legacy/app".into()),
+        ..Default::default()
+    });
+    roster.save(&db).unwrap();
+    let summaries = db.sessions().unwrap();
+    let store = Arc::new(Mutex::new(db));
+    let window = cx.update(|cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            cx.new(|cx| Shell::new(store, summaries, "/legacy/app".into(), None, cx))
+        })
+        .unwrap()
+    });
+    cx.run_until_parked();
+    let manager = window
+        .update(cx, |shell, _, _| shell.mono_manager())
+        .unwrap();
+    manager.read_with(cx, |m, _| {
+        assert!(
+            m.error
+                .as_deref()
+                .is_some_and(|e| e.contains("/legacy/app"))
+        );
+        assert!(m.legacy_conflicts.contains("upgraded-mono"));
+        assert_eq!(
+            m.roster
+                .get("upgraded-mono")
+                .unwrap()
+                .legacy_project
+                .as_deref(),
+            Some("/legacy/app")
+        );
+    });
+    assert_eq!(
+        std::fs::read_to_string(old.join("MEMORY.md")).unwrap(),
+        "- old edit\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dest.join("MEMORY.md")).unwrap(),
+        "- new edit\n"
+    );
+    assert!(
+        std::fs::read_to_string(root.join("index.json"))
+            .unwrap()
+            .contains("old-project-mono")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
