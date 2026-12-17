@@ -42,6 +42,8 @@ pub fn authenticate(
         .ok_or("This provider does not offer a single browser sign-in flow")?;
     let binary =
         provider::resolve(kind).ok_or_else(|| format!("{} CLI not installed", kind.label()))?;
+    // Background catalog warm-up leaves this account alone until sign-in ends.
+    let _signing_in = crate::catalog::begin_auth(kind, profile);
     let mut command = Command::new(binary);
     crate::scm::shell::apply_gui_env(&mut command);
     profile.apply(kind, &mut command)?;

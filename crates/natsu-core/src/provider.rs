@@ -22,6 +22,14 @@ pub use commands::{
     NativeCommand, NativeSubcommand,
 };
 mod attachments;
+mod availability;
+pub use availability::{
+    availability_metrics, availability_token, cached_availability, invalidate_availability,
+    record_availability, record_availability_since, refresh_availability_kind, scan_availability,
+    set_availability_scanner, AvailabilityMetrics, AvailabilitySnapshot, AvailabilityToken,
+    Scanner as AvailabilityScanner, INSTALLED_TTL as AVAILABILITY_INSTALLED_TTL,
+    MISSING_TTL as AVAILABILITY_MISSING_TTL,
+};
 mod compaction;
 pub(crate) mod devin;
 mod discovery;
@@ -224,6 +232,10 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
             .collect();
         candidates.extend(paths);
     }
+    // PATH and the fallback directories overlap (AppData/Roaming/npm on
+    // Windows); never stat or identity-check the same file twice.
+    let mut seen = std::collections::HashSet::new();
+    candidates.retain(|p| seen.insert(candidate_key(p)));
     candidates.into_iter().find_map(|p| {
         #[cfg(windows)]
         if kind == Kind::Antigravity {
@@ -239,6 +251,18 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
         }
         (executable(&p) && discovery::matches(kind, &p)).then_some(p)
     })
+}
+/// Windows paths compare case-insensitively and with either separator.
+fn candidate_key(path: &Path) -> std::ffi::OsString {
+    if cfg!(windows) {
+        path.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+            .into()
+    } else {
+        path.as_os_str().to_owned()
+    }
 }
 fn executable(path: &Path) -> bool {
     let Ok(meta) = path.metadata() else {
