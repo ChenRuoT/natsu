@@ -704,6 +704,8 @@ impl Monos {
                                     m.documents.push(document.clone());
                                 }
                             }
+                            self.work.bump_document_generation(&id);
+                            self.work.documents.remove(&id);
                             self.documents.remove(&id);
                             self.html_documents.remove(&id);
                             self.hold_card(call.session,&mono.id,json!({"id":mono::new_id(),"type":"document","documentId":id,"title":document.title,"summary":document.summary}));
