@@ -549,6 +549,8 @@ pub(crate) struct Shell {
     swarm: swarm::State,
     /// Each lead's last orchestration, whose agents hang under it in the sidebar.
     orchestration_summaries: HashMap<i64, natsu_core::orchestration::Summary>,
+    /// Worker/member sessions owned by an Orchestrator or Swarm lead, by member handle.
+    orchestration_workers: HashMap<i64, i64>,
     /// Sessions an /operator thread started, by the session that started them.
     started_by: HashMap<i64, i64>,
     /// The sidebar rails under orchestrators and /operator threads.
@@ -989,6 +991,7 @@ impl Shell {
             orchestrations: HashMap::new(),
             swarm: Default::default(),
             orchestration_summaries: sidebar_metadata.orchestrations,
+            orchestration_workers: sidebar_metadata.orchestration_workers,
             started_by: sidebar_metadata.started_by,
             rails: Default::default(),
             usage_footer: cx.new(|cx| UsageFooter::new(active_kind, cx)),

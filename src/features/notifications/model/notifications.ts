@@ -247,10 +247,11 @@ async function announceSession(
   sessionVisible: boolean,
 ): Promise<void> {
   if (session.inboxAsk) return;
+  const finished = event === "finished";
+  if (finished && session.orchestrationLeadId) return;
   const occurredAt = Date.now();
   const project = knownNotificationProject(session.cwd);
   if (!project) return;
-  const finished = event === "finished";
   const subject: NotificationSubject = {
     projectId: project.id,
     category: finished ? "agentFinished" : "agentInput",

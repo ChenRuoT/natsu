@@ -355,6 +355,16 @@ impl Conversation {
     pub(crate) fn needs_approval(&self) -> bool {
         !self.approvals.is_empty() || !self.questions.is_empty()
     }
+    #[cfg(test)]
+    pub(crate) fn push_test_approval(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
+        self.approvals.push_back(Approval {
+            id: id.into(),
+            title: title.into(),
+            detail: "git status --short".into(),
+            can_remember: false,
+        });
+        cx.notify();
+    }
     pub(crate) fn responding(&self) -> bool {
         self.busy && !self.stopping
     }

@@ -49,3 +49,15 @@ it("plays the input cue only when the question banner is not sent", async () => 
   await announceSessionInput(session, event, false);
   expect(play).toHaveBeenCalledTimes(1);
 });
+
+it("does not play a finished cue or show a banner for swarm/orchestration workers", async () => {
+  const worker = {
+    ...newSession("claude", "/work"),
+    orchestrationLeadId: "lead-1",
+  };
+  await announceSessionFinished(worker, false);
+  expect(
+    invoke.mock.calls.filter(([command]) => command === "show_notification"),
+  ).toEqual([]);
+  expect(play).not.toHaveBeenCalled();
+});

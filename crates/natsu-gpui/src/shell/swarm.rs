@@ -230,6 +230,9 @@ impl Shell {
                 runtime.run(move |engine, host| host.forget(engine, &persisted));
             }
         }
+        self.orchestration_workers.retain(|worker, lead| {
+            self.session_summaries.contains_key(worker) && self.session_summaries.contains_key(lead)
+        });
     }
 
     fn swarm_command(&mut self, lead: i64, command: SwarmCommand, cx: &mut Context<Self>) {
@@ -311,15 +314,22 @@ impl Shell {
     }
 
     /// What the engine thread asks of the UI.
-    fn swarm_ui(&mut self, command: UiCommand, cx: &mut Context<Self>) {
+    pub(super) fn swarm_ui(&mut self, command: UiCommand, cx: &mut Context<Self>) {
         match command {
             UiCommand::Member {
+                lead,
                 id,
                 summary,
                 settings,
                 created,
             } => {
                 let handle = summary.id;
+                // Record team membership before adding the session to `order` so
+                // Working and the sidebar never briefly list a member as standalone
+                // before the next team summary arrives.
+                if let Some(lead) = lead.filter(|&lead| lead != handle) {
+                    self.orchestration_workers.insert(handle, lead);
+                }
                 self.register_swarm_session(handle, &id);
                 self.session_worktrees
                     .insert(handle, settings.worktree_cwd.clone());
@@ -521,6 +531,15 @@ impl Shell {
         let Some(lead) = handles.get(&run.lead_id).copied() else {
             return;
         };
+        for entry in &run.members {
+            if entry.session_id != run.lead_id
+                && entry.name != natsu_core::swarm::LEAD
+                && let Some(&member) = handles.get(&entry.session_id)
+                && member != lead
+            {
+                self.orchestration_workers.insert(member, lead);
+            }
+        }
         let summary = crate::swarm::host::summary(&run, &handles);
         if self.orchestration_summaries.get(&lead) != Some(&summary) {
             self.orchestration_summaries.insert(lead, summary);

@@ -34,6 +34,7 @@ pub(crate) enum UiCommand {
     /// A member's session exists in the store with these settings; show it
     /// before its first turn. `created`: it is new.
     Member {
+        lead: Option<i64>,
         id: String,
         summary: Session,
         settings: Box<Settings>,
@@ -388,6 +389,7 @@ impl NativeHost {
                 ..Default::default()
             });
         self.send(UiCommand::Member {
+            lead,
             id: member.session_id.clone(),
             summary,
             settings: Box::new(settings),
