@@ -1380,6 +1380,7 @@ mod tests {
                 status: "running".into(),
             }],
             live: true,
+            swarm: false,
         };
         store.save_orchestration_summary(lead, &summary).unwrap();
         drop(store);

@@ -1100,6 +1100,7 @@ pub(crate) fn summary(
     natsu_core::orchestration::Summary {
         live: matches!(run.status, SwarmStatus::Active | SwarmStatus::Paused)
             || run.members.iter().any(busy),
+        swarm: true,
         tasks: run
             .members
             .iter()
