@@ -247,6 +247,7 @@ impl Shell {
         // The sidebar lists the lead's agents from this, during and after the run.
         let summary = orchestration::Summary {
             live: !done,
+            swarm: false,
             tasks: run
                 .tasks
                 .iter()

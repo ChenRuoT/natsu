@@ -31,6 +31,9 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Try again", "重试"),
     ("Start swarm", "启动 Swarm"),
     ("View members", "查看成员"),
+    ("Open in tab", "在新标签页打开"),
+    ("Switch Swarm member", "切换 Swarm 成员"),
+    ("Swarm members", "Swarm 成员"),
     ("Reopen the swarm and post a follow-up", "重新打开 Swarm 并发布后续消息"),
     ("Finish", "完成"),
     (

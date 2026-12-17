@@ -548,6 +548,7 @@ mod tests {
         let metadata = reopened.session_sidebar_metadata(&["/project".into()]);
         assert_eq!(metadata.orchestration_workers.get(&m1), Some(&lead));
         assert_eq!(metadata.orchestration_workers.get(&m2), Some(&lead));
+        assert!(metadata.orchestrations[&lead].swarm);
 
         let store = std::sync::Arc::new(std::sync::Mutex::new(reopened));
         let window = cx.update(|cx| {

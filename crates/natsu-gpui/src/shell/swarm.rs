@@ -34,6 +34,15 @@ struct WriteWatch {
     reported: std::collections::HashSet<String>,
 }
 
+/// Per-lead state for the shared Swarm member split pane.
+#[derive(Default, Clone, Debug)]
+pub(super) struct MemberInspector {
+    /// Member currently occupying this lead's shared split pane, if still there.
+    pub(super) pane_member: Option<i64>,
+    /// Last inspected member for this lead, remembered when reopening via View members.
+    pub(super) last_member: Option<i64>,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     runtime: Option<Runtime>,
@@ -45,6 +54,8 @@ pub(super) struct State {
     writes: HashMap<i64, WriteWatch>,
     /// What each run's notices last read (`host::notice_key`), by run ID.
     notices: HashMap<String, String>,
+    /// Shared split pane state per Swarm lead.
+    inspectors: HashMap<i64, MemberInspector>,
 }
 
 impl Shell {
@@ -233,6 +244,23 @@ impl Shell {
         self.orchestration_workers.retain(|worker, lead| {
             self.session_summaries.contains_key(worker) && self.session_summaries.contains_key(lead)
         });
+        self.swarm
+            .inspectors
+            .retain(|lead, _| self.session_summaries.contains_key(lead));
+        for inspector in self.swarm.inspectors.values_mut() {
+            if inspector
+                .pane_member
+                .is_some_and(|member| !self.session_summaries.contains_key(&member))
+            {
+                inspector.pane_member = None;
+            }
+            if inspector
+                .last_member
+                .is_some_and(|member| !self.session_summaries.contains_key(&member))
+            {
+                inspector.last_member = None;
+            }
+        }
     }
 
     fn swarm_command(&mut self, lead: i64, command: SwarmCommand, cx: &mut Context<Self>) {
@@ -603,43 +631,338 @@ impl Shell {
         }
     }
 
-    /// Open each member's conversation, as View members does on the desktop.
+    /// The Swarm lead that owns `member`, if `member` belongs to a Swarm
+    /// (never an Orchestrator worker or ordinary chat).
+    pub(super) fn swarm_lead_for_member(&self, member: i64) -> Option<i64> {
+        if let Some((&lead, _)) = self.orchestration_summaries.iter().find(|(_, summary)| {
+            summary.swarm
+                && summary
+                    .tasks
+                    .iter()
+                    .any(|task| task.session == Some(member))
+        }) {
+            return Some(lead);
+        }
+        if let Some(&lead) = self.orchestration_workers.get(&member) {
+            match self.orchestration_summaries.get(&lead) {
+                Some(summary) if summary.swarm => return Some(lead),
+                Some(_) => return None,
+                None if self.swarm.ids.contains_key(&member) => return Some(lead),
+                None => {}
+            }
+        }
+        self.swarm.inspectors.iter().find_map(|(&lead, inspector)| {
+            (inspector.pane_member == Some(member) || inspector.last_member == Some(member))
+                .then_some(lead)
+        })
+    }
+
+    /// Available members of `lead`'s Swarm, in run order, excluding the lead itself.
+    pub(super) fn swarm_team_members(
+        &self,
+        lead: i64,
+        run_id: Option<&str>,
+        cx: &App,
+    ) -> Vec<(i64, String)> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let push =
+            |out: &mut Vec<(i64, String)>, seen: &mut HashSet<i64>, id: i64, name: String| {
+                if id != lead
+                    && self.session_summaries.contains_key(&id)
+                    && !self.deleting.contains(&id)
+                    && seen.insert(id)
+                {
+                    let label = if name.trim().is_empty() {
+                        self.session_metadata(id, cx).display_title()
+                    } else {
+                        name
+                    };
+                    out.push((id, label));
+                }
+            };
+        if let Some(card) = self
+            .sessions
+            .get(&lead)
+            .and_then(|view| view.read(cx).swarm_card.clone())
+            && let Some(current) = card
+                .read(cx)
+                .run
+                .as_ref()
+                .filter(|current| run_id.is_none_or(|expected| current.id == expected))
+        {
+            let store = locked(&self.store).ok();
+            for entry in &current.members {
+                if entry.session_id == current.lead_id || entry.name == natsu_core::swarm::LEAD {
+                    continue;
+                }
+                let handle = self
+                    .swarm
+                    .handles
+                    .get(&entry.session_id)
+                    .copied()
+                    .or_else(|| {
+                        store
+                            .as_ref()
+                            .and_then(|s| s.team_session(&entry.session_id))
+                    });
+                if let Some(handle) = handle {
+                    push(&mut out, &mut seen, handle, entry.name.clone());
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
+        }
+        if let Some(summary) = self
+            .orchestration_summaries
+            .get(&lead)
+            .filter(|summary| summary.swarm)
+        {
+            for task in &summary.tasks {
+                if let Some(id) = task.session {
+                    push(&mut out, &mut seen, id, task.title.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Forget a member as the shared split pane when it is closed or moved
+    /// manually by the user; `last_member` stays remembered for View members.
+    pub(super) fn swarm_clear_pane_member(&mut self, id: i64) {
+        for inspector in self.swarm.inspectors.values_mut() {
+            if inspector.pane_member == Some(id) {
+                inspector.pane_member = None;
+            }
+        }
+    }
+
+    /// Open a Swarm member beside its lead in the lead's tab by default.
+    /// If the member is already open in any pane or tab, focus its existing
+    /// view without moving it.
+    pub(super) fn open_swarm_member(
+        &mut self,
+        lead: i64,
+        member: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if member == lead
+            || !self.session_summaries.contains_key(&member)
+            || self.deleting.contains(&member)
+        {
+            return;
+        }
+        self.orchestration_workers.entry(member).or_insert(lead);
+        self.swarm.inspectors.entry(lead).or_default().last_member = Some(member);
+        // Check existing placement first so user-arranged panes or tabs stay put.
+        if self.workspace.tab_of(member).is_some() {
+            self.navigation_revision += 1;
+            self.activate_session(member, window, cx);
+            self.invalidate_chrome(cx);
+            return;
+        }
+        if self.workspace.tab_of(lead).is_none() {
+            if !self.session_summaries.contains_key(&lead) || self.deleting.contains(&lead) {
+                self.open(member, window, cx);
+                return;
+            }
+            self.activate_session(lead, window, cx);
+        }
+        let Some(lead_tab) = self.workspace.tab_of(lead) else {
+            return;
+        };
+        if let Some(lead_view) = self.sessions.get(&lead).cloned() {
+            lead_view.update(cx, |view, cx| view.load(cx));
+        }
+        let Some(_) = self.ensure_session(member, cx) else {
+            return;
+        };
+        let reuse = self
+            .swarm
+            .inspectors
+            .get(&lead)
+            .and_then(|inspector| inspector.pane_member)
+            .filter(|&prev| {
+                prev != member
+                    && prev != lead
+                    && self.workspace.tab_of(prev) == Some(lead_tab)
+                    && self.workspace.layout(lead_tab).is_split()
+            });
+        let animate = self.workspace.active_tab() == Some(lead_tab);
+        let before = animate.then(|| self.active_leaves());
+        if let Some(prev) = reuse {
+            self.workspace.swap_session(prev, member);
+            self.workspace.active = Some(member);
+        } else {
+            self.workspace.place(member, lead, Edge::Right);
+            if let Some(before) = before {
+                self.begin_pane_motion(before, cx);
+            }
+        }
+        let inspector = self.swarm.inspectors.entry(lead).or_default();
+        inspector.pane_member = Some(member);
+        inspector.last_member = Some(member);
+        self.navigation_revision += 1;
+        self.activate_session(member, window, cx);
+        self.fit_sidebar(cx);
+        self.invalidate_chrome(cx);
+    }
+
+    /// Switch the shared Swarm member pane from `current` to `target`, reusing
+    /// the pane unless `target` already has its own open pane or tab.
+    pub(super) fn switch_swarm_member(
+        &mut self,
+        lead: i64,
+        current: i64,
+        target: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if target == lead
+            || !self.session_summaries.contains_key(&target)
+            || self.deleting.contains(&target)
+        {
+            return;
+        }
+        self.orchestration_workers.entry(target).or_insert(lead);
+        self.swarm.inspectors.entry(lead).or_default().last_member = Some(target);
+        if target == current || self.workspace.tab_of(target).is_some() {
+            self.navigation_revision += 1;
+            self.activate_session(target, window, cx);
+            self.invalidate_chrome(cx);
+            return;
+        }
+        if self.workspace.tab_of(current).is_some() {
+            if self.ensure_session(target, cx).is_none() {
+                return;
+            }
+            self.workspace.swap_session(current, target);
+            self.workspace.active = Some(target);
+            if self.workspace.tab_of(target) == self.workspace.tab_of(lead) {
+                self.swarm.inspectors.entry(lead).or_default().pane_member = Some(target);
+            }
+            self.navigation_revision += 1;
+            self.activate_session(target, window, cx);
+            self.invalidate_chrome(cx);
+            return;
+        }
+        self.open_swarm_member(lead, target, window, cx);
+    }
+
+    /// Explicit opt-out: open a Swarm member in its own top-level tab,
+    /// detaching it if it is currently shown in a split pane.
+    pub(super) fn open_swarm_member_in_tab(
+        &mut self,
+        member: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.session_summaries.contains_key(&member) || self.deleting.contains(&member) {
+            return;
+        }
+        if let Some(lead) = self.swarm_lead_for_member(member) {
+            let inspector = self.swarm.inspectors.entry(lead).or_default();
+            inspector.last_member = Some(member);
+            if inspector.pane_member == Some(member) {
+                inspector.pane_member = None;
+            }
+        }
+        if self
+            .workspace
+            .tab_of(member)
+            .is_some_and(|tab| self.workspace.layout(tab).is_split())
+        {
+            self.workspace.detach(member, self.workspace.tabs.len());
+            self.pane_motion = None;
+            self.fit_sidebar(cx);
+        }
+        self.navigation_revision += 1;
+        self.activate_session(member, window, cx);
+        self.invalidate_chrome(cx);
+    }
+
+    /// Menu entries for the split pane's Swarm member picker.
+    pub(super) fn swarm_members_menu_items(
+        &self,
+        lead: i64,
+        current: i64,
+        cx: &App,
+    ) -> Vec<MenuItem> {
+        let mut items: Vec<MenuItem> = self
+            .swarm_team_members(lead, None, cx)
+            .into_iter()
+            .map(|(id, name)| {
+                let (needs_approval, working) = self
+                    .sessions
+                    .get(&id)
+                    .map(|view| {
+                        let view = view.read(cx);
+                        (view.needs_approval(), view.responding())
+                    })
+                    .unwrap_or((false, false));
+                let mut action = MenuAction::new(id.to_string(), name).checked(id == current);
+                if needs_approval {
+                    action = action.badge(tr("Need approval"));
+                } else if working {
+                    action = action.badge(tr("Working"));
+                }
+                action.into()
+            })
+            .collect();
+        items.push(MenuItem::Separator);
+        items.push(
+            MenuAction::new("open-in-tab", tr("Open in tab"))
+                .icon("external-link")
+                .into(),
+        );
+        items
+    }
+
+    /// Open the lead's shared Swarm member pane (starting with the last
+    /// inspected member if available, otherwise the first available member).
     fn open_swarm_members(
         &mut self,
         lead: i64,
         run: &str,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let card = self
+        let has_card = self
             .sessions
             .get(&lead)
-            .and_then(|view| view.read(cx).swarm_card.clone())
-            .ok_or_else(|| tr("This swarm is no longer open.").to_owned())?;
-        let members: Vec<String> = card
-            .read(cx)
-            .run
-            .as_ref()
-            .filter(|current| current.id == run)
-            .map(|current| {
-                current
-                    .members
-                    .iter()
-                    .map(|member| member.session_id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let ids: Vec<i64> = {
-            let store = locked(&self.store)?;
-            members
-                .iter()
-                .filter_map(|id| store.team_session(id))
-                .collect()
+            .and_then(|view| view.read(cx).swarm_card.as_ref())
+            .is_some();
+        if !has_card {
+            return Err(tr("This swarm is no longer open.").to_owned());
+        }
+        let members = self.swarm_team_members(lead, Some(run), cx);
+        let Some(&(first, _)) = members.first() else {
+            return Ok(());
         };
+        let lead_tab = self.workspace.tab_of(lead);
+        let chosen = self
+            .swarm
+            .inspectors
+            .get(&lead)
+            .and_then(|inspector| {
+                inspector
+                    .pane_member
+                    .filter(|id| {
+                        lead_tab.is_some()
+                            && self.workspace.tab_of(*id) == lead_tab
+                            && members.iter().any(|(m, _)| m == id)
+                    })
+                    .or_else(|| {
+                        inspector
+                            .last_member
+                            .filter(|id| members.iter().any(|(m, _)| m == id))
+                    })
+            })
+            .unwrap_or(first);
         cx.spawn(async move |this, cx| {
             let _ = this.update_in(cx, |this, window, cx| {
-                for id in ids {
-                    this.open(id, window, cx);
-                }
+                this.open_swarm_member(lead, chosen, window, cx);
             });
         })
         .detach();
@@ -654,5 +977,332 @@ impl Shell {
         {
             card.update(cx, |card, cx| card.settle(result, cx));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::swarm::SwarmCard;
+    use gpui::TestAppContext;
+    use natsu_core::swarm::{
+        MemberState, ProposalStatus, SwarmIsolation, SwarmMember, SwarmProposal, SwarmRun,
+        SwarmStatus, Workspace as SwarmWorkspace,
+    };
+
+    fn make_member(
+        shell: &mut Shell,
+        lead: i64,
+        engine_id: &str,
+        name: &str,
+        cx: &mut Context<Shell>,
+    ) -> i64 {
+        let project = shell.workspace.project.clone();
+        let (mut summary, _) = locked(&shell.store)
+            .unwrap()
+            .create_team_session(engine_id, "codex", &project)
+            .unwrap();
+        summary.title = name.into();
+        let _ = locked(&shell.store).unwrap().title(summary.id, name);
+        let id = summary.id;
+        shell.swarm_ui(
+            UiCommand::Member {
+                lead: Some(lead),
+                id: engine_id.into(),
+                summary,
+                settings: Box::new(natsu_core::agent::Settings::default()),
+                created: true,
+            },
+            cx,
+        );
+        shell.sessions[&id].update(cx, |s, _| {
+            s.summary.has_messages = true;
+        });
+        id
+    }
+
+    fn install_swarm_run(
+        shell: &mut Shell,
+        lead: i64,
+        members: &[(&str, &str, i64)],
+        cx: &mut Context<Shell>,
+    ) {
+        let lead_persisted = locked(&shell.store)
+            .unwrap()
+            .persisted_session_id(lead)
+            .unwrap();
+        shell.register_swarm_session(lead, &lead_persisted);
+        let project = shell.workspace.project.clone();
+        let run = SwarmRun {
+            version: 1,
+            id: "run-1".into(),
+            lead_id: lead_persisted.clone(),
+            title: "Test Swarm".into(),
+            goal: "Verify split member inspection".into(),
+            status: SwarmStatus::Active,
+            isolation: Some(SwarmIsolation::Worktree),
+            workspace: SwarmWorkspace::identity(&project, &project, None),
+            members: members
+                .iter()
+                .map(|(engine_id, name, _)| SwarmMember {
+                    name: (*name).into(),
+                    session_id: (*engine_id).into(),
+                    harness: "codex".into(),
+                    model: "gpt".into(),
+                    state: MemberState::Idle,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let proposal = SwarmProposal {
+            lead_id: lead_persisted.clone(),
+            title: "Test Swarm".into(),
+            status: ProposalStatus::Approved,
+            ..Default::default()
+        };
+        let card = cx.new(|cx| {
+            let mut card = SwarmCard::new("run-1".into(), proposal, cx);
+            card.set_run(Some(run.clone()), cx);
+            card
+        });
+        shell.sessions[&lead].update(cx, |view, cx| view.install_swarm_card(card, cx));
+        let mut handles = vec![(lead_persisted, lead)];
+        for (engine_id, _, handle) in members {
+            handles.push(((*engine_id).into(), *handle));
+        }
+        shell.swarm_changed(run, handles, cx);
+    }
+
+    #[gpui::test]
+    fn see_details_opens_swarm_member_beside_lead_and_preserves_unrelated_splits(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, lead, unrelated) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, window, cx| {
+                // Start with a single tab holding the lead.
+                shell.workspace.close(unrelated);
+                shell.open(lead, window, cx);
+                assert_eq!(shell.workspace.tabs, vec![lead]);
+                assert_eq!(shell.workspace.active, Some(lead));
+
+                let m1 = make_member(shell, lead, "m-1", "parser", cx);
+                let m2 = make_member(shell, lead, "m-2", "ui", cx);
+                install_swarm_run(shell, lead, &[("m-1", "parser", m1), ("m-2", "ui", m2)], cx);
+                // Starting / updating a Swarm does not open member conversations automatically.
+                assert_eq!(shell.workspace.tabs, vec![lead]);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead]);
+
+                // See details opens m1 to the right of lead without adding a top-level tab.
+                shell.open_swarm_member(lead, m1, window, cx);
+                assert_eq!(shell.workspace.tabs, vec![lead]);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead, m1]);
+                assert_eq!(shell.workspace.active, Some(m1));
+
+                // Reopening the same member focuses it without changing the layout or tabs.
+                shell.focus_pane(lead, window, cx);
+                assert_eq!(shell.workspace.active, Some(lead));
+                shell.open_swarm_member(lead, m1, window, cx);
+                assert_eq!(shell.workspace.tabs, vec![lead]);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead, m1]);
+                assert_eq!(shell.workspace.active, Some(m1));
+
+                // Closing the member split returns focus to the lead.
+                shell.close_pane(m1, window, cx);
+                assert_eq!(shell.workspace.tabs, vec![lead]);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead]);
+                assert_eq!(shell.workspace.active, Some(lead));
+
+                // With an unrelated split already open and focused (with an unsent draft),
+                // inspecting a member anchors beside the lead and preserves the unrelated pane.
+                shell.workspace.place(unrelated, lead, Edge::Right);
+                shell.activate_session(unrelated, window, cx);
+                shell.sessions[&unrelated].update(cx, |view, cx| {
+                    view.input
+                        .update(cx, |input, cx| input.set_text("keep my draft".into(), cx));
+                });
+                assert_eq!(shell.workspace.active, Some(unrelated));
+
+                shell.open_swarm_member(lead, m2, window, cx);
+                assert_eq!(shell.workspace.tabs, vec![lead]);
+                assert_eq!(
+                    shell.workspace.layout(lead).leaf_ids(),
+                    vec![lead, m2, unrelated]
+                );
+                assert_eq!(shell.workspace.active, Some(m2));
+                assert_eq!(
+                    shell.sessions[&unrelated]
+                        .read(cx)
+                        .input
+                        .read(cx)
+                        .content
+                        .to_string(),
+                    "keep my draft"
+                );
+
+                // Closing m2 returns focus to lead while leaving unrelated untouched.
+                shell.close_pane(m2, window, cx);
+                assert_eq!(
+                    shell.workspace.layout(lead).leaf_ids(),
+                    vec![lead, unrelated]
+                );
+                assert_eq!(shell.workspace.active, Some(lead));
+                assert_eq!(
+                    shell.sessions[&unrelated]
+                        .read(cx)
+                        .input
+                        .read(cx)
+                        .content
+                        .to_string(),
+                    "keep my draft"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn view_members_reuses_one_pane_preserves_running_state_and_supports_open_in_tab(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, lead, ordinary) = crate::shell::tests::window(cx);
+        let (m1, m2, m3) = window
+            .update(cx, |shell, window, cx| {
+                shell.workspace.close(ordinary);
+                shell.open(lead, window, cx);
+                shell.sessions[&ordinary].update(cx, |s, _| s.summary.has_messages = true);
+                let m1 = make_member(shell, lead, "m-1", "core", cx);
+                let m2 = make_member(shell, lead, "m-2", "ui", cx);
+                let m3 = make_member(shell, lead, "m-3", "docs", cx);
+                install_swarm_run(
+                    shell,
+                    lead,
+                    &[("m-1", "core", m1), ("m-2", "ui", m2), ("m-3", "docs", m3)],
+                    cx,
+                );
+                // View members opens the first available member in one shared split pane.
+                shell.swarm_command(
+                    lead,
+                    SwarmCommand::OpenMembers {
+                        run: "run-1".into(),
+                    },
+                    cx,
+                );
+                (m1, m2, m3)
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.workspace.tabs, vec![lead]);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead, m1]);
+                assert_eq!(shell.workspace.active, Some(m1));
+
+                // Give m1 a running turn, a pending approval, and unsent input.
+                shell.sessions[&m1].update(cx, |view, cx| {
+                    view.busy = true;
+                    view.push_test_approval("req-m1", "Run cargo test?", cx);
+                    view.input
+                        .update(cx, |input, cx| input.set_text("unsent m1 input".into(), cx));
+                });
+
+                // Picker lists all three members plus Open in tab.
+                let items = shell.swarm_members_menu_items(lead, m1, cx);
+                let action_ids: Vec<String> = items
+                    .iter()
+                    .filter_map(|item| match item {
+                        MenuItem::Action(action) => Some(action.id.to_string()),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(
+                    action_ids,
+                    vec![
+                        m1.to_string(),
+                        m2.to_string(),
+                        m3.to_string(),
+                        "open-in-tab".to_owned()
+                    ]
+                );
+
+                // Switching through m2 -> m3 -> m1 reuses the same pane without new tabs.
+                shell.run_menu(
+                    MenuTarget::SwarmMembers { lead, current: m1 },
+                    &m2.to_string(),
+                    None,
+                    window,
+                    cx,
+                );
+                assert_eq!(shell.workspace.tabs, vec![lead]);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead, m2]);
+                assert_eq!(shell.workspace.active, Some(m2));
+
+                shell.run_menu(
+                    MenuTarget::SwarmMembers { lead, current: m2 },
+                    &m3.to_string(),
+                    None,
+                    window,
+                    cx,
+                );
+                assert_eq!(shell.workspace.tabs, vec![lead]);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead, m3]);
+                assert_eq!(shell.workspace.active, Some(m3));
+
+                // Returning to m1 preserves its running turn, approval, and unsent draft.
+                shell.run_menu(
+                    MenuTarget::SwarmMembers { lead, current: m3 },
+                    &m1.to_string(),
+                    None,
+                    window,
+                    cx,
+                );
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead, m1]);
+                let view = shell.sessions[&m1].read(cx);
+                assert!(view.busy && view.responding());
+                assert!(view.needs_approval());
+                assert_eq!(view.input.read(cx).content.to_string(), "unsent m1 input");
+
+                // Switch to m2, close the split pane, then View members reopens m2 (last inspected).
+                shell.switch_swarm_member(lead, m1, m2, window, cx);
+                shell.close_pane(m2, window, cx);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead]);
+                assert_eq!(shell.workspace.active, Some(lead));
+                shell.swarm_command(
+                    lead,
+                    SwarmCommand::OpenMembers {
+                        run: "run-1".into(),
+                    },
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.workspace.tabs, vec![lead]);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead, m2]);
+                assert_eq!(shell.workspace.active, Some(m2));
+
+                // Explicit Open in tab detaches m2 to its own tab; reopening focuses that tab.
+                shell.open_swarm_member_in_tab(m2, window, cx);
+                assert_eq!(shell.workspace.tabs, vec![lead, m2]);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead]);
+                assert_eq!(shell.workspace.active, Some(m2));
+
+                shell.open(lead, window, cx);
+                assert_eq!(shell.workspace.active, Some(lead));
+                shell.open_swarm_member(lead, m2, window, cx);
+                assert_eq!(shell.workspace.tabs, vec![lead, m2]);
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead]);
+                assert_eq!(shell.workspace.active, Some(m2));
+
+                // Opening an ordinary chat still follows existing tab behavior.
+                shell.open(ordinary, window, cx);
+                assert_eq!(shell.workspace.tabs, vec![lead, m2, ordinary]);
+                assert_eq!(shell.workspace.active, Some(ordinary));
+            })
+            .unwrap();
     }
 }
