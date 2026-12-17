@@ -2874,6 +2874,233 @@ fn outbox_failed_rows_are_retryable_without_blocking_later_sends(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn background_document_and_launch_updates_preserve_open_document_selection(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let s = setup_shared(cx);
+    let doc_a = "doc-a";
+    let doc_b = "doc-b";
+    let desktop =
+        rusqlite::Connection::open(std::path::Path::new(&s.project).join("native.sqlite")).unwrap();
+    let original = locked(&s.store)
+        .unwrap()
+        .persisted_session_id(s.session)
+        .unwrap();
+    desktop
+        .execute(
+            "INSERT INTO notes(id,slug,title,body,tags_json,created_at,updated_at,content_kind,artifact_kind)
+             VALUES(?1,?1,'Document A','# Title A\n\nBody text.','[]',10,20,'artifact','document')",
+            [doc_a],
+        )
+        .unwrap();
+    let blocks_a = json!([{
+        "id": "reply-a",
+        "role": "assistant",
+        "text": "Saved A.",
+        "artifactCards": [{"id": doc_a, "kind": "document", "title": "Document A", "summary": ""}]
+    }]);
+    desktop
+        .execute(
+            "UPDATE sessions SET blocks_json=?2, updated_at=20 WHERE id=?1",
+            rusqlite::params![original, blocks_a.to_string()],
+        )
+        .unwrap();
+    s.manager.update(cx, |m, cx| m.refresh_work(&s.id, cx));
+    cx.run_until_parked();
+
+    let action = json!({"type": "document", "documentId": doc_a});
+    s.manager
+        .update(cx, |m, cx| m.card_action(&s.id, &action, cx));
+    let visual = &mut gpui::VisualTestContext::from_window(s.window.into(), cx);
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    let (reader_a_id, gen_before) = s.manager.update(visual, |m, cx| {
+        let reader = m.documents[doc_a].clone();
+        let selected = reader.update(cx, |view, cx| {
+            let ok = view.select_substring_for_test("Body", cx);
+            assert!(ok);
+            assert_eq!(view.selected_text_for_test().as_deref(), Some("Body"));
+            assert!(view.has_selection_menu_for_test(cx));
+            ok
+        });
+        assert!(selected);
+        (reader.entity_id(), m.work.document_generation(doc_a))
+    });
+
+    // Background connection inserts Document B and its card.
+    desktop
+        .execute(
+            "INSERT INTO notes(id,slug,title,body,tags_json,created_at,updated_at,content_kind,artifact_kind)
+             VALUES(?1,?1,'Document B','# Title B\n\nSecond document.','[]',25,25,'artifact','document')",
+            [doc_b],
+        )
+        .unwrap();
+    let blocks_ab = json!([
+        blocks_a[0],
+        {
+            "id": "reply-b",
+            "role": "assistant",
+            "text": "Saved B.",
+            "artifactCards": [{"id": doc_b, "kind": "document", "title": "Document B", "summary": ""}]
+        }
+    ]);
+    desktop
+        .execute(
+            "UPDATE sessions SET blocks_json=?2, updated_at=25 WHERE id=?1",
+            rusqlite::params![original, blocks_ab.to_string()],
+        )
+        .unwrap();
+    s.manager.update(visual, |m, cx| {
+        m.work.checked.remove(&s.id);
+        m.refresh_work(&s.id, cx);
+    });
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    // Document B is listed, while Document A keeps its exact reader entity, selection, and Copy menu.
+    s.manager.update(visual, |m, cx| {
+        assert!(
+            m.roster
+                .get(&s.id)
+                .unwrap()
+                .documents
+                .iter()
+                .any(|d| d.id == doc_b)
+        );
+        let reader = m.documents[doc_a].clone();
+        assert_eq!(reader.entity_id(), reader_a_id);
+        reader.update(cx, |view, cx| {
+            assert_eq!(view.selected_text_for_test().as_deref(), Some("Body"));
+            assert!(view.has_selection_menu_for_test(cx));
+        });
+    });
+
+    // Refreshing a side session launch also preserves Document A's reader and selection.
+    let child_id = {
+        let db = locked(&s.store).unwrap();
+        let child = db.create("claude", &s.project).unwrap();
+        db.persisted_session_id(child.id).unwrap()
+    };
+    let blocks_with_launch = json!([
+        blocks_ab[0],
+        blocks_ab[1],
+        {
+            "id": "reply-launch",
+            "role": "assistant",
+            "text": "Started a child.",
+            "monoSpawnedSessions": [{
+                "sessionId": child_id,
+                "cwd": s.project,
+                "title": "Side session",
+                "harness": "claude",
+                "model": "opus"
+            }]
+        }
+    ]);
+    desktop
+        .execute(
+            "UPDATE sessions SET blocks_json=?2, updated_at=28 WHERE id=?1",
+            rusqlite::params![original, blocks_with_launch.to_string()],
+        )
+        .unwrap();
+    s.manager.update(visual, |m, cx| {
+        m.work.checked.remove(&s.id);
+        m.refresh_work(&s.id, cx);
+    });
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    s.manager.update(visual, |m, cx| {
+        assert!(!m.roster.get(&s.id).unwrap().launches.is_empty());
+        let reader = m.documents[doc_a].clone();
+        assert_eq!(reader.entity_id(), reader_a_id);
+        reader.update(cx, |view, cx| {
+            assert_eq!(view.selected_text_for_test().as_deref(), Some("Body"));
+            assert!(view.has_selection_menu_for_test(cx));
+        });
+    });
+
+    // Editing Document A's body still replaces its reader with the updated content.
+    desktop
+        .execute(
+            "UPDATE notes SET body='# Title A\n\nRevised body.', updated_at=30 WHERE id=?1",
+            [doc_a],
+        )
+        .unwrap();
+    s.manager.update(visual, |m, cx| {
+        m.work.checked.remove(&s.id);
+        m.refresh_work(&s.id, cx);
+    });
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    s.manager.update(visual, |m, cx| {
+        assert_eq!(m.work.documents[doc_a].body, "# Title A\n\nRevised body.");
+        let reader = m.documents[doc_a].clone();
+        assert_ne!(reader.entity_id(), reader_a_id);
+        // Late read from an older revision must be ignored.
+        m.finish_document_load(
+            doc_a,
+            gen_before,
+            Ok(Some(mono::Document {
+                id: doc_a.into(),
+                kind: "document".into(),
+                title: "Document A".into(),
+                summary: String::new(),
+                body: "# Stale\n\nOld body.".into(),
+                created_at: 10,
+                updated_at: 20,
+            })),
+            cx,
+        );
+        assert_eq!(m.work.documents[doc_a].body, "# Title A\n\nRevised body.");
+    });
+
+    // Deleting Document A discards its reader and surfaces the missing-document state.
+    let gen_before_delete = s
+        .manager
+        .read_with(visual, |m, _| m.work.document_generation(doc_a));
+    desktop
+        .execute("DELETE FROM notes WHERE id=?1", [doc_a])
+        .unwrap();
+    s.manager.update(visual, |m, cx| {
+        m.work.checked.remove(&s.id);
+        m.refresh_work(&s.id, cx);
+    });
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    s.manager.update(visual, |m, cx| {
+        assert_eq!(m.route, None);
+        assert!(!m.work.documents.contains_key(doc_a));
+        assert!(!m.documents.contains_key(doc_a));
+        assert_eq!(
+            m.error.as_deref(),
+            Some("Document unavailable. It may have been deleted.")
+        );
+        // A late read from before deletion must never resurrect the document.
+        m.finish_document_load(
+            doc_a,
+            gen_before_delete,
+            Ok(Some(mono::Document {
+                id: doc_a.into(),
+                kind: "document".into(),
+                title: "Document A".into(),
+                summary: String::new(),
+                body: "# Zombie".into(),
+                created_at: 10,
+                updated_at: 30,
+            })),
+            cx,
+        );
+        assert!(!m.work.documents.contains_key(doc_a));
+        assert!(!m.documents.contains_key(doc_a));
+    });
+}
+
+#[gpui::test]
 fn upgraded_legacy_mono_recovers_memory_and_habits_whether_opened_or_scanned_first(
     cx: &mut TestAppContext,
 ) {
