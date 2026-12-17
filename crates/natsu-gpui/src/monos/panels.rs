@@ -2220,7 +2220,8 @@ impl Monos {
         let model = view.mono_model();
         let project = view.summary.cwd.clone();
         let account = view.settings.account.clone();
-        let list = cx.new(|cx| ModelList::new_for(provider, model, &project, account, cx));
+        let list = cx
+            .new(|cx| ModelList::new_for(provider, model, &project, account, Vec::new(), true, cx));
         let focus = list.read(cx).search_focus(cx);
         let picked = cx.subscribe(&list, |this, _, picked: &ModelPicked, cx| {
             if let Some(view) = this.chat()
@@ -2347,8 +2348,17 @@ impl Monos {
             .map(|v| v.read(cx).summary.cwd.clone())
             .unwrap_or_default();
         let current = (!inherited).then_some(choice.current_model).flatten();
-        let list =
-            cx.new(|cx| ModelList::new_for(choice.kind, current, &project, choice.profile, cx));
+        let list = cx.new(|cx| {
+            ModelList::new_for(
+                choice.kind,
+                current,
+                &project,
+                choice.profile,
+                Vec::new(),
+                true,
+                cx,
+            )
+        });
         let focus = list.read(cx).search_focus(cx);
         let picked = cx.subscribe(&list, |this, _, picked: &ModelPicked, cx| {
             let harness = picked.0.id().to_owned();

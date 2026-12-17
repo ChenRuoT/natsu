@@ -45,6 +45,9 @@ pub(super) struct ResultTrees {
     pub error: Option<String>,
 }
 pub(super) fn discover(cwd: &str) -> Discovery {
+    // Taken before resolving, so a provider invalidated, retried or rescanned
+    // meanwhile keeps its newer answer.
+    let token = provider::availability_token();
     let mut data = Discovery {
         binaries: Kind::ALL
             .into_iter()
@@ -52,6 +55,15 @@ pub(super) fn discover(cwd: &str) -> Discovery {
             .collect(),
         ..Default::default()
     };
+    // Settings just resolved every provider: share the answers with the
+    // model pickers so their next open needs no scan. Collected first, so no
+    // resolve runs under the availability lock.
+    let installed: Vec<(Kind, bool)> = data
+        .binaries
+        .iter()
+        .map(|(kind, binary)| (*kind, binary.is_some()))
+        .collect();
+    provider::record_availability_since(token, installed);
     data.skills = natsu_core::skills::list_skills(cwd.into(), None)
         .unwrap_or_default()
         .into_iter()

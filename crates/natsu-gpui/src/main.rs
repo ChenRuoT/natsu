@@ -49,6 +49,7 @@ mod memory_log;
 mod metal_tests;
 mod mobile;
 mod modal;
+mod model_warmup;
 mod monos;
 mod notes;
 mod notifications;

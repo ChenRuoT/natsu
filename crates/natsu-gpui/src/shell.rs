@@ -15,6 +15,7 @@ mod image_lightbox_tests;
 mod layout;
 mod live_agents;
 mod mobile_host;
+mod model_warmup;
 mod mono_panes;
 pub(crate) mod monos;
 mod new_chat_choice;
@@ -8699,6 +8700,7 @@ impl Render for Shell {
                     window.focus(&target, cx);
                 }));
             self.observe_notification_window(window, cx);
+            self.schedule_model_warmup(window, cx);
             self.check_github_star(false, cx);
             self.install_window_lifecycle(window, cx);
             self.observations
@@ -8708,6 +8710,9 @@ impl Render for Shell {
                     } else {
                         this.resume_git(cx);
                         this.check_github_star(true, cx);
+                        // A CLI installed in another terminal shows up
+                        // without restarting.
+                        crate::model_warmup::window_activated(cx);
                         if let Some(center) = crate::accounts::get(cx) {
                             center.update(cx, |center, cx| center.app_reactivated(cx));
                         }

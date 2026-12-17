@@ -38,6 +38,7 @@ impl Shell {
                         monos.update(cx, |m, cx| m.account_changed(*kind, id, false, cx));
                     }
                     this.update_usage_provider(cx);
+                    this.rewarm_session_model(*kind, id, cx);
                 }
                 AccountEvent::Updated => this.update_usage_provider(cx),
                 AccountEvent::PickerDismiss | AccountEvent::AuthStarted => {}

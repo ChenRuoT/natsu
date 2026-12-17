@@ -127,9 +127,10 @@ mod model_label_tests {
                     None,
                     "remote://env/home/code",
                     Default::default(),
+                    vec!["claude".into()],
+                    true,
                     cx,
                 )
-                .hide_providers(vec!["claude".into()])
             });
             list.update(cx, |list, cx| {
                 list.remote_providers = Some(vec![Kind::Claude]);
@@ -205,9 +206,10 @@ mod model_label_tests {
                     Some("gpt-saved".into()),
                     "/work",
                     Default::default(),
+                    Vec::new(),
+                    false,
                     cx,
                 )
-                .allow_provider_switch(false)
             });
             let favorites = list.read(cx).entries(cx);
             assert_eq!(favorites.len(), 2);
@@ -234,7 +236,17 @@ mod model_label_tests {
     ) -> (gpui::WindowHandle<ModelList>, Picks, Subscription) {
         let window = cx.update(|cx| {
             cx.open_window(Default::default(), |_, cx| {
-                cx.new(|cx| ModelList::new_for(kind, None, project, Default::default(), cx))
+                cx.new(|cx| {
+                    ModelList::new_for(
+                        kind,
+                        None,
+                        project,
+                        Default::default(),
+                        Vec::new(),
+                        true,
+                        cx,
+                    )
+                })
             })
             .unwrap()
         });
@@ -437,7 +449,7 @@ fn search_field<T: 'static>(
     cx.new(|cx| input::Input::field(label, placeholder, content(placeholder_alpha), cx))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ModelTab {
     Favorites,
     Harness(Kind),
@@ -458,6 +470,10 @@ pub(crate) struct ModelPicked(pub Kind, pub Option<String>);
 /// between turns.
 pub(crate) struct ModelList {
     provider: Kind,
+    /// The provider whose account came from the session; the others follow
+    /// the account center's selection for `project`.
+    session_provider: Kind,
+    project: String,
     remote_project: Option<String>,
     remote_providers: Option<Vec<Kind>>,
     current: Option<String>,
@@ -465,7 +481,19 @@ pub(crate) struct ModelList {
     catalogs: Vec<(Kind, Vec<Model>)>,
     errors: Vec<(Kind, String)>,
     loading: Vec<Kind>,
+    /// Stale catalogs being refreshed behind their rows (no loading state).
+    refreshing: Vec<Kind>,
+    /// The latest discovery per provider; older answers are dropped.
+    requests: std::collections::HashMap<Kind, u64>,
+    next_request: u64,
     missing: Vec<Kind>,
+    /// Local providers on the rail. Fixed while the list is open so rows never
+    /// move under the pointer; before the first availability scan it holds
+    /// only the session's provider and grows once, by appending.
+    rail: Vec<Kind>,
+    /// Every visible provider's availability was known when `rail` was built.
+    rail_complete: bool,
+    prefetched: bool,
     switch_allowed: bool,
     hidden: Vec<String>,
     /// QuickModelSelector.tsx: providers as tabs above the search and list.
@@ -477,11 +505,16 @@ pub(crate) struct ModelList {
 }
 impl EventEmitter<ModelPicked> for ModelList {}
 impl ModelList {
+    /// `hidden` (the project's hidden provider IDs) is ignored for remote
+    /// projects, whose host decides what is available. `switch_allowed`
+    /// decides, before any prefetch, whether other providers can be picked.
     pub(crate) fn new_for(
         provider: Kind,
         current: Option<String>,
         project: &str,
         profile: natsu_core::accounts::Profile,
+        hidden: Vec<String>,
+        switch_allowed: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut profiles = crate::accounts::get(cx)
@@ -498,19 +531,29 @@ impl ModelList {
             this.highlighted = this.current_index(cx);
             cx.notify();
         });
+        let remote_project =
+            natsu_core::remote::parse_remote_path(project).map(|_| project.to_owned());
+        let local = remote_project.is_none();
         let mut list = Self {
             provider,
-            remote_project: natsu_core::remote::parse_remote_path(project)
-                .map(|_| project.to_owned()),
+            session_provider: provider,
+            project: project.to_owned(),
+            remote_project,
             remote_providers: None,
             current,
             profiles,
             catalogs: Vec::new(),
             errors: Vec::new(),
             loading: Vec::new(),
+            refreshing: Vec::new(),
+            requests: Default::default(),
+            next_request: 0,
             missing: Vec::new(),
-            switch_allowed: true,
-            hidden: Vec::new(),
+            rail: vec![provider],
+            rail_complete: false,
+            prefetched: false,
+            switch_allowed,
+            hidden: if local { hidden } else { Vec::new() },
             quick: false,
             tab: cx
                 .try_global::<crate::settings::Preferences>()
@@ -527,29 +570,396 @@ impl ModelList {
             search,
             _changed: changed,
         };
+        // Everything the first frame shows is settled here, synchronously
+        // and without probing: the rail, a valid tab and cached catalogs.
+        let snapshot = local.then(provider::cached_availability).flatten();
+        if local {
+            if let Some(snapshot) = &snapshot {
+                // A known snapshot keeps the providers' usual order.
+                list.rail.clear();
+                list.grow_rail(snapshot);
+            }
+            if let ModelTab::Harness(kind) = list.tab
+                && kind != provider
+            {
+                if list.is_hidden(kind) {
+                    list.tab = ModelTab::Favorites;
+                } else if !list.rail.contains(&kind)
+                    // Merely opening the picker never starts Claude, Devin or
+                    // Dsh for a remembered tab (neither cold nor stale).
+                    || (crate::model_warmup::guarded(kind)
+                        && !catalog::cached_for(kind, &list.profile(kind)).fresh)
+                {
+                    list.tab = ModelTab::Harness(provider);
+                }
+            }
+            list.seed_catalogs(cx);
+        }
         list.highlighted = list.current_index(cx);
-        list.probe_installed(cx);
-        list.discover(
+        list.ensure_catalog(
             match list.tab {
                 ModelTab::Harness(kind) => kind,
                 ModelTab::Favorites => provider,
             },
             cx,
         );
+        if local && crate::model_warmup::probes_enabled() {
+            match snapshot {
+                Some(snapshot) if list.rail_complete => {
+                    // Refresh an expired snapshot for the next open; this
+                    // open keeps its rail.
+                    if snapshot.needs_refresh() {
+                        crate::model_warmup::scan_then(cx, |_, _| {});
+                    }
+                    list.prefetch(cx);
+                }
+                _ => {
+                    let this = cx.weak_entity();
+                    crate::model_warmup::scan_then(cx, move |snapshot, cx| {
+                        let _ = this.update(cx, |this, cx| this.availability_arrived(snapshot, cx));
+                    });
+                }
+            }
+        }
         list
     }
-    pub(crate) fn hide_providers(mut self, hidden: Vec<String>) -> Self {
+    /// The providers on the rail, in order. A remote host lists its own.
+    fn rail_kinds(&self) -> Vec<Kind> {
+        if self.remote_project.is_none() {
+            return self.rail.clone();
+        }
+        Kind::ALL
+            .into_iter()
+            .filter(|kind| {
+                *kind == self.provider
+                    || self
+                        .remote_providers
+                        .as_ref()
+                        .is_some_and(|providers| providers.contains(kind))
+            })
+            .collect()
+    }
+    fn is_hidden(&self, kind: Kind) -> bool {
+        self.hidden.iter().any(|id| id == kind.id())
+    }
+    fn profile(&self, kind: Kind) -> natsu_core::accounts::Profile {
+        self.profiles.get(&kind).cloned().unwrap_or_default()
+    }
+    /// Re-reads the account center's selection for every provider but the
+    /// session's, whose account the list was opened with.
+    fn refresh_profiles(&mut self, cx: &gpui::App) {
+        let Some(center) = crate::accounts::get(cx) else {
+            return;
+        };
+        for kind in Kind::ALL {
+            if kind != self.session_provider {
+                let profile = center.read(cx).selected(kind, &self.project);
+                self.profiles.insert(kind, profile);
+            }
+        }
+    }
+    /// Whether the visible tab lists `kind`'s models.
+    fn tab_shows(&self, kind: Kind, cx: &gpui::App) -> bool {
+        match self.tab {
+            ModelTab::Harness(shown) => shown == kind,
+            ModelTab::Favorites => {
+                cx.try_global::<crate::settings::Preferences>()
+                    .is_some_and(|prefs| {
+                        prefs
+                            .favorite_models
+                            .iter()
+                            .any(|choice| Kind::parse(&choice.provider) == Some(kind))
+                    })
+            }
+        }
+    }
+    /// Appends the session's provider and the providers `snapshot` knows to
+    /// be installed and visible to the rail, and takes its missing providers.
+    fn grow_rail(&mut self, snapshot: &provider::AvailabilitySnapshot) {
+        for kind in Kind::ALL {
+            if !self.rail.contains(&kind)
+                && (kind == self.provider || (!self.is_hidden(kind) && snapshot.installed(kind)))
+            {
+                self.rail.push(kind);
+            }
+            match snapshot.known(kind) {
+                Some(false) if !self.missing.contains(&kind) => self.missing.push(kind),
+                Some(true) => self.missing.retain(|k| *k != kind),
+                _ => {}
+            }
+        }
+        self.rail_complete = Kind::ALL
+            .into_iter()
+            .all(|kind| self.is_hidden(kind) || snapshot.known(kind).is_some());
+    }
+    /// Cached catalogs for the providers this list can show, read under
+    /// natsu-core's lock for exactly this list's accounts.
+    fn seed_catalogs(&mut self, cx: &gpui::App) {
+        let mut kinds = self.rail.clone();
+        if let ModelTab::Harness(kind) = self.tab {
+            kinds.push(kind);
+        }
+        if let Some(prefs) = cx.try_global::<crate::settings::Preferences>() {
+            kinds.extend(
+                prefs
+                    .favorite_models
+                    .iter()
+                    .filter_map(|choice| Kind::parse(&choice.provider)),
+            );
+        }
+        for kind in kinds {
+            if self.catalogs.iter().any(|(k, _)| *k == kind) {
+                continue;
+            }
+            if let Some(models) = catalog::cached_for(kind, &self.profile(kind)).models {
+                self.catalogs.push((kind, models));
+            }
+        }
+    }
+    /// The first availability scan finished after a cold open: the rail grows
+    /// once, by appending, and the tab, search and highlight stay.
+    fn availability_arrived(
+        &mut self,
+        snapshot: provider::AvailabilitySnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        if self.rail_complete {
+            return;
+        }
+        let before = self.highlighted_entry(cx);
+        self.grow_rail(&snapshot);
+        self.rail_complete = true;
+        self.seed_catalogs(cx);
+        self.keep_highlight(before, cx);
+        cx.notify();
+        self.prefetch(cx);
+    }
+    /// B+: once per local list, queue the remaining installed, visible,
+    /// unguarded providers' catalogs at background concurrency 1.
+    fn prefetch(&mut self, cx: &mut Context<Self>) {
+        if self.prefetched || self.remote_project.is_some() || !self.switch_allowed {
+            return;
+        }
+        let Some(snapshot) = provider::cached_availability() else {
+            return;
+        };
+        self.prefetched = true;
+        let jobs = crate::model_warmup::prefetch_targets(&self.rail, &self.hidden, &snapshot)
+            .into_iter()
+            .filter(|kind| !self.loading.contains(kind) && !self.refreshing.contains(kind))
+            .map(|kind| (kind, self.profile(kind)))
+            .collect();
+        crate::model_warmup::enqueue(jobs, crate::model_warmup::Tier::Prefetch, cx);
+    }
+    /// Shows `kind`'s cached catalog at once and, automatically (open, hover,
+    /// tab select), discovers it only when it is missing or stale; a fresh
+    /// catalog costs no work. Automatic discovery runs in the background
+    /// mode: it joins a probe already running, and starts none for an account
+    /// that is signing in or pausing after a failure. Stale rows then stay;
+    /// without rows the reason shows with Retry. Only Retry forces a probe.
+    fn ensure_catalog(&mut self, kind: Kind, cx: &mut Context<Self>) {
         if self.remote_project.is_some() {
-            return self;
+            // The host answers for every provider at once; a failed answer
+            // waits for Retry.
+            if !self.catalogs.iter().any(|(k, _)| *k == kind)
+                && !self.errors.iter().any(|(k, _)| *k == kind)
+            {
+                self.start_discovery(kind, catalog::FetchMode::Normal, false, cx);
+            }
+            return;
         }
-        if let ModelTab::Harness(kind) = self.tab
-            && kind != self.provider
-            && hidden.iter().any(|id| id == kind.id())
-        {
-            self.tab = ModelTab::Favorites;
+        let cached = catalog::cached_for(kind, &self.profile(kind));
+        let seeded = cached.models.is_some();
+        if let Some(models) = cached.models {
+            self.catalogs.retain(|(k, _)| *k != kind);
+            self.catalogs.push((kind, models));
+            self.errors.retain(|(k, _)| *k != kind);
         }
-        self.hidden = hidden;
-        self
+        if cached.fresh || self.loading.contains(&kind) || self.refreshing.contains(&kind) {
+            return;
+        }
+        if !cached.in_flight {
+            let blocked = if cached.auth_in_progress {
+                Some(tr_fmt(
+                    "Sign in to continue using {provider}.",
+                    &[("provider", &kind.label())],
+                ))
+            } else {
+                cached.backoff_error
+            };
+            if let Some(error) = blocked {
+                if !seeded {
+                    self.errors.retain(|(k, _)| *k != kind);
+                    self.errors.push((kind, error));
+                }
+                return;
+            }
+        }
+        // Stale rows stay while a quiet refresh runs.
+        self.start_discovery(kind, catalog::FetchMode::Background, seeded, cx);
+    }
+    /// Explicit Retry: re-resolve the binary and probe past any backoff.
+    fn retry(&mut self, kind: Kind, cx: &mut Context<Self>) {
+        if self.remote_project.is_some() {
+            self.loading.clear();
+        }
+        self.errors.retain(|(k, _)| *k != kind);
+        self.start_discovery(kind, catalog::FetchMode::Force, false, cx);
+    }
+    fn start_discovery(
+        &mut self,
+        kind: Kind,
+        mode: catalog::FetchMode,
+        quiet: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !crate::model_warmup::probes_enabled() || self.loading.contains(&kind) {
+            return;
+        }
+        if let Some(project) = self.remote_project.clone() {
+            self.loading = Kind::ALL.to_vec();
+            let work = cx
+                .background_executor()
+                .spawn(async move { catalog::remote_catalog(&project) });
+            cx.spawn(async move |this, cx| {
+                let result = work.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.loading.clear();
+                    match result {
+                        Ok(catalog) => {
+                            this.missing = Kind::ALL
+                                .into_iter()
+                                .filter(|kind| !catalog.providers.contains(kind))
+                                .collect();
+                            this.remote_providers = Some(catalog.providers);
+                            this.catalogs = catalog.models.into_iter().collect();
+                            this.errors = catalog.errors.into_iter().collect();
+                            if let ModelTab::Harness(selected) = this.tab
+                                && this.missing.contains(&selected)
+                                && selected != this.provider
+                            {
+                                this.tab = ModelTab::Harness(this.provider);
+                            }
+                        }
+                        Err(error) => {
+                            this.errors = Kind::ALL
+                                .into_iter()
+                                .map(|kind| (kind, error.clone()))
+                                .collect();
+                        }
+                    }
+                    this.highlighted = this.current_index(cx);
+                    cx.notify();
+                });
+            })
+            .detach();
+            return;
+        }
+        self.refreshing.retain(|k| *k != kind);
+        if quiet {
+            self.refreshing.push(kind);
+        } else {
+            self.loading.push(kind);
+            self.errors.retain(|(k, _)| *k != kind);
+        }
+        self.next_request += 1;
+        let request = self.next_request;
+        self.requests.insert(kind, request);
+        let profile = self.profile(kind);
+        let version = catalog::cached_for(kind, &profile).version;
+        let work = cx.background_executor().spawn({
+            let profile = profile.clone();
+            async move {
+                // Retry re-resolves the binary first, past a rejected
+                // same-named one, so a CLI installed meanwhile is found.
+                let installed = (mode == catalog::FetchMode::Force)
+                    .then(|| provider::refresh_availability_kind(kind, true));
+                let result = catalog::models_with(kind, &profile, mode);
+                // Missing is a fact about the binary, not about the message it
+                // produced; catalog errors never mark a provider missing. The
+                // shared snapshot is read last, so an older, superseded Retry
+                // never overrides a newer fact.
+                let missing = result.is_err()
+                    && !provider::cached_availability()
+                        .and_then(|snapshot| snapshot.known(kind))
+                        .or(installed)
+                        .unwrap_or_else(|| provider::refresh_availability_kind(kind, false));
+                (result, missing)
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let (result, missing) = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.requests.get(&kind) != Some(&request) {
+                    return;
+                }
+                this.requests.remove(&kind);
+                this.loading.retain(|k| *k != kind);
+                this.refreshing.retain(|k| *k != kind);
+                // Arriving rows never move the highlight on another tab, and
+                // keep it on the same model on this one.
+                let shown = this.tab_shows(kind, cx);
+                let before = shown.then(|| this.highlighted_entry(cx)).flatten();
+                this.refresh_profiles(cx);
+                // An account switch, sign-in or CLI update outdated this
+                // answer while it ran. The rows it replaced belong to that
+                // older account or version, so they go first; then the cache
+                // is read again and, if needed, fetched again.
+                if this.profile(kind) != profile
+                    || catalog::cached_for(kind, &profile).version != version
+                {
+                    this.catalogs.retain(|(k, _)| *k != kind);
+                    this.errors.retain(|(k, _)| *k != kind);
+                    this.ensure_catalog(kind, cx);
+                    if shown {
+                        this.keep_highlight(before, cx);
+                    }
+                    cx.notify();
+                    return;
+                }
+                match result {
+                    Ok(models) => {
+                        this.catalogs.retain(|(k, _)| *k != kind);
+                        this.catalogs.push((kind, models));
+                        this.errors.retain(|(k, _)| *k != kind);
+                    }
+                    // A failed refresh keeps the stale rows it was hiding behind.
+                    Err(_) if quiet => {}
+                    Err(error) => {
+                        this.errors.retain(|(k, _)| *k != kind);
+                        this.errors.push((kind, error));
+                    }
+                }
+                this.missing.retain(|k| *k != kind);
+                if missing {
+                    this.missing.push(kind);
+                }
+                if shown {
+                    this.keep_highlight(before, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn highlighted_entry(&self, cx: &gpui::App) -> Option<(Kind, Option<String>)> {
+        self.entries(cx)
+            .into_iter()
+            .nth(self.highlighted)
+            .map(|entry| (entry.kind, entry.id))
+    }
+    /// After rows change behind the list, the same model stays highlighted.
+    fn keep_highlight(&mut self, before: Option<(Kind, Option<String>)>, cx: &gpui::App) {
+        let entries = self.entries(cx);
+        if let Some(ix) = before.and_then(|(kind, id)| {
+            entries
+                .iter()
+                .position(|entry| entry.kind == kind && entry.id == id)
+        }) {
+            self.highlighted = ix;
+        } else {
+            self.highlighted = self.highlighted.min(entries.len().saturating_sub(1));
+        }
     }
     /// The quick composer's inline selector: providers in a row of tabs,
     /// a favorite star on every model, and no hover-to-switch.
@@ -605,122 +1015,6 @@ impl ModelList {
             }
         });
         cx.notify();
-    }
-    pub(crate) fn allow_provider_switch(mut self, allowed: bool) -> Self {
-        self.switch_allowed = allowed;
-        self
-    }
-    /// Like the Tauri picker, hide providers whose CLI isn't installed once the
-    /// probe settles. The session's own provider always stays.
-    fn probe_installed(&mut self, cx: &mut Context<Self>) {
-        if cfg!(test) || self.remote_project.is_some() {
-            return;
-        }
-        let work = cx.background_executor().spawn(async move {
-            Kind::ALL
-                .into_iter()
-                .filter(|kind| natsu_core::provider::resolve(*kind).is_none())
-                .collect::<Vec<_>>()
-        });
-        cx.spawn(async move |this, cx| {
-            let missing = work.await;
-            let _ = this.update(cx, |this, cx| {
-                for kind in missing {
-                    if !this.missing.contains(&kind) {
-                        this.missing.push(kind);
-                    }
-                }
-                if let ModelTab::Harness(selected) = this.tab
-                    && selected != this.provider
-                    && this.missing.contains(&selected)
-                {
-                    this.tab = ModelTab::Harness(this.provider);
-                }
-                if this.query(cx).is_empty() {
-                    this.highlighted = this.current_index(cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-    fn discover(&mut self, kind: Kind, cx: &mut Context<Self>) {
-        if cfg!(test) || self.loading.contains(&kind) {
-            return;
-        }
-        if let Some(project) = self.remote_project.clone() {
-            self.loading = Kind::ALL.to_vec();
-            let work = cx
-                .background_executor()
-                .spawn(async move { catalog::remote_catalog(&project) });
-            cx.spawn(async move |this, cx| {
-                let result = work.await;
-                let _ = this.update(cx, |this, cx| {
-                    this.loading.clear();
-                    match result {
-                        Ok(catalog) => {
-                            this.missing = Kind::ALL
-                                .into_iter()
-                                .filter(|kind| !catalog.providers.contains(kind))
-                                .collect();
-                            this.remote_providers = Some(catalog.providers);
-                            this.catalogs = catalog.models.into_iter().collect();
-                            this.errors = catalog.errors.into_iter().collect();
-                            if let ModelTab::Harness(selected) = this.tab
-                                && this.missing.contains(&selected)
-                                && selected != this.provider
-                            {
-                                this.tab = ModelTab::Harness(this.provider);
-                            }
-                        }
-                        Err(error) => {
-                            this.errors = Kind::ALL
-                                .into_iter()
-                                .map(|kind| (kind, error.clone()))
-                                .collect();
-                        }
-                    }
-                    this.highlighted = this.current_index(cx);
-                    cx.notify();
-                });
-            })
-            .detach();
-            return;
-        }
-        self.loading.push(kind);
-        self.errors.retain(|(k, _)| *k != kind);
-        let work = cx.background_executor().spawn({
-            let profile = self.profiles.get(&kind).cloned().unwrap_or_default();
-            async move {
-                let result = catalog::models_for(kind, &profile);
-                // Missing is a fact about the binary, not about the message it
-                // produced. Resolve on the worker so the UI never probes paths.
-                let missing = result.is_err() && provider::resolve(kind).is_none();
-                (result, missing)
-            }
-        });
-        cx.spawn(async move |this, cx| {
-            let (result, missing) = work.await;
-            let _ = this.update(cx, |this, cx| {
-                this.loading.retain(|k| *k != kind);
-                match result {
-                    Ok(models) => {
-                        this.catalogs.retain(|(k, _)| *k != kind);
-                        this.catalogs.push((kind, models));
-                    }
-                    Err(error) => this.errors.push((kind, error)),
-                }
-                this.missing.retain(|k| *k != kind);
-                if missing {
-                    this.missing.push(kind);
-                }
-                if this.query(cx).is_empty() {
-                    this.highlighted = this.current_index(cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
     pub(crate) fn search_focus(&self, cx: &gpui::App) -> FocusHandle {
         self.search.focus_handle(cx)
@@ -869,11 +1163,11 @@ impl ModelList {
                 );
             });
         }
-        if let ModelTab::Harness(kind) = tab
-            && !self.catalogs.iter().any(|(k, _)| *k == kind)
-            && !self.errors.iter().any(|(k, _)| *k == kind)
-        {
-            self.discover(kind, cx);
+        // A cached catalog shows at once; only a missing or stale one is
+        // fetched (stale rows stay while it refreshes), and never past a
+        // failure's pause or a sign-in.
+        if let ModelTab::Harness(kind) = tab {
+            self.ensure_catalog(kind, cx);
         }
         self.search.update(cx, |search, cx| {
             search.take(cx);
@@ -1101,21 +1395,8 @@ impl Render for ModelList {
                     .border_color(content(0.07))
                     .child(self.tab(ModelTab::Favorites, cx))
                     .children(
-                        Kind::ALL
+                        self.rail_kinds()
                             .into_iter()
-                            .filter(|kind| {
-                                if self.remote_project.is_some() {
-                                    *kind == self.provider
-                                        || self
-                                            .remote_providers
-                                            .as_ref()
-                                            .is_some_and(|providers| providers.contains(kind))
-                                } else {
-                                    *kind == self.provider
-                                        || (!self.hidden.iter().any(|id| id == kind.id())
-                                            && !self.missing.contains(kind))
-                                }
-                            })
                             .map(|kind| self.tab(ModelTab::Harness(kind), cx)),
                     ),
             )
@@ -1189,7 +1470,7 @@ impl Render for ModelList {
                                                 .child(tr("Retry"))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     if let Some(kind) = kind {
-                                                        this.discover(kind, cx);
+                                                        this.retry(kind, cx);
                                                         cx.notify();
                                                     }
                                                 })),
@@ -1295,16 +1576,7 @@ impl ModelList {
             })
             .collect();
         let tabs: Vec<ModelTab> = std::iter::once(ModelTab::Favorites)
-            .chain(
-                Kind::ALL
-                    .into_iter()
-                    .filter(|kind| {
-                        *kind == self.provider
-                            || (!self.hidden.iter().any(|id| id == kind.id())
-                                && !self.missing.contains(kind))
-                    })
-                    .map(ModelTab::Harness),
-            )
+            .chain(self.rail_kinds().into_iter().map(ModelTab::Harness))
             .collect();
         div()
             .id("quick-model-selector")
@@ -1856,5 +2128,838 @@ impl Render for ProjectPicker {
                         )
                     }),
             )
+    }
+}
+
+/// Issue 91: model pickers open on what is already known, never shift rows
+/// under the pointer, and never repeat discovery that already ran.
+#[cfg(test)]
+mod warm_open_tests {
+    use super::*;
+    use crate::model_warmup::{TestProbes, Tier};
+    use natsu_core::accounts::Profile;
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+
+    type Probes = Arc<Mutex<Vec<(Kind, String)>>>;
+
+    fn probes_for(probes: &Probes, kind: Kind) -> usize {
+        probes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(k, _)| *k == kind)
+            .count()
+    }
+
+    fn model(id: &str) -> Model {
+        Model {
+            id: id.into(),
+            name: id.into(),
+            alias_target: None,
+            efforts: Vec::new(),
+            default_effort: None,
+            fast: false,
+            thinking: false,
+            default: false,
+            tiers: Vec::new(),
+            controls: Vec::new(),
+        }
+    }
+    fn account(id: &str) -> Profile {
+        Profile {
+            id: id.into(),
+            root: None,
+        }
+    }
+    /// Fakes where `installed` are available and every catalog is one
+    /// `<provider>-<account>` model; probes are logged.
+    fn fakes(installed: &'static [Kind]) -> (TestProbes, Probes) {
+        let probes = Probes::default();
+        let log = probes.clone();
+        let fakes = TestProbes::new(
+            move |kind| installed.contains(&kind),
+            move |kind, profile| {
+                log.lock().unwrap().push((kind, profile.id.clone()));
+                Ok(vec![model(&format!("{}-{}", kind.id(), profile.id))])
+            },
+        );
+        (fakes, probes)
+    }
+    fn probes_of(probes: &Probes) -> Vec<(Kind, String)> {
+        probes.lock().unwrap().clone()
+    }
+    fn open(
+        cx: &mut gpui::TestAppContext,
+        provider: Kind,
+        project: &str,
+        profile: Profile,
+        hidden: Vec<String>,
+    ) -> gpui::WindowHandle<ModelList> {
+        let project = project.to_owned();
+        cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| ModelList::new_for(provider, None, &project, profile, hidden, true, cx))
+            })
+            .unwrap()
+        })
+    }
+    fn ids(list: &ModelList, cx: &gpui::App) -> Vec<Option<String>> {
+        list.entries(cx).into_iter().map(|entry| entry.id).collect()
+    }
+    fn prefs(tab: Option<&str>) -> crate::settings::Preferences {
+        crate::settings::Preferences {
+            model_picker_tab: tab.map(Into::into),
+            ..Default::default()
+        }
+    }
+
+    #[gpui::test]
+    fn warm_open_and_reopen_show_the_final_rail_and_models_without_new_work(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        const INSTALLED: &[Kind] = &[Kind::Claude, Kind::Codex, Kind::Grok, Kind::Pi];
+        let (_fakes, probes) = fakes(INSTALLED);
+        cx.update(|cx| cx.set_global(prefs(None)));
+        // Startup warm-up already ran: a fresh snapshot and two catalogs.
+        provider::scan_availability(false);
+        catalog::models_for(Kind::Codex, &Profile::default()).unwrap();
+        catalog::models_for(Kind::Pi, &Profile::default()).unwrap();
+        let scans = provider::availability_metrics();
+        let before = probes_of(&probes).len();
+
+        let window = open(
+            cx,
+            Kind::Codex,
+            "/work",
+            Profile::default(),
+            vec!["grok".into()],
+        );
+        // The first frame: hidden Grok and missing providers are off the
+        // rail, in the usual order, and the cached models are selectable.
+        window
+            .update(cx, |list, _, cx| {
+                assert_eq!(list.rail, vec![Kind::Claude, Kind::Codex, Kind::Pi]);
+                assert!(list.rail_complete);
+                assert!(list.loading.is_empty());
+                assert_eq!(ids(list, cx), vec![None, Some("codex-default".into())]);
+                assert!(list.missing.contains(&Kind::Cursor));
+            })
+            .unwrap();
+        cx.run_until_parked();
+        // Hovering a warm provider shows its models at once, with no work.
+        window
+            .update(cx, |list, window, cx| {
+                list.select_tab(ModelTab::Harness(Kind::Pi), window, cx);
+                assert!(list.loading.is_empty() && list.refreshing.is_empty());
+                assert_eq!(ids(list, cx), vec![None, Some("pi-default".into())]);
+                assert_eq!(list.rail, vec![Kind::Claude, Kind::Codex, Kind::Pi]);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(
+            probes_of(&probes).len(),
+            before,
+            "no catalog was probed again"
+        );
+        let after = provider::availability_metrics();
+        assert_eq!(after.full_scans, scans.full_scans);
+        assert_eq!(after.partial_scans, scans.partial_scans);
+        assert_eq!(after.resolve_calls, scans.resolve_calls);
+        // Claude is never prefetched; nothing else was left to warm.
+        cx.update(|cx| assert!(crate::model_warmup::started(cx).is_empty()));
+
+        let window = open(cx, Kind::Pi, "/work", Profile::default(), Vec::new());
+        window
+            .update(cx, |list, _, cx| {
+                assert_eq!(
+                    list.rail,
+                    vec![Kind::Claude, Kind::Codex, Kind::Grok, Kind::Pi]
+                );
+                assert_eq!(list.tab, ModelTab::Harness(Kind::Pi));
+                assert_eq!(ids(list, cx), vec![None, Some("pi-default".into())]);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        // B+: the reopened picker prefetches the one ordinary provider left.
+        assert_eq!(
+            probes_of(&probes)[before..],
+            [(Kind::Grok, "default".to_owned())]
+        );
+        cx.update(|cx| {
+            assert_eq!(
+                crate::model_warmup::started(cx),
+                vec![(Kind::Grok, Tier::Prefetch)]
+            )
+        });
+        assert_eq!(
+            provider::availability_metrics().resolve_calls,
+            scans.resolve_calls
+        );
+    }
+
+    #[gpui::test]
+    fn cold_open_grows_the_rail_once_without_moving_the_session_provider(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_fakes, probes) = fakes(&[Kind::Codex, Kind::Cursor, Kind::Pi]);
+        // The saved tab is a provider whose availability is still unknown.
+        cx.update(|cx| cx.set_global(prefs(Some("cursor"))));
+        assert!(provider::cached_availability().is_none());
+        let window = open(cx, Kind::Pi, "/work", Profile::default(), Vec::new());
+        window
+            .update(cx, |list, _, cx| {
+                // Never all twelve providers: only the session's own.
+                assert_eq!(list.rail, vec![Kind::Pi]);
+                assert_eq!(list.rail_kinds(), vec![Kind::Pi]);
+                assert!(!list.rail_complete);
+                assert_eq!(list.tab, ModelTab::Harness(Kind::Pi));
+                // Its catalog starts at once, before the scan finishes.
+                assert_eq!(list.loading, vec![Kind::Pi]);
+                assert!(list.missing.is_empty());
+                assert_eq!(ids(list, cx), vec![None]);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |list, _, cx| {
+                assert!(list.rail_complete);
+                // Appended after Pi, which keeps its place.
+                assert_eq!(list.rail, vec![Kind::Pi, Kind::Codex, Kind::Cursor]);
+                assert_eq!(list.tab, ModelTab::Harness(Kind::Pi));
+                assert_eq!(ids(list, cx), vec![None, Some("pi-default".into())]);
+            })
+            .unwrap();
+        // One shared scan, and every other ordinary provider prefetched once.
+        let mut probed = probes_of(&probes);
+        probed.sort_by_key(|(kind, _)| kind.id());
+        assert_eq!(
+            probed,
+            vec![
+                (Kind::Codex, "default".to_owned()),
+                (Kind::Cursor, "default".to_owned()),
+                (Kind::Pi, "default".to_owned()),
+            ]
+        );
+        // A late snapshot never moves the tab, the search or the highlight.
+        window
+            .update(cx, |list, window, cx| {
+                list.select_tab(ModelTab::Harness(Kind::Codex), window, cx);
+                list.search
+                    .update(cx, |search, cx| search.set_text("codex".into(), cx));
+                list.highlighted = 1;
+                list.rail = vec![Kind::Pi];
+                list.rail_complete = false;
+                let snapshot = provider::cached_availability().unwrap();
+                list.availability_arrived(snapshot, cx);
+                assert_eq!(list.rail, vec![Kind::Pi, Kind::Codex, Kind::Cursor]);
+                assert_eq!(list.tab, ModelTab::Harness(Kind::Codex));
+                assert_eq!(list.query(cx), "codex");
+                assert_eq!(list.highlighted, 1);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_failing_provider_never_blocks_a_ready_one_and_retry_finds_a_new_install(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        static HERMES: AtomicBool = AtomicBool::new(false);
+        static CURSOR_FIXED: AtomicBool = AtomicBool::new(false);
+        HERMES.store(false, Ordering::SeqCst);
+        CURSOR_FIXED.store(false, Ordering::SeqCst);
+        let _fakes = TestProbes::new(
+            |kind| match kind {
+                Kind::Hermes => HERMES.load(Ordering::SeqCst),
+                kind => [Kind::Codex, Kind::Cursor].contains(&kind),
+            },
+            |kind, _| {
+                if kind == Kind::Cursor && !CURSOR_FIXED.load(Ordering::SeqCst) {
+                    return Err("Cursor is not signed in".into());
+                }
+                if kind == Kind::Hermes && !HERMES.load(Ordering::SeqCst) {
+                    return Err("Hermes is not installed".into());
+                }
+                Ok(vec![model(&format!("{}-ok", kind.id()))])
+            },
+        );
+        cx.update(|cx| cx.set_global(prefs(Some("cursor"))));
+        provider::scan_availability(false);
+        catalog::models_for(Kind::Codex, &Profile::default()).unwrap();
+        let window = open(cx, Kind::Codex, "/work", Profile::default(), Vec::new());
+        window
+            .update(cx, |list, window, cx| {
+                assert_eq!(list.tab, ModelTab::Harness(Kind::Cursor));
+                assert_eq!(list.loading, vec![Kind::Cursor]);
+                // Switching while Cursor is still loading: Codex is ready now.
+                list.select_tab(ModelTab::Harness(Kind::Codex), window, cx);
+                assert_eq!(ids(list, cx), vec![None, Some("codex-ok".into())]);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |list, window, cx| {
+                assert_eq!(
+                    list.errors,
+                    vec![(Kind::Cursor, "Cursor is not signed in".to_owned())]
+                );
+                // A failed catalog is not a missing binary.
+                assert!(!list.missing.contains(&Kind::Cursor));
+                list.select_tab(ModelTab::Harness(Kind::Cursor), window, cx);
+                CURSOR_FIXED.store(true, Ordering::SeqCst);
+                // Background warm-up stays paused by the failure; Retry doesn't.
+                assert!(
+                    catalog::cached_for(Kind::Cursor, &Profile::default())
+                        .backoff_error
+                        .is_some()
+                );
+                list.retry(Kind::Cursor, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |list, window, cx| {
+                assert!(list.errors.is_empty());
+                assert_eq!(ids(list, cx), vec![None, Some("cursor-ok".into())]);
+                // Hermes is missing and its discovery fails.
+                assert!(list.missing.contains(&Kind::Hermes));
+                list.select_tab(ModelTab::Harness(Kind::Hermes), window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |list, _, cx| {
+                assert!(list.missing.contains(&Kind::Hermes));
+                assert!(!list.enabled(Kind::Hermes));
+                // Installed in another terminal: Retry finds it at once,
+                // although the snapshot still says it is missing.
+                HERMES.store(true, Ordering::SeqCst);
+                assert_eq!(
+                    provider::cached_availability().unwrap().known(Kind::Hermes),
+                    Some(false)
+                );
+                list.retry(Kind::Hermes, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |list, _, cx| {
+                assert!(!list.missing.contains(&Kind::Hermes));
+                assert!(list.enabled(Kind::Hermes));
+                assert_eq!(ids(list, cx), vec![None, Some("hermes-ok".into())]);
+            })
+            .unwrap();
+        assert_eq!(
+            provider::cached_availability().unwrap().known(Kind::Hermes),
+            Some(true)
+        );
+    }
+
+    #[gpui::test]
+    fn accounts_never_share_catalogs_and_outdated_answers_are_dropped(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let probes = Probes::default();
+        let log = probes.clone();
+        let _fakes = TestProbes::new(
+            |kind| kind == Kind::Codex,
+            move |kind, profile| {
+                let mut log = log.lock().unwrap();
+                log.push((kind, profile.id.clone()));
+                let attempt = log.len();
+                drop(log);
+                if profile.id == "b" && attempt == 2 {
+                    // Account b signs in again while its first probe runs.
+                    catalog::invalidate(kind, profile);
+                }
+                Ok(vec![model(&format!("{}-{attempt}", profile.id))])
+            },
+        );
+        cx.update(|cx| cx.set_global(prefs(None)));
+        provider::scan_availability(false);
+        catalog::models_for(Kind::Codex, &account("a")).unwrap();
+        let window = open(cx, Kind::Codex, "/work", account("b"), Vec::new());
+        window
+            .update(cx, |list, _, cx| {
+                // Account a's cached catalog is never shown for account b.
+                assert!(list.catalogs.is_empty());
+                assert_eq!(ids(list, cx), vec![None]);
+                assert_eq!(list.loading, vec![Kind::Codex]);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |list, _, cx| {
+                // The answer outdated mid-probe was dropped and fetched again.
+                assert_eq!(ids(list, cx), vec![None, Some("b-3".into())]);
+                assert!(list.loading.is_empty());
+            })
+            .unwrap();
+        assert_eq!(
+            probes_of(&probes),
+            vec![
+                (Kind::Codex, "a".to_owned()),
+                (Kind::Codex, "b".to_owned()),
+                (Kind::Codex, "b".to_owned()),
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn remote_pickers_never_read_local_availability_or_catalogs(cx: &mut gpui::TestAppContext) {
+        let (fakes, probes) = fakes(&[Kind::Claude, Kind::Codex]);
+        cx.update(|cx| cx.set_global(prefs(Some("claude"))));
+        provider::scan_availability(false);
+        catalog::models_for(Kind::Codex, &Profile::default()).unwrap();
+        catalog::models_for(Kind::Claude, &Profile::default()).unwrap();
+        // Remote discovery would contact a host; keep the views quiet.
+        fakes.pause();
+        let scans = provider::availability_metrics();
+        let window = open(
+            cx,
+            Kind::Codex,
+            "remote://env/home/code",
+            Profile::default(),
+            vec!["codex".into()],
+        );
+        window
+            .update(cx, |list, window, cx| {
+                assert!(list.catalogs.is_empty(), "no local catalog is seeded");
+                assert!(list.missing.is_empty());
+                assert!(list.hidden.is_empty());
+                assert_eq!(list.rail_kinds(), vec![Kind::Codex]);
+                list.ensure_catalog(Kind::Claude, cx);
+                list.select_tab(ModelTab::Harness(Kind::Claude), window, cx);
+                assert!(list.catalogs.is_empty());
+                // No local Claude aliases on a remote host.
+                assert_eq!(ids(list, cx), vec![None]);
+                list.prefetch(cx);
+                assert!(!list.prefetched);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(probes_of(&probes).len(), 2);
+        assert_eq!(provider::availability_metrics(), scans);
+        cx.update(|cx| assert!(crate::model_warmup::started(cx).is_empty()));
+    }
+
+    #[gpui::test]
+    fn locked_pickers_and_guarded_harnesses_are_not_prefetched(cx: &mut gpui::TestAppContext) {
+        let (_fakes, probes) =
+            fakes(&[Kind::Claude, Kind::Codex, Kind::Devin, Kind::Dsh, Kind::Fx]);
+        cx.update(|cx| cx.set_global(prefs(None)));
+        provider::scan_availability(false);
+        // Switching providers is not allowed: nothing else is worth warming.
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    ModelList::new_for(
+                        Kind::Codex,
+                        None,
+                        "/work",
+                        Profile::default(),
+                        Vec::new(),
+                        false,
+                        cx,
+                    )
+                })
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            probes_of(&probes),
+            vec![(Kind::Codex, "default".to_owned())]
+        );
+        window
+            .update(cx, |list, _, _| {
+                assert!(!list.prefetched);
+                assert!(!list.switch_allowed);
+                // Only the session's provider can be picked.
+                assert!(list.enabled(Kind::Codex));
+                assert!(!list.enabled(Kind::Fx));
+            })
+            .unwrap();
+        // An open that may switch prefetches Fx only, never Claude, Devin or Dsh.
+        open(cx, Kind::Codex, "/work", Profile::default(), Vec::new());
+        cx.run_until_parked();
+        assert_eq!(
+            probes_of(&probes),
+            vec![
+                (Kind::Codex, "default".to_owned()),
+                (Kind::Fx, "default".to_owned()),
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn automatic_discovery_waits_out_a_failure_and_a_sign_in_until_retry(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        static FIXED: AtomicBool = AtomicBool::new(false);
+        FIXED.store(false, Ordering::SeqCst);
+        let probes = Probes::default();
+        let log = probes.clone();
+        let _fakes = TestProbes::new(
+            |kind| [Kind::Codex, Kind::Cursor, Kind::Pi].contains(&kind),
+            move |kind, profile| {
+                log.lock().unwrap().push((kind, profile.id.clone()));
+                if kind == Kind::Cursor && !FIXED.load(Ordering::SeqCst) {
+                    return Err("Cursor is not signed in".into());
+                }
+                Ok(vec![model(&format!("{}-ok", kind.id()))])
+            },
+        );
+        // Pi is signing in for the whole test.
+        let _signing_in = catalog::begin_auth(Kind::Pi, &Profile::default());
+        cx.update(|cx| cx.set_global(prefs(None)));
+        provider::scan_availability(false);
+        let failure = vec![(Kind::Cursor, "Cursor is not signed in".to_owned())];
+        let window = open(cx, Kind::Cursor, "/work", Profile::default(), Vec::new());
+        cx.run_until_parked();
+        window
+            .update(cx, |list, _, _| assert_eq!(list.errors, failure))
+            .unwrap();
+        assert_eq!(probes_for(&probes, Kind::Cursor), 1);
+        // Closing and reopening, and hovering away and back, show the failure
+        // (with Retry) at once and start no CLI while automatic retries pause.
+        let mut last = window;
+        for _ in 0..3 {
+            last = open(cx, Kind::Cursor, "/work", Profile::default(), Vec::new());
+            last.update(cx, |list, window, cx| {
+                assert!(list.loading.is_empty());
+                assert_eq!(list.errors, failure);
+                list.select_tab(ModelTab::Harness(Kind::Codex), window, cx);
+                list.select_tab(ModelTab::Harness(Kind::Cursor), window, cx);
+                assert!(list.loading.is_empty() && list.refreshing.is_empty());
+                assert_eq!(list.errors, failure);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        assert_eq!(probes_for(&probes, Kind::Cursor), 1);
+        // Retry forces a probe past the pause.
+        FIXED.store(true, Ordering::SeqCst);
+        last.update(cx, |list, _, cx| {
+            list.retry(Kind::Cursor, cx);
+            assert_eq!(list.loading, vec![Kind::Cursor]);
+            assert!(list.errors.is_empty());
+        })
+        .unwrap();
+        cx.run_until_parked();
+        last.update(cx, |list, _, cx| {
+            assert!(list.errors.is_empty());
+            assert_eq!(ids(list, cx), vec![None, Some("cursor-ok".into())]);
+        })
+        .unwrap();
+        assert_eq!(probes_for(&probes, Kind::Cursor), 2);
+        assert!(
+            catalog::cached_for(Kind::Cursor, &Profile::default())
+                .backoff_error
+                .is_none()
+        );
+        // An account that is signing in is never probed automatically either.
+        cx.update(|cx| cx.set_global(prefs(None)));
+        let window = open(cx, Kind::Pi, "/work", Profile::default(), Vec::new());
+        window
+            .update(cx, |list, window, cx| {
+                assert!(list.loading.is_empty());
+                assert_eq!(
+                    list.errors,
+                    vec![(
+                        Kind::Pi,
+                        tr_fmt(
+                            "Sign in to continue using {provider}.",
+                            &[("provider", &Kind::Pi.label())]
+                        )
+                    )]
+                );
+                list.select_tab(ModelTab::Harness(Kind::Codex), window, cx);
+                list.select_tab(ModelTab::Harness(Kind::Pi), window, cx);
+                assert!(list.loading.is_empty());
+                assert_eq!(list.errors.len(), 1);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(probes_for(&probes, Kind::Pi), 0);
+    }
+
+    #[gpui::test]
+    fn a_remembered_guarded_tab_opens_only_when_its_catalog_is_cached(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_fakes, probes) = fakes(&[Kind::Claude, Kind::Codex]);
+        cx.update(|cx| cx.set_global(prefs(Some("claude"))));
+        provider::scan_availability(false);
+        let window = open(cx, Kind::Codex, "/work", Profile::default(), Vec::new());
+        window
+            .update(cx, |list, _, _| {
+                assert_eq!(list.tab, ModelTab::Harness(Kind::Codex));
+                assert_eq!(list.loading, vec![Kind::Codex]);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        // Opening never cold-started Claude.
+        assert_eq!(
+            probes_of(&probes),
+            vec![(Kind::Codex, "default".to_owned())]
+        );
+        // With Claude's catalog cached, the remembered tab is kept, at no cost.
+        catalog::models_for(Kind::Claude, &Profile::default()).unwrap();
+        let window = open(cx, Kind::Codex, "/work", Profile::default(), Vec::new());
+        window
+            .update(cx, |list, _, cx| {
+                assert_eq!(list.tab, ModelTab::Harness(Kind::Claude));
+                assert_eq!(ids(list, cx), vec![None, Some("claude-default".into())]);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(probes_of(&probes).len(), 2);
+        // Once Claude's catalog is stale, reopening falls back to Codex rather
+        // than automatically starting a background Claude refresh.
+        assert!(catalog::expire_cached_for_test(
+            Kind::Claude,
+            &Profile::default()
+        ));
+        let window = open(cx, Kind::Codex, "/work", Profile::default(), Vec::new());
+        window
+            .update(cx, |list, _, _| {
+                assert_eq!(list.tab, ModelTab::Harness(Kind::Codex));
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(probes_of(&probes).len(), 2);
+    }
+
+    #[gpui::test]
+    fn a_late_answer_for_the_previous_account_is_dropped_with_its_rows(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_fakes, probes) = fakes(&[Kind::Pi]);
+        cx.update(|cx| cx.set_global(prefs(None)));
+        provider::scan_availability(false);
+        catalog::models_for(Kind::Pi, &account("a")).unwrap();
+        assert!(catalog::expire_cached_for_test(Kind::Pi, &account("a")));
+        let window = open(cx, Kind::Pi, "/work", account("a"), Vec::new());
+        window
+            .update(cx, |list, _, cx| {
+                // Account a's stale rows refresh quietly...
+                assert_eq!(ids(list, cx), vec![None, Some("pi-a".into())]);
+                assert_eq!(list.refreshing, vec![Kind::Pi]);
+                // ...when the list moves to account b.
+                list.profiles.insert(Kind::Pi, account("b"));
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |list, _, cx| {
+                assert_eq!(ids(list, cx), vec![None, Some("pi-b".into())]);
+                assert!(list.errors.is_empty());
+                assert!(list.loading.is_empty() && list.refreshing.is_empty());
+            })
+            .unwrap();
+        assert_eq!(
+            probes_of(&probes),
+            vec![
+                (Kind::Pi, "a".to_owned()),
+                (Kind::Pi, "a".to_owned()),
+                (Kind::Pi, "b".to_owned()),
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn rows_invalidated_mid_probe_never_outlive_a_failed_follow_up(cx: &mut gpui::TestAppContext) {
+        static ATTEMPT: AtomicUsize = AtomicUsize::new(0);
+        ATTEMPT.store(0, Ordering::SeqCst);
+        let _fakes = TestProbes::new(
+            |kind| kind == Kind::Codex,
+            |kind, profile| match ATTEMPT.fetch_add(1, Ordering::SeqCst) + 1 {
+                1 => Ok(vec![model("codex-1")]),
+                2 => {
+                    // The account signs in again while this refresh runs.
+                    catalog::invalidate(kind, profile);
+                    Ok(vec![model("codex-2")])
+                }
+                _ => Err("Codex is not signed in".into()),
+            },
+        );
+        cx.update(|cx| cx.set_global(prefs(None)));
+        provider::scan_availability(false);
+        catalog::models_for(Kind::Codex, &Profile::default()).unwrap();
+        catalog::expire_cached_for_test(Kind::Codex, &Profile::default());
+        let window = open(cx, Kind::Codex, "/work", Profile::default(), Vec::new());
+        window
+            .update(cx, |list, _, cx| {
+                assert_eq!(ids(list, cx), vec![None, Some("codex-1".into())]);
+                assert_eq!(list.refreshing, vec![Kind::Codex]);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |list, _, cx| {
+                // Neither the invalidated rows nor the outdated answer stay.
+                assert!(list.catalogs.is_empty());
+                assert_eq!(ids(list, cx), vec![None]);
+                assert_eq!(
+                    list.errors,
+                    vec![(Kind::Codex, "Codex is not signed in".to_owned())]
+                );
+            })
+            .unwrap();
+        assert_eq!(ATTEMPT.load(Ordering::SeqCst), 3);
+    }
+
+    #[gpui::test]
+    fn stale_catalogs_show_at_once_and_refresh_behind_the_highlight(cx: &mut gpui::TestAppContext) {
+        static ROUND: AtomicUsize = AtomicUsize::new(0);
+        ROUND.store(0, Ordering::SeqCst);
+        let _fakes = TestProbes::new(
+            |kind| [Kind::Codex, Kind::Pi].contains(&kind),
+            |kind, _| {
+                if kind == Kind::Pi {
+                    return Ok(vec![model("pi-1"), model("pi-2")]);
+                }
+                match ROUND.load(Ordering::SeqCst) {
+                    0 => Ok(vec![model("codex-1")]),
+                    1 => Ok(vec![model("codex-0"), model("codex-1")]),
+                    2 => Ok(vec![model("codex-0"), model("codex-1"), model("codex-2")]),
+                    _ => Err("offline".into()),
+                }
+            },
+        );
+        let profile = Profile::default();
+        cx.update(|cx| cx.set_global(prefs(None)));
+        provider::scan_availability(false);
+        catalog::models_for(Kind::Codex, &profile).unwrap();
+        catalog::models_for(Kind::Pi, &profile).unwrap();
+
+        // The first frame shows the stale rows, and the refresh behind them
+        // keeps the highlight on the same model as rows move.
+        catalog::expire_cached_for_test(Kind::Codex, &profile);
+        ROUND.store(1, Ordering::SeqCst);
+        let window = open(cx, Kind::Codex, "/work", profile.clone(), Vec::new());
+        window
+            .update(cx, |list, _, cx| {
+                assert_eq!(ids(list, cx), vec![None, Some("codex-1".into())]);
+                assert!(list.loading.is_empty());
+                assert_eq!(list.refreshing, vec![Kind::Codex]);
+                list.highlighted = 1;
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |list, _, cx| {
+                assert_eq!(
+                    ids(list, cx),
+                    vec![None, Some("codex-0".into()), Some("codex-1".into())]
+                );
+                assert_eq!(list.highlighted, 2, "still codex-1");
+                assert!(list.refreshing.is_empty());
+            })
+            .unwrap();
+
+        // Rows arriving for another tab leave its tab, search and highlight.
+        catalog::expire_cached_for_test(Kind::Codex, &profile);
+        ROUND.store(2, Ordering::SeqCst);
+        let window = open(cx, Kind::Codex, "/work", profile.clone(), Vec::new());
+        window
+            .update(cx, |list, window, cx| {
+                assert_eq!(list.refreshing, vec![Kind::Codex]);
+                list.select_tab(ModelTab::Harness(Kind::Pi), window, cx);
+                list.search
+                    .update(cx, |search, cx| search.set_text("pi".into(), cx));
+            })
+            .unwrap();
+        window
+            .update(cx, |list, _, cx| {
+                assert_eq!(
+                    ids(list, cx),
+                    vec![None, Some("pi-1".into()), Some("pi-2".into())]
+                );
+                list.highlighted = 2;
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |list, window, cx| {
+                assert_eq!(list.tab, ModelTab::Harness(Kind::Pi));
+                assert_eq!(list.query(cx), "pi");
+                assert_eq!(list.highlighted, 2);
+                list.select_tab(ModelTab::Harness(Kind::Codex), window, cx);
+                assert_eq!(ids(list, cx).len(), 4, "the refreshed Codex rows");
+            })
+            .unwrap();
+
+        // A failed stale refresh keeps the old rows and shows no error.
+        cx.update(|cx| cx.set_global(prefs(None)));
+        catalog::expire_cached_for_test(Kind::Codex, &profile);
+        ROUND.store(3, Ordering::SeqCst);
+        let window = open(cx, Kind::Codex, "/work", profile.clone(), Vec::new());
+        cx.run_until_parked();
+        window
+            .update(cx, |list, _, cx| {
+                assert_eq!(ids(list, cx).len(), 4);
+                assert!(list.errors.is_empty());
+                assert!(list.refreshing.is_empty());
+            })
+            .unwrap();
+    }
+
+    /// The test executor runs background tasks one at a time, so this shows
+    /// that B's discovery starts and finishes on its own while A's CLI is
+    /// still running elsewhere, not that both run at once.
+    #[gpui::test]
+    fn a_slow_provider_never_holds_up_an_unwarmed_one(cx: &mut gpui::TestAppContext) {
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        let probes = Probes::default();
+        let log = probes.clone();
+        let _fakes = TestProbes::new(
+            |kind| [Kind::Codex, Kind::Cursor].contains(&kind),
+            move |kind, profile| {
+                log.lock().unwrap().push((kind, profile.id.clone()));
+                if kind == Kind::Cursor {
+                    let _ = wait
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_secs(10));
+                }
+                Ok(vec![model(&format!("{}-ok", kind.id()))])
+            },
+        );
+        cx.update(|cx| cx.set_global(prefs(None)));
+        provider::scan_availability(false);
+        // Cursor's CLI is slow: its probe runs on another thread.
+        let slow = std::thread::spawn(|| catalog::models_for(Kind::Cursor, &Profile::default()));
+        while !catalog::cached_for(Kind::Cursor, &Profile::default()).in_flight {
+            std::thread::yield_now();
+        }
+        let window = open(cx, Kind::Cursor, "/work", Profile::default(), Vec::new());
+        window
+            .update(cx, |list, window, cx| {
+                // Joining the running probe, not starting another.
+                assert_eq!(list.loading, vec![Kind::Cursor]);
+                // Codex has no catalog yet; its discovery starts at once.
+                list.select_tab(ModelTab::Harness(Kind::Codex), window, cx);
+                assert_eq!(list.loading, vec![Kind::Cursor, Kind::Codex]);
+                assert!(list.requests.contains_key(&Kind::Codex));
+            })
+            .unwrap();
+        release.send(()).unwrap();
+        cx.run_until_parked();
+        slow.join().unwrap().unwrap();
+        window
+            .update(cx, |list, window, cx| {
+                assert!(list.loading.is_empty());
+                assert_eq!(ids(list, cx), vec![None, Some("codex-ok".into())]);
+                list.select_tab(ModelTab::Harness(Kind::Cursor), window, cx);
+                assert_eq!(ids(list, cx), vec![None, Some("cursor-ok".into())]);
+            })
+            .unwrap();
+        assert_eq!(probes_for(&probes, Kind::Cursor), 1);
+        assert_eq!(probes_for(&probes, Kind::Codex), 1);
     }
 }

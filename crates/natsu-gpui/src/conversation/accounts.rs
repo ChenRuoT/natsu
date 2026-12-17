@@ -89,10 +89,24 @@ impl Conversation {
     pub(crate) fn account_model(&self) -> Option<&str> {
         self.model.as_deref().or(self.resolved_model.as_deref())
     }
+    /// An account change (switch, sign-out or sign-in) closes the composer's
+    /// model menu, the Mono model popover and the response picker, so an
+    /// open picker never shows one account's models for another.
+    pub(crate) fn dismiss_model_pickers(&mut self, cx: &mut Context<Self>) {
+        if self.menu_is(ComposerMenu::Model) {
+            self.menu = None;
+        }
+        self.mono_ui.models = None;
+        if self.response_menu.is_some() {
+            self.close_response_menu(cx);
+        }
+        cx.notify();
+    }
     pub(crate) fn set_blank_account(&mut self, profile: Profile, cx: &mut Context<Self>) {
         if self.busy || self.summary.has_messages {
             return;
         }
+        self.dismiss_model_pickers(cx);
         self.settings.account = profile;
         self.catalog.clear();
         self.resolved_model = None;
@@ -316,6 +330,7 @@ impl Conversation {
                         Path::new(this.execution_cwd()),
                     );
                 }
+                this.dismiss_model_pickers(cx);
                 this.settings.account = profile;
                 this.catalog.clear();
                 this.refresh_catalog(cx);
@@ -332,6 +347,7 @@ impl Conversation {
         cx.notify();
     }
     pub(crate) fn account_unavailable(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_model_pickers(cx);
         self.stop_if_busy(cx);
         self.follow_ups.state.paused = true;
         self.follow_ups.requested = None;
@@ -344,6 +360,7 @@ impl Conversation {
         cx.notify();
     }
     pub(crate) fn account_authenticated(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_model_pickers(cx);
         self.attach_account(cx);
         self.refresh_catalog(cx);
         cx.notify();

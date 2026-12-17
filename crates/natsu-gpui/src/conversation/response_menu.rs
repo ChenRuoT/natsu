@@ -20,6 +20,19 @@ pub(super) struct ResponseMenu {
     requested: HashSet<Kind>,
 }
 
+/// Installed, visible local providers, each waiting for its catalog.
+fn local_providers(
+    snapshot: &natsu_core::provider::AvailabilitySnapshot,
+    hidden: &[String],
+) -> Catalogs {
+    snapshot
+        .installed_kinds()
+        .into_iter()
+        .filter(|provider| !hidden.iter().any(|id| id == provider.id()))
+        .map(|provider| (provider, None))
+        .collect()
+}
+
 impl Conversation {
     pub(super) fn open_response_menu(
         &mut self,
@@ -30,12 +43,27 @@ impl Conversation {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.make_response_menu(turn, kind, anchor.clone(), None, window, cx);
         let remote = self.is_remote().then(|| self.summary.cwd.clone());
         let hidden = cx
             .try_global::<crate::settings::Preferences>()
             .map(|prefs| prefs.hidden_for(&self.summary.cwd))
             .unwrap_or_default();
+        // The shared availability snapshot lists local providers at once;
+        // an expired one is refreshed quietly for the next open.
+        if remote.is_none()
+            && let Some(snapshot) = natsu_core::provider::cached_availability()
+            && Kind::ALL.into_iter().all(|provider| {
+                hidden.iter().any(|id| id == provider.id()) || snapshot.known(provider).is_some()
+            })
+        {
+            let catalogs = local_providers(&snapshot, &hidden);
+            self.make_response_menu(turn, kind, anchor, Some(catalogs), window, cx);
+            if snapshot.needs_refresh() && crate::model_warmup::probes_enabled() {
+                crate::model_warmup::scan_then(cx, |_, _| {});
+            }
+            return;
+        }
+        self.make_response_menu(turn, kind, anchor.clone(), None, window, cx);
         let work = cx.background_executor().spawn(async move {
             if let Some(project) = remote {
                 return catalog::remote_catalog(&project).map(|mut catalog| {
@@ -54,13 +82,10 @@ impl Conversation {
                 });
             }
             // Discover executables only. Starting every CLI here made one slow
-            // provider delay the entire picker, including cached catalogs.
-            Ok(Kind::ALL
-                .into_iter()
-                .filter(|provider| !hidden.iter().any(|id| id == provider.id()))
-                .filter(|provider| natsu_core::provider::resolve(*provider).is_some())
-                .map(|provider| (provider, None))
-                .collect::<Catalogs>())
+            // provider delay the entire picker, including cached catalogs. The
+            // scan is shared with the model picker and startup warm-up.
+            let snapshot = natsu_core::provider::scan_availability(false);
+            Ok(local_providers(&snapshot, &hidden))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
@@ -224,28 +249,37 @@ impl Conversation {
             return;
         };
         // UI tests drive completion explicitly, without starting real CLIs.
-        if cfg!(test) {
+        if !crate::model_warmup::probes_enabled() {
             return;
         }
         let profile = menu.profiles.get(&provider).cloned().unwrap_or_default();
+        // The catalog's version now: a sign-in, account switch or CLI update
+        // while the probe runs outdates its answer.
+        let version = catalog::cached_for(provider, &profile).version;
         let request = self.response_request;
-        let work = cx
-            .background_executor()
-            .spawn(async move { catalog::models_for(provider, &profile) });
+        let work = cx.background_executor().spawn({
+            let profile = profile.clone();
+            async move { catalog::models_for(provider, &profile) }
+        });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                this.finish_response_models(request, provider, &models, result, cx);
+                this.finish_response_models(
+                    request, provider, &models, &profile, version, result, cx,
+                );
             });
         })
         .detach();
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn finish_response_models(
         &mut self,
         request: Option<(usize, TransferKind, Instant)>,
         provider: Kind,
         menu: &Entity<Menu>,
+        profile: &Profile,
+        version: (u64, u64),
         result: Result<Vec<Model>, String>,
         cx: &mut Context<Self>,
     ) {
@@ -255,6 +289,33 @@ impl Conversation {
         else {
             return;
         };
+        // Nor an answer for another account or an outdated catalog: show what
+        // the cache holds for this account now and fetch it again.
+        let current = self.response_menu.as_ref().is_some_and(|open| {
+            open.profiles.get(&provider) == Some(profile)
+                && (self.is_remote() || catalog::cached_for(provider, profile).version == version)
+        });
+        if !current {
+            let cached = (!self.is_remote())
+                .then(|| {
+                    self.response_menu
+                        .as_ref()
+                        .and_then(|open| open.profiles.get(&provider))
+                        .and_then(|profile| catalog::cached_models_for(provider, profile))
+                })
+                .flatten();
+            let items = match cached {
+                Some(models) => self.response_model_items(turn, kind, provider, Ok(models), cx),
+                None => vec![MenuItem::Note(tr("Loading models…").into())],
+            };
+            menu.update(cx, |menu, cx| menu.set_items(items, cx));
+            if let Some(open) = &mut self.response_menu {
+                open.requested.remove(&provider);
+            }
+            self.load_response_models(provider, cx);
+            cx.notify();
+            return;
+        }
         let items = self.response_model_items(turn, kind, provider, result, cx);
         menu.update(cx, |menu, cx| menu.set_items(items, cx));
         cx.notify();
@@ -481,10 +542,14 @@ mod tests {
                 let root = menu.menu.entity_id();
                 let models = menu.models[&Kind::Codex].clone();
                 assert!(models.focus_handle(cx).is_focused(window));
+                let profile = menu.profiles[&Kind::Codex].clone();
+                let version = catalog::cached_for(Kind::Codex, &profile).version;
                 view.finish_response_models(
                     view.response_request,
                     Kind::Codex,
                     &models,
+                    &profile,
+                    version,
                     Ok(vec![model("review", "Review model")]),
                     cx,
                 );
@@ -526,10 +591,14 @@ mod tests {
                     cx,
                 );
                 let models = view.response_menu.as_ref().unwrap().models[&Kind::Codex].clone();
+                let profile = Profile::default();
+                let version = catalog::cached_for(Kind::Codex, &profile).version;
                 view.finish_response_models(
                     Some((1, TransferKind::Handoff, Instant::now())),
                     Kind::Codex,
                     &models,
+                    &profile,
+                    version,
                     Err("Stale failure".into()),
                     cx,
                 );
@@ -555,6 +624,72 @@ mod tests {
         assert_eq!(surface.right() - row.right(), px(5.));
         assert_eq!(row.top() - surface.top(), px(5.));
         assert_eq!(surface.bottom() - row.bottom(), px(5.));
+    }
+
+    #[gpui::test]
+    fn response_picker_drops_an_answer_outdated_while_it_ran(cx: &mut TestAppContext) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static PROBES: AtomicUsize = AtomicUsize::new(0);
+        PROBES.store(0, Ordering::SeqCst);
+        let _fakes = crate::model_warmup::TestProbes::new(
+            |_| true,
+            |_, _| {
+                let n = PROBES.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(vec![model(&format!("codex-{n}"), &format!("Codex {n}"))])
+            },
+        );
+        let profile = Profile::default();
+        catalog::models_for(Kind::Codex, &profile).unwrap();
+        let window = conversation(cx);
+        let (models, before) = window
+            .update(cx, |view, window, cx| {
+                view.response_request = Some((1, TransferKind::SecondOpinion, Instant::now()));
+                view.make_response_menu(
+                    1,
+                    TransferKind::SecondOpinion,
+                    AnchorSlot::default(),
+                    Some(vec![(Kind::Codex, None)]),
+                    window,
+                    cx,
+                );
+                let menu = view.response_menu.as_ref().unwrap();
+                let models = menu.models[&Kind::Codex].clone();
+                // The cached catalog shows at once.
+                assert_eq!(models.read(cx).item_labels(), vec!["Codex 1"]);
+                (models, catalog::cached_for(Kind::Codex, &profile).version)
+            })
+            .unwrap();
+        // The account signs in again while an earlier request is running.
+        catalog::invalidate(Kind::Codex, &profile);
+        window
+            .update(cx, |view, _, cx| {
+                view.finish_response_models(
+                    view.response_request,
+                    Kind::Codex,
+                    &models,
+                    &profile,
+                    before,
+                    Ok(vec![model("outdated", "Outdated model")]),
+                    cx,
+                );
+                // Dropped: the invalidated rows are gone and a new probe runs.
+                assert_eq!(models.read(cx).item_labels(), vec!["Loading models…"]);
+                assert!(
+                    view.response_menu
+                        .as_ref()
+                        .unwrap()
+                        .requested
+                        .contains(&Kind::Codex)
+                );
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |_, _, cx| {
+                assert_eq!(models.read(cx).item_labels(), vec!["Codex 2"]);
+            })
+            .unwrap();
+        assert_eq!(PROBES.load(Ordering::SeqCst), 2);
     }
 
     #[gpui::test]
