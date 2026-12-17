@@ -101,11 +101,13 @@ impl Shell {
         }
         (groups, children)
     }
-    /// Orchestrated workers live on their lead's rail, never in the list.
+    /// Orchestrated workers and Swarm members live on their lead's rail, never in the list.
     pub(super) fn orchestration_worker(&self, id: i64) -> bool {
-        self.orchestration_summaries
-            .values()
-            .any(|s| s.tasks.iter().any(|t| t.session == Some(id)))
+        self.orchestration_workers.contains_key(&id)
+            || self
+                .orchestration_summaries
+                .values()
+                .any(|s| s.tasks.iter().any(|t| t.session == Some(id)))
     }
     fn rail(&self, id: i64, started: &HashMap<i64, Vec<i64>>) -> Option<Rail> {
         if let Some(summary) = self.orchestration_summaries.get(&id)
@@ -120,8 +122,20 @@ impl Shell {
     }
     fn rail_open(&self, id: i64, rail: &Rail, cx: &App) -> bool {
         match rail {
-            // orchestrationExpanded: the lead in view, chosen or working.
-            Rail::Agents(_) => self.in_play(id, cx),
+            // orchestrationExpanded: the lead in view, chosen or working, or one of
+            // its members active, working or waiting on approval.
+            Rail::Agents(summary) => {
+                self.in_play(id, cx)
+                    || summary.tasks.iter().any(|task| {
+                        task.session.is_some_and(|session| {
+                            self.in_play(session, cx)
+                                || self
+                                    .sessions
+                                    .get(&session)
+                                    .is_some_and(|view| view.read(cx).needs_approval())
+                        })
+                    })
+            }
             Rail::Started(children) => {
                 self.in_play(id, cx) || children.iter().any(|c| self.in_play(*c, cx))
             }

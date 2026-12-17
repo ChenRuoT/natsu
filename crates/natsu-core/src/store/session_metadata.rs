@@ -11,6 +11,7 @@ pub struct SessionSidebarMetadata {
     pub sidebar_hidden: HashSet<i64>,
     pub started_by: HashMap<i64, i64>,
     pub orchestrations: HashMap<i64, orchestration::Summary>,
+    pub orchestration_workers: HashMap<i64, i64>,
     pub groups: HashMap<String, session_groups::Groups>,
     pub reminders: Vec<super::Reminder>,
 }
@@ -101,6 +102,7 @@ impl Store {
             },
             started_by: self.started_links().unwrap_or_default(),
             orchestrations: self.orchestration_summaries().unwrap_or_default(),
+            orchestration_workers: self.orchestration_workers().unwrap_or_default(),
             groups: projects
                 .iter()
                 .filter_map(|project| {

@@ -368,6 +368,7 @@ impl Shell {
                                 !run.stopped && run.tasks[ix].state == State::Starting
                             });
                             if start {
+                                this.orchestration_workers.insert(id, lead);
                                 if let Some(run) = this.orchestrations.get_mut(&lead) {
                                     run.tasks[ix].session = Some(id);
                                     run.tasks[ix].state = State::Running;

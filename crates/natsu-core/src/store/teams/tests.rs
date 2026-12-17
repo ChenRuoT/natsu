@@ -444,6 +444,10 @@ fn native_orchestration_summary_writes_the_shared_sidebar_and_stays_readable() {
     assert_eq!(read.tasks[0].session, Some(worker));
     assert_eq!(read.tasks[0].title, "Swarm member");
     assert_eq!(read.tasks[0].model, None);
+    assert_eq!(
+        store.orchestration_workers().unwrap().get(&worker),
+        Some(&lead)
+    );
 
     // An old key-only summary is still read.
     store
