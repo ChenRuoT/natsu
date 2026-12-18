@@ -654,6 +654,7 @@ impl Shell {
 
     fn finish_detaching(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         self.close_preview(cx);
+        self.swarm_clear_pane_member(id);
         self.pane_motion = None;
         let active = self.workspace.active;
         if self.workspace.tab_of(id).is_some() {
