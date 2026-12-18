@@ -361,6 +361,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn idle_ticks_neither_create_nor_replace_empty_habits() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("qa").join("habits.json");
+        let tick = || update(root.path(), "qa", |rows| Ok(rows.len())).unwrap();
+        assert_eq!(tick(), 0);
+        assert!(!path.exists());
+
+        files::save(root.path(), "qa", None, "habits.json", "[]\n", None).unwrap();
+        // Backdate the file so even a byte-identical replacement is detectable.
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        let modified = || path.metadata().unwrap().modified().unwrap();
+        let before = modified();
+        assert_eq!(tick(), 0);
+        assert_eq!(modified(), before);
+        assert_eq!(std::fs::read(&path).unwrap(), b"[]\n");
+    }
+
+    #[test]
     fn idle_and_edited_habits_keep_unrecognized_data() {
         let root = std::env::temp_dir().join(format!("habit-{}", crate::mono::new_id()));
         std::fs::create_dir_all(&root).unwrap();
