@@ -387,6 +387,40 @@ mod alert {
     }
 }
 
+fn workspace_window_options(
+    bounds: gpui::WindowBounds,
+    min_size: gpui::Size<gpui::Pixels>,
+    preferences: &settings::Preferences,
+    cx: &App,
+) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(bounds),
+        window_min_size: Some(min_size),
+        window_decorations: preferences.wayland_decorations(cx.compositor_name()),
+        // Linux desktops match this to the .desktop file's
+        // StartupWMClass to show the app icon.
+        app_id: Some(notifications::SHELL_APP_ID.into()),
+        window_background: theme::window_backdrop(true),
+        // GPUI owns the custom chrome. AppKit must not reinterpret
+        // its controls as native titlebar double-click/drag gestures.
+        app_owns_titlebar_drag: cfg!(target_os = "macos"),
+        titlebar: Some(TitlebarOptions {
+            title: Some(natsu_core::app_update::APP_NAME.into()),
+            // Windows also drops its caption: the app's drag areas
+            // hit-test as the caption and the frame still resizes.
+            appears_transparent: cfg!(any(target_os = "macos", target_os = "windows")),
+            traffic_light_position: if cfg!(target_os = "macos") {
+                // Original macOS chrome: 12 pt left inset, with
+                // 14 pt native buttons centered in the 40 pt bar.
+                Some(point(px(12.), px((theme::TITLE_BAR_HEIGHT - 14.) / 2.)))
+            } else {
+                None
+            },
+        }),
+        ..Default::default()
+    }
+}
+
 fn main() {
     if let Some(code) = natsu_core::remote::ssh_askpass::maybe_run() {
         std::process::exit(code);
@@ -706,34 +740,12 @@ fn main() {
             .detach();
             let bounds = workspace.window.bounds(cx);
             cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(bounds),
-                    window_min_size: Some(size(px(820.), px(520.))),
-                    window_decorations: workspace
-                        .preferences
-                        .wayland_decorations(cx.compositor_name()),
-                    // Linux desktops match this to the .desktop file's
-                    // StartupWMClass to show the app icon.
-                    app_id: Some(notifications::SHELL_APP_ID.into()),
-                    window_background: theme::window_backdrop(true),
-                    // GPUI owns the custom chrome. AppKit must not reinterpret
-                    // its controls as native titlebar double-click/drag gestures.
-                    app_owns_titlebar_drag: cfg!(target_os = "macos"),
-                    titlebar: Some(TitlebarOptions {
-                        title: Some(natsu_core::app_update::APP_NAME.into()),
-                        // Windows also drops its caption: the app's drag areas
-                        // hit-test as the caption and the frame still resizes.
-                        appears_transparent: cfg!(any(target_os = "macos", target_os = "windows")),
-                        traffic_light_position: if cfg!(target_os = "macos") {
-                            // Original macOS chrome: 12 pt left inset, with
-                            // 14 pt native buttons centered in the 40 pt bar.
-                            Some(point(px(12.), px((theme::TITLE_BAR_HEIGHT - 14.) / 2.)))
-                        } else {
-                            None
-                        },
-                    }),
-                    ..Default::default()
-                },
+                workspace_window_options(
+                    bounds,
+                    size(px(820.), px(520.)),
+                    &workspace.preferences,
+                    cx,
+                ),
                 |window, cx| {
                     // Install the menu one frame later, after the first frame presents.
                     window.on_next_frame(|window, _| {

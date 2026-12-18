@@ -71,6 +71,10 @@ pub(super) struct Detached {
     active: i64,
     _bounds: Subscription,
     pressed_tab: Option<i64>,
+    tab_scroll: ScrollHandle,
+    background_card: AnchorSlot,
+    glass: Option<bool>,
+    image_lightbox: Option<OpenLightbox>,
 }
 
 // A child action can move its last tab and remove that very window. Let
@@ -119,49 +123,137 @@ impl Render for Detached {
         if window.window_title() != title {
             window.set_window_title(&title);
         }
-        let tabs = self
-            .tabs
-            .iter()
-            .map(|(id, chat)| {
-                let id = *id;
-                let current = id == active;
-                let chat = chat.read(cx);
-                div()
-                    .id(("chat-window-tab", id as usize))
-                    .role(Role::Tab)
-                    .aria_selected(current)
-                    .cursor_pointer()
-                    .min_w(px(80.))
-                    .max_w(px(224.))
-                    .flex_shrink_0()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .gap_2()
-                    .when(current, |d| {
-                        d.bg(content(0.06))
-                            .border_b_2()
-                            .border_color(accent_color())
-                    })
-                    .hover(|s| s.bg(content(0.08)))
-                    .text_color(content(if current { 1. } else { 0.6 }))
-                    .child(provider_icon(&chat.summary.provider, 14.))
-                    .child(div().min_w_0().truncate().child(chat.display_title()))
-                    .when(chat.responding(), |d| {
-                        d.child(div().size(px(6.)).rounded_full().bg(accent_color()))
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, _| this.pressed_tab = Some(id)),
-                    )
-                    .on_click(move |_, _, cx| {
-                        route(main, cx, move |shell, _, cx| {
-                            shell.focus_detached(id, cx);
+        let controls = client_controls_width(window);
+        let lead = if window.is_fullscreen() {
+            NO_TRAFFIC_LIGHTS
+        } else {
+            TRAFFIC_LIGHTS
+        };
+        let room = window.viewport_size().width.as_f32() - controls - lead;
+        let dock_label = tr("Move back to main window");
+        let dock_width = if room >= 460. {
+            if dock_label.is_ascii() { 166. } else { 116. }
+        } else {
+            30.
+        };
+        // Preserve a draggable caption even when the strip has to scroll.
+        let available = (room - dock_width - 40.).max(0.);
+        let count = self.tabs.len() as f32;
+        let width = ((available + 2.) / count - 2.)
+            .floor()
+            .clamp(TAB_CLOSE_MIN_WIDTH, TITLE_TAB_MAX_WIDTH);
+        let strip = (count * (width + 2.) - 2.).min(available);
+        let view = cx.weak_entity();
+        let Ok((tabs, pane, boxy, glass)) = main.update(cx, |shell, _, cx| {
+            shell.sync_ui_scale(window, cx);
+            let tabs = self
+                .tabs
+                .iter()
+                .map(|(id, chat)| {
+                    let id = *id;
+                    let current = id == active;
+                    let copy = shell.tab_copy(id, cx);
+                    shell
+                        .session_title_tab(
+                            SessionTabStyle {
+                                id,
+                                width,
+                                active: current,
+                                hovered: false,
+                                close: true,
+                                draft: chat.read(cx).has_saved_draft(),
+                            },
+                            &copy,
+                            ((None, 0., 1.), 1.),
+                            move |_, _, cx| {
+                                cx.stop_propagation();
+                                route(main, cx, move |s, w, cx| s.dock_chat(id, w, cx));
+                            },
+                        )
+                        .on_mouse_down(MouseButton::Left, {
+                            let view = view.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, _| this.pressed_tab = Some(id));
+                            }
                         })
-                    })
-            })
-            .collect::<Vec<_>>();
+                        .on_click(move |_, _, cx| {
+                            route(main, cx, move |s, _, cx| {
+                                s.focus_detached(id, cx);
+                            });
+                        })
+                })
+                .collect::<Vec<_>>();
+            let pane = shell.chat_with_background(
+                active,
+                Some(chat.clone()),
+                self.background_card.clone(),
+                cx,
+            );
+            (
+                tabs,
+                pane,
+                shell.workspace.boxy_layout(),
+                shell.window_glass.unwrap_or(false),
+            )
+        }) else {
+            // GPUI draws once inside open_window, while the owner is still
+            // handling the detach. Build the shared surfaces after it returns.
+            window.request_animation_frame();
+            return div().size_full().bg(shell_fill()).into_any_element();
+        };
+        if self.glass != Some(glass) {
+            self.glass = Some(glass);
+            window.set_background_appearance(crate::theme::window_backdrop(glass));
+        }
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(self.background_card.probe())
+            .child(pane);
+        let caption = div()
+            .w_full()
+            .h(px(TITLE_BAR_HEIGHT))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .pr(px(controls))
+            .when(!boxy, |d| d.bg(inset_chrome_wash()))
+            .child(titlebar_drag_area().w(px(lead)).flex_shrink_0())
+            .child(
+                div()
+                    .id("window-tabs")
+                    .debug_selector(|| "title-tab-strip".into())
+                    .w(px(strip))
+                    .min_w_0()
+                    .h_full()
+                    .overflow_x_scroll()
+                    .track_scroll(&self.tab_scroll)
+                    .flex()
+                    .gap(px(2.))
+                    .items_center()
+                    .children(tabs),
+            )
+            .child(
+                titlebar_drag_area()
+                    .flex_1()
+                    .min_w(px(32.))
+                    .debug_selector(|| "detached-drag".into()),
+            )
+            .child(
+                icon_button("dock-chat", dock_label, "arrow-left")
+                    .debug_selector(|| "dock-chat".into())
+                    .w(px(dock_width))
+                    .mr_1()
+                    .gap_1()
+                    .text_size(px(12.))
+                    .when(dock_width > 30., |d| d.child(dock_label))
+                    .on_click(move |_, _, cx| {
+                        route(main, cx, move |s, w, cx| s.dock_chat(active, w, cx))
+                    }),
+            );
         div()
             .id("detached-chat")
             .key_context("Workspace")
@@ -170,7 +262,8 @@ impl Render for Detached {
             .flex_col()
             .font_family(crate::fonts::UI)
             .text_color(content(1.))
-            .bg(background_base())
+            .relative()
+            .bg(shell_fill())
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.pressed_tab = None),
@@ -198,58 +291,43 @@ impl Render for Detached {
             })
             .on_action(cx.listener(|this, _: &NextTab, _, cx| this.cycle(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.cycle(-1, cx)))
-            .child(
-                div()
-                    .w_full()
-                    .h(px(40.))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .text_size(px(12.))
-                    .border_b_1()
-                    .border_color(content(0.08))
-                    .child(
-                        div()
-                            .id("window-tabs")
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .overflow_x_scroll()
-                            .flex()
-                            .items_center()
-                            .children(tabs),
-                    )
-                    .child(
-                        div()
-                            .id("dock-chat")
-                            .debug_selector(|| "dock-chat".into())
-                            .role(Role::Button)
-                            .cursor_pointer()
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .rounded_md()
-                            .mx_2()
-                            .px_2()
-                            .py_1()
-                            .text_color(content(0.8))
-                            .hover(|s| s.bg(content(0.08)))
-                            .child(icon("arrow-left", 13.))
-                            .child(tr("Move back to main window"))
-                            .on_click(move |_, _, cx| {
-                                route(main, cx, move |s, w, cx| s.dock_chat(active, w, cx))
-                            }),
-                    ),
-            )
-            .child(
+            .child(caption)
+            .child(if boxy {
+                body.bg(body_fill()).into_any_element()
+            } else {
+                // Paint only the gutters. A wash behind the entire pane would
+                // tint translucent chat content a second time.
+                let gutter = || div().flex_shrink_0().w(px(6.)).bg(inset_chrome_wash());
                 div()
                     .flex_1()
                     .min_h_0()
-                    .w_full()
-                    .bg(inset_pane_fill())
-                    .child(chat.clone()),
-            )
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .child(gutter())
+                            .child(layout::rounded_main_pane(body))
+                            .child(gutter()),
+                    )
+                    .child(div().flex_shrink_0().h(px(6.)).bg(inset_chrome_wash()))
+                    .into_any_element()
+            })
+            .map(|root| with_lightbox(root, self, cx, |s| &mut s.image_lightbox))
+            .map(|root| {
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                let root = root
+                    .when(controls > 0., |d| {
+                        d.child(window_chrome::controls(window, move |_, w, cx| {
+                            let handle = w.window_handle();
+                            route(main, cx, move |s, w, cx| s.dock_window(handle, w, cx));
+                        }))
+                    })
+                    .children(window_chrome::resize_handles(window));
+                root
+            })
             .into_any_element()
     }
 }
@@ -390,11 +468,15 @@ impl Shell {
         let active = state.active;
         let zoom = self.workspace.preferences.ui_scale.clamp(50, 200) as f32 / 100.;
         let options = WindowOptions {
-            window_bounds: Some(state.bounds(cx)),
-            window_min_size: Some(size(px(420.), px(360.))),
             focus,
-            ..Default::default()
+            ..crate::workspace_window_options(
+                state.bounds(cx),
+                size(px(420.), px(360.)),
+                &self.workspace.preferences,
+                cx,
+            )
         };
+        let chrome = self.tabs_frame.clone();
         let result = cx.open_window(options, move |window, cx| {
             window.set_content_zoom(zoom, cx);
             let handle = window.window_handle();
@@ -403,6 +485,21 @@ impl Shell {
                 false
             });
             cx.new(|cx| {
+                cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
+                cx.observe_global::<crate::settings::Preferences>(|_, cx| cx.notify())
+                    .detach();
+                #[cfg(target_os = "macos")]
+                {
+                    window.set_traffic_light_position(crate::traffic_lights::position(
+                        zoom,
+                        TITLE_BAR_HEIGHT,
+                    ));
+                    crate::traffic_lights::pin(window, TITLE_BAR_HEIGHT);
+                    cx.observe_window_activation(window, |_, window, _| {
+                        crate::traffic_lights::pin(window, TITLE_BAR_HEIGHT);
+                    })
+                    .detach();
+                }
                 let bounds = cx.observe_window_bounds(window, move |_, w, cx| {
                     let rect = w.inner_window_bounds();
                     route(main, cx, move |s, _, cx| {
@@ -421,7 +518,11 @@ impl Shell {
                     tabs,
                     active,
                     _bounds: bounds,
-                    pressed_tab: None,
+                    pressed_tab: Default::default(),
+                    tab_scroll: ScrollHandle::new(),
+                    background_card: AnchorSlot::default(),
+                    glass: None,
+                    image_lightbox: None,
                 };
                 view.focus(window, cx);
                 view
@@ -487,6 +588,9 @@ impl Shell {
         let _ = handle.update(cx, |view, w, cx| {
             view.tabs = chats;
             view.active = state.active;
+            if let Some(ix) = state.tabs.iter().position(|id| *id == state.active) {
+                view.tab_scroll.scroll_to_item(ix);
+            }
             if focus {
                 w.activate_window();
             }
@@ -738,6 +842,61 @@ mod tests {
             assert_eq!(s.sessions[&a], chat);
             assert_eq!(chat.read(cx).input.read(cx).content, "draft");
             chat.update(cx, |chat, _| chat.busy = false);
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    fn detached_chrome_tracks_layout_scale_and_docks_only_the_clicked_tab(cx: &mut TestAppContext) {
+        let (main, a, b) = super::super::tests::window(cx);
+        let child = main
+            .update(cx, |s, w, cx| {
+                s.workspace.classic_layout = false;
+                s.workspace.new_layout_boxy = false;
+                s.layout_changed(cx);
+                s.detach_chat(a, w, cx);
+                s.move_chat_to_window(b, a, w, cx);
+                s.detached[0]
+            })
+            .unwrap();
+        let visual = &mut gpui::VisualTestContext::from_window(child.into(), cx);
+        visual.simulate_resize(size(px(420.), px(420.)));
+        visual.run_until_parked();
+        let first = visual
+            .debug_bounds(Box::leak(format!("title-tab-{a}").into_boxed_str()))
+            .unwrap();
+        let second = visual
+            .debug_bounds(Box::leak(format!("title-tab-{b}").into_boxed_str()))
+            .unwrap();
+        let drag = visual.debug_bounds("detached-drag").unwrap();
+        let back = visual.debug_bounds("dock-chat").unwrap();
+        let card = visual.debug_bounds("rounded-main-pane").unwrap();
+        assert_eq!(first.size.height, px(TITLE_BAR_HEIGHT));
+        assert_eq!(second.left() - first.right(), px(2.));
+        assert!(second.right() <= drag.left() && drag.right() <= back.left());
+        assert!(drag.size.width >= px(32.));
+        assert_eq!(card.top(), first.bottom());
+        assert_eq!(card.left(), px(6.));
+
+        main.update(visual, |s, _, cx| {
+            s.toggle_workspace_style(cx);
+            s.workspace.preferences.ui_scale = 125;
+            s.apply_preferences(cx);
+        })
+        .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("rounded-main-pane").is_none());
+        let zoom = child.update(visual, |_, w, _| w.content_zoom()).unwrap();
+        assert_eq!(zoom, 1.25);
+        let close = visual
+            .debug_bounds(Box::leak(format!("close-title-tab-{a}").into_boxed_str()))
+            .unwrap();
+        // The simulated platform takes window points, before GPUI unzooms input.
+        visual.simulate_click(close.center().map(|p| p * zoom), Default::default());
+        visual.run_until_parked();
+        main.update(visual, |s, _, _| {
+            assert_eq!(s.workspace.chat_windows[0].tabs, vec![b]);
+            assert_eq!(s.workspace.active, Some(a));
         })
         .unwrap();
     }
