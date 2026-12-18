@@ -80,6 +80,11 @@ surface over Windows' glass. Their markers live in `gpui-pre/src/scene.rs`; text
 reveal and project-background markers stay macOS-only. Any further patch must be
 documented here and in [NOTICE](../../NOTICE).
 
+In `vendor/gpui-pre/src/text_system/line_layout.rs`, the wrap comparison allows
+one floating-point step for device-pixel conversion at fractional zoom. This
+keeps exact-fit text beside inline code on one line. The native Markdown
+`rich_wrap_tests` cover both that case and wrapping in a narrow column.
+
 The vendored framework/platform crates remove the unused `zed-scap` dependency.
 The native build rejects lockfiles that reintroduce it, and the `screen-capture`
 feature remains disabled. Preserve these guards and the licenses in
