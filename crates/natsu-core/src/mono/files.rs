@@ -181,6 +181,9 @@ fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     }
     file.write_all(text.as_bytes())
         .map_err(|e| format!("{}: {e}", temp.display()))?;
+    // Rename alone can publish a file whose contents are still in the OS cache.
+    file.sync_all()
+        .map_err(|e| format!("Cannot sync {}: {e}", temp.display()))?;
     drop(file);
     std::fs::rename(&temp, path).map_err(|e| format!("{}: {e}", path.display()))
 }
