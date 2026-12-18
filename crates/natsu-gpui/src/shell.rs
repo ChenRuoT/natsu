@@ -7,8 +7,11 @@ mod classic_sidebar;
 #[cfg(test)]
 mod classic_surface_tests;
 mod classic_surfaces;
+mod detached;
+pub(crate) use detached::ChatWindow;
 mod file_panes;
 mod github_star;
+mod global_pins;
 mod idle_agents;
 #[cfg(test)]
 mod image_lightbox_tests;
@@ -43,6 +46,7 @@ mod session_groups;
 mod session_loading;
 mod session_preview;
 mod session_shortcuts;
+mod session_tabs;
 mod settings;
 mod shortcuts;
 mod sidebar_list;
@@ -202,6 +206,9 @@ impl Render for Chrome {
 pub(crate) struct ActivateTab(pub isize);
 
 pub(crate) use shortcuts::bind_keys;
+
+const CAPTION_BUTTON_WIDTH: f32 = 30.;
+const CAPTION_PADDING: f32 = 8.;
 
 /// Windows has no caption of its own (`appears_transparent`), so the app
 /// draws the window controls. Test windows keep the captionless geometry
@@ -473,6 +480,17 @@ struct PaneMotion {
     header: Option<bool>,
     slide: PaneSlide,
 }
+type PaneAnimation = ((Option<usize>, f32, f32), f32);
+
+struct SessionTabStyle {
+    id: i64,
+    width: f32,
+    active: bool,
+    hovered: bool,
+    close: bool,
+    draft: bool,
+}
+
 struct TabCopy {
     headline: String,
     /// Every pane in layout order; the tab shows one line at a time.
@@ -544,7 +562,7 @@ struct SessionPreview {
 pub(crate) struct Shell {
     monos: Option<Entity<crate::monos::Monos>>,
     quick_open: Option<quick_open::Open>,
-    image_lightbox: Option<(Entity<crate::image_lightbox::ImageLightbox>, Subscription)>,
+    image_lightbox: Option<OpenLightbox>,
     app_bridge: Option<natsu_core::mono::bridge::Server>,
     mobile: mobile_host::Mobile,
     app_results: HashMap<(i64, String), (String, Result<serde_json::Value, String>)>,
@@ -603,6 +621,7 @@ pub(crate) struct Shell {
     remote_marks: HashMap<i64, (bool, bool)>,
     _remote_clock: gpui::Task<()>,
     sessions: HashMap<i64, Entity<Conversation>>,
+    detached: Vec<gpui::WindowHandle<detached::Detached>>,
     /// Lightweight history index; only opened or previewed chats own GPUI entities.
     session_summaries: HashMap<i64, Session>,
     draft_sessions: HashSet<i64>,
@@ -685,6 +704,7 @@ pub(crate) struct Shell {
     title_tab_selection: (Option<TitleTab>, Option<TitleTab>, std::time::Instant),
     session_hover: Option<i64>,
     session_preview: Option<SessionPreview>,
+    preview_tab: Option<(i64, Subscription)>,
     preview_close: Option<gpui::Task<()>>,
     preview_open: Option<gpui::Task<()>>,
     sidebar_last_scroll: Option<std::time::Instant>,
@@ -1033,6 +1053,7 @@ impl Shell {
             remote_marks: HashMap::new(),
             _remote_clock: remote_clock,
             sessions: HashMap::new(),
+            detached: Vec::new(),
             session_summaries: HashMap::new(),
             draft_sessions: sidebar_metadata.drafts,
             history_recency: HashMap::new(),
@@ -1102,6 +1123,7 @@ impl Shell {
             title_tab_selection: (None, None, std::time::Instant::now()),
             session_hover: None,
             session_preview: None,
+            preview_tab: None,
             preview_close: None,
             preview_open: None,
             sidebar_last_scroll: None,
@@ -1340,6 +1362,7 @@ impl Shell {
                     .and_then(|m| m.read(cx).routed_session()),
             );
         }
+        shown.extend(self.workspace.chat_windows.iter().map(|w| w.active));
         // Hidden tabs keep their prepared image and any in-flight load. Only
         // closing a tab/pane should discard its background.
         let open: HashSet<i64> = self.workspace.open_sessions().into_iter().collect();
@@ -1468,7 +1491,8 @@ impl Shell {
         };
         let session = view.read(cx);
         let busy = session.responding();
-        let focused = !self.app_view_open() && self.workspace.active == Some(id);
+        let focused = (!self.app_view_open() && self.workspace.active == Some(id))
+            || self.foreground_detached(id, cx);
         if busy {
             self.busy_sessions.insert(id);
             self.unseen_finished.remove(&id);
@@ -1529,7 +1553,10 @@ impl Shell {
                             });
                         }
                         this.refresh_session_mark(id, cx);
-                        if archived && this.workspace.tab_of(id).is_some() {
+                        if archived && this.take_detached(id, cx) {
+                            this.persist(cx);
+                            cx.notify();
+                        } else if archived && this.workspace.tab_of(id).is_some() {
                             this.close_pane(id, window, cx);
                         } else {
                             this.invalidate_chrome(cx);
@@ -2795,7 +2822,7 @@ impl Shell {
                 .when_some(split.filter(|p| *p > 0.), |d, p| {
                     d.child(self.split_header(id, p, true, cx))
                 })
-                .child(self.chat_with_background(id, chat, cx))
+                .child(self.chat_with_background(id, chat, self.background_card.clone(), cx))
                 .into_any_element();
         };
         let state = review.read(cx).state.clone();
@@ -2863,7 +2890,12 @@ impl Shell {
                             }),
                         )
                         .child(self.split_header(id, header_shown, in_split, cx))
-                        .child(self.chat_with_background(id, chat, cx)),
+                        .child(self.chat_with_background(
+                            id,
+                            chat,
+                            self.background_card.clone(),
+                            cx,
+                        )),
                 )
             })
             .child(
@@ -3973,6 +4005,7 @@ impl Shell {
                 if matches!(drag.source, DragSource::Pane(_)) {
                     self.swarm_clear_pane_member(id);
                 }
+                self.take_detached(id, cx);
                 self.workspace.place(id, target, edge);
                 self.begin_pane_motion(before, cx);
             }
@@ -4275,6 +4308,9 @@ impl Shell {
         if !self.session_summaries.contains_key(&id) || self.deleting.contains(&id) {
             return;
         }
+        if self.focus_detached(id, cx) {
+            return;
+        }
         self.navigation_revision += 1;
         self.replace_blank_pane(id, cx);
         self.activate_session(id, window, cx);
@@ -4307,7 +4343,7 @@ impl Shell {
                 && self
                     .sessions
                     .get(&pane)
-                    .is_none_or(|v| v.read(cx).input.read(cx).content.is_empty())
+                    .is_none_or(|v| !v.read(cx).has_unsent_input(cx))
         };
         let focused = self.workspace.tab_focus(tab);
         let Some(pane) = std::iter::once(focused)
@@ -4322,6 +4358,9 @@ impl Shell {
         }
     }
     fn activate_session(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_detached(id, cx) {
+            return;
+        }
         if self.workspace.review_owners.contains_key(&id) {
             self.open_file_pane(id, window, cx);
             return;
@@ -4608,6 +4647,7 @@ impl Shell {
                     .get(id)
                     .is_none_or(|v| v.read(cx).input.read(cx).content.is_empty())
                 && self.workspace.tab_of(*id).is_none()
+                && !self.is_detached(*id)
                 && self
                     .workspace
                     .reviews
@@ -6190,7 +6230,7 @@ impl Shell {
         if previous != self.session_hover {
             self.sidebar_frame.update(cx, |_, cx| cx.notify());
         }
-        if hovered && compact {
+        if hovered && compact && !self.is_detached(id) {
             self.preview_close = None;
             if self
                 .session_preview
@@ -6597,7 +6637,7 @@ impl Shell {
                     if std::mem::take(&mut this.skip_session_click) {
                         return;
                     }
-                    this.select_sidebar_session(id, event.modifiers(), window, cx)
+                    this.click_sidebar_session(id, event, window, cx)
                 }),
             )
             // Sidebar.tsx: a session card dragged onto a pane edge opens there.
@@ -6679,6 +6719,9 @@ impl Shell {
         cx: &Context<Self>,
     ) -> AnyElement {
         let detailed = !compact;
+        if self.is_detached(id) && !session.needs_approval() && !session.responding() {
+            return icon("external-link", 13.).into_any_element();
+        }
         if self.session_hover == Some(id) {
             return self.session_archive_button(id, session, cx);
         }
@@ -6822,6 +6865,7 @@ impl Shell {
             return;
         }
         if in_tab
+            && !self.is_detached(next)
             && self.workspace.tab_of(next).is_none()
             && let Some(active) = current
         {
@@ -7073,6 +7117,7 @@ impl Shell {
                                     )),
                                 ),
                         )
+                        .children(self.global_pins(cx))
                         .child(self.virtual_sidebar(cx))
                         .children(live_agents)
                         .child(self.app_update_footer(cx))
@@ -7547,12 +7592,7 @@ impl Shell {
     /// pane leaving, its direction, and the eased progress.
     /// Also the tiles' shuffle, linear: it runs longer than the title's
     /// roll so the card being put back can be seen lifting over the stack.
-    fn pane_tick(
-        &mut self,
-        tab: i64,
-        copy: &TabCopy,
-        animate: bool,
-    ) -> ((Option<usize>, f32, f32), f32) {
+    fn pane_tick(&mut self, tab: i64, copy: &TabCopy, animate: bool) -> PaneAnimation {
         let Some(shown) = copy.panes.get(copy.focus).map(|p| p.key) else {
             self.pane_ticks.remove(&tab);
             return ((None, 0., 1.), 1.);
@@ -8004,6 +8044,127 @@ impl Shell {
             - (client_controls_width(window) - self.window_controls))
             .max(0.)
     }
+    fn session_title_tab(
+        &self,
+        style: SessionTabStyle,
+        copy: &TabCopy,
+        ((leaving, dir, progress), shuffle): PaneAnimation,
+        on_close: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        let SessionTabStyle {
+            id,
+            width,
+            active,
+            hovered,
+            close,
+            draft,
+        } = style;
+        div()
+            .id(("tab", id as usize))
+            .debug_selector(move || format!("title-tab-{id}"))
+            .group("title-tab")
+            .role(Role::Tab)
+            .aria_label(copy.headline.clone())
+            .aria_selected(active)
+            .cursor_pointer()
+            .w(px(width))
+            .flex_shrink_0()
+            .h(px(TITLE_BAR_HEIGHT))
+            .relative()
+            .flex()
+            .items_center()
+            .child(
+                title_tab_plate(active, hovered)
+                    .id(("tab-plate", id as usize))
+                    .w_full()
+                    .min_w_0()
+                    // A narrow tab keeps its mark; the close button
+                    // overlays it on hover instead of taking room.
+                    .when(close && width >= TAB_CLOSE_MIN_WIDTH, |d| d.pr_7())
+                    // Too narrow for the plate's padding: the mark sits centred.
+                    .when(width < NARROW_TAB, |d| {
+                        d.px(px(((width - TAB_TILE.w) / 2.).max(0.)))
+                    })
+                    .gap(px(TAB_TILE_GAP))
+                    .group_hover("title-tab", |s| s.bg(title_tab_fill(active, true)))
+                    // Overlaid so the dashes take no room from the content.
+                    .when(draft, |d| {
+                        d.relative().child(
+                            div()
+                                .debug_selector(move || format!("title-tab-draft-{id}"))
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full()
+                                .rounded_md()
+                                .border_1()
+                                .border_dashed()
+                                .border_color(content(if active { 0.3 } else { 0.25 })),
+                        )
+                    })
+                    .child(self.pane_tile_stack(copy, leaving, shuffle))
+                    .when(self.is_preview_tab(id) && width >= 148., |d| {
+                        d.child(
+                            div()
+                                .debug_selector(move || format!("preview-tab-{id}"))
+                                .flex_shrink_0()
+                                .px_1()
+                                .rounded_sm()
+                                .bg(accent_color().opacity(0.12))
+                                .text_color(accent_color())
+                                .text_size(px(11.))
+                                .line_height(px(17.))
+                                .child(tr("Preview")),
+                        )
+                    })
+                    .child(self.pane_headline(copy, (leaving, dir, progress), active, hovered)),
+            )
+            .when(close, |d| {
+                d.child(
+                    div()
+                        .id(("close-tab", id as usize))
+                        .debug_selector(move || format!("close-title-tab-{id}"))
+                        .group("tab-close")
+                        .role(Role::Button)
+                        .aria_label(tr_fmt("Close tab {title}", &[("title", &copy.headline)]))
+                        .absolute()
+                        .right_1()
+                        .top(px(10.))
+                        .size(px(20.))
+                        .rounded_sm()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .hover(|s| s.bg(content(0.1)))
+                        .when(copy.panes.len() > 1, |d| {
+                            d.child(
+                                div()
+                                    .debug_selector(move || format!("title-tab-pane-count-{id}"))
+                                    .text_size(px(11.))
+                                    .line_height(px(20.))
+                                    .text_color(content(0.4))
+                                    .group_hover("title-tab", |s| s.opacity(0.))
+                                    .child(copy.panes.len().to_string()),
+                            )
+                        })
+                        .child(
+                            div()
+                                .absolute()
+                                .top_1()
+                                .left_1()
+                                .size(px(12.))
+                                .opacity(0.)
+                                .group_hover("title-tab", |s| s.opacity(1.))
+                                .child(
+                                    icon("close", 12.)
+                                        .group_hover("tab-close", |s| s.text_color(content(1.))),
+                                ),
+                        )
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(on_close),
+                )
+            })
+    }
     fn tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let strip_width = self.tabs_width(window, cx);
         let tabs = self.strip_tabs(cx);
@@ -8220,115 +8381,24 @@ impl Shell {
                     .into_iter()
                     .filter(|pane| self.session_summaries.contains_key(pane))
                     .any(|pane| self.session_metadata(pane, cx).has_saved_draft());
-                let tab = div()
-                    .id(("tab", id as usize))
-                    .debug_selector(move || format!("title-tab-{id}"))
-                    .group("title-tab")
-                    .role(Role::Tab)
-                    .aria_label(copy.headline.clone())
-                    .aria_selected(active)
-                    .cursor_pointer()
-                    .w(px(tab_width(&TitleTab::Session(id))))
-                    .flex_shrink_0()
-                    .h(px(TITLE_BAR_HEIGHT))
-                    .relative()
-                    .left(shifts[ix])
-                    .flex()
-                    .items_center()
-                    .child(
-                        title_tab_plate(active, hovered)
-                            .id(("tab-plate", id as usize))
-                            .w_full()
-                            .min_w_0()
-                            // A narrow tab keeps its mark; the close button
-                            // overlays it on hover instead of taking room.
-                            .when(
-                                close && tab_width(&TitleTab::Session(id)) >= TAB_CLOSE_MIN_WIDTH,
-                                |d| d.pr_7(),
-                            )
-                            // Too narrow for the plate's padding: the mark sits centred.
-                            .when(tab_width(&TitleTab::Session(id)) < NARROW_TAB, |d| {
-                                d.px(px(
-                                    ((tab_width(&TitleTab::Session(id)) - TAB_TILE.w) / 2.).max(0.)
-                                ))
-                            })
-                            .gap(px(TAB_TILE_GAP))
-                            .group_hover("title-tab", |s| s.bg(title_tab_fill(active, true)))
-                            // Overlaid so the dashes take no room from the content.
-                            .when(draft, |d| {
-                                d.relative().child(
-                                    div()
-                                        .debug_selector(move || format!("title-tab-draft-{id}"))
-                                        .absolute()
-                                        .top_0()
-                                        .left_0()
-                                        .size_full()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_dashed()
-                                        .border_color(content(if active { 0.3 } else { 0.25 })),
-                                )
-                            })
-                            .child(self.pane_tile_stack(&copy, leaving, shuffle))
-                            .child(self.pane_headline(
-                                &copy,
-                                (leaving, dir, progress),
-                                active,
-                                hovered,
-                            )),
+                let tab = self
+                    .session_title_tab(
+                        SessionTabStyle {
+                            id,
+                            width: tab_width(&TitleTab::Session(id)),
+                            active,
+                            hovered,
+                            close,
+                            draft,
+                        },
+                        &copy,
+                        ((leaving, dir, progress), shuffle),
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.close(id, window, cx);
+                        }),
                     )
-                    .when(close, |d| {
-                        d.child(
-                            div()
-                                .id(("close-tab", id as usize))
-                                .debug_selector(move || format!("close-title-tab-{id}"))
-                                .group("tab-close")
-                                .role(Role::Button)
-                                .aria_label(tr_fmt(
-                                    "Close tab {title}",
-                                    &[("title", &copy.headline)],
-                                ))
-                                .absolute()
-                                .right_1()
-                                .top(px(10.))
-                                .size(px(20.))
-                                .rounded_sm()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .hover(|s| s.bg(content(0.1)))
-                                .when(copy.panes.len() > 1, |d| {
-                                    d.child(
-                                        div()
-                                            .debug_selector(move || {
-                                                format!("title-tab-pane-count-{id}")
-                                            })
-                                            .text_size(px(11.))
-                                            .line_height(px(20.))
-                                            .text_color(content(0.4))
-                                            .group_hover("title-tab", |s| s.opacity(0.))
-                                            .child(copy.panes.len().to_string()),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .top_1()
-                                        .left_1()
-                                        .size(px(12.))
-                                        .opacity(0.)
-                                        .group_hover("title-tab", |s| s.opacity(1.))
-                                        .child(icon("close", 12.).group_hover("tab-close", |s| {
-                                            s.text_color(content(1.))
-                                        })),
-                                )
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.close(id, window, cx);
-                                })),
-                        )
-                    })
+                    .left(shifts[ix])
                     .map(|d| {
                         let bar = || {
                             div()
@@ -8376,12 +8446,17 @@ impl Shell {
                             this.close(id, window, cx);
                         }),
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if std::mem::take(&mut this.skip_tab_click) {
-                            return;
-                        }
-                        this.open_title_tab(&TitleTab::Session(id), window, cx);
-                    }));
+                    .on_click(
+                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                            if std::mem::take(&mut this.skip_tab_click) {
+                                return;
+                            }
+                            if event.click_count() == 2 {
+                                this.keep_preview_tab(id, cx);
+                            }
+                            this.open_title_tab(&TitleTab::Session(id), window, cx);
+                        }),
+                    );
                 let element = if dragging {
                     gpui::deferred(tab).with_priority(1).into_any()
                 } else {
@@ -8686,8 +8761,31 @@ fn enter_from(leaf: &LayoutLeaf) -> (Edge, Rect) {
         )
     }
 }
+type OpenLightbox = (Entity<crate::image_lightbox::ImageLightbox>, Subscription);
+
+// The overlay and its focus restoration belong to the window that opened it.
+fn with_lightbox<T: 'static>(
+    root: gpui::Stateful<gpui::Div>,
+    owner: &mut T,
+    cx: &Context<T>,
+    slot: fn(&mut T) -> &mut Option<OpenLightbox>,
+) -> gpui::Stateful<gpui::Div> {
+    use crate::image_lightbox::{Closed, ImageLightbox, Open, overlay};
+    root.on_action(cx.listener(move |this, open: &Open, window, cx| {
+        let view = cx.new(|cx| ImageLightbox::new(open.clone(), window, cx));
+        let closed = cx.subscribe(&view, move |this, _, _: &Closed, cx| {
+            *slot(this) = None;
+            cx.notify();
+        });
+        *slot(this) = Some((view, closed));
+        cx.notify();
+    }))
+    .children(slot(owner).as_ref().map(|(view, _)| overlay(view)))
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.prune_preview_tab(cx);
         self.keep_visible_idle_agents(cx);
         self.sync_ui_scale(window, cx);
         if self.mono_panes_unsettled(cx) {
@@ -8815,6 +8913,7 @@ impl Render for Shell {
         let sidebar_width = self.workspace.sidebar_width * self.sidebar_fraction;
         if !self.window_observed {
             self.window_observed = true;
+            self.restore_chat_windows(window, cx);
             self.shortcuts = Some(shortcuts::install(cx.weak_entity(), window, cx));
             self.observations
                 .push(cx.on_focus_lost(window, |this, window, cx| {
@@ -8928,20 +9027,6 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ArchiveSession, window, cx| {
                 this.archive_active_session(window, cx)
             }))
-            .on_action(
-                cx.listener(|this, open: &crate::image_lightbox::Open, window, cx| {
-                    let view = cx.new(|cx| {
-                        crate::image_lightbox::ImageLightbox::new(open.clone(), window, cx)
-                    });
-                    let closed =
-                        cx.subscribe(&view, |this, _, _: &crate::image_lightbox::Closed, cx| {
-                            this.image_lightbox = None;
-                            cx.notify();
-                        });
-                    this.image_lightbox = Some((view, closed));
-                    cx.notify();
-                }),
-            )
             .flex()
             .flex_col()
             .size_full()
@@ -9035,6 +9120,7 @@ impl Render for Shell {
                     }
                 }),
             )
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_window_drag))
             .relative()
             .child(self.right_panel_resize_watch(cx))
             .children(self.layout_body(sidebar_width, right_shown, right_width, full, window, cx))
@@ -9078,11 +9164,7 @@ impl Render for Shell {
                     .clone()
                     .and_then(|view| view.update(cx, |view, cx| view.mobile_overlay(window, cx))),
             )
-            .children(
-                self.image_lightbox
-                    .as_ref()
-                    .map(|(view, _)| crate::image_lightbox::overlay(view)),
-            )
+            .map(|root| with_lightbox(root, self, cx, |s| &mut s.image_lightbox))
             .map(|root| {
                 #[cfg(target_os = "linux")]
                 let caption = self.client_decorations;

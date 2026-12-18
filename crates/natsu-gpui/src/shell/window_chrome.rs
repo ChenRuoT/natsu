@@ -1,10 +1,11 @@
+use super::{CAPTION_BUTTON_WIDTH, CAPTION_PADDING};
 use gpui::{
     AnyElement, Bounds, CursorStyle, MouseButton, Pixels, ResizeEdge, Size, Window,
     WindowControlArea, div, point, prelude::*, px, size,
 };
 use natsu_core::i18n::tr;
 
-pub(super) const CONTROLS_WIDTH: f32 = 106.;
+pub(super) const CONTROLS_WIDTH: f32 = 3. * CAPTION_BUTTON_WIDTH + 2. * CAPTION_PADDING;
 
 // Windows uses the Tauri app's `WindowControls` glyphs.
 #[cfg(target_os = "windows")]
@@ -28,17 +29,32 @@ pub(super) fn controls(
     window: &Window,
     on_close: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
+    controls_with_leading(window, None, on_close)
+}
+
+pub(super) fn controls_with_leading(
+    window: &Window,
+    leading: Option<gpui::Stateful<gpui::Div>>,
+    on_close: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> AnyElement {
     let maximized = window.is_maximized();
+    let width = CONTROLS_WIDTH
+        + if leading.is_some() {
+            CAPTION_BUTTON_WIDTH
+        } else {
+            0.
+        };
     div()
         .absolute()
         .top_0()
         .right_0()
-        .w(px(CONTROLS_WIDTH))
+        .w(px(width))
         .h(px(crate::theme::TITLE_BAR_HEIGHT))
-        .px(px(8.))
+        .px(px(CAPTION_PADDING))
         .flex()
         .items_center()
         .occlude()
+        .children(leading.map(|button| button.w(px(CAPTION_BUTTON_WIDTH))))
         .child(caption_button(
             crate::theme::icon_button("window-minimize", tr("Minimize window"), MINIMIZE_ICON)
                 .debug_selector(|| "window-minimize".into()),
@@ -80,7 +96,7 @@ fn caption_button(
     area: WindowControlArea,
     on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    let button = button.w(px(30.));
+    let button = button.w(px(CAPTION_BUTTON_WIDTH));
     if cfg!(target_os = "windows") {
         return button.window_control_area(area);
     }
@@ -200,8 +216,16 @@ mod tests {
                     super::super::titlebar_drag_area()
                         .w_full()
                         .h(px(crate::theme::TITLE_BAR_HEIGHT))
-                        .child(controls(
+                        .child(controls_with_leading(
                             window,
+                            Some(
+                                crate::theme::icon_button(
+                                    "dock-chat",
+                                    tr("Move back to main window"),
+                                    "window-dock",
+                                )
+                                .debug_selector(|| "dock-chat".into()),
+                            ),
                             cx.listener(|this, _, _, cx| {
                                 this.close_requests += 1;
                                 cx.notify();
@@ -222,13 +246,21 @@ mod tests {
         let width = window
             .update(visual, |_, window, _| window.viewport_size().width)
             .unwrap();
-        let mut right = width - px(CONTROLS_WIDTH);
-        for id in ["window-minimize", "window-maximize", "window-close"] {
+        let dock = visual.debug_bounds("dock-chat").unwrap();
+        let mut right = width - px(CONTROLS_WIDTH + CAPTION_BUTTON_WIDTH - CAPTION_PADDING);
+        for id in [
+            "dock-chat",
+            "window-minimize",
+            "window-maximize",
+            "window-close",
+        ] {
             let bounds = visual.debug_bounds(id).unwrap();
-            assert!(bounds.left() >= right);
-            assert!(bounds.right() <= width);
+            assert_eq!(bounds.left(), right);
+            assert_eq!(bounds.size, dock.size);
+            assert_eq!(bounds.top(), dock.top());
             right = bounds.right();
         }
+        assert_eq!(right, width - px(CAPTION_PADDING));
         // Windows sends these clicks to its caption buttons, not to GPUI.
         if cfg!(target_os = "windows") {
             return;

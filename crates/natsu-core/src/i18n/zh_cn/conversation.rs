@@ -1,6 +1,10 @@
 //! Chinese text for the conversation screens, keyed by the exact English text.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("Open to the side", "在侧边打开"),
+    ("Move to new window", "移至新窗口"),
+    ("Move back to main window", "移回主窗口"),
+    ("Move to window", "移至窗口"),
     (", effort {effort}", "，强度 {effort}"),
     ("This provider account is no longer signed in. Choose another account to continue.", "该提供方账号已退出登录，请选择其他账号继续。"),
     ("Choose another model", "选择其他模型"),

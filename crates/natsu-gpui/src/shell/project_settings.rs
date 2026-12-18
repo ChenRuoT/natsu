@@ -235,6 +235,7 @@ impl Shell {
         &mut self,
         id: i64,
         chat: Option<Entity<Conversation>>,
+        card: AnchorSlot,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let Some(chat) = chat else {
@@ -277,7 +278,7 @@ impl Shell {
             self.backgrounds.remove(&id);
         }
         let background = settings.map(|settings| {
-            let clip = (!self.workspace.boxy_layout()).then(|| self.background_card.clone());
+            let clip = (!self.workspace.boxy_layout()).then_some(card);
             let background = self
                 .backgrounds
                 .entry(id)

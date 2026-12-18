@@ -144,7 +144,10 @@ impl Shell {
                     if !shell.unsaved_files(cx) && shell.hide_to_tray(window, cx) {
                         return false;
                     }
-                    if shell.unsaved_files(cx) || !shell.running_work(cx).is_empty() {
+                    if !shell.detached.is_empty()
+                        || shell.unsaved_files(cx)
+                        || !shell.running_work(cx).is_empty()
+                    {
                         shell.request_quit(window, cx);
                         false
                     } else {

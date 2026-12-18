@@ -67,11 +67,15 @@ pub(crate) struct ProjectRailGroup {
 #[serde(default)]
 pub(crate) struct Workspace {
     pub window: crate::window_state::WindowState,
+    pub chat_windows: Vec<crate::shell::ChatWindow>,
     pub tabs: Vec<i64>,
     pub title_order: Vec<TitleTab>,
     /// Tabs pinned to the strip's left edge as icon cards, in pin order.
     /// Each stays in `title_order` too; this only marks and orders them.
     pub pinned_tabs: Vec<TitleTab>,
+    /// Sidebar shortcuts are independent of the title strip. Membership lives on Session.
+    pub global_pin_order: Vec<i64>,
+    pub global_pins_collapsed: bool,
     pub scope_focus: HashMap<String, TitleTab>,
     /// Sidebar narrowing belongs to this run. Reopen on the full project,
     /// while saved conversations retain their own execution directories.
@@ -328,9 +332,12 @@ impl Default for Workspace {
     fn default() -> Self {
         Self {
             window: Default::default(),
+            chat_windows: Vec::new(),
             tabs: Vec::new(),
             title_order: Vec::new(),
             pinned_tabs: Vec::new(),
+            global_pin_order: Vec::new(),
+            global_pins_collapsed: false,
             scope_focus: HashMap::new(),
             worktree_focus: HashMap::new(),
             tab_workspaces: HashMap::new(),

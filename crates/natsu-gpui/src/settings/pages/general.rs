@@ -52,8 +52,26 @@ impl SettingsView {
         ];
         let mut workspace = vec![
             self.row(
-                Some("file-tabs"),
+                Some("session-tabs"),
                 true,
+                tr("Session tabs"),
+                Some(tr("Smart mode previews sidebar chats. Double-click or start typing to keep a tab.").into()),
+                vec![self.segmented(
+                    "session-tabs",
+                    tr("Session tabs"),
+                    &p.session_tabs,
+                    &[
+                        ("new", tr("New tab")),
+                        ("reuse", tr("Reuse current")),
+                        ("smart", tr("Smart reuse")),
+                    ],
+                    cx,
+                    |this, v, cx| this.update(cx, |p| p.session_tabs = v.into()),
+                )],
+            ),
+            self.row(
+                Some("file-tabs"),
+                false,
                 tr("File tabs"),
                 Some(tr("Choose where files open.").into()),
                 vec![self.segmented(

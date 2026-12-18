@@ -4,6 +4,8 @@ The [Natsu issue roadmap](docs/native/issue-roadmap-2026-12-12.md) tracks the 26
 
 Start with the [Windows M5 upgrade checks](docs/native/verification.md). Both desktops remove verified legacy credential hard links and keep private Mono rollouts. File-backed login in an existing private home requires Windows file symlink permission. The isolated Codex CLI test covers saving file credentials. Interactive OAuth refresh and continuing a real Tauri Mono still need an upgrade run.
 
+GPUI workspace changes (#48, #49, #73) add a collapsible global pin list and three sidebar tab policies under Settings → General. New tabs remain the default. Smart reuse keeps a preview on double-click or input without persisting unsent text. Use a chat’s context menu to open it beside the current chat or move it into a separate window. Closing a secondary window returns its tabs to the main window. Before release, verify dragging between displays with different scaling, notification focus, and restoring after a monitor is disconnected.
+
 ## 1. Project Context & Background
 - **Repository Path**: `E:\natsu`
 - **GitHub Remote (`origin`)**: `https://github.com/ChenRuoT/natsu` (Independent open-source repository)

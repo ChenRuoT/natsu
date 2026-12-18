@@ -366,6 +366,7 @@ impl Shell {
                         .min_h_0()
                         .flex()
                         .flex_col()
+                        .when(sessions, |d| d.children(self.global_pins(cx)))
                         .child(if sessions {
                             self.virtual_sidebar(cx)
                         } else {

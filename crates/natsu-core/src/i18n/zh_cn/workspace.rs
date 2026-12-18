@@ -1,6 +1,7 @@
 //! Chinese text for the workspace screens, keyed by the exact English text.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("Global pins", "全局置顶"),
     ("Filter inbox", "筛选收件箱"),
     ("Instance URL", "实例地址"),
     ("Email", "邮箱"),

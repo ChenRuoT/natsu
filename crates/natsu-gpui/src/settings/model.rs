@@ -286,6 +286,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "terminal placement dock bottom side right panel title bar tab shell focused layout",
     ),
     (
+        "session-tabs",
+        Section::General,
+        "Session tabs",
+        "sidebar chats conversations new reuse current smart preview double click",
+    ),
+    (
         "file-tabs",
         Section::General,
         "File tabs",

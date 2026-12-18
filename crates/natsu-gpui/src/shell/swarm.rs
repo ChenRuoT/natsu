@@ -757,7 +757,7 @@ impl Shell {
         self.orchestration_workers.entry(member).or_insert(lead);
         self.swarm.inspectors.entry(lead).or_default().last_member = Some(member);
         // Check existing placement first so user-arranged panes or tabs stay put.
-        if self.workspace.tab_of(member).is_some() {
+        if self.is_detached(member) || self.workspace.tab_of(member).is_some() {
             self.navigation_revision += 1;
             self.activate_session(member, window, cx);
             self.invalidate_chrome(cx);
@@ -828,7 +828,8 @@ impl Shell {
         }
         self.orchestration_workers.entry(target).or_insert(lead);
         self.swarm.inspectors.entry(lead).or_default().last_member = Some(target);
-        if target == current || self.workspace.tab_of(target).is_some() {
+        if target == current || self.is_detached(target) || self.workspace.tab_of(target).is_some()
+        {
             self.navigation_revision += 1;
             self.activate_session(target, window, cx);
             self.invalidate_chrome(cx);
@@ -1072,6 +1073,35 @@ mod tests {
             handles.push(((*engine_id).into(), *handle));
         }
         shell.swarm_changed(run, handles, cx);
+    }
+
+    #[gpui::test]
+    fn detached_member_stays_in_its_window_when_inspected_or_selected(cx: &mut TestAppContext) {
+        let (main, lead, _) = crate::shell::tests::window(cx);
+        main.update(cx, |shell, window, cx| {
+            shell.open(lead, window, cx);
+            let first = make_member(shell, lead, "m-1", "parser", cx);
+            let second = make_member(shell, lead, "m-2", "ui", cx);
+            install_swarm_run(
+                shell,
+                lead,
+                &[("m-1", "parser", first), ("m-2", "ui", second)],
+                cx,
+            );
+            shell.open_swarm_member(lead, first, window, cx);
+            shell.detach_chat(first, window, cx);
+            assert_eq!(shell.swarm.inspectors[&lead].pane_member, None);
+            shell.open_swarm_member(lead, first, window, cx);
+            assert!(shell.is_detached(first));
+            assert!(shell.workspace.tab_of(first).is_none());
+            shell.open_swarm_member(lead, second, window, cx);
+            shell.switch_swarm_member(lead, second, first, window, cx);
+            assert!(shell.is_detached(first));
+            assert!(shell.workspace.tab_of(first).is_none());
+            assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead, second]);
+        })
+        .unwrap();
+        cx.run_until_parked();
     }
 
     #[gpui::test]

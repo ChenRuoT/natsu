@@ -35,6 +35,7 @@ enum Row {
 
 pub(super) struct SidebarList {
     pub(super) state: ListState,
+    pub(super) global_pins: Vec<i64>,
     rows: Vec<Row>,
     scope: String,
     structure_dirty: Cell<bool>,
@@ -62,6 +63,7 @@ impl SidebarList {
         });
         Self {
             state,
+            global_pins: Vec::new(),
             rows: Vec::new(),
             scope: String::new(),
             structure_dirty: Cell::new(true),
@@ -243,9 +245,24 @@ impl Shell {
             {
                 self.sidebar_list.structural_rebuilds += 1;
             }
+            self.sidebar_list.global_pins = self.global_pin_ids(cx);
             let ids = self.sidebar_session_ids(cx);
             self.sync_rails(&ids, cx);
-            let entries = self.session_entries(&ids, cx);
+            let mut entries = self.session_entries(&ids, cx);
+            // Keep explicit folder/reminder membership and nested Operator rails intact.
+            // Loose pins already have a fixed shortcut above the scrolling history.
+            let pins: HashSet<_> = self.sidebar_list.global_pins.iter().copied().collect();
+            entries.retain_mut(|entry| {
+                if let Entry::Pinned { sessions } = entry {
+                    sessions.retain(|id| {
+                        !pins.contains(id)
+                            || self.rails.started.contains_key(id)
+                            || self.orchestration_summaries.contains_key(id)
+                    });
+                    return !sessions.is_empty();
+                }
+                true
+            });
             let listed: HashSet<_> = ids.iter().copied().collect();
             self.session_row_bounds.retain(|id, _| listed.contains(id));
             for id in ids {
@@ -366,7 +383,9 @@ impl Shell {
                 label: tr("Sessions"),
                 first: true,
             });
-            if entries.is_empty() {
+            if entries.is_empty()
+                && (self.sidebar_list.global_pins.is_empty() || !self.query.is_empty())
+            {
                 rows.push(Row::Empty);
             }
         }
@@ -420,7 +439,9 @@ impl Shell {
                 rows.push(Row::ClassicGap(6));
             }
         }
-        if entries.is_empty() {
+        if entries.is_empty()
+            && (self.sidebar_list.global_pins.is_empty() || !self.query.is_empty())
+        {
             rows.push(Row::Empty);
         }
         rows.push(Row::ClassicGap(40));

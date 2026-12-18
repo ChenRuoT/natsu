@@ -105,6 +105,33 @@ fn card_corner_mask(begin: bool) -> impl IntoElement {
     .size_full()
 }
 
+pub(super) fn rounded_main_pane(card: impl IntoElement) -> impl IntoElement {
+    div()
+        .id("rounded-main-pane")
+        .debug_selector(|| "rounded-main-pane".into())
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .flex()
+        .overflow_hidden()
+        .child(card_corner_mask(true))
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .flex()
+                .overflow_hidden()
+                .bg(inset_pane_fill())
+                .rounded(px(CARD_RADIUS))
+                .border_1()
+                .border_color(content(0.08))
+                .child(card),
+        )
+        .child(card_corner_mask(false))
+}
+
 /// The right panel toggle: chrome_button's 24px square.
 fn panel_button(enabled: bool, dot: bool) -> gpui::Stateful<gpui::Div> {
     let id = "toggle-right-panel";
@@ -239,30 +266,7 @@ impl Shell {
             )];
         }
         let card = self.workspace_content(right_shown, right_width, full, window, cx);
-        let card = div()
-            .id("rounded-main-pane")
-            .debug_selector(|| "rounded-main-pane".into())
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .flex()
-            .overflow_hidden()
-            .child(card_corner_mask(true))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .flex()
-                    .overflow_hidden()
-                    .bg(inset_pane_fill())
-                    .rounded(px(CARD_RADIUS))
-                    .border_1()
-                    .border_color(content(0.08))
-                    .child(card),
-            )
-            .child(card_corner_mask(false));
+        let card = rounded_main_pane(card);
         let footer = self.footer_row(cx);
         vec![
             div()
