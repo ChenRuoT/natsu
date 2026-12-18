@@ -4,7 +4,82 @@ Natsu's desktop application is built with Rust + GPUI (`crates/natsu-core` +
 `crates/natsu-gpui`), unifying multi-agent conversations, terminals, Git/worktree
 management, diff/code editing, and native visuals in a single native process.
 
-## Highlights
+## What's New in 0.1.0-beta.2
+
+### Detached chat windows, tabs, and workspace sessions
+
+- **Detached chat windows (#128 / #73):** move live chats into separate windows
+  that share window chrome, tabs, and conversation surfaces, restore secondary
+  tabs on restart, dock back from beside the window controls, and focus detached
+  Swarm members without duplicating split panes.
+- **Tab reuse and pinned chats (#128 / #48, #49):** current-tab reuse with
+  protected smart previews, and pinned chats stay visible across projects and
+  filters.
+
+### Windows rendering, zoom, and desktop polish
+
+- **Windows DirectX edge fades (#126 / #76):** real edge fades, side fades, and
+  corner clips in the Windows DirectX renderer for the tool list, transcript,
+  sidebar, and tab strip.
+- **Fractional zoom layout (#127):** keep exact-fit text on one line at
+  fractional DPI / zoom levels.
+- **UI & safety fixes (#75 / #44, #45, #62):** theme-surface contrast for solid
+  buttons, warnings, and image fades; live top-bar file tab and Mono rail
+  preferences; confirmation prompts for destructive sidebar and exit actions;
+  drained Windows provider input; and up-to-date foreground job tracking for
+  hidden terminals.
+
+### Swarm collaboration
+
+- **Split-view member chats (#125 / #122):** open Swarm member conversations in
+  a split beside the lead by default.
+- **Quieter sidebar cues (#124 / #119):** exclude Swarm members from the native
+  Working list and finished notifications.
+- **Concurrency & resource safety (#75 / #55, #56, #64):** guard local provider
+  turns against concurrent checkout merges, monitor background memory pressure
+  for Swarm (with independent notice clearing and bounded Windows panic location
+  logging), and reject out-of-turn operator calls with PowerShell guidance.
+
+### Performance
+
+- **Faster GPUI model picker (#123 / #91):** cache local CLI harness
+  availability, deduplicate catalog probes, and warm up guarded B+ catalogs to
+  seed the model picker immediately.
+- **Lower idle editor overhead (#117):** skip unchanged local file reads during
+  idle polls using file metadata and scope editor Git status queries to the open
+  file instead of scanning the full repository.
+
+### Search, Markdown, and file editor
+
+- **Markdown currency preservation (#116):** preserve dollar signs in price
+  ranges (`$1-$2`, `$1.50–$2.75`) and parenthesized amounts (`($7,800)`) without
+  disabling inline math.
+- **Chat and project search (#75 / #54):** find messages across history pages in
+  the current chat; find new and encoded files in project search, distinguish
+  incomplete indexes from exact counts, report skipped oversized/unreadable
+  files, reap Git helpers when cancelled, and center result count/expand
+  controls.
+- **Editor & links (#75 / #46, #47, #57, #59):** preserve UTF-16 and mixed line
+  endings, preview GBK safely, keep the visible Markdown paragraph anchored on
+  disk refresh, route inline code links accurately with normalized Windows
+  `file://` URIs, and surface incomplete change records even when the shelf has
+  no files.
+
+### Mono reliability and data safety
+
+- **Windows Codex Mono upgrades (#75 / #43):** detach legacy credential hard
+  links on Windows, preserve the first Mono login on the account, and reject
+  redirected Mono storage before syncing.
+- **Habits, outbox, and storage durability (#113, #114, #115, #118, #120, #129;
+  #75 / #52, #61):** adopt legacy folders before scans with conflict protection,
+  fsync temporary habit files before replacement, preserve unrecognized habit
+  JSON fields and skip idle writes, keep inherited model settings in sync across
+  composer and Mono pickers, unblock outbox delivery while a failed row awaits
+  retry, preserve unchanged document readers across work refreshes, resolve
+  Windows home consistently for scheduled work, and support Unicode memory
+  topics.
+
+## Core Highlights
 
 ### Swarm (`/swarm`) and multi-agent workflows
 
