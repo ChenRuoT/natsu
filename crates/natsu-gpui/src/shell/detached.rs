@@ -1,6 +1,7 @@
 //! Standalone chat windows own presentation only. The main shell retains each
 //! Conversation, its subscriptions, provider, pending approvals and draft.
 use super::*;
+use crate::swarm::Tip;
 use gpui::{WindowBounds, WindowHandle, WindowOptions, point, size};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -129,15 +130,31 @@ impl Render for Detached {
         } else {
             TRAFFIC_LIGHTS
         };
-        let room = window.viewport_size().width.as_f32() - controls - lead;
         let dock_label = tr("Move back to main window");
-        let dock_width = if room >= 460. {
-            if dock_label.is_ascii() { 166. } else { 116. }
-        } else {
-            30.
+        let dock = icon_button("dock-chat", dock_label, "window-dock")
+            .debug_selector(|| "dock-chat".into())
+            .tip(dock_label)
+            .on_click(move |_, _, cx| route(main, cx, move |s, w, cx| s.dock_chat(active, w, cx)));
+        let buttons = match controls > 0. {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            true => window_chrome::controls_with_leading(window, Some(dock), move |_, w, cx| {
+                let handle = w.window_handle();
+                route(main, cx, move |s, w, cx| s.dock_window(handle, w, cx));
+            }),
+            _ => div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .h(px(TITLE_BAR_HEIGHT))
+                .px(px(CAPTION_PADDING))
+                .flex()
+                .items_center()
+                .child(dock.w(px(CAPTION_BUTTON_WIDTH)))
+                .into_any_element(),
         };
+        let trailing = controls.max(2. * CAPTION_PADDING) + CAPTION_BUTTON_WIDTH;
         // Preserve a draggable caption even when the strip has to scroll.
-        let available = (room - dock_width - 40.).max(0.);
+        let available = (window.viewport_size().width.as_f32() - lead - trailing - 32.).max(0.);
         let count = self.tabs.len() as f32;
         let width = ((available + 2.) / count - 2.)
             .floor()
@@ -219,7 +236,7 @@ impl Render for Detached {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .pr(px(controls))
+            .pr(px(trailing))
             .when(!boxy, |d| d.bg(inset_chrome_wash()))
             .child(titlebar_drag_area().w(px(lead)).flex_shrink_0())
             .child(
@@ -241,18 +258,6 @@ impl Render for Detached {
                     .flex_1()
                     .min_w(px(32.))
                     .debug_selector(|| "detached-drag".into()),
-            )
-            .child(
-                icon_button("dock-chat", dock_label, "arrow-left")
-                    .debug_selector(|| "dock-chat".into())
-                    .w(px(dock_width))
-                    .mr_1()
-                    .gap_1()
-                    .text_size(px(12.))
-                    .when(dock_width > 30., |d| d.child(dock_label))
-                    .on_click(move |_, _, cx| {
-                        route(main, cx, move |s, w, cx| s.dock_chat(active, w, cx))
-                    }),
             );
         div()
             .id("detached-chat")
@@ -316,16 +321,10 @@ impl Render for Detached {
                     .into_any_element()
             })
             .map(|root| with_lightbox(root, self, cx, |s| &mut s.image_lightbox))
+            .child(buttons)
             .map(|root| {
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
-                let root = root
-                    .when(controls > 0., |d| {
-                        d.child(window_chrome::controls(window, move |_, w, cx| {
-                            let handle = w.window_handle();
-                            route(main, cx, move |s, w, cx| s.dock_window(handle, w, cx));
-                        }))
-                    })
-                    .children(window_chrome::resize_handles(window));
+                let root = root.children(window_chrome::resize_handles(window));
                 root
             })
             .into_any_element()
@@ -874,6 +873,8 @@ mod tests {
         assert_eq!(first.size.height, px(TITLE_BAR_HEIGHT));
         assert_eq!(second.left() - first.right(), px(2.));
         assert!(second.right() <= drag.left() && drag.right() <= back.left());
+        assert_eq!(back.size.width, px(CAPTION_BUTTON_WIDTH));
+        assert_eq!(back.center().y, first.center().y);
         assert!(drag.size.width >= px(32.));
         assert_eq!(card.top(), first.bottom());
         assert_eq!(card.left(), px(6.));

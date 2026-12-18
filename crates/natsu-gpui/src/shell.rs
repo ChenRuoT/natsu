@@ -206,6 +206,9 @@ pub(crate) struct ActivateTab(pub isize);
 
 pub(crate) use shortcuts::bind_keys;
 
+const CAPTION_BUTTON_WIDTH: f32 = 30.;
+const CAPTION_PADDING: f32 = 8.;
+
 /// Windows has no caption of its own (`appears_transparent`), so the app
 /// draws the window controls. Test windows keep the captionless geometry
 /// that Linux tests get from server decorations.

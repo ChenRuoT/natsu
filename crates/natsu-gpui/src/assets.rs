@@ -190,6 +190,9 @@ fn icon_body(path: &str) -> Option<&'static str> {
         }
         "plus" => "<path d='M12 5v14M5 12h14'/>",
         "close" => "<path d='m7 7 10 10M17 7 7 17'/>",
+        "window-dock" => {
+            "<path d='M17 8V6.5A3 3 0 0 0 14 3.5H6A3 3 0 0 0 3 6.5v11a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V16M22 12H9m4-4-4 4 4 4'/>"
+        }
         "grip-vertical" => {
             "<circle cx='9' cy='5' r='1'/><circle cx='9' cy='12' r='1'/><circle cx='9' cy='19' r='1'/><circle cx='15' cy='5' r='1'/><circle cx='15' cy='12' r='1'/><circle cx='15' cy='19' r='1'/>"
         }
