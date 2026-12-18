@@ -1250,6 +1250,52 @@ mod rich_wrap_tests {
     use crate::markdown_model::InlineStyle;
     use gpui::{Context, TestAppContext};
 
+    struct Heading;
+    impl gpui::Render for Heading {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let tree =
+                crate::markdown_model::parse_full("### 发版前提醒（当前未在 `main` 中的内容）");
+            let Block::Heading { runs, .. } = &tree.blocks[0].block else {
+                unreachable!()
+            };
+            // GPUI's test font advances by 0.6 em. Match 16px full-width glyphs.
+            div().w(px(600.)).child(rich_inline(
+                runs,
+                "heading".into(),
+                Tone::Normal,
+                None,
+                Instant::now(),
+                0,
+                16. / 0.6,
+                None,
+            ))
+        }
+    }
+
+    #[gpui::test]
+    fn exact_fit_cjk_around_inline_code_stays_on_one_line_at_fractional_zoom(
+        cx: &mut TestAppContext,
+    ) {
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| cx.new(|_| Heading))
+                .unwrap()
+        });
+        window
+            .update(cx, |_, window, cx| window.set_content_zoom(1.1, cx))
+            .unwrap();
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.simulate_scale_factor_change(1.5);
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+        let before = visual.debug_bounds("rich-prose-0-0").unwrap();
+        let code = visual.debug_bounds("rich-code-1").unwrap();
+        let after = visual.debug_bounds("rich-prose-2-1").unwrap();
+        for prose in [before, after] {
+            assert_eq!(prose.top(), code.top(), "{prose:?} beside {code:?}");
+            assert_eq!(prose.bottom(), code.bottom(), "{prose:?} beside {code:?}");
+        }
+    }
+
     struct Fixture;
     impl gpui::Render for Fixture {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

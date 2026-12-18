@@ -196,6 +196,10 @@ impl LineLayout {
         wrap_width: Pixels,
         max_lines: Option<usize>,
     ) -> SmallVec<[WrapBoundary; 1]> {
+        // Natsu: converting an exact fit to device pixels and back at fractional
+        // zoom can lose one ULP (e.g. 160px becomes 159.99998px). Don't wrap
+        // the final glyph for that rounding error.
+        let wrap_width = px(wrap_width.0.next_up());
         let mut boundaries = SmallVec::new();
         let mut first_non_whitespace_ix = None;
         let mut last_candidate_ix = None;
