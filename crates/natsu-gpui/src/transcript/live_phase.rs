@@ -183,20 +183,23 @@ fn edge_mask(scroll: &LiveScroll, begin: bool, enabled: bool) -> AnyElement {
 }
 
 fn paint_mask(bounds: Bounds<Pixels>, begin: bool, top: f32, bottom: f32, window: &mut Window) {
-    #[cfg(target_os = "macos")]
+    // Metal and DirectX fade the steps themselves to whatever is behind
+    // them, so the edge matches the chat surface, native glass included.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     window.paint_layer(bounds, |window| {
-        window.paint_quad(gpui::fill(bounds, gpui::black()).border_color(
-            gpui_apple::metal_renderer::edge_fade_marker(
+        window.paint_quad(
+            gpui::fill(bounds, gpui::black()).border_color(gpui::edge_fade_marker(
                 begin,
                 top * window.scale_factor(),
                 bottom * window.scale_factor(),
-            ),
-        ));
+            )),
+        );
     });
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     if !begin {
-        // Other backends have an opaque chat surface. Match the transcript's
-        // fallback while retaining the phase's conditional edge lengths.
+        // Linux's chat surface is opaque CHAT, so painting it over the
+        // steps reads as a fade there. Over a translucent surface it would
+        // be a dark band (#76).
         window.paint_layer(bounds, |window| {
             for (at_top, height) in [(true, top), (false, bottom)] {
                 let height = height.min(bounds.size.height.as_f32());
