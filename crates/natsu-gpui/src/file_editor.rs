@@ -16,6 +16,29 @@ use natsu_core::files::document::{self, Document, TextDocument};
 use natsu_core::i18n::{tr, tr_fmt};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
+type DiskStamp = (u64, std::time::SystemTime);
+
+fn read_if_changed(
+    path: &std::path::Path,
+    previous: Option<DiskStamp>,
+    force: bool,
+) -> Option<(Option<DiskStamp>, Result<Document, String>)> {
+    let stamp = if natsu_core::files::remote::is_remote(path) {
+        None
+    } else {
+        std::fs::metadata(path)
+            .ok()
+            .and_then(|m| Some((m.len(), m.modified().ok()?)))
+    };
+    if !force && stamp.is_some() && stamp == previous {
+        return None;
+    }
+    Some((
+        stamp,
+        document::read_document(path).and_then(media::prepare_document),
+    ))
+}
+
 mod chrome;
 mod diff;
 mod media;
@@ -202,6 +225,8 @@ pub(crate) struct FileEditor {
     error: Option<String>,
     disk_changed: bool,
     loading: bool,
+    disk_stamp: Option<DiskStamp>,
+    idle_polls: u8,
     pub saving: bool,
     pub dirty: bool,
     visible: bool,
@@ -290,8 +315,14 @@ impl FileEditor {
                 if this
                     .update(cx, |this, cx| {
                         if this.visible && !this.saving {
+                            this.idle_polls += 1;
+                            // Periodically check content too, for writers that
+                            // preserve both size and modification time.
+                            if this.idle_polls >= 15 {
+                                this.idle_polls = 0;
+                                this.disk_stamp = None;
+                            }
                             this.load(false, cx);
-                            this.refresh_git(cx);
                         }
                     })
                     .is_err()
@@ -345,6 +376,8 @@ impl FileEditor {
             error: None,
             disk_changed: false,
             loading: false,
+            disk_stamp: None,
+            idle_polls: 0,
             saving: false,
             dirty: false,
             visible: false,
@@ -400,8 +433,8 @@ impl FileEditor {
             media.update(cx, |m, _| m.set_visible(visible));
         }
         if visible && !was {
+            self.disk_stamp = None;
             self.load(false, cx);
-            self.refresh_git(cx);
         }
     }
     fn is_markdown(&self) -> bool {
@@ -418,13 +451,21 @@ impl FileEditor {
         }
         self.loading = true;
         let path = PathBuf::from(&self.path);
+        let previous = self.disk_stamp;
         let work = cx
             .background_executor()
-            .spawn(async move { document::read_document(&path).and_then(media::prepare_document) });
+            .spawn(async move { read_if_changed(&path, previous, force) });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.loading = false;
+                let Some((stamp, result)) = result else {
+                    return;
+                };
+                this.disk_stamp = if result.is_ok() { stamp } else { None };
+                if this.visible {
+                    this.refresh_git(cx);
+                }
                 match result {
                     Ok(Document::Text(doc)) => {
                         if !force
@@ -606,12 +647,7 @@ impl FileEditor {
             return;
         };
         let work = cx.background_executor().spawn(async move {
-            let files = natsu_core::scm::diff_files(&cwd).ok()?;
-            let staged = files
-                .files
-                .iter()
-                .find(|f| f.relative == relative)
-                .is_some_and(|f| f.staged && !f.unstaged);
+            let staged = natsu_core::scm::editor_staged_only(&cwd, &relative).ok()?;
             let diff = natsu_core::scm::file_diff(&cwd, &relative, staged).ok()?;
             (!diff.binary && !diff.too_large).then(|| {
                 (
@@ -810,6 +846,7 @@ impl FileEditor {
                             doc.disk = disk;
                             doc.text = saved;
                         }
+                        this.disk_stamp = None;
                         this.disk_changed = false;
                         this.edited(cx);
                         this.git.update(cx, |git, cx| git.changed(cx));

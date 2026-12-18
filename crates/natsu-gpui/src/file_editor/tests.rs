@@ -186,3 +186,47 @@ fn gbk_is_read_only_and_reloading_utf16_restores_editing(cx: &mut TestAppContext
     assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0xfe, b'B', 0]);
     std::fs::remove_file(path).unwrap();
 }
+
+#[gpui::test]
+fn idle_editor_skips_unchanged_files_and_notices_external_edits(cx: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!("natsu-idle-{}.md", std::process::id()));
+    std::fs::write(&path, "abc").unwrap();
+    cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
+    let window = cx.update(|cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            let git = cx
+                .new(|cx| ProjectGit::new(std::env::temp_dir().to_string_lossy().into_owned(), cx));
+            cx.new(|cx| FileEditor::new_deferred(path.to_string_lossy().into_owned(), git, cx))
+        })
+        .unwrap()
+    });
+    window
+        .update(cx, |v, _, cx| v.set_visible(true, cx))
+        .unwrap();
+    cx.run_until_parked();
+    for _ in 0..3 {
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+    }
+    window
+        .update(cx, |v, _, _| {
+            assert!(v.disk_stamp.is_some());
+            assert!(read_if_changed(&path, v.disk_stamp, false).is_none());
+            assert!(
+                read_if_changed(&path, v.disk_stamp, true)
+                    .unwrap()
+                    .1
+                    .is_ok()
+            );
+        })
+        .unwrap();
+    std::fs::write(&path, "external").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    window
+        .update(cx, |v, _, cx| {
+            assert_eq!(v.input.read(cx).content.as_ref(), "external")
+        })
+        .unwrap();
+    std::fs::remove_file(path).unwrap();
+}

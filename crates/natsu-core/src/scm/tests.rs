@@ -935,6 +935,27 @@ fn git_actions_that_need_helpers_use_login_shell_path() {
 }
 
 #[test]
+fn editor_status_uses_one_literal_path_and_handles_partial_staging() {
+    let dir = tmp();
+    let root = dir.path();
+    let file = "report[1].md";
+    assert!(init_git_commit(
+        root,
+        &[(file, "one\n"), ("report1.md", "one\n")]
+    ));
+    std::fs::write(root.join("report1.md"), "other\n").unwrap();
+    assert!(git(root, &["add", "report1.md"]));
+    assert!(!editor_staged_only(root, file).unwrap());
+    std::fs::write(root.join(file), "two\n").unwrap();
+    assert!(!editor_staged_only(root, file).unwrap());
+    assert!(git(root, &["--literal-pathspecs", "add", "--", file]));
+    assert!(editor_staged_only(root, file).unwrap());
+    std::fs::write(root.join(file), "three\n").unwrap();
+    assert!(!editor_staged_only(root, file).unwrap());
+    assert!(editor_staged_only(root, "../other").is_err());
+}
+
+#[test]
 fn file_diff_reads_each_side_and_flags_binary() {
     let dir = tmp();
     assert!(init_git_commit(
