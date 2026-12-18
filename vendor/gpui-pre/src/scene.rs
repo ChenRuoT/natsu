@@ -580,6 +580,140 @@ pub fn backdrop_blur_sigma(quad: &Quad) -> Option<f32> {
         .then_some(color.l * BACKDROP_MAX_SIGMA)
 }
 
+// Modified by Natsu: group masks. A pair of quads carrying these border
+// colours brackets a group's drawing; the renderer mixes what was drawn
+// before the group back in near its edges, so the group fades to the real
+// background, native-window transparency included. The Metal renderer
+// introduced them; they live here so the DirectX renderer reads the same
+// markers.
+#[doc(hidden)]
+pub mod group_mask_hues {
+    pub const EDGE_FADE_BEGIN: f32 = 0.271828;
+    pub const EDGE_FADE_END: f32 = 0.314159;
+    pub const HORIZONTAL_FADE_BEGIN: f32 = 0.161803;
+    pub const HORIZONTAL_FADE_END: f32 = 0.141421;
+    pub const TEXT_REVEAL_BEGIN: f32 = 0.173205;
+    pub const TEXT_REVEAL_END: f32 = 0.264575;
+    pub const BACKGROUND_BEGIN: f32 = 0.223607;
+    pub const BACKGROUND_END: f32 = 0.244949;
+    pub const CORNER_CLIP_BEGIN: f32 = 0.316228;
+    pub const CORNER_CLIP_END: f32 = 0.331662;
+    /// Marker lengths are stored as fractions of this many device pixels.
+    pub const EDGE_FADE_MAX: f32 = 4096.;
+}
+use group_mask_hues::*;
+
+/// Restore the pixels outside one rounded corner after a group's drawing.
+/// The quad covers only the radius-sized corner square. Corners run clockwise
+/// from the top left. Only these small tiles are captured, not the whole pane.
+pub fn corner_clip_marker(begin: bool, corner: u8) -> Hsla {
+    Hsla {
+        h: if begin {
+            CORNER_CLIP_BEGIN
+        } else {
+            CORNER_CLIP_END
+        },
+        s: corner.min(3) as f32 / 4.,
+        l: 0.,
+        a: 0.,
+    }
+}
+
+/// Bracket a group's drawing with quads carrying these markers. Their fills
+/// are ignored; use a nontransparent fill so GPUI retains the marker quad.
+/// Heights are device pixels. The group fades to the actual background drawn
+/// before it, preserving native-window transparency and overlapping contents.
+pub fn edge_fade_marker(begin: bool, top: f32, bottom: f32) -> Hsla {
+    Hsla {
+        h: if begin {
+            EDGE_FADE_BEGIN
+        } else {
+            EDGE_FADE_END
+        },
+        s: (top / EDGE_FADE_MAX).clamp(0., 1.),
+        l: (bottom / EDGE_FADE_MAX).clamp(0., 1.),
+        a: 0.,
+    }
+}
+
+/// The same transparent group mask, fading only the right edge. Width is in
+/// device pixels, so the ramp stays anchored to the label when it is clipped.
+pub fn horizontal_fade_marker(begin: bool, right: f32) -> Hsla {
+    side_fade_marker(begin, 0., right)
+}
+
+/// The horizontal mask with both sides: `left` and `right` are ramp widths in
+/// device pixels, either of which may be zero.
+pub fn side_fade_marker(begin: bool, left: f32, right: f32) -> Hsla {
+    Hsla {
+        h: if begin {
+            HORIZONTAL_FADE_BEGIN
+        } else {
+            HORIZONTAL_FADE_END
+        },
+        s: (left / EDGE_FADE_MAX).clamp(0., 1.),
+        l: (right / EDGE_FADE_MAX).clamp(0., 1.),
+        a: 0.,
+    }
+}
+
+/// What a group-mask marker asks the renderer to do with its group.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GroupMask {
+    /// Fade the top and bottom edges.
+    Vertical {
+        /// The top ramp, in device pixels; zero leaves the edge sharp.
+        top: f32,
+        /// The bottom ramp, in device pixels; zero leaves the edge sharp.
+        bottom: f32,
+    },
+    /// Fade the left and right edges.
+    Horizontal {
+        /// The left ramp, in device pixels; zero leaves the edge sharp.
+        left: f32,
+        /// The right ramp, in device pixels; zero leaves the edge sharp.
+        right: f32,
+    },
+    /// Keep the background outside the quarter circle filling a corner
+    /// square; corners run clockwise from the top left.
+    Corner(u8),
+    /// A marker for a mask this renderer does not draw (Metal's text reveal
+    /// and project background). The group is drawn unmasked.
+    Unsupported,
+}
+
+/// Whether `quad` opens (`true`) or closes (`false`) a masked group, and
+/// how it masks it. `None` for an ordinary quad.
+pub fn group_mask_marker(quad: &Quad) -> Option<(bool, GroupMask)> {
+    let c = quad.border_color;
+    if c.a != 0. {
+        return None;
+    }
+    let begin = match c.h {
+        EDGE_FADE_BEGIN
+        | HORIZONTAL_FADE_BEGIN
+        | TEXT_REVEAL_BEGIN
+        | BACKGROUND_BEGIN
+        | CORNER_CLIP_BEGIN => true,
+        EDGE_FADE_END | HORIZONTAL_FADE_END | TEXT_REVEAL_END | BACKGROUND_END
+        | CORNER_CLIP_END => false,
+        _ => return None,
+    };
+    let mask = match c.h {
+        EDGE_FADE_BEGIN | EDGE_FADE_END => GroupMask::Vertical {
+            top: c.s * EDGE_FADE_MAX,
+            bottom: c.l * EDGE_FADE_MAX,
+        },
+        HORIZONTAL_FADE_BEGIN | HORIZONTAL_FADE_END => GroupMask::Horizontal {
+            left: c.s * EDGE_FADE_MAX,
+            right: c.l * EDGE_FADE_MAX,
+        },
+        CORNER_CLIP_BEGIN | CORNER_CLIP_END => GroupMask::Corner((c.s * 4.).round() as u8),
+        _ => GroupMask::Unsupported,
+    };
+    Some((begin, mask))
+}
+
 #[derive(Debug, Copy, Clone)]
 #[repr(C)]
 #[expect(missing_docs)]

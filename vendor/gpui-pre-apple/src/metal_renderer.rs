@@ -2178,69 +2178,10 @@ fn build_pipeline_state(
 // that frosts agrees on it.
 pub use gpui::backdrop_blur_marker;
 use gpui::backdrop_blur_sigma as backdrop_sigma;
-const EDGE_FADE_BEGIN: f32 = 0.271828;
-const EDGE_FADE_END: f32 = 0.314159;
-const HORIZONTAL_FADE_BEGIN: f32 = 0.161803;
-const HORIZONTAL_FADE_END: f32 = 0.141421;
-const TEXT_REVEAL_BEGIN: f32 = 0.173205;
-const TEXT_REVEAL_END: f32 = 0.264575;
-const BACKGROUND_BEGIN: f32 = 0.223607;
-const BACKGROUND_END: f32 = 0.244949;
-const CORNER_CLIP_BEGIN: f32 = 0.316228;
-const CORNER_CLIP_END: f32 = 0.331662;
-const EDGE_FADE_MAX: f32 = 4096.;
-
-/// Restore the pixels outside one rounded corner after a group's drawing.
-/// The quad covers only the radius-sized corner square. Corners run clockwise
-/// from the top left. Only these small tiles are captured, not the whole pane.
-pub fn corner_clip_marker(begin: bool, corner: u8) -> Hsla {
-    Hsla {
-        h: if begin {
-            CORNER_CLIP_BEGIN
-        } else {
-            CORNER_CLIP_END
-        },
-        s: corner.min(3) as f32 / 4.,
-        l: 0.,
-        a: 0.,
-    }
-}
-
-/// Bracket a group's drawing with quads carrying these markers. Their fills
-/// are ignored; use a nontransparent fill so GPUI retains the marker quad.
-/// Heights are device pixels. The group fades to the actual background drawn
-/// before it, preserving native-window transparency and overlapping contents.
-pub fn edge_fade_marker(begin: bool, top: f32, bottom: f32) -> Hsla {
-    Hsla {
-        h: if begin {
-            EDGE_FADE_BEGIN
-        } else {
-            EDGE_FADE_END
-        },
-        s: (top / EDGE_FADE_MAX).clamp(0., 1.),
-        l: (bottom / EDGE_FADE_MAX).clamp(0., 1.),
-        a: 0.,
-    }
-}
-/// The same transparent group mask, fading only the right edge. Width is in
-/// device pixels, so the ramp stays anchored to the label when it is clipped.
-pub fn horizontal_fade_marker(begin: bool, right: f32) -> Hsla {
-    side_fade_marker(begin, 0., right)
-}
-/// The horizontal mask with both sides: `left` and `right` are ramp widths in
-/// device pixels, either of which may be zero.
-pub fn side_fade_marker(begin: bool, left: f32, right: f32) -> Hsla {
-    Hsla {
-        h: if begin {
-            HORIZONTAL_FADE_BEGIN
-        } else {
-            HORIZONTAL_FADE_END
-        },
-        s: (left / EDGE_FADE_MAX).clamp(0., 1.),
-        l: (right / EDGE_FADE_MAX).clamp(0., 1.),
-        a: 0.,
-    }
-}
+// Natsu: the group-mask markers moved to gpui so the DirectX renderer reads
+// the same ones; the values are unchanged.
+use gpui::group_mask_hues::*;
+pub use gpui::{corner_clip_marker, edge_fade_marker, horizontal_fade_marker, side_fade_marker};
 /// CSS linear alpha mask: opaque at `start`, transparent at `end`. Stops
 /// are signed device-pixel offsets from the label's left edge, in either order.
 pub fn text_reveal_marker(begin: bool, start: f32, end: f32) -> Hsla {

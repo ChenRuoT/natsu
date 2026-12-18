@@ -53,6 +53,11 @@ pub(crate) struct DirectXRenderer {
     font_info: &'static FontInfo,
     /// Monocode: frosted popovers, created the first time a quad asks.
     backdrop: Option<BackdropBlur>,
+    /// Natsu: edge fades and corner clips, created the first time a group
+    /// asks for one.
+    masks: Option<GroupMasks>,
+    /// Masked groups whose closing marker has not been drawn yet this frame.
+    open_masks: Vec<OpenMask>,
 
     width: u32,
     height: u32,
@@ -133,6 +138,143 @@ struct BackdropScratch {
     original_srv: Option<ID3D11ShaderResourceView>,
     horizontal_rtv: Option<ID3D11RenderTargetView>,
     horizontal_srv: Option<ID3D11ShaderResourceView>,
+}
+
+/// Natsu: the shader and snapshots behind
+/// [`DirectXRenderer::begin_group_mask`]. Device-local, so a lost device
+/// drops it.
+struct GroupMasks {
+    vertex: ID3D11VertexShader,
+    fragment: ID3D11PixelShader,
+    params: Option<ID3D11Buffer>,
+    /// The mix writes its strips outright; it reads both snapshots itself.
+    overwrite: ID3D11BlendState,
+    /// One per nesting depth: a fade inside a fade needs its own snapshots.
+    snapshots: Vec<Option<MaskSnapshot>>,
+    used: Instant,
+}
+
+/// The target's strips before and after one group is drawn, stacked from the
+/// top. They only grow, so groups of several sizes share them.
+struct MaskSnapshot {
+    width: u32,
+    height: u32,
+    before: ID3D11Texture2D,
+    before_srv: Option<ID3D11ShaderResourceView>,
+    after: ID3D11Texture2D,
+    after_srv: Option<ID3D11ShaderResourceView>,
+}
+
+/// A masked group whose closing marker has not been drawn yet.
+struct OpenMask {
+    /// The marker quad's bounds, which pair the opening and closing markers.
+    bounds: Bounds<ScaledPixels>,
+    mask: GroupMask,
+    depth: usize,
+    /// Empty when there is nothing to fade, or the snapshot failed.
+    strips: Vec<MaskStrip>,
+}
+
+/// Target pixels `left..right` by `top..bottom` where a mask is below one,
+/// captured at row `offset` of the snapshots.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct MaskStrip {
+    left: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
+    offset: u32,
+}
+
+impl MaskStrip {
+    fn width(&self) -> u32 {
+        self.right - self.left
+    }
+
+    fn height(&self) -> u32 {
+        self.bottom - self.top
+    }
+}
+
+/// The strips of the target `mask` fades inside `quad`'s clipped bounds.
+/// Everywhere else the mask is one and the group stands as drawn, so only
+/// these need capturing and mixing: a transcript's fade copies a few rows,
+/// not the whole pane.
+fn mask_strips(quad: &Quad, mask: GroupMask, viewport: [f32; 2]) -> Vec<MaskStrip> {
+    let clip = quad.bounds.intersect(&quad.content_mask.bounds);
+    // Whole pixels inside the clip, as in the Metal renderer.
+    let left = clip.left().0.max(0.).ceil();
+    let top = clip.top().0.max(0.).ceil();
+    let right = clip.right().0.min(viewport[0]).floor();
+    let bottom = clip.bottom().0.min(viewport[1]).floor();
+    if right <= left || bottom <= top {
+        return Vec::new();
+    }
+    // The spans along one axis where a ramp of `start` from `low` and of
+    // `end` back from `high` (the unclipped bounds) is below one, clamped to
+    // `min..max`. Overlapping spans merge.
+    let spans = |low: f32, high: f32, start: f32, end: f32, min: f32, max: f32| {
+        let mut spans: Vec<(f32, f32)> = Vec::new();
+        if start > 0. {
+            spans.push((min, (low + start).ceil().clamp(min, max)));
+        }
+        if end > 0. {
+            let from = (high - end).floor().clamp(min, max);
+            match spans.last_mut() {
+                Some(last) if last.1 >= from => last.1 = max,
+                _ => spans.push((from, max)),
+            }
+        }
+        spans.retain(|(from, to)| to > from);
+        spans
+    };
+    let rects: Vec<[f32; 4]> = match mask {
+        GroupMask::Vertical {
+            top: fade_top,
+            bottom: fade_bottom,
+        } => spans(
+            quad.bounds.top().0,
+            quad.bounds.bottom().0,
+            fade_top,
+            fade_bottom,
+            top,
+            bottom,
+        )
+        .into_iter()
+        .map(|(from, to)| [left, from, right, to])
+        .collect(),
+        GroupMask::Horizontal {
+            left: fade_left,
+            right: fade_right,
+        } => spans(
+            quad.bounds.left().0,
+            quad.bounds.right().0,
+            fade_left,
+            fade_right,
+            left,
+            right,
+        )
+        .into_iter()
+        .map(|(from, to)| [from, top, to, bottom])
+        .collect(),
+        GroupMask::Corner(_) => vec![[left, top, right, bottom]],
+        GroupMask::Unsupported => Vec::new(),
+    };
+    let mut offset = 0;
+    rects
+        .into_iter()
+        .map(|[left, top, right, bottom]| {
+            let strip = MaskStrip {
+                left: left as u32,
+                top: top as u32,
+                right: right as u32,
+                bottom: bottom as u32,
+                offset,
+            };
+            offset += strip.height();
+            strip
+        })
+        .collect()
 }
 
 struct Annotation<'a>(&'a ID3DUserDefinedAnnotation);
@@ -227,6 +369,8 @@ impl DirectXRenderer {
             direct_composition,
             font_info: Self::get_font_info(),
             backdrop: None,
+            masks: None,
+            open_masks: Vec::new(),
             width: 1,
             height: 1,
             skip_draws: false,
@@ -320,6 +464,8 @@ impl DirectXRenderer {
 
             self.direct_composition.take();
             self.backdrop.take();
+            self.masks.take();
+            self.open_masks.clear();
             self.devices.take();
         }
 
@@ -398,6 +544,13 @@ impl DirectXRenderer {
         {
             backdrop.scratch = None;
         }
+        if let Some(masks) = &mut self.masks
+            && masks.used.elapsed() >= BACKDROP_SCRATCH_IDLE
+        {
+            masks.snapshots.clear();
+        }
+        // A group left open by the last frame belongs to that frame.
+        self.open_masks.clear();
 
         let annotation = self
             .devices
@@ -656,6 +809,8 @@ impl DirectXRenderer {
 
     /// Monocode: a quad marked with [`backdrop_blur_marker`] first frosts
     /// what is already drawn behind it, so the batch splits around each one.
+    /// Natsu: a quad marked with a group-mask marker is not drawn; it opens or
+    /// closes a masked group instead, which splits the batch the same way.
     fn draw_quads_over_backdrops(
         &mut self,
         scene: &Scene,
@@ -664,6 +819,17 @@ impl DirectXRenderer {
         let mut start = range.start;
         for ix in range.clone() {
             let quad = &scene.quads[ix];
+            if let Some((begin, mask)) = group_mask_marker(quad) {
+                self.draw_quads(start, ix - start)?;
+                // A failed mask leaves the group unmasked, as before.
+                if begin {
+                    self.begin_group_mask(quad, mask);
+                } else {
+                    self.end_group_mask(quad).context("Masking group").log_err();
+                }
+                start = ix + 1;
+                continue;
+            }
             let Some(sigma) = backdrop_blur_sigma(quad) else {
                 continue;
             };
@@ -675,6 +841,185 @@ impl DirectXRenderer {
             start = ix;
         }
         self.draw_quads(start, range.end - start)
+    }
+
+    /// Natsu: snapshots the strips of the target that `quad`'s group will
+    /// fade, before the group is drawn. Like the Metal renderer, groups are
+    /// paired by bounds rather than nesting: GPUI can batch disjoint groups'
+    /// opening markers together, then their contents, then their closings.
+    fn begin_group_mask(&mut self, quad: &Quad, mask: GroupMask) {
+        // The shallowest snapshot slot no open group holds.
+        let mut depth = 0;
+        while self
+            .open_masks
+            .iter()
+            .any(|open| !open.strips.is_empty() && open.depth == depth)
+        {
+            depth += 1;
+        }
+        let mut open = OpenMask {
+            bounds: quad.bounds,
+            mask,
+            depth,
+            strips: Vec::new(),
+        };
+        if let Some(resources) = self.resources.as_ref() {
+            let viewport = [resources.viewport.Width, resources.viewport.Height];
+            let strips = mask_strips(quad, mask, viewport);
+            if !strips.is_empty() {
+                match self.capture_mask_strips(&strips, depth, false) {
+                    Ok(()) => open.strips = strips,
+                    Err(error) => log::error!("Masking group: {error:#}"),
+                }
+            }
+        }
+        self.open_masks.push(open);
+    }
+
+    /// Natsu: mixes the snapshot taken when the group opened back into the
+    /// strips its mask fades, now that the group is drawn.
+    fn end_group_mask(&mut self, quad: &Quad) -> Result<()> {
+        let Some(ix) = self
+            .open_masks
+            .iter()
+            .rposition(|open| open.bounds == quad.bounds)
+        else {
+            return Ok(());
+        };
+        let open = self.open_masks.remove(ix);
+        if open.strips.is_empty() {
+            return Ok(());
+        }
+        self.capture_mask_strips(&open.strips, open.depth, true)?;
+
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_ref().context("resources missing")?;
+        let masks = self.masks.as_ref().context("group masks missing")?;
+        let snapshot = masks
+            .snapshots
+            .get(open.depth)
+            .and_then(Option::as_ref)
+            .context("group mask snapshot missing")?;
+        let params = masks.params.as_ref().context("group mask params missing")?;
+        let context = &devices.device_context;
+        let (kind, corner, start, end) = match open.mask {
+            GroupMask::Vertical { top, bottom } => (0., 0., top, bottom),
+            GroupMask::Horizontal { left, right } => (1., 0., left, right),
+            GroupMask::Corner(corner) => (2., corner as f32, 0., 0.),
+            GroupMask::Unsupported => return Ok(()),
+        };
+        unsafe {
+            context.OMSetRenderTargets(Some(slice::from_ref(&resources.render_target_view)), None);
+            context.RSSetViewports(Some(slice::from_ref(&resources.viewport)));
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            context.VSSetShader(&masks.vertex, None);
+            context.PSSetShader(&masks.fragment, None);
+            context.OMSetBlendState(&masks.overwrite, None, 0xFFFFFFFF);
+            context.VSSetConstantBuffers(3, Some(slice::from_ref(&masks.params)));
+            context.PSSetConstantBuffers(3, Some(slice::from_ref(&masks.params)));
+            context.PSSetShaderResources(
+                4,
+                Some(&[snapshot.before_srv.clone(), snapshot.after_srv.clone()]),
+            );
+        }
+        for strip in &open.strips {
+            update_buffer(
+                context,
+                params,
+                &[GroupMaskParams {
+                    rect_origin: [strip.left as f32, strip.top as f32],
+                    rect_size: [strip.width() as f32, strip.height() as f32],
+                    target_size: [resources.viewport.Width, resources.viewport.Height],
+                    texel_offset: [0., strip.offset as f32],
+                    bounds_origin: [open.bounds.origin.x.0, open.bounds.origin.y.0],
+                    bounds_size: [open.bounds.size.width.0, open.bounds.size.height.0],
+                    kind,
+                    corner,
+                    start,
+                    end,
+                }],
+            )?;
+            unsafe { context.Draw(4, 0) };
+        }
+        // Unbound, so the next group can copy into the snapshots again.
+        unsafe { context.PSSetShaderResources(4, Some(&[None, None])) };
+        Ok(())
+    }
+
+    /// Copies `strips` of the render target into the snapshot at `depth`,
+    /// stacked from its top: into its `before` texture when the group opens,
+    /// its `after` texture when it closes.
+    fn capture_mask_strips(
+        &mut self,
+        strips: &[MaskStrip],
+        depth: usize,
+        after: bool,
+    ) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let render_target = self
+            .resources
+            .as_ref()
+            .and_then(|resources| resources.render_target.as_ref())
+            .context("render target missing")?;
+        if self.masks.is_none() {
+            self.masks = Some(GroupMasks::new(&devices.device)?);
+        }
+        let masks = self.masks.as_mut().expect("just ensured the group masks");
+        masks.used = Instant::now();
+        let width = strips.iter().map(MaskStrip::width).max().unwrap_or(0);
+        let height = strips
+            .iter()
+            .map(|strip| strip.offset + strip.height())
+            .max()
+            .unwrap_or(0);
+        if masks.snapshots.len() <= depth {
+            masks.snapshots.resize_with(depth + 1, || None);
+        }
+        let slot = &mut masks.snapshots[depth];
+        if !after
+            && slot
+                .as_ref()
+                .is_none_or(|snapshot| snapshot.width < width || snapshot.height < height)
+        {
+            let (grown_width, grown_height) = slot.as_ref().map_or((width, height), |snapshot| {
+                (snapshot.width.max(width), snapshot.height.max(height))
+            });
+            *slot = None;
+            *slot = Some(MaskSnapshot::new(
+                &devices.device,
+                grown_width.next_multiple_of(64),
+                grown_height.next_multiple_of(64),
+            )?);
+        }
+        let snapshot = slot.as_ref().context("group mask snapshot missing")?;
+        let target = if after {
+            &snapshot.after
+        } else {
+            &snapshot.before
+        };
+        for strip in strips {
+            let source = D3D11_BOX {
+                left: strip.left,
+                top: strip.top,
+                front: 0,
+                right: strip.right,
+                bottom: strip.bottom,
+                back: 1,
+            };
+            unsafe {
+                devices.device_context.CopySubresourceRegion(
+                    target,
+                    0,
+                    0,
+                    strip.offset,
+                    0,
+                    render_target,
+                    0,
+                    Some(&source as *const D3D11_BOX),
+                );
+            }
+        }
+        Ok(())
     }
 
     /// Replaces the pixels inside `quad`'s rounded bounds with a Gaussian blur
@@ -1326,6 +1671,74 @@ impl BackdropScratch {
     }
 }
 
+impl GroupMasks {
+    fn new(device: &ID3D11Device) -> Result<Self> {
+        let shader = |target| -> Result<_> {
+            let raw = RawShaderBytes::new(ShaderModule::GroupMask, target)?;
+            Ok(raw.as_bytes().to_vec())
+        };
+        let vertex = create_vertex_shader(device, &shader(ShaderTarget::Vertex)?)?;
+        let fragment = create_fragment_shader(device, &shader(ShaderTarget::Fragment)?)?;
+        let params = create_constant_buffer::<GroupMaskParams>(device)?;
+        let overwrite = unsafe {
+            let mut desc = D3D11_BLEND_DESC::default();
+            desc.RenderTarget[0].BlendEnable = false.into();
+            desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8;
+            let mut state = None;
+            device.CreateBlendState(&desc, Some(&mut state))?;
+            state.context("Creating group mask blend state")?
+        };
+        Ok(Self {
+            vertex,
+            fragment,
+            params,
+            overwrite,
+            snapshots: Vec::new(),
+            used: Instant::now(),
+        })
+    }
+}
+
+impl MaskSnapshot {
+    fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self> {
+        let texture = || -> Result<(ID3D11Texture2D, Option<ID3D11ShaderResourceView>)> {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: width,
+                Height: height,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: RENDER_TARGET_FORMAT,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                CPUAccessFlags: 0,
+                MiscFlags: 0,
+            };
+            let mut output = None;
+            let mut view = None;
+            unsafe {
+                device.CreateTexture2D(&desc, None, Some(&mut output))?;
+                let texture = output.context("Creating group mask texture")?;
+                device.CreateShaderResourceView(&texture, None, Some(&mut view))?;
+                Ok((texture, view))
+            }
+        };
+        let (before, before_srv) = texture()?;
+        let (after, after_srv) = texture()?;
+        Ok(Self {
+            width,
+            height,
+            before,
+            before_srv,
+            after,
+            after_srv,
+        })
+    }
+}
+
 impl DirectComposition {
     pub fn new(dxgi_device: &IDXGIDevice, hwnd: HWND) -> Result<Self> {
         let comp_device = get_comp_device(dxgi_device)?;
@@ -1418,6 +1831,25 @@ struct BackdropParams {
 }
 
 const _: () = assert!(std::mem::size_of::<BackdropParams>() == 80);
+
+/// `GroupMaskParams` in shaders.hlsl: four 16-byte registers.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+struct GroupMaskParams {
+    rect_origin: [f32; 2],
+    rect_size: [f32; 2],
+    target_size: [f32; 2],
+    texel_offset: [f32; 2],
+    bounds_origin: [f32; 2],
+    bounds_size: [f32; 2],
+    /// 0: vertical, 1: horizontal, 2: corner.
+    kind: f32,
+    corner: f32,
+    start: f32,
+    end: f32,
+}
+
+const _: () = assert!(std::mem::size_of::<GroupMaskParams>() == 64);
 
 struct PipelineState<T> {
     label: &'static str,
@@ -2053,6 +2485,7 @@ pub(crate) mod shader_resources {
         EmojiRasterization,
         BackdropBlur,
         BackdropComposite,
+        GroupMask,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -2137,6 +2570,10 @@ pub(crate) mod shader_resources {
                 ShaderModule::BackdropComposite => match target {
                     ShaderTarget::Vertex => BACKDROP_COMPOSITE_VERTEX_BYTES,
                     ShaderTarget::Fragment => BACKDROP_COMPOSITE_FRAGMENT_BYTES,
+                },
+                ShaderModule::GroupMask => match target {
+                    ShaderTarget::Vertex => GROUP_MASK_VERTEX_BYTES,
+                    ShaderTarget::Fragment => GROUP_MASK_FRAGMENT_BYTES,
                 },
             };
             Self { inner: bytes }
@@ -2227,6 +2664,7 @@ pub(crate) mod shader_resources {
                 ShaderModule::EmojiRasterization => "emoji_rasterization",
                 ShaderModule::BackdropBlur => "backdrop_blur",
                 ShaderModule::BackdropComposite => "backdrop_composite",
+                ShaderModule::GroupMask => "group_mask",
             }
         }
     }
@@ -2412,5 +2850,144 @@ mod dxgi {
             (number >> 16) & 0xFFFF,
             number & 0xFFFF
         ))
+    }
+}
+
+#[cfg(test)]
+mod group_mask_tests {
+    use super::*;
+
+    fn quad(bounds: [f32; 4], clip: [f32; 4], marker: Hsla) -> Quad {
+        let rect = |[x, y, w, h]: [f32; 4]| {
+            Bounds::new(
+                point(ScaledPixels(x), ScaledPixels(y)),
+                size(ScaledPixels(w), ScaledPixels(h)),
+            )
+        };
+        Quad {
+            order: 0,
+            border_style: Default::default(),
+            bounds: rect(bounds),
+            content_mask: ContentMask { bounds: rect(clip) },
+            background: black().into(),
+            border_color: marker,
+            corner_radii: Default::default(),
+            border_widths: Default::default(),
+        }
+    }
+
+    fn strips(quad: &Quad) -> Vec<[u32; 5]> {
+        let (_, mask) = group_mask_marker(quad).unwrap();
+        mask_strips(quad, mask, [400., 300.])
+            .into_iter()
+            .map(|s| [s.left, s.top, s.right, s.bottom, s.offset])
+            .collect()
+    }
+
+    // `gpui::test` is in scope through `use gpui::*`.
+    #[::core::prelude::v1::test]
+    fn markers_round_trip_their_ramps() {
+        let marker = |color| quad([0.; 4], [0.; 4], color);
+        assert_eq!(
+            group_mask_marker(&marker(edge_fade_marker(true, 24., 32.))),
+            Some((
+                true,
+                GroupMask::Vertical {
+                    top: 24.,
+                    bottom: 32.
+                }
+            ))
+        );
+        assert_eq!(
+            group_mask_marker(&marker(side_fade_marker(false, 0., 40.))),
+            Some((
+                false,
+                GroupMask::Horizontal {
+                    left: 0.,
+                    right: 40.
+                }
+            ))
+        );
+        assert_eq!(
+            group_mask_marker(&marker(corner_clip_marker(true, 2))),
+            Some((true, GroupMask::Corner(2)))
+        );
+        assert_eq!(group_mask_marker(&marker(backdrop_blur_marker(24.))), None);
+        assert_eq!(group_mask_marker(&marker(black())), None);
+    }
+
+    // `gpui::test` is in scope through `use gpui::*`.
+    #[::core::prelude::v1::test]
+    fn a_vertical_fade_captures_only_its_two_ramps() {
+        let fade = quad(
+            [10., 10., 200., 100.],
+            [0., 0., 400., 300.],
+            edge_fade_marker(true, 24., 32.),
+        );
+        assert_eq!(
+            strips(&fade),
+            [[10, 10, 210, 34, 0], [10, 78, 210, 110, 24]],
+            "stacked in the snapshot, the bottom ramp below the top one"
+        );
+    }
+
+    // `gpui::test` is in scope through `use gpui::*`.
+    #[::core::prelude::v1::test]
+    fn overlapping_ramps_merge_and_one_sided_fades_skip_the_other_edge() {
+        let short = quad(
+            [0., 0., 50., 40.],
+            [0., 0., 400., 300.],
+            edge_fade_marker(true, 24., 32.),
+        );
+        assert_eq!(strips(&short), [[0, 0, 50, 40, 0]]);
+        let bottom_only = quad(
+            [0., 0., 50., 100.],
+            [0., 0., 400., 300.],
+            edge_fade_marker(true, 0., 32.),
+        );
+        assert_eq!(strips(&bottom_only), [[0, 68, 50, 100, 0]]);
+        let right_only = quad(
+            [5., 5., 100., 20.],
+            [0., 0., 400., 300.],
+            horizontal_fade_marker(true, 40.),
+        );
+        assert_eq!(strips(&right_only), [[65, 5, 105, 25, 0]]);
+    }
+
+    // `gpui::test` is in scope through `use gpui::*`.
+    #[::core::prelude::v1::test]
+    fn clipped_ramps_and_off_screen_groups_capture_nothing() {
+        // The ramps run past the clip: everything visible stands as drawn.
+        let clipped = quad(
+            [0., 0., 100., 200.],
+            [0., 50., 100., 100.],
+            edge_fade_marker(true, 24., 32.),
+        );
+        assert_eq!(strips(&clipped), Vec::<[u32; 5]>::new());
+        let partly = quad(
+            [0., 0., 100., 200.],
+            [0., 10., 100., 280.],
+            edge_fade_marker(true, 24., 32.),
+        );
+        assert_eq!(
+            strips(&partly),
+            [[0, 10, 100, 24, 0], [0, 168, 100, 200, 14]]
+        );
+        let off_screen = quad(
+            [0., 400., 100., 50.],
+            [0., 0., 400., 600.],
+            edge_fade_marker(true, 24., 32.),
+        );
+        assert_eq!(strips(&off_screen), Vec::<[u32; 5]>::new());
+        let corner = quad(
+            [390., 0., 20., 20.],
+            [0., 0., 400., 300.],
+            corner_clip_marker(true, 1),
+        );
+        assert_eq!(
+            strips(&corner),
+            [[390, 0, 400, 20, 0]],
+            "clamped to the target"
+        );
     }
 }
