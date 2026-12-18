@@ -57,6 +57,11 @@ impl Shell {
             .order
             .iter()
             .filter_map(|id| {
+                // Swarm members and Orchestrator workers belong under their lead's
+                // rail, never as independent rows in Working.
+                if self.orchestration_worker(*id) {
+                    return None;
+                }
                 let view = self.sessions.get(id)?.read(cx);
                 let done = !view.busy && self.unseen_finished.contains(id);
                 if view.summary.archived || !(view.responding() || done) {
@@ -386,5 +391,190 @@ impl Shell {
                 cx.notify();
             }))
             .into_any()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::swarm::host::UiCommand;
+    use gpui::TestAppContext;
+    use natsu_core::agent::Settings;
+
+    fn add_session(shell: &mut Shell, cwd: &str, title: &str, cx: &mut Context<Shell>) -> i64 {
+        let mut summary = locked(&shell.store).unwrap().create("codex", cwd).unwrap();
+        summary.title = title.into();
+        let _ = locked(&shell.store).unwrap().title(summary.id, title);
+        let id = summary.id;
+        shell.add(summary, cx);
+        shell.sessions[&id].update(cx, |s, _| {
+            s.summary.has_messages = true;
+        });
+        id
+    }
+
+    #[gpui::test]
+    fn swarm_members_never_appear_in_working_before_or_after_summary_or_when_done(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, lead, standalone) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.workspace.preferences.working_agents = true;
+                shell.workspace.sidebar_activity_visible = true;
+                shell.sessions[&lead].update(cx, |s, _| s.busy = false);
+                shell.sessions[&standalone].update(cx, |s, _| s.busy = false);
+                shell.unseen_finished.clear();
+
+                // First turn: members arrive via UiCommand::Member BEFORE any
+                // team summary (UiCommand::Changed) refreshes orchestration_summaries.
+                let project = shell.workspace.project.clone();
+                let (m1_summary, _) = locked(&shell.store)
+                    .unwrap()
+                    .create_team_session("member-1", "codex", &project)
+                    .unwrap();
+                let (m2_summary, _) = locked(&shell.store)
+                    .unwrap()
+                    .create_team_session("member-2", "codex", &project)
+                    .unwrap();
+                let (m1, m2) = (m1_summary.id, m2_summary.id);
+                shell.swarm_ui(
+                    UiCommand::Member {
+                        lead: Some(lead),
+                        id: "member-1".into(),
+                        summary: m1_summary,
+                        settings: Box::new(Settings::default()),
+                        created: true,
+                    },
+                    cx,
+                );
+                shell.swarm_ui(
+                    UiCommand::Member {
+                        lead: Some(lead),
+                        id: "member-2".into(),
+                        summary: m2_summary,
+                        settings: Box::new(Settings::default()),
+                        created: true,
+                    },
+                    cx,
+                );
+                assert!(shell.orchestration_summaries.is_empty());
+                assert!(shell.orchestration_worker(m1));
+                assert!(shell.orchestration_worker(m2));
+
+                // Two concurrent members alone must NOT trigger the two-row minimum.
+                shell.sessions[&m1].update(cx, |s, _| s.busy = true);
+                shell.sessions[&m2].update(cx, |s, _| s.busy = true);
+                assert!(shell.live_agents(cx).is_empty());
+                assert!(shell.live_agents_preview(cx).is_none());
+
+                // Lead + one working standalone chat produce exactly two rows,
+                // with the lead shown once and members excluded.
+                shell.sessions[&lead].update(cx, |s, _| s.busy = true);
+                shell.sessions[&standalone].update(cx, |s, _| s.busy = true);
+                let ids: Vec<i64> = shell.live_agents(cx).into_iter().map(|a| a.id).collect();
+                assert_eq!(ids.len(), 2);
+                assert!(ids.contains(&lead));
+                assert!(ids.contains(&standalone));
+                assert!(!ids.contains(&m1) && !ids.contains(&m2));
+
+                // Unseen finished members and members needing approval never appear
+                // in Working or inflate overflow counts.
+                shell.sessions[&m1].update(cx, |s, cx| {
+                    s.busy = true;
+                    s.push_test_approval("req-1", "Approve tool?", cx);
+                });
+                shell.sessions[&m2].update(cx, |s, _| s.busy = false);
+                shell.unseen_finished.insert(m2);
+
+                let extra_1 = add_session(shell, "/other-project", "Other 1", cx);
+                let extra_2 = add_session(shell, "/other-project", "Other 2", cx);
+                let extra_3 = add_session(shell, "/third-project", "Other 3", cx);
+                shell.sessions[&extra_1].update(cx, |s, cx| {
+                    s.busy = true;
+                    s.push_test_approval("req-2", "Need approval", cx);
+                });
+                shell.sessions[&extra_2].update(cx, |s, _| s.busy = true);
+                shell.unseen_finished.insert(extra_3);
+
+                let agents = shell.live_agents(cx);
+                let ids: Vec<i64> = agents.iter().map(|a| a.id).collect();
+                assert_eq!(ids.len(), 5, "only lead + 4 independent chats: {ids:?}");
+                assert!(!ids.contains(&m1) && !ids.contains(&m2));
+                // Sorting preserved: approval first, done last.
+                assert_eq!(agents.first().unwrap().id, extra_1);
+                assert_eq!(agents.last().unwrap().id, extra_3);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn resumed_swarm_members_loaded_from_store_stay_excluded_from_working(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!(
+            "natsu-live-agents-resumed-{}-{}",
+            std::process::id(),
+            natsu_core::time::now_ms()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("natsu.db");
+        let (lead, m1, m2, standalone) = {
+            let store = natsu_core::store::Store::open_natsu(&path).unwrap();
+            let lead = store.create("claude", "/project").unwrap().id;
+            let standalone = store.create("codex", "/project").unwrap().id;
+            let (m1, _) = store
+                .create_team_session("swarm-m1", "codex", "/project")
+                .unwrap();
+            let (m2, _) = store
+                .create_team_session("swarm-m2", "codex", "/project")
+                .unwrap();
+            let lead_id = store.persisted_session_id(lead).unwrap();
+            let run = serde_json::json!({
+                "version": 1,
+                "id": "run-1",
+                "leadId": lead_id,
+                "status": "paused",
+                "members": [
+                    {"name": "core", "sessionId": "swarm-m1", "harness": "codex", "model": "gpt", "state": "idle"},
+                    {"name": "ui", "sessionId": "swarm-m2", "harness": "codex", "model": "gpt", "state": "idle"}
+                ]
+            });
+            store
+                .save_swarm("run-1", &lead_id, &run.to_string())
+                .unwrap();
+            (lead, m1.id, m2.id, standalone)
+        };
+        let reopened = natsu_core::store::Store::open_natsu(&path).unwrap();
+        let sessions = reopened.sessions().unwrap();
+        let metadata = reopened.session_sidebar_metadata(&["/project".into()]);
+        assert_eq!(metadata.orchestration_workers.get(&m1), Some(&lead));
+        assert_eq!(metadata.orchestration_workers.get(&m2), Some(&lead));
+        assert!(metadata.orchestrations[&lead].swarm);
+
+        let store = std::sync::Arc::new(std::sync::Mutex::new(reopened));
+        let window = cx.update(|cx| {
+            crate::input::bind(cx);
+            cx.set_global(crate::settings::Preferences::default());
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    Shell::new_with_metadata(store, sessions, "/project".into(), None, metadata, cx)
+                })
+            })
+            .unwrap()
+        });
+        window
+            .update(cx, |shell, _, cx| {
+                shell.ensure_session(m1, cx);
+                shell.ensure_session(m2, cx);
+                shell.ensure_session(standalone, cx);
+                shell.sessions[&m1].update(cx, |s, _| s.busy = true);
+                shell.sessions[&m2].update(cx, |s, _| s.busy = false);
+                shell.unseen_finished.insert(m2);
+                shell.sessions[&standalone].update(cx, |s, _| s.busy = true);
+                let ids: Vec<i64> = shell.live_agents(cx).into_iter().map(|a| a.id).collect();
+                assert_eq!(ids, vec![standalone]);
+                assert!(shell.live_agents_preview(cx).is_none());
+            })
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

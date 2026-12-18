@@ -142,7 +142,11 @@ fn age_label(updated_at: u64, now: u64) -> &'static str {
 fn sidebar_edge_mask(
     state: ListState,
     top_fade: bool,
-    #[cfg_attr(target_os = "macos", allow(unused_variables))] inset: bool,
+    #[cfg_attr(
+        any(target_os = "macos", target_os = "windows"),
+        allow(unused_variables)
+    )]
+    inset: bool,
     begin: bool,
 ) -> impl IntoElement {
     gpui::canvas(
@@ -170,9 +174,11 @@ fn sidebar_edge_mask(
                     ),
                     gpui::size(bounds.size.width, height),
                 );
-                #[cfg(target_os = "macos")]
+                // Metal and DirectX mask the band itself, fading the rows to
+                // whatever is behind them, native glass included.
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
                 window.paint_quad(gpui::fill(band, gpui::black()).border_color(
-                    gpui_apple::metal_renderer::edge_fade_marker(
+                    gpui::edge_fade_marker(
                         begin,
                         if at_top {
                             height.as_f32() * window.scale_factor()
@@ -186,19 +192,15 @@ fn sidebar_edge_mask(
                         },
                     ),
                 ));
-                #[cfg(not(target_os = "macos"))]
+                // Without a mask the fade paints the opaque background over
+                // the rows.
+                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
                 if !begin {
                     let background = if inset {
                         shell_fill().blend(inset_chrome_wash())
                     } else {
                         shell_fill()
                     };
-                    // Without a mask the fade paints the background over the
-                    // rows. Over Windows' glass that becomes an opaque band,
-                    // so a translucent background keeps the list's hard edge.
-                    if cfg!(target_os = "windows") && background.a < 1. {
-                        continue;
-                    }
                     for y in 0..height.as_f32().ceil() as usize {
                         let mut color = background;
                         color.a = (1. - (y as f32 + 0.5) / height.as_f32()).clamp(0., 1.);

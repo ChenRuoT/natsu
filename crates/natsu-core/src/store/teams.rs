@@ -604,7 +604,11 @@ impl Store {
             })
             .collect();
         let status = if summary.live { "active" } else { "finished" };
-        json!({ "status": status, "tasks": tasks })
+        if summary.swarm {
+            json!({ "status": status, "swarm": true, "tasks": tasks })
+        } else {
+            json!({ "status": status, "tasks": tasks })
+        }
     }
 
     /// Index a native Orchestrator summary the way the desktop app indexes
@@ -668,11 +672,32 @@ impl Store {
     }
 
     fn team_handle(&self, id: &str) -> Option<i64> {
-        if self.shared.is_some() {
-            self.resolve_existing_session_id(id)
-        } else {
-            id.parse().ok()
+        self.team_session(id)
+    }
+
+    /// Persisted worker-to-lead links from `orchestration_workers`, covering
+    /// both active and earlier Orchestrator/Swarm runs before their cards hydrate.
+    pub fn orchestration_workers(&self) -> Result<std::collections::HashMap<i64, i64>, String> {
+        if !has_table(&self.conn, "orchestration_workers")? {
+            return Ok(std::collections::HashMap::new());
         }
+        let rows = sql(sql(self
+            .conn
+            .prepare("SELECT session_id, lead_id FROM orchestration_workers"))?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>()))?;
+        let mut out = std::collections::HashMap::new();
+        for (worker, lead) in rows {
+            if let (Some(worker), Some(lead)) = (self.team_handle(&worker), self.team_handle(&lead))
+            {
+                if worker != lead {
+                    out.insert(worker, lead);
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Merge the shared sidebar index into the native summaries. A native
@@ -721,8 +746,16 @@ impl Store {
                     status: task["status"].as_str().unwrap_or("completed").into(),
                 })
                 .collect();
+            let swarm = value["swarm"].as_bool().unwrap_or(false);
             // A saved row outlives its run: the run is not live after a restart.
-            summaries.insert(lead, Summary { tasks, live: false });
+            summaries.insert(
+                lead,
+                Summary {
+                    tasks,
+                    live: false,
+                    swarm,
+                },
+            );
         }
         Ok(())
     }

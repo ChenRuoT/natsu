@@ -1360,3 +1360,67 @@ float4 backdrop_composite_fragment(float4 position: SV_Position): SV_Target {
         - backdrop_corner_radius;
     return lerp(sharp, soft, saturate(0.5 - distance));
 }
+
+/*
+**
+**              Group masks
+**
+*/
+
+// Modified by Natsu: edge fades and corner clips, matching the Metal
+// renderer's edge_fade_fragment. The renderer snapshots a strip of the target
+// before a marked group is drawn and again after it, then mixes the two back
+// by the mask. Only strips where the mask is below one are captured, so the
+// snapshots hold several strips stacked; texel = position - rect + offset.
+
+cbuffer GroupMaskParams: register(b3) {
+    // The strip drawn, in target pixels.
+    float2 mask_rect_origin;
+    float2 mask_rect_size;
+    float2 mask_target_size;
+    // Where the strip starts in the snapshot textures.
+    float2 mask_texel_offset;
+    // The marker quad's own bounds, which the ramps are measured from.
+    float2 mask_bounds_origin;
+    float2 mask_bounds_size;
+    // 0: vertical, 1: horizontal, 2: corner.
+    float mask_kind;
+    float mask_corner;
+    // Top or left ramp, then bottom or right ramp, in device pixels.
+    float mask_start;
+    float mask_end;
+};
+
+Texture2D<float4> t_mask_before: register(t4);
+Texture2D<float4> t_mask_after: register(t5);
+
+float4 group_mask_vertex(uint vertex_id: SV_VertexID): SV_Position {
+    float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    float2 position = mask_rect_origin + unit_vertex * mask_rect_size;
+    return float4(position / mask_target_size * float2(2., -2.) + float2(-1., 1.), 0., 1.);
+}
+
+// How much of the group shows at `position`: 1 keeps it, 0 restores what was
+// drawn before it.
+float group_mask_coverage(float2 position) {
+    float2 local = position - mask_bounds_origin;
+    if (mask_kind > 1.5) {
+        float corner = mask_corner;
+        float2 center = float2(corner == 0. || corner == 3. ? mask_bounds_size.x : 0.,
+                               corner < 2. ? mask_bounds_size.y : 0.);
+        float radius = min(mask_bounds_size.x, mask_bounds_size.y);
+        return saturate(0.5 + radius - length(local - center));
+    }
+    bool horizontal = mask_kind > 0.5;
+    float along = horizontal ? local.x : local.y;
+    float extent = horizontal ? mask_bounds_size.x : mask_bounds_size.y;
+    float start = mask_start > 0. ? saturate(along / mask_start) : 1.;
+    float end = mask_end > 0. ? saturate((extent - along) / mask_end) : 1.;
+    return min(start, end);
+}
+
+float4 group_mask_fragment(float4 position: SV_Position): SV_Target {
+    int3 texel = int3(int2(position.xy - mask_rect_origin + mask_texel_offset), 0);
+    return lerp(t_mask_before.Load(texel), t_mask_after.Load(texel),
+                group_mask_coverage(position.xy));
+}

@@ -217,7 +217,7 @@ const TOP_INSET: f32 = 20.;
 // Saved drafts are presentation rows, outside the provider transcript.
 const SAVED_DRAFT_START: usize = usize::MAX - 1;
 const BOTTOM_INSET: f32 = 40.;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const TOP_FADE: f32 = 24.;
 /// AgentTranscript.tsx's user bubble: `text-sm`, `max-w-[36rem]` and `px-3`.
 /// Measurement, line counting and render share these.
@@ -6176,17 +6176,17 @@ pub(crate) fn floating_surface() -> impl IntoElement {
 }
 
 fn paint_edge_fade(bounds: Bounds<Pixels>, begin: bool, window: &mut Window) {
-    #[cfg(target_os = "macos")]
-    window.paint_quad(gpui::fill(bounds, gpui::black()).border_color(
-        gpui_apple::metal_renderer::edge_fade_marker(
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    window.paint_quad(
+        gpui::fill(bounds, gpui::black()).border_color(gpui::edge_fade_marker(
             begin,
             TOP_FADE * window.scale_factor(),
             BOTTOM_INSET * window.scale_factor(),
-        ),
-    ));
+        )),
+    );
     // A color overlay cannot mask text without tinting the pane and creating
-    // a seam above the composer. Only the Metal backend supports a real mask.
-    #[cfg(not(target_os = "macos"))]
+    // a seam above the composer. Only Metal and DirectX support a real mask.
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = (bounds, begin, window);
 }
 
@@ -7634,20 +7634,20 @@ mod scroll_tests {
         cx.run_until_parked();
         window
             .update(cx, |view, w, cx| {
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
                 {
                     let markers: Vec<_> = w
                         .painted_quads()
                         .into_iter()
                         .filter(|q| {
                             q.border_color
-                                == gpui_apple::metal_renderer::edge_fade_marker(
+                                == gpui::edge_fade_marker(
                                     true,
                                     TOP_FADE * w.scale_factor(),
                                     BOTTOM_INSET * w.scale_factor(),
                                 )
                                 || q.border_color
-                                    == gpui_apple::metal_renderer::edge_fade_marker(
+                                    == gpui::edge_fade_marker(
                                         false,
                                         TOP_FADE * w.scale_factor(),
                                         BOTTOM_INSET * w.scale_factor(),

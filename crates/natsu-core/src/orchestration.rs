@@ -14,6 +14,8 @@ pub struct Summary {
     pub tasks: Vec<SummaryTask>,
     /// The run is still dispatching or waiting on its workers.
     pub live: bool,
+    /// True when this sidebar rail represents a Swarm rather than an Orchestrator.
+    pub swarm: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

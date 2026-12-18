@@ -45,22 +45,19 @@ pub(crate) fn tab_label(text: impl Into<SharedString>) -> impl IntoElement {
         },
         |bounds, (line, overflow), window, cx| {
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
                 let marker = |begin, window: &mut gpui::Window| {
                     if overflow {
                         window.paint_layer(bounds, |window| {
                             window.paint_quad(gpui::fill(bounds, gpui::black()).border_color(
-                                gpui_apple::metal_renderer::horizontal_fade_marker(
-                                    begin,
-                                    40. * window.scale_factor(),
-                                ),
+                                gpui::horizontal_fade_marker(begin, 40. * window.scale_factor()),
                             ));
                         });
                     }
                 };
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
                 let _ = overflow;
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
                 marker(true, window);
                 // Keep both marker quads on separate layers from the glyphs:
                 // GPUI otherwise batches a layer's quads before its text.
@@ -74,7 +71,7 @@ pub(crate) fn tab_label(text: impl Into<SharedString>) -> impl IntoElement {
                         cx,
                     );
                 });
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
                 marker(false, window);
             });
         },
@@ -82,11 +79,11 @@ pub(crate) fn tab_label(text: impl Into<SharedString>) -> impl IntoElement {
     .size_full()
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
 mod tests {
     use super::*;
+    use gpui::horizontal_fade_marker;
     use gpui::{App, Context, Render, TestAppContext, Window, div};
-    use gpui_apple::metal_renderer::horizontal_fade_marker;
 
     struct Label {
         width: f32,

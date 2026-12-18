@@ -18,6 +18,7 @@ mod image_lightbox_tests;
 mod layout;
 mod live_agents;
 mod mobile_host;
+mod model_warmup;
 mod mono_panes;
 pub(crate) mod monos;
 mod new_chat_choice;
@@ -324,6 +325,11 @@ pub(crate) enum MenuTarget {
     Actions,
     /// The title strip's new-tab button, when terminals open in the title bar.
     NewTab,
+    /// The split pane header's Swarm member switcher.
+    SwarmMembers {
+        lead: i64,
+        current: i64,
+    },
 }
 pub(crate) struct ShellMenu {
     pub(crate) target: MenuTarget,
@@ -566,6 +572,8 @@ pub(crate) struct Shell {
     swarm: swarm::State,
     /// Each lead's last orchestration, whose agents hang under it in the sidebar.
     orchestration_summaries: HashMap<i64, natsu_core::orchestration::Summary>,
+    /// Worker/member sessions owned by an Orchestrator or Swarm lead, by member handle.
+    orchestration_workers: HashMap<i64, i64>,
     /// Sessions an /operator thread started, by the session that started them.
     started_by: HashMap<i64, i64>,
     /// The sidebar rails under orchestrators and /operator threads.
@@ -1008,6 +1016,7 @@ impl Shell {
             orchestrations: HashMap::new(),
             swarm: Default::default(),
             orchestration_summaries: sidebar_metadata.orchestrations,
+            orchestration_workers: sidebar_metadata.orchestration_workers,
             started_by: sidebar_metadata.started_by,
             rails: Default::default(),
             usage_footer: cx.new(|cx| UsageFooter::new(active_kind, cx)),
@@ -2243,6 +2252,74 @@ impl Shell {
             .or_else(|| self.terminal_pane_title(id, cx))
             .unwrap_or_default();
         let focused = self.workspace.active == Some(id) && !self.review_focused;
+        let swarm_lead = in_split.then(|| self.swarm_lead_for_member(id)).flatten();
+        let swarm_members = swarm_lead
+            .map(|lead| self.swarm_team_members(lead, None, cx))
+            .unwrap_or_default();
+        let title_slot: AnyElement = if let Some(lead) =
+            swarm_lead.filter(|_| swarm_members.len() > 1)
+        {
+            let target = MenuTarget::SwarmMembers { lead, current: id };
+            let open = self.menu_open(&target);
+            let anchor = AnchorSlot::default();
+            let probe = anchor.probe();
+            let key = format!("swarm-member-picker-{id}");
+            div()
+                .min_w_0()
+                .flex_1()
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .id(("swarm-member-picker", id as usize))
+                        .debug_selector(move || key.clone())
+                        .role(Role::Button)
+                        .aria_label(tr("Switch Swarm member"))
+                        .aria_expanded(open)
+                        .relative()
+                        .min_w_0()
+                        .max_w_full()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .px(px(6.))
+                        .py(px(3.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .when(open, |d| d.bg(content(0.1)))
+                        .when(!open, |d| d.hover(|s| s.bg(content(0.08))))
+                        .child(probe)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.))
+                                .text_color(content(1.))
+                                .child(title),
+                        )
+                        .child(icon("chevron-down", 12.).text_color(content(0.55)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            let target = MenuTarget::SwarmMembers { lead, current: id };
+                            if this.menu_open(&target) {
+                                this.close_menu(cx);
+                            } else {
+                                this.open_menu(target, Anchor::Slot(anchor.clone()), window, cx);
+                            }
+                        })),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .text_size(px(12.))
+                .text_color(content(1.))
+                .child(title)
+                .into_any_element()
+        };
         div()
             .id(("split-chat-header", id as usize))
             .debug_selector(move || format!("split-header-{id}"))
@@ -2298,15 +2375,36 @@ impl Shell {
                     .rounded_full()
                     .when(focused, |d| d.bg(accent_color())),
             )
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .text_size(px(12.))
-                    .text_color(content(1.))
-                    .child(title),
-            )
+            .child(title_slot)
+            .when(swarm_lead.is_some(), |d| {
+                let key = format!("swarm-open-tab-{id}");
+                d.child(
+                    div()
+                        .id(("swarm-open-tab", id as usize))
+                        .debug_selector(move || key.clone())
+                        .role(Role::Button)
+                        .aria_label(tr("Open in tab"))
+                        .group("swarm-open-tab")
+                        .size(px(20.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(content(0.1)))
+                        .child(
+                            icon("external-link", 12.)
+                                .text_color(content(0.5))
+                                .group_hover("swarm-open-tab", |s| s.text_color(content(1.))),
+                        )
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.open_swarm_member_in_tab(id, window, cx);
+                        })),
+                )
+            })
             .children(
                 [
                     (SplitDir::Right, "split-right", tr("Split right")),
@@ -3525,9 +3623,22 @@ impl Shell {
     fn finish_close_pane(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.workspace.active;
         let before = self.active_leaves();
+        let return_lead = self
+            .swarm_lead_for_member(id)
+            .filter(|&lead| self.workspace.tab_of(id) == self.workspace.tab_of(lead));
+        self.swarm_clear_pane_member(id);
         if !self.workspace.close_pane(id) {
             self.close(id, window, cx);
             return;
+        }
+        if active == Some(id)
+            && let Some(lead) = return_lead
+            && let Some(tab) = self.workspace.tab_of(lead)
+        {
+            self.workspace.active = Some(lead);
+            if self.workspace.layouts.contains_key(&tab) {
+                self.workspace.focused.insert(tab, lead);
+            }
         }
         self.history
             .prune(&self.workspace.open_sessions(), self.workspace.active);
@@ -3875,6 +3986,7 @@ impl Shell {
                 }
             }
             (DragSource::Pane(_), _, Some(to)) => {
+                self.swarm_clear_pane_member(id);
                 let tabs = self.strip_tabs(cx);
                 let session_index = tabs
                     .get(to)
@@ -3890,6 +4002,9 @@ impl Shell {
                 self.begin_pane_motion(before, cx);
             }
             (DragSource::Pane(_) | DragSource::Session(_), Some((target, edge)), _) => {
+                if matches!(drag.source, DragSource::Pane(_)) {
+                    self.swarm_clear_pane_member(id);
+                }
                 self.take_detached(id, cx);
                 self.workspace.place(id, target, edge);
                 self.begin_pane_motion(before, cx);
@@ -5446,6 +5561,12 @@ impl Shell {
                 200.,
                 MenuStyle::Explorer,
             ),
+            MenuTarget::SwarmMembers { lead, current } => (
+                tr("Swarm members").into(),
+                self.swarm_members_menu_items(*lead, *current, cx),
+                220.,
+                MenuStyle::Explorer,
+            ),
             MenuTarget::Tab(_)
             | MenuTarget::MonoTab(_)
             | MenuTarget::SearchTab
@@ -5898,6 +6019,13 @@ impl Shell {
                 "terminal" => self.new_title_terminal(window, cx),
                 _ => self.new_chat(cx),
             },
+            MenuTarget::SwarmMembers { lead, current } => {
+                if action == "open-in-tab" {
+                    self.open_swarm_member_in_tab(current, window, cx);
+                } else if let Ok(target) = action.parse::<i64>() {
+                    self.switch_swarm_member(lead, current, target, window, cx);
+                }
+            }
             MenuTarget::TerminalDock => {
                 let side = match action {
                     "top" => DockSide::Top,
@@ -8798,6 +8926,7 @@ impl Render for Shell {
                     window.focus(&target, cx);
                 }));
             self.observe_notification_window(window, cx);
+            self.schedule_model_warmup(window, cx);
             self.check_github_star(false, cx);
             self.install_window_lifecycle(window, cx);
             self.observations
@@ -8807,6 +8936,9 @@ impl Render for Shell {
                     } else {
                         this.resume_git(cx);
                         this.check_github_star(true, cx);
+                        // A CLI installed in another terminal shows up
+                        // without restarting.
+                        crate::model_warmup::window_activated(cx);
                         if let Some(center) = crate::accounts::get(cx) {
                             center.update(cx, |center, cx| center.app_reactivated(cx));
                         }

@@ -657,6 +657,53 @@ impl TranscriptView {
                 .into_any_element(),
         )
     }
+    #[cfg(test)]
+    pub(crate) fn select_substring_for_test(
+        &mut self,
+        needle: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((key, response, start, end)) = self.rows.iter().find_map(|row| {
+            let Body::Markdown(md) = &row.body else {
+                return None;
+            };
+            let text = crate::markdown::selection_text(md);
+            let start = text.find(needle)?;
+            Some((
+                row.key,
+                self.messages[row.message].start,
+                start,
+                start + needle.len(),
+            ))
+        }) else {
+            return false;
+        };
+        if self.text_selection(key, response, true, cx).is_none() {
+            return false;
+        }
+        let mut state = self.selection.0.borrow_mut();
+        state.response = response;
+        state.anchor = Some(Position {
+            row: key,
+            byte: start,
+        });
+        state.head = Some(Position {
+            row: key,
+            byte: end,
+        });
+        state.menu = Some(gpui::point(px(10.), px(10.)));
+        true
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selected_text_for_test(&self) -> Option<String> {
+        self.selected_text()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_selection_menu_for_test(&self, cx: &mut Context<Self>) -> bool {
+        self.selection_menu(cx).is_some()
+    }
 }
 
 #[cfg(test)]

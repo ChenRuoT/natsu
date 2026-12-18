@@ -103,6 +103,7 @@ pub(crate) struct Monos {
     _clock: Option<gpui::Task<()>>,
     writes: Option<gpui::Task<()>>,
     loading_chats: HashSet<String>,
+    legacy_conflicts: HashSet<String>,
     work: work::Cache,
     pub(crate) error: Option<String>,
     notice_region: AnchorSlot,
@@ -312,14 +313,28 @@ impl Monos {
         notice_region: AnchorSlot,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (roster, root, roster_error) = match locked(&store) {
-            Ok(db) => match Roster::load(&db) {
-                Ok(roster) => (roster, mono::root(&db), None),
-                Err(error) => (Roster::default(), mono::root(&db), Some(error)),
-            },
+        let (roster, root, legacy_conflicts, roster_error) = match locked(&store) {
+            Ok(db) => {
+                let root = mono::root(&db);
+                match Roster::load(&db) {
+                    Ok(mut roster) => {
+                        let legacy = mono::reconcile_legacy_storage(&root, &mut roster);
+                        let mut error = legacy.error;
+                        if legacy.changed
+                            && let Err(save_error) = roster.save(&db)
+                            && error.is_none()
+                        {
+                            error = Some(save_error);
+                        }
+                        (roster, root, legacy.conflicted, error)
+                    }
+                    Err(error) => (Roster::default(), root, HashSet::new(), Some(error)),
+                }
+            }
             Err(error) => (
                 Roster::default(),
                 std::env::temp_dir().join(mono::new_id()),
+                HashSet::new(),
                 Some(error),
             ),
         };
@@ -360,6 +375,7 @@ impl Monos {
             _clock: None,
             writes: None,
             loading_chats: HashSet::new(),
+            legacy_conflicts,
             work: work::Cache::default(),
             error: roster_error,
             notice_region,
@@ -966,6 +982,16 @@ impl Monos {
             self.dispatch(id, cx);
         }
     }
+    fn next_outbox_message(&self, id: &str, busy: bool) -> Option<&Message> {
+        self.roster
+            .get(id)?
+            .outbox
+            .iter()
+            // Failed rows wait for Retry or Discard. Stop at the first eligible
+            // row even while its save is pending so later rows cannot pass it.
+            .find(|message| message.error.is_none() && (!busy || !message.internal))
+            .filter(|m| self.persisted_messages.contains(&m.id))
+    }
     fn dispatch(&mut self, id: &str, cx: &mut Context<Self>) {
         let delivered = self
             .chats
@@ -1043,13 +1069,7 @@ impl Monos {
             return;
         };
         let busy = view.read(cx).busy;
-        let Some(message) = self
-            .roster
-            .get(id)
-            .and_then(|m| m.outbox.iter().find(|message| !busy || !message.internal))
-            .cloned()
-            .filter(|m| m.error.is_none() && self.persisted_messages.contains(&m.id))
-        else {
+        let Some(message) = self.next_outbox_message(id, busy).cloned() else {
             return;
         };
         if view.update(cx, |v, cx| v.mono_dispatch(&message, cx)) && !busy {
@@ -1205,6 +1225,7 @@ impl Monos {
         let Some(mono) = self.roster.get(id).cloned() else {
             return;
         };
+        let had_legacy = mono.legacy_project.is_some();
         let root = self.root.clone();
         let id = id.to_string();
         let work = cx.background_executor().spawn(async move {
@@ -1221,8 +1242,20 @@ impl Monos {
                         Ok((files, habits)) => {
                             this.files = Some(files);
                             this.habits = habits;
+                            this.legacy_conflicts.remove(&id);
+                            if had_legacy
+                                && let Some(mono) = this.roster.get_mut(&id)
+                                && mono.legacy_project.take().is_some()
+                            {
+                                this.save(cx);
+                            }
                         }
-                        Err(error) => this.error = Some(error),
+                        Err(error) => {
+                            if had_legacy {
+                                this.legacy_conflicts.insert(id.clone());
+                            }
+                            this.error = Some(error);
+                        }
                     }
                     cx.notify();
                 }

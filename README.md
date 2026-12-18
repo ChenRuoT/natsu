@@ -1,73 +1,68 @@
 <h1 align="center">Natsu</h1>
 
+<p align="center"><strong>Your next ADE, in full bloom.</strong></p>
+
 <p align="center">
-  <strong>Multi-Agent CLI Workbench for local Git worktrees, terminals, diffs, and remote hosts.</strong>
+  Natsu is a next-generation, open-source Agentic Development Environment.<br>
+  Bring Claude Code, Codex, and more together as a team, from the first plan to the final diff.
 </p>
 
-Natsu is an independent open-source continuation and fork of [`hardbeat920/monocode`](https://github.com/hardbeat920/monocode) under the [MIT License](LICENSE).
+<p align="center">
+  <a href="https://github.com/ChenRuoT/natsu/releases">Download</a> ·
+  <a href="docs/providers.md">Set up an agent</a> ·
+  English · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a>
+</p>
 
-Works with your existing local CLI subscriptions and logins for **Claude Code**, **Codex**, **Cursor**, **Grok Build**, **OpenCode**, **Antigravity**, **Pi**, **omp**, **fx**, **Hermes Agent**, **Devin**, and **DeepSeek Harness** (desktop only). Natsu resolves CLIs from your system `PATH` or configured binary paths and does not bundle proprietary agent binaries or sell tokens.
+<!-- Hero · en · Komorebi on macOS, full workspace. -->
 
-## Features
+## Your agents, one workspace.
 
-- **Project & Session Tabs**: Keep conversations organized by project and split panes side by side.
-- **Git Worktree Orchestration**: Run parallel tasks in isolated worktrees (`natsu/*` branches) with built-in diffing, staging, and commit history.
-- **Integrated Terminals & Editor**: Native ConPTY/PTY terminals and code editor tabs alongside agent transcripts.
-- **`/operator` & Monos**: Let sessions coordinate sub-sessions, worktrees, notes, and scheduled tasks.
-- **Remote Hosts & Mobile Companion**: Headless Node host daemon (`~/.natsu-host`) over SSH and Expo mobile companion link.
+Run agents side by side and follow their progress without switching between terminal windows.
 
-## Quick Start (Windows 11 & Cross-Platform Dev)
+Keep your existing CLIs, logins, and subscriptions. Set a default model for each agent, then pick the agent that fits the task.
 
-### Prerequisites
+**Zero usage tracking.** Natsu sends no usage telemetry to us or to third-party analytics services. The agents and services you connect have their own data policies.
 
-- **Node.js 20+** (Node.js 22+ for `native:*`, Node.js 24+ for `host/`)
-- **Stable Rust toolchain** (`stable-x86_64-pc-windows-msvc` on Windows 11) + Visual Studio C++ Build Tools + WebView2 Runtime
-- At least one supported provider CLI installed and signed in (see [provider setup](docs/providers.md))
+<!-- Harnesses · en · Agent logos and settings. After #93 ships, show one verified configuration change and its effect in the picker. -->
 
-### Run the Desktop App (Tauri + React)
+## Pick up where you left off.
 
-```powershell
-npm install
-npm run tauri dev
-```
+Browse sessions by project and worktree, or search for a conversation you remember. Open two sessions side by side to compare approaches or keep a design decision in view while you code.
 
-### Run Verification Checks
+<!-- Sessions · en · After #90 ships, loop from the workspace map to the original design session. -->
 
-```powershell
-npm run check               # vitest + tsc + cargo fmt/clippy/test
-npm run check:web           # vitest + tsc --noEmit
-npm run check:rust          # cargo fmt --check + clippy + cargo test
-```
+## Room to work in parallel.
 
-### Experimental GPUI Native Preview
+Give each task its own Git worktree. Agents can work on different branches at the same time, each in a separate directory. Review a diff or run tests on one branch without stashing changes on another.
 
-An experimental pure-Rust + GPUI frontend lives in `crates/natsu-core` and `crates/natsu-gpui` (separate Cargo workspace):
+<!-- Worktrees · en · feat/forecast and fix/calendar-layout, with the fix selected for review. -->
 
-```powershell
-npm run native:dev          # isolated dev DB (Natsu Development/natsu.db)
-npm run native:build        # optimized native build
-npm run native:check        # script tests + fmt + clippy + native tests
-```
+## From one agent to a team.
 
-See the [native guide](docs/native/README.md) and [build setup](docs/building.md) for platform dependencies and packaging details.
+Give [Swarm](docs/swarm.md) a goal. Agents divide the work, ask each other questions, and share findings directly on the board. Follow their decisions and review the code without having to relay messages between sessions.
 
-## Guides
+Each file has a single writer. Only the lead session can merge changes.
 
-- [Provider setup](docs/providers.md)
-- [Build from source](docs/building.md)
-- [Linux installation](docs/install.md)
-- [Agent access with /operator](docs/agent-access.md)
-- [Remote sessions (experimental)](docs/remote-access.md)
-- [Mobile companion](mobile/README.md)
+<!-- Swarm · en · Loop from the team plan through a cache timestamp question to the reviewed diff. -->
 
-## Issues & Contributing
+## Ready to bloom?
 
-If something breaks, [open an issue](https://github.com/ChenRuoT/natsu/issues). Small, focused contributions are welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+1. [Download Natsu](https://github.com/ChenRuoT/natsu/releases) for macOS, Windows, or Linux.
+2. [Install and sign in to one supported CLI](docs/providers.md). Skip this step if you already use one.
+3. Open a project folder, pick an agent, and ask it to walk you through the code.
 
-## License & Attribution
+Natsu finds CLIs on your `PATH` or at a path you specify. It doesn’t bundle proprietary agent binaries or sell tokens.
 
-Licensed under the [MIT License](LICENSE).
+[Build from source](docs/native/README.md) · [Tauri build](docs/building.md) · [Linux setup](docs/install.md) · [Remote sessions](docs/remote-access.md) · [Mobile companion](mobile/README.md) · [Agent access](docs/agent-access.md)
 
-- Original upstream work by Nick (`Copyright (c) 2026 Nick`) at [`hardbeat920/monocode`](https://github.com/hardbeat920/monocode).
-- Independent continuation and modifications by ChenRuoT (`Copyright (c) 2026 ChenRuoT`) at [`ChenRuoT/natsu`](https://github.com/ChenRuoT/natsu).
-- Provider names and logos are trademarks of their respective owners. See [NOTICE](NOTICE) for full third-party notices.
+## Why Natsu?
+
+*Natsu* (夏) means summer in Japanese. The name was inspired by the [Endless Summer hydrangea](docs/brand.md), which flowers on both old and new wood. An old branch you pick up again can bloom alongside one you started today.
+
+## Roots & acknowledgements
+
+Natsu is an independent, open-source fork of [MonoCode](https://github.com/hardbeat920/monocode). We’re grateful to Nick and the MonoCode contributors whose work made Natsu possible.
+
+[Report an issue](https://github.com/ChenRuoT/natsu/issues) · [Contribute](CONTRIBUTING.md) · [MIT License](LICENSE) · [Third-party notices](NOTICE)
+
+Original work © 2026 Nick. Natsu modifications © 2026 ChenRuoT. Provider names and logos belong to their respective owners.

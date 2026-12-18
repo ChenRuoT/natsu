@@ -547,9 +547,16 @@ impl QuickComposer {
                     .global::<crate::settings::Preferences>()
                     .hidden_for(&self.cwd);
                 let list = cx.new(|cx| {
-                    ModelList::new_for(self.kind, self.model.clone(), &self.cwd, profile, cx)
-                        .hide_providers(hidden)
-                        .quick(cx)
+                    ModelList::new_for(
+                        self.kind,
+                        self.model.clone(),
+                        &self.cwd,
+                        profile,
+                        hidden,
+                        true,
+                        cx,
+                    )
+                    .quick(cx)
                 });
                 self.picker_events =
                     Some(

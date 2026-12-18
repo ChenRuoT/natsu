@@ -364,6 +364,16 @@ impl Conversation {
     pub(crate) fn needs_approval(&self) -> bool {
         !self.approvals.is_empty() || !self.questions.is_empty()
     }
+    #[cfg(test)]
+    pub(crate) fn push_test_approval(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
+        self.approvals.push_back(Approval {
+            id: id.into(),
+            title: title.into(),
+            detail: "git status --short".into(),
+            can_remember: false,
+        });
+        cx.notify();
+    }
     pub(crate) fn responding(&self) -> bool {
         self.busy && !self.stopping
     }
@@ -2065,8 +2075,10 @@ impl Conversation {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos() as u64;
-        let mut settings = self.settings.clone();
-        settings.model = self.model.clone();
+        // The Mono settings dialog and the composer picker both save here.
+        // Children and habits inherit the live snapshot before persistence.
+        self.settings.model.clone_from(&self.model);
+        let settings = self.settings.clone();
         let store = self.store.clone();
         let id = self.summary.id;
         let provider = self.summary.provider.clone();
@@ -2684,10 +2696,10 @@ impl Conversation {
                         self.model.clone(),
                         &self.summary.cwd,
                         self.settings.account.clone(),
+                        hidden,
+                        true,
                         cx,
                     )
-                    .hide_providers(hidden)
-                    .allow_provider_switch(true)
                 });
                 events.push(cx.subscribe_in(
                     &list,
@@ -4840,6 +4852,19 @@ mod menu_tests {
     }
 
     #[gpui::test]
+    fn composer_model_pick_updates_inheritance_before_persistence(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        window
+            .update(cx, |c, _, cx| {
+                for model in [Some("sonnet".to_owned()), None] {
+                    c.apply_model_pick(&ModelPicked(Kind::Claude, model.clone()), cx);
+                    assert_eq!(c.settings.model, model);
+                }
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
     fn model_menu_picks_by_keyboard_and_returns_focus(cx: &mut TestAppContext) {
         let window = conversation(cx);
         open(window, ComposerMenu::Model, cx);
@@ -4855,6 +4880,7 @@ mod menu_tests {
             .update(cx, |c, _, _| {
                 assert!(c.menu.is_none());
                 assert_eq!(c.model.as_deref(), Some("sonnet"));
+                assert_eq!(c.settings.model, c.model);
                 // The pill drops the catalog's "Claude " prefix, as React's does.
                 assert_eq!(c.model_label(), "Sonnet");
             })
@@ -4871,6 +4897,27 @@ mod menu_tests {
             })
             .unwrap();
         assert!(input_focused(window, cx));
+    }
+
+    #[gpui::test]
+    fn account_changes_close_open_model_pickers(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        open(window, ComposerMenu::Model, cx);
+        window
+            .update(cx, |c, _, cx| {
+                assert!(c.menu_is(ComposerMenu::Model));
+                c.account_unavailable(cx);
+                assert!(c.menu.is_none());
+            })
+            .unwrap();
+        window
+            .update(cx, |c, window, cx| {
+                c.toggle_mono_models(window, cx);
+                assert!(c.mono_ui.models.is_some());
+                c.account_authenticated(cx);
+                assert!(c.mono_ui.models.is_none());
+            })
+            .unwrap();
     }
 
     #[gpui::test]

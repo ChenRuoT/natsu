@@ -747,6 +747,8 @@ impl Automations {
                 natsu_core::store::native_model(&editor.draft.model, &editor.draft.harness),
                 &editor.draft.cwd,
                 profile,
+                Vec::new(),
+                true,
                 cx,
             )
         });

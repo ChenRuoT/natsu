@@ -622,6 +622,27 @@ fn setup_with(cx: &mut TestAppContext, open: impl FnOnce(&std::path::Path) -> St
 }
 
 #[gpui::test]
+fn mono_switch_updates_inherited_model_before_save_completes(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    s.manager.update(cx, |m, cx| {
+        m.chats[&s.id].update(cx, |chat, cx| {
+            chat.settings.model = Some("old".into());
+            for model in [Some("new".to_owned()), None] {
+                chat.mono_config(
+                    natsu_core::provider::Kind::Claude,
+                    model.clone(),
+                    Default::default(),
+                    cx,
+                )
+                .unwrap();
+                // Both the scheduler and sessions.start clone this live snapshot.
+                assert_eq!(chat.settings.model, model);
+            }
+        });
+    });
+}
+
+#[gpui::test]
 fn heartbeat_runs_keep_the_monos_selected_permissions(cx: &mut TestAppContext) {
     for mode in [
         AccessMode::ReadOnly,
@@ -2819,4 +2840,442 @@ fn completion_report_flags_a_child_stopped_before_a_restart(cx: &mut TestAppCont
             "{report}"
         );
     });
+}
+
+#[gpui::test]
+fn outbox_failed_rows_are_retryable_without_blocking_later_sends(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    s.manager.update(cx, |m, _| {
+        let row = |id: &str, internal, error| Message {
+            id: id.into(),
+            text: id.into(),
+            sent_at: None,
+            internal,
+            error,
+            attachments: Vec::new(),
+        };
+        m.roster.get_mut(&s.id).unwrap().outbox = vec![
+            row("failed", false, Some("offline".into())),
+            row("report", true, None),
+            row("user", false, None),
+        ];
+        m.persisted_messages
+            .extend(["failed".to_owned(), "user".to_owned()]);
+        // A pending write must still hold the queue even if later rows are durable.
+        assert!(m.next_outbox_message(&s.id, false).is_none());
+        assert_eq!(m.next_outbox_message(&s.id, true).unwrap().id, "user");
+        m.persisted_messages.insert("report".into());
+        assert_eq!(m.next_outbox_message(&s.id, false).unwrap().id, "report");
+        let failed = &mut m.roster.get_mut(&s.id).unwrap().outbox[0];
+        assert_eq!(failed.error.as_deref(), Some("offline"));
+        failed.error = None;
+        assert_eq!(m.next_outbox_message(&s.id, false).unwrap().id, "failed");
+    });
+}
+
+#[gpui::test]
+fn background_document_and_launch_updates_preserve_open_document_selection(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let s = setup_shared(cx);
+    let doc_a = "doc-a";
+    let doc_b = "doc-b";
+    let desktop =
+        rusqlite::Connection::open(std::path::Path::new(&s.project).join("native.sqlite")).unwrap();
+    let original = locked(&s.store)
+        .unwrap()
+        .persisted_session_id(s.session)
+        .unwrap();
+    desktop
+        .execute(
+            "INSERT INTO notes(id,slug,title,body,tags_json,created_at,updated_at,content_kind,artifact_kind)
+             VALUES(?1,?1,'Document A','# Title A\n\nBody text.','[]',10,20,'artifact','document')",
+            [doc_a],
+        )
+        .unwrap();
+    let blocks_a = json!([{
+        "id": "reply-a",
+        "role": "assistant",
+        "text": "Saved A.",
+        "artifactCards": [{"id": doc_a, "kind": "document", "title": "Document A", "summary": ""}]
+    }]);
+    desktop
+        .execute(
+            "UPDATE sessions SET blocks_json=?2, updated_at=20 WHERE id=?1",
+            rusqlite::params![original, blocks_a.to_string()],
+        )
+        .unwrap();
+    s.manager.update(cx, |m, cx| m.refresh_work(&s.id, cx));
+    cx.run_until_parked();
+
+    let action = json!({"type": "document", "documentId": doc_a});
+    s.manager
+        .update(cx, |m, cx| m.card_action(&s.id, &action, cx));
+    let visual = &mut gpui::VisualTestContext::from_window(s.window.into(), cx);
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    let (reader_a_id, gen_before) = s.manager.update(visual, |m, cx| {
+        let reader = m.documents[doc_a].clone();
+        let selected = reader.update(cx, |view, cx| {
+            let ok = view.select_substring_for_test("Body", cx);
+            assert!(ok);
+            assert_eq!(view.selected_text_for_test().as_deref(), Some("Body"));
+            assert!(view.has_selection_menu_for_test(cx));
+            ok
+        });
+        assert!(selected);
+        (reader.entity_id(), m.work.document_generation(doc_a))
+    });
+
+    // Background connection inserts Document B and its card.
+    desktop
+        .execute(
+            "INSERT INTO notes(id,slug,title,body,tags_json,created_at,updated_at,content_kind,artifact_kind)
+             VALUES(?1,?1,'Document B','# Title B\n\nSecond document.','[]',25,25,'artifact','document')",
+            [doc_b],
+        )
+        .unwrap();
+    let blocks_ab = json!([
+        blocks_a[0],
+        {
+            "id": "reply-b",
+            "role": "assistant",
+            "text": "Saved B.",
+            "artifactCards": [{"id": doc_b, "kind": "document", "title": "Document B", "summary": ""}]
+        }
+    ]);
+    desktop
+        .execute(
+            "UPDATE sessions SET blocks_json=?2, updated_at=25 WHERE id=?1",
+            rusqlite::params![original, blocks_ab.to_string()],
+        )
+        .unwrap();
+    s.manager.update(visual, |m, cx| {
+        m.work.checked.remove(&s.id);
+        m.refresh_work(&s.id, cx);
+    });
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    // Document B is listed, while Document A keeps its exact reader entity, selection, and Copy menu.
+    s.manager.update(visual, |m, cx| {
+        assert!(
+            m.roster
+                .get(&s.id)
+                .unwrap()
+                .documents
+                .iter()
+                .any(|d| d.id == doc_b)
+        );
+        let reader = m.documents[doc_a].clone();
+        assert_eq!(reader.entity_id(), reader_a_id);
+        reader.update(cx, |view, cx| {
+            assert_eq!(view.selected_text_for_test().as_deref(), Some("Body"));
+            assert!(view.has_selection_menu_for_test(cx));
+        });
+    });
+
+    // Refreshing a side session launch also preserves Document A's reader and selection.
+    let child_id = {
+        let db = locked(&s.store).unwrap();
+        let child = db.create("claude", &s.project).unwrap();
+        db.persisted_session_id(child.id).unwrap()
+    };
+    let blocks_with_launch = json!([
+        blocks_ab[0],
+        blocks_ab[1],
+        {
+            "id": "reply-launch",
+            "role": "assistant",
+            "text": "Started a child.",
+            "monoSpawnedSessions": [{
+                "sessionId": child_id,
+                "cwd": s.project,
+                "title": "Side session",
+                "harness": "claude",
+                "model": "opus"
+            }]
+        }
+    ]);
+    desktop
+        .execute(
+            "UPDATE sessions SET blocks_json=?2, updated_at=28 WHERE id=?1",
+            rusqlite::params![original, blocks_with_launch.to_string()],
+        )
+        .unwrap();
+    s.manager.update(visual, |m, cx| {
+        m.work.checked.remove(&s.id);
+        m.refresh_work(&s.id, cx);
+    });
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    s.manager.update(visual, |m, cx| {
+        assert!(!m.roster.get(&s.id).unwrap().launches.is_empty());
+        let reader = m.documents[doc_a].clone();
+        assert_eq!(reader.entity_id(), reader_a_id);
+        reader.update(cx, |view, cx| {
+            assert_eq!(view.selected_text_for_test().as_deref(), Some("Body"));
+            assert!(view.has_selection_menu_for_test(cx));
+        });
+    });
+
+    // Editing Document A's body still replaces its reader with the updated content.
+    desktop
+        .execute(
+            "UPDATE notes SET body='# Title A\n\nRevised body.', updated_at=30 WHERE id=?1",
+            [doc_a],
+        )
+        .unwrap();
+    s.manager.update(visual, |m, cx| {
+        m.work.checked.remove(&s.id);
+        m.refresh_work(&s.id, cx);
+    });
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    s.manager.update(visual, |m, cx| {
+        assert_eq!(m.work.documents[doc_a].body, "# Title A\n\nRevised body.");
+        let reader = m.documents[doc_a].clone();
+        assert_ne!(reader.entity_id(), reader_a_id);
+        // Late read from an older revision must be ignored.
+        m.finish_document_load(
+            doc_a,
+            gen_before,
+            Ok(Some(mono::Document {
+                id: doc_a.into(),
+                kind: "document".into(),
+                title: "Document A".into(),
+                summary: String::new(),
+                body: "# Stale\n\nOld body.".into(),
+                created_at: 10,
+                updated_at: 20,
+            })),
+            cx,
+        );
+        assert_eq!(m.work.documents[doc_a].body, "# Title A\n\nRevised body.");
+    });
+
+    // Deleting Document A discards its reader and surfaces the missing-document state.
+    let gen_before_delete = s
+        .manager
+        .read_with(visual, |m, _| m.work.document_generation(doc_a));
+    desktop
+        .execute("DELETE FROM notes WHERE id=?1", [doc_a])
+        .unwrap();
+    s.manager.update(visual, |m, cx| {
+        m.work.checked.remove(&s.id);
+        m.refresh_work(&s.id, cx);
+    });
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    s.manager.update(visual, |m, cx| {
+        assert_eq!(m.route, None);
+        assert!(!m.work.documents.contains_key(doc_a));
+        assert!(!m.documents.contains_key(doc_a));
+        assert_eq!(
+            m.error.as_deref(),
+            Some("Document unavailable. It may have been deleted.")
+        );
+        // A late read from before deletion must never resurrect the document.
+        m.finish_document_load(
+            doc_a,
+            gen_before_delete,
+            Ok(Some(mono::Document {
+                id: doc_a.into(),
+                kind: "document".into(),
+                title: "Document A".into(),
+                summary: String::new(),
+                body: "# Zombie".into(),
+                created_at: 10,
+                updated_at: 30,
+            })),
+            cx,
+        );
+        assert!(!m.work.documents.contains_key(doc_a));
+        assert!(!m.documents.contains_key(doc_a));
+    });
+}
+
+#[gpui::test]
+fn upgraded_legacy_mono_recovers_memory_and_habits_whether_opened_or_scanned_first(
+    cx: &mut TestAppContext,
+) {
+    for (scan_first, legacy_root_name) in [(false, "monos"), (true, "monos"), (true, "agents")] {
+        let dir = std::env::temp_dir().join(format!("natsu-mono-legacy-{}", mono::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("natsu.db");
+        let legacy_root = dir.join(legacy_root_name);
+        let old = legacy_root.join("old-project-mono");
+        std::fs::create_dir_all(old.join("memory")).unwrap();
+        std::fs::write(old.join("MEMORY.md"), "- legacy fact\n").unwrap();
+        std::fs::write(
+            old.join("habits.json"),
+            r#"[{"id":"h1","name":"Check CI","instructions":"Review failing builds","enabled":false,"schedule":{"kind":"daily"}}]"#,
+        )
+        .unwrap();
+        std::fs::write(
+            legacy_root.join("index.json"),
+            r#"{"agents":[{"id":"old-project-mono","projects":["/legacy/app"]}]}"#,
+        )
+        .unwrap();
+
+        let db = Store::open_natsu(&db_path).unwrap();
+        let mut roster = Roster::default();
+        roster.monos.push(Mono {
+            id: "upgraded-mono".into(),
+            name: "Upgraded".into(),
+            projects: vec!["/legacy/app".into()],
+            legacy_project: Some("/legacy/app".into()),
+            ..Default::default()
+        });
+        roster.save(&db).unwrap();
+        let summaries = db.sessions().unwrap();
+        let store = Arc::new(Mutex::new(db));
+        let database = store.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| Shell::new(database, summaries, "/legacy/app".into(), None, cx))
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+        let manager = window
+            .update(cx, |shell, _, _| shell.mono_manager())
+            .unwrap();
+        if scan_first {
+            manager.update(cx, |m, cx| m.check_habits(cx));
+            cx.run_until_parked();
+        }
+        window
+            .update(cx, |_, window, cx| {
+                manager.update(cx, |m, cx| m.open("upgraded-mono", window, cx));
+            })
+            .unwrap();
+        cx.run_until_parked();
+        manager.read_with(cx, |m, _| {
+            assert!(m.error.is_none(), "{:?}", m.error);
+            assert!(
+                m.roster
+                    .get("upgraded-mono")
+                    .unwrap()
+                    .legacy_project
+                    .is_none()
+            );
+            assert_eq!(m.files.as_ref().unwrap().memory, "- legacy fact\n");
+            assert_eq!(m.habits.len(), 1);
+            assert_eq!(m.habits[0].name, "Check CI");
+        });
+
+        // Reopen with a fresh Shell/Monos against the same database: imported once.
+        let reopened_db = Store::open_natsu(&db_path).unwrap();
+        let reopened_summaries = reopened_db.sessions().unwrap();
+        let reopened_store = Arc::new(Mutex::new(reopened_db));
+        let reopened_window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    Shell::new(
+                        reopened_store,
+                        reopened_summaries,
+                        "/legacy/app".into(),
+                        None,
+                        cx,
+                    )
+                })
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+        let reopened_manager = reopened_window
+            .update(cx, |shell, _, _| shell.mono_manager())
+            .unwrap();
+        reopened_window
+            .update(cx, |_, window, cx| {
+                reopened_manager.update(cx, |m, cx| m.open("upgraded-mono", window, cx));
+            })
+            .unwrap();
+        cx.run_until_parked();
+        reopened_manager.read_with(cx, |m, _| {
+            assert!(m.error.is_none(), "{:?}", m.error);
+            assert_eq!(m.files.as_ref().unwrap().memory, "- legacy fact\n");
+            assert_eq!(m.habits.len(), 1);
+            assert_eq!(m.habits[0].name, "Check CI");
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[gpui::test]
+fn upgraded_legacy_mono_conflict_reports_error_and_keeps_both_folders(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("natsu-mono-conflict-{}", mono::new_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("natsu.db");
+    let root = dir.join("monos");
+    let old = root.join("old-project-mono");
+    let dest = root.join("upgraded-mono");
+    std::fs::create_dir_all(old.join("memory")).unwrap();
+    std::fs::create_dir_all(dest.join("memory")).unwrap();
+    std::fs::write(old.join("MEMORY.md"), "- old edit\n").unwrap();
+    std::fs::write(dest.join("MEMORY.md"), "- new edit\n").unwrap();
+    std::fs::write(
+        root.join("index.json"),
+        r#"{"agents":[{"id":"old-project-mono","projects":["/legacy/app"]}]}"#,
+    )
+    .unwrap();
+
+    let db = Store::open_natsu(&db_path).unwrap();
+    let mut roster = Roster::default();
+    roster.monos.push(Mono {
+        id: "upgraded-mono".into(),
+        name: "Upgraded".into(),
+        projects: vec!["/legacy/app".into()],
+        legacy_project: Some("/legacy/app".into()),
+        ..Default::default()
+    });
+    roster.save(&db).unwrap();
+    let summaries = db.sessions().unwrap();
+    let store = Arc::new(Mutex::new(db));
+    let window = cx.update(|cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            cx.new(|cx| Shell::new(store, summaries, "/legacy/app".into(), None, cx))
+        })
+        .unwrap()
+    });
+    cx.run_until_parked();
+    let manager = window
+        .update(cx, |shell, _, _| shell.mono_manager())
+        .unwrap();
+    manager.read_with(cx, |m, _| {
+        assert!(
+            m.error
+                .as_deref()
+                .is_some_and(|e| e.contains("/legacy/app"))
+        );
+        assert!(m.legacy_conflicts.contains("upgraded-mono"));
+        assert_eq!(
+            m.roster
+                .get("upgraded-mono")
+                .unwrap()
+                .legacy_project
+                .as_deref(),
+            Some("/legacy/app")
+        );
+    });
+    assert_eq!(
+        std::fs::read_to_string(old.join("MEMORY.md")).unwrap(),
+        "- old edit\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dest.join("MEMORY.md")).unwrap(),
+        "- new edit\n"
+    );
+    assert!(
+        std::fs::read_to_string(root.join("index.json"))
+            .unwrap()
+            .contains("old-project-mono")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

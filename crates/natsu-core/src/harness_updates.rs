@@ -125,6 +125,7 @@ pub fn run_update(update: &Update) -> Result<String, String> {
         return Err(format!("Still on {version} after updating."));
     }
     catalog::invalidate_all(update.harness);
+    provider::invalidate_availability(Some(update.harness));
     // Claude reloads its catalog lazily for the account in use. Probing the
     // default account here would start a cold CLI on an account that may not
     // be in use, and that start may refresh (and rotate) its OAuth token.

@@ -101,11 +101,13 @@ impl Shell {
         }
         (groups, children)
     }
-    /// Orchestrated workers live on their lead's rail, never in the list.
+    /// Orchestrated workers and Swarm members live on their lead's rail, never in the list.
     pub(super) fn orchestration_worker(&self, id: i64) -> bool {
-        self.orchestration_summaries
-            .values()
-            .any(|s| s.tasks.iter().any(|t| t.session == Some(id)))
+        self.orchestration_workers.contains_key(&id)
+            || self
+                .orchestration_summaries
+                .values()
+                .any(|s| s.tasks.iter().any(|t| t.session == Some(id)))
     }
     fn rail(&self, id: i64, started: &HashMap<i64, Vec<i64>>) -> Option<Rail> {
         if let Some(summary) = self.orchestration_summaries.get(&id)
@@ -120,8 +122,20 @@ impl Shell {
     }
     fn rail_open(&self, id: i64, rail: &Rail, cx: &App) -> bool {
         match rail {
-            // orchestrationExpanded: the lead in view, chosen or working.
-            Rail::Agents(_) => self.in_play(id, cx),
+            // orchestrationExpanded: the lead in view, chosen or working, or one of
+            // its members active, working or waiting on approval.
+            Rail::Agents(summary) => {
+                self.in_play(id, cx)
+                    || summary.tasks.iter().any(|task| {
+                        task.session.is_some_and(|session| {
+                            self.in_play(session, cx)
+                                || self
+                                    .sessions
+                                    .get(&session)
+                                    .is_some_and(|view| view.read(cx).needs_approval())
+                        })
+                    })
+            }
             Rail::Started(children) => {
                 self.in_play(id, cx) || children.iter().any(|c| self.in_play(*c, cx))
             }
@@ -909,6 +923,7 @@ impl Shell {
                         let solid = |id: &'static str, label: &'static str| {
                             div()
                                 .id((id, (lead as usize) << 8 | ix))
+                                .debug_selector(move || format!("{id}-{lead}-{ix}"))
                                 .role(Role::Button)
                                 .aria_label(label)
                                 .rounded(px(4.))
@@ -921,60 +936,83 @@ impl Shell {
                                 .hover(|s| s.bg(content(0.25)).text_color(content(1.)))
                                 .child(label)
                         };
-                        let details = div()
-                            .pl(px(if classic { 26. } else { 6. }))
-                            .pt(px(if classic { 0. } else { 6. }))
-                            .pb_3()
-                            .pr_2()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .text_size(px(11.))
-                                    .text_color(content(0.45))
-                                    .child(provider_icon(&task.provider, 14.))
-                                    .child(div().min_w_0().truncate().child(model)),
-                            )
-                            .when(worker.is_some() || running, |d| {
-                                d.child(
+                        let details =
+                            div()
+                                .pl(px(if classic { 26. } else { 6. }))
+                                .pt(px(if classic { 0. } else { 6. }))
+                                .pb_3()
+                                .pr_2()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
                                     div()
+                                        .min_w_0()
                                         .flex()
-                                        .flex_wrap()
                                         .items_center()
-                                        .gap_1()
-                                        .when_some(worker, |d, worker| {
-                                            d.child(
-                                                solid("rail-agent-open", tr("See details"))
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            this.open(worker, window, cx)
-                                                        },
-                                                    )),
-                                            )
-                                        })
-                                        .when_some(worker.filter(|_| running), |d, worker| {
-                                            d.child(
-                                                solid("rail-agent-cancel", tr("Cancel task"))
-                                                    .on_click(cx.listener(
-                                                        move |this, _, _, cx| {
-                                                            if let Some(view) =
-                                                                this.sessions.get(&worker)
-                                                            {
-                                                                view.update(cx, |v, cx| {
-                                                                    v.stop_if_busy(cx)
-                                                                });
-                                                            }
-                                                        },
-                                                    )),
-                                            )
-                                        }),
+                                        .gap(px(6.))
+                                        .text_size(px(11.))
+                                        .text_color(content(0.45))
+                                        .child(provider_icon(&task.provider, 14.))
+                                        .child(div().min_w_0().truncate().child(model)),
                                 )
-                            });
+                                .when(worker.is_some() || running, |d| {
+                                    d.child(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_1()
+                                            .when_some(worker, |d, worker| {
+                                                let is_swarm = summary.swarm;
+                                                d.child(
+                                                    solid("rail-agent-open", tr("See details"))
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                if is_swarm {
+                                                                    this.open_swarm_member(
+                                                                        lead, worker, window, cx,
+                                                                    );
+                                                                } else {
+                                                                    this.open(worker, window, cx);
+                                                                }
+                                                            },
+                                                        )),
+                                                )
+                                                .when(is_swarm, |d| {
+                                                    d.child(
+                                                        solid(
+                                                            "rail-agent-open-tab",
+                                                            tr("Open in tab"),
+                                                        )
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                this.open_swarm_member_in_tab(
+                                                                    worker, window, cx,
+                                                                );
+                                                            },
+                                                        )),
+                                                    )
+                                                })
+                                            })
+                                            .when_some(worker.filter(|_| running), |d, worker| {
+                                                d.child(
+                                                    solid("rail-agent-cancel", tr("Cancel task"))
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                if let Some(view) =
+                                                                    this.sessions.get(&worker)
+                                                                {
+                                                                    view.update(cx, |v, cx| {
+                                                                        v.stop_if_busy(cx)
+                                                                    });
+                                                                }
+                                                            },
+                                                        )),
+                                                )
+                                            }),
+                                    )
+                                });
                         let row = div()
                             .flex()
                             .flex_col()
@@ -1042,6 +1080,7 @@ mod tests {
                     other,
                     natsu_core::orchestration::Summary {
                         live: false,
+                        swarm: false,
                         tasks: vec![natsu_core::orchestration::SummaryTask {
                             session: Some(worker),
                             title: "Write the tests".into(),

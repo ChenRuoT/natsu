@@ -147,6 +147,7 @@ impl Shell {
         if !ended
             || chat.notification_was_cancelled()
             || chat.summary.archived
+            || self.orchestration_worker(id)
             || self
                 .monos
                 .as_ref()
@@ -508,6 +509,7 @@ impl Shell {
             } else if self.notification_state.responding.remove(&id) && !chat.busy {
                 if !chat.notification_was_cancelled()
                     && !chat.summary.archived
+                    && !self.orchestration_worker(id)
                     && self.sessions.contains_key(&id)
                     && !self
                         .monos
@@ -1632,5 +1634,68 @@ mod whats_new_tests {
         wheel(visual, pane.center());
         wheel(visual, pane.origin + point(px(8.), px(8.)));
         assert_eq!(offset(visual), open_position);
+    }
+
+    #[gpui::test]
+    fn swarm_members_do_not_emit_finished_sound_or_notice(cx: &mut TestAppContext) {
+        let (window, lead, _) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.window_active = false;
+                shell.workspace.preferences.sounds = true;
+                shell.workspace.preferences.notifications = false;
+                shell.notification_state.sounds_enabled = true;
+                shell.notification_state.sounds_enabled_at = 0;
+                shell.notification_state.permission = Permission::Granted;
+
+                let project = shell.workspace.project.clone();
+                let (member_summary, _) = locked(&shell.store)
+                    .unwrap()
+                    .create_team_session("member-quiet", "codex", &project)
+                    .unwrap();
+                let member = member_summary.id;
+                shell.swarm_ui(
+                    crate::swarm::host::UiCommand::Member {
+                        lead: Some(lead),
+                        id: "member-quiet".into(),
+                        summary: member_summary,
+                        settings: Box::new(natsu_core::agent::Settings::default()),
+                        created: true,
+                    },
+                    cx,
+                );
+                assert!(shell.orchestration_worker(member));
+
+                // Path 1: SessionChanged -> notification_session_changed (in-app sound mode)
+                let _ = crate::sound::take_played();
+                let seq_before = shell.notification_state.sequence;
+                shell.sessions[&member].update(cx, |chat, _| chat.busy = true);
+                shell.notification_session_changed(member, cx);
+                shell.sessions[&member].update(cx, |chat, _| chat.busy = false);
+                shell.notification_session_changed(member, cx);
+                assert!(crate::sound::take_played().is_empty());
+                assert_eq!(shell.notification_state.sequence, seq_before);
+
+                // Path 2: render sync_notices (OS banner + sound mode)
+                shell.workspace.preferences.notifications = true;
+                shell.sessions[&member].update(cx, |chat, _| chat.busy = true);
+                shell.sync_notices(window, cx);
+                shell.sessions[&member].update(cx, |chat, _| chat.busy = false);
+                shell.sync_notices(window, cx);
+                assert!(crate::sound::take_played().is_empty());
+                assert_eq!(shell.notification_state.sequence, seq_before);
+
+                // The Swarm lead itself still plays its finished cue normally.
+                shell.workspace.preferences.notifications = false;
+                shell.sessions[&lead].update(cx, |chat, _| chat.busy = true);
+                shell.notification_session_changed(lead, cx);
+                shell.sessions[&lead].update(cx, |chat, _| chat.busy = false);
+                shell.notification_session_changed(lead, cx);
+                assert_eq!(
+                    crate::sound::take_played(),
+                    vec![crate::sound::Cue::Finished]
+                );
+            })
+            .unwrap();
     }
 }

@@ -389,6 +389,7 @@ fn native_orchestration_summary_writes_the_shared_sidebar_and_stays_readable() {
     );
     let summary = Summary {
         live: true,
+        swarm: false,
         tasks: vec![
             SummaryTask {
                 session: Some(worker),
@@ -440,10 +441,15 @@ fn native_orchestration_summary_writes_the_shared_sidebar_and_stays_readable() {
         .unwrap();
     let read = &store.orchestration_summaries().unwrap()[&lead];
     assert!(!read.live);
+    assert!(read.swarm);
     assert_eq!(read.tasks.len(), 1);
     assert_eq!(read.tasks[0].session, Some(worker));
     assert_eq!(read.tasks[0].title, "Swarm member");
     assert_eq!(read.tasks[0].model, None);
+    assert_eq!(
+        store.orchestration_workers().unwrap().get(&worker),
+        Some(&lead)
+    );
 
     // An old key-only summary is still read.
     store
@@ -474,6 +480,7 @@ fn deleted_leads_and_workers_do_not_come_back_from_saved_summaries() {
     let other_worker = store.create("codex", "/project").unwrap().id;
     let summary = Summary {
         live: true,
+        swarm: false,
         tasks: vec![
             task(Some(kept), "Kept"),
             task(Some(gone), "Gone"),
@@ -486,6 +493,7 @@ fn deleted_leads_and_workers_do_not_come_back_from_saved_summaries() {
             other,
             &Summary {
                 live: true,
+                swarm: false,
                 tasks: vec![task(Some(other_worker), "Other")],
             },
         )
@@ -565,6 +573,7 @@ fn deleting_a_lead_keeps_a_loaded_worker_saveable() {
             lead,
             &Summary {
                 live: true,
+                swarm: false,
                 tasks: vec![task(Some(worker), "Port")],
             },
         )

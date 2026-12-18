@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     process::{Command, Stdio},
-    sync::{mpsc, Mutex, OnceLock},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -196,84 +196,15 @@ pub struct ModelControl {
     pub current: String,
     pub choices: Vec<(String, String)>,
 }
-#[derive(Default)]
-struct CatalogCache {
-    entries: Vec<(Kind, crate::accounts::Profile, Vec<Model>, Instant)>,
-    generation: std::collections::HashMap<(Kind, crate::accounts::Profile), u64>,
-}
-fn cache() -> &'static Mutex<CatalogCache> {
-    static CACHE: OnceLock<Mutex<CatalogCache>> = OnceLock::new();
-    CACHE.get_or_init(Default::default)
-}
-/// Each Claude probe is a cold CLI start that may refresh the account's OAuth
-/// token, so its catalog is kept until a CLI update or sign-in invalidates it.
-fn fresh_for(kind: Kind) -> Duration {
-    if kind == Kind::Claude {
-        Duration::from_secs(6 * 60 * 60)
-    } else {
-        Duration::from_secs(300)
-    }
-}
-/// A CLI update changes every account's catalog for that provider.
-pub fn invalidate_all(kind: Kind) {
-    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
-    // Bump fetches still in flight too, so none stores a pre-update catalog.
-    let accounts: Vec<_> = cache
-        .entries
-        .iter()
-        .map(|(k, profile, ..)| (*k, profile))
-        .chain(cache.generation.keys().map(|(k, profile)| (*k, profile)))
-        .filter(|(k, _)| *k == kind)
-        .map(|(_, profile)| profile.clone())
-        .collect();
-    for account in accounts {
-        *cache.generation.entry((kind, account)).or_default() += 1;
-    }
-    cache.entries.retain(|(k, ..)| *k != kind);
-}
-pub fn invalidate(kind: Kind, account: &crate::accounts::Profile) {
-    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
-    *cache.generation.entry((kind, account.clone())).or_default() += 1;
-    cache
-        .entries
-        .retain(|(k, p, _, _)| *k != kind || p != account);
-}
-/// A model's catalog name from any account's cached catalog, without querying.
-pub fn cached_name(kind: Kind, id: &str) -> Option<String> {
-    let cache = cache().lock().unwrap_or_else(|e| e.into_inner());
-    cache
-        .entries
-        .iter()
-        .filter(|(k, ..)| *k == kind)
-        .find_map(|(_, _, rows, _)| rows.iter().find(|m| m.id == id).map(|m| m.name.clone()))
-}
-/// Account-scoped catalog for immediate display while a refresh runs.
-pub fn cached_models_for(kind: Kind, account: &crate::accounts::Profile) -> Option<Vec<Model>> {
-    cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entries
-        .iter()
-        .find(|(k, profile, _, _)| *k == kind && profile == account)
-        .map(|(_, _, models, _)| models.clone())
-}
-pub fn models(kind: Kind) -> Result<Vec<Model>, String> {
-    models_for(kind, &crate::accounts::Profile::default())
-}
-pub fn models_for(kind: Kind, account: &crate::accounts::Profile) -> Result<Vec<Model>, String> {
-    let cache = cache();
-    let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, _, rows, _)) = guard.entries.iter().find(|(k, profile, _, at)| {
-        *k == kind && profile == account && at.elapsed() < fresh_for(kind)
-    }) {
-        return Ok(rows.clone());
-    }
-    let generation = guard
-        .generation
-        .get(&(kind, account.clone()))
-        .copied()
-        .unwrap_or(0);
-    drop(guard);
+mod cache;
+pub use cache::{
+    begin_auth, cached_for, cached_models_for, cached_name, expire_cached_for_test, invalidate,
+    invalidate_all, is_auth_in_progress, metrics, models, models_for, models_for_background,
+    models_for_force, models_with, set_test_fetcher, AuthGuard, CachedCatalog, CatalogMetrics,
+    FetchMode, Fetcher,
+};
+/// Queries the provider's CLI for its catalog; no caching.
+fn fetch_models(kind: Kind, account: &crate::accounts::Profile) -> Result<Vec<Model>, String> {
     let value = if kind == Kind::Fx {
         cli_json(kind, &["models", "--json"])?
     } else if kind.is_acp() || kind.is_pi() {
@@ -383,21 +314,6 @@ pub fn models_for(kind: Kind, account: &crate::accounts::Profile) -> Result<Vec<
     }
     if models.is_empty() {
         return Err(format!("{} returned an empty model catalog", kind.label()));
-    }
-    let mut cache = cache.lock().unwrap();
-    if cache
-        .generation
-        .get(&(kind, account.clone()))
-        .copied()
-        .unwrap_or(0)
-        == generation
-    {
-        cache
-            .entries
-            .retain(|(k, profile, _, _)| *k != kind || profile != account);
-        cache
-            .entries
-            .push((kind, account.clone(), models.clone(), Instant::now()));
     }
     Ok(models)
 }
@@ -891,32 +807,6 @@ fn query_provider(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cached_catalogs_are_account_scoped_and_invalidated_together() {
-        let account = crate::accounts::Profile {
-            id: "catalog-cache-test".into(),
-            root: None,
-        };
-        let other = crate::accounts::Profile {
-            id: "catalog-cache-other".into(),
-            root: None,
-        };
-        cache().lock().unwrap().entries.push((
-            Kind::Claude,
-            account.clone(),
-            vec![model("opus", "Opus test")],
-            Instant::now() - Duration::from_secs(301),
-        ));
-        assert_eq!(
-            cached_models_for(Kind::Claude, &account).unwrap()[0].id,
-            "opus"
-        );
-        assert!(cached_models_for(Kind::Claude, &other).is_none());
-        assert!(cached_models_for(Kind::Codex, &account).is_none());
-        invalidate(Kind::Claude, &account);
-        assert!(cached_models_for(Kind::Claude, &account).is_none());
-    }
 
     #[test]
     fn remote_catalog_keeps_host_ids_defaults_settings_and_provider_errors() {

@@ -1,10 +1,18 @@
 //! Cuelume's success/arrival recipes used by React, rendered as quiet PCM cues.
 //! Recipe attribution: Daniel Belyi, cuelume (MIT); see NOTICE.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cue {
     Finished,
     Input,
     LinkedActivity,
+}
+
+#[cfg(test)]
+static PLAYED: std::sync::Mutex<Vec<Cue>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub(crate) fn take_played() -> Vec<Cue> {
+    std::mem::take(&mut *PLAYED.lock().unwrap_or_else(|e| e.into_inner()))
 }
 pub(crate) fn play(cue: Cue) {
     #[cfg(all(target_os = "macos", not(test)))]
@@ -57,7 +65,9 @@ pub(crate) fn play(cue: Cue) {
             )
         };
     });
-    #[cfg(any(not(any(target_os = "macos", target_os = "linux", windows)), test))]
+    #[cfg(test)]
+    PLAYED.lock().unwrap_or_else(|e| e.into_inner()).push(cue);
+    #[cfg(all(not(any(target_os = "macos", target_os = "linux", windows)), not(test)))]
     let _ = cue;
 }
 /// Players that only take a path get a cue rendered once under the data dir.

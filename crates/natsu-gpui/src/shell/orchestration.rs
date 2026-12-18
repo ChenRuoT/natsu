@@ -247,6 +247,7 @@ impl Shell {
         // The sidebar lists the lead's agents from this, during and after the run.
         let summary = orchestration::Summary {
             live: !done,
+            swarm: false,
             tasks: run
                 .tasks
                 .iter()
@@ -368,6 +369,7 @@ impl Shell {
                                 !run.stopped && run.tasks[ix].state == State::Starting
                             });
                             if start {
+                                this.orchestration_workers.insert(id, lead);
                                 if let Some(run) = this.orchestrations.get_mut(&lead) {
                                     run.tasks[ix].session = Some(id);
                                     run.tasks[ix].state = State::Running;
