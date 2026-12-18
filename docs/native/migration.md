@@ -72,8 +72,13 @@ in the repository.
 GPUI and its platform crates are pinned to `gpui-pre` 0.3.9 (ADR-3). Local Apple
 renderer patches cover alpha blending, font matching, backdrop blur and shadows.
 The headless Metal regression is documented in [verification](verification.md).
-No custom patches to `vendor/gpui-pre-windows` were required through M0–M4; any
-future minimal patch must be documented here and in [NOTICE](../../NOTICE).
+The DirectX renderer in `vendor/gpui-pre-windows` carries two patches that
+match the Apple renderer: backdrop blur, and group masks (edge fades, side fades
+and corner clips, #76). Group masks snapshot only the strips a ramp covers, before
+and after the group is drawn, and mix them back, so a fade shows the real chat
+surface over Windows' glass. Their markers live in `gpui-pre/src/scene.rs`; text
+reveal and project-background markers stay macOS-only. Any further patch must be
+documented here and in [NOTICE](../../NOTICE).
 
 The vendored framework/platform crates remove the unused `zed-scap` dependency.
 The native build rejects lockfiles that reintroduce it, and the `screen-capture`
