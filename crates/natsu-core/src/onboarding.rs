@@ -4,8 +4,8 @@
 mod history;
 
 pub use history::{
-    discover_projects, import_sessions, local_project, project_key, DiscoveredProject,
-    HistoryHomes, ImportReport, Provider,
+    discover_projects, import_sessions, import_sessions_skipping, local_project, project_key,
+    DiscoveredProject, HistoryHomes, ImportReport, Provider,
 };
 
 use crate::store::Store;

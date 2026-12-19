@@ -97,11 +97,32 @@ impl DiscoveredProject {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ImportReport {
     pub imported: usize,
     pub existing: usize,
-    pub skipped: usize,
+    pub too_large: usize,
+    pub unreadable: usize,
+    pub not_reached: usize,
+    pub too_large_files: Vec<PathBuf>,
+    pub unreadable_files: Vec<PathBuf>,
+    pub not_reached_files: Vec<PathBuf>,
+}
+
+impl ImportReport {
+    pub fn not_imported(&self) -> usize {
+        self.too_large + self.unreadable + self.not_reached
+    }
+
+    pub fn can_retry(&self) -> bool {
+        self.not_reached > 0
+    }
+}
+
+enum SkipReason {
+    TooLarge,
+    Unreadable,
+    Deferred,
 }
 
 struct HistoryFile {
@@ -167,6 +188,35 @@ pub fn import_sessions(
     paths: &[String],
     homes: &HistoryHomes,
 ) -> Result<ImportReport, String> {
+    import_sessions_skipping(database, paths, homes, &HashSet::new())
+}
+
+/// Like [`import_sessions`], but skips paths already known to be unreadable
+/// without re-reading them or charging them to the run's byte budget.
+pub fn import_sessions_skipping(
+    database: &Path,
+    paths: &[String],
+    homes: &HistoryHomes,
+    known_unreadable: &HashSet<PathBuf>,
+) -> Result<ImportReport, String> {
+    import_sessions_with_budget(
+        database,
+        paths,
+        homes,
+        known_unreadable,
+        MAX_TRANSCRIPT_BYTES,
+        MAX_IMPORT_BYTES,
+    )
+}
+
+fn import_sessions_with_budget(
+    database: &Path,
+    paths: &[String],
+    homes: &HistoryHomes,
+    known_unreadable: &HashSet<PathBuf>,
+    max_transcript_bytes: u64,
+    max_import_bytes: u64,
+) -> Result<ImportReport, String> {
     if paths.len() > MAX_PROJECTS {
         return Err("Too many projects to import".into());
     }
@@ -180,7 +230,7 @@ pub fn import_sessions(
         return Ok(report);
     }
     let conn = open(database, false)?;
-    let mut budget = MAX_IMPORT_BYTES;
+    let mut budget = max_import_bytes;
     for history in local_histories(homes) {
         let Some(project) = projects.get(&project_key(&history.project)) else {
             continue;
@@ -189,9 +239,28 @@ pub fn import_sessions(
             report.existing += 1;
             continue;
         }
-        let Some(transcript) = load_transcript(&history, &mut budget) else {
-            report.skipped += 1;
+        if known_unreadable.contains(&history.path) {
+            report.unreadable += 1;
+            report.unreadable_files.push(history.path);
             continue;
+        }
+        let transcript = match load_transcript(&history, max_transcript_bytes, &mut budget) {
+            Ok(transcript) => transcript,
+            Err(SkipReason::TooLarge) => {
+                report.too_large += 1;
+                report.too_large_files.push(history.path);
+                continue;
+            }
+            Err(SkipReason::Unreadable) => {
+                report.unreadable += 1;
+                report.unreadable_files.push(history.path);
+                continue;
+            }
+            Err(SkipReason::Deferred) => {
+                report.not_reached += 1;
+                report.not_reached_files.push(history.path);
+                continue;
+            }
         };
         if sql(insert_transcript(&conn, &history, project, transcript))? {
             report.imported += 1;
@@ -507,13 +576,21 @@ struct Transcript {
     blocks: Vec<Value>,
 }
 
-fn load_transcript(history: &HistoryFile, budget: &mut u64) -> Option<Transcript> {
-    let file = open_history_file(&history.path).ok()?;
-    let byte_limit = MAX_TRANSCRIPT_BYTES.min(*budget);
-    if byte_limit == 0 || file.metadata().ok()?.len() > byte_limit {
-        return None;
+fn load_transcript(
+    history: &HistoryFile,
+    max_transcript_bytes: u64,
+    budget: &mut u64,
+) -> Result<Transcript, SkipReason> {
+    let file = open_history_file(&history.path).map_err(|_| SkipReason::Unreadable)?;
+    let file_len = file.metadata().map_err(|_| SkipReason::Unreadable)?.len();
+    if file_len > max_transcript_bytes {
+        return Err(SkipReason::TooLarge);
     }
-    let reader = history_reader(&history.path, file).ok()?;
+    if *budget == 0 || file_len > *budget {
+        return Err(SkipReason::Deferred);
+    }
+    let byte_limit = max_transcript_bytes.min(*budget);
+    let reader = history_reader(&history.path, file).map_err(|_| SkipReason::Unreadable)?;
     let mut transcript = Transcript {
         title: String::new(),
         model: String::new(),
@@ -568,15 +645,25 @@ fn load_transcript(history: &HistoryFile, budget: &mut u64) -> Option<Transcript
         transcript.blocks.push(block);
         true
     });
-    *budget = budget.saturating_sub(*read.as_ref().unwrap_or(&byte_limit));
-    if read.ok()? > byte_limit || transcript.title.is_empty() {
-        return None;
+    match read {
+        Ok(bytes) if bytes > max_transcript_bytes => Err(SkipReason::TooLarge),
+        Ok(bytes) if bytes > *budget => Err(SkipReason::Deferred),
+        Ok(bytes) => {
+            *budget = budget.saturating_sub(bytes);
+            if transcript.title.is_empty() {
+                return Err(SkipReason::Unreadable);
+            }
+            if transcript.created_at == 0 {
+                transcript.created_at = history.updated_at;
+                transcript.updated_at = history.updated_at;
+            }
+            Ok(transcript)
+        }
+        Err(_) => {
+            *budget = budget.saturating_sub(file_len);
+            Err(SkipReason::Unreadable)
+        }
     }
-    if transcript.created_at == 0 {
-        transcript.created_at = history.updated_at;
-        transcript.updated_at = history.updated_at;
-    }
-    Some(transcript)
 }
 
 fn message_timestamp(record: &Value) -> Option<i64> {
@@ -599,16 +686,41 @@ fn model_from(record: &Value, provider: Provider) -> Option<&str> {
     }
 }
 
+fn text_from_parts(content: &Value) -> Option<String> {
+    let text = content
+        .as_array()?
+        .iter()
+        .filter(|item| {
+            item["type"]
+                .as_str()
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("text"))
+        })
+        .filter_map(|item| item["text"].as_str())
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    (!text.is_empty()).then_some(text)
+}
+
 fn message_from(record: &Value, provider: Provider) -> Option<(&'static str, String)> {
     let (role, message) = match provider {
         Provider::Codex if record["type"] == "event_msg" => {
             let payload = &record["payload"];
-            let role = match payload["type"].as_str()? {
-                "user_message" => "user",
-                "agent_message" => "assistant",
+            match payload["type"].as_str()? {
+                "user_message" => ("user", payload["message"].as_str()?.trim().to_owned()),
+                "agent_message" => ("assistant", payload["message"].as_str()?.trim().to_owned()),
+                "item_completed" => {
+                    let item = &payload["item"];
+                    let role = match item["type"].as_str()? {
+                        "UserMessage" => "user",
+                        "AgentMessage" => "assistant",
+                        _ => return None,
+                    };
+                    (role, text_from_parts(&item["content"])?)
+                }
                 _ => return None,
-            };
-            (role, payload["message"].as_str()?.trim().to_owned())
+            }
         }
         Provider::Claude if is_claude_message(record) => {
             let role = match record["type"].as_str()? {
@@ -620,15 +732,7 @@ fn message_from(record: &Value, provider: Provider) -> Option<(&'static str, Str
             let text = if let Some(text) = content.as_str() {
                 text.trim().to_owned()
             } else {
-                content
-                    .as_array()?
-                    .iter()
-                    .filter(|item| item["type"] == "text")
-                    .filter_map(|item| item["text"].as_str())
-                    .map(str::trim)
-                    .filter(|text| !text.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n\n")
+                text_from_parts(content)?
             };
             (role, text)
         }
@@ -728,7 +832,9 @@ mod tests {
         let conn = open(&database, false).unwrap();
         for expected_insert in [true, false] {
             let mut budget = MAX_IMPORT_BYTES;
-            let transcript = load_transcript(&history, &mut budget).unwrap();
+            let transcript = load_transcript(&history, MAX_TRANSCRIPT_BYTES, &mut budget)
+                .ok()
+                .unwrap();
             assert_eq!(transcript.blocks.len(), 2);
             assert_eq!(transcript.blocks[0]["role"], "user");
             assert_eq!(transcript.blocks[1]["text"], "First answer");
@@ -768,12 +874,17 @@ mod tests {
         ]);
         let history = preview_history(path, Provider::Claude).unwrap();
         let mut budget = MAX_IMPORT_BYTES;
-        let transcript = load_transcript(&history, &mut budget).unwrap();
+        let transcript = load_transcript(&history, MAX_TRANSCRIPT_BYTES, &mut budget)
+            .ok()
+            .unwrap();
         assert_eq!(history.project, project);
         assert_eq!(transcript.model, "claude-test");
         assert_eq!(transcript.blocks.len(), 2);
         assert_eq!(transcript.blocks[1]["text"], "Answer");
-        assert!(load_transcript(&history, &mut 4).is_none());
+        assert!(matches!(
+            load_transcript(&history, MAX_TRANSCRIPT_BYTES, &mut 4),
+            Err(SkipReason::Deferred)
+        ));
     }
 
     #[test]
@@ -799,7 +910,9 @@ mod tests {
         );
         let history = preview_history(compressed, Provider::Codex).unwrap();
         let mut budget = MAX_IMPORT_BYTES;
-        let transcript = load_transcript(&history, &mut budget).unwrap();
+        let transcript = load_transcript(&history, MAX_TRANSCRIPT_BYTES, &mut budget)
+            .ok()
+            .unwrap();
         assert_eq!(transcript.blocks.len(), 2);
         assert_eq!(transcript.blocks[1]["text"], "Answer");
     }
@@ -849,8 +962,7 @@ mod tests {
             report,
             ImportReport {
                 imported: 2,
-                existing: 0,
-                skipped: 0
+                ..ImportReport::default()
             }
         );
         let again = import_sessions(&database, std::slice::from_ref(&project), &homes).unwrap();
@@ -858,5 +970,135 @@ mod tests {
         let found = discover_projects(Some(&database), &homes).unwrap();
         assert_eq!(found[0].natsu_sessions, 2);
         assert!(discover_projects(Some(Path::new(":memory:")), &homes).is_err());
+    }
+
+    #[test]
+    fn codex_item_completed_messages_are_imported_with_title_and_both_roles() {
+        let fixture = Fixture::new();
+        let project = fixture.project();
+        let path = fixture.write(
+            "rollout-thread-2.jsonl",
+            &[
+                json!({"type":"session_meta", "payload":{"cwd":project, "id":"thread-2"}}),
+                json!({"type":"turn_context", "payload":{"model":"gpt-codex"}}),
+                json!({"type":"response_item", "payload":{"role":"user", "content":"injected context"}}),
+                json!({"type":"event_msg", "timestamp":"2026-12-01T10:00:00Z", "payload":{"type":"item_completed", "item":{"type":"UserMessage", "content":[{"type":"text", "text":"New prompt line 1"},{"type":"text", "text":"line 2"}]}}}),
+                json!({"type":"event_msg", "timestamp":"2026-12-01T10:00:04Z", "payload":{"type":"item_completed", "item":{"type":"AgentMessage", "content":[{"type":"Text", "text":"New answer"}]}}}),
+            ],
+        );
+        let history = preview_history(path, Provider::Codex).unwrap();
+        let mut budget = MAX_IMPORT_BYTES;
+        let transcript = load_transcript(&history, MAX_TRANSCRIPT_BYTES, &mut budget)
+            .ok()
+            .unwrap();
+        assert_eq!(transcript.title, "New prompt line 1");
+        assert_eq!(transcript.model, "gpt-codex");
+        assert_eq!(transcript.blocks.len(), 2);
+        assert_eq!(transcript.blocks[0]["role"], "user");
+        assert_eq!(transcript.blocks[0]["text"], "New prompt line 1\n\nline 2");
+        assert_eq!(transcript.blocks[1]["role"], "assistant");
+        assert_eq!(transcript.blocks[1]["text"], "New answer");
+        assert_eq!(transcript.updated_at - transcript.created_at, 4_000);
+    }
+
+    #[test]
+    fn import_reports_reasons_separately_and_retry_advances_past_budget_and_dead_files() {
+        let fixture = Fixture::new();
+        let project_dir = fixture.0.join("app");
+        fs::create_dir_all(&project_dir).unwrap();
+        let project = local_project(&project_dir.to_string_lossy()).unwrap();
+        let codex = fixture.0.join("codex-home");
+        let sessions_dir = codex.join("sessions/2026/12/01");
+        fs::create_dir_all(&sessions_dir).unwrap();
+
+        let write_rollout = |name: &str, records: &[Value]| {
+            fixture.write(&format!("codex-home/sessions/2026/12/01/{name}"), records)
+        };
+        let oversized = write_rollout(
+            "rollout-oversized.jsonl",
+            &[
+                json!({"type":"session_meta", "payload":{"cwd":project, "id":"oversized"}}),
+                json!({"type":"event_msg", "payload":{"type":"user_message", "message":"Huge"}}),
+            ],
+        );
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&oversized)
+            .unwrap()
+            .set_len(MAX_TRANSCRIPT_BYTES + 1)
+            .unwrap();
+
+        let unreadable_1 = write_rollout(
+            "rollout-unreadable-1.jsonl",
+            &[
+                json!({"type":"session_meta", "payload":{"cwd":project, "id":"unreadable-1"}}),
+                json!({"type":"event_msg", "payload":{"type":"unknown_event", "message":"Ignored"}}),
+            ],
+        );
+        let unreadable_2 = write_rollout(
+            "rollout-unreadable-2.jsonl",
+            &[
+                json!({"type":"session_meta", "payload":{"cwd":project, "id":"unreadable-2"}}),
+                json!({"type":"event_msg", "payload":{"type":"unknown_event", "message":"Ignored"}}),
+            ],
+        );
+        let valid_1 = write_rollout(
+            "rollout-valid-1.jsonl",
+            &[
+                json!({"type":"session_meta", "payload":{"cwd":project, "id":"valid-1"}}),
+                json!({"type":"event_msg", "payload":{"type":"item_completed", "item":{"type":"UserMessage", "content":[{"type":"text", "text":"First valid"}]}}}),
+            ],
+        );
+        let valid_2 = write_rollout(
+            "rollout-valid-2.jsonl",
+            &[
+                json!({"type":"session_meta", "payload":{"cwd":project, "id":"valid-2"}}),
+                json!({"type":"event_msg", "payload":{"type":"item_completed", "item":{"type":"UserMessage", "content":[{"type":"text", "text":"Second valid"}]}}}),
+            ],
+        );
+        let max_valid = [unreadable_1, unreadable_2, valid_1, valid_2]
+            .iter()
+            .map(|p| fs::metadata(p).unwrap().len())
+            .max()
+            .unwrap();
+
+        let homes = HistoryHomes(vec![(Provider::Codex, codex)]);
+        let database = fixture.0.join("natsu.db");
+        drop(crate::store::Store::open_natsu(&database).unwrap());
+        let found = discover_projects(Some(&database), &homes).unwrap();
+        assert_eq!(found[0].codex_sessions, 5);
+
+        let mut known_unreadable = HashSet::new();
+        let mut runs = 0;
+        let last = loop {
+            runs += 1;
+            assert!(runs <= 6, "Retry must finish without looping forever");
+            let report = import_sessions_with_budget(
+                &database,
+                std::slice::from_ref(&project),
+                &homes,
+                &known_unreadable,
+                MAX_TRANSCRIPT_BYTES,
+                max_valid,
+            )
+            .unwrap();
+            assert_eq!(
+                report.imported + report.existing + report.not_imported(),
+                5,
+                "every run's counts must add up to discovered files"
+            );
+            assert_eq!(report.too_large, 1);
+            assert_eq!(report.too_large_files, vec![oversized.clone()]);
+            known_unreadable.extend(report.unreadable_files.iter().cloned());
+            if !report.can_retry() {
+                break report;
+            }
+        };
+        assert!(runs >= 3, "tight budget forces multiple Retry passes");
+        assert_eq!(last.not_reached, 0);
+        assert_eq!(last.too_large, 1);
+        assert_eq!(last.unreadable, 2);
+        assert_eq!(last.imported + last.existing, 2);
+        assert!(!last.can_retry());
     }
 }

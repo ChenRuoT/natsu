@@ -149,3 +149,160 @@ fn the_garden_pauses_and_rests_under_reduced_motion(cx: &mut TestAppContext) {
     cx.run_until_parked();
     garden.read_with(cx, |garden, _| assert!(garden.paused()));
 }
+
+#[gpui::test]
+fn oversized_history_reports_reason_lists_file_and_hides_retry(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("natsu-onboarding-ui-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let project_dir = dir.join("project");
+    let codex_dir = dir.join("codex/sessions/2026/12/01");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    std::fs::create_dir_all(&codex_dir).unwrap();
+    let project = natsu_core::onboarding::local_project(&project_dir.to_string_lossy()).unwrap();
+    let oversized = codex_dir.join("rollout-huge.jsonl");
+    let meta = serde_json::json!({"type":"session_meta", "payload":{"cwd":project, "id":"huge"}});
+    std::fs::write(&oversized, format!("{meta}\n")).unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&oversized)
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+
+    let database = dir.join("natsu.db");
+    let store = Arc::new(Mutex::new(Store::open_natsu(&database).unwrap()));
+    let homes = HistoryHomes(vec![(
+        natsu_core::onboarding::Provider::Codex,
+        dir.join("codex"),
+    )]);
+    cx.update(|cx| cx.set_global(Preferences::default()));
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        Onboarding::new(store, Preferences::default(), cx).with_sources(vec![Kind::Codex], homes)
+    });
+    view.update(cx, |view, cx| {
+        view.step = Step::Projects;
+        view.project_state = Scan::Done;
+        view.add_folders(vec![project]);
+        view.continue_setup(cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let report = view.import_result.as_ref().unwrap();
+        assert_eq!(report.too_large, 1);
+        assert_eq!(report.not_reached, 0);
+        assert!(!view.can_retry_import());
+        assert_eq!(view.primary_label(), tr("Continue"));
+    });
+    assert!(cx.debug_bounds("first-launch-import-summary").is_some());
+    assert!(cx.debug_bounds("first-launch-retry").is_none());
+    assert!(cx.debug_bounds("first-launch-import-files").is_none());
+    click(cx, "first-launch-import-files-toggle");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("first-launch-import-files").is_some());
+    assert!(cx.debug_bounds("first-launch-import-file-1-0").is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn import_file_display_keeps_filename_and_middle_truncates_long_paths() {
+    let win_long = r"C:\Users\20554\.gemini\antigravity-cli\brain\29df5a0c-58cf-4335-96c6-f3333131303b\scratch\cua-codex\sessions\2026\12\01\rollout-2026-12-01T12-34-56-abcdef.jsonl";
+    let display = format_import_file_str(win_long, 64);
+    assert_eq!(display.name, "rollout-2026-12-01T12-34-56-abcdef.jsonl");
+    assert_eq!(display.full, win_long);
+    let parent = display.parent.expect("parent present");
+    assert!(parent.contains('…'), "expected ellipsis in {parent}");
+    assert!(parent.starts_with(r"C:\Users\20554\"), "got {parent}");
+    assert!(parent.ends_with(r"sessions\2026\12\01"), "got {parent}");
+    assert!(parent.chars().count() <= 64);
+
+    let posix_long = "/home/developer/workspaces/very/deeply/nested/project/history/codex/sessions/2026/12/01/rollout-2026-12-01T12-34-56-abcdef.jsonl";
+    let display = format_import_file_str(posix_long, 48);
+    assert_eq!(display.name, "rollout-2026-12-01T12-34-56-abcdef.jsonl");
+    assert_eq!(display.full, posix_long);
+    let parent = display.parent.expect("parent present");
+    assert!(parent.contains('…'), "expected ellipsis in {parent}");
+    assert!(parent.starts_with("/home/developer/"), "got {parent}");
+    assert!(parent.ends_with("/2026/12/01"), "got {parent}");
+    assert!(parent.chars().count() <= 48);
+}
+
+#[test]
+fn import_file_display_handles_short_root_and_bare_paths() {
+    let short_win = r"C:\proj\rollout-1.jsonl";
+    let display = format_import_file_str(short_win, 64);
+    assert_eq!(display.name, "rollout-1.jsonl");
+    assert_eq!(display.parent.as_deref(), Some(r"C:\proj"));
+    assert_eq!(display.full, short_win);
+
+    let short_posix = "/tmp/rollout-1.jsonl";
+    let display = format_import_file_str(short_posix, 64);
+    assert_eq!(display.name, "rollout-1.jsonl");
+    assert_eq!(display.parent.as_deref(), Some("/tmp"));
+    assert_eq!(display.full, short_posix);
+
+    let posix_root_file = "/rollout-1.jsonl";
+    let display = format_import_file_str(posix_root_file, 64);
+    assert_eq!(display.name, "rollout-1.jsonl");
+    assert_eq!(display.parent.as_deref(), Some("/"));
+
+    let win_root_file = r"C:\rollout-1.jsonl";
+    let display = format_import_file_str(win_root_file, 64);
+    assert_eq!(display.name, "rollout-1.jsonl");
+    assert_eq!(display.parent.as_deref(), Some(r"C:\"));
+
+    let bare = "rollout-1.jsonl";
+    let display = format_import_file_str(bare, 64);
+    assert_eq!(display.name, "rollout-1.jsonl");
+    assert_eq!(display.parent, None);
+
+    let trailing_sep = "/a/b/c/";
+    let display = format_import_file_str(trailing_sep, 64);
+    assert_eq!(display.name, "c");
+    assert_eq!(display.parent.as_deref(), Some("/a/b"));
+
+    assert_eq!(format_import_file_str("/", 64).parent, None);
+    assert_eq!(format_import_file_str(r"C:\", 64).parent, None);
+}
+
+#[test]
+fn import_file_display_and_truncation_are_utf8_safe() {
+    let utf8_path =
+        r"C:\Users\张三\文档\工作项目\超长中文目录名称\会话记录\2026\12\01\会话-测试记录.jsonl";
+    for limit in [0, 1, 2, 3, 15, 20, 31, 64] {
+        let display = format_import_file_str(utf8_path, limit);
+        assert_eq!(display.name, "会话-测试记录.jsonl");
+        assert_eq!(display.full, utf8_path);
+        let parent = display.parent.expect("parent present");
+        assert!(
+            parent.chars().count() <= limit,
+            "limit={limit}, parent={parent}"
+        );
+    }
+
+    let sample = "你好世界🎉测试路径";
+    let total = sample.chars().count();
+    for limit in 0..=total + 2 {
+        let truncated = middle_truncate_chars(sample, limit);
+        assert!(
+            truncated.chars().count() <= limit,
+            "limit={limit}, truncated={truncated}"
+        );
+        if limit >= total {
+            assert_eq!(truncated, sample);
+        } else if limit == 0 {
+            assert_eq!(truncated, "");
+        } else if limit == 1 {
+            assert_eq!(truncated, "…");
+        } else {
+            assert!(
+                truncated.contains('…'),
+                "limit={limit}, truncated={truncated}"
+            );
+        }
+    }
+
+    // `format_import_file_path` wraps `Path` cleanly.
+    let from_path = format_import_file_path(Path::new(utf8_path));
+    assert_eq!(from_path.name, "会话-测试记录.jsonl");
+    assert_eq!(from_path.full, utf8_path);
+}
