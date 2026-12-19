@@ -234,23 +234,9 @@ impl UsageFooter {
         }
         let slot = index(self.kind);
         let state = &mut self.cache[slot];
-        let reset = state.snapshot.as_ref().is_some_and(|s| {
-            s.windows.iter().any(|w| {
-                w.resets_at
-                    .is_some_and(|at| at > s.updated_at && at <= usage::now_ms())
-            })
-        });
-        let interval = if reset { 300 } else { 900 };
-        if state.fetching
-            || (!force
-                && state
-                    .attempted
-                    .is_some_and(|at| at.elapsed() < Duration::from_secs(interval)))
-        {
+        if !state.begin_refresh(force, Instant::now()) {
             return;
         }
-        state.fetching = true;
-        state.attempted = Some(Instant::now());
         let kind = self.kind;
         let work = cx
             .background_executor()
@@ -1105,11 +1091,9 @@ mod tests {
     }
     #[test]
     fn failed_refresh_keeps_snapshot_but_sign_out_clears_it() {
-        let mut state = CachedUsage {
-            snapshot: Some(Snapshot::default()),
-            fetching: true,
-            ..Default::default()
-        };
+        let mut state = CachedUsage::default();
+        state.complete(Ok(Snapshot::default()));
+        assert!(state.begin_refresh(false, Instant::now()));
         state.complete(Err(FetchError {
             message: "Offline".into(),
             unavailable: false,
