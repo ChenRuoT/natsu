@@ -225,6 +225,11 @@ impl Shell {
         if let Some(search) = &self.app_search {
             search.view.update(cx, |v, cx| v.set_classic(classic, cx));
         }
+        if let Some(open) = &self.quick_open {
+            open.picker.update(cx, |picker, cx| {
+                picker.set_classic(self.workspace.classic_layout, cx)
+            });
+        }
         self.usage_footer
             .update(cx, |footer, cx| footer.set_classic(classic, cx));
         self.resources

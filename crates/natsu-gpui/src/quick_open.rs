@@ -26,6 +26,20 @@ pub(crate) enum Command {
     Operator,
     Orchestrator,
 }
+pub(crate) const LAYOUT_SHORTCUT: &str = if cfg!(target_os = "macos") {
+    "⌘⇧L"
+} else {
+    "Ctrl+Shift+L"
+};
+
+pub(crate) fn layout_target(classic: bool) -> &'static str {
+    if classic {
+        tr("Switch to Focused layout")
+    } else {
+        tr("Switch to Classic layout")
+    }
+}
+
 const COMMANDS: &[(Command, &str, &str)] = &[
     (Command::New, "New conversation", "⌘N"),
     (Command::Project, "Open project", "⌘O"),
@@ -34,7 +48,7 @@ const COMMANDS: &[(Command, &str, &str)] = &[
     (Command::Sidebar, "Toggle sidebar", "⌘B"),
     (Command::Panel, "Toggle files and changes", "⌘⇧B"),
     (Command::Terminal, "Toggle terminal", "⌘J"),
-    (Command::Layout, "Switch workspace layout", "⌘⇧L"),
+    (Command::Layout, "Switch workspace layout", LAYOUT_SHORTCUT),
     (
         Command::WorkspaceStyle,
         "Switch rounded or boxy workspace",
@@ -57,6 +71,7 @@ struct Row {
     command: Option<Command>,
 }
 pub(crate) struct QuickOpen {
+    classic: bool,
     pub(crate) search: Entity<input::Input>,
     files: Vec<ProjectFile>,
     rows: Vec<Row>,
@@ -79,7 +94,7 @@ impl Drop for QuickOpen {
     }
 }
 impl QuickOpen {
-    pub(crate) fn new(cwd: String, palette: bool, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(cwd: String, palette: bool, classic: bool, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
             input::Input::field(
                 tr("Go to file or run a command"),
@@ -115,6 +130,7 @@ impl QuickOpen {
         })
         .detach();
         let mut this = Self {
+            classic,
             search,
             files: Vec::new(),
             rows: Vec::new(),
@@ -128,17 +144,35 @@ impl QuickOpen {
         this.rank(cx);
         this
     }
+    pub(crate) fn set_classic(&mut self, classic: bool, cx: &mut Context<Self>) {
+        if self.classic != classic {
+            self.classic = classic;
+            self.rank(cx);
+            cx.notify();
+        }
+    }
     fn rank(&mut self, cx: &gpui::App) {
         let query = self.search.read(cx).content.trim();
         self.rows = if let Some(query) = query.strip_prefix('>') {
             let mut commands: Vec<_> = COMMANDS
                 .iter()
                 .filter_map(|(command, label, hint)| {
-                    composer::score(query.trim(), label).map(|score| {
+                    let display = match command {
+                        Command::Layout => layout_target(self.classic),
+                        _ => tr(label),
+                    };
+                    let score = composer::score(query.trim(), label).or_else(|| {
+                        if matches!(command, Command::Layout) {
+                            composer::score(query.trim(), display)
+                        } else {
+                            None
+                        }
+                    });
+                    score.map(|score| {
                         (
                             score,
                             Row {
-                                label: tr(label).into(),
+                                label: display.into(),
                                 detail: if cfg!(target_os = "macos") {
                                     (*hint).into()
                                 } else {
@@ -192,6 +226,34 @@ impl QuickOpen {
         }
     }
 }
+#[cfg(test)]
+#[gpui::test]
+fn layout_command_names_the_target_and_tracks_changes(cx: &mut gpui::TestAppContext) {
+    let cwd = std::env::temp_dir().join("natsu-test-missing-palette-root");
+    let picker = cx.new(|cx| QuickOpen::new(cwd.to_string_lossy().into_owned(), true, false, cx));
+    picker.update(cx, |picker, cx| {
+        for (classic, target) in [
+            (false, "Switch to Classic layout"),
+            (true, "Switch to Focused layout"),
+        ] {
+            picker.set_classic(classic, cx);
+            for query in ["layout", "Switch workspace layout", tr(target)] {
+                picker
+                    .search
+                    .update(cx, |input, cx| input.set_text(format!(">{query}"), cx));
+                picker.rank(cx);
+                let row = picker
+                    .rows
+                    .iter()
+                    .find(|r| matches!(r.command, Some(Command::Layout)))
+                    .unwrap();
+                assert_eq!(row.label, tr(target));
+                assert_eq!(row.detail, LAYOUT_SHORTCUT);
+            }
+        }
+    });
+}
+
 impl Render for QuickOpen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows: Vec<_> = self
