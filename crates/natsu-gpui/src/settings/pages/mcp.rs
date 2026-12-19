@@ -286,13 +286,13 @@ impl SettingsView {
                                 .on_click(cx.listener(
                                     move |_, _, window, cx| {
                                         let prompt = window.prompt(
-                                            gpui::PromptLevel::Warning,
+                                            gpui::PromptLevel::Critical,
                                             tr("Remove MCP server"),
                                             Some(&tr_fmt(
                                                 "Remove {name} from {scope} scope?",
                                                 &[("name", &remove.name), ("scope", &remove.scope)],
                                             )),
-                                            &[tr("Remove"), tr("Cancel")],
+                                            &crate::modal::confirm_buttons(tr("Remove")),
                                             cx,
                                         );
                                         let server = remove.clone();

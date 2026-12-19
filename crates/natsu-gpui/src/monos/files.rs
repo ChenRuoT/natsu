@@ -222,12 +222,15 @@ impl Monos {
         cx: &mut Context<Self>,
     ) {
         let prompt = window.prompt(
-            gpui::PromptLevel::Warning,
+            gpui::PromptLevel::Critical,
             tr("Reset conversation?"),
             Some(tr(
                 "The chat will be cleared. Its soul, memory and habits stay.",
             )),
-            &[tr("Cancel"), tr("Reset")],
+            &[
+                gpui::PromptButton::cancel(tr("Cancel")),
+                gpui::PromptButton::new(tr("Reset")),
+            ],
             cx,
         );
         let id = id.to_string();
@@ -255,12 +258,15 @@ impl Monos {
     }
     pub(super) fn delete_mono(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = window.prompt(
-            gpui::PromptLevel::Warning,
+            gpui::PromptLevel::Critical,
             tr("Delete mono?"),
             Some(tr(
                 "Its scheduled habits stop. Sessions and notes it created stay saved.",
             )),
-            &[tr("Cancel"), tr("Delete")],
+            &[
+                gpui::PromptButton::cancel(tr("Cancel")),
+                gpui::PromptButton::new(tr("Delete")),
+            ],
             cx,
         );
         let id = id.to_string();

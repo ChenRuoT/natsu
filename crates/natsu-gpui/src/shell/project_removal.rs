@@ -108,10 +108,10 @@ impl Shell {
             ),
         };
         let prompt = window.prompt(
-            gpui::PromptLevel::Warning,
+            gpui::PromptLevel::Critical,
             &tr_fmt("Delete “{name}”?", &[("name", &self.project_label(&path))]),
             Some(&detail),
-            &[tr("Delete"), tr("Cancel")],
+            &crate::modal::confirm_buttons(tr("Delete")),
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -182,7 +182,7 @@ impl Shell {
         }
         self.delete_prompted = true;
         let prompt = window.prompt(
-            gpui::PromptLevel::Warning,
+            gpui::PromptLevel::Critical,
             &title,
             Some(&detail),
             &[

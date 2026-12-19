@@ -840,7 +840,7 @@ impl Accounts {
         if self.working || account.is_default() {
             return;
         }
-        let answer=window.prompt(gpui::PromptLevel::Warning,&tr_fmt("Remove “{label}”?", &[("label", &account.label)]),Some(tr("Its stored credentials will be deleted and any running turns for this account will stop. Existing conversations stay in history, but cannot continue until you switch accounts.")),&[tr("Remove account"),tr("Cancel")],cx);
+        let answer=window.prompt(gpui::PromptLevel::Critical,&tr_fmt("Remove “{label}”?", &[("label", &account.label)]),Some(tr("Its stored credentials will be deleted and any running turns for this account will stop. Existing conversations stay in history, but cannot continue until you switch accounts.")),&crate::modal::confirm_buttons(tr("Remove account")),cx);
         cx.spawn_in(window, async move |this, cx| {
             if !matches!(answer.await, Ok(0)) {
                 return;

@@ -875,7 +875,7 @@ impl Explorer {
         let is_dir = self.is_dir_at(&path);
         let label = basename(&path).to_owned();
         let answer = window.prompt(
-            PromptLevel::Warning,
+            PromptLevel::Critical,
             &if is_dir {
                 tr_fmt(
                     "Delete folder “{label}” and everything inside it?",
@@ -885,7 +885,7 @@ impl Explorer {
                 tr_fmt("Delete “{label}”?", &[("label", &label)])
             },
             None,
-            &[tr("OK"), tr("Cancel")],
+            &crate::modal::confirm_buttons(tr("OK")),
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
