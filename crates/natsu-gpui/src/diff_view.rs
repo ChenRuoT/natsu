@@ -89,7 +89,7 @@ impl DiffFile {
 
 pub(crate) enum DiffEvent {
     StageFile(SharedString),
-    DiscardFile(SharedString),
+    DiscardFile(SharedString, gpui::AnyWindowHandle),
     StageHunk(SharedString, usize),
     /// Text for the active chat's composer.
     Comment(String),
@@ -1035,8 +1035,11 @@ impl DiffView {
                     tool_button(("discard-file", file), tr("Discard file"), "undo", !busy).when(
                         !busy,
                         |d| {
-                            d.on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(DiffEvent::DiscardFile(discard_id.clone()))
+                            d.on_click(cx.listener(move |_, _, window, cx| {
+                                cx.emit(DiffEvent::DiscardFile(
+                                    discard_id.clone(),
+                                    window.window_handle(),
+                                ))
                             }))
                         },
                     ),
