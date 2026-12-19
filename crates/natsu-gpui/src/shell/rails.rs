@@ -477,7 +477,12 @@ impl Shell {
                             .gap_px()
                             .child(
                                 div()
-                                    .size(px(20.))
+                                    .h(px(20.))
+                                    .w(px(if self.archive.armed == Some(id) {
+                                        58.
+                                    } else {
+                                        20.
+                                    }))
                                     .when(self.session_hover == Some(id), |d| {
                                         d.child(self.session_archive_button(id, &session, cx))
                                     }),
@@ -1052,6 +1057,44 @@ mod tests {
                 .unwrap();
             cx.run_until_parked();
         }
+    }
+
+    #[gpui::test]
+    fn classic_archive_rechecks_work_that_started_after_the_first_click(cx: &mut TestAppContext) {
+        let (window, _, id) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.workspace.classic_layout = true;
+                shell.sessions[&id].update(cx, |s, _| s.summary.has_messages = true);
+                shell.layout_changed(cx);
+            })
+            .unwrap();
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        let row = bounds(visual, format!("sidebar-session-{id}")).unwrap();
+        visual.simulate_mouse_move(row.center(), None, Default::default());
+        visual.run_until_parked();
+        let archive = bounds(visual, format!("archive-session-{id}")).unwrap();
+        visual.simulate_click(archive.center(), Default::default());
+        visual.run_until_parked();
+        let confirm = bounds(visual, format!("archive-session-{id}")).unwrap();
+        assert!(confirm.size.width > archive.size.width);
+        window
+            .update(visual, |shell, _, cx| {
+                shell.sessions[&id].update(cx, |s, _| s.busy = true);
+            })
+            .unwrap();
+        visual.simulate_click(confirm.center(), Default::default());
+        visual.run_until_parked();
+        assert!(visual.has_pending_prompt());
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+        window
+            .update(visual, |shell, _, cx| {
+                let chat = shell.sessions[&id].read(cx);
+                assert!(chat.busy && !chat.summary.archived);
+            })
+            .unwrap();
     }
 
     #[gpui::test]

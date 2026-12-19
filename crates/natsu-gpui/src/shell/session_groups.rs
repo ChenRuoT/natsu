@@ -620,13 +620,15 @@ impl Shell {
                 });
             }
             "archive" => {
-                let archived = !ids
+                if ids
                     .iter()
-                    .all(|id| self.session_metadata(*id, cx).summary.archived);
-                for id in ids {
-                    if self.session_metadata(id, cx).summary.archived != archived {
+                    .all(|id| self.session_metadata(*id, cx).summary.archived)
+                {
+                    for id in ids {
                         self.toggle_archive(id, cx);
                     }
+                } else {
+                    self.request_archive_sessions(ids, window, cx).detach();
                 }
             }
             "delete" => self.confirm_delete_sessions(ids, window, cx),
@@ -2449,6 +2451,48 @@ mod tests {
                         .session_ids
                         .contains(&a)
                 )
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn archive_selection_preserves_pending_work_until_a_single_confirmation(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, a, b) = setup(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                shell.sessions[&a].update(cx, |session, cx| {
+                    session.busy = true;
+                    session.push_test_approval("test", "Approve?", cx);
+                });
+                shell.selected_sessions.extend([a, b]);
+                shell.run_session_menu(a, "archive", w, cx);
+                shell.run_session_menu(a, "archive", w, cx);
+            })
+            .unwrap();
+        assert!(cx.pending_prompt().unwrap().0.contains('2'));
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+        assert!(!cx.has_pending_prompt());
+        window
+            .update(cx, |shell, w, cx| {
+                let chat = shell.sessions[&a].read(cx);
+                assert!(chat.busy && chat.needs_approval());
+                assert!(!chat.summary.archived);
+                assert!(!shell.sessions[&b].read(cx).summary.archived);
+                shell.run_session_menu(a, "archive", w, cx);
+                shell.selected_sessions.clear();
+            })
+            .unwrap();
+        cx.simulate_prompt_answer("Archive");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(!shell.sessions[&a].read(cx).busy);
+                for id in [a, b] {
+                    assert!(shell.sessions[&id].read(cx).summary.archived);
+                }
             })
             .unwrap();
     }

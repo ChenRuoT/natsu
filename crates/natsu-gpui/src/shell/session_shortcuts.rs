@@ -40,7 +40,7 @@ impl Shell {
             return;
         }
         self.archive_shortcut_held = true;
-        self.toggle_archive(id, cx);
+        self.request_archive_sessions(vec![id], window, cx).detach();
     }
 }
 
@@ -67,6 +67,45 @@ mod tests {
             crate::popover::bind(cx);
             cx.set_reduce_motion(true);
         });
+    }
+
+    #[gpui::test]
+    fn archive_shortcut_asks_before_stopping_and_undo_reopens_the_tab(cx: &mut TestAppContext) {
+        setup(cx);
+        let (window, a, _) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open(a, w, cx);
+                shell.sessions[&a].update(cx, |s, _| s.busy = true);
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), &shortcut());
+        assert!(cx.has_pending_prompt());
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                assert!(shell.sessions[&a].read(cx).busy);
+                shell.run_menu(MenuTarget::Tab(a), "archive", None, w, cx);
+            })
+            .unwrap();
+        cx.simulate_prompt_answer("Archive");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(shell.sessions[&a].read(cx).summary.archived);
+                assert!(!shell.workspace.open_sessions().contains(&a));
+                shell.undo_archive(cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                let session = shell.sessions[&a].read(cx);
+                assert!(!session.summary.archived && !session.busy);
+                assert!(shell.workspace.open_sessions().contains(&a));
+            })
+            .unwrap();
     }
 
     #[gpui::test]
