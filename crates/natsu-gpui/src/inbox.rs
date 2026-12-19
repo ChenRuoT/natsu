@@ -50,6 +50,9 @@ pub(crate) struct Inbox {
         std::collections::HashMap<String, natsu_core::project_appearance::ProjectAppearance>,
     state: ViewState,
     snapshot: Snapshot,
+    snapshot_scope: String,
+    loading_more: bool,
+    more_failed: bool,
     sessions: Vec<Session>,
     focus: FocusHandle,
     search: Entity<Input>,
@@ -264,6 +267,9 @@ impl Inbox {
             appearances: Default::default(),
             state,
             snapshot: Snapshot::default(),
+            snapshot_scope: String::new(),
+            loading_more: false,
+            more_failed: false,
             sessions: vec![],
             focus: cx.focus_handle(),
             search,
@@ -437,6 +443,7 @@ impl Inbox {
             return;
         }
         self.loading = true;
+        self.loading_more = false;
         self.last_refresh = Instant::now();
         self.generation += 1;
         let generation = self.generation;
@@ -464,7 +471,7 @@ impl Inbox {
                     this.refresh(cx);
                     return;
                 }
-                let appeared = this.notifications.observe(&snapshot, scope);
+                let appeared = this.notifications.observe(&snapshot, scope.clone());
                 // A temporary outage must not erase the last usable provider list.
                 for provider in snapshot.errors.keys() {
                     snapshot.items.extend(
@@ -479,6 +486,11 @@ impl Inbox {
                     .items
                     .sort_by_key(|item| std::cmp::Reverse(item.updated_ms()));
                 this.state.seen.seed(&snapshot.items);
+                if this.snapshot_scope == scope {
+                    snapshot.keep_github_history(&mut this.snapshot);
+                }
+                this.snapshot_scope = scope;
+                this.more_failed = false;
                 this.snapshot = snapshot;
                 this.sessions = sessions;
                 if this.active
@@ -525,6 +537,50 @@ impl Inbox {
         cx.notify();
     }
 
+    fn has_more(&self) -> bool {
+        self.state.source == "github"
+            && self.snapshot.github.has_more(&self.state.filters)
+            && self.snapshot_scope == self.fetch_scope()
+    }
+
+    fn load_more(&mut self, cx: &mut Context<Self>) {
+        if self.loading || self.loading_more || !self.has_more() {
+            return;
+        }
+        self.loading_more = true;
+        self.more_failed = false;
+        let generation = self.generation;
+        let filters = self.state.filters.clone();
+        let pages = self.snapshot.github.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { pages.load_more(&filters) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.finish_more(generation, result);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn finish_more(&mut self, generation: u64, result: Result<model::GitHubPages, String>) {
+        if self.generation != generation {
+            return;
+        }
+        self.loading_more = false;
+        if self.state.source != "github" || self.snapshot_scope != self.fetch_scope() {
+            return;
+        }
+        // A manual page is only used for display. Do not emit ItemsChanged.
+        match result {
+            Ok(pages) => self.snapshot.install_github_pages(pages),
+            Err(_) => self.more_failed = true,
+        }
+    }
+
     /// Rows are assigned to the active checkout, so a fetch made for another
     /// one is stale even when the project list is the same.
     fn fetch_scope(&self) -> String {
@@ -541,20 +597,27 @@ impl Inbox {
     }
     fn visible_items(&self, cx: &App) -> Vec<Item> {
         let search = self.search.read(cx).content.as_ref();
-        self.snapshot
+        let mut items: Vec<_> = self
+            .snapshot
             .items
             .iter()
+            .chain(&self.snapshot.github.items)
             .filter(|item| self.state.filters.matches(item, &self.state.source, search))
             .filter(|item| {
                 item.provider != "linear" || !self.state.hidden_linear_teams.contains(&item.team_id)
             })
             .cloned()
-            .collect()
+            .collect();
+        if !self.snapshot.github.items.is_empty() {
+            items.sort_by_key(|item| std::cmp::Reverse(item.updated_ms()));
+        }
+        items
     }
     fn item(&self) -> Option<Item> {
         self.snapshot
             .items
             .iter()
+            .chain(&self.snapshot.github.items)
             .find(|item| Some(item.key()) == self.selected)
             .cloned()
     }
@@ -954,7 +1017,13 @@ impl Inbox {
                         this.action_notice = (merging
                             && !item.state.eq_ignore_ascii_case("merged"))
                         .then(|| tr("Merge queued or auto-merge enabled.").into());
-                        if let Some(old) = this.snapshot.items.iter_mut().find(|i| i.key() == key) {
+                        if let Some(old) = this
+                            .snapshot
+                            .items
+                            .iter_mut()
+                            .chain(&mut this.snapshot.github.items)
+                            .find(|i| i.key() == key)
+                        {
                             *old = item;
                         }
                         this.confirm_action = None;

@@ -179,7 +179,7 @@ pub(super) fn git_github_work_items_for(
     } else {
         "open"
     };
-    let limit = limit.clamp(1, 100).to_string();
+    let limit = limit.max(1).to_string();
     let fields = if kind == "pr" {
         "number,title,url,state,createdAt,updatedAt,labels,assignees,isDraft"
     } else {

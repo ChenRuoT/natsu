@@ -6,6 +6,8 @@ pub use media::png as media_png;
 pub mod azure_devops;
 pub use avatar::png as avatar_png;
 mod github;
+mod pages;
+pub use pages::GitHubPages;
 pub mod gitlab;
 pub mod jira;
 pub mod linear;
@@ -507,6 +509,7 @@ impl ViewState {
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub items: Vec<Item>,
+    pub github: GitHubPages,
     pub errors: BTreeMap<String, String>,
     pub connections: BTreeMap<String, Status>,
     pub linear_teams: Vec<OptionRow>,
@@ -771,15 +774,16 @@ impl Service {
                 for (project, repo) in checkouts {
                     for kind in ["issue", "pr"] {
                         let rows: Vec<Item> = match provider {
-                            "github" => convert(github::git_github_work_items_for(
-                                project,
-                                &repo,
-                                kind,
-                                state.filters.assigned_to_me,
-                                state.filters.fetch_state(),
-                                "",
-                                limit,
-                            )?)?,
+                            "github" => {
+                                items.extend(snapshot.github.first(
+                                    project,
+                                    &repo,
+                                    kind,
+                                    &state.filters,
+                                    limit,
+                                )?);
+                                continue;
+                            }
                             "gitlab" => convert(gitlab::gitlab_list_work_items(
                                 self.data_dir.clone(),
                                 project.to_string_lossy().into_owned(),
@@ -809,6 +813,9 @@ impl Service {
             match result {
                 Ok(items) => snapshot.items.extend(items),
                 Err(error) => {
+                    if provider == "github" {
+                        snapshot.github = GitHubPages::default();
+                    }
                     snapshot.errors.insert(provider.into(), error);
                 }
             }
