@@ -2,7 +2,6 @@
 //! sessions, across every project.
 use super::*;
 
-const LIVE_AGENT_MIN: usize = 2;
 const LIVE_AGENT_CAP: usize = 4;
 // Tailwind amber-400 and emerald-400.
 const AMBER: u32 = 0xfbbf24;
@@ -102,7 +101,7 @@ impl Shell {
         } else {
             Vec::new()
         };
-        let shown = agents.len() >= LIVE_AGENT_MIN;
+        let shown = !agents.is_empty();
         self.live_marks
             .retain(|id, _| shown && agents.iter().any(|a| a.id == *id && !a.done));
         let ticking = shown && agents.iter().any(|a| !a.done && a.started_at.is_some());
@@ -414,6 +413,41 @@ mod tests {
     }
 
     #[gpui::test]
+    fn working_follows_the_last_chat_and_respects_both_visibility_settings(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, a, b) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.workspace.preferences.working_agents = true;
+                shell.workspace.sidebar_activity_visible = true;
+                shell.unseen_finished.clear();
+                shell.sessions[&a].update(cx, |s, _| s.busy = true);
+                shell.sessions[&b].update(cx, |s, _| s.busy = true);
+                assert!(shell.live_agents_preview(cx).is_some());
+                shell.sessions[&b].update(cx, |s, _| s.busy = false);
+                assert!(shell.live_agents_preview(cx).is_some());
+                shell.sessions[&a].update(cx, |s, _| s.busy = false);
+                assert!(shell.live_agents_preview(cx).is_none());
+                shell.unseen_finished.insert(a);
+                assert!(shell.live_agents_preview(cx).is_some());
+                shell.unseen_finished.clear();
+                shell.sessions[&a].update(cx, |s, cx| {
+                    s.busy = true;
+                    s.push_test_approval("req", "Approve?", cx);
+                });
+                assert!(shell.live_agents(cx)[0].needs_approval);
+                assert!(shell.live_agents_preview(cx).is_some());
+                shell.workspace.preferences.working_agents = false;
+                assert!(shell.live_agents_preview(cx).is_none());
+                shell.workspace.preferences.working_agents = true;
+                shell.workspace.sidebar_activity_visible = false;
+                assert!(shell.live_agents_preview(cx).is_none());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
     fn swarm_members_never_appear_in_working_before_or_after_summary_or_when_done(
         cx: &mut TestAppContext,
     ) {
@@ -462,7 +496,7 @@ mod tests {
                 assert!(shell.orchestration_worker(m1));
                 assert!(shell.orchestration_worker(m2));
 
-                // Two concurrent members alone must NOT trigger the two-row minimum.
+                // Members alone must never show the card.
                 shell.sessions[&m1].update(cx, |s, _| s.busy = true);
                 shell.sessions[&m2].update(cx, |s, _| s.busy = true);
                 assert!(shell.live_agents(cx).is_empty());
@@ -566,13 +600,15 @@ mod tests {
                 shell.ensure_session(m1, cx);
                 shell.ensure_session(m2, cx);
                 shell.ensure_session(standalone, cx);
+                shell.workspace.preferences.working_agents = true;
+                shell.workspace.sidebar_activity_visible = true;
                 shell.sessions[&m1].update(cx, |s, _| s.busy = true);
                 shell.sessions[&m2].update(cx, |s, _| s.busy = false);
                 shell.unseen_finished.insert(m2);
                 shell.sessions[&standalone].update(cx, |s, _| s.busy = true);
                 let ids: Vec<i64> = shell.live_agents(cx).into_iter().map(|a| a.id).collect();
                 assert_eq!(ids, vec![standalone]);
-                assert!(shell.live_agents_preview(cx).is_none());
+                assert!(shell.live_agents_preview(cx).is_some());
             })
             .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
