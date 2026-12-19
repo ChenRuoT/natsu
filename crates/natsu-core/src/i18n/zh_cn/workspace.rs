@@ -450,6 +450,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Tags", "标签"),
     ("Add to chat", "添加到对话"),
     ("Delete note", "删除笔记"),
+    ("This note will be permanently deleted.", "这条笔记将被永久删除。"),
     ("Open source conversation", "打开来源对话"),
     ("Source conversation", "来源对话"),
     ("Source conversation no longer exists.", "来源对话已不存在。"),
