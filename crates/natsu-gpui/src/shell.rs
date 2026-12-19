@@ -1845,21 +1845,26 @@ impl Shell {
             &explorer,
             window,
             |this, _, event: &crate::explorer::OpenFile, window, cx| {
-                this.open_review(
+                if let Err(error) = this.try_open_review(
                     crate::review::ReviewTab::File {
                         cwd: this.git.read(cx).project().into(),
                         path: event.0.clone(),
                     },
                     window,
                     cx,
-                );
+                ) {
+                    this.notification_state
+                        .file_error
+                        .update(cx, |notice, cx| notice.set_message(Some(error), cx));
+                    cx.notify();
+                }
             },
         ));
         self.observations.push(cx.subscribe_in(
             &explorer,
             window,
             |this, _, event: &crate::explorer::OpenSearchMatch, window, cx| {
-                this.open_review_with_preview(
+                match this.try_open_review_with_preview(
                     crate::review::ReviewTab::File {
                         cwd: event.cwd.clone(),
                         path: event.matched.path.clone(),
@@ -1867,15 +1872,24 @@ impl Shell {
                     Some(event.pin),
                     window,
                     cx,
-                );
-                if let Some(pane) = this.active_review(cx) {
-                    pane.update(cx, |pane, cx| {
-                        pane.navigate_file(
-                            event.matched.line as usize,
-                            event.matched.column as usize,
-                            cx,
-                        )
-                    });
+                ) {
+                    Ok(()) => {
+                        if let Some(pane) = this.active_review(cx) {
+                            pane.update(cx, |pane, cx| {
+                                pane.navigate_file(
+                                    event.matched.line as usize,
+                                    event.matched.column as usize,
+                                    cx,
+                                )
+                            });
+                        }
+                    }
+                    Err(error) => {
+                        this.notification_state
+                            .file_error
+                            .update(cx, |notice, cx| notice.set_message(Some(error), cx));
+                        cx.notify();
+                    }
                 }
             },
         ));
@@ -2070,9 +2084,18 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_review_with_preview(tab, None, window, cx);
+        let _ = self.try_open_review_with_preview(tab, None, window, cx);
+    }
+    fn try_open_review(
+        &mut self,
+        tab: crate::review::ReviewTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.try_open_review_with_preview(tab, None, window, cx)
     }
     /// Explorer search previews reuse a clean file tab; explicit opens keep it.
+    #[cfg(test)]
     fn open_review_with_preview(
         &mut self,
         tab: crate::review::ReviewTab,
@@ -2080,15 +2103,75 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let _ = self.try_open_review_with_preview(tab, pin, window, cx);
+    }
+    /// Pick or create a session pane to host a review/file pane when no chat
+    /// is currently active (for example after closing every chat tab or
+    /// returning to a Search tab in Focused layout).
+    fn ensure_review_owner(&mut self, cx: &mut Context<Self>) -> Result<i64, String> {
+        if let Some(id) = self.workspace.active {
+            let owner = self.workspace.session_for_pane(id);
+            if self.session_summaries.contains_key(&owner) && !self.deleting.contains(&owner) {
+                return Ok(id);
+            }
+        }
+        let cwd = self.workspace.project.clone();
+        if let Some(id) = self.project_session_candidate(&cwd, cx) {
+            return Ok(id);
+        }
+        if self.onboarding.is_some() {
+            return Err(tr("Finish setup before opening files").into());
+        }
+        if let Some(id) = self.reusable_project_blank(cx) {
+            self.ensure_session(id, cx);
+            return Ok(id);
+        }
+        let focus = self.worktree_focus.get(&cwd).cloned();
+        let copy = focus
+            .as_ref()
+            .filter(|f| natsu_core::files::path_key(&f.path) != natsu_core::files::path_key(&cwd));
+        let defaults = session_loading::NewSessionDefaults::read(self.default_choice(), &cwd, cx);
+        let worktree_cwd = copy.map(|f| f.path.clone());
+        let (summary, settings) = defaults.create(&*locked(&self.store)?, &cwd, worktree_cwd)?;
+        let id = summary.id;
+        self.add(summary, cx);
+        if let Some(view) = self.sessions.get(&id) {
+            view.update(cx, |view, cx| view.seed_new_settings(settings, cx));
+        }
+        self.seed_worktree(id, copy, cx);
+        self.order.retain(|s| *s != id);
+        self.order.insert(0, id);
+        Ok(id)
+    }
+    /// Explorer search previews reuse a clean file tab; explicit opens keep it.
+    fn try_open_review_with_preview(
+        &mut self,
+        tab: crate::review::ReviewTab,
+        pin: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let is_file = matches!(tab, crate::review::ReviewTab::File { .. });
         if let crate::review::ReviewTab::File { cwd, path } = &tab {
             let recent = self.workspace.recent_files.entry(cwd.clone()).or_default();
             recent.retain(|old| old != path);
             recent.insert(0, path.clone());
             recent.truncate(30);
-            if self.workspace.preferences.file_tabs == "workspace"
-                && self.open_title_file(&tab, pin, window, cx)
+        }
+        let active_owner_valid = self.workspace.active.is_some_and(|id| {
+            let owner = self.workspace.session_for_pane(id);
+            self.session_summaries.contains_key(&owner) && !self.deleting.contains(&owner)
+        });
+        if is_file && self.workspace.preferences.file_tabs == "workspace" {
+            let owner = if active_owner_valid {
+                self.workspace.active
+            } else {
+                None
+            };
+            if let Some(owner) = owner
+                && self.open_title_file(&tab, owner, pin, window, cx)
             {
-                return;
+                return Ok(());
             }
         }
         // Closing a title tab retains its pane, like a conversation tab.
@@ -2106,11 +2189,52 @@ impl Shell {
                     .get(pane)
                     .is_some_and(|r| r.tabs.iter().any(|existing| existing.same_tab(&tab)))
         });
-        if let Some(pane) = retained {
+        let id = if let Some(pane) = retained {
             self.open_file_pane(pane, window, cx);
-        }
-        let Some(id) = self.workspace.active else {
-            return;
+            pane
+        } else {
+            let owner = self.ensure_review_owner(cx)?;
+            if is_file
+                && self.workspace.preferences.file_tabs == "workspace"
+                && self.open_title_file(&tab, owner, pin, window, cx)
+            {
+                return Ok(());
+            }
+            let leaving_overlay = self.active_app_view.is_some() || self.app_search.is_some();
+            let switching_owner = !active_owner_valid || self.workspace.active != Some(owner);
+            if switching_owner || leaving_overlay {
+                if switching_owner {
+                    let session = self
+                        .ensure_session(owner, cx)
+                        .ok_or_else(|| tr("Could not open a chat pane for this file").to_owned())?;
+                    self.workspace.open(owner);
+                    self.workspace.project = session.read(cx).summary.cwd.clone();
+                    self.workspace
+                        .project_focus
+                        .insert(self.workspace.project.clone(), owner);
+                    session.update(cx, |v, cx| v.load(cx));
+                    self.record_worktree_session(owner, cx);
+                    if let Some(monos) = &self.monos {
+                        monos.update(cx, |m, cx| m.close(cx));
+                    }
+                }
+                if leaving_overlay {
+                    self.navigation_revision += 1;
+                }
+                self.leave_app_views(cx);
+                self.leave_app_search(cx);
+                self.close_preview(cx);
+                if let Some(title_tab) = self.workspace.tab_of(owner) {
+                    self.remember_title_tab(TitleTab::Session(title_tab));
+                }
+                self.reveal_active_tab(cx);
+                if leaving_overlay {
+                    self.update_chat_visibility(cx);
+                    self.invalidate_chrome(cx);
+                    self.persist(cx);
+                }
+            }
+            owner
         };
         let review = match self.review_for(id, cx) {
             Some(review) => review,
@@ -2147,6 +2271,7 @@ impl Shell {
         review.update(cx, |r, cx| r.focus_active(window, cx));
         self.fit_sidebar(cx);
         cx.notify();
+        Ok(())
     }
     /// The pane's last tab closed: it slides out, and a tab without its
     /// chat closes with it.
@@ -4579,16 +4704,29 @@ impl Shell {
         {
             return;
         }
-        self.workspace.active = self
-            .workspace
+        self.workspace.active = self.project_session_candidate(&path, cx);
+        if let Some(id) = self.workspace.active {
+            self.activate_session(id, window, cx);
+        } else {
+            self.ensure_project_session(window, cx);
+        }
+        self.focus_active(window, cx);
+        self.persist(cx);
+        cx.notify();
+    }
+    fn project_session_candidate(&self, path: &str, cx: &Context<Self>) -> Option<i64> {
+        self.workspace
             .project_focus
-            .get(&path)
+            .get(path)
             .copied()
             .filter(|id| {
                 self.workspace.tab_of(*id).is_some()
                     && self
                         .session_summaries
                         .contains_key(&self.workspace.session_for_pane(*id))
+                    && !self
+                        .deleting
+                        .contains(&self.workspace.session_for_pane(*id))
                     && self
                         .session_metadata(self.workspace.session_for_pane(*id), cx)
                         .summary
@@ -4602,38 +4740,19 @@ impl Shell {
                     .iter()
                     .rev()
                     .find(|id| {
-                        self.session_summaries.contains_key(
-                            &self
-                                .workspace
-                                .session_for_pane(self.workspace.scope_pane(**id)),
-                        ) && self
-                            .session_metadata(
-                                self.workspace
-                                    .session_for_pane(self.workspace.scope_pane(**id)),
-                                cx,
-                            )
-                            .summary
-                            .cwd
-                            == path
+                        let owner = self
+                            .workspace
+                            .session_for_pane(self.workspace.scope_pane(**id));
+                        self.session_summaries.contains_key(&owner)
+                            && !self.deleting.contains(&owner)
+                            && self.session_metadata(owner, cx).summary.cwd == path
                             && self.in_worktree_scope(self.workspace.scope_pane(**id), cx)
                     })
                     .map(|tab| self.workspace.tab_focus(*tab))
-            });
-        if let Some(id) = self.workspace.active {
-            self.activate_session(id, window, cx);
-        } else {
-            self.ensure_project_session(window, cx);
-        }
-        self.focus_active(window, cx);
-        self.persist(cx);
-        cx.notify();
+            })
     }
-    fn ensure_project_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // First-launch setup creates its first session when it ends.
-        if self.workspace.active.is_some() || self.onboarding.is_some() || self.mono_active(cx) {
-            return;
-        }
-        if let Some(id) = self.order.iter().copied().find(|id| {
+    fn reusable_project_blank(&self, cx: &Context<Self>) -> Option<i64> {
+        self.order.iter().copied().find(|id| {
             let s = self.session_metadata(*id, cx);
             s.summary.cwd == self.workspace.project
                 && natsu_core::files::path_key(self.session_working_copy(*id, cx))
@@ -4642,6 +4761,7 @@ impl Shell {
                 && !s.summary.has_messages
                 && !s.busy
                 && !s.has_saved_draft()
+                && !self.deleting.contains(id)
                 && self
                     .sessions
                     .get(id)
@@ -4653,7 +4773,14 @@ impl Shell {
                     .reviews
                     .get(id)
                     .is_none_or(|r| r.tabs.is_empty())
-        }) {
+        })
+    }
+    fn ensure_project_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // First-launch setup creates its first session when it ends.
+        if self.workspace.active.is_some() || self.onboarding.is_some() || self.mono_active(cx) {
+            return;
+        }
+        if let Some(id) = self.reusable_project_blank(cx) {
             self.activate_session(id, window, cx);
         } else {
             self.create_session(self.default_choice(), true, cx);

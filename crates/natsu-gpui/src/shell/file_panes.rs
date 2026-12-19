@@ -8,14 +8,12 @@ impl Shell {
     pub(super) fn open_title_file(
         &mut self,
         tab: &crate::review::ReviewTab,
+        owner_pane: i64,
         pin: Option<bool>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(active) = self.workspace.active else {
-            return false;
-        };
-        let owner = self.workspace.session_for_pane(active);
+        let owner = self.workspace.session_for_pane(owner_pane);
         if !self.session_summaries.contains_key(&owner) || self.deleting.contains(&owner) {
             return false;
         }
@@ -152,11 +150,14 @@ impl Shell {
             return;
         };
         self.workspace.project = session.read(cx).summary.cwd.clone();
+        let leaving_overlay =
+            self.mono_active(cx) || self.active_app_view.is_some() || self.app_search.is_some();
         if let Some(monos) = &self.monos {
             monos.update(cx, |m, cx| m.close(cx));
         }
         self.navigation_revision += 1;
         self.leave_app_views(cx);
+        self.leave_app_search(cx);
         self.close_preview(cx);
         self.workspace.open(id);
         self.workspace
@@ -165,6 +166,10 @@ impl Shell {
         self.record_worktree_session(id, cx);
         self.history.record(id);
         self.review_focused = true;
+        if leaving_overlay {
+            self.update_chat_visibility(cx);
+            self.invalidate_chrome(cx);
+        }
         if let Some(review) = self.review_for(id, cx) {
             review.update(cx, |r, cx| r.focus_active(window, cx));
         }

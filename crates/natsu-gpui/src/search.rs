@@ -72,6 +72,7 @@ pub(crate) struct SearchView {
     files_loading: bool,
     truncated: (bool, bool),
     error: Option<String>,
+    open_error: Option<String>,
     cancel: Arc<AtomicBool>,
     listing_cancel: Arc<AtomicBool>,
     debounce: Option<Task<()>>,
@@ -163,6 +164,7 @@ impl SearchView {
             files_loading: false,
             truncated: (false, false),
             error: None,
+            open_error: None,
             cancel: Arc::new(AtomicBool::new(false)),
             listing_cancel,
             debounce: None,
@@ -185,6 +187,14 @@ impl SearchView {
             return;
         }
         self.original_header = inset;
+        cx.notify();
+    }
+    #[cfg(test)]
+    pub(crate) fn open_error(&self) -> Option<&str> {
+        self.open_error.as_deref()
+    }
+    pub(crate) fn set_open_error(&mut self, error: Option<String>, cx: &mut Context<Self>) {
+        self.open_error = error;
         cx.notify();
     }
     pub(crate) fn draft(&self, cx: &App) -> (String, Scope) {
@@ -301,6 +311,7 @@ impl SearchView {
         self.remote.clear();
         self.content.clear();
         self.error = None;
+        self.open_error = None;
         self.truncated = (false, false);
         self.pages = 1;
         self.sessions_loading = !self.query.is_empty() && self.scope.sessions();
@@ -1070,6 +1081,22 @@ impl SearchView {
                             }),
                     ),
             )
+            .when_some(self.open_error.clone(), |d, error| {
+                d.child(
+                    div()
+                        .id("app-search-open-error")
+                        .debug_selector(|| "app-search-open-error".into())
+                        .role(Role::Alert)
+                        .flex_shrink_0()
+                        .px_4()
+                        .py_1p5()
+                        .border_b_1()
+                        .border_color(content(0.08))
+                        .text_size(px(12.))
+                        .text_color(content(0.85))
+                        .child(error),
+                )
+            })
             .child(if self.query.is_empty() {
                 empty_state()
             } else {
@@ -1256,6 +1283,22 @@ impl SearchView {
                             }),
                     ),
             )
+            .when_some(self.open_error.clone(), |d, error| {
+                d.child(
+                    div()
+                        .id("app-search-open-error")
+                        .debug_selector(|| "app-search-open-error".into())
+                        .role(Role::Alert)
+                        .flex_shrink_0()
+                        .px_4()
+                        .py_1p5()
+                        .border_b_1()
+                        .border_color(content(0.08))
+                        .text_size(px(12.))
+                        .text_color(content(0.85))
+                        .child(error),
+                )
+            })
             .child(
                 div()
                     .id("app-search-results")
