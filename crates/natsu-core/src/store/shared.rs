@@ -24,7 +24,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Only the UI handle and configuration exist until a message or explicit
+/// draft is written. The composer itself stays in the live Conversation.
+struct NewChat {
+    summary: Session,
+    settings: Option<Settings>,
+}
+
 pub(super) struct Shared {
+    new_chats: RefCell<HashMap<i64, NewChat>>,
     columns: HashSet<String>,
     ids: RefCell<HashMap<i64, String>>,
     extras: RefCell<BTreeMap<String, String>>,
@@ -298,6 +306,7 @@ impl Store {
             conn,
             path: path.into(),
             shared: Some(Shared {
+                new_chats: RefCell::default(),
                 columns,
                 ids: RefCell::new(HashMap::new()),
                 extras: RefCell::new(extras),
@@ -651,28 +660,100 @@ impl Store {
             }
             return Ok((existing, false));
         }
+        let summary = Self::blank_chat(id, provider, label, cwd);
+        self.insert_chat(&summary)?;
+        Ok((summary, true))
+    }
+
+    fn blank_chat(id: i64, provider: &str, label: &str, cwd: &str) -> Session {
+        Session {
+            id,
+            title: format!("New {label} session"),
+            provider: provider.into(),
+            cwd: cwd.into(),
+            provider_id: None,
+            has_messages: false,
+            updated_at: crate::time::now_ms(),
+            archived: false,
+            pinned: false,
+            work_item: None,
+        }
+    }
+
+    fn insert_chat(&self, chat: &Session) -> Result<(), String> {
+        let original = self.persisted_session_id(chat.id)?;
         let now = crate::time::now_ms().min(i64::MAX as u64) as i64;
-        let title = format!("New {label} session");
         sql(self.conn.execute("INSERT INTO sessions(id,cwd,harness,model,model_settings,runtime_mode,title,blocks_json,created_at,updated_at)
             VALUES(?1,?2,?3,?4,'{}','supervised',?5,'[]',?6,?6)",
-            params![original,cwd,provider,format!("{provider}:default"),title,now]))?;
-        Ok((
-            Session {
-                id,
-                title,
-                provider: provider.into(),
-                cwd: cwd.into(),
-                provider_id: None,
-                has_messages: false,
-                updated_at: now as u64,
-                archived: false,
-                pinned: false,
-                work_item: None,
-            },
-            true,
-        ))
+            params![original,chat.cwd,chat.provider,format!("{}:default",chat.provider),chat.title,now]))?;
+        Ok(())
     }
+
+    /// Reserve a stable tab handle without adding a blank chat to desktop history.
+    /// Remote sessions have their own host/outbox lifecycle.
+    pub fn new_chat(&self, provider: &str, cwd: &str) -> Result<Session, String> {
+        let Some(shared) = &self.shared else {
+            return self.create(provider, cwd);
+        };
+        if cwd.starts_with("remote://") {
+            return self.create(provider, cwd);
+        }
+        self.shared_writable()?;
+        let label = crate::provider::Kind::parse(provider)
+            .ok_or_else(|| format!("Unknown provider: {provider}"))?
+            .label();
+        let id = self.shared_register(&crate::accounts::request_id())?;
+        let summary = Self::blank_chat(id, provider, label, cwd);
+        shared.new_chats.borrow_mut().insert(
+            id,
+            NewChat {
+                summary: summary.clone(),
+                settings: None,
+            },
+        );
+        Ok(summary)
+    }
+
+    fn new_chats(&self) -> &RefCell<HashMap<i64, NewChat>> {
+        &self.shared.as_ref().unwrap().new_chats
+    }
+
+    /// Run inside the first transcript/queue transaction. Leave the reservation
+    /// intact until commit so a failed write can be retried under the same ID.
+    fn insert_new_chat(&self, id: i64) -> Result<(), String> {
+        let chats = self.new_chats().borrow();
+        if let Some(chat) = chats.get(&id) {
+            self.insert_chat(&chat.summary)?;
+        }
+        Ok(())
+    }
+
+    fn commit_chat_write(&self, id: i64, tx: rusqlite::Transaction<'_>) -> Result<(), String> {
+        if let Some(settings) = self
+            .new_chats()
+            .borrow()
+            .get(&id)
+            .and_then(|chat| chat.settings.as_ref())
+        {
+            self.shared_save_agent_preferences(id, settings)?;
+        }
+        sql(tx.commit())?;
+        self.new_chats().borrow_mut().remove(&id);
+        Ok(())
+    }
+
+    pub(super) fn shared_title(&self, id: i64, title: &str) -> Result<(), String> {
+        if let Some(chat) = self.new_chats().borrow_mut().get_mut(&id) {
+            chat.summary.title = title.into();
+            return Ok(());
+        }
+        self.shared_patch(id, &[("title", json!(title))])
+    }
+
     pub(super) fn shared_agent(&self, id: i64) -> Result<Option<Settings>, String> {
+        if let Some(chat) = self.new_chats().borrow().get(&id) {
+            return Ok(chat.settings.clone());
+        }
         let fields = ["harness", "model", "model_settings", "runtime_mode"]
             .into_iter()
             .map(str::to_owned)
@@ -828,6 +909,10 @@ impl Store {
         Ok(Some(settings))
     }
     pub(super) fn shared_save_agent(&self, id: i64, settings: &Settings) -> Result<(), String> {
+        if let Some(chat) = self.new_chats().borrow_mut().get_mut(&id) {
+            chat.settings = Some(settings.clone());
+            return Ok(());
+        }
         self.shared_save_turns(id, &settings.turns)?;
         self.shared_save_agent_preferences(id, settings)
     }
@@ -1014,6 +1099,9 @@ impl Store {
         Ok(())
     }
     pub(super) fn shared_context(&self, id: i64) -> Result<Option<Usage>, String> {
+        if self.new_chats().borrow().contains_key(&id) {
+            return Ok(None);
+        }
         let fields = format!(
             "{},{}",
             self.shared_field("context_used", "NULL"),
@@ -1045,6 +1133,9 @@ impl Store {
         }
     }
     pub(super) fn shared_load(&self, id: i64) -> Result<Transcript, String> {
+        if self.new_chats().borrow().contains_key(&id) {
+            return Ok(Transcript::default());
+        }
         let original = self.persisted_session_id(id)?;
         if let Some(from) = self.shared_window(id, &original)? {
             // Project one source block at a time. A long Mono must not retain
@@ -1242,6 +1333,7 @@ impl Store {
     ) -> Result<(), String> {
         self.shared_writable()?;
         let tx = sql(self.conn.unchecked_transaction())?;
+        self.insert_new_chat(id)?;
         let current = self.shared_blocks(id)?;
         if self
             .shared
@@ -1284,7 +1376,7 @@ impl Store {
         if !rows.is_empty() {
             self.shared_patch(id, &[("updated_at", json!(crate::time::now_ms()))])?;
         }
-        sql(tx.commit())?;
+        self.commit_chat_write(id, tx)?;
         if let Some(queue) = next_queue {
             self.shared
                 .as_ref()
@@ -1313,6 +1405,10 @@ impl Store {
         Ok(())
     }
     pub(super) fn shared_change_provider(&self, id: i64, provider: &str) -> Result<(), String> {
+        if let Some(chat) = self.new_chats().borrow_mut().get_mut(&id) {
+            chat.summary.provider = provider.into();
+            return Ok(());
+        }
         self.shared_writable()?;
         sql(self.conn.execute(
             "UPDATE sessions SET harness=?2,provider_session_id=NULL WHERE id=?1 AND harness<>?2",
@@ -1326,6 +1422,13 @@ impl Store {
         expected: &str,
         title: &str,
     ) -> Result<bool, String> {
+        if let Some(chat) = self.new_chats().borrow_mut().get_mut(&id) {
+            if chat.summary.title != expected {
+                return Ok(false);
+            }
+            chat.summary.title = title.into();
+            return Ok(true);
+        }
         self.shared_writable()?;
         sql(self.conn.execute(
             "UPDATE sessions SET title=?3 WHERE id=?1 AND title=?2",
@@ -1603,6 +1706,7 @@ impl Store {
         shared.snapshots.borrow_mut().remove(&id);
         shared.windows.borrow_mut().remove(&id);
         shared.queues.borrow_mut().remove(&id);
+        shared.new_chats.borrow_mut().remove(&id);
         shared.ids.borrow_mut().remove(&id);
         self.shared_forget_settings(id)
     }
@@ -1765,6 +1869,9 @@ impl Store {
         }
     }
     pub(crate) fn shared_follow_ups(&self, id: i64) -> Result<crate::follow_up::State, String> {
+        if self.new_chats().borrow().contains_key(&id) {
+            return Ok(Default::default());
+        }
         let fields = format!(
             "{},{}",
             self.shared_field("queued_messages_json", "'[]'"),
@@ -1812,6 +1919,7 @@ impl Store {
             return Ok(());
         }
         let tx = sql(self.conn.unchecked_transaction())?;
+        self.insert_new_chat(id)?;
         let fields = self.shared_field("queued_messages_json", "'[]'");
         let raw: String = sql(self.conn.query_row(
             &format!("SELECT {fields} FROM sessions WHERE id=?1"),
@@ -1885,7 +1993,7 @@ impl Store {
             blocks.insert(at, value);
         }
         self.shared_store_blocks(id, &blocks)?;
-        sql(tx.commit())?;
+        self.commit_chat_write(id, tx)?;
         self.shared
             .as_ref()
             .unwrap()

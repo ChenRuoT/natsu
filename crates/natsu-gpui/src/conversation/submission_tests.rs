@@ -313,3 +313,44 @@ fn stopping_before_the_worker_runs_keeps_the_optimistic_message(cx: &mut TestApp
             .unwrap();
     }
 }
+
+#[gpui::test]
+fn new_chat_first_send_commits_once_even_when_provider_start_fails(cx: &mut TestAppContext) {
+    let store = Store::open_natsu(Path::new(":memory:")).unwrap();
+    let mut chat = store
+        .new_chat("codex", "/missing/optimistic-send-project")
+        .unwrap();
+    // Same offline failure path as the optimistic submission tests above.
+    chat.provider = "fixture".into();
+    let id = chat.id;
+    let db = Arc::new(Mutex::new(store));
+    let win = cx.update(|cx| {
+        input::bind(cx);
+        cx.open_window(Default::default(), |_, cx| {
+            cx.new(|cx| {
+                let mut view = Conversation::new(chat, db.clone(), cx);
+                view.loaded = true;
+                view
+            })
+        })
+        .unwrap()
+    });
+    win.update(cx, |view, _, cx| {
+        view.input
+            .update(cx, |input, cx| input.set_text("first prompt".into(), cx));
+        view.attachments.push("/missing/new-chat.png".into());
+        view.send(cx);
+        assert!(view.busy);
+        assert!(locked(&db).unwrap().sessions().unwrap().is_empty());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let store = locked(&db).unwrap();
+    let sessions = store.sessions().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, id);
+    let history = store.load(id).unwrap();
+    assert_eq!(history.rows.iter().filter(|row| row.is_prompt()).count(), 1);
+    assert_eq!(history.rows[0].text, "first prompt");
+    assert!(history.rows.iter().any(|row| row.role == attachments::ROLE));
+}

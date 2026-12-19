@@ -839,7 +839,7 @@ impl Shell {
                             },
                         )
                         .on_click(cx.listener(move |this, _, window, cx| match label {
-                            "New" => this.new_chat(cx),
+                            "New" => this.new_chat(window, cx),
                             "Inbox" => this.open_inbox(window, cx),
                             "Notes" => this.open_notes(window, cx),
                             "Automations" => this.open_automations(window, cx),

@@ -25,6 +25,53 @@ impl Metadata<'_> {
 }
 
 impl Shell {
+    /// New returns to the live editor, including its cursor, IME state and
+    /// attachments. Prefer unfinished work over an unused default tab.
+    pub(super) fn new_chat_composer(
+        &self,
+        choice: &super::new_chat_choice::NewChatChoice,
+        cx: &App,
+    ) -> Option<i64> {
+        let copy = natsu_core::files::path_key(self.working_copy());
+        let mut empty = None;
+        for &id in &self.order {
+            let Some(view) = self.sessions.get(&id) else {
+                continue;
+            };
+            let chat = view.read(cx);
+            if chat.summary.cwd != self.workspace.project
+                || chat.summary.has_messages
+                || chat.summary.archived
+                || chat.busy
+                || chat.has_saved_draft()
+                || chat.settings.mono.is_some()
+                || chat.settings.worktree_removed
+                || self.deleting.contains(&id)
+                || self.sidebar_hidden_sessions.contains(&id)
+                || self.orchestration_worker(id)
+                || self.is_detached(id)
+                || natsu_core::files::path_key(self.session_working_copy(id, cx)) != copy
+            {
+                continue;
+            }
+            if chat.has_unsent_input(cx) {
+                return Some(id);
+            }
+            if chat.summary.provider == choice.kind.id()
+                && chat.settings.model == choice.model
+                && !self.workspace.layouts.contains_key(&id)
+                && self
+                    .workspace
+                    .reviews
+                    .get(&id)
+                    .is_none_or(|r| r.tabs.is_empty())
+            {
+                empty.get_or_insert(id);
+            }
+        }
+        empty
+    }
+
     pub(super) fn session_metadata<'a>(&'a self, id: i64, cx: &'a App) -> Metadata<'a> {
         let live = self.sessions.get(&id).map(|view| view.read(cx));
         Metadata {
@@ -141,6 +188,7 @@ impl NewSessionDefaults {
         store: &natsu_core::store::Store,
         cwd: &str,
         worktree_cwd: Option<String>,
+        defer: bool,
     ) -> Result<(Session, natsu_core::agent::Settings), String> {
         let Self {
             kind,
@@ -149,7 +197,11 @@ impl NewSessionDefaults {
             access,
             effort,
         } = self;
-        let summary = store.create(kind.id(), cwd)?;
+        let summary = if defer {
+            store.new_chat(kind.id(), cwd)?
+        } else {
+            store.create(kind.id(), cwd)?
+        };
         let mut settings = new_session_settings(
             store
                 .desktop_preferences()
