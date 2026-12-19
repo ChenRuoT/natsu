@@ -539,6 +539,35 @@ fn inline_selected(
         child
     }
 }
+fn closing_mark(c: char) -> bool {
+    "，。！？、；：）】》〉」』〕”’…".contains(c)
+}
+
+// Flex can wrap between boxes but not within a box beside a code chip.
+// Split at phrase boundaries, keeping consecutive closing marks together.
+// Only the last phrase advances the whitespace-based streaming fade.
+fn inline_parts(text: &str) -> impl Iterator<Item = (&str, bool)> {
+    text.split_inclusive(char::is_whitespace)
+        .flat_map(|mut rest| {
+            std::iter::from_fn(move || {
+                if rest.is_empty() {
+                    return None;
+                }
+                let end = rest.find(closing_mark).map_or(rest.len(), |start| {
+                    let tail = rest[start..].trim_start_matches(closing_mark);
+                    if tail.trim().is_empty() {
+                        rest.len()
+                    } else {
+                        rest.len() - tail.len()
+                    }
+                });
+                let (part, tail) = rest.split_at(end);
+                rest = tail;
+                Some((part, rest.is_empty()))
+            })
+        })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn rich_inline(
     runs: &[InlineRun],
@@ -628,14 +657,16 @@ fn rich_inline(
             offset += run.text.len();
             continue;
         }
-        for (part_ix, part) in run.text.split_inclusive(char::is_whitespace).enumerate() {
+        for (part_ix, (part, last)) in inline_parts(&run.text).enumerate() {
             let text = part.trim_end_matches(char::is_whitespace);
             if !text.is_empty() {
                 let alpha = if style.link.is_some() || style.math {
                     1.
                 } else {
                     let value = fade.map_or(1., |fade| fade.opacity(word));
-                    word += 1;
+                    if last {
+                        word += 1;
+                    }
                     value
                 };
                 let color = if style.link.is_some() {
@@ -680,34 +711,53 @@ fn rich_inline(
                 } else {
                     child
                 };
-                children.push(
-                    div()
-                        .id(SharedString::from(format!("{id}-{run_ix}-{part_ix}")))
-                        .debug_selector(move || format!("rich-prose-{run_ix}-{part_ix}"))
-                        .max_w_full()
-                        .text_size(px(font_size))
-                        .line_height(px(24.))
-                        .opacity(alpha)
-                        .when_some(link.clone(), |d, url| {
-                            d.cursor(gpui::CursorStyle::PointingHand)
-                                .tooltip(move |_, cx| cx.new(|_| LinkTip(url.clone())).into())
-                        })
-                        .child(child)
-                        .on_click(move |event, window, cx| {
-                            if let Some(url) = &link
-                                && activate_link(event, clicked_selection.as_ref())
-                            {
-                                open_link(url, window, cx);
-                            }
-                        })
-                        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                            if let Some(url) = &menu_link {
-                                link_menu(url, event.position, window, cx);
-                                cx.stop_propagation();
-                            }
-                        })
-                        .into_any_element(),
-                );
+                let prose = div()
+                    .id(SharedString::from(format!("{id}-{run_ix}-{part_ix}")))
+                    .debug_selector(move || format!("rich-prose-{run_ix}-{part_ix}"))
+                    .max_w_full()
+                    .text_size(px(font_size))
+                    .line_height(px(24.))
+                    .opacity(alpha)
+                    .when_some(link.clone(), |d, url| {
+                        d.cursor(gpui::CursorStyle::PointingHand)
+                            .tooltip(move |_, cx| cx.new(|_| LinkTip(url.clone())).into())
+                    })
+                    .child(child)
+                    .on_click(move |event, window, cx| {
+                        if let Some(url) = &link
+                            && activate_link(event, clicked_selection.as_ref())
+                        {
+                            open_link(url, window, cx);
+                        }
+                    })
+                    .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                        if let Some(url) = &menu_link {
+                            link_menu(url, event.position, window, cx);
+                            cx.stop_propagation();
+                        }
+                    })
+                    .into_any_element();
+                if part_ix == 0
+                    && run_ix > 0
+                    && runs[run_ix - 1].style.code
+                    && text.starts_with(closing_mark)
+                    && let Some(code) = children.pop()
+                {
+                    // Keep punctuation outside the code link and selection range.
+                    // A full-width chip may still wrap inside this group.
+                    children.push(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .max_w_full()
+                            .items_center()
+                            .child(code)
+                            .child(prose)
+                            .into_any_element(),
+                    );
+                } else {
+                    children.push(prose);
+                }
             }
             offset += part.len();
             if part.ends_with('\n') {
@@ -1294,6 +1344,111 @@ mod rich_wrap_tests {
             assert_eq!(prose.top(), code.top(), "{prose:?} beside {code:?}");
             assert_eq!(prose.bottom(), code.bottom(), "{prose:?} beside {code:?}");
         }
+    }
+
+    #[test]
+    fn inline_phrases_preserve_byte_offsets_and_streaming_words() {
+        let text = "也就是说，完成了。” 次の文、確認。\nEnglish path/file.rs ";
+        let parts: Vec<_> = inline_parts(text).collect();
+        assert_eq!(parts[0], ("也就是说，", false));
+        assert_eq!(parts[1], ("完成了。” ", true));
+        assert_eq!(parts[2], ("次の文、", false));
+        assert_eq!(
+            parts.iter().map(|(part, _)| *part).collect::<String>(),
+            text
+        );
+        assert_eq!(
+            parts.iter().filter(|(_, last)| *last).count(),
+            text.split_whitespace().count()
+        );
+        assert_eq!(
+            inline_parts("plain words").collect::<Vec<_>>(),
+            [("plain ", true), ("words", true)]
+        );
+    }
+
+    struct Punctuated(bool);
+    impl gpui::Render for Punctuated {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let runs = vec![
+                InlineRun {
+                    text: if self.0 {
+                        "第一行有一段很长的话，"
+                    } else {
+                        "第一行有一段很长的话，第二段。"
+                    }
+                    .into(),
+                    style: InlineStyle::default(),
+                },
+                InlineRun {
+                    text: "x".into(),
+                    style: InlineStyle {
+                        code: true,
+                        ..Default::default()
+                    },
+                },
+                InlineRun {
+                    text: "，再试，后面有更多的文字，测试换行。".into(),
+                    style: InlineStyle::default(),
+                },
+            ];
+            div()
+                .w(px(if self.0 { 135. } else { 140. }))
+                .child(rich_inline(
+                    &runs,
+                    "punctuated".into(),
+                    Tone::Normal,
+                    None,
+                    Instant::now(),
+                    0,
+                    10. / 0.6,
+                    None,
+                ))
+        }
+    }
+
+    #[gpui::test]
+    fn chinese_phrases_share_lines_with_code_and_keep_closing_marks(cx: &mut TestAppContext) {
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| cx.new(|_| Punctuated(false)))
+                .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        for zoom in [1., 1.1] {
+            window
+                .update(visual, |_, w, cx| w.set_content_zoom(zoom, cx))
+                .unwrap();
+            visual.run_until_parked();
+            visual.refresh().unwrap();
+            let code = visual.debug_bounds("rich-code-1").unwrap();
+            let punctuation = visual.debug_bounds("rich-prose-2-0").unwrap();
+            assert_eq!(punctuation.top(), code.top());
+            assert_eq!(
+                visual.debug_bounds("rich-prose-0-1").unwrap().top(),
+                code.top()
+            );
+            assert_eq!(
+                visual.debug_bounds("rich-prose-2-1").unwrap().top(),
+                code.top()
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn code_moves_with_its_comma_when_only_the_chip_would_fit(cx: &mut TestAppContext) {
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| cx.new(|_| Punctuated(true)))
+                .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+        let code = visual.debug_bounds("rich-code-1").unwrap();
+        assert!(code.top() > visual.debug_bounds("rich-prose-0-0").unwrap().top());
+        assert_eq!(
+            code.top(),
+            visual.debug_bounds("rich-prose-2-0").unwrap().top()
+        );
     }
 
     struct Fixture;
