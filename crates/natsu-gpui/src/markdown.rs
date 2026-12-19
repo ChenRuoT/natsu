@@ -887,6 +887,7 @@ pub(crate) fn body_selected(
         } => body
             .id(id.clone())
             .overflow_x_scroll()
+            .restrict_scroll_to_axis()
             .rounded_t(px(if *header { 10. } else { 0. }))
             .rounded_b(px(if *last { 10. } else { 0. }))
             .border_1()
@@ -1241,6 +1242,61 @@ mod fence_highlight_tests {
             }
         }
         assert_eq!(Fence::new("javascript", source).language, "javascript");
+    }
+}
+
+#[cfg(test)]
+mod table_scroll_tests {
+    use super::*;
+    use gpui::{Context, TestAppContext};
+
+    struct ScrollTable;
+    impl gpui::Render for ScrollTable {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let tree = crate::markdown_model::parse_full(
+                "| File | Notes |\n| --- | --- |\n| `sample.txt` | value |",
+            );
+            let row = rows(&tree.blocks[0].block).remove(0);
+            div()
+                .id("document")
+                .w(px(240.))
+                .h(px(120.))
+                .overflow_y_scroll()
+                .restrict_scroll_to_axis()
+                .child(body(
+                    &row,
+                    "table".into(),
+                    Tone::Normal,
+                    None,
+                    Instant::now(),
+                ))
+                .child(div().h(px(500.)))
+        }
+    }
+
+    #[gpui::test]
+    fn a_wide_table_only_pans_with_horizontal_input(cx: &mut TestAppContext) {
+        use gpui::{ScrollDelta, ScrollWheelEvent, point};
+        let window = cx.add_window(|_, _| ScrollTable);
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        let mut scroll = |x, y| {
+            visual.simulate_event(ScrollWheelEvent {
+                position: point(px(40.), px(25.)),
+                delta: ScrollDelta::Pixels(point(px(x), px(y))),
+                ..Default::default()
+            });
+            visual.run_until_parked();
+            visual.refresh().unwrap();
+            visual.debug_bounds("rich-code-0").unwrap().origin
+        };
+        let start = scroll(0., 0.);
+        let down = scroll(0., -15.);
+        assert_eq!(down.x, start.x);
+        assert!(down.y < start.y);
+        let across = scroll(-15., 0.);
+        assert!(across.x < down.x);
+        assert_eq!(across.y, down.y);
     }
 }
 
