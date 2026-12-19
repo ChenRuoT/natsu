@@ -1,6 +1,8 @@
 //! React Settings forms and their asynchronous actions.
 use super::widgets::{note, secondary_button};
 use super::*;
+use natsu_core::accounts::Profile;
+use natsu_core::claude_plugins::Plugin;
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::provider::Kind;
 
@@ -26,6 +28,8 @@ pub(super) struct Editor {
     pub error: Option<String>,
     pub editing: bool,
     pub inspection: Option<natsu_core::cli::Inspection>,
+    plugins: Option<(Profile, Vec<Plugin>)>,
+    pending_plugin: Option<Plugin>,
     previous: Option<FocusHandle>,
     _subscriptions: Vec<Subscription>,
 }
@@ -118,6 +122,8 @@ impl SettingsView {
             error: None,
             editing: false,
             inspection: None,
+            plugins: None,
+            pending_plugin: None,
             previous,
             _subscriptions: subscriptions,
         });
@@ -137,6 +143,154 @@ impl SettingsView {
         self.select_open = None;
         cx.notify();
     }
+    fn plugin_profile(&self, cx: &gpui::App) -> Option<Profile> {
+        if self.ctx.cwd.starts_with("remote://") || self.provider_scope.starts_with("remote://") {
+            return None;
+        }
+        let project = if self.provider_scope == "global" {
+            ""
+        } else {
+            &self.provider_scope
+        };
+        crate::accounts::get(cx).map(|a| a.read(cx).selected(Kind::Claude, project))
+    }
+
+    fn load_plugins(&mut self, apply: bool, cx: &mut Context<Self>) {
+        let Some(profile) = self.plugin_profile(cx) else {
+            return;
+        };
+        let Some(editor) = &mut self.management else {
+            return;
+        };
+        if editor.busy || editor.editing || !matches!(editor.target, Target::Cli(Kind::Claude)) {
+            return;
+        }
+        let Some(binary) = editor.inspection.as_ref().map(|i| i.path.clone()) else {
+            return;
+        };
+        let change = editor.pending_plugin.take();
+        if apply
+            && (change.is_none() || !editor.plugins.as_ref().is_some_and(|(p, _)| p == &profile))
+        {
+            return;
+        }
+        editor.busy = true;
+        editor.error = None;
+        editor.plugins = None;
+        let generation = self.management_generation;
+        let work = cx.background_executor().spawn(async move {
+            let result = natsu_core::claude_plugins::manage(
+                &binary,
+                &profile,
+                if apply { change.as_ref() } else { None },
+            );
+            (profile, result)
+        });
+        cx.spawn(async move |this, cx| {
+            let (profile, result) = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.management_generation != generation {
+                    return;
+                }
+                if let Some(editor) = &mut this.management {
+                    editor.busy = false;
+                    match result {
+                        Ok(plugins) => editor.plugins = Some((profile, plugins)),
+                        Err(error) => editor.error = Some(error),
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn plugin_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(profile) = self.plugin_profile(cx) else {
+            return note(tr("Plugin changes require a local Claude account."));
+        };
+        let Some(editor) = &self.management else {
+            return div().into_any_element();
+        };
+        let mut panel = div().flex().flex_col().gap_1().text_size(px(11.));
+        let refresh = secondary_button(
+            "claude-plugins",
+            tr("Inspect installed plugins"),
+            false,
+            editor.busy,
+        )
+        .child(tr("Inspect installed plugins"))
+        .on_click(cx.listener(|this, _, _, cx| this.load_plugins(false, cx)));
+        panel = panel.child(refresh);
+        let Some((_, plugins)) = editor.plugins.as_ref().filter(|(p, _)| p == &profile) else {
+            return panel.into_any_element();
+        };
+        let Ok(home) = profile.home(Kind::Claude) else {
+            return panel.into_any_element();
+        };
+        panel = panel.child(tr_fmt("User settings · {path}", &[("path",&home.display())]))
+            .child(tr("Changes affect all projects using this account. Start a new session to check loading."));
+        if !self.prefs.claude_hooks {
+            panel = panel.child(tr("Natsu disables Claude hooks."));
+        }
+        if plugins.is_empty() {
+            panel = panel.child(tr("No installed plugins."));
+        }
+        let mut list = div()
+            .id("claude-plugins-scroll")
+            .max_h(px(156.))
+            .overflow_y_scroll();
+        for (ix, plugin) in plugins.iter().enumerate() {
+            let mut row = div().flex().gap_2().items_center().py_1().child(
+                div().flex_1().min_w_0().child(plugin.id.clone()).child(
+                    div().text_color(content(0.6)).child(format!(
+                        "{} · {}",
+                        plugin.scope,
+                        if plugin.enabled {
+                            tr("Enabled")
+                        } else {
+                            tr("Disabled")
+                        }
+                    )),
+                ),
+            );
+            if plugin.editable() && plugins.iter().filter(|p| p.id == plugin.id).count() == 1 {
+                let pending = editor.pending_plugin.as_ref() == Some(plugin);
+                let label = match (pending, plugin.enabled) {
+                    (false, true) => tr("Disable"),
+                    (false, false) => tr("Enable"),
+                    (true, true) => tr("Confirm disable"),
+                    (true, false) => tr("Confirm enable"),
+                };
+                let plugin = plugin.clone();
+                row = row.child(
+                    secondary_button(("plugin-action", ix), label, pending, false)
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if pending {
+                                if this
+                                    .management
+                                    .as_ref()
+                                    .and_then(|e| e.pending_plugin.as_ref())
+                                    == Some(&plugin)
+                                {
+                                    this.load_plugins(true, cx);
+                                }
+                            } else if let Some(editor) = &mut this.management {
+                                editor.pending_plugin = Some(plugin.clone());
+                                cx.notify();
+                            }
+                        })),
+                );
+            } else {
+                row = row.child(tr("Read only"));
+            }
+            list = list.child(row);
+        }
+        panel.child(list).into_any_element()
+    }
+
     fn inspect_cli(&mut self, kind: Kind, save: bool, cx: &mut Context<Self>) {
         let Some(editor) = &mut self.management else {
             return;
@@ -701,6 +855,18 @@ impl SettingsView {
                                 cx.notify();
                             })),
                     );
+                if kind == Kind::Claude
+                    && self
+                        .management
+                        .as_ref()
+                        .is_some_and(|editor| editor.inspection.is_some())
+                    && natsu_core::cli::configured(kind)
+                        .as_ref()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        == self.prefs.binary_paths.get(kind.id()).cloned()
+                {
+                    rows.push(self.plugin_panel(cx));
+                }
                 rows.push(actions.into_any_element());
                 return div()
                     .flex()
