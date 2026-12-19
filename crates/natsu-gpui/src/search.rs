@@ -669,6 +669,9 @@ impl SearchView {
         child
     }
     fn cycle_scope(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.input.read(cx).is_composing() {
+            return;
+        }
         let ix = Scope::ALL
             .iter()
             .position(|(s, _)| *s == self.scope)
@@ -796,6 +799,45 @@ impl Render for SearchView {
     }
 }
 impl SearchView {
+    // Both layouts receive the workspace's Tab bindings as focus actions.
+    fn search_root(cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id("app-search")
+            .key_context("Workspace")
+            .debug_selector(|| "app-search".into())
+            .aria_label(tr("Search"))
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .text_color(content(1.))
+            .capture_action(cx.listener(|this, _: &input::Down, _, cx| {
+                this.step(1, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|this, _: &input::Up, _, cx| {
+                this.step(-1, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|this, _: &input::Submit, _, cx| {
+                this.pick(this.active, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|this, _: &crate::shell::FocusNext, _, cx| {
+                this.cycle_scope(1, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|this, _: &crate::shell::FocusPrevious, _, cx| {
+                this.cycle_scope(-1, cx);
+                cx.stop_propagation();
+            }))
+            .on_action(cx.listener(|this, _: &crate::shell::DismissMenu, _, cx| {
+                if !this.input.read(cx).is_composing() {
+                    cx.emit(Event::Close);
+                }
+                cx.stop_propagation();
+            }))
+    }
+
     fn loading(&self) -> bool {
         self.sessions_loading
             || self.files_loading
@@ -977,35 +1019,9 @@ impl SearchView {
         let loading = self.loading();
         let stroke = content(if self.classic { 0.07 } else { 0.04 });
         let selection = if content(1.).l < 0.5 { 0.06 } else { 0.10 };
-        div()
-            .id("app-search")
-            .key_context("Workspace")
-            .debug_selector(|| "app-search".into())
-            .aria_label(tr("Search"))
+        Self::search_root(cx)
             .size_full()
-            .min_h_0()
             .min_w_0()
-            .flex()
-            .flex_col()
-            .text_color(content(1.))
-            .capture_action(cx.listener(|this, _: &input::Down, _, cx| {
-                this.step(1, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|this, _: &input::Up, _, cx| {
-                this.step(-1, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|this, _: &input::Submit, _, cx| {
-                this.pick(this.active, cx);
-                cx.stop_propagation();
-            }))
-            .on_action(cx.listener(|this, _: &crate::shell::DismissMenu, _, cx| {
-                if !this.input.read(cx).is_composing() {
-                    cx.emit(Event::Close);
-                }
-                cx.stop_propagation();
-            }))
             .child(
                 header
                     .id("app-search-header")
@@ -1157,42 +1173,9 @@ impl SearchView {
         }
         self.hits = hits;
         let loading = self.loading();
-        div()
-            .id("app-search")
-            .key_context("Workspace")
-            .debug_selector(|| "app-search".into())
+        Self::search_root(cx)
             .role(Role::Dialog)
-            .aria_label(tr("Search"))
             .w_full()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .text_color(content(1.))
-            .capture_action(cx.listener(|this, _: &input::Down, _, cx| {
-                this.step(1, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|this, _: &input::Up, _, cx| {
-                this.step(-1, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|this, _: &input::Submit, _, cx| {
-                this.pick(this.active, cx);
-                cx.stop_propagation();
-            }))
-            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                let k = &event.keystroke;
-                if k.key == "tab" && !k.modifiers.platform && !k.modifiers.control {
-                    this.cycle_scope(if k.modifiers.shift { -1 } else { 1 }, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &crate::shell::DismissMenu, _, cx| {
-                if !this.input.read(cx).is_composing() {
-                    cx.emit(Event::Close);
-                }
-                cx.stop_propagation();
-            }))
             .child(
                 div()
                     .id("app-search-header")
@@ -1701,5 +1684,21 @@ mod tests {
         assert!(visual.debug_bounds("app-search-more").is_some());
         assert!(last.bottom() <= status.top());
         assert!(status.top() - last.bottom() <= px(8.));
+        window
+            .update(visual, |view, window, cx| {
+                use gpui::EntityInputHandler;
+                view.input.update(cx, |input, cx| {
+                    input.replace_and_mark_text_in_range(None, "に", Some(1..1), window, cx);
+                });
+            })
+            .unwrap();
+        visual.simulate_keystrokes("tab");
+        window
+            .update(visual, |view, window, cx| {
+                assert!(view.input.read(cx).is_composing());
+                assert!(view.focus_handle(cx).is_focused(window));
+                assert_eq!(view.scope, Scope::All);
+            })
+            .unwrap();
     }
 }
