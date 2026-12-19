@@ -16,6 +16,7 @@ use natsu_core::{
         tasks::{Panel, TaskStatus},
     },
     transcript::{Interjection, Row, attachments::ROLE as ATTACHMENTS},
+    visual::VisualDocument,
 };
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -129,12 +130,10 @@ fn runs(rows: &[Row]) -> Vec<Run> {
     out
 }
 
-fn turns(source: &Source) -> Vec<Turn> {
+fn turns(rows: &[Row], mono: bool) -> Vec<Turn> {
     let mut out: Vec<Turn> = Vec::new();
-    for run in runs(source.rows) {
-        let continues = source.mono.is_some()
-            && !out.is_empty()
-            && desk::mono_continues(source.rows, run.key).is_some();
+    for run in runs(rows) {
+        let continues = mono && !out.is_empty() && desk::mono_continues(rows, run.key).is_some();
         match out.last_mut() {
             Some(turn) if continues => turn.runs.push(run),
             _ => out.push(Turn { runs: vec![run] }),
@@ -146,12 +145,15 @@ fn turns(source: &Source) -> Vec<Turn> {
 /// Every turn's stable ID in order. An ID is its first row's index, which
 /// appends never move.
 pub(crate) fn turn_ids(source: &Source) -> Vec<String> {
-    turns(source).iter().map(Turn::id).collect()
+    turns(source.rows, source.mono.is_some())
+        .iter()
+        .map(Turn::id)
+        .collect()
 }
 
 /// turns[range] as the phone's `Turn` objects.
 pub(crate) fn build(source: &Source, range: std::ops::Range<usize>) -> Vec<Value> {
-    let turns = turns(source);
+    let turns = turns(source.rows, source.mono.is_some());
     let end = range.end.min(turns.len());
     let start = range.start.min(end);
     (start..end)
@@ -324,17 +326,17 @@ fn notice(rows: &[Row], at: usize, end: usize) -> Option<Value> {
             .filter(|note| !note.text.trim().is_empty())
             .map(|note| json!({"type": "notice", "id": id, "text": note.text})),
         "visual" => {
-            let document = serde_json::from_str::<natsu_core::visual::VisualDocument>(&text)
-                .ok()
-                .filter(|document| document.validate().is_ok());
+            let document = visual_document(&text);
             // Drawn inline on the phone from its first render; its source and
             // its handlers stay here.
             if let Some(document) = &document
-                && let Some(tree) = visual_tree(&document.source)
+                && let Ok(revision) = document.revision()
+                && let Some(tree) = visual_tree(&document.source, &revision)
             {
-                return Some(
-                    json!({"type": "visual", "id": id, "title": document.title, "tree": tree}),
-                );
+                return Some(json!({
+                    "type": "visual", "id": id, "title": document.title, "tree": tree,
+                    "documentId": document.id, "revision": revision,
+                }));
             }
             let title = document
                 .map(|document| document.title)
@@ -350,17 +352,77 @@ fn notice(rows: &[Row], at: usize, end: usize) -> Option<Value> {
     }
 }
 
-/// A visual's first render, kept by its source: the phone's transcript is
+fn visual_document(text: &str) -> Option<VisualDocument> {
+    serde_json::from_str::<VisualDocument>(text)
+        .ok()
+        .filter(|doc| doc.validate().is_ok())
+}
+
+/// Only row references and an index cross the wire. Handler IDs and code
+/// cannot be supplied by a paired reader.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct VisualTab {
+    pub conversation_id: String,
+    pub turn_id: String,
+    item_id: String,
+    document_id: String,
+    revision: String,
+    index: usize,
+}
+
+impl VisualTab {
+    pub fn parse(params: &Value) -> Result<Self, String> {
+        serde_json::from_value::<Self>(params.clone())
+            .map_err(|_| "Invalid visual tab request".to_owned())
+    }
+
+    /// Resolve directly in the requested turn without rendering other
+    /// visuals. For a stored page, turn_id is local to that page.
+    pub fn resolve(
+        &self,
+        rows: &[Row],
+        mono: bool,
+        turn_id: &str,
+    ) -> Result<VisualDocument, String> {
+        const STALE: &str = "Visual unavailable or changed. Read the conversation again.";
+        let turn = turns(rows, mono)
+            .into_iter()
+            .find(|turn| turn.id() == turn_id)
+            .ok_or(STALE)?;
+        let (at, end) = turn
+            .runs
+            .iter()
+            .flat_map(|run| messages_in(rows, run.key, run.end))
+            .find(|&(at, _)| rows[at].role == "visual" && self.item_id == format!("r{at}"))
+            .ok_or(STALE)?;
+        let doc = visual_document(&joined(&rows[at..end])).ok_or(STALE)?;
+        if doc.id != self.document_id || doc.revision()? != self.revision {
+            return Err(STALE.into());
+        }
+        Ok(doc)
+    }
+
+    pub fn render(&self, doc: &VisualDocument) -> Result<Value, String> {
+        // A script exception can contain arbitrary program text. Keep it
+        // on the desktop and leave the cached first view intact.
+        let tree = doc
+            .render_tab(self.index)
+            .map_err(|_| "Visual tab unavailable")?;
+        Ok(json!({
+            "conversationId": self.conversation_id, "turnId": self.turn_id, "itemId": self.item_id,
+            "documentId": doc.id, "revision": self.revision, "index": self.index, "tree": tree,
+        }))
+    }
+}
+
+/// A visual's first render, kept by revision: the phone's transcript is
 /// rebuilt on every push while a turn streams, and a render runs script.
-fn visual_tree(source: &str) -> Option<Value> {
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
+fn visual_tree(source: &str, revision: &str) -> Option<Value> {
     use std::sync::{LazyLock, Mutex};
-    static RENDERED: LazyLock<Mutex<HashMap<u64, Option<Value>>>> = LazyLock::new(Default::default);
-    let mut hasher = DefaultHasher::new();
-    source.hash(&mut hasher);
-    let key = hasher.finish();
-    if let Some(tree) = RENDERED.lock().ok()?.get(&key) {
+    static RENDERED: LazyLock<Mutex<HashMap<String, Option<Value>>>> =
+        LazyLock::new(Default::default);
+    if let Some(tree) = RENDERED.lock().ok()?.get(revision) {
         return tree.clone();
     }
     let tree = natsu_core::visual::VisualRuntime::new(source)
@@ -371,7 +433,7 @@ fn visual_tree(source: &str) -> Option<Value> {
     if rendered.len() > 64 {
         rendered.clear();
     }
-    rendered.insert(key, tree.clone());
+    rendered.insert(revision.into(), tree.clone());
     tree
 }
 
@@ -961,6 +1023,118 @@ mod tests {
         assert_eq!(visual["tree"]["kind"], "text");
         assert!(!turns[0].to_string().contains("visual.text"));
     }
+    fn tabbed_row(id: &str, callback: &str) -> Row {
+        let document = VisualDocument {
+            id: id.into(),
+            title: "Orders".into(),
+            source: format!(
+                "let tab=0; return () => visual.column([visual.tabs(['North','South'],tab,i=>{{{callback}}}), visual.stat('Orders',tab?37:12)]);"
+            ),
+        };
+        row("visual", &serde_json::to_string(&document).unwrap())
+    }
+
+    fn tab_params(turn: &Value, visual: &Value) -> Value {
+        json!({
+            "conversationId": "s1", "turnId": turn["id"], "itemId": visual["id"],
+            "documentId": visual["documentId"], "revision": visual["revision"], "index": 1,
+        })
+    }
+
+    #[test]
+    fn visual_tabs_are_scoped_to_the_turn_row_document_and_revision() {
+        let mut rows = vec![
+            row("user", "Compare"),
+            tabbed_row("a", "tab=i"),
+            tabbed_row("b", "tab=i"),
+            row("assistant", "Done"),
+            row("user", "Next"),
+            row("assistant", "Second turn"),
+        ];
+        let info = HashMap::new();
+        let first = all(&source(&rows, &info, false));
+        let items: Vec<_> = first[0]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|v| v["type"] == "visual")
+            .collect();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["title"], items[1]["title"]);
+        assert_eq!(items[0]["documentId"], "a");
+        assert_eq!(items[1]["documentId"], "b");
+        assert_ne!(items[0]["revision"], items[1]["revision"]);
+        let params = tab_params(&first[0], items[1]);
+        let tab = VisualTab::parse(&params).unwrap();
+        let doc = tab.resolve(&rows, false, &tab.turn_id).unwrap();
+        let response = tab.render(&doc).unwrap();
+        assert_eq!(response["tree"]["children"][1]["value"], "37");
+        assert_eq!(response["itemId"], "r2");
+        assert_eq!(response["documentId"], "b");
+        assert_eq!(response["revision"], items[1]["revision"]);
+        assert!(!response.to_string().contains("visual.tabs"));
+        assert!(
+            tab.resolve(&rows, false, first[1]["id"].as_str().unwrap())
+                .is_err()
+        );
+        assert_eq!(all(&source(&rows, &info, false)), first);
+        for (field, value) in [
+            ("itemId", json!("r1")),
+            ("itemId", json!("r3")),
+            ("documentId", json!("a")),
+        ] {
+            let mut wrong = params.clone();
+            wrong[field] = value;
+            let other = VisualTab::parse(&wrong).unwrap();
+            assert!(other.resolve(&rows, false, &other.turn_id).is_err());
+        }
+        rows[2] = tabbed_row("b", "tab=1-i");
+        assert!(tab.resolve(&rows, false, &tab.turn_id).is_err());
+        let other = VisualTab::parse(&tab_params(&first[0], items[0])).unwrap();
+        assert!(other.resolve(&rows, false, &other.turn_id).is_ok());
+    }
+
+    #[test]
+    fn failed_tab_reads_leave_the_original_tree_and_text_intact() {
+        let rows = vec![
+            row("user", "Compare"),
+            tabbed_row("a", "throw new Error('private detail')"),
+            row("assistant", "End of reply"),
+        ];
+        let info = HashMap::new();
+        let source = source(&rows, &info, false);
+        let first = all(&source);
+        let item = first[0]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["type"] == "visual")
+            .unwrap();
+        assert_eq!(item["tree"]["children"][1]["value"], "12");
+        let params = tab_params(&first[0], item);
+        for index in [1, 2] {
+            let mut bad = params.clone();
+            bad["index"] = json!(index);
+            let tab = VisualTab::parse(&bad).unwrap();
+            let doc = tab.resolve(&rows, false, &tab.turn_id).unwrap();
+            assert_eq!(tab.render(&doc).unwrap_err(), "Visual tab unavailable");
+        }
+        for (field, value) in [
+            ("index", json!(-1)),
+            ("handler", json!("h1")),
+            ("source", json!("return 1")),
+        ] {
+            let mut bad = params.clone();
+            bad[field] = value;
+            assert!(VisualTab::parse(&bad).is_err());
+        }
+        let again = all(&source);
+        assert_eq!(again, first);
+        let text = json!(again).to_string();
+        assert!(text.contains("End of reply"));
+        assert!(!text.contains("private detail"));
+    }
+
     fn types(turn: &Value) -> Vec<&str> {
         turn["items"]
             .as_array()
