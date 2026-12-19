@@ -42,6 +42,75 @@ impl Drop for Fixture {
 }
 
 #[test]
+#[ignore = "manual timing of Git captures with many untracked files"]
+fn benchmark_unchanged_turns() {
+    let f = Fixture::new();
+    for n in 0..1600 {
+        f.write(
+            &format!("notes/{n}.md"),
+            &format!("{n}{}", "x".repeat(8192)),
+        );
+    }
+    let index = std::fs::read(f.repo.join(".git/index")).unwrap();
+    for n in 0..4 {
+        let id = format!("turn{n}");
+        let start = std::time::Instant::now();
+        f.store.begin_turn("test", f.cwd(), &id).unwrap();
+        f.store.finish_turn("test", f.cwd(), &id).unwrap();
+        eprintln!("unchanged pair {n}: {:?}", start.elapsed());
+        assert!(f.store.status("test", f.cwd()).unwrap().files.is_empty());
+        assert_eq!(std::fs::read(f.repo.join(".git/index")).unwrap(), index);
+    }
+}
+
+#[test]
+fn cached_index_matches_a_fresh_capture_across_edits_ignores_and_branch_changes() {
+    let f = Fixture::new();
+    let snapshot = |store: &Store| {
+        let oid = store
+            .capture_workspace(&f.repo, "refs/natsu/test-index")
+            .unwrap();
+        run_git(&f.repo, &["rev-parse", &format!("{oid}^{{tree}}")]).unwrap()
+    };
+    let fresh = || snapshot(&Store::new(f.dir.join("fresh")));
+    snapshot(&f.store);
+    assert!(f.store.indexes.lock().unwrap().is_empty());
+    for n in 0..240 {
+        f.write(&format!("notes/file-{n}.md"), "unchanged");
+    }
+    f.write("a.txt", "staged");
+    run_git(&f.repo, &["add", "a.txt"]).unwrap();
+    f.write("a.txt", "before");
+    f.write("notes/a.md", "record");
+    f.write(".gitignore", "notes/b.md\n");
+    let index = std::fs::read(f.repo.join(".git/index")).unwrap();
+    let first = snapshot(&f.store);
+    assert_eq!(snapshot(&f.store), first);
+    assert_eq!(f.store.indexes.lock().unwrap().len(), 1);
+    f.write("a.txt", "edited");
+    f.write("notes/a.md", "change");
+    let changed = snapshot(&f.store);
+    assert_ne!(changed, first);
+    assert_eq!(changed, fresh());
+    f.write(".gitignore", "notes/a.md\n");
+    assert_eq!(snapshot(&f.store), fresh());
+    std::fs::remove_file(f.repo.join("delete.txt")).unwrap();
+    assert_eq!(snapshot(&f.store), fresh());
+    assert_eq!(std::fs::read(f.repo.join(".git/index")).unwrap(), index);
+    f.store.indexes.lock().unwrap()[0].bytes = b"broken".to_vec();
+    f.write("delete.txt", "restored");
+    assert_eq!(snapshot(&f.store), fresh());
+    f.store.indexes.lock().unwrap()[0].bytes = b"broken".to_vec();
+    assert_eq!(snapshot(&f.store), fresh());
+    run_git(&f.repo, &["switch", "-c", "other"]).unwrap();
+    run_git(&f.repo, &["commit", "-m", "commit staged change"]).unwrap();
+    assert_eq!(snapshot(&f.store), fresh());
+    f.write(".gitattributes", "*.txt text eol=lf\n");
+    assert_eq!(snapshot(&f.store), fresh());
+    assert!(f.store.indexes.lock().unwrap().is_empty());
+}
+
+#[test]
 fn records_shell_changes_and_preserves_the_index_head_and_saved_result() {
     let f = Fixture::new();
     f.write("a.txt", "user change\n");
@@ -800,8 +869,14 @@ fn linked_worktrees_have_independent_recordings_and_indexes() {
     let git_dir = run_git(&linked, &["rev-parse", "--absolute-git-dir"]).unwrap();
     let index_path = PathBuf::from(String::from_utf8(git_dir).unwrap().trim()).join("index");
     let index = std::fs::read(&index_path).unwrap();
+    for n in 0..240 {
+        let name = format!("file-{n}.md");
+        f.write(&name, "main");
+        std::fs::write(linked.join(name), "side").unwrap();
+    }
     f.store.begin_turn("main", f.cwd(), "first").unwrap();
     f.store.begin_turn("linked", cwd, "second").unwrap();
+    assert_eq!(f.store.indexes.lock().unwrap().len(), 2);
     f.write("a.txt", "main change\n");
     std::fs::write(linked.join("delete.txt"), "linked change\n").unwrap();
     f.store.finish_turn("main", f.cwd(), "first").unwrap();

@@ -57,6 +57,7 @@ enum FileState {
 pub struct Store {
     root: PathBuf,
     gate: Arc<Mutex<()>>,
+    indexes: Arc<Mutex<Vec<CachedIndex>>>,
 }
 
 static STORE: OnceLock<Store> = OnceLock::new();
@@ -75,6 +76,7 @@ impl Store {
         Self {
             root,
             gate: Arc::new(Mutex::new(())),
+            indexes: Default::default(),
         }
     }
 
@@ -270,7 +272,7 @@ impl Store {
                 run_git(&root, &["update-ref", &reference, before])?;
                 Ok(before.clone())
             } else {
-                let fresh = capture_workspace(&root, &reference)?;
+                let fresh = self.capture_workspace(&root, &reference)?;
                 if carried.files.is_empty() {
                     Ok(fresh)
                 } else {
@@ -301,7 +303,8 @@ impl Store {
             return Ok(());
         };
         if turn.before.is_some() {
-            match capture_workspace(Path::new(&review.cwd), &turn_ref(session_id, id, "after")) {
+            match self.capture_workspace(Path::new(&review.cwd), &turn_ref(session_id, id, "after"))
+            {
                 Ok(oid) => turn.after = Some(oid),
                 Err(error) => turn.error = Some(error),
             }
@@ -946,56 +949,176 @@ impl Drop for PrivateIndex {
     }
 }
 
-fn capture_workspace(root: &Path, reference: &str) -> Result<String, String> {
-    if run_git(root, &["config", "--bool", "core.sparseCheckout"])
-        .ok()
-        .is_some_and(|bytes| bytes.starts_with(b"true"))
-    {
-        return Err("Workspace checkpoints are unavailable for sparse checkouts".into());
+// Keep only disposable Git indexes, never checkpoint contents or the user's
+// index. Memory bounds also keep idle worktrees from accumulating temp files.
+struct CachedIndex {
+    root: String,
+    head: Vec<u8>,
+    paths: Vec<u8>,
+    bytes: Vec<u8>,
+    modified: std::time::SystemTime,
+}
+
+impl CachedIndex {
+    fn matches(&self, listed: &[u8]) -> bool {
+        // Git lists untracked and tracked paths in separate groups. Compare
+        // raw NUL-delimited names, including non-UTF8 paths. A new ignore rule
+        // must not turn a previously untracked file into a tracked one.
+        if self.paths.len() != listed.len() {
+            return false;
+        }
+        let mut paths: Vec<_> = listed
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .collect();
+        paths.sort_unstable();
+        self.paths
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .eq(paths)
     }
-    let index =
-        PrivateIndex(std::env::temp_dir().join(format!("natsu-checkpoint-{}", unique_id())));
-    let run = |args: &[&str]| {
-        checked_output(
-            git_command(root, args)
-                .env("GIT_INDEX_FILE", &index.0)
-                .env("GIT_AUTHOR_NAME", "Natsu")
-                .env("GIT_AUTHOR_EMAIL", "checkpoint@natsu.local")
-                .env("GIT_COMMITTER_NAME", "Natsu")
-                .env("GIT_COMMITTER_EMAIL", "checkpoint@natsu.local"),
-        )
-    };
-    if run_git(root, &["rev-parse", "--verify", "HEAD"]).is_ok() {
-        run(&["read-tree", "HEAD"])?;
-    } else {
-        run(&["read-tree", "--empty"])?;
+
+    fn restore(&self, path: &Path) -> std::io::Result<()> {
+        let mut file = std::fs::File::create(path)?;
+        file.write_all(&self.bytes)?;
+        // Git uses the index timestamp to detect racy same-size edits.
+        file.set_modified(self.modified)
     }
-    let durable = [
-        "-c",
-        "core.fsync=objects,reference",
-        "-c",
-        "core.fsyncMethod=fsync",
-    ];
-    run(&[durable.as_slice(), &["add", "-A", "--", "."]].concat())?;
-    let tree = String::from_utf8(run(&[durable.as_slice(), &["write-tree"]].concat())?)
+}
+
+impl Store {
+    fn capture_workspace(&self, root: &Path, reference: &str) -> Result<String, String> {
+        if run_git(root, &["config", "--bool", "core.sparseCheckout"])
+            .ok()
+            .is_some_and(|bytes| bytes.starts_with(b"true"))
+        {
+            return Err("Workspace checkpoints are unavailable for sparse checkouts".into());
+        }
+        let index =
+            PrivateIndex(std::env::temp_dir().join(format!("natsu-checkpoint-{}", unique_id())));
+        let run = |args: &[&str]| {
+            checked_output(
+                git_command(root, args)
+                    .env("GIT_INDEX_FILE", &index.0)
+                    .env("GIT_AUTHOR_NAME", "Natsu")
+                    .env("GIT_AUTHOR_EMAIL", "checkpoint@natsu.local")
+                    .env("GIT_COMMITTER_NAME", "Natsu")
+                    .env("GIT_COMMITTER_EMAIL", "checkpoint@natsu.local"),
+            )
+        };
+        let head = run_git(root, &["rev-parse", "--verify", "HEAD"]).ok();
+        let seed = || {
+            if let Some(oid) = &head {
+                let oid = std::str::from_utf8(oid).map_err(|e| e.to_string())?;
+                run(&["read-tree", oid.trim()])
+            } else {
+                run(&["read-tree", "--empty"])
+            }
+        };
+        seed()?;
+        let key = path_to_js(root);
+        let cached = self.indexes.lock().ok().and_then(|mut indexes| {
+            let pos = indexes.iter().position(|entry| entry.root == key)?;
+            Some(indexes.remove(pos))
+        });
+        let durable = [
+            "-c",
+            "core.fsync=objects,reference",
+            "-c",
+            "core.fsyncMethod=fsync",
+        ];
+        let stage = || {
+            run(&[durable.as_slice(), &["add", "-A", "--", "."]].concat())?;
+            run(&[durable.as_slice(), &["write-tree"]].concat())
+        };
+        let cached = cached.filter(|entry| {
+            Some(&entry.head) == head.as_ref()
+                && run(&[
+                    "ls-files",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                    "-z",
+                ])
+                .is_ok_and(|listed| entry.matches(&listed))
+        });
+        let tree = if let Some(entry) = cached {
+            entry
+                .restore(&index.0)
+                .map_err(|e| e.to_string())
+                .and_then(|_| stage())
+                .or_else(|_| {
+                    // A corrupt or incompatible cache cannot prevent a clean capture.
+                    let _ = std::fs::remove_file(&index.0);
+                    seed()?;
+                    stage()
+                })?
+        } else {
+            stage()?
+        };
+        let tree = String::from_utf8(tree).map_err(|e| e.to_string())?;
+        let commit = String::from_utf8(run(&[
+            durable.as_slice(),
+            &[
+                "commit-tree",
+                tree.trim(),
+                "-m",
+                "Natsu workspace checkpoint",
+            ],
+        ]
+        .concat())?)
         .map_err(|e| e.to_string())?;
-    let commit = String::from_utf8(run(&[
-        durable.as_slice(),
-        &[
-            "commit-tree",
-            tree.trim(),
-            "-m",
-            "Natsu workspace checkpoint",
-        ],
-    ]
-    .concat())?)
-    .map_err(|e| e.to_string())?;
-    run(&[
-        durable.as_slice(),
-        &["update-ref", reference, commit.trim()],
-    ]
-    .concat())?;
-    Ok(commit.trim().to_string())
+        run(&[
+            durable.as_slice(),
+            &["update-ref", reference, commit.trim()],
+        ]
+        .concat())?;
+        if let Some(head) = head {
+            self.remember_index(key, head, &index.0, run);
+        }
+        Ok(commit.trim().to_string())
+    }
+
+    fn remember_index(
+        &self,
+        root: String,
+        head: Vec<u8>,
+        path: &Path,
+        run: impl Fn(&[&str]) -> Result<Vec<u8>, String>,
+    ) {
+        let Ok(meta) = path.metadata() else { return };
+        // For small workspaces the two ls-files processes cost more than
+        // refreshing the index. Cap retained bytes for large workspaces too.
+        if !(16 * 1024..=8 * 1024 * 1024).contains(&meta.len()) {
+            return;
+        }
+        let Ok(paths) = run(&["ls-files", "--cached", "-z"]) else {
+            return;
+        };
+        if paths.len() > 8 * 1024 * 1024
+            || paths
+                .split(|b| *b == 0)
+                .any(|p| p.rsplit(|b| *b == b'/').next() == Some(b".gitattributes".as_slice()))
+        {
+            return;
+        }
+        let (Ok(bytes), Ok(modified)) = (std::fs::read(path), meta.modified()) else {
+            return;
+        };
+        if let Ok(mut indexes) = self.indexes.lock() {
+            indexes.retain(|entry| entry.root != root);
+            if indexes.len() >= 4 {
+                indexes.remove(0);
+            }
+            indexes.push(CachedIndex {
+                root,
+                head,
+                paths,
+                bytes,
+                modified,
+            });
+        }
+    }
 }
 
 /// Files carried into a new turn's baseline from the turn before it.
