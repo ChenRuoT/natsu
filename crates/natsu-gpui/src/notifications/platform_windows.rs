@@ -33,8 +33,7 @@ use windows_sys::Win32::{
 
 use super::{Notification, Permission, Target, spawned};
 
-const APP_ID: &str = crate::notifications::SHELL_APP_ID;
-const APP_NAME: &str = crate::notifications::SHELL_APP_NAME;
+use crate::taskbar::identity;
 /// Windows PowerShell's AppUserModelID; always registered, so toasts show
 /// (with the wrong branding) when our own ID cannot be used.
 const POWERSHELL_APP_ID: &str =
@@ -59,6 +58,7 @@ struct Shown {
 /// Give the AppUserModelID a display name so Windows shows toasts for an app
 /// without a Start Menu shortcut (what GPUI's own Windows platform does).
 fn register_app_id() {
+    let app = identity();
     let reg = std::env::var_os("SystemRoot")
         .map(|root| {
             std::path::PathBuf::from(root)
@@ -70,9 +70,9 @@ fn register_app_id() {
     command
         .args([
             "add",
-            &format!(r"HKCU\Software\Classes\AppUserModelId\{APP_ID}"),
+            &format!(r"HKCU\Software\Classes\AppUserModelId\{}", app.id),
         ])
-        .args(["/v", "DisplayName", "/t", "REG_SZ", "/d", APP_NAME, "/f"])
+        .args(["/v", "DisplayName", "/t", "REG_SZ", "/d", app.name, "/f"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -106,7 +106,7 @@ pub fn initialize() -> bool {
 
 /// Windows has no prompt; only the Settings toggle (or policy) blocks toasts.
 pub fn permission() -> Receiver<Permission> {
-    spawned(|| match notifier(APP_ID) {
+    spawned(|| match notifier(identity().id) {
         Some((_, Setting::Blocked)) => Permission::Denied,
         _ => Permission::Granted,
     })
@@ -119,7 +119,7 @@ pub fn request_permission() -> Receiver<Permission> {
 pub fn show(notification: Notification) -> Receiver<Result<(), String>> {
     spawned(move || {
         let mut errors = Vec::new();
-        for app_id in [APP_ID, POWERSHELL_APP_ID] {
+        for app_id in [identity().id, POWERSHELL_APP_ID] {
             let Some((notifier, setting)) = notifier(app_id) else {
                 continue;
             };
@@ -282,7 +282,7 @@ pub fn dismiss(tag: &str) {
                 let _ = entry.notifier.Hide(&entry.toast);
                 entry.app_id
             }
-            None => APP_ID,
+            None => identity().id,
         };
         if let Ok(history) = ToastNotificationManager::History() {
             let _ = history.RemoveGroupedTagWithId(

@@ -65,7 +65,6 @@ gpui_apple = { package = "gpui-pre-apple", version = "=0.3.9" }
 objc2 = "0.6"
 block2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSEvent", "NSApplication", "NSDockTile", "NSButton", "NSControl", "NSLayoutAnchor", "NSLayoutConstraint", "NSResponder", "NSView", "NSWindow", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSMenu", "NSMenuItem", "NSImage"] }
-raw-window-handle = "0.6"
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKPreferences", "WKWebsiteDataStore", "WKNavigation", "WKNavigationDelegate", "WKNavigationAction", "block2"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry", "NSData", "NSRange", "NSArray", "NSSet", "NSError", "NSBundle"] }
 objc2-user-notifications = "0.3"
@@ -77,6 +76,7 @@ objc2-user-notifications = "0.3"
 # decommits freed pages after its purge delay, and both platforms then run
 # and profile the same allocator.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
+raw-window-handle = "0.6"
 mimalloc = { version = "0.1", default-features = false, features = ["v2"] }
 
 # Windows platform glue: the tray icon, global hotkey, notification sound and
@@ -84,7 +84,7 @@ mimalloc = { version = "0.1", default-features = false, features = ["v2"] }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Audio", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Registry"] }
 # Dxgi: memory_log reads this process's video memory.
-windows = { version = "0.62", features = ["UI_Notifications", "Data_Xml_Dom", "Foundation", "Win32_Graphics_Dxgi"] }
+windows = { version = "0.62", features = ["UI_Notifications", "Data_Xml_Dom", "Foundation", "Win32_Graphics_Dxgi", "Win32_Storage_EnhancedStorage", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
 
 # Desktop notifications over D-Bus (already resolved for gpui-pre-linux).
 [target.'cfg(target_os = "linux")'.dependencies]
