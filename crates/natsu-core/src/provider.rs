@@ -305,6 +305,7 @@ struct Protocol {
     interrupt_id: Option<String>,
     claude_prompt_sent: bool,
     claude_result_seen: bool,
+    claude_after_compaction: bool,
     claude_usage_limit: Option<crate::usage::Limit>,
     claude_resume_at: Option<Instant>,
     follow_up_ready: bool,
@@ -346,6 +347,7 @@ impl Protocol {
             interrupt_id: None,
             claude_prompt_sent: false,
             claude_result_seen: false,
+            claude_after_compaction: false,
             claude_usage_limit: None,
             claude_resume_at: None,
             follow_up_ready: false,
@@ -501,7 +503,10 @@ impl Protocol {
         if let Some(id) = started_turn {
             events.push(Event::TurnId(id));
         }
-        if self.request.kind == Kind::Claude && v["type"] == "system" {
+        if self.request.kind == Kind::Claude
+            && v["type"] == "system"
+            && v["parent_tool_use_id"].is_null()
+        {
             if v["status"] == "compacting" {
                 self.compaction(None, ToolState::Running, &mut events);
             } else if v["subtype"]
@@ -509,6 +514,15 @@ impl Protocol {
                 .is_some_and(|subtype| subtype.starts_with("compact"))
             {
                 self.compaction(None, ToolState::Completed, &mut events);
+                if v["subtype"] == "compact_boundary" {
+                    self.claude_after_compaction = true;
+                    if let Some(used) = v["compact_metadata"]["post_tokens"].as_u64() {
+                        events.push(Event::Context {
+                            used: Some(used),
+                            window: None,
+                        });
+                    }
+                }
             }
         }
         if let Some(commands) = self.command_updates(&v) {
@@ -520,6 +534,7 @@ impl Protocol {
         if self.compact
             && self.request.kind == Kind::Claude
             && v["type"] == "system"
+            && v["parent_tool_use_id"].is_null()
             && v["subtype"]
                 .as_str()
                 .is_some_and(|s| s.starts_with("compact"))
@@ -896,6 +911,7 @@ impl Protocol {
                         if v["parent_tool_use_id"].is_null() {
                             if let Some(used) = crate::context::claude_used(&v["message"]["usage"])
                             {
+                                self.claude_after_compaction = false;
                                 events.push(Event::Context {
                                     used: Some(used),
                                     window: None,
@@ -983,11 +999,22 @@ impl Protocol {
                         if metrics.reported() {
                             events.push(Event::Metrics(metrics));
                         }
-                        let last = v["usage"]["iterations"]
-                            .as_array()
-                            .and_then(|iterations| iterations.last())
-                            .unwrap_or(&v["usage"]);
-                        let used = crate::context::claude_used(last);
+                        // The summary bills the pre-compaction calls. Only a new
+                        // main-session sample may replace the boundary reading.
+                        let used = if self.claude_after_compaction {
+                            None
+                        } else {
+                            usage["iterations"]
+                                .as_array()
+                                .and_then(|calls| {
+                                    calls.iter().rev().find_map(crate::context::claude_used)
+                                })
+                                .or_else(|| {
+                                    (v["num_turns"] == 1)
+                                        .then(|| crate::context::claude_used(usage))
+                                        .flatten()
+                                })
+                        };
                         let window = v["modelUsage"]
                             .as_object()
                             .into_iter()
@@ -2073,6 +2100,89 @@ mod tests {
             window: Some(200000)
         }));
     }
+    #[test]
+    fn claude_compaction_keeps_post_tokens_through_summary() {
+        for manual in [false, true] {
+            let mut p = protocol(Kind::Claude);
+            p.compact = manual;
+            let boundary = json!({"type":"system","subtype":"compact_boundary","compact_metadata":{
+                "trigger":if manual {"manual"} else {"auto"}, "pre_tokens":140000,"post_tokens":6000
+            }});
+            let events = p.frame(boundary, &mut Vec::new()).unwrap();
+            assert!(events.contains(&Event::Context {
+                used: Some(6000),
+                window: None
+            }));
+            let events = p.frame(json!({"type":"result","num_turns":1,
+                "usage":{"input_tokens":139000,"output_tokens":1000,"iterations":[{"input_tokens":139000}]},
+                "modelUsage":{"model":{"contextWindow":200000}}}), &mut Vec::new()).unwrap();
+            assert!(events.contains(&Event::Context {
+                used: None,
+                window: Some(200000)
+            }));
+            assert!(events.iter().any(|e| matches!(e, Event::Metrics(m) if m.input_tokens==139000 && m.output_tokens==1000)));
+            let events = p.frame(json!({"type":"assistant","message":{"content":[],"usage":{"input_tokens":7000}}}), &mut Vec::new()).unwrap();
+            assert!(events.contains(&Event::Context {
+                used: Some(7000),
+                window: None
+            }));
+        }
+    }
+
+    #[test]
+    fn claude_ignores_child_compaction_and_missing_context_samples() {
+        let mut p = protocol(Kind::Claude);
+        for frame in [
+            json!({"type":"system","subtype":"compact_boundary","parent_tool_use_id":"child","compact_metadata":{"post_tokens":6000}}),
+            json!({"type":"system","subtype":"compact_boundary","compact_metadata":{"pre_tokens":150000}}),
+            json!({"type":"result","num_turns":1,"usage":{"input_tokens":150000}}),
+        ] {
+            let events = p.frame(frame, &mut Vec::new()).unwrap();
+            assert!(!events
+                .iter()
+                .any(|e| matches!(e, Event::Context { used: Some(_), .. })));
+        }
+    }
+
+    #[test]
+    fn claude_context_does_not_sum_multiple_calls() {
+        let mut p = protocol(Kind::Claude);
+        p.frame(
+            json!({"type":"assistant","message":{"content":[],"usage":{"input_tokens":8000}}}),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        let events = p.frame(json!({"type":"result","num_turns":3,"usage":{"input_tokens":90000,"iterations":[]}}), &mut Vec::new()).unwrap();
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, Event::Context { used: Some(_), .. })));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, Event::Metrics(m) if m.input_tokens==90000)));
+        for (usage, expected) in [
+            (
+                json!({"input_tokens":90000,"iterations":[{"input_tokens":600},{"input_tokens":700,"output_tokens":20},{}]}),
+                720,
+            ),
+            (
+                json!({"input_tokens":1000,"cache_read_input_tokens":100}),
+                1100,
+            ),
+        ] {
+            let mut p = protocol(Kind::Claude);
+            let events = p
+                .frame(
+                    json!({"type":"result","num_turns":1,"usage":usage}),
+                    &mut Vec::new(),
+                )
+                .unwrap();
+            assert!(events.contains(&Event::Context {
+                used: Some(expected),
+                window: None
+            }));
+        }
+    }
+
     #[test]
     fn claude_replayed_task_notification_result_does_not_end_the_turn() {
         let mut claude = protocol(Kind::Claude);
