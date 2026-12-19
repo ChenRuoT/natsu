@@ -19,6 +19,33 @@ fn axis() -> Label {
     Label::mono(10., content(0.45))
 }
 
+fn fit_label(font: &Label, text: &str, room: f32, window: &mut Window) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    if text.is_empty() || font.measure(text, window) <= room {
+        return text.to_owned();
+    }
+    if font.measure("…", window) > room {
+        return String::new();
+    }
+    // Search grapheme boundaries, measuring the ellipsis together with the
+    // prefix so kerning, font fallback and combining characters are respected.
+    let ends = text
+        .grapheme_indices(true)
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    let fit =
+        ends.partition_point(|&end| font.measure(&format!("{}…", &text[..end]), window) <= room);
+
+    format!("{}…", &text[..ends[fit.saturating_sub(1)]])
+}
+
+fn ring_width(inner: f32, offset: f32) -> f32 {
+    // Chord at the edge of the text furthest from the centre, clear of ink.
+    2. * ((inner - CELL).max(0.).powi(2) - (offset + 8.).powi(2))
+        .max(0.)
+        .sqrt()
+}
+
 fn faint(color: Hsla, alpha: f32) -> Hsla {
     let mut c = color;
     c.a = alpha;
@@ -171,11 +198,18 @@ fn cartesian(
             cx,
         );
     }
-    let stride = (count as f32 / (plot_w / 72.).floor().max(1.))
+    // Show short ticks more densely, without dropping more long names
+    // than the previous 72 px spacing did.
+    let spacing = labels
+        .iter()
+        .map(|label| axis().measure(label, window) + 4.)
+        .fold(4., f32::max)
+        .min(72.);
+    let stride = (count as f32 / (plot_w / spacing).floor().max(1.))
         .ceil()
         .max(1.) as usize;
     for (i, label) in labels.iter().enumerate().step_by(stride) {
-        let align = if bars {
+        let align = if bars || count == 1 {
             Align::Center
         } else if i == 0 {
             Align::Left
@@ -184,11 +218,24 @@ fn cartesian(
         } else {
             Align::Center
         };
-        let label = if label.chars().count() > 12 {
-            format!("{}…", label.chars().take(11).collect::<String>())
+        // Keep labels inside the midpoints between visible neighbours.
+        let x = x_of(i);
+        let left = if i >= stride {
+            (x_of(i - stride) + x) / 2.
         } else {
-            label.clone()
+            0.
         };
+        let right = if i + stride < labels.len() {
+            (x_of(i + stride) + x) / 2.
+        } else {
+            plot_w
+        };
+        let room = match align {
+            Align::Left => right - x,
+            Align::Right => x - left,
+            Align::Center => 2. * (x - left).min(right - x),
+        };
+        let label = fit_label(&axis(), label, room - 4., window);
         axis().paint(
             &label,
             origin + point(px(x_of(i)), px(plot_h + 13.)),
@@ -610,13 +657,9 @@ pub(super) fn gauge(
                 window,
                 cx,
             );
-            Label::sans(12., content(0.6), FontWeight::NORMAL).paint(
-                &label,
-                at(0., size * 0.1 + 6.),
-                Align::Center,
-                window,
-                cx,
-            );
+            let font = Label::sans(12., content(0.6), FontWeight::NORMAL);
+            let caption = fit_label(&font, &label, ring_width(inner, size * 0.1 + 6.), window);
+            font.paint(&caption, at(0., size * 0.1 + 6.), Align::Center, window, cx);
             let ends = middle * std::f32::consts::FRAC_1_SQRT_2;
             for (dx, value) in [(-ends, min), (ends, max)] {
                 axis().paint(
@@ -785,7 +828,12 @@ pub(super) fn donut(
                 None => (label.clone(), total_reading.clone(), None),
             };
             if let Some(caption) = &caption {
-                let caption: String = caption.to_uppercase().chars().take(18).collect();
+                let caption = fit_label(
+                    &axis(),
+                    &caption.to_uppercase(),
+                    ring_width(inner, 16.),
+                    window,
+                );
                 axis().paint(
                     &caption,
                     center - point(px(0.), px(16.)),
@@ -825,7 +873,36 @@ pub(super) fn donut(
         .into_any_element()
 }
 
-/// A grid of dithered squares, one Bayer tile each.
+/// One Bayer tile per row, with a one-cell gap. Columns can widen for labels.
+const SQUARE: i32 = 4;
+const PITCH: i32 = SQUARE + 1;
+
+fn heatmap_spacing(
+    available: f32,
+    width: i32,
+    rows: &[String],
+    columns: &[String],
+    window: &mut Window,
+) -> (f32, i32) {
+    let mut widest = |names: &[String]| {
+        names
+            .iter()
+            .map(|name| axis().measure(name, window))
+            .fold(0., f32::max)
+    };
+    let names = widest(rows);
+    let gutter = if names > 0. {
+        // Preserve the original calendar capacity on dense maps.
+        let spare = available - (width * PITCH - 1) as f32 * CELL;
+        (names.ceil() + 6.).min(spare.max(34.)).min(available / 3.)
+    } else {
+        0.
+    };
+    let wanted = ((widest(columns) + 4.) / CELL).ceil() as i32;
+    let capacity = ((available - gutter) / CELL).floor() as i32 / width.max(1);
+    (gutter, wanted.min(capacity).max(PITCH))
+}
+
 pub(super) fn heatmap(
     values: Vec<Vec<f64>>,
     rows: Vec<String>,
@@ -834,10 +911,7 @@ pub(super) fn heatmap(
     motion: Motion,
     id: SharedString,
 ) -> AnyElement {
-    const SQUARE: i32 = 4;
-    const PITCH: i32 = 5;
     let width = values.first().map_or(0, Vec::len) as i32;
-    let gutter = if rows.is_empty() { 0. } else { 34. };
     let top = if columns.is_empty() { 0. } else { 18. };
     let height = top + (values.len() as i32 * PITCH * CELL as i32) as f32;
     let high = values
@@ -851,6 +925,8 @@ pub(super) fn heatmap(
         move |bounds, _, window, cx| {
             let tint = color(&token);
             let track = content(0.07);
+            let (gutter, step) =
+                heatmap_spacing(bounds.size.width.as_f32(), width, &rows, &columns, window);
             let grid = Grid::new(
                 bounds.origin + point(px(gutter), px(top)),
                 bounds.size.width.as_f32() - gutter,
@@ -858,7 +934,11 @@ pub(super) fn heatmap(
             );
             let pitch = PITCH as f32 * CELL;
             // A narrow heatmap keeps its latest columns, as calendars do.
-            let fits = ((grid.cols + PITCH - SQUARE) / PITCH).max(1);
+            let column_pitch = step as f32 * CELL;
+            let fits = ((grid.cols + 1) / step).min(width);
+            if fits == 0 {
+                return;
+            }
             let skip = (width - fits).max(0);
             // Each column's dither thickens in, left to right.
             let levels: Vec<f32> = (0..fits)
@@ -869,35 +949,32 @@ pub(super) fn heatmap(
                 if x < 0. || y < 0. {
                     return None;
                 }
-                let (c, r) = ((x / pitch) as i32, (y / pitch) as i32);
+                let (c, r) = ((x / column_pitch) as i32, (y / pitch) as i32);
                 (c < fits && (r as usize) < values.len()).then_some((c, r))
             });
             grid.paint(window, |col, row| {
-                let (x, y) = (col % PITCH, row % PITCH);
-                if x >= SQUARE || y >= SQUARE || col / PITCH >= fits {
+                let (x, y) = (col % step, row % PITCH);
+                if x >= step - 1 || y >= SQUARE || col / step >= fits {
                     return None;
                 }
                 let v = *values
                     .get((row / PITCH) as usize)?
-                    .get((col / PITCH + skip) as usize)?;
+                    .get((col / step + skip) as usize)?;
                 if v <= 0. {
                     return Some(track);
                 }
-                let mut tone = (0.25 + 0.75 * (v / high) as f32) * levels[(col / PITCH) as usize];
+                let mut tone = (0.25 + 0.75 * (v / high) as f32) * levels[(col / step) as usize];
                 // The hovered square lights up, still dithered.
-                if hovered == Some((col / PITCH, row / PITCH)) {
+                if hovered == Some((col / step, row / PITCH)) {
                     tone = (tone + 0.3).min(14. / 16.);
                 }
                 let tone = (tone * 16.).round() / 16.;
                 Some(if inked(x, y, tone) { tint } else { track })
             });
             for (i, label) in rows.iter().enumerate() {
-                // Every other row, as calendars label Mon, Wed, Fri.
-                if rows.len() > 4 && i % 2 == 1 {
-                    continue;
-                }
+                let label = fit_label(&axis(), label, gutter - 4., window);
                 axis().paint(
-                    label,
+                    &label,
                     grid.origin
                         + point(
                             px(-gutter),
@@ -910,20 +987,24 @@ pub(super) fn heatmap(
             }
             // Each new label (a month over its weeks) is written where it
             // starts, when it clears the one before.
-            let mut previous: Option<(&String, f32)> = None;
-            for (i, label) in columns.iter().enumerate().skip(skip as usize) {
-                let x = (i - skip as usize) as f32 * pitch;
-                if previous.is_some_and(|(p, at)| p == label || x - at < 36.) {
+            let mut previous = None;
+            let mut next = 0.;
+            for (i, label) in columns.iter().skip(skip as usize).enumerate() {
+                let x = i as f32 * column_pitch;
+                if label.is_empty() || x < next || previous == Some(label) {
                     continue;
                 }
-                previous = Some((label, x));
-                axis().paint(
-                    label,
-                    grid.origin + point(px(x), px(-top / 2.)),
-                    Align::Left,
-                    window,
-                    cx,
-                );
+                previous = Some(label);
+                let caption = fit_label(&axis(), label, grid.cols as f32 * CELL - x - 1., window);
+                next = x
+                    + 4.
+                    + axis().paint(
+                        &caption,
+                        grid.origin + point(px(x), px(-top / 2.)),
+                        Align::Left,
+                        window,
+                        cx,
+                    );
             }
             if let Some((c, r)) = hovered
                 && let Some(v) = values
@@ -944,7 +1025,7 @@ pub(super) fn heatmap(
                     &[(tint, natsu_core::i18n::tr("Value").into(), reading(*v))],
                     grid.origin
                         + point(
-                            px(c as f32 * pitch + square),
+                            px((c + 1) as f32 * column_pitch - CELL),
                             px(r as f32 * pitch + square / 2.),
                         ),
                     bounds,
@@ -1040,6 +1121,75 @@ pub(super) fn progress(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn heatmap_names_fit_and_calendar_keeps_its_weeks(cx: &mut gpui::TestAppContext) {
+        cx.add_empty_window().update(|window, _| {
+            let font = axis();
+            for (rows, columns) in [
+                (
+                    [
+                        "Frontend", "Backend", "Docs", "Design", "Release", "Support",
+                    ],
+                    ["September", "October", "November", "December", "January"],
+                ),
+                (
+                    [
+                        "前端团队",
+                        "后端团队",
+                        "文档",
+                        "设计",
+                        "发布管理",
+                        "技术支持",
+                    ],
+                    ["2022", "2023", "2024", "2025", "2026"],
+                ),
+            ] {
+                let rows = rows.map(String::from);
+                let columns = columns.map(String::from);
+                for available in [786., 420.] {
+                    let (gutter, step) = heatmap_spacing(available, 5, &rows, &columns, window);
+                    assert!(rows.iter().all(|r| font.measure(r, window) <= gutter - 4.));
+                    assert!(
+                        columns
+                            .iter()
+                            .all(|c| font.measure(c, window) <= step as f32 * CELL - 4.)
+                    );
+                    assert!(gutter + 5. * step as f32 * CELL <= available);
+                }
+            }
+            let (gutter, step) = heatmap_spacing(
+                786.,
+                50,
+                &["Wed".into()],
+                &vec!["September".into(); 50],
+                window,
+            );
+            assert!(gutter + 50. * step as f32 * CELL <= 786.);
+            let (gutter, step) = heatmap_spacing(420., 50, &["Wednesday".into()], &[], window);
+            assert!(gutter <= 34.);
+            assert_eq!(step, 5);
+        });
+    }
+
+    #[gpui::test]
+    fn measured_captions_keep_graphemes_and_fit_inside_rings(cx: &mut gpui::TestAppContext) {
+        cx.add_empty_window().update(|window, _| {
+            for font in [axis(), Label::sans(12., content(0.6), FontWeight::NORMAL)] {
+                let text = "前端团队每月发布情况统计和数据分析以及过去一年的服务质量和稳定性趋势";
+                for room in [30., 60., ring_width(55., 16.), ring_width(79., 28.)] {
+                    let short = fit_label(&font, text, room, window);
+                    assert!(short.ends_with('…'));
+                    assert!(font.measure(&short, window) <= room);
+                }
+                assert_eq!(fit_label(&font, "Docs", 120., window), "Docs");
+                assert_eq!(fit_label(&font, text, 0., window), "");
+                let width = font.measure("e\u{301}…", window);
+                assert_eq!(fit_label(&font, "e\u{301}abcd", width, window), "e\u{301}…");
+            }
+        });
+    }
     #[test]
     fn stat_details_lend_their_leading_change_to_the_delta() {
         assert_eq!(
