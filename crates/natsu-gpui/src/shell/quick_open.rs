@@ -29,7 +29,14 @@ impl Shell {
             .or_else(|| window.focused(cx));
         self.close_menu(cx);
         self.close_preview(cx);
-        let picker = cx.new(|cx| QuickOpen::new(self.working_copy().to_owned(), palette, cx));
+        let picker = cx.new(|cx| {
+            QuickOpen::new(
+                self.working_copy().to_owned(),
+                palette,
+                self.workspace.classic_layout,
+                cx,
+            )
+        });
         let events = cx.subscribe_in(
             &picker,
             window,
