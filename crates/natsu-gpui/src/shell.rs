@@ -3691,7 +3691,7 @@ impl Shell {
         let worktree_cwd = worktree.as_ref().map(|f| f.path.clone());
         let work = cx
             .background_executor()
-            .spawn(async move { defaults.create(&*locked(&store)?, &cwd, worktree_cwd) });
+            .spawn(async move { defaults.create(&*locked(&store)?, &cwd, worktree_cwd, false) });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
@@ -4689,11 +4689,16 @@ impl Shell {
         })
         .detach();
     }
-    pub(super) fn new_chat(&mut self, cx: &mut Context<Self>) {
-        self.create_session(self.default_choice(), false, cx);
+    pub(super) fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let choice = self.default_choice();
+        if let Some(id) = self.new_chat_composer(&choice, cx) {
+            self.open(id, window, cx);
+            return;
+        }
+        self.create_session(choice, false, cx);
     }
     fn create(&mut self, kind: Kind, cx: &mut Context<Self>) {
-        self.create_session(self.explicit_choice(kind), false, cx);
+        self.create_session_target(self.explicit_choice(kind), false, None, None, cx);
     }
     fn create_session(
         &mut self,
@@ -4701,16 +4706,20 @@ impl Shell {
         only_if_empty: bool,
         cx: &mut Context<Self>,
     ) {
-        self.create_session_target(choice, only_if_empty, None, cx);
+        let key = format!("{}\0{}", self.workspace.project, self.working_copy());
+        if self.pending_project_blanks.insert(key.clone()) {
+            self.create_session_target(choice, only_if_empty, None, Some(key), cx);
+        }
     }
     fn create_in_folder(&mut self, folder: String, cx: &mut Context<Self>) {
-        self.create_session_target(self.default_choice(), false, Some(folder), cx);
+        self.create_session_target(self.default_choice(), false, Some(folder), None, cx);
     }
     fn create_session_target(
         &mut self,
         choice: new_chat_choice::NewChatChoice,
         only_if_empty: bool,
         folder: Option<String>,
+        blank_key: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let store = self.store.clone();
@@ -4720,16 +4729,13 @@ impl Shell {
         let copy = focus
             .clone()
             .filter(|f| natsu_core::files::path_key(&f.path) != natsu_core::files::path_key(&cwd));
-        let blank_key = format!("{cwd}\0{}", focus.as_ref().map_or("", |f| f.path.as_str()));
-        if only_if_empty && !self.pending_project_blanks.insert(blank_key.clone()) {
-            return;
-        }
+        let defer = blank_key.is_some();
         let navigation_revision = self.navigation_revision;
         let defaults = session_loading::NewSessionDefaults::read(choice, &cwd, cx);
         let work = cx.background_executor().spawn({
             let cwd = cwd.clone();
             let worktree_cwd = copy.as_ref().map(|f| f.path.clone());
-            async move { defaults.create(&*locked(&store)?, &cwd, worktree_cwd) }
+            async move { defaults.create(&*locked(&store)?, &cwd, worktree_cwd, defer) }
         });
         let previous = self.new_tab_task.take();
         self.new_tab_task = Some(cx.spawn(async move |this, cx| {
@@ -4738,8 +4744,8 @@ impl Shell {
                 previous.await;
             }
             let _ = this.update_in(cx, |this, window, cx| {
-                if only_if_empty {
-                    this.pending_project_blanks.remove(&blank_key);
+                if let Some(key) = blank_key {
+                    this.pending_project_blanks.remove(&key);
                 }
                 match result {
                     Ok((summary, settings)) => {
@@ -6017,7 +6023,7 @@ impl Shell {
             MenuTarget::Actions => self.run_actions_menu(action, window, cx),
             MenuTarget::NewTab => match action {
                 "terminal" => self.new_title_terminal(window, cx),
-                _ => self.new_chat(cx),
+                _ => self.new_chat(window, cx),
             },
             MenuTarget::SwarmMembers { lead, current } => {
                 if action == "open-in-tab" {
@@ -8653,7 +8659,7 @@ impl Shell {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 // Title bar terminals: pick a session or a terminal.
                                 if !this.terminal_in_title() {
-                                    this.new_chat(cx);
+                                    this.new_chat(window, cx);
                                 } else if this.menu_open(&MenuTarget::NewTab) {
                                     this.close_menu(cx);
                                 } else {

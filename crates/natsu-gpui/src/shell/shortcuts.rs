@@ -271,7 +271,7 @@ impl Shell {
             if this.dock_focused(window, cx).is_some() {
                 this.new_terminal(window, cx);
             } else {
-                this.new_chat(cx);
+                this.new_chat(window, cx);
             }
         }))
         .on_action(
