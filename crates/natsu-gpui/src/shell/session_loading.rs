@@ -188,6 +188,17 @@ impl NewSessionDefaults {
         store: &natsu_core::store::Store,
         cwd: &str,
         worktree_cwd: Option<String>,
+    ) -> Result<(Session, natsu_core::agent::Settings), String> {
+        self.create_for_editor(store, cwd, worktree_cwd, false)
+    }
+
+    /// Only a new, ordinary local chat can defer writing its history.
+    /// Splits and file previews need the original, persisted session.
+    pub(super) fn create_for_editor(
+        self,
+        store: &natsu_core::store::Store,
+        cwd: &str,
+        worktree_cwd: Option<String>,
         defer: bool,
     ) -> Result<(Session, natsu_core::agent::Settings), String> {
         let Self {

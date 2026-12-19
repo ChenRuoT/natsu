@@ -3691,7 +3691,7 @@ impl Shell {
         let worktree_cwd = worktree.as_ref().map(|f| f.path.clone());
         let work = cx
             .background_executor()
-            .spawn(async move { defaults.create(&*locked(&store)?, &cwd, worktree_cwd, false) });
+            .spawn(async move { defaults.create(&*locked(&store)?, &cwd, worktree_cwd) });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
@@ -4735,7 +4735,7 @@ impl Shell {
         let work = cx.background_executor().spawn({
             let cwd = cwd.clone();
             let worktree_cwd = copy.as_ref().map(|f| f.path.clone());
-            async move { defaults.create(&*locked(&store)?, &cwd, worktree_cwd, defer) }
+            async move { defaults.create_for_editor(&*locked(&store)?, &cwd, worktree_cwd, defer) }
         });
         let previous = self.new_tab_task.take();
         self.new_tab_task = Some(cx.spawn(async move |this, cx| {
