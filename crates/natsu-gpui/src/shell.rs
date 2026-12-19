@@ -3428,10 +3428,10 @@ impl Shell {
                 return;
             };
             let answer = window.prompt(
-                gpui::PromptLevel::Warning,
+                gpui::PromptLevel::Critical,
                 &format!("\"{process}\" is still running in {label}. Stop it and close the panel?"),
                 None,
-                &[tr("Stop"), tr("Cancel")],
+                &crate::modal::confirm_buttons(tr("Stop")),
                 cx,
             );
             cx.spawn_in(window, async move |this, cx| {
@@ -3450,10 +3450,10 @@ impl Shell {
             return;
         };
         let answer = window.prompt(
-            gpui::PromptLevel::Warning,
+            gpui::PromptLevel::Critical,
             &format!("\"{process}\" is still running in {label}. Close this terminal anyway?"),
             None,
-            &[tr("Close"), tr("Cancel")],
+            &crate::modal::confirm_buttons(tr("Close")),
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {

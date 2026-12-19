@@ -391,10 +391,10 @@ impl Shell {
             return;
         };
         let answer = window.prompt(
-            gpui::PromptLevel::Warning,
+            gpui::PromptLevel::Critical,
             &message,
             None,
-            &[tr("Close"), tr("Cancel")],
+            &crate::modal::confirm_buttons(tr("Close")),
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {

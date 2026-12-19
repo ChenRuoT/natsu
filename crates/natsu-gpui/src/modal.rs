@@ -248,6 +248,14 @@ pub(crate) fn overlay(
     )
 }
 
+/// The action returns 0, cancellation returns 1, in every language.
+pub(crate) fn confirm_buttons(action: &'static str) -> [PromptButton; 2] {
+    [
+        PromptButton::new(action),
+        PromptButton::cancel(natsu_core::i18n::tr("Cancel")),
+    ]
+}
+
 /// `cx.set_prompt_builder` target: renders `window.prompt` as a standard
 /// modal rather than a native sheet.
 pub(crate) fn prompt_builder(
@@ -283,34 +291,31 @@ impl Focusable for Prompt {
     }
 }
 impl Prompt {
-    /// Escape and the scrim choose Cancel, or the last answer like a sheet.
-    fn cancel(&self) -> usize {
+    /// A single acknowledgement is safe to dismiss. With multiple choices,
+    /// never guess which action is safe from its position or translated label.
+    fn cancel(&self) -> Option<usize> {
         self.actions
             .iter()
             .position(PromptButton::is_cancel)
-            .unwrap_or(self.actions.len().saturating_sub(1))
+            .or_else(|| (self.actions.len() == 1).then_some(0))
     }
     /// Return chooses the first non-cancel answer, as AppKit's default button.
     fn default(&self) -> Option<usize> {
         self.actions.iter().position(|a| !a.is_cancel())
     }
-    fn destructive(&self, label: &str) -> bool {
-        self.level != PromptLevel::Info
-            && [
-                "delete", "remove", "discard", "revoke", "reset", "stop", "quit", "close",
-            ]
-            .iter()
-            .any(|word| label.to_lowercase().starts_with(word))
+    fn destructive(&self) -> bool {
+        // Critical confirmations use the danger style, single-button alerts do not.
+        self.level == PromptLevel::Critical && self.actions.len() > 1
     }
     fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let choice = match event.keystroke.key.as_str() {
-            "escape" => Some(self.cancel()),
+            "escape" => self.cancel(),
             "enter" => self.default(),
-            _ => None,
+            _ => return,
         };
+        cx.stop_propagation();
         if let Some(ix) = choice {
             cx.emit(PromptResponse(ix));
-            cx.stop_propagation();
         }
     }
 }
@@ -326,8 +331,8 @@ impl Render for Prompt {
             let id = ("prompt-action", ix);
             let button = if action.is_cancel() || Some(ix) != default {
                 ghost_button(id, label)
-            } else if self.destructive(&label) {
-                danger_button(id, label)
+            } else if self.destructive() {
+                danger_button(id, label).debug_selector(|| "prompt-danger".into())
             } else {
                 primary_button(id, label)
             };
@@ -352,7 +357,9 @@ impl Render for Prompt {
             .child(overlay("prompt", card, {
                 let entity = cx.weak_entity();
                 move |_, cx| {
-                    let _ = entity.update(cx, |_, cx| cx.emit(PromptResponse(cancel)));
+                    if let Some(ix) = cancel {
+                        let _ = entity.update(cx, |_, cx| cx.emit(PromptResponse(ix)));
+                    }
                 }
             }))
     }
@@ -362,6 +369,55 @@ impl Render for Prompt {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn dismissing_an_untyped_choice_never_selects_the_last_action(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_prompt_builder(prompt_builder));
+        let window = cx.add_window(|_, _| gpui::Empty);
+        let mut answer = window
+            .update(cx, |_, window, cx| {
+                window.prompt(PromptLevel::Warning, "删除？", None, &["取消", "删除"], cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.simulate_keystrokes("escape");
+        visual.run_until_parked();
+        assert_eq!(answer.try_recv(), Ok(None));
+    }
+
+    #[gpui::test]
+    fn localized_cancel_first_confirms_only_with_the_action(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_prompt_builder(prompt_builder));
+        let window = cx.add_window(|_, _| gpui::Empty);
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        for (cancel, action) in [("取消", "删除"), ("取消", "重置"), ("Cancel", "Reset")] {
+            for (input, expected) in [("escape", 0), ("outside", 0), ("enter", 1), ("click", 1)] {
+                let mut answer = window
+                    .update(visual, |_, window, cx| {
+                        window.prompt(
+                            PromptLevel::Critical,
+                            "Mono",
+                            None,
+                            &[PromptButton::cancel(cancel), PromptButton::new(action)],
+                            cx,
+                        )
+                    })
+                    .unwrap();
+                visual.run_until_parked();
+                let danger = visual.debug_bounds("prompt-danger").unwrap();
+                match input {
+                    "outside" => {
+                        visual.simulate_click(gpui::point(px(2.), px(2.)), Default::default())
+                    }
+                    "click" => visual.simulate_click(danger.center(), Default::default()),
+                    key => visual.simulate_keystrokes(key),
+                }
+                visual.run_until_parked();
+                assert_eq!(answer.try_recv(), Ok(Some(expected)), "{action}: {input}");
+            }
+        }
+    }
 
     #[gpui::test]
     fn prompts_answer_with_keys_and_buttons_in_sheet_order(cx: &mut TestAppContext) {

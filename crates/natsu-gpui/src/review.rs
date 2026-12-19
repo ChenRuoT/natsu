@@ -698,7 +698,11 @@ impl ReviewPane {
             gpui::PromptLevel::Warning,
             &tr_fmt("Save changes to {names}?", &[("names", &names)]),
             Some(tr("Your unsaved edits will be lost if you discard them.")),
-            &[tr("Save"), tr("Discard"), tr("Cancel")],
+            &[
+                gpui::PromptButton::new(tr("Save")),
+                gpui::PromptButton::new(tr("Discard")),
+                gpui::PromptButton::cancel(tr("Cancel")),
+            ],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {

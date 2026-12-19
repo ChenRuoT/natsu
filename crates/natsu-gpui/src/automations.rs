@@ -619,10 +619,10 @@ impl Automations {
     /// Asks with the standard confirmation before deleting the open automation.
     fn ask_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = window.prompt(
-            gpui::PromptLevel::Warning,
+            gpui::PromptLevel::Critical,
             tr("Delete this automation?"),
             Some(tr("Its run history will be deleted too.")),
-            &[tr("Delete"), tr("Cancel")],
+            &crate::modal::confirm_buttons(tr("Delete")),
             cx,
         );
         cx.spawn(async move |this, cx| {

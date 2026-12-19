@@ -461,11 +461,12 @@ impl Changes {
     fn confirm(
         message: String,
         ok: &'static str,
+        level: PromptLevel,
         window: &mut Window,
         cx: &mut App,
     ) -> gpui::Task<bool> {
         let answer = window.prompt(
-            PromptLevel::Warning,
+            level,
             &message,
             None,
             &[
@@ -552,6 +553,7 @@ impl Changes {
             } else {
                 tr("Discard")
             },
+            PromptLevel::Critical,
             window,
             cx,
         );
@@ -619,6 +621,7 @@ impl Changes {
             } else {
                 tr("Discard")
             },
+            PromptLevel::Critical,
             window,
             cx,
         );
@@ -794,9 +797,9 @@ impl Changes {
         self.menu = None;
         cx.spawn_in(window, async move |this, cx| {
             for (question, ok) in questions {
-                let Ok(ask) =
-                    this.update_in(cx, |_, window, cx| Self::confirm(question, ok, window, cx))
-                else {
+                let Ok(ask) = this.update_in(cx, |_, window, cx| {
+                    Self::confirm(question, ok, PromptLevel::Warning, window, cx)
+                }) else {
                     return;
                 };
                 if !ask.await {
@@ -896,7 +899,7 @@ impl Changes {
         cx.spawn_in(window, async move |this, cx| {
             if let Some(question) = question {
                 let Ok(ask) = this.update_in(cx, |_, window, cx| {
-                    Self::confirm(question, tr("OK"), window, cx)
+                    Self::confirm(question, tr("OK"), PromptLevel::Warning, window, cx)
                 }) else {
                     return;
                 };
