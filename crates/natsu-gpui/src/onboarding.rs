@@ -23,7 +23,7 @@ use natsu_core::onboarding::{
     project_name,
 };
 use natsu_core::provider::Kind;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -111,6 +111,8 @@ pub(crate) struct Onboarding {
     importing: bool,
     import_error: bool,
     import_result: Option<ImportReport>,
+    known_unreadable: HashSet<PathBuf>,
+    show_import_files: bool,
     homes: Option<HistoryHomes>,
     probe: AgentProbe,
     _work: Option<Task<()>>,
@@ -171,6 +173,8 @@ impl Onboarding {
             importing: false,
             import_error: false,
             import_result: None,
+            known_unreadable: HashSet::new(),
+            show_import_files: false,
             homes: None,
             probe: Arc::new(installed_agents),
             _work: None,
@@ -208,8 +212,27 @@ impl Onboarding {
         self.importing || self.picking
     }
 
+    fn can_retry_import(&self) -> bool {
+        self.import_error
+            || self
+                .import_result
+                .as_ref()
+                .is_some_and(ImportReport::can_retry)
+    }
+
     fn acknowledged_import_issue(&self) -> bool {
-        self.import_error || self.import_result.is_some_and(|result| result.skipped > 0)
+        self.import_error
+            || self
+                .import_result
+                .as_ref()
+                .is_some_and(|result| result.not_imported() > 0)
+    }
+
+    fn reset_import_state(&mut self) {
+        self.import_result = None;
+        self.import_error = false;
+        self.known_unreadable.clear();
+        self.show_import_files = false;
     }
 
     fn visible(&self, kind: Kind) -> bool {
@@ -339,8 +362,7 @@ impl Onboarding {
             }
         }
         self.browsed.extend(paths);
-        self.import_result = None;
-        self.import_error = false;
+        self.reset_import_state();
     }
 
     pub(crate) fn toggle_project(&mut self, path: &str, cx: &mut Context<Self>) {
@@ -350,8 +372,7 @@ impl Onboarding {
         } else if self.chosen.len() < MAX_PROJECTS {
             self.chosen.push(path.to_owned());
         }
-        self.import_result = None;
-        self.import_error = false;
+        self.reset_import_state();
         cx.notify();
     }
 
@@ -384,18 +405,31 @@ impl Onboarding {
         let database = self.database();
         let homes = self.homes.clone();
         let import_paths = paths.clone();
+        let known_unreadable = self.known_unreadable.clone();
         let work = cx.background_executor().spawn(async move {
             let database = database.ok_or("This database cannot import conversations")?;
             let homes = homes.unwrap_or_else(HistoryHomes::local);
-            natsu_core::onboarding::import_sessions(&database, &import_paths, &homes)
+            natsu_core::onboarding::import_sessions_skipping(
+                &database,
+                &import_paths,
+                &homes,
+                &known_unreadable,
+            )
         });
         self._work = Some(cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.importing = false;
                 match result {
-                    Ok(result) if result.skipped > 0 => this.import_result = Some(result),
-                    Ok(_) => this.done(paths, cx),
+                    Ok(result) => {
+                        this.known_unreadable
+                            .extend(result.unreadable_files.iter().cloned());
+                        if result.not_imported() > 0 {
+                            this.import_result = Some(result);
+                        } else {
+                            this.done(paths, cx);
+                        }
+                    }
                     Err(error) => {
                         eprintln!("Conversation import did not complete: {error}");
                         this.import_error = true;
@@ -466,13 +500,110 @@ impl Onboarding {
             tr("Continue")
         } else if self.importing {
             tr("Restoring conversations…")
-        } else if self.acknowledged_import_issue() {
+        } else if self.can_retry_import() {
             tr("Open folders")
+        } else if self.acknowledged_import_issue() {
+            tr("Continue")
         } else if !self.chosen.is_empty() {
             tr("Import and open")
         } else {
             tr("Open Natsu")
         }
+    }
+}
+
+const IMPORT_PARENT_MAX_CHARS: usize = 64;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ImportFileDisplay {
+    pub(crate) name: String,
+    pub(crate) parent: Option<String>,
+    pub(crate) full: String,
+}
+
+/// Split a Windows or POSIX file path into its trailing filename and an
+/// optionally middle-truncated parent directory string, preserving UTF-8
+/// character boundaries.
+pub(crate) fn format_import_file_path(path: &Path) -> ImportFileDisplay {
+    let full = path.to_string_lossy().into_owned();
+    format_import_file_str(&full, IMPORT_PARENT_MAX_CHARS)
+}
+
+pub(crate) fn format_import_file_str(full: &str, max_parent_chars: usize) -> ImportFileDisplay {
+    let trimmed = full.trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() {
+        return ImportFileDisplay {
+            name: full.to_owned(),
+            parent: None,
+            full: full.to_owned(),
+        };
+    }
+    match trimmed.rfind(['/', '\\']) {
+        Some(sep_idx) => {
+            let name = trimmed[sep_idx + 1..].to_owned();
+            let raw_parent = &full[..sep_idx];
+            let sep = &full[sep_idx..sep_idx + 1];
+            // Keep root separators like "/" or "C:\" intact when the parent is only the root.
+            let parent = if raw_parent.is_empty()
+                || (raw_parent.len() == 2
+                    && raw_parent.as_bytes()[0].is_ascii_alphabetic()
+                    && raw_parent.as_bytes()[1] == b':')
+            {
+                format!("{raw_parent}{sep}")
+            } else {
+                raw_parent.to_owned()
+            };
+            ImportFileDisplay {
+                name,
+                parent: Some(middle_truncate_chars(&parent, max_parent_chars)),
+                full: full.to_owned(),
+            }
+        }
+        None => ImportFileDisplay {
+            name: trimmed.to_owned(),
+            parent: None,
+            full: full.to_owned(),
+        },
+    }
+}
+
+/// Truncate `text` in the middle to at most `max_chars` Unicode scalar values,
+/// inserting `…` between the preserved start and end.
+pub(crate) fn middle_truncate_chars(text: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    let count = text.chars().count();
+    if count <= max_chars {
+        return text.to_owned();
+    }
+    if max_chars == 1 {
+        return "…".to_owned();
+    }
+    let keep = max_chars - 1;
+    let head_len = keep / 2;
+    let tail_len = keep - head_len;
+    let head: String = text.chars().take(head_len).collect();
+    let tail: String = text.chars().skip(count - tail_len).collect();
+    format!("{head}…{tail}")
+}
+
+struct PathTooltip(SharedString);
+
+impl Render for PathTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(520.))
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(pane_fill())
+            .border_1()
+            .border_color(content(0.15))
+            .text_size(px(11.))
+            .line_height(px(15.))
+            .text_color(content(1.))
+            .child(self.0.clone())
     }
 }
 
@@ -1023,15 +1154,156 @@ impl Onboarding {
                 true,
             ));
         }
-        if let Some(result) = self.import_result.filter(|result| result.skipped > 0) {
-            body.push(status(
-                "first-launch-import-summary",
+        if let Some(result) = self
+            .import_result
+            .as_ref()
+            .filter(|result| result.not_imported() > 0)
+        {
+            let imported_part = if result.existing > 0 {
                 tr_fmt(
-                    "Imported {imported} conversations. {skipped} could not be restored.",
-                    &[("imported", &result.imported), ("skipped", &result.skipped)],
-                ),
-                false,
-            ));
+                    "Imported {imported} ({existing} already in Natsu).",
+                    &[
+                        ("imported", &result.imported),
+                        ("existing", &result.existing),
+                    ],
+                )
+            } else {
+                tr_fmt("Imported {imported}.", &[("imported", &result.imported)])
+            };
+            let mut reasons = Vec::new();
+            if result.unreadable > 0 {
+                reasons.push(tr_fmt(
+                    "{count} in a format Natsu cannot read",
+                    &[("count", &result.unreadable)],
+                ));
+            }
+            if result.too_large > 0 {
+                reasons.push(tr_fmt(
+                    "{count} larger than 16 MB",
+                    &[("count", &result.too_large)],
+                ));
+            }
+            if result.not_reached > 0 {
+                reasons.push(tr_fmt(
+                    "{count} not reached yet",
+                    &[("count", &result.not_reached)],
+                ));
+            }
+            let summary = tr_fmt(
+                "{summary} Not imported: {reasons}.",
+                &[
+                    ("summary", &imported_part),
+                    ("reasons", &reasons.join(tr(", "))),
+                ],
+            );
+            let toggle_label = if self.show_import_files {
+                tr("Hide files")
+            } else {
+                tr("Show files")
+            };
+            let mut details = div()
+                .id("first-launch-import-summary")
+                .debug_selector(|| "first-launch-import-summary".into())
+                .role(Role::Status)
+                .mb(px(12.))
+                .px(px(10.))
+                .py(px(8.))
+                .rounded(px(7.))
+                .border_1()
+                .border_color(content(0.1))
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .child(summary)
+                .child(
+                    div()
+                        .id("first-launch-import-files-toggle")
+                        .debug_selector(|| "first-launch-import-files-toggle".into())
+                        .role(Role::Button)
+                        .aria_label(toggle_label)
+                        .self_start()
+                        .text_size(px(11.))
+                        .text_color(content(0.75))
+                        .underline()
+                        .cursor_pointer()
+                        .child(toggle_label)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.show_import_files = !this.show_import_files;
+                            cx.notify();
+                        })),
+                );
+            if self.show_import_files {
+                let mut groups = div()
+                    .id("first-launch-import-files")
+                    .debug_selector(|| "first-launch-import-files".into())
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .pt(px(4.))
+                    .border_t_1()
+                    .border_color(content(0.08))
+                    .text_size(px(11.))
+                    .line_height(px(16.));
+                for (group_ix, (label, files)) in [
+                    (tr("Format Natsu cannot read"), &result.unreadable_files),
+                    (tr("Larger than 16 MB"), &result.too_large_files),
+                    (tr("Not reached yet"), &result.not_reached_files),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if files.is_empty() {
+                        continue;
+                    }
+                    groups = groups.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(div().font_weight(FontWeight::MEDIUM).child(label))
+                            .children(files.iter().enumerate().map(|(file_ix, path)| {
+                                let display = format_import_file_path(path);
+                                let tooltip = SharedString::from(display.full);
+                                div()
+                                    .id(SharedString::from(format!(
+                                        "first-launch-import-file-{group_ix}-{file_ix}"
+                                    )))
+                                    .debug_selector(move || {
+                                        format!("first-launch-import-file-{group_ix}-{file_ix}")
+                                    })
+                                    .w_full()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .tooltip(move |_, cx| {
+                                        cx.new(|_| PathTooltip(tooltip.clone())).into()
+                                    })
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_color(content(0.85))
+                                            .child(display.name),
+                                    )
+                                    .when_some(display.parent, |d, parent| {
+                                        d.child(
+                                            div()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(px(10.))
+                                                .line_height(px(14.))
+                                                .text_color(content(0.55))
+                                                .child(parent),
+                                        )
+                                    })
+                            })),
+                    );
+                }
+                details = details.child(groups);
+            }
+            body.push(details.into_any_element());
         }
         let mut actions = vec![
             secondary_button(
@@ -1063,7 +1335,7 @@ impl Onboarding {
                 .into_any_element(),
             );
         }
-        if self.acknowledged_import_issue() {
+        if self.can_retry_import() {
             actions.push(
                 secondary_button("first-launch-retry", tr("Retry"), false, busy)
                     .child(icon("refresh-cw", 14.).text_color(content(0.7)))
