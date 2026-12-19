@@ -121,6 +121,11 @@ pub enum Effect {
     GradientBlur,
 }
 impl Effect {
+    /// Plain artwork uses the selected visibility uniformly across the pane.
+    pub fn uses_vertical_fade(self) -> bool {
+        self != Self::None
+    }
+
     pub const ALL: [Self; 6] = [
         Self::None,
         Self::Dither,
@@ -322,8 +327,8 @@ pub fn software_background_texture(
     }
 }
 
-/// React processes texture effects at the artwork's resolution, then the view
-/// cover-crops the result and applies its own fade. CSS blur uses view pixels.
+/// Process texture effects at the artwork's resolution, then cover-crop and
+/// apply the selected effect's view-relative fade. Blur uses view pixels.
 pub fn render_background(
     source: &RgbaImage,
     effect: Effect,
@@ -342,6 +347,9 @@ pub fn render_background_scaled(
     preview: bool,
     scale: f32,
 ) -> RgbaImage {
+    if !effect.uses_vertical_fade() {
+        return cover_image(source, width, height);
+    }
     let textured = if matches!(
         effect,
         Effect::Dither | Effect::Ascii | Effect::Halftone | Effect::Scanlines
@@ -560,17 +568,42 @@ mod tests {
         }
     }
     #[test]
-    fn effects_keep_cover_dimensions_fade_and_change_pixels() {
+    fn no_effect_preserves_the_covered_artwork_through_the_last_row() {
+        let source = RgbaImage::from_fn(64, 48, |x, y| {
+            image::Rgba([(x * 4) as u8, (y * 5) as u8, 90, (80 + y * 3) as u8])
+        });
+        for (width, height) in [(56, 25), (28, 44)] {
+            let expected = cover_image(&source, width, height);
+            for (empty, preview) in [(false, false), (true, false), (true, true)] {
+                let result = render_background_scaled(
+                    &source,
+                    Effect::None,
+                    width,
+                    height,
+                    empty,
+                    preview,
+                    1.,
+                );
+                assert_eq!(result, expected, "empty={empty}, preview={preview}");
+            }
+        }
+    }
+
+    #[test]
+    fn stylized_effects_keep_cover_dimensions_fade_and_change_pixels() {
         let source = RgbaImage::from_fn(64, 48, |x, y| {
             image::Rgba([(x * 4) as u8, (y * 5) as u8, 90, 255])
         });
         let plain = render_background(&source, Effect::None, 41, 33, true);
         for effect in Effect::ALL {
-            let result = render_background(&source, effect, 41, 33, true);
-            assert_eq!(result.dimensions(), (41, 33));
-            assert_eq!(result.get_pixel(0, 0)[3], 255);
-            assert_eq!(result.get_pixel(20, 32)[3], 0);
-            if effect != Effect::None {
+            if effect == Effect::None {
+                continue;
+            }
+            for empty in [true, false] {
+                let result = render_background(&source, effect, 41, 33, empty);
+                assert_eq!(result.dimensions(), (41, 33));
+                assert_eq!(result.get_pixel(0, 0)[3], 255);
+                assert_eq!(result.get_pixel(20, 32)[3], 0);
                 assert_ne!(result, plain, "{effect:?}");
             }
         }
