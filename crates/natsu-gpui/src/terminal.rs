@@ -1,5 +1,7 @@
 //! Port of TerminalView.tsx: a login shell on a PTY, emulated by
 //! alacritty_terminal and painted as a grid of cell-snapped text runs.
+#[cfg(windows)]
+mod conpty;
 mod shell;
 use shell::default_shell;
 
@@ -299,12 +301,16 @@ impl Terminal {
             spawn(&cwd, shell.as_deref(), size, cx.entity_id().as_u64())
         };
         let events = cx.spawn(async move |this, cx| {
+            #[cfg(windows)]
+            let mut startup = conpty::Startup::default();
             while let Ok(event) = rx.recv().await {
                 // Output arrives in bursts; one repaint covers the burst.
                 let mut batch = vec![event];
                 while let Ok(more) = rx.try_recv() {
                     batch.push(more);
                 }
+                #[cfg(windows)]
+                startup.handle(&mut batch);
                 if this
                     .update(cx, |this, cx| {
                         for event in batch {
