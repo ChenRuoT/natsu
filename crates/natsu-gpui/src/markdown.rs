@@ -622,7 +622,7 @@ fn rich_inline(
                             },
                         )
                     })
-                    .child(child)
+                    .child(div().min_w_0().child(child))
                     .into_any_element(),
             );
             offset += run.text.len();
@@ -908,6 +908,7 @@ pub(crate) fn body_selected(
                             .children(columns.iter().enumerate().map(|(col, width)| {
                                 let cell = cells.get(col).map(Vec::as_slice).unwrap_or_default();
                                 div()
+                                    .debug_selector(move || format!("table-cell-{ix}-{col}"))
                                     .w(px(*width))
                                     .min_w(px(160.))
                                     .flex_grow(*width)
@@ -1249,6 +1250,46 @@ mod rich_wrap_tests {
     use super::*;
     use crate::markdown_model::InlineStyle;
     use gpui::{Context, TestAppContext};
+
+    struct PathTable(f32);
+    impl gpui::Render for PathTable {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let path = "C:/项目/资料/Archive/VeryLongUnbrokenFileNameThatMustStayInsideTheFirstColumnOfTheTableAndWrapAroundWithoutChangingTheText/参考文档.md";
+            let tree = crate::markdown_model::parse_full(&format!(
+                "| File | Result | Notes |\n| --- | --- | --- |\n| `{path}` | VISIBLE | Third cell |"
+            ));
+            let row = rows(&tree.blocks[0].block).remove(0);
+            assert!(selection_text(&row).contains(path));
+            div().w(px(self.0)).child(body(
+                &row,
+                "table".into(),
+                Tone::Normal,
+                None,
+                Instant::now(),
+            ))
+        }
+    }
+
+    #[gpui::test]
+    fn long_paths_wrap_before_the_next_table_cell(cx: &mut TestAppContext) {
+        for width in [530., 850.] {
+            let window = cx.add_window(|_, _| PathTable(width));
+            let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+            visual.run_until_parked();
+            visual.refresh().unwrap();
+            let cell = visual.debug_bounds("table-cell-1-0").unwrap();
+            let next = visual.debug_bounds("table-cell-1-1").unwrap();
+            let code = visual.debug_bounds("rich-code-0").unwrap();
+            assert!(
+                code.right() <= cell.right() && code.right() <= next.left(),
+                "{width}: {code:?} overflows {cell:?}"
+            );
+            assert!(
+                code.size.height > px(24.),
+                "expected wrapped code, got {code:?}"
+            );
+        }
+    }
 
     struct Heading;
     impl gpui::Render for Heading {
