@@ -167,6 +167,10 @@ impl QuickOpen {
         self.active = self.active.min(self.rows.len().saturating_sub(1));
         self.scroll.scroll_to_item(self.active);
     }
+    pub(crate) fn set_error(&mut self, error: Option<String>, cx: &mut Context<Self>) {
+        self.error = error;
+        cx.notify();
+    }
     fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
         if !self.rows.is_empty() {
             self.active =
@@ -269,6 +273,23 @@ impl Render for QuickOpen {
                     .child(icon("search", 16.).text_color(content(0.5)))
                     .child(div().flex_1().min_w_0().child(self.search.clone())),
             )
+            .when(!self.rows.is_empty(), |d| {
+                d.when_some(self.error.clone(), |d, error| {
+                    d.child(
+                        div()
+                            .id("quick-open-error")
+                            .debug_selector(|| "quick-open-error".into())
+                            .role(Role::Alert)
+                            .px_4()
+                            .py_1p5()
+                            .border_b_1()
+                            .border_color(content(0.08))
+                            .text_size(px(12.))
+                            .text_color(content(0.85))
+                            .child(error),
+                    )
+                })
+            })
             .child(
                 div()
                     .id("quick-open-results")

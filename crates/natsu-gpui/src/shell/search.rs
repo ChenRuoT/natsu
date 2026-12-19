@@ -54,6 +54,19 @@ impl Shell {
             self.saved_search = Some(search.view.read(cx).draft(cx));
         }
     }
+    /// Close search after opening a target without pulling focus back from it.
+    fn dismiss_app_search_for_open(&mut self, cx: &mut Context<Self>) {
+        if let Some(search) = self.app_search.take() {
+            self.saved_search = Some(search.view.read(cx).draft(cx));
+            self.update_chat_visibility(cx);
+            if let Some(tab) = self.active_title_tab(cx) {
+                self.remember_title_tab(tab);
+            }
+            self.persist(cx);
+            self.invalidate_chrome(cx);
+            cx.notify();
+        }
+    }
     pub(super) fn close_search_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_title_tabs(&[TitleTab::Search], None, window, cx);
     }
@@ -271,39 +284,54 @@ impl Shell {
         let events = cx.subscribe_in(
             &view,
             window,
-            |this, _, event: &Event, window, cx| match event {
+            |this, search_view, event: &Event, window, cx| match event {
                 Event::Close => this.close_app_search(window, cx),
-                Event::Open(target, query) => {
-                    this.close_app_search(window, cx);
-                    match target {
-                        Target::Conversation(id) => this.open_search_session(*id, None, window, cx),
-                        Target::Message { session, row } => this.open_search_session(
-                            *session,
-                            Some((*row, query.clone())),
+                Event::Open(target, query) => match target {
+                    Target::Conversation(id) => {
+                        this.close_app_search(window, cx);
+                        this.open_search_session(*id, None, window, cx);
+                    }
+                    Target::Message { session, row } => {
+                        this.close_app_search(window, cx);
+                        this.open_search_session(*session, Some((*row, query.clone())), window, cx);
+                    }
+                    Target::File { path, location } => {
+                        let cwd = this.working_copy().to_owned();
+                        let opened = this.try_open_review(
+                            crate::review::ReviewTab::File {
+                                cwd,
+                                path: path.clone(),
+                            },
                             window,
                             cx,
-                        ),
-                        Target::File { path, location } => {
-                            let cwd = this.working_copy().to_owned();
-                            this.open_review(
-                                crate::review::ReviewTab::File {
-                                    cwd,
-                                    path: path.clone(),
-                                },
-                                window,
-                                cx,
-                            );
-                            if let Some((line, column)) = location
-                                && let Some(pane) = this.active_review(cx)
-                            {
-                                pane.update(cx, |p, cx| {
-                                    p.navigate_file(*line as usize, *column as usize, cx)
+                        );
+                        match (opened, this.active_review(cx)) {
+                            (Ok(()), Some(pane)) => {
+                                if let Some((line, column)) = location {
+                                    pane.update(cx, |p, cx| {
+                                        p.navigate_file(*line as usize, *column as usize, cx)
+                                    });
+                                }
+                                this.dismiss_app_search_for_open(cx);
+                            }
+                            (Err(error), _) => {
+                                search_view.update(cx, |v, cx| v.set_open_error(Some(error), cx));
+                            }
+                            (Ok(()), None) => {
+                                search_view.update(cx, |v, cx| {
+                                    v.set_open_error(
+                                        Some(tr("Could not open this file").into()),
+                                        cx,
+                                    )
                                 });
                             }
                         }
-                        Target::Project(path) => this.select_project(path.clone(), window, cx),
                     }
-                }
+                    Target::Project(path) => {
+                        this.close_app_search(window, cx);
+                        this.select_project(path.clone(), window, cx);
+                    }
+                },
             },
         );
         window.focus(&view.focus_handle(cx), cx);
@@ -587,5 +615,271 @@ mod tests {
                 assert_eq!(shell.active_title_tab(cx), Some(TitleTab::Search));
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn search_file_open_with_no_active_chat_opens_file_at_match(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            input::bind(cx);
+            super::super::bind_keys(cx);
+            cx.set_reduce_motion(true);
+        });
+        let (window, _, _) = crate::shell::tests::window(cx);
+        let folder = std::env::temp_dir().join(format!("natsu-issue-82-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let target = folder.join("sample.txt");
+        std::fs::write(&target, "alpha\nbeta needle\ngamma\n").unwrap();
+        let cwd = folder.to_string_lossy().into_owned();
+        let view = window
+            .update(cx, |shell, w, cx| {
+                shell.workspace.project = cwd.clone();
+                shell.workspace.tabs.clear();
+                shell.workspace.active = None;
+                shell.open_app_search(w, cx);
+                let view = shell.app_search.as_ref().unwrap().view.clone();
+                view.update(cx, |v, cx| {
+                    v.restore_draft(("needle".into(), natsu_core::search::Scope::All), cx);
+                });
+                view
+            })
+            .unwrap();
+        // Emit outside `window.update` so GPUI delivers the subscription to Shell.
+        cx.update(|cx| {
+            view.update(cx, |_, cx| {
+                cx.emit(Event::Open(
+                    Target::File {
+                        path: "sample.txt".into(),
+                        location: Some((2, 6)),
+                    },
+                    "needle".into(),
+                ));
+            });
+        });
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                assert!(
+                    shell.active_review(cx).is_some(),
+                    "opening a file from search with workspace.active = None must open a review pane"
+                );
+                assert!(
+                    shell.app_search.is_none(),
+                    "search closes after the file pane is opened"
+                );
+                assert_eq!(
+                    shell.saved_search.as_ref().map(|(q, _)| q.as_str()),
+                    Some("needle"),
+                    "returning to search retains the last query"
+                );
+                assert!(
+                    shell.visible_tabs(cx).contains(&TitleTab::Search),
+                    "Search tab remains in the tab strip"
+                );
+                // Re-open Search via the tab: query is restored.
+                shell.open_title_tab(&TitleTab::Search, w, cx);
+                let reopened = shell.app_search.as_ref().unwrap().view.clone();
+                assert_eq!(reopened.read(cx).draft(cx).0, "needle");
+            })
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[gpui::test]
+    fn search_file_open_across_project_switch_and_top_bar_mode_keeps_search_and_results(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            input::bind(cx);
+            super::super::bind_keys(cx);
+            cx.set_reduce_motion(true);
+        });
+        let (window, _, session_a) = crate::shell::tests::window(cx);
+        let dir = std::env::temp_dir().join(format!("natsu-issue-82-proj-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let proj_a = dir.join("a");
+        let proj_b = dir.join("b");
+        std::fs::create_dir_all(&proj_a).unwrap();
+        std::fs::create_dir_all(&proj_b).unwrap();
+        std::fs::write(proj_a.join("hit.txt"), "one\nneedle two\nthree\n").unwrap();
+        let cwd_a = proj_a.to_string_lossy().into_owned();
+        let cwd_b = proj_b.to_string_lossy().into_owned();
+        let view = window
+            .update(cx, |shell, w, cx| {
+                shell.workspace.classic_layout = false;
+                shell.workspace.preferences.search_panel = false;
+                shell.workspace.preferences.file_tabs = "workspace".into();
+                shell.workspace.projects = vec![cwd_a.clone(), cwd_b.clone()];
+                shell.workspace.project = cwd_a.clone();
+                if let Some(s) = shell.sessions.get(&session_a) {
+                    s.update(cx, |v, _| v.summary.cwd = cwd_a.clone());
+                }
+                if let Some(s) = shell.session_summaries.get_mut(&session_a) {
+                    s.cwd = cwd_a.clone();
+                }
+                // Open Search in project A, enter query, switch to B, then back to A.
+                shell.open_app_search(w, cx);
+                shell.app_search.as_ref().unwrap().view.update(cx, |v, cx| {
+                    v.restore_draft(("needle".into(), natsu_core::search::Scope::All), cx);
+                });
+                shell.select_project(cwd_b.clone(), w, cx);
+                shell.select_project(cwd_a.clone(), w, cx);
+                assert!(shell.app_search.is_some());
+                assert!(
+                    shell.workspace.active.is_none(),
+                    "returning to a project whose remembered tab is Search leaves active empty"
+                );
+                shell.app_search.as_ref().unwrap().view.clone()
+            })
+            .unwrap();
+        cx.update(|cx| {
+            view.update(cx, |_, cx| {
+                cx.emit(Event::Open(
+                    Target::File {
+                        path: "hit.txt".into(),
+                        location: Some((2, 1)),
+                    },
+                    "needle".into(),
+                ));
+            });
+        });
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                let pane = shell
+                    .active_review(cx)
+                    .expect("file opens in top-bar mode even when active was None");
+                assert!(pane.read(cx).state.chat_hidden);
+                assert!(shell.app_search.is_none());
+                assert_eq!(
+                    shell.saved_search.as_ref().map(|(q, _)| q.as_str()),
+                    Some("needle")
+                );
+            })
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn search_keeps_results_and_shows_error_when_file_open_fails(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            input::bind(cx);
+            super::super::bind_keys(cx);
+            cx.set_reduce_motion(true);
+        });
+        let (window, _, _) = crate::shell::tests::window(cx);
+        let view = window
+            .update(cx, |shell, w, cx| {
+                shell.workspace.tabs.clear();
+                shell.workspace.active = None;
+                shell.start_onboarding(w, cx);
+                shell.open_app_search(w, cx);
+                shell.app_search.as_ref().unwrap().view.clone()
+            })
+            .unwrap();
+        cx.update(|cx| {
+            view.update(cx, |_, cx| {
+                cx.emit(Event::Open(
+                    Target::File {
+                        path: "missing.txt".into(),
+                        location: None,
+                    },
+                    "missing".into(),
+                ));
+            });
+        });
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(shell.active_review(cx).is_none());
+                assert!(
+                    shell.app_search.is_some(),
+                    "search stays open when opening the file fails"
+                );
+                let error = shell
+                    .app_search
+                    .as_ref()
+                    .unwrap()
+                    .view
+                    .read(cx)
+                    .open_error();
+                assert!(
+                    error.is_some(),
+                    "search records a one-line error when opening fails"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn quick_open_and_file_explorer_open_files_when_all_chat_tabs_are_closed(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            input::bind(cx);
+            super::super::bind_keys(cx);
+            cx.set_reduce_motion(true);
+        });
+        let (window, _, _) = crate::shell::tests::window(cx);
+        let dir = std::env::temp_dir().join(format!("natsu-issue-82-qo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("alpha.txt"), "hello\nmatch line\n").unwrap();
+        std::fs::write(dir.join("beta.txt"), "world\nexplorer match\n").unwrap();
+        let cwd = dir.to_string_lossy().into_owned();
+        let picker = window
+            .update(cx, |shell, w, cx| {
+                shell.workspace.project = cwd.clone();
+                shell.workspace.tabs.clear();
+                shell.workspace.active = None;
+                // Quick Open path
+                shell.open_quick_open(false, w, cx);
+                shell.quick_open.as_ref().unwrap().picker.clone()
+            })
+            .unwrap();
+        cx.update(|cx| {
+            picker.update(cx, |_, cx| {
+                cx.emit(crate::quick_open::Picked::File("alpha.txt".into()));
+            });
+        });
+        cx.run_until_parked();
+        let explorer = window
+            .update(cx, |shell, w, cx| {
+                assert!(
+                    shell.active_review(cx).is_some(),
+                    "Quick Open opens a file even when all chat tabs are closed"
+                );
+                assert!(shell.quick_open.is_none());
+
+                // File Explorer path (close everything again)
+                shell.workspace.tabs.clear();
+                shell.workspace.active = None;
+                shell.reviews.clear();
+                shell.workspace.reviews.clear();
+                shell.ensure_right_panel(w, cx);
+                shell
+                    .right_panel
+                    .as_ref()
+                    .unwrap()
+                    .read(cx)
+                    .explorer
+                    .clone()
+            })
+            .unwrap();
+        cx.update(|cx| {
+            explorer.update(cx, |_, cx| {
+                cx.emit(crate::explorer::OpenFile("beta.txt".into()));
+            });
+        });
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(
+                    shell.active_review(cx).is_some(),
+                    "File Explorer opens a file even when all chat tabs are closed"
+                );
+            })
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
