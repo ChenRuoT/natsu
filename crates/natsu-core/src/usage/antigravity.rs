@@ -140,6 +140,9 @@ fn run() -> Outcome {
         command.current_dir(home);
     }
     crate::process::isolate(&mut command);
+    // The agy 1.6.0 background updater can open a console during quota checks.
+    #[cfg(windows)]
+    command.env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
     // The probe runs in the home folder, never in a worktree, so it must not
     // collide with a worktree being removed somewhere below it.
     let mut child = match crate::process::spawn_outside_worktrees(&mut command) {
