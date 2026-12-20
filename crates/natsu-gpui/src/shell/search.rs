@@ -570,6 +570,51 @@ mod tests {
         visual.run_until_parked();
     }
     #[gpui::test]
+    fn tab_cycles_search_scopes_without_leaving_the_field(cx: &mut TestAppContext) {
+        use natsu_core::search::Scope;
+        cx.update(|cx| {
+            input::bind(cx);
+            super::super::bind_keys(cx);
+            cx.set_reduce_motion(true);
+        });
+        for panel in [false, true] {
+            let (window, _, _) = crate::shell::tests::window(cx);
+            window
+                .update(cx, |shell, window, cx| {
+                    shell.workspace.preferences.search_panel = panel;
+                    shell.open_app_search(window, cx);
+                })
+                .unwrap();
+            cx.run_until_parked();
+            let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+            visual.simulate_input("scope query");
+            for (key, scope) in [
+                ("tab", Scope::Conversations),
+                ("tab", Scope::Files),
+                ("tab", Scope::Projects),
+                ("tab", Scope::All),
+                ("shift-tab", Scope::Projects),
+                ("shift-tab", Scope::Files),
+                ("shift-tab", Scope::Conversations),
+                ("shift-tab", Scope::All),
+            ] {
+                visual.simulate_keystrokes(key);
+                window
+                    .update(visual, |shell, window, cx| {
+                        let search = &shell.app_search.as_ref().unwrap().view;
+                        assert_eq!(
+                            search.read(cx).draft(cx),
+                            ("scope query".into(), scope),
+                            "panel={panel}"
+                        );
+                        assert!(search.focus_handle(cx).is_focused(window));
+                    })
+                    .unwrap();
+            }
+        }
+    }
+
+    #[gpui::test]
     fn search_panel_preference_floats_over_the_workspace_without_a_tab(cx: &mut TestAppContext) {
         cx.update(|cx| {
             input::bind(cx);
