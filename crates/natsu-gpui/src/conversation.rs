@@ -165,6 +165,9 @@ pub(crate) struct Conversation {
         Entity<crate::transcript::attachments::Photo>,
     >,
     attaching: bool,
+    attaching_indicator: bool,
+    attaching_generation: u64,
+    _attaching_timer: Option<gpui::Task<()>>,
     file_drag: bool,
     attachment_error: Option<String>,
     app_environment: std::collections::HashMap<String, String>,
@@ -659,6 +662,9 @@ impl Conversation {
             pending_attachments: Vec::new(),
             attachment_photos: Default::default(),
             attaching: false,
+            attaching_indicator: false,
+            attaching_generation: 0,
+            _attaching_timer: None,
             file_drag: false,
             attachment_error: None,
             app_environment: Default::default(),
@@ -3079,6 +3085,10 @@ impl Conversation {
                             .child(
                                 tool_pill("composer-add", tr("Add files or choose a mode"))
                                     .aria_expanded(self.menu_is(ComposerMenu::Add))
+                                    .when(self.attaching_indicator, |d| {
+                                        use crate::swarm::Tip as _;
+                                        d.aria_description(tr("Attaching…")).tip(tr("Attaching…"))
+                                    })
                                     .when(self.menu_is(ComposerMenu::Add), |d| d.bg(content(0.2)))
                                     .child(self.add_anchor.probe())
                                     .on_click(cx.listener(|this, _, window, cx| {
@@ -3087,13 +3097,20 @@ impl Conversation {
                                     .w(px(26.))
                                     .justify_center()
                                     .text_color(content(0.5))
-                                    .child(
+                                    .child(if self.attaching_indicator {
+                                        crate::session_mark::spinner(
+                                            "composer-attaching-spinner",
+                                            crate::pulse::Rate::Half,
+                                        )
+                                        .into_any_element()
+                                    } else {
                                         icon("plus", 14.)
                                             .text_color(content(0.5))
                                             .group_hover("composer-add", |s| {
                                                 s.text_color(content(1.))
-                                            }),
-                                    ),
+                                            })
+                                            .into_any_element()
+                                    }),
                             )
                             .child(
                                 div()
@@ -3939,6 +3956,95 @@ mod composer_motion_tests {
             })
             .unwrap();
     }
+    #[gpui::test]
+    fn quick_attaching_adds_no_row_and_indicator_appears_only_after_delay(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("natsu-attaching-ui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store: Database = Arc::new(std::sync::Mutex::new(
+            Store::open(std::path::Path::new(":memory:")).unwrap(),
+        ));
+        let session = store
+            .lock()
+            .unwrap()
+            .create("claude", &dir.to_string_lossy())
+            .unwrap();
+        let window = cx.update(|cx| {
+            cx.open_window(
+                gpui::WindowOptions {
+                    window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::new(
+                        point(px(0.), px(0.)),
+                        gpui::size(px(960.), px(720.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(|cx| Conversation::new(session, store.clone(), cx)),
+            )
+            .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        let idle_field = visual.debug_bounds("composer-text-field").unwrap();
+
+        window
+            .update(visual, |view, _, cx| view.begin_attachment_read(cx))
+            .unwrap();
+        visual.refresh().unwrap();
+        assert!(visual.debug_bounds("composer-attachments").is_none());
+        assert_eq!(
+            visual.debug_bounds("composer-text-field").unwrap(),
+            idle_field
+        );
+        window
+            .read_with(visual, |view, _| assert!(!view.attaching_indicator))
+            .unwrap();
+
+        // Still pending past the delay: indicator turns on inside `+`, still no extra row.
+        visual
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(250));
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+        assert!(visual.debug_bounds("composer-attachments").is_none());
+        assert_eq!(
+            visual.debug_bounds("composer-text-field").unwrap(),
+            idle_field
+        );
+        window
+            .read_with(visual, |view, _| assert!(view.attaching_indicator))
+            .unwrap();
+
+        // Completing clears both flags and a new quick attach stays quiet.
+        window
+            .update(visual, |view, _, cx| {
+                view.finish_attachment_read(Ok(Vec::new()), cx)
+            })
+            .unwrap();
+        window
+            .read_with(visual, |view, _| {
+                assert!(!view.attaching);
+                assert!(!view.attaching_indicator);
+            })
+            .unwrap();
+        window
+            .update(visual, |view, _, cx| view.begin_attachment_read(cx))
+            .unwrap();
+        window
+            .update(visual, |view, _, cx| {
+                view.finish_attachment_read(Ok(Vec::new()), cx)
+            })
+            .unwrap();
+        visual
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(250));
+        visual.run_until_parked();
+        window
+            .read_with(visual, |view, _| assert!(!view.attaching_indicator))
+            .unwrap();
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[gpui::test]
     fn reduced_motion_docks_the_first_submit_immediately(cx: &mut TestAppContext) {
         cx.update(|cx| cx.set_reduce_motion(true));
