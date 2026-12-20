@@ -1023,6 +1023,7 @@ impl Shell {
             .items_end()
             .gap(px(8.))
             .child(state.region.probe())
+            .children(self.archive_notice(cx))
             .when_some(self.error.clone(), |stack, message| {
                 stack.child(errors::card(
                     "app-error",
@@ -1386,14 +1387,25 @@ impl Shell {
                 .detach();
             }
             LinkedActivityEvent::Archive(id) => {
-                self.toggle_archive(id, cx);
-                if self.archiving.contains(&id) {
-                    self.notification_state
-                        .linked_cleanup
-                        .insert(id, Cleanup::Archive);
-                } else if let Some(notice) = self.notification_state.linked.get(&id) {
-                    notice.update(cx, |notice, cx| notice.finish_cleanup(false, cx));
-                }
+                cx.spawn(async move |this, cx| {
+                    if let Ok(decision) = this.update_in(cx, |this, window, cx| {
+                        this.request_archive_sessions(vec![id], window, cx)
+                    }) {
+                        decision.await;
+                    }
+                    let _ = this.update(cx, |this, cx| {
+                        if this.archiving.contains(&id)
+                            || this.session_summaries.get(&id).is_some_and(|s| s.archived)
+                        {
+                            this.notification_state
+                                .linked_cleanup
+                                .insert(id, Cleanup::Archive);
+                        } else if let Some(notice) = this.notification_state.linked.get(&id) {
+                            notice.update(cx, |notice, cx| notice.finish_cleanup(false, cx));
+                        }
+                    });
+                })
+                .detach();
             }
             LinkedActivityEvent::Delete(id) => {
                 cx.spawn(async move |this, cx| {
@@ -1434,6 +1446,28 @@ impl Shell {
 mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext};
+
+    #[gpui::test]
+    fn cancelling_linked_archive_keeps_the_turn_and_releases_cleanup(cx: &mut TestAppContext) {
+        let (window, _, id) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.sessions[&id].update(cx, |s, _| s.busy = true);
+                shell.handle_linked_activity(LinkedActivityEvent::Archive(id), cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(cx.has_pending_prompt());
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                let session = shell.sessions[&id].read(cx);
+                assert!(session.busy && !session.summary.archived);
+                assert!(!shell.notification_state.linked_cleanup.contains_key(&id));
+            })
+            .unwrap();
+    }
 
     #[gpui::test]
     fn memory_notifications_follow_settings_and_open_running_work(cx: &mut TestAppContext) {

@@ -2,6 +2,7 @@ mod accounts;
 mod actions;
 mod app_commands;
 mod app_views;
+mod archive;
 mod automation_runs;
 mod classic_sidebar;
 #[cfg(test)]
@@ -642,6 +643,7 @@ pub(crate) struct Shell {
     quick: crate::quick_composer::Controller,
     unseen_finished: HashSet<i64>,
     archiving: HashSet<i64>,
+    archive: archive::State,
     archive_shortcut_held: bool,
     /// Editors offered by a project's "Open in editor"; `None` while scanning.
     external_editors: Option<Vec<natsu_core::external_editor::ExternalEditor>>,
@@ -1070,6 +1072,7 @@ impl Shell {
             quick: Default::default(),
             unseen_finished: HashSet::new(),
             archiving: HashSet::new(),
+            archive: archive::State::default(),
             archive_shortcut_held: false,
             external_editors: None,
             groups: sidebar_metadata.groups,
@@ -1526,11 +1529,21 @@ impl Shell {
         self.tab_marks[&id].update(cx, |mark, cx| mark.set(&provider, tab_state, cx));
     }
     fn toggle_archive(&mut self, id: i64, cx: &mut Context<Self>) {
+        let archived = !self.session_metadata(id, cx).summary.archived;
+        self.set_session_archived(id, archived, archive::Feedback::Silent, cx);
+    }
+
+    fn set_session_archived(
+        &mut self,
+        id: i64,
+        archived: bool,
+        feedback: archive::Feedback,
+        cx: &mut Context<Self>,
+    ) {
         if !self.archiving.insert(id) {
             return;
         }
         self.close_preview(cx);
-        let archived = !self.session_metadata(id, cx).summary.archived;
         let store = self.store.clone();
         let work = cx
             .background_executor()
@@ -1553,6 +1566,7 @@ impl Shell {
                             });
                         }
                         this.refresh_session_mark(id, cx);
+                        let was_open = this.workspace.tab_of(id).is_some() || this.is_detached(id);
                         if archived && this.take_detached(id, cx) {
                             this.persist(cx);
                             cx.notify();
@@ -1562,6 +1576,7 @@ impl Shell {
                             this.invalidate_chrome(cx);
                             cx.notify();
                         }
+                        this.archive_feedback(id, feedback, was_open, window, cx);
                     }
                     Err(error) => {
                         this.error = Some(tr_fmt(
@@ -6133,7 +6148,14 @@ impl Shell {
     ) {
         if let MenuTarget::Tab(id) = target {
             match action {
-                "archive" => return self.toggle_archive(id, cx),
+                "archive" => {
+                    if self.session_summaries.get(&id).is_some_and(|s| s.archived) {
+                        self.toggle_archive(id, cx);
+                    } else {
+                        self.request_archive_sessions(vec![id], window, cx).detach();
+                    }
+                    return;
+                }
                 "delete" => return self.confirm_delete_session(id, window, cx),
                 _ => {}
             }
@@ -6277,6 +6299,7 @@ impl Shell {
         }
     }
     fn sidebar_scrolled(&mut self, cx: &mut Context<Self>) {
+        self.archive.armed = None;
         self.sidebar_last_scroll = Some(std::time::Instant::now());
         self.close_preview(cx);
         if let Some(id) = self.session_hover
@@ -6355,6 +6378,7 @@ impl Shell {
             self.session_hover = None;
         }
         if previous != self.session_hover {
+            self.archive.armed = None;
             self.sidebar_frame.update(cx, |_, cx| cx.notify());
         }
         if hovered && compact && !self.is_detached(id) {
@@ -6804,6 +6828,8 @@ impl Shell {
         session: &session_loading::Metadata<'_>,
         cx: &Context<Self>,
     ) -> AnyElement {
+        use crate::swarm::Tip;
+        let armed = self.archive.armed == Some(id) && !session.summary.archived;
         div()
             .id(("archive-session", id as usize))
             .debug_selector(move || format!("archive-session-{id}"))
@@ -6814,7 +6840,13 @@ impl Shell {
                 tr_fmt("Archive {title}", &[("title", &session.display_title())])
             })
             .group("session-archive")
-            .size(px(20.))
+            .h(px(20.))
+            .w(px(if armed { 58. } else { 20. }))
+            .tip(if session.summary.archived {
+                tr("Unarchive")
+            } else {
+                tr("Archive session")
+            })
             .mr(px(-3.))
             .flex_shrink_0()
             .flex()
@@ -6827,14 +6859,25 @@ impl Shell {
                 1.
             })
             .hover(|s| s.bg(content(0.1)))
-            .child(
-                icon("archive", 12.).group_hover("session-archive", |s| s.text_color(content(1.))),
-            )
+            .map(|button| {
+                if armed {
+                    button.text_size(px(11.)).child(tr("Archive?"))
+                } else {
+                    button.child(
+                        icon("archive", 12.)
+                            .group_hover("session-archive", |s| s.text_color(content(1.))),
+                    )
+                }
+            })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_archive(id, cx);
-            }))
+            .on_click(
+                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    if event.click_count() == 1 {
+                        this.click_archive(id, window, cx);
+                    }
+                }),
+            )
             .into_any()
     }
 
@@ -9390,6 +9433,39 @@ mod tests {
             .expect("hover reveals Archive");
         visual.simulate_click(archive.center(), Default::default());
         visual.run_until_parked();
+        let position = archive.center();
+        visual.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            click_count: 2,
+            ..Default::default()
+        });
+        visual.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            click_count: 2,
+            ..Default::default()
+        });
+        visual.run_until_parked();
+        window
+            .update(visual, |shell, _, cx| {
+                assert!(!shell.sessions[&a].read(cx).summary.archived);
+                assert_eq!(shell.archive.armed, Some(a));
+                assert_eq!(shell.workspace.active, Some(b));
+            })
+            .unwrap();
+        visual.simulate_mouse_move(gpui::point(px(0.), px(0.)), None, Default::default());
+        visual.run_until_parked();
+        window
+            .update(visual, |shell, _, _| assert_eq!(shell.archive.armed, None))
+            .unwrap();
+        visual.simulate_mouse_move(row.center(), None, Default::default());
+        visual.run_until_parked();
+        for _ in 0..2 {
+            let button = visual.debug_bounds("archive-session-1").unwrap();
+            visual.simulate_click(button.center(), Default::default());
+            visual.run_until_parked();
+        }
         window
             .update(visual, |shell, window, cx| {
                 assert_eq!(
