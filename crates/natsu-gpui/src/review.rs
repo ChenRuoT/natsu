@@ -1400,20 +1400,64 @@ impl ReviewPane {
                 cx.emit(ReviewEvent::Comment(text.clone()));
                 return;
             }
-            DiffEvent::StageFile(id) | DiffEvent::DiscardFile(id) => {
+            DiffEvent::DiscardFile(id, window) => {
+                let Some(relative) = id.strip_prefix("unstaged:") else {
+                    return;
+                };
+                let Some(file) = source
+                    .files
+                    .as_ref()
+                    .and_then(|files| files.iter().find(|f| f.unstaged && f.relative == relative))
+                    .cloned()
+                else {
+                    return;
+                };
+                let id = id.clone();
+                let window = *window;
+                let view = source.view.clone();
+                let generation = source.generation.clone();
+                let requested = generation.load(Ordering::SeqCst);
+                cx.spawn(async move |this, cx| {
+                    let Ok(ask) = window.update(cx, |_, window, cx| {
+                        crate::changes::Changes::confirm_file_discard(&file, window, cx)
+                    }) else {
+                        return;
+                    };
+                    if !ask.await {
+                        return;
+                    }
+                    let _ = this.update(cx, |this, cx| {
+                        // Tabs can move or close, and a refresh may replace the
+                        // diff while the user is deciding. Never retarget a discard.
+                        if this.closed
+                            || !this.visible
+                            || view.read(cx).busy_id.is_some()
+                            || generation.load(Ordering::SeqCst) != requested
+                            || !this
+                                .sources
+                                .get(this.state.active)
+                                .is_some_and(|s| s.view == view)
+                        {
+                            return;
+                        }
+                        this.run_diff_action(
+                            view,
+                            id,
+                            move || scm::discard_file(&cwd, &file.relative),
+                            cx,
+                        );
+                    });
+                })
+                .detach();
+                return;
+            }
+            DiffEvent::StageFile(id) => {
                 let Some(relative) = id.strip_prefix("unstaged:").map(str::to_owned) else {
                     return;
                 };
-                let stage = matches!(event, DiffEvent::StageFile(_));
                 (
                     id.clone(),
-                    Box::new(move || {
-                        if stage {
-                            scm::stage_file(&cwd, &relative)
-                        } else {
-                            scm::discard_file(&cwd, &relative)
-                        }
-                    }),
+                    Box::new(move || scm::stage_file(&cwd, &relative)),
                 )
             }
             DiffEvent::StageHunk(id, chunk) => {
@@ -1435,7 +1479,16 @@ impl ReviewPane {
                 )
             }
         };
-        let view = source.view.clone();
+        self.run_diff_action(source.view.clone(), id, work, cx);
+    }
+
+    fn run_diff_action(
+        &mut self,
+        view: Entity<DiffView>,
+        id: SharedString,
+        work: impl FnOnce() -> Result<(), String> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
         view.update(cx, |v, cx| {
             v.busy_id = Some(id.clone());
             cx.notify();
@@ -1958,6 +2011,92 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[gpui::test]
+    fn discarding_from_a_diff_confirms_the_unstaged_file(cx: &mut gpui::TestAppContext) {
+        let repo = Repo::new();
+        repo.git(&["add", "a.txt"]);
+        let tracked = repo.0.join("a.txt");
+        let new = repo.0.join("new.txt");
+        std::fs::write(&tracked, "unstaged").unwrap();
+        std::fs::write(&new, "keep me").unwrap();
+        let window = cx.add_window(|_, cx| {
+            let git = cx.new(|cx| ProjectGit::new(repo.cwd(), cx));
+            let mut pane = ReviewPane::new(git, Default::default(), cx);
+            pane.open(
+                ReviewTab::Changes {
+                    cwd: repo.cwd(),
+                    path: None,
+                    staged: None,
+                },
+                cx,
+            );
+            pane.set_visible(true, cx);
+            pane
+        });
+        cx.run_until_parked();
+        let discard = |name: &str, cx: &mut gpui::TestAppContext| {
+            window
+                .update(cx, |pane, window, cx| {
+                    pane.sources[0].view.update(cx, |_, cx| {
+                        cx.emit(DiffEvent::DiscardFile(
+                            format!("unstaged:{name}").into(),
+                            window.window_handle(),
+                        ));
+                    });
+                })
+                .unwrap();
+            cx.run_until_parked();
+        };
+        discard("new.txt", cx);
+        assert_eq!(
+            cx.pending_prompt().unwrap().0,
+            "Delete untracked file new.txt?"
+        );
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "keep me");
+        discard("new.txt", cx);
+        std::fs::write(&new, "changed while deciding").unwrap();
+        window.update(cx, |pane, _, cx| pane.refresh(cx)).unwrap();
+        cx.run_until_parked();
+        cx.simulate_prompt_answer("Delete");
+        cx.run_until_parked();
+        assert_eq!(
+            std::fs::read_to_string(&new).unwrap(),
+            "changed while deciding"
+        );
+        discard("a.txt", cx);
+        assert_eq!(
+            cx.pending_prompt().unwrap().0,
+            "Discard changes in a.txt? This cannot be undone."
+        );
+        assert_eq!(std::fs::read_to_string(&tracked).unwrap(), "unstaged");
+        cx.simulate_prompt_answer("Discard");
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&tracked).unwrap().trim(), "edit1");
+        repo.git(&["diff", "--quiet", "--", "a.txt"]);
+        discard("new.txt", cx);
+        cx.simulate_prompt_answer("Delete");
+        cx.run_until_parked();
+        assert!(!new.exists());
+        assert_eq!(
+            std::fs::read_to_string(repo.0.join("b.txt"))
+                .unwrap()
+                .trim(),
+            "edit1"
+        );
+        window
+            .update(cx, |pane, _, cx| {
+                pane.sources[0].view.update(cx, |_, cx| {
+                    cx.emit(DiffEvent::StageFile("unstaged:b.txt".into()));
+                });
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(!cx.has_pending_prompt());
+        repo.git(&["diff", "--quiet", "--", "b.txt"]);
     }
 
     #[gpui::test]

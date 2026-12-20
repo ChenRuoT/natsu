@@ -537,9 +537,28 @@ impl Changes {
             start(self, window, cx);
             return;
         }
+        let cwd = self.cwd.clone();
+        let ask = Self::confirm_file_discard(&file, window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if ask.await {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if this.cwd == cwd {
+                        start(this, window, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn confirm_file_discard(
+        file: &ChangedFile,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> gpui::Task<bool> {
         let name = basename(&file.relative).to_owned();
         let untracked = file.status == "untracked";
-        let ask = Self::confirm(
+        Self::confirm(
             if untracked {
                 tr_fmt("Delete untracked file {name}?", &[("name", &name)])
             } else {
@@ -556,13 +575,7 @@ impl Changes {
             PromptLevel::Critical,
             window,
             cx,
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            if ask.await {
-                let _ = this.update_in(cx, start);
-            }
-        })
-        .detach();
+        )
     }
     fn run_all(&mut self, action: FileAction, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy.is_some() {
