@@ -4939,7 +4939,7 @@ impl Shell {
     }
     /// The title bar's navigation (`data-inset-title-nav`): as wide as the
     /// open sidebar, with history at its far edge; with the sidebar closed,
-    /// just the traffic lights' gap and its three buttons.
+    /// just the traffic lights' gap and its four buttons.
     fn traffic_lights(&self) -> f32 {
         if self.fullscreen {
             NO_TRAFFIC_LIGHTS
@@ -4948,7 +4948,7 @@ impl Shell {
         }
     }
     fn navigation_width(&self) -> f32 {
-        let closed = self.traffic_lights() + 3. * 24.;
+        let closed = self.traffic_lights() + 4. * 24.;
         if self.workspace.classic_layout {
             return if self.workspace.project_rail_open || self.settings.is_some() {
                 self.project_rail_drawn_width().max(closed + 6.)
@@ -4963,7 +4963,7 @@ impl Shell {
     fn strip_lead(&self, cx: &App) -> f32 {
         (self.navigation_width() - self.left_sidebar_width(cx)).max(0.)
     }
-    /// The traffic lights, sidebar toggle and visit arrows, spanning the
+    /// The traffic lights, sidebar and layout toggles and visit arrows, spanning the
     /// open sidebar so the arrows sit at its edge.
     fn navigation(&self, cx: &mut Context<Self>) -> gpui::Div {
         div()
@@ -4991,6 +4991,7 @@ impl Shell {
                     .flex_shrink_0(),
             )
             .child(self.sidebar_toggle(cx))
+            .child(self.layout_toggle(cx))
             .child(titlebar_drag_area().flex_1())
             .child(
                 icon_button_enabled(
@@ -5023,6 +5024,23 @@ impl Shell {
                 .on_click(cx.listener(|this, _, window, cx| this.visit(1, window, cx))),
             )
     }
+    fn layout_toggle(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        use crate::swarm::Tip;
+        let classic = self.workspace.classic_layout;
+        let label = crate::quick_open::layout_target(classic);
+        let shortcut = crate::quick_open::LAYOUT_SHORTCUT;
+        icon_button(
+            "toggle-layout",
+            label,
+            if classic { "dashboard" } else { "panel-left" },
+        )
+        .debug_selector(|| "toggle-layout".into())
+        .tip(format!("{label} ({shortcut})"))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        // The title bar works even when no editor owns keyboard focus.
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_layout(cx)))
+    }
+
     /// The classic layout's settings fill the project rail, so its toggle
     /// steps aside. Its slot stays, so nothing beside it moves.
     fn sidebar_toggle(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
@@ -11073,6 +11091,29 @@ mod tests {
         );
     }
     #[gpui::test]
+    fn layout_button_switches_both_ways_without_opening_settings(cx: &mut TestAppContext) {
+        let (window, _, _) = window(cx);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        let first = visual.debug_bounds("toggle-layout").unwrap();
+        for classic in [true, false] {
+            let button = visual.debug_bounds("toggle-layout").unwrap();
+            assert_eq!(button.origin, first.origin);
+            assert!(button.left() >= visual.debug_bounds("toggle-sidebar").unwrap().right());
+            assert!(button.right() <= visual.debug_bounds("visit-back").unwrap().left());
+            visual.simulate_click(button.center(), Default::default());
+            visual.run_until_parked();
+            window
+                .update(visual, |shell, _, _| {
+                    assert_eq!(shell.workspace.classic_layout, classic);
+                    assert!(shell.settings.is_none());
+                })
+                .unwrap();
+        }
+    }
+
+    #[gpui::test]
     fn sidebar_toggle_holds_still_and_history_follows_the_sidebar(cx: &mut TestAppContext) {
         let (window, _, _) = window(cx);
         cx.update(|cx| cx.set_reduce_motion(true));
@@ -11098,9 +11139,11 @@ mod tests {
         assert_eq!(open_toggle.left(), px(TRAFFIC_LIGHTS));
         // Open, history rides the sidebar's edge, inside its `pr-1.5`.
         assert_eq!(open_forward.right(), px(width - 6.));
-        // Closed, it follows the toggle directly.
-        assert_eq!(closed_back.left(), closed_toggle.right());
-        assert_eq!(closed_forward.right(), px(TRAFFIC_LIGHTS + 72.));
+        // Closed, history follows the two toggles directly.
+        let layout = cx.debug_bounds("toggle-layout").unwrap();
+        assert_eq!(layout.left(), closed_toggle.right());
+        assert_eq!(closed_back.left(), layout.right());
+        assert_eq!(closed_forward.right(), px(TRAFFIC_LIGHTS + 96.));
         // Fullscreen hides the native buttons, and the toggle takes their room.
         window
             .update(cx, |_, window, _| window.toggle_fullscreen())
@@ -11114,7 +11157,7 @@ mod tests {
         );
         assert_eq!(
             cx.debug_bounds("visit-forward").unwrap().right(),
-            px(NO_TRAFFIC_LIGHTS + 72.)
+            px(NO_TRAFFIC_LIGHTS + 96.)
         );
     }
     #[gpui::test]
@@ -11378,12 +11421,12 @@ mod tests {
         assert!(visual.debug_bounds("rail-expand-projects").is_none());
         assert_eq!(
             visual.debug_bounds("visit-back").unwrap().left(),
-            expand.right(),
-            "collapsed history follows the toggle, independent of the sessions sidebar"
+            visual.debug_bounds("toggle-layout").unwrap().right(),
+            "collapsed history follows the toggles, independent of the sessions sidebar"
         );
         assert_eq!(
             visual.debug_bounds("visit-forward").unwrap().right(),
-            px(TRAFFIC_LIGHTS + 72.)
+            px(TRAFFIC_LIGHTS + 96.)
         );
         visual.simulate_click(expand.center(), Default::default());
         visual.run_until_parked();

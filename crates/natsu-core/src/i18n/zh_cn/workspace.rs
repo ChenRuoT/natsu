@@ -525,6 +525,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Toggle files and changes", "切换文件和更改"),
     ("Toggle terminal", "切换终端"),
     ("Switch workspace layout", "切换工作区布局"),
+    ("Switch to Classic layout", "切换到经典布局"),
+    ("Switch to Focused layout", "切换到专注布局"),
     ("Switch rounded or boxy workspace", "切换圆角或方角工作区"),
     ("Toggle Plan mode", "切换 Plan 模式"),
     ("Toggle Operator", "切换 Operator"),
