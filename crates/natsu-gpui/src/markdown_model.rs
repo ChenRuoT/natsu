@@ -1,6 +1,6 @@
 //! Native Markdown model for AgentMarkdown's Streamdown elements.
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use std::{iter::Peekable, ops::Range, sync::Arc};
+use std::{borrow::Cow, iter::Peekable, ops::Range, sync::Arc};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct InlineStyle {
@@ -371,6 +371,10 @@ fn mend_prose(source: &str) -> String {
             at = end + 1;
             continue;
         }
+        if let Some(end) = parse_codex_citation_at(&text, at).map(|(end, _)| end) {
+            at = end;
+            continue;
+        }
         if matches!(byte, b'*' | b'_' | b'~') {
             let n = text[at..].bytes().take_while(|b| *b == byte).count();
             let previous = text[..at].chars().next_back();
@@ -469,9 +473,325 @@ fn currency_pair(source: &str, span: std::ops::Range<usize>) -> bool {
                 .all(|c| c.is_alphabetic() || c.is_whitespace()))
 }
 
+const CODEX_CITATION_PREFIX: &str = ":codex-file-citation{";
+const CITATION_START: char = '\x1e';
+const CITATION_END: char = '\x1f';
+
+struct CodexCitation {
+    raw: String,
+    label: String,
+    path: String,
+}
+
+fn is_supported_citation_path(path: &str) -> bool {
+    if path.trim().is_empty()
+        || path.contains(['\0', '\r', '\n'])
+        || path.starts_with(['#', '?'])
+        || path.contains("://")
+    {
+        return false;
+    }
+    let bytes = path.as_bytes();
+    let is_windows_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\');
+    if !is_windows_drive {
+        let lower = path.to_ascii_lowercase();
+        if [
+            "mailto:",
+            "javascript:",
+            "data:",
+            "blob:",
+            "vbscript:",
+            "file:",
+        ]
+        .iter()
+        .any(|scheme| lower.starts_with(scheme))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn parse_quoted_value(input: &str, start: usize) -> Option<(usize, String)> {
+    if input.as_bytes().get(start) != Some(&b'"') {
+        return None;
+    }
+    let mut at = start + 1;
+    let mut value = String::new();
+    while at < input.len() {
+        let byte = input.as_bytes()[at];
+        match byte {
+            b'"' => return Some((at + 1, value)),
+            b'\\' => {
+                let next = input.as_bytes().get(at + 1)?;
+                match next {
+                    b'"' | b'\\' => {
+                        value.push(*next as char);
+                        at += 2;
+                    }
+                    _ => {
+                        value.push('\\');
+                        at += 1;
+                    }
+                }
+            }
+            b'\r' | b'\n' | b'\0' => return None,
+            _ => {
+                let ch = input[at..].chars().next()?;
+                value.push(ch);
+                at += ch.len_utf8();
+            }
+        }
+    }
+    None
+}
+
+/// Parses a complete `:codex-file-citation{path="..." purpose="source|output"}`
+/// starting at `start`. Returns `(end_offset, (path, label))` if valid.
+fn parse_codex_citation_at(text: &str, start: usize) -> Option<(usize, (String, String))> {
+    if !text[start..].starts_with(CODEX_CITATION_PREFIX) {
+        return None;
+    }
+    let mut at = start + CODEX_CITATION_PREFIX.len();
+    let mut path: Option<String> = None;
+    let mut purpose: Option<String> = None;
+    loop {
+        while at < text.len() && matches!(text.as_bytes()[at], b' ' | b'\t') {
+            at += 1;
+        }
+        if at >= text.len() {
+            return None;
+        }
+        if text.as_bytes()[at] == b'}' {
+            let end = at + 1;
+            let path = path?;
+            let purpose = purpose?;
+            if !matches!(purpose.as_str(), "source" | "output")
+                || !is_supported_citation_path(&path)
+            {
+                return None;
+            }
+            let label = path
+                .rsplit(['/', '\\'])
+                .find(|part| !part.is_empty())
+                .unwrap_or(&path)
+                .to_owned();
+            return Some((end, (path, label)));
+        }
+        let key_start = at;
+        while at < text.len() && text.as_bytes()[at].is_ascii_alphabetic() {
+            at += 1;
+        }
+        let key = &text[key_start..at];
+        if key.is_empty() || text.as_bytes().get(at) != Some(&b'=') {
+            return None;
+        }
+        let (next, value) = parse_quoted_value(text, at + 1)?;
+        match key {
+            "path" if path.is_none() => path = Some(value),
+            "purpose" if purpose.is_none() => purpose = Some(value),
+            _ => return None,
+        }
+        at = next;
+        match text.as_bytes().get(at) {
+            Some(b' ' | b'\t' | b'}') => {}
+            _ => return None,
+        }
+    }
+}
+
+fn mask_codex_citations(text: &str) -> (Cow<'_, str>, Vec<CodexCitation>) {
+    if !text.contains(CODEX_CITATION_PREFIX) || text.contains([CITATION_START, CITATION_END]) {
+        return (Cow::Borrowed(text), Vec::new());
+    }
+    let bytes = text.as_bytes();
+    let mut out = String::new();
+    let mut citations = Vec::new();
+    let mut copied = 0;
+    let mut at = 0;
+    let mut line_start = true;
+    let mut fence: Option<(u8, usize)> = None;
+    let mut code_span: Option<usize> = None;
+
+    while at < text.len() {
+        let byte = bytes[at];
+        if byte == b'\n' {
+            line_start = true;
+            at += 1;
+            continue;
+        }
+        if line_start && code_span.is_none() {
+            let mut probe = at;
+            let mut spaces = 0;
+            while probe < text.len() && bytes[probe] == b' ' && spaces < 3 {
+                probe += 1;
+                spaces += 1;
+            }
+            let marker = bytes.get(probe).copied();
+            if let Some(m @ (b'`' | b'~')) = marker {
+                let count = text[probe..].bytes().take_while(|b| *b == m).count();
+                if count >= 3 {
+                    let rest = text[probe + count..].split('\n').next().unwrap_or_default();
+                    if let Some((open, open_len)) = fence {
+                        if m == open && count >= open_len && rest.trim().is_empty() {
+                            fence = None;
+                        }
+                    } else if m == b'~' || !rest.contains('`') {
+                        fence = Some((m, count));
+                    }
+                    if let Some(nl) = text[at..].find('\n') {
+                        at += nl + 1;
+                        line_start = true;
+                        continue;
+                    }
+                    break;
+                }
+            }
+            line_start = false;
+        }
+        if fence.is_some() {
+            if let Some(nl) = text[at..].find('\n') {
+                at += nl + 1;
+                line_start = true;
+                continue;
+            }
+            break;
+        }
+        if byte == b'\\' && code_span.is_none() {
+            at = (at + 2).min(text.len());
+            continue;
+        }
+        if byte == b'`' {
+            let count = text[at..].bytes().take_while(|b| *b == b'`').count();
+            match code_span {
+                Some(open) if open == count => code_span = None,
+                None => code_span = Some(count),
+                _ => {}
+            }
+            at += count;
+            continue;
+        }
+        if code_span.is_none()
+            && byte == b':'
+            && let Some((end, (path, label))) = parse_codex_citation_at(text, at)
+        {
+            let raw = &text[at..end];
+            let index = citations.len();
+            let prefix = format!("{CITATION_START}CX{index:x}Z");
+            if prefix.len() < raw.len() {
+                if out.is_empty() {
+                    out.reserve(text.len());
+                }
+                out.push_str(&text[copied..at]);
+                out.push_str(&prefix);
+                out.extend(std::iter::repeat_n('0', raw.len() - prefix.len() - 1));
+                out.push(CITATION_END);
+                citations.push(CodexCitation {
+                    raw: raw.to_owned(),
+                    label,
+                    path,
+                });
+                copied = end;
+                at = end;
+                continue;
+            }
+        }
+        at += text[at..].chars().next().map_or(1, char::len_utf8);
+    }
+
+    if citations.is_empty() {
+        (Cow::Borrowed(text), citations)
+    } else {
+        out.push_str(&text[copied..]);
+        (Cow::Owned(out), citations)
+    }
+}
+
+fn find_citation_token(text: &str) -> Option<(Range<usize>, usize)> {
+    let start = text.find(CITATION_START)?;
+    let rest = &text[start + 1..];
+    let end_rel = rest.find(CITATION_END)?;
+    let body = &rest[..end_rel];
+    let body = body.strip_prefix("CX")?;
+    let (hex, pad) = body.split_once('Z')?;
+    if !pad.bytes().all(|b| b == b'0') {
+        return None;
+    }
+    let index = usize::from_str_radix(hex, 16).ok()?;
+    Some((start..start + 1 + end_rel + 1, index))
+}
+
+fn restore_citations(text: &str, citations: &[CodexCitation]) -> String {
+    if citations.is_empty() || !text.contains(CITATION_START) {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((range, index)) = find_citation_token(rest) {
+        out.push_str(&rest[..range.start]);
+        if let Some(citation) = citations.get(index) {
+            out.push_str(&citation.raw);
+        } else {
+            out.push_str(&rest[range.clone()]);
+        }
+        rest = &rest[range.end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn push_text_with_citations(
+    out: &mut Vec<InlineRun>,
+    text: &str,
+    style: &InlineStyle,
+    citations: &[CodexCitation],
+) {
+    if citations.is_empty() || !text.contains(CITATION_START) {
+        out.push(InlineRun {
+            text: text.to_owned(),
+            style: style.clone(),
+        });
+        return;
+    }
+    let mut rest = text;
+    while let Some((range, index)) = find_citation_token(rest) {
+        if range.start > 0 {
+            out.push(InlineRun {
+                text: rest[..range.start].to_owned(),
+                style: style.clone(),
+            });
+        }
+        if let Some(citation) = citations.get(index) {
+            let mut link_style = style.clone();
+            link_style.link = Some(crate::file_editor::literal_file_url(&citation.path));
+            out.push(InlineRun {
+                text: citation.label.clone(),
+                style: link_style,
+            });
+        } else {
+            out.push(InlineRun {
+                text: rest[range.clone()].to_owned(),
+                style: style.clone(),
+            });
+        }
+        rest = &rest[range.end..];
+    }
+    if !rest.is_empty() {
+        out.push(InlineRun {
+            text: rest.to_owned(),
+            style: style.clone(),
+        });
+    }
+}
+
 fn parse_at(text: &str, base: usize, hard_breaks: bool) -> BlockTree {
+    let (masked, citations) = mask_codex_citations(text);
+    let source = masked.as_ref();
     let parser = Parser::new_ext(
-        text,
+        source,
         Options::ENABLE_TABLES
             | Options::ENABLE_STRIKETHROUGH
             | Options::ENABLE_TASKLISTS
@@ -492,37 +812,45 @@ fn parse_at(text: &str, base: usize, hard_breaks: bool) -> BlockTree {
         }
         pending.push(match event {
             Event::SoftBreak if hard_breaks => Event::HardBreak,
-            Event::InlineMath(_) if currency_pair(text, range.clone()) => {
-                Event::Text(text[range.clone()].into())
+            Event::InlineMath(_) if currency_pair(source, range.clone()) => {
+                Event::Text(source[range.clone()].into())
             }
             other => other,
         });
         if depth == 0 {
             let mut events = std::mem::take(&mut pending).into_iter().peekable();
-            tree.blocks
-                .extend(blocks(&mut events, None, 0).into_iter().map(|block| {
-                    Arc::new(TopBlock {
-                        range: base + start..base + range.end,
-                        block,
-                    })
-                }));
+            tree.blocks.extend(
+                blocks(&mut events, None, 0, &citations)
+                    .into_iter()
+                    .map(|block| {
+                        Arc::new(TopBlock {
+                            range: base + start..base + range.end,
+                            block,
+                        })
+                    }),
+            );
         }
     }
     tree
 }
-fn blocks(events: &mut Events<'_>, until: Option<TagEnd>, depth: usize) -> Vec<Block> {
+fn blocks(
+    events: &mut Events<'_>,
+    until: Option<TagEnd>,
+    depth: usize,
+    citations: &[CodexCitation],
+) -> Vec<Block> {
     let mut out = Vec::new();
     while let Some(event) = events.next() {
         match event {
             Event::End(end) if until == Some(end) => break,
             Event::Start(tag) if depth < 32 => match tag {
                 Tag::Paragraph => {
-                    if let Some(visual) = placed_visual(events) {
+                    if let Some(visual) = placed_visual(events, citations) {
                         out.push(visual);
                         continue;
                     }
                     out.push(Block::Paragraph {
-                        runs: inlines(events, TagEnd::Paragraph),
+                        runs: inlines(events, TagEnd::Paragraph, citations),
                     })
                 }
                 Tag::Heading { level, .. } => {
@@ -536,7 +864,7 @@ fn blocks(events: &mut Events<'_>, until: Option<TagEnd>, depth: usize) -> Vec<B
                     };
                     out.push(Block::Heading {
                         level: number,
-                        runs: inlines(events, TagEnd::Heading(level)),
+                        runs: inlines(events, TagEnd::Heading(level), citations),
                     });
                 }
                 Tag::CodeBlock(kind) => {
@@ -552,10 +880,13 @@ fn blocks(events: &mut Events<'_>, until: Option<TagEnd>, depth: usize) -> Vec<B
                             _ => {}
                         }
                     }
-                    out.push(Block::CodeBlock { language, code });
+                    out.push(Block::CodeBlock {
+                        language,
+                        code: restore_citations(&code, citations),
+                    });
                 }
                 Tag::BlockQuote(kind) => out.push(Block::BlockQuote {
-                    children: blocks(events, Some(TagEnd::BlockQuote(kind)), depth + 1),
+                    children: blocks(events, Some(TagEnd::BlockQuote(kind)), depth + 1, citations),
                 }),
                 Tag::List(start) => {
                     let mut items = Vec::new();
@@ -563,7 +894,7 @@ fn blocks(events: &mut Events<'_>, until: Option<TagEnd>, depth: usize) -> Vec<B
                         match event {
                             Event::End(TagEnd::List(_)) => break,
                             Event::Start(Tag::Item) => {
-                                items.push(blocks(events, Some(TagEnd::Item), depth + 1))
+                                items.push(blocks(events, Some(TagEnd::Item), depth + 1, citations))
                             }
                             _ => {}
                         }
@@ -591,7 +922,7 @@ fn blocks(events: &mut Events<'_>, until: Option<TagEnd>, depth: usize) -> Vec<B
                             Event::End(TagEnd::Table) => break,
                             Event::Start(Tag::TableHead) => head = true,
                             Event::Start(Tag::TableCell) => {
-                                row.push(inlines(events, TagEnd::TableCell))
+                                row.push(inlines(events, TagEnd::TableCell, citations))
                             }
                             Event::End(TagEnd::TableHead) => {
                                 header = std::mem::take(&mut row);
@@ -611,7 +942,7 @@ fn blocks(events: &mut Events<'_>, until: Option<TagEnd>, depth: usize) -> Vec<B
                 }
                 tag @ (Tag::Strong | Tag::Emphasis | Tag::Strikethrough | Tag::Link { .. }) => {
                     let mut runs = Vec::new();
-                    inline_span(events, tag, InlineStyle::default(), &mut runs);
+                    inline_span(events, tag, InlineStyle::default(), &mut runs, citations);
                     if let Some(Block::Paragraph { runs: previous }) = out.last_mut() {
                         previous.extend(runs);
                     } else {
@@ -632,7 +963,7 @@ fn blocks(events: &mut Events<'_>, until: Option<TagEnd>, depth: usize) -> Vec<B
             | Event::HardBreak
             | Event::InlineMath(_)) => {
                 let mut runs = vec![];
-                append_run(&mut runs, event, InlineStyle::default());
+                append_run(&mut runs, event, InlineStyle::default(), citations);
                 while let Some(next) = events.peek() {
                     if matches!(
                         next,
@@ -648,9 +979,9 @@ fn blocks(events: &mut Events<'_>, until: Option<TagEnd>, depth: usize) -> Vec<B
                     let next = events.next().unwrap();
                     match next {
                         Event::Start(tag) => {
-                            inline_span(events, tag, InlineStyle::default(), &mut runs)
+                            inline_span(events, tag, InlineStyle::default(), &mut runs, citations)
                         }
-                        event => append_run(&mut runs, event, InlineStyle::default()),
+                        event => append_run(&mut runs, event, InlineStyle::default(), citations),
                     }
                 }
                 if let Some(Block::Paragraph { runs: previous }) = out.last_mut() {
@@ -663,7 +994,7 @@ fn blocks(events: &mut Events<'_>, until: Option<TagEnd>, depth: usize) -> Vec<B
                 tag @ (Tag::Strong | Tag::Emphasis | Tag::Strikethrough | Tag::Link { .. }),
             ) => {
                 let mut runs = vec![];
-                inline_span(events, tag, InlineStyle::default(), &mut runs);
+                inline_span(events, tag, InlineStyle::default(), &mut runs, citations);
                 if let Some(Block::Paragraph { runs: previous }) = out.last_mut() {
                     previous.extend(runs);
                 } else {
@@ -677,7 +1008,7 @@ fn blocks(events: &mut Events<'_>, until: Option<TagEnd>, depth: usize) -> Vec<B
 }
 /// A paragraph that is only a `visual:` image places that visual. Consumes
 /// the paragraph when it matches; leaves the events untouched otherwise.
-fn placed_visual(events: &mut Events<'_>) -> Option<Block> {
+fn placed_visual(events: &mut Events<'_>, citations: &[CodexCitation]) -> Option<Block> {
     let id = match events.peek()? {
         Event::Start(Tag::Image { dest_url, .. }) => dest_url
             .strip_prefix("visual:")
@@ -701,20 +1032,22 @@ fn placed_visual(events: &mut Events<'_>) -> Option<Block> {
         }
     }
     // Anything after the image on the same line stays prose.
-    let rest = inlines(events, TagEnd::Paragraph);
+    let rest = inlines(events, TagEnd::Paragraph, citations);
     let rest: String = rest.iter().map(|r| r.text.as_str()).collect();
     if !rest.trim().is_empty() {
         caption = format!("{caption} {}", rest.trim()).trim().to_owned();
     }
     Some(Block::Visual { id, caption })
 }
-fn inlines(events: &mut Events<'_>, end: TagEnd) -> Vec<InlineRun> {
+fn inlines(events: &mut Events<'_>, end: TagEnd, citations: &[CodexCitation]) -> Vec<InlineRun> {
     let mut out = Vec::new();
     while let Some(event) = events.next() {
         match event {
             Event::End(tag) if tag == end => break,
-            Event::Start(tag) => inline_span(events, tag, InlineStyle::default(), &mut out),
-            event => append_run(&mut out, event, InlineStyle::default()),
+            Event::Start(tag) => {
+                inline_span(events, tag, InlineStyle::default(), &mut out, citations)
+            }
+            event => append_run(&mut out, event, InlineStyle::default(), citations),
         }
     }
     out
@@ -724,6 +1057,7 @@ fn inline_span(
     tag: Tag<'_>,
     mut style: InlineStyle,
     out: &mut Vec<InlineRun>,
+    citations: &[CodexCitation],
 ) {
     let end = tag.to_end();
     match tag {
@@ -738,17 +1072,25 @@ fn inline_span(
     while let Some(event) = events.next() {
         match event {
             Event::End(tag) if tag == end => break,
-            Event::Start(tag) => inline_span(events, tag, style.clone(), out),
-            event => append_run(out, event, style.clone()),
+            Event::Start(tag) => inline_span(events, tag, style.clone(), out, citations),
+            event => append_run(out, event, style.clone(), citations),
         }
     }
 }
-fn append_run(out: &mut Vec<InlineRun>, event: Event<'_>, mut style: InlineStyle) {
+fn append_run(
+    out: &mut Vec<InlineRun>,
+    event: Event<'_>,
+    mut style: InlineStyle,
+    citations: &[CodexCitation],
+) {
     let text = match event {
-        Event::Text(text) => text.into_string(),
+        Event::Text(text) => {
+            push_text_with_citations(out, text.as_ref(), &style, citations);
+            return;
+        }
         Event::Code(text) => {
             style.code = true;
-            text.into_string()
+            restore_citations(text.as_ref(), citations)
         }
         Event::SoftBreak => " ".into(),
         Event::HardBreak => "\n".into(),
@@ -815,6 +1157,133 @@ mod note_break_tests {
             panic!("expected code")
         };
         assert_eq!(code, "one\ntwo\n");
+    }
+
+    #[test]
+    fn codex_file_citations_become_literal_links_without_markdown_injection() {
+        let input = concat!(
+            ":codex-file-citation{path=\"C:/demo/report.docx\" purpose=\"output\"}\n\n",
+            ":codex-file-citation{path=\"C:/demo/报告.md\" purpose=\"output\"}\n\n",
+            "参考了:codex-file-citation{path=\"C:/demo/Team Notes/资料[2](final).pdf\" purpose=\"source\"}",
+            "和:codex-file-citation{path=\"C:/demo/100%20done+a.md\" purpose=\"source\"}。\n\n",
+            "[报告.md](C:/demo/报告.md)"
+        );
+        let tree = parse_full(input);
+        assert_eq!(tree.blocks.len(), 4);
+        assert_eq!(tree.blocks[0].range.start, 0);
+        assert_eq!(tree.blocks[0].range.end, input.find("\n\n").unwrap() + 1);
+
+        let Block::Paragraph { runs } = &tree.blocks[0].block else {
+            panic!("expected paragraph 0");
+        };
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].text, "report.docx");
+        assert_eq!(
+            runs[0].style.link.as_deref(),
+            Some("natsu-literal-file:C:/demo/report.docx")
+        );
+        let (resolved, loc) =
+            crate::file_editor::file_location(runs[0].style.link.as_deref().unwrap(), "/repo");
+        assert_eq!(resolved.replace('\\', "/"), "C:/demo/report.docx");
+        assert_eq!(loc, None);
+
+        let Block::Paragraph { runs } = &tree.blocks[2].block else {
+            panic!("expected paragraph 2");
+        };
+        assert_eq!(
+            runs.iter().map(|r| r.text.as_str()).collect::<String>(),
+            "参考了资料[2](final).pdf和100%20done+a.md。"
+        );
+        let links: Vec<_> = runs
+            .iter()
+            .filter_map(|r| r.style.link.as_deref())
+            .collect();
+        assert_eq!(
+            links,
+            vec![
+                "natsu-literal-file:C:/demo/Team Notes/资料[2](final).pdf",
+                "natsu-literal-file:C:/demo/100%20done+a.md",
+            ]
+        );
+        let (resolved, loc) = crate::file_editor::file_location(links[1], "/repo");
+        assert_eq!(resolved.replace('\\', "/"), "C:/demo/100%20done+a.md");
+        assert_eq!(loc, None);
+
+        let Block::Paragraph { runs } = &tree.blocks[3].block else {
+            panic!("expected control markdown link");
+        };
+        assert_eq!(runs[0].text, "报告.md");
+        assert_eq!(runs[0].style.link.as_deref(), Some("C:/demo/报告.md"));
+    }
+
+    #[test]
+    fn codex_file_citations_stay_inert_in_code_and_when_malformed_or_unsupported() {
+        let code_sample = "`:codex-file-citation{path=\"C:/demo/a.md\" purpose=\"source\"}`\n\n```text\n:codex-file-citation{path=\"C:/demo/b.md\" purpose=\"output\"}\n```\n\n    :codex-file-citation{path=\"C:/demo/c.md\" purpose=\"output\"}";
+        let tree = parse_full(code_sample);
+        assert_eq!(tree.blocks.len(), 3);
+        let Block::Paragraph { runs } = &tree.blocks[0].block else {
+            panic!("expected inline code paragraph");
+        };
+        assert!(runs[0].style.code);
+        assert!(runs[0].style.link.is_none());
+        assert_eq!(
+            runs[0].text,
+            ":codex-file-citation{path=\"C:/demo/a.md\" purpose=\"source\"}"
+        );
+        let Block::CodeBlock { code, .. } = &tree.blocks[1].block else {
+            panic!("expected fenced code");
+        };
+        assert!(code.contains(":codex-file-citation{path=\"C:/demo/b.md\" purpose=\"output\"}"));
+        let Block::CodeBlock { code, .. } = &tree.blocks[2].block else {
+            panic!("expected indented code");
+        };
+        assert!(code.contains(":codex-file-citation{path=\"C:/demo/c.md\" purpose=\"output\"}"));
+
+        for invalid in [
+            ":codex-file-citation{path=\"C:/demo/unclosed.md\" purpose=\"source\"",
+            ":codex-file-citation{path=\"https://example.com/a.md\" purpose=\"source\"}",
+            ":codex-file-citation{path=\"C:/demo/a.md\" purpose=\"other\"}",
+            ":codex-file-citation{path=\"\" purpose=\"source\"}",
+            ":codex-file-citation{path=\"file:///C:/demo/a.md\" purpose=\"source\"}",
+        ] {
+            let tree = parse_full(invalid);
+            let Block::Paragraph { runs } = &tree.blocks[0].block else {
+                panic!("expected paragraph for {invalid}");
+            };
+            assert!(
+                runs.iter().all(|r| r.style.link.is_none()),
+                "expected inert output for {invalid}: {runs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn codex_file_citations_stream_cleanly_across_split_deltas() {
+        let full =
+            "参考了:codex-file-citation{path=\"C:/demo/my_report.docx\" purpose=\"source\"}。";
+        let mut parser = MarkdownParser::new();
+        for split in [10, 35, 58, full.len()] {
+            let mut end = split.min(full.len());
+            while !full.is_char_boundary(end) {
+                end += 1;
+            }
+            parser.set_text(&full[..end]);
+            let _ = parser.display_tree();
+        }
+        parser.finish_display();
+        let tree = parser.tree();
+        let Block::Paragraph { runs } = &tree.blocks[0].block else {
+            panic!("expected paragraph");
+        };
+        assert_eq!(
+            runs.iter().map(|r| r.text.as_str()).collect::<String>(),
+            "参考了my_report.docx。"
+        );
+        let links: Vec<_> = runs
+            .iter()
+            .filter_map(|r| r.style.link.as_deref())
+            .collect();
+        assert_eq!(links, vec!["natsu-literal-file:C:/demo/my_report.docx"]);
     }
 }
 

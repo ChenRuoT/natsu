@@ -143,8 +143,29 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
 }
 
+/// Internal link target prefix for literal local file paths (such as Codex
+/// file citations) that must never be percent-decoded or stripped of `#L` or
+/// `:line` suffixes.
+pub(crate) const LITERAL_FILE_PREFIX: &str = "natsu-literal-file:";
+
+pub(crate) fn literal_file_url(path: &str) -> String {
+    format!("{LITERAL_FILE_PREFIX}{path}")
+}
+
+pub(crate) fn strip_literal_file(raw: &str) -> Option<&str> {
+    raw.strip_prefix(LITERAL_FILE_PREFIX)
+}
+
+pub(crate) fn display_link_target(raw: &str) -> &str {
+    strip_literal_file(raw).unwrap_or(raw)
+}
+
 /// File links may include a one-based line and column (`:12:4` or `#L12`).
 pub(crate) fn file_location(raw: &str, cwd: &str) -> (String, Option<(usize, usize)>) {
+    if let Some(literal) = strip_literal_file(raw) {
+        let path = document::resolve_path(std::path::Path::new(literal), std::path::Path::new(cwd));
+        return (path.to_string_lossy().into_owned(), None);
+    }
     let mut path = raw.to_owned();
     let mut location = None;
     if let Some((file, line)) = path.rsplit_once("#L")

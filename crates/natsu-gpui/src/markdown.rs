@@ -48,7 +48,7 @@ impl gpui::Render for LinkTip {
             .border_color(content(0.15))
             .text_color(content(1.))
             .text_size(px(12.))
-            .child(self.0.clone())
+            .child(crate::file_editor::display_link_target(&self.0).to_owned())
     }
 }
 
@@ -60,11 +60,13 @@ pub(crate) fn web_link(url: &str) -> bool {
 }
 
 pub(crate) fn local_link(url: &str) -> bool {
+    let literal = crate::file_editor::strip_literal_file(url).is_some();
+    let url = crate::file_editor::display_link_target(url);
     if url.is_empty() || url.starts_with(['#', '?']) {
         return false;
     }
     if url.starts_with("file://") {
-        return true;
+        return !literal;
     }
     // Keep Windows drives and file:line[:column], never dispatch an
     // unsupported scheme as a system URL.
@@ -633,7 +635,10 @@ fn rich_inline(
                         let menu_path = path.clone();
                         let tip = path.clone();
                         d.when(local_link(&path), |d| {
-                            d.child(crate::activity::file_icon(&path, 14.))
+                            d.child(crate::activity::file_icon(
+                                crate::file_editor::display_link_target(&path),
+                                14.,
+                            ))
                         })
                         .tooltip(move |_, cx| cx.new(|_| LinkTip(tip.clone())).into())
                         .cursor(gpui::CursorStyle::PointingHand)
@@ -805,11 +810,16 @@ pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
             if let Some(target) = target
                 && local_link(&target)
             {
+                let literal = crate::file_editor::strip_literal_file(&target).is_some();
                 let (path, location) = crate::file_editor::file_location(&target, base);
-                run.style.link = Some(location.map_or_else(
-                    || path.clone(),
-                    |(line, col)| format!("{path}:{line}:{col}"),
-                ));
+                run.style.link = Some(if literal {
+                    crate::file_editor::literal_file_url(&path)
+                } else {
+                    location.map_or_else(
+                        || path.clone(),
+                        |(line, col)| format!("{path}:{line}:{col}"),
+                    )
+                });
             }
         }
     }
@@ -1266,6 +1276,27 @@ mod file_link_tests {
             Some("/project/docs/src/lib.rs")
         );
         assert_eq!(runs[2].style.link.as_deref(), Some("https://example.com"));
+        let mut literal = rows(&Block::Paragraph {
+            runs: vec![InlineRun {
+                text: "100%20done.md".into(),
+                style: InlineStyle {
+                    link: Some(crate::file_editor::literal_file_url(
+                        "C:/demo/100%20done.md",
+                    )),
+                    ..Default::default()
+                },
+            }],
+        })
+        .remove(0);
+        resolve_file_links(&mut literal, "/project/docs");
+        let Part::Text { runs, .. } = literal.part else {
+            panic!()
+        };
+        assert_eq!(
+            slashes(runs[0].style.link.as_deref()).as_deref(),
+            Some("natsu-literal-file:C:/demo/100%20done.md")
+        );
+        assert!(local_link(runs[0].style.link.as_deref().unwrap()));
     }
 }
 
