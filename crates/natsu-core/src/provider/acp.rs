@@ -496,11 +496,7 @@ impl Protocol {
                     || setup["models"]["currentModelId"].as_str() != Some(model.as_str())
             })
         {
-            if let Some(option) = config.iter().find(|o| config_id(o) == "model").or_else(|| {
-                config
-                    .iter()
-                    .find(|o| o["category"] == "model" && config_id(o) != "provider")
-            }) {
+            if let Some(option) = model_option(&config) {
                 let mut choices = Vec::new();
                 config_choices(&option["options"], &mut choices);
                 let wire = if kind == Kind::Dsh {
@@ -1028,17 +1024,34 @@ impl Protocol {
                 } else {
                     self.acp.setup = result.clone();
                     events.push(Event::SessionId(self.acp.session.clone()));
-                    if let Some(model) = result["models"]["currentModelId"].as_str() {
+                    self.acp_options(result)?;
+                    // agy advertises its resume default before applying overrides.
+                    // If already selected, acp_next skips that option entirely.
+                    let configured = result["configOptions"]
+                        .as_array()
+                        .and_then(|options| model_option(options));
+                    let overriding = self.request.kind == Kind::Antigravity
+                        && configured.is_some_and(|option| {
+                            self.acp
+                                .options
+                                .iter()
+                                .any(|(_, params)| params["configId"] == config_id(option))
+                        });
+                    let model = if overriding {
+                        configured
+                            .and_then(|option| option["currentValue"].as_str())
+                            .filter(|current| Some(*current) == self.request.model.as_deref())
+                    } else {
+                        result["models"]["currentModelId"].as_str()
+                    };
+                    if let Some(model) = model {
                         events.push(Event::Model(model.into()));
                     }
-                    self.acp_options(result)?;
                     self.acp_next(stdin)?;
                 }
             }
             Stage::Configure => {
-                if result["configOptions"].is_array() {
-                    self.acp.setup["configOptions"] = result["configOptions"].clone();
-                }
+                self.apply_config_options(&result["configOptions"], &mut events);
                 if self.request.kind == Kind::Antigravity
                     && self.acp.pending_method == "session/set_mode"
                 {
@@ -1092,6 +1105,25 @@ impl Protocol {
         events.append(&mut self.acp.notices);
         Ok(events)
     }
+    fn apply_config_options(&mut self, options: &Value, events: &mut Vec<Event>) {
+        let Some(config) = options.as_array() else {
+            return;
+        };
+        if self.request.kind == Kind::Antigravity {
+            let previous = self.acp.setup["configOptions"]
+                .as_array()
+                .and_then(|old| model_option(old))
+                .and_then(|o| o["currentValue"].as_str());
+            if let Some(model) = model_option(config)
+                .and_then(|o| o["currentValue"].as_str())
+                .filter(|model| !model.is_empty() && previous != Some(*model))
+            {
+                events.push(Event::Model(model.into()));
+            }
+        }
+        self.acp.setup["configOptions"] = options.clone();
+    }
+
     fn acp_update(&mut self, update: &Value, events: &mut Vec<Event>) {
         let normalized;
         let update = if self.request.kind == Kind::Dsh {
@@ -1100,16 +1132,11 @@ impl Protocol {
         } else {
             update
         };
-        if agy_dialect(self.request.kind) {
-            match update["sessionUpdate"].as_str() {
-                Some("current_mode_update") if update["currentModeId"].is_string() => {
-                    self.acp.setup["modes"]["currentModeId"] = update["currentModeId"].clone();
-                }
-                Some("config_option_update") if update["configOptions"].is_array() => {
-                    self.acp.setup["configOptions"] = update["configOptions"].clone();
-                }
-                _ => {}
-            }
+        if agy_dialect(self.request.kind)
+            && update["sessionUpdate"] == "current_mode_update"
+            && update["currentModeId"].is_string()
+        {
+            self.acp.setup["modes"]["currentModeId"] = update["currentModeId"].clone();
         }
         if self.request.kind == Kind::Hermes {
             if let Some(dispatch) = background_dispatch(update) {
@@ -1219,9 +1246,7 @@ impl Protocol {
                 }
             }
             "config_option_update" | "config_options_update" => {
-                if update["configOptions"].is_array() {
-                    self.acp.setup["configOptions"] = update["configOptions"].clone();
-                }
+                self.apply_config_options(&update["configOptions"], events);
             }
             "plan" => {
                 let text = update["entries"]
@@ -1318,6 +1343,17 @@ impl Protocol {
             )
         }
     }
+}
+
+fn model_option(options: &[Value]) -> Option<&Value> {
+    options
+        .iter()
+        .find(|o| config_id(o) == "model")
+        .or_else(|| {
+            options
+                .iter()
+                .find(|o| o["category"] == "model" && config_id(o) != "provider")
+        })
 }
 
 fn config_id(option: &Value) -> &str {
@@ -1861,6 +1897,76 @@ mod tests {
         assert!(events.is_empty());
         assert_eq!(last(&mut out)["result"]["outcome"]["optionId"], "no");
     }
+    #[test]
+    fn antigravity_reports_confirmed_models_through_resume_and_streaming() {
+        for (requested, fail) in [
+            (None, false),
+            (Some("helium"), true),
+            (Some("helium"), false),
+        ] {
+            let mut p = protocol(Kind::Antigravity);
+            p.request.provider_id = Some("saved".into());
+            p.request.model = requested.map(str::to_owned);
+            p.request.settings.effort = requested.map(|_| "xhigh".into());
+            let mut out = Vec::new();
+            p.acp_start(&mut out).unwrap();
+            let init = last(&mut out);
+            p.acp_frame(
+                json!({"id":init["id"],"result":{"agentCapabilities":{"loadSession":true}}}),
+                &mut out,
+            )
+            .unwrap();
+            let load = last(&mut out);
+            let events = p
+                .acp_frame(
+                    json!({"id":load["id"],"result":{"models":{"currentModelId":"neon-high"},
+                "configOptions":[{"id":"model","currentValue":"neon"}]}}),
+                    &mut out,
+                )
+                .unwrap();
+            if requested.is_none() {
+                assert!(events.contains(&Event::Model("neon-high".into())));
+                continue;
+            }
+            assert!(!events.iter().any(|e| matches!(e, Event::Model(_))));
+            let model = last(&mut out);
+            assert_eq!(model["params"]["value"], "helium");
+            if fail {
+                assert!(p
+                    .acp_frame(
+                        json!({"id":model["id"],"error":{"code":-1,"message":"not available"}}),
+                        &mut out
+                    )
+                    .is_err());
+                continue;
+            }
+            let events = p
+                .acp_frame(
+                    json!({"id":model["id"],"result":{"configOptions":[
+                {"id":"model","currentValue":"helium"},{"id":"effort","currentValue":"high"}]}}),
+                    &mut out,
+                )
+                .unwrap();
+            assert!(events.contains(&Event::Model("helium".into())));
+            let effort = last(&mut out);
+            assert_eq!(effort["params"]["value"], "xhigh");
+            let events = p.acp_frame(json!({"id":effort["id"],"result":{"configOptions":[
+                {"id":"model","currentValue":"helium-xhigh"},{"id":"effort","currentValue":"xhigh"}]}}), &mut out).unwrap();
+            assert!(events.contains(&Event::Model("helium-xhigh".into())));
+            assert_eq!(last(&mut out)["method"], "session/prompt");
+            let mut events = Vec::new();
+            for kind in ["config_option_update", "config_options_update"] {
+                p.acp_update(&json!({"sessionUpdate":kind,"configOptions":[{"id":"provider","category":"model","currentValue":"ignore"},{"id":"model","currentValue":kind}]}), &mut events);
+                assert_eq!(events.last(), Some(&Event::Model(kind.into())));
+            }
+            p.acp_update(
+                &json!({"sessionUpdate":"current_model_update","currentModelId":"other"}),
+                &mut events,
+            );
+            assert_eq!(events.last(), Some(&Event::Model("other".into())));
+        }
+    }
+
     #[test]
     fn antigravity_negotiates_load_and_plan_mode_from_the_server() {
         let mut p = protocol(Kind::Antigravity);
