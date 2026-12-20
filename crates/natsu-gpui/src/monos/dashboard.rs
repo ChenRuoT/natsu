@@ -1,12 +1,12 @@
 //! The Overview tab: who the Mono is and what it is doing, its code
 //! contributions as a dithered calendar, today's numbers, what runs next and
 //! what it made today.
+mod lens;
+mod tap;
 use super::*;
 use crate::right_panel::{DIFF_ADD, DIFF_DEL, format_integer, tabular};
 use crate::runtime::{Database, locked};
-use crate::visuals::dither::{
-    Align, CELL, Grid, Label, Motion, glow, hoverable, inked, pointer, readout,
-};
+use crate::visuals::dither::{Align, CELL, Grid, Label, Motion, hoverable, inked, readout};
 use chrono::{DateTime, Datelike, Duration as Days, Local, NaiveDate};
 use gpui::{Bounds, Div, FontWeight, Hsla, canvas, point, size};
 use natsu_core::contributions::{self, Contribution, Kind};
@@ -243,8 +243,8 @@ fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
     let start = days.first().map(|d| d.date);
     let height = MONTHS + (7 * PITCH) as f32 * CELL + LEGEND;
     let map = canvas(
-        |_, _, _| {},
-        move |bounds, _, window, cx| {
+        |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+        move |bounds, hitbox, window, cx| {
             let Some(start) = start else { return };
             let track = content(0.07);
             let pitch = PITCH as f32 * CELL;
@@ -258,54 +258,56 @@ fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
             // A narrow panel keeps the latest weeks, as calendars do.
             let fits = ((grid.cols + PITCH - SQUARE) / PITCH).clamp(1, weeks);
             let skip = weeks - fits;
-            let day = |c: i32, r: i32| {
-                let ix = ((c + skip) * 7 + r) as usize;
-                (r < 7).then_some(ix).filter(|ix| *ix < days.len())
+            let first = skip as usize * 7;
+            let mouse = window.mouse_position();
+            let count = days.len() - first;
+            let day_at = move |position, window: &Window| {
+                if !hitbox.id.is_hovered(window) {
+                    return None;
+                }
+                lens::hit(position - grid.origin, count).map(|i| first + i)
             };
-            // Weeks thicken in left to right.
-            let grown: Vec<f32> = (0..fits)
-                .map(|c| motion.at(c as f32 * 12., 420., window, cx))
-                .collect();
-            let hovered = pointer(bounds, window).and_then(|(x, y)| {
-                let (x, y) = (x - GUTTER, y - MONTHS);
-                if x < 0. || y < 0. {
-                    return None;
-                }
-                let (c, r) = ((x / pitch) as i32, (y / pitch) as i32);
-                (c < fits).then_some(()).and(day(c, r)).map(|ix| (c, r, ix))
-            });
-            let today = days.len() - 1;
-            if levels[today] > 0 {
-                let c = (today / 7) as i32 - skip;
-                let r = (today % 7) as f32;
-                glow(
-                    window,
-                    Bounds::new(
-                        grid.origin + point(px(c as f32 * pitch), px(r * pitch)),
-                        size(px(square), px(square)),
-                    ),
-                    tint,
-                    0.35,
-                );
+            let hovered = day_at(mouse, window);
+            if hovered.is_some() {
+                window.set_cursor_style(gpui::CursorStyle::PointingHand, &hitbox);
             }
-            grid.paint(window, |col, row| {
-                let (x, y) = (col % PITCH, row % PITCH);
-                let (c, r) = (col / PITCH, row / PITCH);
-                if x >= SQUARE || y >= SQUARE || c >= fits {
-                    return None;
-                }
-                let ix = day(c, r)?;
-                let level = levels[ix];
-                if level == 0 {
-                    return Some(track);
-                }
-                let mut tone = TONES[level as usize] * grown[c as usize];
-                if hovered.is_some_and(|(hc, hr, _)| (hc, hr) == (c, r)) {
-                    tone = (tone + 0.3).min(1.);
-                }
-                let tone = (tone * 16.).round() / 16.;
-                Some(if inked(x, y, tone) { tint } else { track })
+            let now = Instant::now();
+            let (lens, ripple) = window.with_global_id("calendar-lens".into(), |id, window| {
+                window.with_element_state(
+                    id,
+                    |state: Option<(lens::Transition, tap::Feedback)>, window| {
+                        let (mut state, tap) = state.unwrap_or_else(|| {
+                            (lens::Transition::new(now), tap::Feedback::default())
+                        });
+                        let (lens, animating) =
+                            state.update(hovered.map(|_| mouse), now, cx.reduce_motion());
+                        tap.listen(window, day_at);
+                        let ripple = tap.frame(hovered, now, cx.reduce_motion());
+                        if animating || tap.animating() {
+                            window.request_animation_frame();
+                        }
+                        ((lens, ripple), (state, tap))
+                    },
+                )
             });
+            let mut anchor = None;
+            for c in 0..fits {
+                let grown = motion.at(c as f32 * 12., 420., window, cx);
+                for r in 0..7 {
+                    let ix = first + (c * 7 + r) as usize;
+                    let Some(&level) = levels.get(ix) else { break };
+                    let mut tile = lens.tile(grid.origin, c, r);
+                    let (mut tint, mut track) = (tint, track);
+                    if let Some(pulse) = ripple {
+                        pulse.apply(ix, &mut tile, &mut tint, &mut track);
+                    }
+                    let tone = (TONES[level as usize] * grown * 16.).round() / 16.;
+                    lens::paint(window, tile, tone, tint, track);
+                    if hovered == Some(ix) {
+                        anchor = Some((ix, tile.center()));
+                    }
+                }
+            }
             let axis = Label::mono(10., content(0.45));
             for (r, name) in [(1, tr("Mon")), (3, tr("Wed")), (5, tr("Fri"))] {
                 axis.paint(
@@ -354,25 +356,19 @@ fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
                 window,
                 cx,
             );
-            let key = Grid::new(
-                point(px(swatches), px(legend_y - square / 2.)),
-                5. * pitch,
-                square,
-            );
-            key.paint(window, |col, row| {
-                let (x, level) = (col % PITCH, (col / PITCH) as usize);
-                if x >= SQUARE || level > 4 {
-                    return None;
-                }
-                Some(if inked(x, row, TONES[level]) {
-                    tint
-                } else {
-                    track
-                })
-            });
-            if let Some((c, r, ix)) = hovered {
+            for (i, tone) in TONES.into_iter().enumerate() {
+                let tile = Bounds::new(
+                    point(
+                        px(swatches + i as f32 * pitch),
+                        px((legend_y - square / 2.).round()),
+                    ),
+                    size(px(square), px(square)),
+                );
+                lens::paint(window, tile, tone, tint, track);
+            }
+            if let Some((ix, center)) = anchor {
                 let d = &days[ix];
-                let mut rows = vec![];
+                let mut rows: Vec<(Hsla, String, String)> = vec![];
                 if d.count() == 0 {
                     rows.push((track, tr("Contributions").into(), tr("None").into()));
                 } else {
@@ -392,14 +388,22 @@ fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
                         format!("+{} −{}", d.additions, d.deletions),
                     ));
                 }
-                readout(
-                    &d.date.format("%a, %b %-d").to_string(),
-                    &rows,
-                    grid.origin + point(px(c as f32 * pitch + square), px(r as f32 * pitch)),
-                    bounds,
-                    window,
-                    cx,
-                );
+                // readout flips horizontally. On a narrow panel neither side
+                // may fit, so give it space above or below the active tile.
+                let title = d.date.format("%a, %b %-d").to_string();
+                let label = Label::sans(12., track, FontWeight::NORMAL);
+                let value = Label::mono(12., track);
+                let names = rows
+                    .iter()
+                    .map(|(_, n, _)| label.measure(n, window))
+                    .fold(0., f32::max);
+                let values = rows
+                    .iter()
+                    .map(|(_, _, v)| value.measure(v, window))
+                    .fold(0., f32::max);
+                let width = (52. + names + values).max(axis.measure(&title, window) + 20.);
+                let area = lens::readout_area(bounds, window.content_mask().bounds, center, width);
+                readout(&title, &rows, center, area, window, cx);
             }
         },
     )
@@ -1056,5 +1060,76 @@ mod tests {
         assert_eq!(run(&[1, 0, 2, 3, 1]), 3);
         assert_eq!(run(&[1, 2, 3, 0]), 3);
         assert_eq!(run(&[1, 0, 0]), 0);
+    }
+
+    #[gpui::test]
+    fn hovering_last_sunday_keeps_the_four_ink_dots_in_their_tile(cx: &mut gpui::TestAppContext) {
+        struct Calendar;
+        impl Render for Calendar {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let mut days = days_from(&[], NaiveDate::from_ymd_opt(2026, 12, 21).unwrap());
+                let sunday = days.len() - 2;
+                days[sunday].commits = 1;
+                div().w(px(440.)).child(graph(
+                    Arc::new(days),
+                    rgb(0x479ce8).into(),
+                    Motion(Instant::now()),
+                ))
+            }
+        }
+
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let (_, visual) = cx.add_window_view(|_, _| Calendar);
+        visual.simulate_scale_factor_change(1.5);
+        visual.run_until_parked();
+        let graph = visual.debug_bounds("mono-contributions-graph").unwrap();
+        let center = graph.origin + point(px(GUTTER + 25. * 15. + 6.), px(MONTHS + 6.));
+        let dots = |visual: &mut gpui::VisualTestContext, zoom: f32| {
+            visual.update(|w, _| {
+                let scale = w.scale_factor();
+                let mut result = Vec::new();
+                for quad in w.painted_quads() {
+                    let x = quad.bounds.left().0 - center.x.as_f32() * scale;
+                    let y = quad.bounds.top().0 - center.y.as_f32() * scale;
+                    // Select by the fixed day pitch, then check all four edges
+                    // against the zoomed tile, allowing half a device pixel for snapping.
+                    let half_pitch = PITCH as f32 * CELL * scale / 2.;
+                    if (x + quad.bounds.size.width.0 / 2.).abs() <= half_pitch
+                        && (y + quad.bounds.size.height.0 / 2.).abs() <= half_pitch
+                        && quad.background == Hsla::from(rgb(0x479ce8)).into()
+                    {
+                        let limit = SQUARE as f32 * CELL * zoom * scale / 2. + 0.5;
+                        assert!(x >= -limit && x + quad.bounds.size.width.0 <= limit);
+                        assert!(y >= -limit && y + quad.bounds.size.height.0 <= limit);
+                        result.push((x, y));
+                    }
+                }
+                result
+            })
+        };
+        let before = dots(visual, 1.);
+        assert_eq!(before.len(), 4);
+        visual.simulate_mouse_move(center, None, Default::default());
+        visual.run_until_parked();
+        let after = dots(visual, 1.23);
+        assert_eq!(after.len(), 4);
+        assert_ne!(before, after);
+        // Reduced motion gives a colour response only, with no lingering
+        // animation or layout change even when clicking repeatedly.
+        for _ in 0..2 {
+            visual.simulate_mouse_down(center, MouseButton::Left, Default::default());
+            visual.run_until_parked();
+            assert!(
+                dots(visual, 1.23).is_empty(),
+                "pressed dots use a lighter tint"
+            );
+            visual.simulate_mouse_up(center, MouseButton::Left, Default::default());
+            visual.run_until_parked();
+            assert_eq!(dots(visual, 1.23), after);
+        }
+        assert_eq!(visual.debug_bounds("mono-contributions-graph"), Some(graph));
+        visual.simulate_mouse_move(graph.origin, None, Default::default());
+        visual.run_until_parked();
+        assert_eq!(dots(visual, 1.), before);
     }
 }
