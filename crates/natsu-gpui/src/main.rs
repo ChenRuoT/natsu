@@ -678,7 +678,7 @@ fn main() {
     let first_launch = natsu_core::onboarding::needed(&db);
     let mut sessions = db.sessions().expect("read native sessions");
     if sessions.is_empty() && !first_launch {
-        sessions.push(db.create("codex", &cwd).expect("create initial session"));
+        sessions.push(db.new_chat("codex", &cwd).expect("create initial session"));
     }
     // Gather compact sidebar state before entering the platform event loop.
     // The shell does not query thousands of saved agents on the UI thread.

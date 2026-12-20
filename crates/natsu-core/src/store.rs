@@ -1215,7 +1215,7 @@ impl Store {
             return self.patch_remote_session(id, serde_json::json!({"title": title}));
         }
         if self.shared.is_some() {
-            return self.shared_patch(id, &[("title", serde_json::json!(title))]);
+            return self.shared_title(id, title);
         }
 
         self.conn

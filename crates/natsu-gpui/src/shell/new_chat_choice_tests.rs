@@ -145,7 +145,7 @@ fn explicit_provider_takes_the_project_then_default_model() {
 
 // --- Through the real Shell ---
 
-use gpui::TestAppContext;
+use gpui::{EntityInputHandler, TestAppContext};
 
 /// The newest session's provider and saved model after a new chat.
 fn created(shell: &Shell, cx: &App) -> (String, Option<String>) {
@@ -166,11 +166,11 @@ fn ordinary_shell_new_chat_follows_the_last_choice(cx: &mut TestAppContext) {
     let (window, _, _) = super::tests::window(cx);
     let new_chat = |cx: &mut TestAppContext, recents: Vec<ModelChoice>, hidden: &[&str]| {
         window
-            .update(cx, |shell, _, cx| {
+            .update(cx, |shell, window, cx| {
                 shell.workspace.preferences.recent_models = recents;
                 shell.workspace.preferences.hidden_providers =
                     hidden.iter().map(|id| id.to_string()).collect();
-                shell.new_chat(cx);
+                shell.new_chat(window, cx);
             })
             .unwrap();
         cx.run_until_parked();
@@ -188,4 +188,120 @@ fn ordinary_shell_new_chat_follows_the_last_choice(cx: &mut TestAppContext) {
         new_chat(cx, vec![recent("claude", Some("opus"))], &["claude"]),
         ("codex".into(), None)
     );
+}
+
+#[gpui::test]
+fn new_chat_returns_to_the_same_editor_until_explicit_save(cx: &mut TestAppContext) {
+    use natsu_core::store::Store;
+    let mut store = Store::open_natsu(std::path::Path::new(":memory:")).unwrap();
+    let previous = store.create("codex", LOCAL).unwrap().id;
+    let mut history = natsu_core::transcript::Transcript::default();
+    history.begin("user");
+    history.append("copy this");
+    store.write_rows(previous, 0, &history.rows).unwrap();
+    let summaries = store.sessions().unwrap();
+    let mut state = Workspace::default();
+    state.add_project(LOCAL);
+    state.open(previous);
+    state.preferences.session_tabs = "smart".into();
+    let saved = serde_json::to_string(&state).unwrap();
+    let db = Arc::new(Mutex::new(store));
+    let win = cx.update(|cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            cx.new(|cx| Shell::new(db.clone(), summaries, LOCAL.into(), Some(saved), cx))
+        })
+        .unwrap()
+    });
+    cx.run_until_parked();
+    win.update(cx, |shell, w, cx| {
+        shell.new_chat(w, cx);
+        shell.new_chat(w, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let draft = win
+        .update(cx, |shell, w, cx| {
+            let id = shell.workspace.active.unwrap();
+            assert_ne!(id, previous);
+            assert_eq!(shell.sessions.len(), 2);
+            let input = shell.sessions[&id].read(cx).input.clone();
+            input.update(cx, |input, cx| {
+                input.set_text("before after".into(), cx);
+                input.select_range(7..7, cx);
+            });
+            shell.open_sidebar_session(previous, w, cx);
+            assert_eq!(shell.workspace.active, Some(previous));
+            id
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(locked(&db).unwrap().sessions().unwrap().len(), 1);
+    win.update(cx, |shell, w, cx| {
+        shell.new_chat(w, cx);
+        assert_eq!(shell.workspace.active, Some(draft));
+        let input = shell.sessions[&draft].read(cx).input.clone();
+        input.update(cx, |input, cx| {
+            assert_eq!(input.content, "before after");
+            input.replace_text_in_range(None, "copy this ", w, cx);
+            assert_eq!(input.content, "before copy this after");
+            input.set_text("/draft before copy this after".into(), cx);
+            cx.emit(input::Submitted);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(locked(&db).unwrap().sessions().unwrap().len(), 2);
+    assert_eq!(
+        locked(&db)
+            .unwrap()
+            .follow_ups(draft)
+            .unwrap()
+            .draft
+            .unwrap()
+            .text,
+        "before copy this after"
+    );
+    win.update(cx, |shell, w, cx| shell.new_chat(w, cx))
+        .unwrap();
+    cx.run_until_parked();
+    win.update(cx, |shell, _, cx| {
+        let id = shell.workspace.active.unwrap();
+        assert_ne!(id, draft);
+        assert!(
+            shell.sessions[&id]
+                .read(cx)
+                .input
+                .read(cx)
+                .content
+                .is_empty()
+        );
+    })
+    .unwrap();
+    assert_eq!(locked(&db).unwrap().sessions().unwrap().len(), 2);
+}
+
+#[gpui::test]
+fn new_chat_respects_project_and_worktree_boundaries(cx: &mut TestAppContext) {
+    let (win, other, current) = super::tests::window(cx);
+    win.update(cx, |shell, w, cx| {
+        shell.sessions[&current]
+            .read(cx)
+            .input
+            .clone()
+            .update(cx, |i, cx| i.set_text("private".into(), cx));
+        let choice = shell.default_choice();
+        assert_eq!(shell.new_chat_composer(&choice, cx), Some(current));
+        shell.open(other, w, cx);
+        assert_eq!(shell.new_chat_composer(&choice, cx), None);
+        shell.open(current, w, cx);
+        shell.worktree_focus.insert(
+            shell.workspace.project.clone(),
+            crate::worktree_switcher::WorktreeFocus {
+                path: "/work/feature".into(),
+                branch: None,
+            },
+        );
+        assert_eq!(shell.new_chat_composer(&choice, cx), None);
+    })
+    .unwrap();
 }

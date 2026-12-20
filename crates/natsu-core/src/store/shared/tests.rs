@@ -1268,3 +1268,55 @@ fn a_steer_with_an_earlier_turns_start_still_joins_the_running_turn() {
     assert_eq!(turns[&5].joined_turn, Some(3));
     assert_eq!(turns[&5].started_at, None);
 }
+
+#[test]
+fn new_chat_writes_nothing_until_the_first_message_and_retries_with_the_same_id() {
+    let mut store = Store::open_natsu(Path::new(":memory:")).unwrap();
+    let chat = store.new_chat("codex", "/project").unwrap();
+    let id = chat.id;
+    let settings = Settings {
+        model: Some("sonnet".into()),
+        worktree_cwd: Some("/feature".into()),
+        revision: 1,
+        ..Default::default()
+    };
+    store.configure_agent(id, "claude", &settings).unwrap();
+    store.title(id, "First message").unwrap();
+    assert!(store.sessions().unwrap().is_empty());
+    assert!(store.setting(&format!("agent:{id}")).unwrap().is_none());
+    assert!(store.load(id).unwrap().rows.is_empty());
+    assert!(store.history_before(id).unwrap().is_none());
+    assert!(store.follow_ups(id).unwrap().draft.is_none());
+    assert!(store.context_usage(id).unwrap().is_none());
+    assert_eq!(
+        store.agent_settings(id).unwrap().unwrap().model,
+        settings.model
+    );
+
+    let mut transcript = Transcript::default();
+    transcript.begin("user");
+    transcript.append("first");
+    store.conn.execute_batch("CREATE TRIGGER reject_prompt BEFORE UPDATE OF blocks_json ON sessions BEGIN SELECT RAISE(ABORT, 'test'); END;").unwrap();
+    assert!(store.write_rows(id, 0, &transcript.rows).is_err());
+    assert!(store.sessions().unwrap().is_empty());
+    assert!(store.setting(&format!("agent:{id}")).unwrap().is_none());
+    store
+        .conn
+        .execute_batch("DROP TRIGGER reject_prompt")
+        .unwrap();
+    store.write_rows(id, 0, &transcript.rows).unwrap();
+    let next = transcript.begin("assistant");
+    transcript.append("second");
+    store
+        .write_rows(id, next, &transcript.rows[next..])
+        .unwrap();
+    let saved = store.sessions().unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].id, id);
+    assert_eq!(saved[0].provider, "claude");
+    assert_eq!(saved[0].title, "First message");
+    let restored = store.agent_settings(id).unwrap().unwrap();
+    assert_eq!(restored.model, settings.model);
+    assert_eq!(restored.worktree_cwd, settings.worktree_cwd);
+    assert_eq!(store.load(id).unwrap().rows.len(), 2);
+}

@@ -91,7 +91,7 @@ impl Shell {
         for path in &paths {
             self.workspace.add_project(path);
         }
-        // Opens the folder's first session, creating it if there is none.
+        // An empty local folder opens an editor without a history entry.
         self.select_project(paths[0].clone(), window, cx);
         self.persist(cx);
         self.invalidate_chrome(cx);
@@ -180,6 +180,26 @@ mod tests {
         })
     }
 
+    fn assert_fresh_editor(shell: &Shell, project: &str, cx: &App) -> i64 {
+        let id = shell.workspace.active.expect("setup should open an editor");
+        let editor = shell.sessions[&id].read(cx);
+        assert_eq!(editor.summary.cwd, project);
+        assert!(!editor.summary.has_messages);
+        let store = locked(&shell.store).unwrap();
+        assert!(store.sessions().unwrap().is_empty());
+        // Restart before the first send. Restore the selected folder and
+        // discard the transient tab whose ID has no history entry.
+        let saved = store.ui_state().unwrap().unwrap();
+        let restored = Workspace::restore(Some(&saved), &[], "/different-launch-folder");
+        assert_eq!(restored.project, project);
+        assert!(restored.projects.iter().any(|p| p == project));
+        assert!(restored.active.is_none());
+        assert!(restored.tabs.is_empty());
+        assert!(natsu_core::onboarding::completed(&store));
+        assert!(!natsu_core::onboarding::needed(&store));
+        id
+    }
+
     #[gpui::test]
     fn onboarding_shows_on_a_fresh_store_and_not_after_it_is_done(cx: &mut TestAppContext) {
         let store = Store::open_natsu(std::path::Path::new(":memory:")).unwrap();
@@ -199,18 +219,11 @@ mod tests {
             .unwrap();
         cx.run_until_parked();
         window
-            .update(cx, |shell, _, _| {
+            .update(cx, |shell, _, cx| {
                 assert!(!shell.onboarding_open());
-                // Skipped: the launch folder and its first session, as on
-                // any launch without setup.
                 assert_eq!(shell.workspace.projects, ["/work/natsu"]);
                 assert_eq!(shell.workspace.project, "/work/natsu");
-                let store = locked(&shell.store).unwrap();
-                let sessions = store.sessions().unwrap();
-                assert_eq!(sessions.len(), 1);
-                assert_eq!(sessions[0].cwd, "/work/natsu");
-                assert!(natsu_core::onboarding::completed(&store));
-                assert!(!natsu_core::onboarding::needed(&store));
+                assert_fresh_editor(shell, "/work/natsu", cx);
             })
             .unwrap();
         cx.refresh().unwrap();
@@ -302,14 +315,25 @@ mod tests {
             .unwrap();
         cx.run_until_parked();
         window
-            .update(cx, |shell, _, _| {
+            .update(cx, |shell, _, cx| {
                 assert!(!shell.onboarding_open());
                 // Only the chosen folder: not the launch folder too.
                 assert_eq!(shell.workspace.projects, std::slice::from_ref(&path));
                 assert_eq!(shell.workspace.project, path);
-                let store = locked(&shell.store).unwrap();
+                let id = assert_fresh_editor(shell, &path, cx);
+                let mut store = locked(&shell.store).unwrap();
+                let mut transcript = natsu_core::transcript::Transcript::default();
+                transcript.begin("user");
+                transcript.append("first prompt");
+                store.write_rows(id, 0, &transcript.rows).unwrap();
+                let next = transcript.begin("assistant");
+                transcript.append("reply");
+                store
+                    .write_rows(id, next, &transcript.rows[next..])
+                    .unwrap();
                 let sessions = store.sessions().unwrap();
                 assert_eq!(sessions.len(), 1);
+                assert_eq!(sessions[0].id, id);
                 assert_eq!(sessions[0].cwd, path);
             })
             .unwrap();
