@@ -119,8 +119,47 @@ impl State {
 }
 
 impl crate::store::Store {
+    pub(crate) fn finish_follow_ups(&self, session: i64, state: State) -> Result<State, String> {
+        self.finish_follow_ups_with_blocks(session, state, None)
+    }
+    pub(crate) fn finish_follow_ups_with_blocks(
+        &self,
+        session: i64,
+        mut state: State,
+        blocks: Option<&[serde_json::Value]>,
+    ) -> Result<State, String> {
+        let delivered = |message_id: &str| -> Result<bool, String> {
+            if let Some(blocks) = blocks {
+                Ok(blocks
+                    .iter()
+                    .any(|b| b["appRequestId"].as_str() == Some(message_id))
+                    || self
+                        .shared_extra_setting(&format!("mono-delivered:{session}:{message_id}"))
+                        .is_some())
+            } else {
+                Ok(self
+                    .setting(&format!("mono-delivered:{session}:{message_id}"))?
+                    .is_some())
+            }
+        };
+        let mut remaining = Vec::new();
+        for message in state.messages {
+            if !delivered(&message.id)? {
+                remaining.push(message);
+            }
+        }
+        state.messages = remaining;
+        if let Some(draft) = &state.draft {
+            if delivered(&draft.id)? {
+                state.draft = None;
+            }
+        }
+        // Recovery is always explicit, as in React's deserializeSession.
+        state.paused = !state.messages.is_empty();
+        Ok(state)
+    }
     pub fn follow_ups(&self, session: i64) -> Result<State, String> {
-        let mut state: State = if self.uses_natsu_schema() && session >= 0 {
+        let state: State = if self.uses_natsu_schema() && session >= 0 {
             self.shared_follow_ups(session)?
         } else {
             self.setting(&format!("follow-up:{session}"))?
@@ -128,27 +167,7 @@ impl crate::store::Store {
                 .transpose()?
                 .unwrap_or_default()
         };
-        let mut remaining = Vec::new();
-        for message in state.messages {
-            if self
-                .setting(&format!("mono-delivered:{session}:{}", message.id))?
-                .is_none()
-            {
-                remaining.push(message);
-            }
-        }
-        state.messages = remaining;
-        if let Some(draft) = &state.draft {
-            if self
-                .setting(&format!("mono-delivered:{session}:{}", draft.id))?
-                .is_some()
-            {
-                state.draft = None;
-            }
-        }
-        // Recovery is always explicit, as in React's deserializeSession.
-        state.paused = !state.messages.is_empty();
-        Ok(state)
+        self.finish_follow_ups(session, state)
     }
     pub fn save_follow_ups(&self, session: i64, state: &State) -> Result<(), String> {
         if self.uses_natsu_schema() && session >= 0 {

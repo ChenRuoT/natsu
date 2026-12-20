@@ -780,29 +780,34 @@ impl Conversation {
         let id = self.summary.id;
         let mono = self.settings.mono.is_some();
         let work = cx.background_executor().spawn(async move {
-            let settings = locked(&store).and_then(|s| s.agent_settings(id));
-            (
-                locked(&store)
-                    .and_then(|s| {
-                        let history = s.load(id)?;
-                        let edits = if mono {
-                            Vec::new()
-                        } else {
-                            git_actions::restored_session_edits(&s, id, &history.rows)?
-                        };
-                        Ok((history, edits))
-                    })
-                    .map(|(history, edits)| {
-                        (
-                            crate::transcript::PreparedHistory::new(history.rows, mono),
-                            edits,
-                        )
-                    }),
-                settings,
-                locked(&store).and_then(|s| s.context_usage(id)),
-                locked(&store).and_then(|s| s.follow_ups(id)),
-                locked(&store).and_then(|s| s.history_before(id)),
-            )
+            let loaded = locked(&store).and_then(|s| {
+                let loaded = s.load_session(id)?;
+                let edits = if mono {
+                    Vec::new()
+                } else {
+                    git_actions::restored_session_edits(&s, id, &loaded.transcript.rows)?
+                };
+                Ok((loaded, edits))
+            });
+            match loaded {
+                Ok((loaded, edits)) => (
+                    Ok((
+                        crate::transcript::PreparedHistory::new(loaded.transcript.rows, mono),
+                        edits,
+                    )),
+                    loaded.settings,
+                    Ok(loaded.context),
+                    Ok(loaded.follow_ups),
+                    Ok(loaded.history_before),
+                ),
+                Err(error) => (
+                    Err(error.clone()),
+                    Err(error.clone()),
+                    Err(error.clone()),
+                    Err(error.clone()),
+                    Err(error),
+                ),
+            }
         });
         cx.spawn(async move |this, cx| {
             let (result, settings, context, follow_ups, before) = work.await;
