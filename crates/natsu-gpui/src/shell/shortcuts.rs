@@ -549,6 +549,68 @@ impl Shell {
 mod tests {
     use gpui::TestAppContext;
 
+    #[gpui::test]
+    fn escape_dismisses_only_the_prompt_before_reaching_the_workspace(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::input::bind(cx);
+            super::bind_keys(cx);
+            cx.set_prompt_builder(crate::modal::prompt_builder);
+            cx.set_reduce_motion(true);
+        });
+        let (window, id, _) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open(id, w, cx);
+                shell.sessions[&id].update(cx, |chat, cx| {
+                    chat.busy = true;
+                    chat.push_test_approval("test", "Review", cx);
+                });
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        for notes in [false, true] {
+            let mut answer = window
+                .update(cx, |shell, w, cx| {
+                    if notes {
+                        shell.open_notes(w, cx);
+                    }
+                    w.prompt(
+                        gpui::PromptLevel::Critical,
+                        "Delete?",
+                        None,
+                        &[
+                            gpui::PromptButton::cancel("取消"),
+                            gpui::PromptButton::new("删除"),
+                        ],
+                        cx,
+                    )
+                })
+                .unwrap();
+            cx.run_until_parked();
+            cx.simulate_keystrokes(window.into(), "escape");
+            cx.run_until_parked();
+            assert_eq!(answer.try_recv(), Ok(Some(0)));
+            window
+                .update(cx, |shell, w, cx| {
+                    assert!(!w.has_active_prompt());
+                    assert_eq!(shell.app_view_open(), notes);
+                    let chat = shell.sessions[&id].read(cx);
+                    assert!(chat.busy && chat.needs_approval() && !chat.summary.archived);
+                })
+                .unwrap();
+        }
+        // With no sheet, Escape still closes the underlying Notes page.
+        cx.simulate_keystrokes(window.into(), "escape");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(!shell.app_view_open());
+                assert!(shell.sessions[&id].read(cx).busy);
+            })
+            .unwrap();
+    }
+
     #[cfg(target_os = "macos")]
     #[gpui::test]
     fn command_l_focuses_the_active_session_prompt(cx: &mut TestAppContext) {

@@ -353,6 +353,14 @@ impl Render for Prompt {
             .size_full()
             .track_focus(&self.focus)
             .key_context("Prompt")
+            // GPUI dispatches bound actions before raw key events. Consume the
+            // workspace action here even when no answer is safe to select.
+            .on_action(cx.listener(|this, _: &crate::shell::DismissMenu, _, cx| {
+                cx.stop_propagation();
+                if let Some(ix) = this.cancel() {
+                    cx.emit(PromptResponse(ix));
+                }
+            }))
             .on_key_down(cx.listener(Self::key))
             .child(overlay("prompt", card, {
                 let entity = cx.weak_entity();
