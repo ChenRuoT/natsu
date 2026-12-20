@@ -3,7 +3,7 @@ use super::{
     ChartMode, UsageStats, metric_accent, metric_label,
     widgets::{Align, paint_text, tooltip, tooltip_row},
 };
-use crate::{swarm::Tip, theme::*};
+use crate::{heatmap, swarm::Tip, theme::*, visuals::dither::hoverable};
 use chrono::{Datelike, Local, NaiveDateTime, TimeZone};
 use gpui::{
     AnyElement, Bounds, Corners, Hsla, MouseMoveEvent, PathBuilder, Pixels, Role, SharedString,
@@ -13,6 +13,7 @@ use natsu_core::{
     i18n::{tr, tr_fmt},
     usage::statistics::{self as stats, Format, Metric, Range, Scale},
 };
+use std::{cell::RefCell, rc::Rc};
 
 /// Plot geometry, as the SVG's.
 const LEFT: f32 = 44.;
@@ -35,6 +36,41 @@ fn metric_text(format: Format, metric: Metric, value: f64, axis: bool) -> String
         Metric::Cost if axis => format.usd_axis(value),
         Metric::Cost => format.money(value),
         Metric::Input | Metric::Output => format.compact(value),
+    }
+}
+
+/// Keep the refined metric palette and average opacity of each band. The
+/// two shades share the same hue and vary only in the 4×4 Bayer pattern.
+fn paint_bucket(
+    window: &mut Window,
+    metric: Metric,
+    level: Option<usize>,
+    base: Bounds<Pixels>,
+    interaction: Option<(&heatmap::Frame, usize)>,
+) {
+    let band = level.unwrap_or(0);
+    let tone = band as f32 / 4.;
+    let alpha = [0., 0.25, 0.45, 0.7, 1.][band];
+    let mut tint = metric_accent(metric, alpha + (1. - tone) * 0.6);
+    let mut track = if band == 0 {
+        content(0.06)
+    } else {
+        metric_accent(metric, alpha - tone * 0.6)
+    };
+    let tile = interaction.map_or(base, |(frame, slot)| {
+        frame.tile(slot, base, &mut tint, &mut track)
+    });
+    if level.is_none() {
+        window.paint_quad(gpui::quad(
+            tile,
+            heatmap::radius(tile),
+            track,
+            px(1.),
+            content(0.2),
+            gpui::BorderStyle::Dashed,
+        ));
+    } else {
+        heatmap::paint(window, tile, tone, tint, track, base.size);
     }
 }
 
@@ -753,21 +789,19 @@ impl UsageStats {
                 sample.value = sample.part;
             }
         }
-        let accent = metric_accent(metric, 1.);
-        let tone = |value: Option<f64>| -> Hsla {
-            let intensity = if metric == Metric::Cache {
-                value.unwrap_or(0.) / 100.
-            } else {
-                (value.unwrap_or(0.)).ln_1p() / (if peak > 0. { peak } else { 1. }).ln_1p()
-            };
-            match ((4. * intensity).ceil() as i32).clamp(0, 4) {
-                0 => content(0.06),
-                1 => metric_accent(metric, 0.25),
-                2 => metric_accent(metric, 0.45),
-                3 => metric_accent(metric, 0.7),
-                _ => accent,
-            }
-        };
+        let levels: Vec<_> = samples
+            .iter()
+            .map(|sample| {
+                sample.value.map(|value| {
+                    let intensity = if metric == Metric::Cache {
+                        value / 100.
+                    } else {
+                        value.ln_1p() / (if peak > 0. { peak } else { 1. }).ln_1p()
+                    };
+                    ((4. * intensity).ceil() as i32).clamp(0, 4) as usize
+                })
+            })
+            .collect();
         let year = self.range == Range::Year;
         let month = self.range == Range::Month;
         let cell_height = if year { 12. } else { 20. };
@@ -782,21 +816,29 @@ impl UsageStats {
                     .unwrap_or_else(|| tr("No data").into())
             )
         };
+        // Keep each accessible tooltip target in the original flex layout.
+        // Prepaint records the real rectangles, including the year's scroll offset.
+        let cells = Rc::new(RefCell::new(vec![Bounds::default(); samples.len()]));
         let cell = |index: usize, sample: &Sample| {
+            let cells = cells.clone();
+            let label = title(sample);
             div()
                 .id(SharedString::from(format!("usage-cell-{index}")))
                 .role(Role::Image)
-                .aria_label(title(sample))
-                .tip(title(sample))
+                .aria_label(label.clone())
+                .tip(label)
+                .debug_selector(move || format!("usage-cell-{index}"))
                 .h(px(cell_height))
                 .min_w(px(cell_min))
-                .flex_1()
-                .rounded(px(3.))
-                .bg(tone(sample.value))
-                .when(sample.value.is_none(), |d| {
-                    d.border_1().border_dashed().border_color(content(0.2))
-                })
-                .hover(|s| s.border_1().border_color(content(0.4)))
+                .when(month, |d| d.flex_1())
+                .when(!month, |d| d.w_full().flex_shrink_0())
+                .child(
+                    canvas(
+                        move |bounds, _, _| cells.borrow_mut()[index] = bounds,
+                        |_, _, _, _| {},
+                    )
+                    .size_full(),
+                )
                 .into_any_element()
         };
         let axis = |text: String| {
@@ -844,7 +886,7 @@ impl UsageStats {
                             div()
                                 .h(px(cell_height))
                                 .min_w(px(cell_min))
-                                .flex_1()
+                                .flex_shrink_0()
                                 .into_any_element(),
                         ),
                     }
@@ -855,7 +897,7 @@ impl UsageStats {
                         .flex_col()
                         .flex_1()
                         .min_w(px(cell_min))
-                        .gap(px(3.))
+                        .gap(px(heatmap::GAP))
                         .child(
                             div()
                                 .h(px(18.))
@@ -870,7 +912,7 @@ impl UsageStats {
             let names = div()
                 .flex()
                 .flex_col()
-                .gap(px(3.))
+                .gap(px(heatmap::GAP))
                 .pr(px(6.))
                 .child(div().h(px(18.)))
                 .children((0..7).map(|day| {
@@ -881,16 +923,16 @@ impl UsageStats {
                         .children((day % 2 == 1).then(|| axis(weekday_name(day))))
                 }));
             div()
-                .id("usage-heatmap-scroll")
-                .overflow_x_scroll()
-                .pb_1()
-                .child(div().flex().gap(px(3.)).child(names).children(columns))
+                .flex()
+                .gap(px(heatmap::GAP))
+                .child(names)
+                .children(columns)
                 .into_any_element()
         } else if month {
             let weeks = (samples.len() + offset).div_ceil(7);
             let header = div()
                 .flex()
-                .gap(px(3.))
+                .gap(px(heatmap::GAP))
                 .child(div().w(px(36.)).flex_shrink_0())
                 .children((0..7).map(|day| {
                     div()
@@ -926,7 +968,7 @@ impl UsageStats {
                     .collect();
                 div()
                     .flex()
-                    .gap(px(3.))
+                    .gap(px(heatmap::GAP))
                     .child(
                         div()
                             .w(px(36.))
@@ -940,7 +982,7 @@ impl UsageStats {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(3.))
+                .gap(px(heatmap::GAP))
                 .child(header)
                 .children(rows)
                 .into_any_element()
@@ -948,7 +990,7 @@ impl UsageStats {
             let hourly = self.range.hourly();
             div()
                 .flex()
-                .gap(px(3.))
+                .gap(px(heatmap::GAP))
                 .children(samples.iter().enumerate().map(|(i, sample)| {
                     let at = local(sample.at);
                     let label = if hourly {
@@ -961,7 +1003,7 @@ impl UsageStats {
                         .flex_col()
                         .flex_1()
                         .min_w(px(cell_min))
-                        .gap(px(3.))
+                        .gap(px(heatmap::GAP))
                         .child(
                             div()
                                 .h(px(18.))
@@ -973,6 +1015,46 @@ impl UsageStats {
                 }))
                 .into_any_element()
         };
+        let slot = move |i: usize| if year || month { offset + i } else { i * 7 };
+        let layer = canvas(
+            |bounds, w, _| w.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |_, hitbox, w, cx| {
+                let targets = cells.clone();
+                let frame = heatmap::frame(w, cx, hitbox, move |position| {
+                    targets
+                        .borrow()
+                        .iter()
+                        .position(|b| b.dilate(px(heatmap::GAP / 2.)).contains(&position))
+                        .map(slot)
+                });
+                for (i, base) in cells.borrow().iter().copied().enumerate() {
+                    paint_bucket(w, metric, levels[i], base, Some((&frame, slot(i))));
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+        .size_full();
+        let grid = hoverable(format!("usage-heatmap-{}", self.range.id()).into())
+            .relative()
+            .when(year, |d| {
+                d.min_w(px(42.
+                    + (samples.len() + offset).div_ceil(7) as f32
+                        * (cell_min + heatmap::GAP)))
+            })
+            .p(px(heatmap::GAP))
+            .child(grid)
+            .child(layer);
+        let grid = if year {
+            div()
+                .id("usage-heatmap-scroll")
+                .overflow_x_scroll()
+                .pb_1()
+                .child(grid)
+                .into_any_element()
+        } else {
+            grid.into_any_element()
+        };
         let missing = samples.iter().any(|s| s.value.is_none());
         let legend = div()
             .mt(px(10.))
@@ -983,16 +1065,13 @@ impl UsageStats {
             .text_size(px(10.))
             .text_color(content(0.45))
             .child(div().pr(px(2.)).child(tr("Less")))
-            .children(
-                [None, Some(0.25), Some(0.45), Some(0.7), Some(1.)]
-                    .into_iter()
-                    .map(|alpha| {
-                        div().size(px(10.)).rounded(px(3.)).bg(match alpha {
-                            None => content(0.06),
-                            Some(alpha) => metric_accent(metric, alpha),
-                        })
-                    }),
-            )
+            .children((0..=4).map(move |level| {
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, w, _| paint_bucket(w, metric, Some(level), bounds, None),
+                )
+                .size(px(10.))
+            }))
             .child(div().pl(px(2.)).child(tr("More")))
             .when(missing, |d| {
                 d.child(

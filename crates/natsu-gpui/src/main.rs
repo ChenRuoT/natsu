@@ -36,6 +36,7 @@ mod git_status;
 mod gpu_trim;
 #[cfg(target_os = "macos")]
 mod hang_watchdog;
+mod heatmap;
 mod history;
 mod image_lightbox;
 mod image_memory;

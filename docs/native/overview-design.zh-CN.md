@@ -17,8 +17,10 @@
 
 - 外层 min_w_0、min_h_0，固定头部 flex_shrink_0，长列表独立滚动。优先省略可恢复的次要说明，保留操作和状态。right_panel.rs 的 220–640px（默认 288px）是侧栏自身约束。
 - monos/overview.rs 用焦点句柄和互斥的交互层，覆盖后阻止穿透，切页考虑 reduce_motion。按钮提供稳定 ID、Role、可访问名称与选中状态。不要让图形抢走文本选择或输入焦点。
-- monos/dashboard.rs 的 contributions_for 在后台获取历史，绘制只读已加载数据。贡献图按可用宽度排周，使用 visuals/dither.rs 的 Grid、inked、pointer 和 readout。密度适合表达相对强度，具体值要能读到。仅在过渡或数据变化时重绘。
+- monos/dashboard.rs 的 contributions_for 在后台获取历史，绘制只读已加载数据。贡献图按可用宽度排周，使用 visuals/dither.rs 的 Grid、inked 和 readout。密度适合表达相对强度，具体值要能读到。仅在过渡或数据变化时重绘。
 - 翻译使用 natsu_core::i18n 的 tr / tr_fmt。提供方、模型、原始错误、协议和持久化字段保留原文。
+
+Mono 贡献图与 Usage 热力图共用 heatmap.rs 和 heatmap/tap.rs。悬停按原始格子命中，绘制时中心短边最大放大 23%，相邻格约 10%，进入 120ms，离开 180ms。单击只触发回弹和向外扩散三格的涟漪。减少动态效果时直接显示放大结果，按下时只改变明暗。Usage 保留各时间范围的原始布局、指标颜色、提示及缺数虚线，宽格按短边等量向四周扩展。
 
 ## 本次应用选择
 
