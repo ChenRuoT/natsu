@@ -20,6 +20,7 @@ use tokio::sync::oneshot;
 /// Methods the app answers. Pairing, leaving and the catalog are the host's.
 const APP_METHODS: &[&str] = &[
     "conversation.read",
+    "conversation.visualTab",
     "conversation.older",
     "models.list",
     "accounts.usage",
@@ -1040,6 +1041,26 @@ mod tests {
             )
             .await
             .is_err());
+        std::fs::remove_dir_all(host.path.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_paired_peers_can_request_a_visual_tab() {
+        let (host, events, peer) = paired();
+        let message = json!({"version":VERSION,"id":"read","method":"conversation.visualTab",
+            "params":{"conversationId":"s","turnId":"t0","itemId":"r1","documentId":"orders","revision":"rev","index":1}});
+        assert!(host.handle("stranger", message.clone()).await.is_err());
+        let answering = tokio::spawn(async move {
+            let Ok(Event::Request(request)) = events.recv().await else {
+                panic!("expected a request");
+            };
+            assert_eq!(request.method, "conversation.visualTab");
+            assert_eq!(request.params["index"], 1);
+            request.reply(Ok(json!({"tree":{"kind":"text","text":"South"}})));
+        });
+        let response = host.handle(&peer, message).await.unwrap();
+        assert_eq!(response["tree"]["text"], "South");
+        answering.await.unwrap();
         std::fs::remove_dir_all(host.path.parent().unwrap()).unwrap();
     }
 

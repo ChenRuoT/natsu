@@ -370,11 +370,7 @@ fn serve(mut stream: TcpStream, hub: &Hub) -> Result<(), String> {
         if wire.request_id.is_empty() || wire.request_id.len() > 128 {
             return Err("Invalid request id".into());
         }
-        let signature =
-            Sha256::digest(serde_json::to_vec(&wire.document).map_err(|e| e.to_string())?)
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
+        let signature = wire.document.revision()?;
         {
             let sessions = hub
                 .sessions

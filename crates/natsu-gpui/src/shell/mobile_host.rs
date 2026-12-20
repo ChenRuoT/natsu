@@ -728,6 +728,7 @@ impl Shell {
         let method = request.method.clone();
         match method.as_str() {
             "conversation.read" | "conversation.older" => self.mobile_read(request, cx),
+            "conversation.visualTab" => self.mobile_visual_tab(request, cx),
             "models.list" => self.mobile_models(request, cx),
             "accounts.usage" => self.mobile_usage(request, cx),
             "mono.document" => self.mobile_document(request, cx),
@@ -921,6 +922,60 @@ impl Shell {
         }
     }
 
+    fn mobile_visual_tab(&self, request: Request, cx: &mut Context<Self>) {
+        let tab = match turns::VisualTab::parse(&request.params) {
+            Ok(tab) => tab,
+            Err(error) => return request.reply(Err(error)),
+        };
+        let target = match self.mobile_target(&tab.conversation_id, cx) {
+            Ok(target) => target,
+            Err(error) => return request.reply(Err(error)),
+        };
+        let page = page_turn(&tab.turn_id);
+        // The live conversation takes precedence over its last persisted
+        // version, even if a replacement makes the reference stale.
+        let live = if page.is_none() {
+            self.with_live_snapshot(&target, cx, |s| {
+                tab.resolve(s.rows, s.mono.is_some(), &tab.turn_id)
+            })
+        } else {
+            None
+        };
+        let (session, mono) = self.mobile_session(&target, cx);
+        let store = self.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            let doc = match live {
+                Some(result) => result?,
+                None => {
+                    let session = session.ok_or("Conversation unavailable")?;
+                    let (rows, turn) = match page {
+                        Some((cursor, row)) => (
+                            locked(&store)?.load_before(session, cursor, false)?.rows,
+                            format!("t{row}"),
+                        ),
+                        None => (locked(&store)?.load(session)?.rows, tab.turn_id.clone()),
+                    };
+                    tab.resolve(&rows, mono.is_some(), &turn)?
+                }
+            };
+            // QuickJS runs off the UI thread, after releasing the store lock.
+            tab.render(&doc)
+        });
+        cx.spawn(async move |_, _| request.reply(work.await))
+            .detach();
+    }
+
+    fn mobile_session(&self, target: &Target, cx: &App) -> (Option<i64>, Option<String>) {
+        match target {
+            Target::Session(id) => (Some(*id), None),
+            Target::Mono(mono) => {
+                let manager = self.monos.as_ref().map(|m| m.read(cx));
+                let found = manager.and_then(|m| m.roster.get(mono));
+                (found.and_then(|m| m.session_id), found.map(|m| m.label()))
+            }
+        }
+    }
+
     /// Turns from the store page at `cursor`, above the loaded rows: before
     /// its turn starting at row `before`, or with none its newest. Their IDs
     /// name the page, so the turns the phone has keep theirs.
@@ -933,16 +988,7 @@ impl Shell {
         limit: usize,
         cx: &mut Context<Self>,
     ) {
-        let (session, name) = match target {
-            Target::Session(id) => (Some(*id), None),
-            Target::Mono(mono) => {
-                let found = self.monos.as_ref().and_then(|m| {
-                    let mono = m.read(cx).roster.get(mono)?;
-                    Some((mono.session_id, mono.label()))
-                });
-                (found.as_ref().and_then(|f| f.0), found.map(|f| f.1))
-            }
-        };
+        let (session, name) = self.mobile_session(target, cx);
         let Some(session) = session else {
             return request.reply(Ok(json!({"turns": [], "older": false})));
         };
@@ -1023,14 +1069,7 @@ impl Shell {
         target: &Target,
         cx: &mut Context<Self>,
     ) -> Task<Result<Arc<Saved>, String>> {
-        let (id, mono) = match target {
-            Target::Session(id) => (Some(*id), None),
-            Target::Mono(mono) => {
-                let manager = self.monos.as_ref().map(|m| m.read(cx));
-                let found = manager.and_then(|m| m.roster.get(mono));
-                (found.and_then(|m| m.session_id), found.map(|m| m.label()))
-            }
-        };
+        let (id, mono) = self.mobile_session(target, cx);
         let summary = id.and_then(|id| self.session_summaries.get(&id).cloned());
         let launches = self.mobile_launches(target, cx);
         let store = self.store.clone();

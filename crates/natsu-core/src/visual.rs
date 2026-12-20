@@ -18,6 +18,62 @@ pub const MEMORY_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 const TREE_BYTES: usize = 1024 * 1024;
 const CALL_DEADLINE: Duration = Duration::from_millis(60);
 
+impl VisualDocument {
+    /// The bridge and paired readers identify the same published content,
+    /// even when the embed id and caption survive an edit.
+    pub fn revision(&self) -> Result<String, String> {
+        use sha2::{Digest, Sha256};
+        let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        Ok(format!("{:x}", Sha256::digest(bytes)))
+    }
+
+    /// Read one tab from the published initial state. No live desktop
+    /// runtime or handler supplied by a client participates in this read.
+    pub fn render_tab(&self, index: usize) -> Result<Node, String> {
+        self.validate()?;
+        let mut runtime = VisualRuntime::new(&self.source)?;
+        let first = runtime.render()?;
+        let (handler, labels, selected) = single_tab_group(&first)?;
+        if index >= labels.len() {
+            return Err("Invalid visual tab index".into());
+        }
+        if selected == index {
+            return Ok(first);
+        }
+        let updated = runtime.dispatch(handler, serde_json::json!(index))?;
+        let (_, new_labels, selected) = single_tab_group(&updated)?;
+        if selected != index || new_labels != labels {
+            return Err("The visual did not select the requested tab".into());
+        }
+        Ok(updated)
+    }
+}
+
+fn single_tab_group(root: &Node) -> Result<(&str, &[String], usize), String> {
+    let mut pending = vec![root];
+    let mut group = None;
+    while let Some(node) = pending.pop() {
+        match node {
+            Node::Column { children, .. }
+            | Node::Row { children, .. }
+            | Node::Grid { children, .. }
+            | Node::Card { children, .. } => pending.extend(children),
+            Node::Tabs {
+                handler,
+                labels,
+                selected,
+            } => {
+                if group.is_some() {
+                    return Err("Multiple visual tab groups".into());
+                }
+                group = Some((handler.as_str(), labels.as_slice(), *selected));
+            }
+            _ => {}
+        }
+    }
+    group.ok_or_else(|| "No visual tabs".into())
+}
+
 /// An isolated program. Keep it alive to preserve state between native events.
 /// Field order ensures all persistent JS values are dropped before their VM.
 pub struct VisualRuntime {

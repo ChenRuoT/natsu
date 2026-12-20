@@ -19,6 +19,44 @@ fn button(node: &Node) -> &str {
 }
 
 #[test]
+fn reading_a_tab_renders_its_values_in_isolation() {
+    let document = VisualDocument {
+        id: "orders".into(),
+        title: "Orders".into(),
+        source: "let tab = 0; return () => visual.column([visual.tabs(['North','South'],tab,i=>{tab=i}),visual.stat('Orders',tab===0?12:37)]);".into(),
+    };
+    let mut desktop = runtime(&document.source);
+    let first = json!(desktop.render().unwrap());
+    assert_eq!(first["children"][1]["value"], "12");
+    let south = json!(document.render_tab(1).unwrap());
+    assert_eq!(south["children"][0]["selected"], 1);
+    assert_eq!(south["children"][1]["value"], "37");
+    assert_eq!(
+        json!(desktop.render().unwrap())["children"][1]["value"],
+        "12"
+    );
+    assert_eq!(
+        json!(document.render_tab(0).unwrap())["children"][0]["selected"],
+        0
+    );
+    assert!(document.render_tab(2).is_err());
+}
+
+#[test]
+fn tab_reads_reject_ambiguous_controls_and_failed_callbacks() {
+    for source in [
+        "return () => visual.text('No tabs');",
+        "return () => visual.column([visual.tabs(['N','S'],0,i=>{}),visual.row([visual.tabs(['E','W'],0,i=>{})])]);",
+        "return () => visual.tabs(['N','S'],0,i=>{throw new Error('private script detail')});",
+        "return () => visual.tabs(['N','S'],0,i=>{});",
+    ] {
+        let document = VisualDocument { id: "a".into(), title: "A".into(), source: source.into() };
+        assert!(runtime(source).render().is_ok());
+        assert!(document.render_tab(1).is_err());
+    }
+}
+
+#[test]
 fn native_state_and_handlers_survive_rerenders() {
     let mut vm = runtime("const s=visual.state({count:0}); return () => visual.column([visual.text(s.count),visual.button('Add',()=>s.count++)]);");
     let first = vm.render().unwrap();

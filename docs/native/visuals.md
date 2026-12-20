@@ -4,9 +4,30 @@ An agent can publish an interactive visual into an ordinary conversation. Ask fo
 
 Use `/visualize` in an idle local desktop conversation to explicitly request a visual of the current topic, or `/visualize <request>` to specify what to show. Like `/stage` and `/commit`, this local command sends a dedicated agent prompt. It requires reading the visual reference, checking the program and publishing a native inline visual before replying, with the executable fallback available when MCP tools are unavailable. Wait for the current turn and queued messages to finish first. The command is unavailable in remote sessions and Mono chats; ask a Mono for a visual in ordinary language instead. A rejected command preserves the draft and attachments.
 
-Interactive rendering is a native desktop feature. The phone transcript shows the visual's title with an instruction to open it on desktop.
+The desktop runs each visual. A paired client receives its title and first rendered tree in the transcript. If the first render fails, the transcript keeps a readable notice.
 
 The app renders visual components directly through GPUI. Programs describe content and interactions; the renderer supplies fonts, colors, control appearance, spacing defaults, and responsive sizing. There is no browser surface or HTML document in this path.
+
+## Reading a tab from a paired client
+
+An inline `visual` item in a conversation turn includes the existing row `id`, `title` and `tree`, plus `documentId` and an opaque `revision`. Match an embed such as `![Orders](visual:orders)` by its `documentId` (`orders`) in that turn. Two visuals can share a caption.
+
+For a visual with a single tab group, send `conversation.visualTab` over the paired connection with the following parameters. Copy the reference fields from the current conversation, turn and item, including the full turn ID for an older page. The index is zero-based.
+
+```json
+{
+  "conversationId": "s1",
+  "turnId": "t0",
+  "itemId": "r2",
+  "documentId": "orders",
+  "revision": "<revision from the item>",
+  "index": 1
+}
+```
+
+The result echoes these fields and includes a new `tree`. Use that tree for the selected tab. Changing only the highlight can put the first tab's data under a different label. Discard a response if its reference or requested index has changed while waiting.
+
+Each read starts from the published initial state. The desktop selects the handler, validates the resulting tree and discards the temporary runtime. The live desktop view and streamed conversation stay unchanged. Only the initial tree is pushed. A missing or stale reference, an invalid index, an ambiguous tab group or a render failure fails the request alone. Keep the current view and retry from a fresh conversation read. Older hosts and visuals without a revision still support the first view.
 
 ## Agent workflow
 
