@@ -402,19 +402,46 @@ impl Notes {
         cx.notify();
     }
 
-    fn delete(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.selected.clone() else {
+    fn confirm_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(note) = self.draft(cx) else {
             return;
         };
-        self.debounce = None;
+        let title = if note.title.trim().is_empty() {
+            notes::title(&note.body)
+        } else {
+            note.title
+        };
+        let answer = window.prompt(
+            gpui::PromptLevel::Critical,
+            &tr_fmt("Delete “{title}”?", &[("title", &title)]),
+            Some(tr("This note will be permanently deleted.")),
+            &[
+                gpui::PromptButton::cancel(tr("Cancel")),
+                gpui::PromptButton::new(tr("Delete")),
+            ],
+            cx,
+        );
+        let id = note.id;
+        cx.spawn(async move |this, cx| {
+            if answer.await == Ok(1) {
+                let _ = this.update(cx, |this, cx| this.delete(id, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn delete(&mut self, id: String, cx: &mut Context<Self>) {
         let result = locked(&self.store).and_then(|store| store.delete_note(&id));
         match result {
             Ok(()) => {
                 self.revision = self.revision.wrapping_add(1);
                 self.notes.retain(|note| note.id != id);
                 self.modes.remove(&id);
-                self.dirty = false;
-                self.load_selection(self.notes.first().map(|note| note.id.clone()), cx);
+                // A different note may now own the editor and its pending save.
+                if self.selected.as_ref() == Some(&id) {
+                    self.debounce = None;
+                    self.load_selection(self.notes.first().map(|note| note.id.clone()), cx);
+                }
             }
             Err(error) => self.error = Some(error),
         }
@@ -793,6 +820,7 @@ impl Notes {
             .child(
                 div()
                     .id("delete-note")
+                    .debug_selector(|| "delete-note".into())
                     .role(Role::Button)
                     .aria_label(tr("Delete note"))
                     .h(px(28.))
@@ -808,7 +836,7 @@ impl Notes {
                     .hover(|style| style.bg(content(0.08)))
                     .child(icon("trash", 14.).text_color(danger))
                     .child(tr("Delete"))
-                    .on_click(cx.listener(|this, _, _, cx| this.delete(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
             )
             .when_some(source, |d, source| {
                 d.child(
@@ -1183,5 +1211,118 @@ fn relative_time(at: i64) -> String {
         _ => chrono::DateTime::from_timestamp_millis(at)
             .map(|date| date.format("%b %-d").to_string())
             .unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::EntityInputHandler;
+    use natsu_core::store::Store;
+    use std::{
+        path::Path,
+        sync::{Arc, Mutex},
+    };
+
+    #[gpui::test]
+    fn a_second_click_on_delete_dismisses_the_prompt_without_deleting(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let db = Store::open(Path::new(":memory:")).unwrap();
+        db.create_note(None).unwrap();
+        db.create_note(None).unwrap();
+        let store = Arc::new(Mutex::new(db));
+        cx.update(|cx| cx.set_prompt_builder(crate::modal::prompt_builder));
+        let window = cx.add_window(|_, cx| Notes::new(store.clone(), cx));
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        let button = visual.debug_bounds("delete-note").unwrap().center();
+        for dismiss in ["second click", "escape"] {
+            visual.simulate_click(button, Default::default());
+            visual.run_until_parked();
+            assert!(
+                window
+                    .update(visual, |_, w, _| w.has_active_prompt())
+                    .unwrap()
+            );
+            if dismiss == "escape" {
+                visual.simulate_keystrokes("escape");
+            } else {
+                visual.simulate_click(button, Default::default());
+            }
+            visual.run_until_parked();
+            assert!(
+                !window
+                    .update(visual, |_, w, _| w.has_active_prompt())
+                    .unwrap()
+            );
+            assert_eq!(locked(&store).unwrap().list_notes().unwrap().len(), 2);
+        }
+    }
+
+    #[gpui::test]
+    fn deleting_a_note_requires_confirmation_and_preserves_pending_edits(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let db = Store::open(Path::new(":memory:")).unwrap();
+        let first = db.create_note(None).unwrap().id;
+        let second = db.create_note(None).unwrap().id;
+        let store = Arc::new(Mutex::new(db));
+        let window = cx.add_window(|_, cx| Notes::new(store.clone(), cx));
+        cx.run_until_parked();
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(visual, |notes, window, cx| {
+                notes.select(first.clone(), cx);
+                notes
+                    .title
+                    .update(cx, |input, cx| input.set_text("Draft".into(), cx));
+                notes.body.update(cx, |input, cx| {
+                    input.replace_text_in_range(None, "edit", window, cx)
+                });
+            })
+            .unwrap();
+        visual.run_until_parked();
+        let button = visual.debug_bounds("delete-note").unwrap().center();
+        visual.simulate_click(button, Default::default());
+        visual.run_until_parked();
+        assert_eq!(visual.pending_prompt().unwrap().0, "Delete “Draft”?");
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+        window
+            .update(visual, |notes, _, cx| {
+                assert_eq!(notes.draft(cx).unwrap().body, "edit");
+                notes.flush(cx);
+            })
+            .unwrap();
+        assert_eq!(
+            locked(&store)
+                .unwrap()
+                .get_note(&first)
+                .unwrap()
+                .unwrap()
+                .body,
+            "edit"
+        );
+
+        visual.simulate_click(button, Default::default());
+        visual.run_until_parked();
+        window
+            .update(visual, |notes, window, cx| {
+                notes.select(second.clone(), cx);
+                notes.body.update(cx, |input, cx| {
+                    input.replace_text_in_range(None, "second edit", window, cx)
+                });
+            })
+            .unwrap();
+        visual.simulate_prompt_answer("Delete");
+        visual.run_until_parked();
+        window
+            .update(visual, |notes, _, cx| notes.flush(cx))
+            .unwrap();
+        let saved = locked(&store).unwrap().list_notes().unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].id, second);
+        assert_eq!(saved[0].body, "second edit");
     }
 }
