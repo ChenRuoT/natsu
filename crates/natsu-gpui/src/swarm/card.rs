@@ -57,9 +57,10 @@ pub(crate) enum SwarmCommand {
     Stop {
         run: String,
     },
-    /// Open the members' conversations.
-    OpenMembers {
+    /// Inspect the clicked member without sending an engine command.
+    OpenMember {
         run: String,
+        session_id: String,
     },
     /// Load the lead's saved swarms into the engine; one that was active
     /// when Natsu stopped comes back paused, ready to resume.
@@ -438,15 +439,6 @@ impl SwarmCard {
             );
         }
         if let Some(run) = run {
-            let id = run.id.clone();
-            buttons.push(
-                quiet_button("swarm-members", tr("View members"), true)
-                    .child(tr("View members"))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(SwarmCommand::OpenMembers { run: id.clone() })
-                    }))
-                    .into_any_element(),
-            );
             if run.status == SwarmStatus::Paused {
                 let id = run.id.clone();
                 buttons.push(

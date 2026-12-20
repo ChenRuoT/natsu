@@ -398,6 +398,14 @@ impl SwarmCard {
             }
         }
         let color = author_color(&run.members, &entry.name);
+        let run_id = run.id.clone();
+        let session_id = entry.session_id.clone();
+        let open = tr_fmt("Open {name}’s conversation", &[("name", &name)]);
+        let filter = if selected {
+            tr("Clear filter").to_owned()
+        } else {
+            tr_fmt("Show posts from or to {name}", &[("name", &name)])
+        };
         div()
             .min_w_0()
             .flex_shrink_0()
@@ -409,30 +417,26 @@ impl SwarmCard {
                     .id(("swarm-board-member", ix))
                     .debug_selector(move || format!("swarm-board-member-{ix}"))
                     .tip(format!(
-                        "{} · {} · {model} · {scope}{watches}",
-                        entry.name, entry.role
+                        "{open} · {} · {model} · {scope}{watches}",
+                        entry.role
                     ))
                     .role(Role::Button)
                     .aria_label(format!(
-                        "{} · {} · {} · {model} · {scope}{watches}",
-                        entry.name,
+                        "{open} · {} · {} · {model} · {scope}{watches}",
                         state_label(entry.state),
                         entry.role
                     ))
-                    .aria_selected(selected)
                     .cursor_pointer()
                     .w_full()
                     .min_w_0()
                     .px_2()
                     .py_1()
                     .line_height(px(15.))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.board.filter = if this.board.filter == name {
-                            String::new()
-                        } else {
-                            name.clone()
-                        };
-                        cx.notify();
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SwarmCommand::OpenMember {
+                            run: run_id.clone(),
+                            session_id: session_id.clone(),
+                        });
                     }))
                     .child(
                         div()
@@ -449,6 +453,30 @@ impl SwarmCard {
                             )
                             .child(
                                 div()
+                                    .id(("swarm-board-name", ix))
+                                    .debug_selector(move || format!("swarm-board-name-{ix}"))
+                                    .role(Role::Button)
+                                    .aria_label(filter.clone())
+                                    .aria_toggled(if selected {
+                                        gpui::Toggled::True
+                                    } else {
+                                        gpui::Toggled::False
+                                    })
+                                    .tip(filter)
+                                    .cursor_pointer()
+                                    .hover(|s| s.underline())
+                                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if this.board.filter == name {
+                                            this.board.filter.clear();
+                                        } else {
+                                            this.board.filter.clone_from(&name);
+                                        }
+                                        cx.notify();
+                                    }))
                                     .truncate()
                                     .text_size(px(12.))
                                     .font_weight(FontWeight::MEDIUM)
@@ -1238,13 +1266,22 @@ mod tests {
     }
 
     #[gpui::test]
-    fn compact_roster_filters_and_collapses_without_losing_posts(cx: &mut gpui::TestAppContext) {
+    fn compact_roster_opens_members_and_only_names_filter_posts(cx: &mut gpui::TestAppContext) {
+        check_roster(cx, 410.);
+    }
+
+    #[gpui::test]
+    fn wide_roster_opens_members_and_only_names_filter_posts(cx: &mut gpui::TestAppContext) {
+        check_roster(cx, 900.);
+    }
+
+    fn check_roster(cx: &mut gpui::TestAppContext, width: f32) {
         let window = cx.update(|cx| {
             cx.open_window(
                 gpui::WindowOptions {
                     window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::new(
                         gpui::point(px(0.), px(0.)),
-                        gpui::size(px(410.), px(720.)),
+                        gpui::size(px(width), px(720.)),
                     ))),
                     ..Default::default()
                 },
@@ -1272,32 +1309,90 @@ mod tests {
             )
             .unwrap()
         });
+        let card = window.update(cx, |_, _, cx| cx.entity()).unwrap();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = opened.clone();
+        let _watch = cx.update(|cx| {
+            cx.subscribe(&card, move |_, event: &SwarmCommand, _| {
+                if let SwarmCommand::OpenMember { run, session_id } = event {
+                    seen.borrow_mut().push((run.clone(), session_id.clone()));
+                }
+            })
+        });
         let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
         visual.run_until_parked();
         let members = visual.debug_bounds("swarm-board-members").unwrap();
         let posts = visual.debug_bounds("swarm-posts").unwrap();
-        assert!(members.bottom() <= posts.top());
-        assert!(
-            visual
-                .debug_bounds("swarm-board-member-3")
-                .unwrap()
-                .bottom()
-                <= members.bottom()
-        );
-        assert!(posts.size.height <= px(150.));
+        if width < 560. {
+            assert!(members.bottom() <= posts.top());
+            assert!(
+                visual
+                    .debug_bounds("swarm-board-member-3")
+                    .unwrap()
+                    .bottom()
+                    <= members.bottom()
+            );
+            assert!(posts.size.height <= px(150.));
+        } else {
+            assert!(members.right() <= posts.left(), "{members:?} {posts:?}");
+        }
         let click = |v: &mut gpui::VisualTestContext, id: &'static str| {
             let p = v.debug_bounds(id).unwrap().center();
             v.simulate_click(p, Default::default());
             v.run_until_parked();
         };
-        click(visual, "swarm-board-member-0");
+        // Even the gap immediately after the name opens the member, not a filter.
+        let name = visual.debug_bounds("swarm-board-name-0").unwrap();
+        let row = visual.debug_bounds("swarm-board-member-0").unwrap();
+        assert!(name.right() < row.center().x);
+        visual.simulate_click(
+            gpui::point(name.right() + px(2.), name.center().y),
+            Default::default(),
+        );
+        visual.run_until_parked();
+        assert_eq!(
+            &*opened.borrow(),
+            &[("run".to_owned(), "s-parser".to_owned())]
+        );
+        assert!(visual.debug_bounds("swarm-post-4").is_some());
+        click(visual, "swarm-board-name-0");
         assert!(visual.debug_bounds("swarm-post-4").is_none());
+        assert_eq!(opened.borrow().len(), 1);
+        click(visual, "swarm-board-member-1");
+        assert_eq!(opened.borrow()[1].1, "s-reviewer");
+        assert!(visual.debug_bounds("swarm-post-4").is_none());
+        click(visual, "swarm-board-name-0");
+        assert!(visual.debug_bounds("swarm-post-4").is_some());
+        assert_eq!(opened.borrow().len(), 2);
+        click(visual, "swarm-board-name-0");
         click(visual, "swarm-clear-filter");
         assert!(visual.debug_bounds("swarm-post-4").is_some());
         click(visual, "swarm-board-toggle");
         assert!(visual.debug_bounds("swarm-posts").is_none());
         click(visual, "swarm-board-toggle");
         assert!(visual.debug_bounds("swarm-posts").is_some());
+
+        // The lead changes width as the member pane opens or closes.
+        visual.simulate_resize(gpui::size(
+            px(if width < 560. { 900. } else { 410. }),
+            px(720.),
+        ));
+        // The layout probe measures the width on one frame, then the next
+        // lays out both columns using that measurement.
+        visual.refresh().unwrap();
+        visual.run_until_parked();
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+        let members = visual.debug_bounds("swarm-board-members").unwrap();
+        let posts = visual.debug_bounds("swarm-posts").unwrap();
+        if width < 560. {
+            assert!(members.right() <= posts.left(), "{members:?} {posts:?}");
+        } else {
+            assert!(members.bottom() <= posts.top(), "{members:?} {posts:?}");
+        }
+        click(visual, "swarm-board-name-0");
+        assert!(visual.debug_bounds("swarm-post-4").is_none());
+        assert_eq!(opened.borrow().len(), 2);
     }
 
     #[test]

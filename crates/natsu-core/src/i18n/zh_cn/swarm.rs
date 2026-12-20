@@ -25,7 +25,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "The Swarm engine is not available in this build yet.",
         "此版本尚未提供 Swarm 引擎。",
     ),
-    ("This swarm is no longer open.", "此 Swarm 已不再打开。"),
     // Plan card
     ("Planning the swarm…", "正在规划 Swarm…"),
     ("Swarm · Lead · {name}", "Swarm · 主会话 · {name}"),
@@ -33,7 +32,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("· {n} members", "· {n} 名成员"),
     ("Try again", "重试"),
     ("Start swarm", "启动 Swarm"),
-    ("View members", "查看成员"),
+    ("Open {name}’s conversation", "打开 {name} 的会话"),
+    ("Show posts from or to {name}", "筛选与 {name} 相关的帖子"),
     ("Open in tab", "在新标签页打开"),
     ("Switch Swarm member", "切换 Swarm 成员"),
     ("Swarm members", "Swarm 成员"),
