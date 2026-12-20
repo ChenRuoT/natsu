@@ -63,6 +63,37 @@ pub(super) fn step(last: bool, child: impl IntoElement) -> gpui::Div {
         .child(child)
 }
 
+pub(super) fn swarm_summary(summary: &natsu_core::orchestration::Summary) -> String {
+    let count = summary
+        .tasks
+        .iter()
+        .filter(|t| summary.live && t.status == "running")
+        .count();
+    if count == 0 {
+        format!("Swarm · {}", tr("None working"))
+    } else {
+        tr_fmt("Swarm · {count} working", &[("count", &count)])
+    }
+}
+
+// Shared sidebar storage uses orchestration statuses. An idle Swarm
+// member can be woken again, even after a successful turn.
+fn swarm_label(status: &str, live: bool, needs_input: bool) -> &'static str {
+    if needs_input {
+        return tr("Needs input");
+    }
+    match status {
+        "completed" => tr("Idle"),
+        "cancelled" => tr("Retired"),
+        "cancelling" => tr("Stopping"),
+        "interrupted" => tr("Stopped"),
+        "failed" => tr("Failed"),
+        "blocked" => tr("Needs review"),
+        "running" if live => tr("Working"),
+        _ => tr("Saved"),
+    }
+}
+
 impl Shell {
     fn in_play(&self, id: i64, cx: &App) -> bool {
         (self.workspace.active == Some(id) && !self.mono_active(cx))
@@ -751,20 +782,24 @@ impl Shell {
                         } else {
                             tr_fmt("{count} agents", &[("count", &summary.tasks.len())])
                         })
-                        .child(tr_fmt(
-                            "{done}/{total} done",
-                            &[
-                                (
-                                    "done",
-                                    &summary
-                                        .tasks
-                                        .iter()
-                                        .filter(|task| task.status == "completed")
-                                        .count(),
-                                ),
-                                ("total", &summary.tasks.len()),
-                            ],
-                        )),
+                        .child(if summary.swarm {
+                            swarm_summary(summary)
+                        } else {
+                            tr_fmt(
+                                "{done}/{total} done",
+                                &[
+                                    (
+                                        "done",
+                                        &summary
+                                            .tasks
+                                            .iter()
+                                            .filter(|task| task.status == "completed")
+                                            .count(),
+                                    ),
+                                    ("total", &summary.tasks.len()),
+                                ],
+                            )
+                        }),
                 )
             })
             .flex()
@@ -781,13 +816,18 @@ impl Shell {
                                 .is_some_and(|v| v.read(cx).needs_approval())
                         });
                         let open = self.rails.open_tasks.contains(&(lead, ix)) || needs_input;
-                        let label = task.label(summary, needs_input);
+                        let label = if summary.swarm {
+                            swarm_label(&task.status, summary.live, needs_input)
+                        } else {
+                            task.label(summary, needs_input)
+                        };
                         let working = summary.live && task.status == "running" && !needs_input;
-                        let alert =
-                            needs_input || matches!(task.status.as_str(), "failed" | "blocked");
-                        let done = task.status == "completed";
+                        let alert = needs_input
+                            || matches!(task.status.as_str(), "failed" | "blocked")
+                            || (summary.swarm && task.status == "interrupted");
+                        let done = !summary.swarm && task.status == "completed";
                         let tone: gpui::Hsla = if alert {
-                            rgb(0xfbbf24).into()
+                            crate::theme::warning_ink()
                         } else if working {
                             accent_color()
                         } else if done {
@@ -1034,6 +1074,21 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn swarm_rail_distinguishes_idle_and_interrupted_members() {
+        use natsu_core::i18n::tr;
+        for (status, expected) in [
+            ("completed", tr("Idle")),
+            ("interrupted", tr("Stopped")),
+            ("cancelled", tr("Retired")),
+            ("cancelling", tr("Stopping")),
+            ("blocked", tr("Needs review")),
+        ] {
+            assert_eq!(super::swarm_label(status, true, false), expected);
+            assert_eq!(super::swarm_label(status, true, true), tr("Needs input"));
+        }
+    }
+
     use super::*;
     use gpui::{TestAppContext, VisualTestContext};
 

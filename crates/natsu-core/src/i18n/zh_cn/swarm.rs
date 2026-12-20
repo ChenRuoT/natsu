@@ -3,6 +3,9 @@
 //! follow the desktop's zh-CN catalog: Swarm stays English, the lead is 主会话.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("Clear filter", "清除筛选"),
+    ("Swarm · {count} working", "Swarm · {count} 名工作中"),
+    ("Needs review", "需要检查"),
     // Composer mode
     ("Swarm", "Swarm"),
     ("Agents that work together on a shared board", "多个 Agent 在共享看板上协作"),

@@ -1,6 +1,6 @@
-//! StatisticsPage.tsx's Model usage card: the table and its rate editor.
+//! Model usage and rate editor.
 use super::{
-    UsageStats,
+    ChartMode, UsageStats,
     widgets::{provider_title, section},
 };
 use crate::{swarm::Tip, theme::*};
@@ -9,7 +9,7 @@ use natsu_core::i18n::{tr, tr_fmt};
 
 /// Column widths; the model column takes the rest.
 const NUMBER: f32 = 64.;
-const SHARE: f32 = 148.;
+const SHARE: f32 = 120.;
 const SPEED: f32 = 64.;
 const COST: f32 = 72.;
 
@@ -128,20 +128,25 @@ impl UsageStats {
                     } else {
                         gpui::Toggled::False
                     })
-                    .tip(tr("Show this model in the chart"))
+                    .tip(format!(
+                        "{} · {}",
+                        model_name,
+                        tr("Show this model in the chart")
+                    ))
                     .flex()
                     .items_center()
                     .px_2()
-                    .py(px(10.))
+                    .py(px(6.))
+                    .font_features(crate::right_panel::tabular())
                     .border_t_1()
                     .border_color(content(0.05))
                     .cursor_pointer()
                     .text_size(px(12.))
                     .map(|d| {
                         if selected {
-                            d.bg(content(0.08))
+                            d.bg(crate::right_panel::selection())
                         } else {
-                            d.hover(|s| s.bg(content(0.03)))
+                            d.hover(|s| s.bg(content(0.05)))
                         }
                     })
                     .child(
@@ -151,26 +156,18 @@ impl UsageStats {
                             .px_2()
                             .flex()
                             .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .size(px(28.))
-                                    .flex_shrink_0()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_lg()
-                                    .border_1()
-                                    .map(|d| {
-                                        if selected {
-                                            d.bg(crate::swarm::glacier(0.2))
-                                                .border_color(crate::swarm::glacier(0.4))
-                                        } else {
-                                            d.bg(content(0.05)).border_color(content(0.06))
-                                        }
-                                    })
-                                    .child(provider_icon(&usage.provider, 14.)),
-                            )
+                            .gap_2()
+                            .when(self.chart == ChartMode::ByModel, |d| {
+                                d.child(
+                                    div()
+                                        .w(px(10.))
+                                        .h(px(3.))
+                                        .flex_shrink_0()
+                                        .rounded_full()
+                                        .bg(self.model_color(&usage.key)),
+                                )
+                            })
+                            .child(provider_icon(&usage.provider, 16.))
                             .child(
                                 div()
                                     .min_w_0()
@@ -179,15 +176,15 @@ impl UsageStats {
                                     .child(
                                         div()
                                             .truncate()
-                                            .text_size(px(13.))
+                                            .text_size(px(12.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(content(1.))
                                             .child(model_name),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.))
-                                            .text_color(content(0.45))
+                                            .text_size(px(11.))
+                                            .text_color(content(0.5))
                                             .child(provider_title(&usage.provider)),
                                     ),
                             ),
@@ -270,10 +267,7 @@ impl UsageStats {
                             ),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selected =
-                            (this.emphasis() != Some(key.as_str())).then(|| key.clone());
-                        this.hover.trend = None;
-                        cx.notify();
+                        this.toggle_model(&key, cx);
                     }))
                     .into_any_element()
             })
@@ -281,7 +275,7 @@ impl UsageStats {
         let table = div()
             .id("usage-model-table")
             .overflow_x_scroll()
-            .child(div().min_w(px(480.)).child(header).children(rows));
+            .child(div().min_w(px(540.)).child(header).children(rows));
         let rates = self.rate_editor(cx);
         section(
             "model-usage",

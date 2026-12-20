@@ -824,6 +824,7 @@ impl Conversation {
                 other => cx.emit(SwarmEvent(other.clone())),
             },
         ));
+        self.transcript.update(cx, |view, cx| view.attach_swarm(cx));
         self.swarm_card = Some(card);
         cx.notify();
     }

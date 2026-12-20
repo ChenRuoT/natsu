@@ -107,6 +107,7 @@ struct Plot {
     expense: Expense,
     format: Format,
     active: Option<String>,
+    selected: Option<String>,
     /// Where each point was drawn, relative to the plot, for the pointer.
     marks: Rc<RefCell<Vec<(String, f32, f32)>>>,
 }
@@ -254,6 +255,17 @@ impl Plot {
         for p in &self.points {
             let (cx_, cy) = (x(p.expense), y(p.point.speed));
             marks.push((p.point.key.clone(), cx_, cy));
+            if self.selected.as_deref() == Some(p.point.key.as_str()) {
+                window.paint_quad(
+                    fill(
+                        Bounds::new(at(cx_ - 9., cy - 9.), size(px(18.), px(18.))),
+                        content(0.),
+                    )
+                    .corner_radii(px(9.))
+                    .border_widths(px(1.))
+                    .border_color(content(0.65)),
+                );
+            }
             let r = if self.active.as_deref() == Some(p.point.key.as_str()) {
                 6.5
             } else {
@@ -402,7 +414,7 @@ impl UsageStats {
                 },
             )
         });
-        let mut body = div().px_4().pb(px(14.)).pt_3();
+        let mut body = div().pb_2().pt_2();
         if points.is_empty() {
             body = body.child(
                 div()
@@ -558,9 +570,23 @@ impl UsageStats {
                 expense,
                 format,
                 active,
+                selected: self.emphasis().map(str::to_owned),
                 marks: marks.clone(),
             };
             let slot = self.frontier_plot.clone();
+            let hit = move |position: gpui::Point<Pixels>| {
+                let bounds = slot.get()?;
+                let x = (position.x - bounds.origin.x).as_f32();
+                let y = (position.y - bounds.origin.y).as_f32();
+                marks
+                    .borrow()
+                    .iter()
+                    .map(|(key, mx, my)| (key, (mx - x).hypot(my - y)))
+                    .filter(|(_, distance)| *distance <= REACH)
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(key, _)| key.clone())
+            };
+            let click = hit.clone();
             body = body.child(legend).child(
                 div()
                     .id("usage-frontier-plot")
@@ -583,18 +609,15 @@ impl UsageStats {
                         .size_full(),
                     )
                     .children(readout)
+                    .when(self.hover.point.is_some(), |d| d.cursor_pointer())
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                        if let Some(key) = click(event.position()) {
+                            this.toggle_model(&key, cx);
+                        }
+                    }))
                     .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                        let Some(bounds) = slot.get() else { return };
-                        let x = (event.position.x - bounds.origin.x).as_f32();
-                        let y = (event.position.y - bounds.origin.y).as_f32();
-                        let next = marks
-                            .borrow()
-                            .iter()
-                            .map(|(key, mx, my)| (key, (mx - x).hypot(my - y)))
-                            .filter(|(_, distance)| *distance <= REACH)
-                            .min_by(|a, b| a.1.total_cmp(&b.1))
-                            .map(|(key, _)| key.clone());
-                        if next.is_some() && next != this.hover.point {
+                        let next = hit(event.position);
+                        if next != this.hover.point {
                             this.hover.point = next;
                             cx.notify();
                         }

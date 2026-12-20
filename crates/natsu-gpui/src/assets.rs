@@ -210,6 +210,9 @@ fn icon_body(path: &str) -> Option<&'static str> {
         }
         "arrow-up" => "<path d='M12 19V5m-6 6 6-6 6 6'/>",
         "arrow-down" => "<path d='M12 5v14m-6-6 6 6 6-6'/>",
+        "swarm" => {
+            "<path d='M12 2 16 4.3v4.6L12 11.2 8 8.9V4.3Z M6 12 10 14.3v4.6L6 21.2 2 18.9v-4.6Z M18 12 22 14.3v4.6L18 21.2 14 18.9v-4.6Z'/>"
+        }
         "stop" => "<rect x='6' y='6' width='12' height='12' rx='2' fill='white' stroke='none'/>",
         "lock" => {
             "<rect x='5' y='10' width='14' height='11' rx='3'/><path d='M8 10V7a4 4 0 0 1 8 0v3'/>"

@@ -6425,6 +6425,11 @@ impl Shell {
         // selecting it opens the rail below.
         let expandable = rail.is_some_and(|(_, open)| !open);
         let mode = rail.map(|(rail, _)| match rail {
+            rails::Rail::Agents(summary) if summary.swarm => (
+                crate::input::Command::Swarm.icon(),
+                crate::input::Command::Swarm.color(),
+                rails::swarm_summary(summary),
+            ),
             rails::Rail::Agents(summary) => (
                 "share",
                 // fuchsia-200/90

@@ -1,8 +1,7 @@
-//! UsageActivityChart.tsx: columns for an amount that adds up, a line for a
-//! rate, or a calendar heatmap.
+//! Usage activity: totals, smooth per-model trends and calendar heatmaps.
 use super::{
     ChartMode, UsageStats, metric_accent, metric_label,
-    widgets::{self, Align, Choice, paint_text, segmented, tooltip, tooltip_row},
+    widgets::{Align, paint_text, tooltip, tooltip_row},
 };
 use crate::{swarm::Tip, theme::*};
 use chrono::{Datelike, Local, NaiveDateTime, TimeZone};
@@ -46,7 +45,31 @@ struct Sample {
     value: Option<f64>,
     /// The emphasised model's part of `value`.
     part: Option<f64>,
-    models: Vec<(String, f64)>,
+}
+
+struct Curve {
+    values: Vec<Option<f64>>,
+    color: Hsla,
+    muted: bool,
+}
+
+// Equally spaced samples. The smaller adjacent slope bounds both control
+// points to their interval. At a peak or valley the tangent is horizontal.
+fn tangent(before: Option<f64>, value: f64, after: Option<f64>) -> f64 {
+    match (before, after) {
+        (Some(a), Some(b)) => {
+            let left = value - a;
+            let right = b - value;
+            if left.signum() == right.signum() {
+                left.signum() * left.abs().min(right.abs())
+            } else {
+                0.
+            }
+        }
+        (Some(a), None) => value - a,
+        (None, Some(b)) => b - value,
+        _ => 0.,
+    }
 }
 
 /// Columns, or a line, with their ticks: what the canvas paints.
@@ -55,7 +78,8 @@ struct Trend {
     scale: Scale,
     ticks: Vec<(f64, String)>,
     labels: Vec<(usize, String)>,
-    stacked: bool,
+    curves: Vec<Curve>,
+    blank: bool,
     emphasis: bool,
     hover: Option<usize>,
     accent: Hsla,
@@ -88,8 +112,8 @@ impl Trend {
         let x = |i: usize| LEFT + band * (i as f32 + 0.5);
         let y = |v: f64| BOTTOM - self.scale.at(v) as f32 * (BOTTOM - TOP);
         let at = |x: f32, y: f32| origin + point(px(x), px(y));
-        let blank = self.samples.iter().all(|s| s.value.is_none_or(|v| v == 0.));
-        let ticks: Vec<&(f64, String)> = if blank {
+
+        let ticks: Vec<&(f64, String)> = if self.blank {
             self.ticks.iter().take(1).collect()
         } else {
             self.ticks.iter().collect()
@@ -127,11 +151,6 @@ impl Trend {
                 .corner_radii(px(3.)),
             );
         }
-        let drawn: Vec<Option<f64>> = self
-            .samples
-            .iter()
-            .map(|s| if self.emphasis { s.part } else { s.value })
-            .collect();
         let column = |i: usize, v: f64| {
             let h = (BOTTOM - y(v)).max(if v > 0. { 1.5 } else { 0. });
             let radius = 3f32.min(bar / 2.).min(h);
@@ -140,7 +159,7 @@ impl Trend {
                 radius,
             )
         };
-        if self.stacked {
+        if self.curves.is_empty() {
             for (i, sample) in self.samples.iter().enumerate() {
                 if self.emphasis
                     && let Some(value) = sample.value.filter(|v| *v > 0.)
@@ -148,45 +167,84 @@ impl Trend {
                     let (bounds, radius) = column(i, value);
                     rounded_column(bounds, radius, content(0.15), window);
                 }
-                if let Some(value) = drawn[i].filter(|v| *v > 0.) {
+                let drawn = if self.emphasis {
+                    sample.part
+                } else {
+                    sample.value
+                };
+                if let Some(value) = drawn.filter(|v| *v > 0.) {
                     let (bounds, radius) = column(i, value);
-                    rounded_column(bounds, radius, self.accent, window);
+                    // Keep the top at the exact value. A short halftone tail
+                    // softens wide columns without a per-pixel cost on long ranges.
+                    let h = bounds.size.height.as_f32();
+                    if bar >= 10. && h > 12. && self.hover != Some(i) {
+                        use crate::visuals::dither::{Grid, inked};
+                        rounded_column(bounds, radius, self.accent.opacity(0.68), window);
+                        let depth = h.min(48.);
+                        let inset = (bar % crate::visuals::dither::CELL) * 0.5;
+                        let grid = Grid::new(bounds.origin + point(px(inset), px(0.)), bar, depth);
+                        grid.paint(window, |col, row| {
+                            let strength = 1. - row as f32 / grid.rows as f32;
+                            (row > 0 && inked(col, row, strength)).then_some(self.accent)
+                        });
+                        rounded_column(
+                            Bounds::new(bounds.origin, size(px(bar), px(3.))),
+                            radius,
+                            self.accent,
+                            window,
+                        );
+                    } else {
+                        rounded_column(bounds, radius, self.accent, window);
+                    }
                 }
             }
         } else {
-            let mut path = PathBuilder::stroke(px(2.));
-            let mut any = false;
-            for (i, value) in drawn.iter().enumerate() {
-                let Some(value) = value else { continue };
-                let p = at(x(i), y(*value));
-                if i == 0 || drawn[i - 1].is_none() {
-                    path.move_to(p);
-                } else {
-                    path.line_to(p);
-                    any = true;
+            for curve in &self.curves {
+                let color = curve.color.opacity(if curve.muted { 0.24 } else { 1. });
+                let mut path = PathBuilder::stroke(px(if curve.muted { 1.5 } else { 2. }));
+                let mut any = false;
+                let mut dots = Vec::new();
+                let mut previous = None;
+                for (i, &value) in curve.values.iter().enumerate() {
+                    let Some(v) = value else {
+                        previous = None;
+                        continue;
+                    };
+                    let next = curve.values.get(i + 1).copied().flatten();
+                    let slope = tangent(previous.map(|(v, _)| v), v, next);
+                    let p = at(x(i), y(v));
+                    if let Some((prev, prev_slope)) = previous {
+                        path.cubic_bezier_to(
+                            p,
+                            at(x(i - 1) + band / 3., y(prev + prev_slope / 3.)),
+                            at(x(i) - band / 3., y(v - slope / 3.)),
+                        );
+                        any = true;
+                    } else {
+                        path.move_to(p);
+                    }
+                    let isolated = previous.is_none() && next.is_none();
+                    if isolated || self.hover == Some(i) || (count <= 31 && self.curves.len() == 1)
+                    {
+                        dots.push((p, self.hover == Some(i)));
+                    }
+                    previous = Some((v, slope));
                 }
-            }
-            if any && let Ok(path) = path.build() {
-                window.paint_path(path, self.accent);
-            }
-            for (i, value) in drawn.iter().enumerate() {
-                let Some(value) = value else { continue };
-                let isolated = (i == 0 || drawn[i - 1].is_none())
-                    && drawn.get(i + 1).is_none_or(Option::is_none);
-                if self.samples.len() > 31 && self.hover != Some(i) && !isolated {
-                    continue;
+                if any && let Ok(path) = path.build() {
+                    window.paint_path(path, color);
                 }
-                let r = if self.hover == Some(i) { 5. } else { 4. };
-                let center = at(x(i), y(*value));
-                window.paint_quad(
-                    fill(
-                        Bounds::new(center - point(px(r), px(r)), size(px(2. * r), px(2. * r))),
-                        self.accent,
-                    )
-                    .corner_radii(px(r))
-                    .border_widths(px(2.))
-                    .border_color(background_base()),
-                );
+                for (center, hovered) in dots {
+                    let r = if hovered { 5. } else { 3.5 };
+                    window.paint_quad(
+                        fill(
+                            Bounds::new(center - point(px(r), px(r)), size(px(2. * r), px(2. * r))),
+                            color,
+                        )
+                        .corner_radii(px(r))
+                        .border_widths(px(1.5))
+                        .border_color(background_base()),
+                    );
+                }
             }
         }
         // Labels are skipped evenly once they would touch.
@@ -229,17 +287,6 @@ impl UsageStats {
             .iter()
             .enumerate()
             .map(|(i, &at)| {
-                let mut models: Vec<(String, f64)> = summary
-                    .models
-                    .iter()
-                    .filter_map(|model| {
-                        let bucket = model.activity.get(&at)?;
-                        stats::bucket_value(Some(bucket), self.metric)
-                            .filter(|v| *v != 0.)
-                            .map(|value| (model.key.clone(), value))
-                    })
-                    .collect();
-                models.sort_by(|a, b| b.1.total_cmp(&a.1));
                 let mut time = format.date(local(at));
                 if hourly {
                     let next = buckets.get(i + 1).copied().unwrap_or(self.end);
@@ -256,7 +303,6 @@ impl UsageStats {
                     part: emphasis.and_then(|model| {
                         stats::bucket_value(model.activity.get(&at), self.metric)
                     }),
-                    models,
                 }
             })
             .collect()
@@ -271,37 +317,64 @@ impl UsageStats {
             .unwrap_or_else(|| tr("Unrecorded model").into())
     }
 
-    pub(super) fn activity_card(&mut self, cx: &mut gpui::Context<Self>) -> AnyElement {
+    pub(super) fn activity(&mut self, cx: &mut gpui::Context<Self>) -> AnyElement {
         let format = self.format();
         let start = stats::range_start(&Local, self.end, self.range);
         let buckets = stats::activity_buckets(&Local, start, self.range);
         let samples = self.samples(&buckets, format);
         let hourly = self.range.hourly();
         let emphasis = self.emphasis().map(str::to_owned);
-        let this = cx.weak_entity();
-        let style = segmented(
+        let style = self.chart_switch(
             "chart-style",
             tr("Chart style"),
-            &self.chart,
-            vec![
-                Choice::text(ChartMode::Trend, tr("Trend")),
-                Choice::text(ChartMode::Heatmap, tr("Heatmap")),
+            [(tr("Trend"), tr("Trend")), (tr("Heatmap"), tr("Heatmap"))],
+            ChartMode::Heatmap,
+            cx,
+        );
+        let grouping = self.chart_switch(
+            "grouping",
+            tr("Model grouping"),
+            [
+                (tr("Combine"), tr("Combine all models")),
+                (tr("Split"), tr("Show a line for each model")),
             ],
-            move |mode, _, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.chart = mode;
-                    cx.notify();
-                });
-            },
+            ChartMode::ByModel,
+            cx,
         );
         let active = self.figures.summary.activity.len();
+        let clear = emphasis.as_ref().map(|key| {
+            div()
+                .id("usage-clear-model")
+                .debug_selector(|| "usage-clear-model".into())
+                .role(Role::Button)
+                .aria_label(tr("Clear filter"))
+                .tip(tr("Clear filter"))
+                .cursor_pointer()
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap_1()
+                .rounded_md()
+                .px_2()
+                .py_1()
+                .bg(content(0.06))
+                .hover(|s| s.bg(crate::right_panel::selection()))
+                .text_color(content(0.85))
+                .text_size(px(12.))
+                .child(div().min_w_0().truncate().child(self.model_label(key)))
+                .child(icon("x", 12.))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.selected = None;
+                    this.hover.trend = None;
+                    cx.notify();
+                }))
+        });
         let header = div()
             .flex()
             .flex_wrap()
             .items_center()
-            .justify_between()
             .gap_2()
-            .pb_3()
+            .py_2()
             .child(
                 div()
                     .flex()
@@ -319,25 +392,152 @@ impl UsageStats {
                         tr_fmt("{count} active hours", &[("count", &active)])
                     } else {
                         tr_fmt("{count} active days", &[("count", &active)])
-                    })
-                    .when_some(emphasis.clone(), |d, key| {
-                        d.child(div().px(px(6.)).child("·"))
-                            .child(div().text_color(content(0.7)).child(self.model_label(&key)))
                     }),
             )
-            .child(style);
+            .children(clear);
         let plot = match self.chart {
             ChartMode::Heatmap => self.heatmap(samples, emphasis.is_some(), format),
-            ChartMode::Trend => self.trend(samples, emphasis, format, cx),
+            ChartMode::Trend | ChartMode::ByModel => self.trend(samples, emphasis, format, cx),
         };
-        widgets::card()
+        div()
             .mt_4()
+            .min_w_0()
             .id("usage-activity")
             .role(Role::Region)
             .aria_label(tr("Usage activity"))
             .child(self.metric_tabs(cx))
-            .child(div().px_4().pb(px(14.)).pt_3().child(header).child(plot))
+            .child(header)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(style)
+                    .child(div().flex_1().min_w_0().child(plot))
+                    .child(grouping),
+            )
             .into_any_element()
+    }
+
+    // Heatmap and per-model lines are mutually exclusive variants of the default trend.
+    fn chart_switch(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        options: [(&'static str, &'static str); 2],
+        variant: ChartMode,
+        cx: &mut gpui::Context<Self>,
+    ) -> AnyElement {
+        let accent = metric_accent(self.metric, 1.);
+        div()
+            .id(SharedString::from(format!("usage-{id}")))
+            .role(Role::RadioGroup)
+            .aria_label(label)
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded_lg()
+            .bg(content(0.035))
+            .children(options.into_iter().enumerate().map(|(index, (text, tip))| {
+                let selected = (self.chart == variant) == (index == 1);
+                let latin = text.is_ascii();
+                div()
+                    .id(SharedString::from(format!("usage-{id}-{index}")))
+                    .debug_selector(move || format!("usage-{id}-{index}"))
+                    .role(Role::RadioButton)
+                    .aria_label(tip)
+                    .aria_selected(selected)
+                    .tip(tip)
+                    .cursor_pointer()
+                    .rounded_md()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .w(px(26.))
+                    .h(px(if latin { 83. } else { 64. }))
+                    .text_size(px(if latin { 11. } else { 12. }))
+                    .line_height(px(if latin { 11. } else { 16. }))
+                    .map(|d| {
+                        if selected {
+                            d.bg(accent.opacity(0.16))
+                                .text_color(content(0.95))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                        } else {
+                            d.text_color(content(0.55))
+                                .hover(|s| s.bg(content(0.06)).text_color(content(0.95)))
+                        }
+                    })
+                    .children(text.chars().map(|ch| div().child(ch.to_string())))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !selected {
+                            this.chart = if index == 1 {
+                                variant
+                            } else {
+                                ChartMode::Trend
+                            };
+                            this.hover.trend = None;
+                            cx.notify();
+                        }
+                    }))
+            }))
+            .into_any_element()
+    }
+
+    pub(super) fn model_color(&self, key: &str) -> Hsla {
+        match self.model_colors[key] {
+            0 => crate::swarm::glacier(1.),
+            1 => crate::swarm::mist(1.),
+            i => {
+                let hue = (0.46 + (i - 2) as f32 * 0.381966).fract();
+                gpui::hsla(hue, 0.64, if is_light() { 0.41 } else { 0.68 }, 1.)
+            }
+        }
+    }
+
+    fn curves(&self, samples: &[Sample], emphasis: Option<&str>) -> Vec<Curve> {
+        if self.chart != ChartMode::ByModel {
+            if self.metric.stacked() {
+                return Vec::new();
+            }
+            return vec![Curve {
+                values: samples
+                    .iter()
+                    .map(|s| if emphasis.is_some() { s.part } else { s.value })
+                    .collect(),
+                color: metric_accent(self.metric, 1.),
+                muted: false,
+            }];
+        }
+        let mut curves: Vec<_> = self
+            .figures
+            .summary
+            .models
+            .iter()
+            .map(|model| {
+                let measured = stats::bucket_value(Some(&model.totals), self.metric).is_some();
+                let values = samples
+                    .iter()
+                    .map(|sample| {
+                        if measured {
+                            stats::bucket_value(model.activity.get(&sample.at), self.metric)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                Curve {
+                    values,
+                    color: self.model_color(&model.key),
+                    muted: emphasis.is_some_and(|key| key != model.key),
+                }
+            })
+            .collect();
+        // Draw the selected model last so an overlapping line cannot hide it.
+        curves.sort_by_key(|curve| !curve.muted);
+        curves
     }
 
     fn trend(
@@ -348,7 +548,17 @@ impl UsageStats {
         cx: &mut gpui::Context<Self>,
     ) -> AnyElement {
         let metric = self.metric;
-        let peak = samples.iter().filter_map(|s| s.value).fold(0., f64::max);
+        let split = self.chart == ChartMode::ByModel;
+        let curves = self.curves(&samples, emphasis.as_deref());
+        let peak = if split {
+            curves
+                .iter()
+                .flat_map(|c| c.values.iter().flatten())
+                .copied()
+                .fold(0., f64::max)
+        } else {
+            samples.iter().filter_map(|s| s.value).fold(0., f64::max)
+        };
         let scale = if metric == Metric::Cache {
             Scale::fixed(vec![0., 50., 100.], 0., 100.)
         } else {
@@ -372,13 +582,16 @@ impl UsageStats {
                 .map(|text| (i, text))
             })
             .collect();
-        let blank = samples.iter().all(|s| s.value.is_none_or(|v| v == 0.));
-        let stacked = metric.stacked();
+        let blank = if metric == Metric::Cache {
+            !curves.iter().any(|c| c.values.iter().any(Option::is_some))
+        } else {
+            peak == 0.
+        };
         let hover = self.hover.trend.filter(|i| *i < samples.len());
         let readout = hover.map(|i| {
             let sample = &samples[i];
             // A rate has no parts, so an emphasised model replaces the overall figure.
-            let shown = if emphasis.is_some() && !stacked {
+            let shown = if !split && emphasis.is_some() && !metric.stacked() {
                 sample.part
             } else {
                 sample.value
@@ -399,7 +612,23 @@ impl UsageStats {
                     )
                     .into_any_element(),
             ];
-            for (key, value) in sample.models.iter().take(5) {
+            let mut models: Vec<_> = self
+                .figures
+                .summary
+                .models
+                .iter()
+                .filter_map(|model| {
+                    let bucket = model.activity.get(&sample.at)?;
+                    let value = stats::bucket_value(Some(bucket), metric)?;
+                    Some((&model.key, value))
+                })
+                .collect();
+            models.sort_by(|(ka, a), (kb, b)| {
+                (emphasis.as_ref() == Some(kb))
+                    .cmp(&(emphasis.as_ref() == Some(ka)))
+                    .then_with(|| b.total_cmp(a))
+            });
+            for (key, value) in models.iter().take(5) {
                 let highlighted = emphasis.as_deref() == Some(key.as_str());
                 rows.push(tooltip_row(
                     Some(
@@ -408,7 +637,9 @@ impl UsageStats {
                             .w(px(10.))
                             .flex_shrink_0()
                             .rounded_full()
-                            .bg(if highlighted {
+                            .bg(if split {
+                                self.model_color(key)
+                            } else if highlighted {
                                 metric_accent(metric, 1.)
                             } else {
                                 content(0.25)
@@ -419,14 +650,14 @@ impl UsageStats {
                     metric_text(format, metric, *value, false),
                 ));
             }
-            if sample.models.len() > 5 {
+            if models.len() > 5 {
                 rows.push(
                     div()
                         .pl(px(18.))
                         .text_color(content(0.45))
                         .child(tr_fmt(
                             "Other models: {count}",
-                            &[("count", &(sample.models.len() - 5))],
+                            &[("count", &(models.len() - 5))],
                         ))
                         .into_any_element(),
                 );
@@ -451,7 +682,8 @@ impl UsageStats {
             scale,
             ticks,
             labels,
-            stacked,
+            curves,
+            blank,
             emphasis: emphasis.is_some(),
             hover,
             accent: metric_accent(metric, 1.),
@@ -779,5 +1011,55 @@ impl UsageStats {
             .child(grid)
             .child(legend)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{AppContext, TestAppContext};
+    use serde_json::json;
+
+    #[test]
+    fn curve_tangents_flatten_extrema_and_limit_steep_transitions() {
+        assert_eq!(tangent(Some(2.), 8., Some(1.)), 0.);
+        assert_eq!(tangent(Some(4.), 0., Some(8.)), 0.);
+        assert_eq!(tangent(Some(0.), 1., Some(90.)), 1.);
+        assert_eq!(tangent(Some(90.), 1., Some(0.)), -1.);
+        assert_eq!(tangent(None, 3., None), 0.);
+    }
+
+    #[gpui::test]
+    fn split_uses_each_models_buckets_and_preserves_missing_rates(cx: &mut TestAppContext) {
+        let page = cx.new(UsageStats::new);
+        page.update(cx, |page, _| {
+            let at = stats::range_start(&Local, page.end, Range::Day);
+            let buckets = stats::activity_buckets(&Local, at, Range::Day);
+            let turn = |id: &str, metrics| {
+                stats::UsageTurn::from_json(&json!({
+                    "id": id, "at": at, "provider": "codex", "model": id, "metrics": metrics,
+                }))
+                .unwrap()
+            };
+            page.rows = Some(std::sync::Arc::new(vec![
+                turn("a", json!({"inputTokens":30, "cacheReadTokens":10})),
+                turn("b", json!({"inputTokens":90})),
+            ]));
+            page.chart = ChartMode::ByModel;
+            page.recompute();
+            let samples = page.samples(&buckets, page.format());
+            let curves = page.curves(&samples, None);
+            assert_eq!(curves.len(), 2);
+            assert_eq!(curves[0].values[0], Some(30.));
+            assert_eq!(curves[1].values[0], Some(90.));
+            assert_eq!(samples[0].value, Some(120.));
+            page.metric = Metric::Cache;
+            let samples = page.samples(&buckets, page.format());
+            let curves = page.curves(&samples, Some(&page.figures.summary.models[0].key));
+            assert!(curves[0].muted && !curves[1].muted);
+            assert!(curves[0].values.iter().all(Option::is_none));
+            assert!(curves[1].values[0].is_some());
+            assert_eq!(curves[1].values[1], None);
+        });
     }
 }

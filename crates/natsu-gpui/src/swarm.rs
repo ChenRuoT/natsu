@@ -40,9 +40,9 @@ impl gpui::Render for TipView {
     }
 }
 
-/// Tailwind's amber-400, for warnings.
+/// Warning ink must remain legible over light surfaces.
 pub(crate) fn amber(alpha: f32) -> Hsla {
-    hex(0xffb900, alpha)
+    crate::theme::warning_ink().opacity(alpha)
 }
 
 fn hex(value: u32, alpha: f32) -> Hsla {
