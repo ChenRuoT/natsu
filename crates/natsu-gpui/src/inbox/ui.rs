@@ -491,10 +491,12 @@ impl Inbox {
                     if self.loading { "loader" } else { "refresh-cw" },
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
+                    this.snapshot_scope.clear();
                     this.refresh(cx);
                     this.load_detail(false, cx);
                 })),
             );
+        let partial = self.has_more();
         let empty = if connected.is_empty() && !self.loading {
             tr("Add a connection to start using the Inbox.").into()
         } else if self.loading && self.snapshot.items.is_empty() {
@@ -503,6 +505,8 @@ impl Inbox {
             error.clone()
         } else if self.projects.is_empty() && !model::is_tracker(&self.state.source) {
             tr("Open a project to fill the inbox").into()
+        } else if partial {
+            tr("No matches in loaded items").into()
         } else if self.filters_active() || !self.search.read(cx).content.is_empty() {
             tr("No items match these filters").into()
         } else if model::is_tracker(&self.state.source) {
@@ -513,12 +517,14 @@ impl Inbox {
         } else {
             tr("No matching issues or pull requests").into()
         };
+        let history: std::collections::HashSet<_> =
+            self.snapshot.github.items.iter().map(Item::key).collect();
         let rows = items
             .into_iter()
             .map(|item| {
                 let key = item.key();
                 let active = self.selected.as_ref() == Some(&key);
-                let unread = self.state.seen.unseen(&item);
+                let unread = !history.contains(&key) && self.state.seen.unseen(&item);
                 let sessions = self.related_sessions(&item).len();
                 let tracker = model::is_tracker(&item.provider);
                 let kind = if item.kind == "pr" {
@@ -657,6 +663,20 @@ impl Inbox {
                     .when(rows.is_empty(), |d| d.child(message(empty)))
                     .children(rows),
             )
+            .when(partial, |d| {
+                let label = if self.loading_more || self.loading {
+                    tr("Loading more items…")
+                } else if self.more_failed {
+                    tr("Could not load more · Retry")
+                } else {
+                    tr("Partial results · Load more")
+                };
+                d.child(
+                    action("inbox-load-more", label)
+                        .flex_shrink_0()
+                        .on_click(cx.listener(|this, _, _, cx| this.load_more(cx))),
+                )
+            })
             .child(
                 div()
                     .id("inbox-list-resize")
@@ -3020,6 +3040,54 @@ mod tests {
             })
             .unwrap();
     }
+    #[gpui::test]
+    fn older_github_rows_are_selectable_and_stale_results_cannot_replace_them(
+        cx: &mut TestAppContext,
+    ) {
+        let window = fixture(cx);
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, cx| {
+                    inbox.snapshot_scope = inbox.fetch_scope();
+                    inbox.state.seen.seed(&inbox.snapshot.items);
+                    let mut older = model::GitHubPages::default();
+                    older.items = ["issue", "pr"]
+                        .into_iter()
+                        .map(|kind| Item {
+                            provider: "github".into(),
+                            kind: kind.into(),
+                            state: "open".into(),
+                            number: 9101,
+                            repo: "org/app".into(),
+                            ..Default::default()
+                        })
+                        .collect();
+                    let count = inbox.unread_count();
+                    let generation = inbox.generation;
+                    inbox.finish_more(generation, Ok(older));
+                    inbox
+                        .search
+                        .update(cx, |input, cx| input.set_text("9101".into(), cx));
+                    let matches = inbox.visible_items(cx);
+                    assert_eq!(matches.len(), 2);
+                    assert_eq!(inbox.unread_count(), count);
+                    for row in matches {
+                        inbox.selected = Some(row.key());
+                        assert_eq!(inbox.item(), Some(row));
+                    }
+                    inbox.finish_more(generation, Err("offline".into()));
+                    assert!(inbox.more_failed);
+                    assert_eq!(inbox.visible_items(cx).len(), 2);
+                    inbox.generation += 1;
+                    inbox.finish_more(generation, Ok(Default::default()));
+                    inbox.state.filters.assigned_to_me = !inbox.state.filters.assigned_to_me;
+                    inbox.finish_more(inbox.generation, Ok(Default::default()));
+                    assert_eq!(inbox.snapshot.github.items.len(), 2);
+                });
+            })
+            .unwrap();
+    }
+
     #[gpui::test]
     fn switching_projects_drops_the_previous_projects_selection_and_detail(
         cx: &mut TestAppContext,
