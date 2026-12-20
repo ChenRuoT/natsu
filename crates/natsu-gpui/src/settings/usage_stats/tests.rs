@@ -233,3 +233,77 @@ fn without_turns_the_page_shows_its_empty_states(cx: &mut TestAppContext) {
     visual.run_until_parked();
     page.read_with(visual, |page, _| assert_eq!(page.chart, ChartMode::ByModel));
 }
+
+#[gpui::test]
+fn calendar_lens_keeps_usage_targets_and_missing_values_in_every_range(cx: &mut TestAppContext) {
+    let store: Database = Arc::new(Mutex::new(
+        Store::open(std::path::Path::new(":memory:")).unwrap(),
+    ));
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        Source::install(store, None, cx);
+    });
+    let window = window(cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    let page = stats(&window, visual);
+    for (range, last) in [
+        (Range::Day, "usage-cell-23"),
+        (Range::Week, "usage-cell-6"),
+        (Range::Month, "usage-cell-29"),
+        (Range::Year, "usage-cell-364"),
+    ] {
+        page.update(visual, |page, cx| {
+            page.set_range(range, cx);
+            page.chart = ChartMode::Heatmap;
+            page.metric = Metric::Cache;
+            cx.notify();
+        });
+        visual.run_until_parked();
+        let first = visual.debug_bounds("usage-cell-0").unwrap();
+        let end = visual.debug_bounds(last).unwrap();
+        assert!(
+            end.left() > first.left() || end.top() > first.top(),
+            "{range:?}"
+        );
+        if range == Range::Month {
+            let second = visual.debug_bounds("usage-cell-7").unwrap();
+            let previous = visual.debug_bounds("usage-cell-22").unwrap();
+            assert!((first.left() - second.left()).abs() <= px(1.));
+            assert!((end.left() - previous.left()).abs() <= px(1.));
+        }
+        let base = visual.debug_bounds("usage-cell-2").unwrap();
+        let painted = |visual: &mut VisualTestContext| {
+            visual.update(|w, _| {
+                let scale = w.scale_factor();
+                w.painted_quads()
+                    .into_iter()
+                    .find(|q| {
+                        q.border_style == gpui::BorderStyle::Dashed
+                            && (q.bounds.center().x.0 - base.center().x.as_f32() * scale).abs()
+                                <= 1.
+                            && (q.bounds.center().y.0 - base.center().y.as_f32() * scale).abs()
+                                <= 1.
+                    })
+                    .unwrap_or_else(|| panic!("missing dashed bucket at {base:?} in {range:?}"))
+                    .bounds
+            })
+        };
+        let idle = painted(visual);
+        visual.simulate_mouse_move(base.center(), None, Default::default());
+        visual.run_until_parked();
+        let zoom = painted(visual);
+        assert!(
+            zoom.size.height > idle.size.height,
+            "{range:?}: {idle:?} -> {zoom:?}"
+        );
+        visual.simulate_click(base.center(), Default::default());
+        visual.run_until_parked();
+        assert_eq!(visual.debug_bounds("usage-cell-2"), Some(base));
+        assert_eq!(visual.debug_bounds(last), Some(end));
+        assert_eq!(painted(visual), zoom);
+        visual.simulate_mouse_move(point(px(0.), px(0.)), None, Default::default());
+        visual.run_until_parked();
+        assert_eq!(painted(visual), idle);
+    }
+}

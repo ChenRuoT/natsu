@@ -31,13 +31,14 @@ impl Feedback {
     pub(super) fn listen(
         &self,
         window: &mut Window,
-        day_at: impl Fn(Point<Pixels>, &Window) -> Option<usize> + Copy + 'static,
+        day_at: impl Fn(Point<Pixels>, &Window) -> Option<usize> + Clone + 'static,
     ) {
         let down = self.0.clone();
+        let press_at = day_at.clone();
         window.on_mouse_event(move |e: &MouseDownEvent, phase, w, _| {
             if phase == DispatchPhase::Bubble
                 && e.button == MouseButton::Left
-                && let Some(day) = day_at(e.position, w)
+                && let Some(day) = press_at(e.position, w)
             {
                 down.set(Tap::Down(day));
                 w.refresh();
@@ -97,6 +98,7 @@ impl Ripple {
     pub(super) fn apply(
         self,
         ix: usize,
+        base: Bounds<Pixels>,
         tile: &mut Bounds<Pixels>,
         tint: &mut Hsla,
         track: &mut Hsla,
@@ -122,8 +124,9 @@ impl Ripple {
         };
         if !self.reduced {
             // The pointer can catch up to the wave on a neighbouring day.
-            let side = (tile.size.width * (1. + scale)).min(gpui::px(super::lens::MAX_SIDE));
-            *tile = tile.dilate((side - tile.size.width) / 2.);
+            let side = tile.size.width.min(tile.size.height);
+            let max = base.size.width.min(base.size.height) * (1. + super::MAX_GAIN);
+            *tile = tile.dilate(((side * (1. + scale)).min(max) - side) / 2.);
         }
         track.a += 0.10 * light;
         tint.l += (1. - tint.l) * 0.24 * light;
@@ -140,7 +143,13 @@ mod tests {
         let mut tile = Bounds::new(Point::default(), size(px(side), px(side)));
         let center = tile.center();
         let mut track = Hsla::default();
-        ripple.apply(ix, &mut tile, &mut Hsla::default(), &mut track);
+        ripple.apply(
+            ix,
+            Bounds::new(Point::default(), size(px(12.), px(12.))),
+            &mut tile,
+            &mut Hsla::default(),
+            &mut track,
+        );
         assert_eq!(tile.center(), center);
         (tile.size.width.as_f32(), track.a)
     }
@@ -163,10 +172,7 @@ mod tests {
         assert_eq!(sample(wave, 6, 12.).0, 12., "no wrap across weeks");
         assert_eq!(sample(wave, 10, 12.).0, 12.);
         assert!(sample(frame(260).unwrap(), 10, 12.).0 > 12.);
-        assert_eq!(
-            sample(wave, 8, 14.).0,
-            crate::monos::dashboard::lens::MAX_SIDE
-        );
+        assert_eq!(sample(wave, 8, 14.).0, 12. * (1. + super::super::MAX_GAIN));
         assert!(frame(341).is_none());
         assert!(!tap.animating());
     }

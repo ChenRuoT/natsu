@@ -2,11 +2,11 @@
 //! contributions as a dithered calendar, today's numbers, what runs next and
 //! what it made today.
 mod lens;
-mod tap;
 use super::*;
+use crate::heatmap;
 use crate::right_panel::{DIFF_ADD, DIFF_DEL, format_integer, tabular};
 use crate::runtime::{Database, locked};
-use crate::visuals::dither::{Align, CELL, Grid, Label, Motion, hoverable, inked, readout};
+use crate::visuals::dither::{Align, CELL, Grid, Label, Motion, hoverable, readout};
 use chrono::{DateTime, Datelike, Duration as Days, Local, NaiveDate};
 use gpui::{Bounds, Div, FontWeight, Hsla, canvas, point, size};
 use natsu_core::contributions::{self, Contribution, Kind};
@@ -259,36 +259,9 @@ fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
             let fits = ((grid.cols + PITCH - SQUARE) / PITCH).clamp(1, weeks);
             let skip = weeks - fits;
             let first = skip as usize * 7;
-            let mouse = window.mouse_position();
             let count = days.len() - first;
-            let day_at = move |position, window: &Window| {
-                if !hitbox.id.is_hovered(window) {
-                    return None;
-                }
+            let frame = heatmap::frame(window, cx, hitbox, move |position| {
                 lens::hit(position - grid.origin, count).map(|i| first + i)
-            };
-            let hovered = day_at(mouse, window);
-            if hovered.is_some() {
-                window.set_cursor_style(gpui::CursorStyle::PointingHand, &hitbox);
-            }
-            let now = Instant::now();
-            let (lens, ripple) = window.with_global_id("calendar-lens".into(), |id, window| {
-                window.with_element_state(
-                    id,
-                    |state: Option<(lens::Transition, tap::Feedback)>, window| {
-                        let (mut state, tap) = state.unwrap_or_else(|| {
-                            (lens::Transition::new(now), tap::Feedback::default())
-                        });
-                        let (lens, animating) =
-                            state.update(hovered.map(|_| mouse), now, cx.reduce_motion());
-                        tap.listen(window, day_at);
-                        let ripple = tap.frame(hovered, now, cx.reduce_motion());
-                        if animating || tap.animating() {
-                            window.request_animation_frame();
-                        }
-                        ((lens, ripple), (state, tap))
-                    },
-                )
             });
             let mut anchor = None;
             for c in 0..fits {
@@ -296,14 +269,15 @@ fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
                 for r in 0..7 {
                     let ix = first + (c * 7 + r) as usize;
                     let Some(&level) = levels.get(ix) else { break };
-                    let mut tile = lens.tile(grid.origin, c, r);
+                    let base = Bounds::new(
+                        grid.origin + point(px(c as f32 * pitch), px(r as f32 * pitch)),
+                        size(px(square), px(square)),
+                    );
                     let (mut tint, mut track) = (tint, track);
-                    if let Some(pulse) = ripple {
-                        pulse.apply(ix, &mut tile, &mut tint, &mut track);
-                    }
+                    let tile = frame.tile(ix, base, &mut tint, &mut track);
                     let tone = (TONES[level as usize] * grown * 16.).round() / 16.;
-                    lens::paint(window, tile, tone, tint, track);
-                    if hovered == Some(ix) {
+                    heatmap::paint(window, tile, tone, tint, track, base.size);
+                    if frame.hovered == Some(ix) {
                         anchor = Some((ix, tile.center()));
                     }
                 }
@@ -364,7 +338,7 @@ fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
                     ),
                     size(px(square), px(square)),
                 );
-                lens::paint(window, tile, tone, tint, track);
+                heatmap::paint(window, tile, tone, tint, track, tile.size);
             }
             if let Some((ix, center)) = anchor {
                 let d = &days[ix];
