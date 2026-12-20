@@ -57,9 +57,10 @@ pub(crate) enum SwarmCommand {
     Stop {
         run: String,
     },
-    /// Open the members' conversations.
-    OpenMembers {
+    /// Inspect the clicked member without sending an engine command.
+    OpenMember {
         run: String,
+        session_id: String,
     },
     /// Load the lead's saved swarms into the engine; one that was active
     /// when Natsu stopped comes back paused, ready to resume.
@@ -86,7 +87,7 @@ pub(crate) struct SwarmCard {
     /// The member whose model list is open.
     picking: Option<usize>,
     fields: HashMap<(usize, Field), Entity<Input>>,
-    show_board: bool,
+    pub(super) show_board: bool,
     pub(crate) board: Board,
     /// The selected text among posts, the summary and briefs.
     pub(crate) selection: super::selection::CardSelection,
@@ -208,11 +209,10 @@ fn primary_button(id: &'static str, label: &'static str, enabled: bool) -> State
 impl SwarmCard {
     pub(crate) fn new(block_id: String, proposal: SwarmProposal, cx: &mut Context<Self>) -> Self {
         cx.observe_global::<crate::resource_pressure::LatestMemory>(|this, cx| {
-            if this.show_board
-                && this
-                    .run
-                    .as_ref()
-                    .is_some_and(|run| run.status == SwarmStatus::Active)
+            if this
+                .run
+                .as_ref()
+                .is_some_and(|run| run.status == SwarmStatus::Active)
             {
                 cx.notify();
             }
@@ -439,15 +439,6 @@ impl SwarmCard {
             );
         }
         if let Some(run) = run {
-            let id = run.id.clone();
-            buttons.push(
-                quiet_button("swarm-members", tr("View members"), true)
-                    .child(tr("View members"))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(SwarmCommand::OpenMembers { run: id.clone() })
-                    }))
-                    .into_any_element(),
-            );
             if run.status == SwarmStatus::Paused {
                 let id = run.id.clone();
                 buttons.push(
@@ -500,7 +491,7 @@ impl SwarmCard {
                 buttons.push(
                     quiet_button("swarm-stop", tr("Stop"), !self.pending)
                         .tip(tr("Stop every member. Unchanged checkouts are removed; changed ones are kept."))
-                        .child(icon("queue-pause", 12.))
+                        .text_color(crate::theme::warning_ink()).child(icon("stop", 12.).text_color(crate::theme::warning_ink()))
                         .child(tr("Stop"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.command(SwarmCommand::Stop { run: id.clone() }, cx)
@@ -515,10 +506,10 @@ impl SwarmCard {
             .items_center()
             .gap(px(10.))
             .px_3()
-            .py(px(10.))
+            .py_2()
             .child(
                 div()
-                    .size(px(32.))
+                    .size(px(28.))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
@@ -530,17 +521,18 @@ impl SwarmCard {
                             if planning || starting {
                                 "loader-03"
                             } else {
-                                "message-multiple"
+                                input::Command::Swarm.icon()
                             },
                             16.,
                         )
-                        .text_color(super::glacier(0.9)),
+                        .text_color(input::Command::Swarm.color()),
                     ),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .flex_basis(px(190.))
                     .child(
                         div()
                             .truncate()
@@ -551,7 +543,7 @@ impl SwarmCard {
                     )
                     .child(
                         div()
-                            .mt_1()
+                            .mt_0p5()
                             .flex()
                             .items_center()
                             .gap(px(6.))
@@ -570,6 +562,12 @@ impl SwarmCard {
                                 d.child(
                                     div()
                                         .flex_shrink_0()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(match run.status {
+                                            SwarmStatus::Paused => crate::theme::warning_ink(),
+                                            SwarmStatus::Active => input::Command::Swarm.color(),
+                                            _ => content(0.65),
+                                        })
                                         .child(format!("· {}", status_label(run.status))),
                                 )
                             }),
@@ -579,6 +577,7 @@ impl SwarmCard {
                 div()
                     .ml_auto()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(2.))
                     .children(buttons),
@@ -1053,6 +1052,8 @@ impl Render for SwarmCard {
         let run = self.run.clone();
         let mut card = div()
             .id("swarm-card")
+            .relative()
+            .child(self.board.frame.layout_probe())
             .debug_selector(|| "swarm-card".into())
             .aria_label(tr("Swarm"))
             .mb_2()
@@ -1060,10 +1061,10 @@ impl Render for SwarmCard {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded_xl()
+            .rounded_lg()
             .border_1()
-            .border_color(content(0.1))
-            .bg(content(0.03))
+            .border_color(content(0.08))
+            .bg(content(0.02))
             .child(self.header(cx));
         if planning {
             card = card.child(
@@ -1104,7 +1105,7 @@ impl Render for SwarmCard {
                     .pb(px(10.))
                     .text_size(px(11.))
                     .line_height(px(16.))
-                    .text_color(content(0.45))
+                    .text_color(crate::theme::warning_ink())
                     .child(tr("This folder is not a Git repository with a commit, so writers edit it directly, each in its own files. Their changes land as they make them; there is no separate checkout to review or merge.")),
             );
         }
@@ -1132,6 +1133,10 @@ impl Render for SwarmCard {
             card = card.child(
                 div()
                     .id("swarm-plan-members")
+                    .max_h(px(
+                        (window.viewport_size().height.as_f32() * 0.3).clamp(110., 320.)
+                    ))
+                    .overflow_y_scroll()
                     .aria_label(tr("Members"))
                     .border_t_1()
                     .border_color(content(0.08))
@@ -1140,47 +1145,8 @@ impl Render for SwarmCard {
             );
         }
         if let Some(run) = &run {
-            let show = self.show_board;
-            card = card.child(
-                div()
-                    .id("swarm-board-toggle")
-                    .role(Role::Button)
-                    .aria_label(if show {
-                        tr("Hide board")
-                    } else {
-                        tr("Show board")
-                    })
-                    .cursor_pointer()
-                    .h(px(32.))
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .border_t_1()
-                    .border_color(content(0.08))
-                    .px_3()
-                    .text_size(px(11.))
-                    .text_color(content(0.45))
-                    .hover(|s| s.bg(content(0.05)).text_color(content(0.7)))
-                    .child(icon(
-                        if show {
-                            "chevron-down"
-                        } else {
-                            "chevron-right"
-                        },
-                        14.,
-                    ))
-                    .child(if show {
-                        tr("Hide board").to_owned()
-                    } else {
-                        tr_fmt("Show board · {n} posts", &[("n", &run.posts.len())])
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_board = !this.show_board;
-                        cx.notify();
-                    })),
-            );
-            if show {
+            card = card.child(self.board_controls(run, cx));
+            if self.show_board {
                 card = card.child(self.render_board(run, window, cx));
             }
         }
@@ -1199,7 +1165,11 @@ impl Render for SwarmCard {
                     .px_3()
                     .py_2()
                     .text_size(px(12.))
-                    .text_color(gpui::rgb(0xf87171))
+                    .text_color(gpui::rgb(if crate::theme::is_light() {
+                        0xb91c1c
+                    } else {
+                        0xf87171
+                    }))
                     .child(error),
             );
         }

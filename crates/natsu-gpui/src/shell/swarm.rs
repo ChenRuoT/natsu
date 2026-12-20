@@ -39,7 +39,7 @@ struct WriteWatch {
 pub(super) struct MemberInspector {
     /// Member currently occupying this lead's shared split pane, if still there.
     pub(super) pane_member: Option<i64>,
-    /// Last inspected member for this lead, remembered when reopening via View members.
+    /// Keep the last member associated with this lead even outside the split.
     pub(super) last_member: Option<i64>,
 }
 
@@ -274,9 +274,16 @@ impl Shell {
                 .detach();
                 return self.settle_swarm(lead, Ok(()), cx);
             }
-            SwarmCommand::OpenMembers { run } => {
-                let result = self.open_swarm_members(lead, &run, cx);
-                return self.settle_swarm(lead, result, cx);
+            SwarmCommand::OpenMember { run, session_id } => {
+                cx.spawn(async move |this, cx| {
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if let Some(member) = this.board_member(lead, &run, &session_id, cx) {
+                            this.open_swarm_member(lead, member, window, cx);
+                        }
+                    });
+                })
+                .detach();
+                return;
             }
             SwarmCommand::Retry => return,
             SwarmCommand::Hydrate => Box::new(|engine, host, id| engine.hydrate(host, id)),
@@ -658,12 +665,7 @@ impl Shell {
     }
 
     /// Available members of `lead`'s Swarm, in run order, excluding the lead itself.
-    pub(super) fn swarm_team_members(
-        &self,
-        lead: i64,
-        run_id: Option<&str>,
-        cx: &App,
-    ) -> Vec<(i64, String)> {
+    pub(super) fn swarm_team_members(&self, lead: i64, cx: &App) -> Vec<(i64, String)> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         let push =
@@ -685,11 +687,7 @@ impl Shell {
             .sessions
             .get(&lead)
             .and_then(|view| view.read(cx).swarm_card.clone())
-            && let Some(current) = card
-                .read(cx)
-                .run
-                .as_ref()
-                .filter(|current| run_id.is_none_or(|expected| current.id == expected))
+            && let Some(current) = card.read(cx).run.as_ref()
         {
             let store = locked(&self.store).ok();
             for entry in &current.members {
@@ -729,7 +727,7 @@ impl Shell {
     }
 
     /// Forget a member as the shared split pane when it is closed or moved
-    /// manually by the user; `last_member` stays remembered for View members.
+    /// manually by the user.
     pub(super) fn swarm_clear_pane_member(&mut self, id: i64) {
         for inspector in self.swarm.inspectors.values_mut() {
             if inspector.pane_member == Some(id) {
@@ -892,7 +890,7 @@ impl Shell {
         cx: &App,
     ) -> Vec<MenuItem> {
         let mut items: Vec<MenuItem> = self
-            .swarm_team_members(lead, None, cx)
+            .swarm_team_members(lead, cx)
             .into_iter()
             .map(|(id, name)| {
                 let (needs_approval, working) = self
@@ -921,53 +919,22 @@ impl Shell {
         items
     }
 
-    /// Open the lead's shared Swarm member pane (starting with the last
-    /// inspected member if available, otherwise the first available member).
-    fn open_swarm_members(
-        &mut self,
-        lead: i64,
-        run: &str,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        let has_card = self
-            .sessions
-            .get(&lead)
-            .and_then(|view| view.read(cx).swarm_card.as_ref())
-            .is_some();
-        if !has_card {
-            return Err(tr("This swarm is no longer open.").to_owned());
-        }
-        let members = self.swarm_team_members(lead, Some(run), cx);
-        let Some(&(first, _)) = members.first() else {
-            return Ok(());
-        };
-        let lead_tab = self.workspace.tab_of(lead);
-        let chosen = self
-            .swarm
-            .inspectors
-            .get(&lead)
-            .and_then(|inspector| {
-                inspector
-                    .pane_member
-                    .filter(|id| {
-                        lead_tab.is_some()
-                            && self.workspace.tab_of(*id) == lead_tab
-                            && members.iter().any(|(m, _)| m == id)
-                    })
-                    .or_else(|| {
-                        inspector
-                            .last_member
-                            .filter(|id| members.iter().any(|(m, _)| m == id))
-                    })
+    /// A delayed click must never open a different member or a replacement run.
+    fn board_member(&self, lead: i64, run: &str, session_id: &str, cx: &App) -> Option<i64> {
+        let card = self.sessions.get(&lead)?.read(cx).swarm_card.as_ref()?;
+        let current = card.read(cx).run.as_ref()?;
+        if current.id != run
+            || !current.members.iter().any(|entry| {
+                entry.session_id == session_id && entry.name != natsu_core::swarm::LEAD
             })
-            .unwrap_or(first);
-        cx.spawn(async move |this, cx| {
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.open_swarm_member(lead, chosen, window, cx);
-            });
-        })
-        .detach();
-        Ok(())
+        {
+            return None;
+        }
+        self.swarm
+            .handles
+            .get(session_id)
+            .copied()
+            .or_else(|| locked(&self.store).ok()?.team_session(session_id))
     }
 
     fn settle_swarm(&mut self, lead: i64, result: Result<(), String>, cx: &mut Context<Self>) {
@@ -1192,7 +1159,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn view_members_reuses_one_pane_preserves_running_state_and_supports_open_in_tab(
+    fn board_member_reuses_one_pane_preserves_running_state_and_supports_open_in_tab(
         cx: &mut TestAppContext,
     ) {
         let (window, lead, ordinary) = crate::shell::tests::window(cx);
@@ -1210,11 +1177,14 @@ mod tests {
                     &[("m-1", "core", m1), ("m-2", "ui", m2), ("m-3", "docs", m3)],
                     cx,
                 );
-                // View members opens the first available member in one shared split pane.
+                assert_eq!(shell.board_member(lead, "old-run", "m-1", cx), None);
+                assert_eq!(shell.board_member(lead, "run-1", "unknown", cx), None);
+                // The clicked member opens in the shared split pane.
                 shell.swarm_command(
                     lead,
-                    SwarmCommand::OpenMembers {
+                    SwarmCommand::OpenMember {
                         run: "run-1".into(),
+                        session_id: "m-1".into(),
                     },
                     cx,
                 );
@@ -1293,15 +1263,31 @@ mod tests {
                 assert!(view.needs_approval());
                 assert_eq!(view.input.read(cx).content.to_string(), "unsent m1 input");
 
-                // Switch to m2, close the split pane, then View members reopens m2 (last inspected).
-                shell.switch_swarm_member(lead, m1, m2, window, cx);
-                shell.close_pane(m2, window, cx);
+                // Clicking another row swaps the shared pane rather than adding a third pane.
+                shell.swarm_command(
+                    lead,
+                    SwarmCommand::OpenMember {
+                        run: "run-1".into(),
+                        session_id: "m-3".into(),
+                    },
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead, m3]);
+                assert_eq!(shell.workspace.active, Some(m3));
+                // Neither the first nor the last inspected member should override a click.
+                shell.close_pane(m3, window, cx);
                 assert_eq!(shell.workspace.layout(lead).leaf_ids(), vec![lead]);
                 assert_eq!(shell.workspace.active, Some(lead));
                 shell.swarm_command(
                     lead,
-                    SwarmCommand::OpenMembers {
+                    SwarmCommand::OpenMember {
                         run: "run-1".into(),
+                        session_id: "m-2".into(),
                     },
                     cx,
                 );

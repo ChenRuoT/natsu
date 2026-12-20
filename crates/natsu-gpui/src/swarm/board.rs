@@ -20,6 +20,7 @@ use std::time::Duration;
 
 /// The board's own state inside the card.
 pub(crate) struct Board {
+    pub(super) frame: crate::popover::AnchorSlot,
     /// Show only posts from or to this member.
     pub(crate) filter: String,
     pub(crate) recipient: String,
@@ -56,6 +57,7 @@ impl Board {
         )
         .detach();
         Self {
+            frame: Default::default(),
             filter: String::new(),
             recipient: LEAD.into(),
             recipients_open: false,
@@ -133,6 +135,33 @@ pub(crate) fn mergeable(run: &SwarmRun, member: &SwarmMember) -> bool {
 /// Raise the budget from the board once fewer than two rounds of turns remain.
 pub(crate) fn offers_more_turns(run: &SwarmRun) -> bool {
     run.status == SwarmStatus::Active && remaining_turns(run) < run.limits.active * 2
+}
+
+fn board_height(viewport: f32, narrow: bool) -> f32 {
+    (viewport * 0.31 - if narrow { 80. } else { 0. }).clamp(96., 320.)
+}
+
+/// Turns are a budget, not a completion estimate. Use the same threshold as +20.
+fn budget(run: &SwarmRun) -> impl IntoElement {
+    let fraction = run.turns as f32 / run.limits.turns.max(1) as f32;
+    let color = if offers_more_turns(run) || remaining_turns(run) == 0 {
+        crate::theme::warning_ink()
+    } else {
+        super::glacier(1.)
+    };
+    div()
+        .w(px(64.))
+        .h(px(5.))
+        .rounded_full()
+        .bg(content(0.1))
+        .overflow_hidden()
+        .child(
+            div()
+                .w(gpui::relative(fraction.clamp(0., 1.)))
+                .h_full()
+                .rounded_full()
+                .bg(color),
+        )
 }
 
 fn dot(state: MemberState) -> gpui::Hsla {
@@ -296,7 +325,13 @@ impl SwarmCard {
             .into_any_element()
     }
 
-    fn member_entry(&self, run: &SwarmRun, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn member_entry(
+        &self,
+        run: &SwarmRun,
+        ix: usize,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let entry = &run.members[ix];
         let selected = self.board.filter == entry.name;
         let active = run.status == SwarmStatus::Active;
@@ -363,28 +398,45 @@ impl SwarmCard {
             }
         }
         let color = author_color(&run.members, &entry.name);
+        let run_id = run.id.clone();
+        let session_id = entry.session_id.clone();
+        let open = tr_fmt("Open {name}’s conversation", &[("name", &name)]);
+        let filter = if selected {
+            tr("Clear filter").to_owned()
+        } else {
+            tr_fmt("Show posts from or to {name}", &[("name", &name)])
+        };
         div()
+            .min_w_0()
+            .flex_shrink_0()
             .rounded_md()
-            .when(selected, |d| d.bg(content(0.08)))
+            .when(selected, |d| d.bg(crate::right_panel::selection()))
             .when(!selected, |d| d.hover(|s| s.bg(content(0.05))))
             .child(
                 div()
                     .id(("swarm-board-member", ix))
+                    .debug_selector(move || format!("swarm-board-member-{ix}"))
+                    .tip(format!(
+                        "{open} · {} · {model} · {scope}{watches}",
+                        entry.role
+                    ))
                     .role(Role::Button)
-                    .aria_label(entry.name.clone())
-                    .aria_selected(selected)
+                    .aria_label(format!(
+                        "{open} · {} · {} · {model} · {scope}{watches}",
+                        state_label(entry.state),
+                        entry.role
+                    ))
                     .cursor_pointer()
                     .w_full()
                     .min_w_0()
                     .px_2()
-                    .py(px(6.))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.board.filter = if this.board.filter == name {
-                            String::new()
-                        } else {
-                            name.clone()
-                        };
-                        cx.notify();
+                    .py_1()
+                    .line_height(px(15.))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SwarmCommand::OpenMember {
+                            run: run_id.clone(),
+                            session_id: session_id.clone(),
+                        });
                     }))
                     .child(
                         div()
@@ -401,6 +453,30 @@ impl SwarmCard {
                             )
                             .child(
                                 div()
+                                    .id(("swarm-board-name", ix))
+                                    .debug_selector(move || format!("swarm-board-name-{ix}"))
+                                    .role(Role::Button)
+                                    .aria_label(filter.clone())
+                                    .aria_toggled(if selected {
+                                        gpui::Toggled::True
+                                    } else {
+                                        gpui::Toggled::False
+                                    })
+                                    .tip(filter)
+                                    .cursor_pointer()
+                                    .hover(|s| s.underline())
+                                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if this.board.filter == name {
+                                            this.board.filter.clear();
+                                        } else {
+                                            this.board.filter.clone_from(&name);
+                                        }
+                                        cx.notify();
+                                    }))
                                     .truncate()
                                     .text_size(px(12.))
                                     .font_weight(FontWeight::MEDIUM)
@@ -417,35 +493,39 @@ impl SwarmCard {
                                     .ml_auto()
                                     .flex_shrink_0()
                                     .text_size(px(11.))
-                                    .text_color(content(0.4))
+                                    .text_color(if entry.state == MemberState::Stopped {
+                                        crate::theme::warning_ink()
+                                    } else {
+                                        content(0.55)
+                                    })
                                     .child(state_label(entry.state)),
                             ),
                     )
+                    .when(!narrow, |d| {
+                        d.child(
+                            div()
+                                .pl_3()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(content(0.55))
+                                .child(entry.role.clone()),
+                        )
+                    })
                     .child(
                         div()
-                            .mt(px(2.))
-                            .pl_3()
-                            .truncate()
-                            .text_size(px(11.))
-                            .text_color(content(0.5))
-                            .child(entry.role.clone()),
-                    )
-                    .child(
-                        div()
-                            .mt(px(2.))
                             .pl_3()
                             .flex()
                             .min_w_0()
                             .items_center()
                             .gap_1()
                             .text_size(px(11.))
-                            .text_color(content(0.4))
+                            .text_color(content(0.5))
                             .child(provider_icon(&entry.harness, 12.))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .child(format!("{model} · {scope}{watches}")),
-                            ),
+                            .child(div().truncate().child(if narrow {
+                                format!("{} · {scope}", entry.role)
+                            } else {
+                                format!("{model} · {scope}{watches}")
+                            })),
                     )
                     .when_some(
                         (entry.state == MemberState::Stopped)
@@ -554,14 +634,14 @@ impl SwarmCard {
             .into_any_element()
     }
 
-    pub(super) fn render_board(
-        &mut self,
-        run: &SwarmRun,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn board_controls(&self, run: &SwarmRun, cx: &mut Context<Self>) -> AnyElement {
         let active = run.status == SwarmStatus::Active;
-        let can_continue = matches!(run.status, SwarmStatus::Finished | SwarmStatus::Stopped);
+        let show = self.show_board;
+        let toggle = if show {
+            tr("Hide board")
+        } else {
+            tr("Show board")
+        };
         let working = run
             .members
             .iter()
@@ -569,12 +649,32 @@ impl SwarmCard {
             .count();
         let now = natsu_core::time::now_ms() as i64;
         let mut meter: Vec<AnyElement> = vec![
+            quiet_button("swarm-board-toggle", toggle, true)
+                .debug_selector(|| "swarm-board-toggle".into())
+                .aria_expanded(show)
+                .px_1()
+                .h(px(24.))
+                .text_color(content(0.8))
+                .child(crate::theme::icon(
+                    if show {
+                        "chevron-down"
+                    } else {
+                        "chevron-right"
+                    },
+                    14.,
+                ))
+                .child(toggle)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.show_board = !this.show_board;
+                    cx.notify();
+                }))
+                .into_any_element(),
             tr_fmt(
                 "Turn {used}/{limit}",
                 &[("used", &run.turns), ("limit", &run.limits.turns)],
             )
             .into_any_element(),
-            "·".into_any_element(),
+            budget(run).into_any_element(),
             if working > 0 {
                 tr_fmt("{n} working", &[("n", &working)])
             } else {
@@ -637,6 +737,45 @@ impl SwarmCard {
                     .into_any_element(),
             );
         }
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_2()
+            .gap_y_1()
+            .px_2()
+            .py_1()
+            .border_t_1()
+            .border_color(crate::right_panel::stroke())
+            .font_features(crate::right_panel::tabular())
+            .text_size(px(11.))
+            .text_color(content(0.6))
+            .children(meter)
+            .into_any_element()
+    }
+
+    pub(super) fn render_board(
+        &mut self,
+        run: &SwarmRun,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let active = run.status == SwarmStatus::Active;
+        let can_continue = matches!(run.status, SwarmStatus::Finished | SwarmStatus::Stopped);
+        let width = self
+            .board
+            .frame
+            .get()
+            .map_or(560., |b| b.size.width.as_f32());
+        let narrow = width < 560.;
+        let columns = if width < 330. {
+            1
+        } else if width < 500. {
+            2
+        } else {
+            3
+        };
+        let height = board_height(window.viewport_size().height.as_f32(), narrow);
         let handles: HashSet<String> = [LEAD.to_owned(), ALL.to_owned()]
             .into_iter()
             .chain(run.members.iter().map(|m| m.name.clone()))
@@ -650,7 +789,12 @@ impl SwarmCard {
             let opens =
                 index == 0 || round_of.get(posts[index - 1].n as usize - 1).copied() != Some(round);
             if opens {
-                let size = round_of.iter().filter(|r| **r == round).count();
+                let size = posts[index..]
+                    .iter()
+                    .take_while(|post| {
+                        round_of.get(post.n as usize - 1).copied().unwrap_or(1) == round
+                    })
+                    .count();
                 rows.push(
                     div()
                         .id(SharedString::from(format!("swarm-round-{round}")))
@@ -700,27 +844,12 @@ impl SwarmCard {
                 })
         });
         let members: Vec<_> = (0..run.members.len())
-            .map(|ix| self.member_entry(run, ix, cx))
+            .map(|ix| self.member_entry(run, ix, narrow, cx))
             .collect();
         let composer = (active || can_continue).then(|| self.post_box(run, can_continue, cx));
         div()
             .id("swarm-board")
             .aria_label(tr("Swarm board"))
-            .border_t_1()
-            .border_color(content(0.08))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_x_2()
-                    .gap_y_1()
-                    .px_3()
-                    .py_2()
-                    .text_size(px(11.))
-                    .text_color(content(0.45))
-                    .children(meter),
-            )
             .when_some(
                 (run.status == SwarmStatus::Paused)
                     .then(|| run.error.clone())
@@ -728,10 +857,12 @@ impl SwarmCard {
                 |d, error| {
                     d.child(
                         div()
-                            .border_t_1()
-                            .border_color(content(0.08))
+                            .id("swarm-pause-reason")
+                            .max_h(px(64.))
+                            .overflow_y_scroll()
+                            .bg(crate::theme::warning_ink().opacity(0.07))
                             .px_3()
-                            .py_2()
+                            .py_1()
                             .text_size(px(12.))
                             .line_height(px(20.))
                             .text_color(super::amber(1.))
@@ -742,33 +873,71 @@ impl SwarmCard {
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
+                    .when(narrow, |d| d.flex_col())
                     .min_w_0()
                     .border_t_1()
-                    .border_color(content(0.08))
+                    .border_color(crate::right_panel::stroke())
                     .child(
                         div()
                             .id("swarm-board-members")
+                            .debug_selector(|| "swarm-board-members".into())
                             .aria_label(tr("Members"))
-                            .w(px(200.))
                             .flex_shrink_0()
                             .flex()
-                            .flex_col()
                             .gap(px(2.))
-                            .p(px(6.))
-                            .border_r_1()
-                            .border_color(content(0.08))
+                            .p_1()
+                            .border_color(crate::right_panel::stroke())
+                            .map(|d| {
+                                if narrow {
+                                    d.w_full()
+                                        .grid()
+                                        .grid_cols(columns)
+                                        .max_h(px(96.))
+                                        .overflow_y_scroll()
+                                        .border_b_1()
+                                } else {
+                                    d.w(px(184.))
+                                        .flex_col()
+                                        .max_h(px(height))
+                                        .overflow_y_scroll()
+                                        .border_r_1()
+                                }
+                            })
                             .children(members),
                     )
                     .child(
                         div()
-                            .flex_1()
-                            .min_w(px(240.))
+                            .min_w_0()
+                            .map(|d| if narrow { d.w_full() } else { d.flex_1() })
+                            .when(!self.board.filter.is_empty(), |d| {
+                                d.child(
+                                    quiet_button("swarm-clear-filter", tr("Clear filter"), true)
+                                        .debug_selector(|| "swarm-clear-filter".into())
+                                        .text_color(content(0.85))
+                                        .child(crate::theme::icon("x", 12.))
+                                        .child(tr("Clear filter"))
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .truncate()
+                                                .child(format!("@{}", self.board.filter)),
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.board.filter.clear();
+                                            cx.notify();
+                                        })),
+                                )
+                            })
                             .child(
                                 div()
                                     .id("swarm-posts")
+                                    .debug_selector(|| "swarm-posts".into())
                                     .aria_label(tr("Posts"))
-                                    .max_h(px(384.))
+                                    .max_h(px(if self.board.filter.is_empty() {
+                                        height
+                                    } else {
+                                        height - 28.
+                                    }))
                                     .overflow_y_scroll()
                                     .track_scroll(&self.board.scroll)
                                     .px_3()
@@ -1094,6 +1263,136 @@ mod tests {
                 assert_eq!(card.selection.selected_text(), None)
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn compact_roster_opens_members_and_only_names_filter_posts(cx: &mut gpui::TestAppContext) {
+        check_roster(cx, 410.);
+    }
+
+    #[gpui::test]
+    fn wide_roster_opens_members_and_only_names_filter_posts(cx: &mut gpui::TestAppContext) {
+        check_roster(cx, 900.);
+    }
+
+    fn check_roster(cx: &mut gpui::TestAppContext, width: f32) {
+        let window = cx.update(|cx| {
+            cx.open_window(
+                gpui::WindowOptions {
+                    window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::new(
+                        gpui::point(px(0.), px(0.)),
+                        gpui::size(px(width), px(720.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    cx.new(|cx| {
+                        let proposal = natsu_core::swarm::SwarmProposal::draft(
+                            "1",
+                            "C:/repo",
+                            None,
+                            "Plan",
+                            Default::default(),
+                            vec![],
+                        );
+                        let mut card = SwarmCard::new("run".into(), proposal, cx);
+                        let mut fixture = run();
+                        fixture.status = SwarmStatus::Paused;
+                        fixture
+                            .members
+                            .push(member("tests", MemberState::Stopped, &[]));
+                        fixture.members.push(member("docs", MemberState::Idle, &[]));
+                        card.set_run(Some(fixture), cx);
+                        card
+                    })
+                },
+            )
+            .unwrap()
+        });
+        let card = window.update(cx, |_, _, cx| cx.entity()).unwrap();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = opened.clone();
+        let _watch = cx.update(|cx| {
+            cx.subscribe(&card, move |_, event: &SwarmCommand, _| {
+                if let SwarmCommand::OpenMember { run, session_id } = event {
+                    seen.borrow_mut().push((run.clone(), session_id.clone()));
+                }
+            })
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        let members = visual.debug_bounds("swarm-board-members").unwrap();
+        let posts = visual.debug_bounds("swarm-posts").unwrap();
+        if width < 560. {
+            assert!(members.bottom() <= posts.top());
+            assert!(
+                visual
+                    .debug_bounds("swarm-board-member-3")
+                    .unwrap()
+                    .bottom()
+                    <= members.bottom()
+            );
+            assert!(posts.size.height <= px(150.));
+        } else {
+            assert!(members.right() <= posts.left(), "{members:?} {posts:?}");
+        }
+        let click = |v: &mut gpui::VisualTestContext, id: &'static str| {
+            let p = v.debug_bounds(id).unwrap().center();
+            v.simulate_click(p, Default::default());
+            v.run_until_parked();
+        };
+        // Even the gap immediately after the name opens the member, not a filter.
+        let name = visual.debug_bounds("swarm-board-name-0").unwrap();
+        let row = visual.debug_bounds("swarm-board-member-0").unwrap();
+        assert!(name.right() < row.center().x);
+        visual.simulate_click(
+            gpui::point(name.right() + px(2.), name.center().y),
+            Default::default(),
+        );
+        visual.run_until_parked();
+        assert_eq!(
+            &*opened.borrow(),
+            &[("run".to_owned(), "s-parser".to_owned())]
+        );
+        assert!(visual.debug_bounds("swarm-post-4").is_some());
+        click(visual, "swarm-board-name-0");
+        assert!(visual.debug_bounds("swarm-post-4").is_none());
+        assert_eq!(opened.borrow().len(), 1);
+        click(visual, "swarm-board-member-1");
+        assert_eq!(opened.borrow()[1].1, "s-reviewer");
+        assert!(visual.debug_bounds("swarm-post-4").is_none());
+        click(visual, "swarm-board-name-0");
+        assert!(visual.debug_bounds("swarm-post-4").is_some());
+        assert_eq!(opened.borrow().len(), 2);
+        click(visual, "swarm-board-name-0");
+        click(visual, "swarm-clear-filter");
+        assert!(visual.debug_bounds("swarm-post-4").is_some());
+        click(visual, "swarm-board-toggle");
+        assert!(visual.debug_bounds("swarm-posts").is_none());
+        click(visual, "swarm-board-toggle");
+        assert!(visual.debug_bounds("swarm-posts").is_some());
+
+        // The lead changes width as the member pane opens or closes.
+        visual.simulate_resize(gpui::size(
+            px(if width < 560. { 900. } else { 410. }),
+            px(720.),
+        ));
+        // The layout probe measures the width on one frame, then the next
+        // lays out both columns using that measurement.
+        visual.refresh().unwrap();
+        visual.run_until_parked();
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+        let members = visual.debug_bounds("swarm-board-members").unwrap();
+        let posts = visual.debug_bounds("swarm-posts").unwrap();
+        if width < 560. {
+            assert!(members.right() <= posts.left(), "{members:?} {posts:?}");
+        } else {
+            assert!(members.bottom() <= posts.top(), "{members:?} {posts:?}");
+        }
+        click(visual, "swarm-board-name-0");
+        assert!(visual.debug_bounds("swarm-post-4").is_none());
+        assert_eq!(opened.borrow().len(), 2);
     }
 
     #[test]

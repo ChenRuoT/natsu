@@ -19,6 +19,7 @@ pub(crate) mod phases;
 mod provider_switch;
 mod remote_plans;
 pub(crate) mod selection;
+mod swarm_prose;
 pub(crate) mod tasks;
 mod tools;
 mod user_links;
@@ -663,6 +664,7 @@ impl PhaseLayout {
 }
 
 pub(crate) struct TranscriptView {
+    swarm_attached: bool,
     selection: selection::Selection,
     selection_focus: Option<gpui::FocusHandle>,
     links: links::State,
@@ -2607,6 +2609,7 @@ impl TranscriptView {
             document: false,
             side_question: false,
             file_link_base: None,
+            swarm_attached: false,
             expanded: HashSet::new(),
             agent_panels: Default::default(),
             expanded_prompts: HashSet::new(),
@@ -3194,6 +3197,11 @@ impl TranscriptView {
                 .iter()
                 .map(|r| r.text.as_str())
                 .collect();
+            let text = if self.swarm_attached {
+                swarm_prose::display(text, self.streaming && end == self.source.len())
+            } else {
+                text
+            };
             self.prepare_reveal(at, end, &text, true, now, cx.reduce_motion());
         }
         let candidate = (current_turn..current_end).rev().find(|&i| {
@@ -3679,6 +3687,13 @@ impl TranscriptView {
                         thought_phase: None,
                     });
                 }
+                // Change only the rendered prose. Copy response, search and the
+                // planning/repair parser still have the verbatim provider rows.
+                let text = if self.swarm_attached && role == "assistant" {
+                    swarm_prose::display(text, self.streaming && end == self.source.len())
+                } else {
+                    text
+                };
                 self.prepare_reveal(at, end, &text, role == "assistant", now, cx.reduce_motion());
                 parser.set_text(self.reveals.get(&at).map_or(text.as_str(), PacedText::text));
                 let tree = if self.reveals.get(&at).is_some_and(PacedText::behind)
@@ -6293,6 +6308,29 @@ mod scroll_tests {
         view.prompt_rise = None;
         view.motions.clear();
         view.rebuild(0, cx);
+    }
+
+    #[gpui::test]
+    fn swarm_hydration_compacts_the_plan_but_keeps_response_copy(cx: &mut TestAppContext) {
+        let view = cx.new(|_| TranscriptView::new());
+        let raw = r#"<natsu_proposal>{"title":"Atlas","summary":"Plan","members":[{"name":"review"}]}</natsu_proposal>"#;
+        view.update(cx, |view, cx| {
+            view.patch(0, vec![row("user", "Review"), row("assistant", raw)], cx);
+            view.attach_swarm(cx);
+            let visible = view
+                .rows
+                .iter()
+                .filter_map(|r| match &r.body {
+                    Body::Markdown(md) => Some(markdown::row_text(md)),
+                    _ => None,
+                })
+                .collect::<String>();
+            assert!(
+                visible.contains("Swarm") && !visible.contains("Atlas"),
+                "{visible}"
+            );
+            assert_eq!(natsu_core::response::prose(&view.response_rows(1).0), raw);
+        });
     }
 
     #[gpui::test]

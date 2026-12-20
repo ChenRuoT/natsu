@@ -2669,8 +2669,8 @@ impl Conversation {
                             .description(tr("Plan and coordinate agent work")),
                         MenuAction::new("swarm", tr("Swarm"))
                             .disabled(self.is_remote() || self.settings.mono.is_some())
-                            .icon("message-multiple")
-                            .icon_color(crate::swarm::glacier(0.8))
+                            .icon(input::Command::Swarm.icon())
+                            .icon_color(input::Command::Swarm.color())
                             .description(tr("Agents that work together on a shared board")),
                         MenuAction::new("draft", tr("Draft"))
                             .icon("circle-dashed-hi")

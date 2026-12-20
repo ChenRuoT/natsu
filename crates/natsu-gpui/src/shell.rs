@@ -2394,7 +2394,7 @@ impl Shell {
         let focused = self.workspace.active == Some(id) && !self.review_focused;
         let swarm_lead = in_split.then(|| self.swarm_lead_for_member(id)).flatten();
         let swarm_members = swarm_lead
-            .map(|lead| self.swarm_team_members(lead, None, cx))
+            .map(|lead| self.swarm_team_members(lead, cx))
             .unwrap_or_default();
         let title_slot: AnyElement = if let Some(lead) =
             swarm_lead.filter(|_| swarm_members.len() > 1)
@@ -6473,6 +6473,11 @@ impl Shell {
         // selecting it opens the rail below.
         let expandable = rail.is_some_and(|(_, open)| !open);
         let mode = rail.map(|(rail, _)| match rail {
+            rails::Rail::Agents(summary) if summary.swarm => (
+                crate::input::Command::Swarm.icon(),
+                crate::input::Command::Swarm.color(),
+                rails::swarm_summary(summary),
+            ),
             rails::Rail::Agents(summary) => (
                 "share",
                 // fuchsia-200/90

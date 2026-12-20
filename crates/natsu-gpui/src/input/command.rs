@@ -42,7 +42,7 @@ impl Command {
             Self::Plan => "ai-idea",
             Self::Operator => "cursor-magic",
             Self::Orchestrator => "share",
-            Self::Swarm => "message-multiple",
+            Self::Swarm => "swarm",
         }
     }
     pub(crate) fn color(self) -> Hsla {

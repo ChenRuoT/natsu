@@ -46,7 +46,7 @@ fn window(cx: &mut TestAppContext) -> WindowHandle<SettingsView> {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(0.), px(0.)),
-                    size(px(1200.), px(900.)),
+                    size(px(1200.), px(1400.)),
                 ))),
                 ..Default::default()
             },
@@ -109,6 +109,51 @@ fn the_page_reads_desktop_turns_and_keeps_custom_rates_in_the_sidecar(cx: &mut T
         assert!(visual.debug_bounds(selector).is_some(), "{selector}");
     }
 
+    let click = |visual: &mut VisualTestContext, id: &'static str| {
+        let at = visual.debug_bounds(id).unwrap().center();
+        visual.simulate_click(at, Default::default());
+        visual.run_until_parked();
+    };
+    let plot = visual.debug_bounds("usage-trend").unwrap();
+    let left = visual.debug_bounds("usage-chart-style-0").unwrap();
+    let right = visual.debug_bounds("usage-grouping-1").unwrap();
+    assert!(left.right() <= plot.left() && plot.right() <= right.left());
+    assert!(left.size.height > left.size.width && right.size.height > right.size.width);
+    click(visual, "usage-chart-style-1");
+    assert!(visual.debug_bounds("usage-heatmap").is_some());
+    click(visual, "usage-grouping-1");
+    assert!(visual.debug_bounds("usage-trend").is_some());
+    click(visual, "usage-chart-style-0");
+    click(visual, "usage-metric-2");
+    page.read_with(visual, |page, _| {
+        assert_eq!(page.chart, ChartMode::ByModel);
+        assert_eq!(page.metric, Metric::Cache);
+        assert_ne!(
+            page.model_color(CODEX),
+            page.model_color(r#"["claude","claude:opus"]"#)
+        );
+    });
+    click(visual, "usage-grouping-0");
+    page.read_with(visual, |page, _| assert_eq!(page.chart, ChartMode::Trend));
+    click(visual, "usage-metric-0");
+
+    // Point selection uses the positions painted by the native canvas.
+    let (key, at) = page.read_with(visual, |page, _| {
+        let (key, x, y) = page.frontier_marks.borrow()[0].clone();
+        (
+            key,
+            page.frontier_plot.get().unwrap().origin + point(px(x), px(y)),
+        )
+    });
+    visual.simulate_click(at, Default::default());
+    visual.run_until_parked();
+    page.read_with(visual, |page, _| {
+        assert_eq!(page.emphasis(), Some(key.as_str()))
+    });
+    visual.simulate_click(at, Default::default());
+    visual.run_until_parked();
+    page.read_with(visual, |page, _| assert_eq!(page.emphasis(), None));
+
     // Picking a model emphasises it; the provider filter narrows the figures.
     let row = visual.debug_bounds("usage-model-0").unwrap();
     visual.simulate_click(row.center(), Default::default());
@@ -116,6 +161,15 @@ fn the_page_reads_desktop_turns_and_keeps_custom_rates_in_the_sidecar(cx: &mut T
     page.read_with(visual, |page, _| {
         assert_eq!(page.emphasis(), Some(r#"["claude","claude:opus"]"#))
     });
+    let clear = visual.debug_bounds("usage-clear-model").unwrap();
+    visual.simulate_click(clear.center(), Default::default());
+    visual.run_until_parked();
+    page.read_with(visual, |page, _| {
+        assert_eq!(page.emphasis(), None);
+        assert_eq!(page.figures.summary.total.turns, 4);
+    });
+    visual.simulate_click(row.center(), Default::default());
+    visual.run_until_parked();
     let codex = visual.debug_bounds("usage-provider-2").unwrap();
     visual.simulate_click(codex.center(), Default::default());
     visual.run_until_parked();
@@ -171,4 +225,11 @@ fn without_turns_the_page_shows_its_empty_states(cx: &mut TestAppContext) {
     assert!(visual.debug_bounds("usage-model-0").is_none());
     assert!(visual.debug_bounds("usage-frontier-plot").is_none());
     assert!(visual.debug_bounds("usage-provider-0").is_none());
+    visual.simulate_resize(size(px(820.), px(900.)));
+    visual.run_until_parked();
+    let split = visual.debug_bounds("usage-grouping-1").unwrap();
+    assert!(split.right() <= px(820.));
+    visual.simulate_click(split.center(), Default::default());
+    visual.run_until_parked();
+    page.read_with(visual, |page, _| assert_eq!(page.chart, ChartMode::ByModel));
 }
