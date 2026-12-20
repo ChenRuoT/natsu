@@ -477,6 +477,8 @@ impl Shell {
         };
         let chrome = self.tabs_frame.clone();
         let result = cx.open_window(options, move |window, cx| {
+            #[cfg(windows)]
+            crate::taskbar::configure(window);
             window.set_content_zoom(zoom, cx);
             let handle = window.window_handle();
             window.on_window_should_close(cx, move |_, cx| {

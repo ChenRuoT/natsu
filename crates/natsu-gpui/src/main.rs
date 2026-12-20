@@ -89,6 +89,8 @@ mod system_transparency;
 mod tab_label;
 mod tab_motion;
 mod tab_tile;
+#[cfg(windows)]
+mod taskbar;
 mod terminal;
 #[cfg(test)]
 mod test_keys;
@@ -400,7 +402,7 @@ fn workspace_window_options(
         window_decorations: preferences.wayland_decorations(cx.compositor_name()),
         // Linux desktops match this to the .desktop file's
         // StartupWMClass to show the app icon.
-        app_id: Some(notifications::SHELL_APP_ID.into()),
+        app_id: Some(notifications::shell_app_id().into()),
         window_background: theme::window_backdrop(true),
         // GPUI owns the custom chrome. AppKit must not reinterpret
         // its controls as native titlebar double-click/drag gestures.
@@ -704,7 +706,7 @@ fn main() {
             // One AppUserModelID for the process, the same one toasts use,
             // so the taskbar groups the window with its notifications.
             #[cfg(windows)]
-            cx.set_app_identity(notifications::SHELL_APP_ID, notifications::SHELL_APP_NAME);
+            taskbar::initialize(cx, use_natsu, &database);
             cx.set_global(title_raster);
             image_memory::init(cx);
             memory_log::start(cx);
@@ -748,6 +750,8 @@ fn main() {
                     cx,
                 ),
                 |window, cx| {
+                    #[cfg(windows)]
+                    taskbar::configure(window);
                     // Install the menu one frame later, after the first frame presents.
                     window.on_next_frame(|window, _| {
                         window.on_next_frame(|_, cx| app_menu::ready(cx));
