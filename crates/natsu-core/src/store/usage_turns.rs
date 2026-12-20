@@ -2,8 +2,13 @@
 //! projects only accounting fields so transcript text is never loaded.
 use super::Store;
 use crate::usage::statistics::UsageTurn;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
-/// The desktop query, unchanged, so both apps count the same turns.
+/// The desktop query, guarded so sessions without metered turns never expand
+/// their entire `blocks_json` with `json_each`.
 const QUERY: &str = "SELECT json_object(
     'id', b.value ->> '$.id', 'at', b.value ->> '$.startedAt',
     'duration', b.value ->> '$.durationMs',
@@ -11,7 +16,9 @@ const QUERY: &str = "SELECT json_object(
     'model', b.value ->> '$.turnModel.id',
     'metrics', json_extract(b.value, '$.turnMetrics'))
  FROM sessions s, json_each(s.blocks_json) b
- WHERE s.updated_at >= ?1 AND b.value ->> '$.role' = 'user'
+ WHERE s.updated_at >= ?1
+   AND instr(s.blocks_json, '\"turnMetrics\"') > 0
+   AND b.value ->> '$.role' = 'user'
    AND b.value ->> '$.startedAt' >= ?1
    AND json_type(b.value, '$.turnMetrics') = 'object'
  ORDER BY s.updated_at";
@@ -20,20 +27,46 @@ impl Store {
     /// Metered user turns that started at or after `since` (Unix ms). The
     /// legacy prototype store keeps no desktop blocks and has none.
     pub fn usage_turns(&self, since: i64) -> Result<Vec<UsageTurn>, String> {
-        if self.shared.is_none() {
+        self.usage_turns_cancellable(since, &Arc::new(AtomicBool::new(false)))
+    }
+
+    /// Same as [`Self::usage_turns`], interrupting SQLite promptly when
+    /// `cancel` becomes `true`.
+    pub fn usage_turns_cancellable(
+        &self,
+        since: i64,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<Vec<UsageTurn>, String> {
+        if self.shared.is_none() || cancel.load(Ordering::Acquire) {
             return Ok(Vec::new());
         }
-        let mut stmt = self.conn.prepare(QUERY).map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([since], |row| row.get::<_, String>(0))
+        let flag = cancel.clone();
+        self.conn
+            .progress_handler(2000, Some(move || flag.load(Ordering::Acquire)))
             .map_err(|e| e.to_string())?;
-        let mut turns = Vec::new();
-        for row in rows {
-            let value: serde_json::Value = serde_json::from_str(&row.map_err(|e| e.to_string())?)
+        let result = (|| {
+            let mut stmt = self.conn.prepare(QUERY).map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([since], |row| row.get::<_, String>(0))
                 .map_err(|e| e.to_string())?;
-            turns.extend(UsageTurn::from_json(&value));
+            let mut turns = Vec::new();
+            for row in rows {
+                if cancel.load(Ordering::Acquire) {
+                    return Ok(Vec::new());
+                }
+                let value: serde_json::Value =
+                    serde_json::from_str(&row.map_err(|e| e.to_string())?)
+                        .map_err(|e| e.to_string())?;
+                turns.extend(UsageTurn::from_json(&value));
+            }
+            Ok(turns)
+        })();
+        let _ = self.conn.progress_handler(0, None::<fn() -> bool>);
+        if cancel.load(Ordering::Acquire) {
+            Ok(Vec::new())
+        } else {
+            result
         }
-        Ok(turns)
     }
 }
 
@@ -102,5 +135,24 @@ mod tests {
     fn the_legacy_store_has_no_turns() {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         assert!(store.usage_turns(0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn cancelled_read_and_unmetered_sessions_return_empty() {
+        let (_dir, store) = store_with(&[(
+            "no-metrics",
+            "claude",
+            5_000,
+            json!([
+                {"id":"u1","role":"user","text":"long unmetered chat","startedAt":2_000},
+                {"id":"a1","role":"assistant","text":"answer without metrics"}
+            ]),
+        )]);
+        assert!(store.usage_turns(1_000).unwrap().is_empty());
+        let cancel = Arc::new(AtomicBool::new(true));
+        assert!(store
+            .usage_turns_cancellable(0, &cancel)
+            .unwrap()
+            .is_empty());
     }
 }

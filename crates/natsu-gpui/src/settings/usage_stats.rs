@@ -27,7 +27,13 @@ use natsu_core::{
     },
 };
 use serde_json::Value;
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 use widgets::{Choice, segmented};
 
 /// Where the page reads turns and keeps its rates. The shell installs it.
@@ -57,12 +63,43 @@ fn load_rates(store: &natsu_core::store::Store, imported: Option<&str>) -> Rates
     }
 }
 
-/// Turns since a year back, read on a WAL reader so the writer stays free.
-fn load_turns(store: &Database, since: i64) -> Result<Vec<UsageTurn>, String> {
+/// Turns since `since`, read on a WAL reader so the writer stays free.
+fn load_turns(
+    store: &Database,
+    since: i64,
+    cancel: &Arc<AtomicBool>,
+) -> Result<Vec<UsageTurn>, String> {
     let reader = locked(store)?.search_reader()?;
     match reader {
-        Some(reader) => reader.usage_turns(since),
-        None => locked(store)?.usage_turns(since),
+        Some(reader) => reader.usage_turns_cancellable(since, cancel),
+        None => locked(store)?.usage_turns_cancellable(since, cancel),
+    }
+}
+
+fn aggregate(
+    rows: &[UsageTurn],
+    provider_filter: Option<&str>,
+    end: i64,
+    range: Range,
+    rates: &Rates,
+) -> Figures {
+    let filtered: Vec<UsageTurn>;
+    let rows: &[UsageTurn] = match provider_filter {
+        Some(provider) => {
+            filtered = rows
+                .iter()
+                .filter(|row| row.provider == provider)
+                .cloned()
+                .collect();
+            &filtered
+        }
+        None => rows,
+    };
+    let summary = stats::summarize(&chrono::Local, rows, end, range, rates);
+    let efficiency = stats::model_efficiency(&summary);
+    Figures {
+        summary,
+        efficiency,
     }
 }
 
@@ -135,9 +172,14 @@ pub(crate) struct UsageStats {
     rates: Rates,
     rates_open: bool,
     rows: Option<Arc<Vec<UsageTurn>>>,
+    /// Earliest cutoff covered by `rows`.
+    loaded_since: Option<i64>,
     loading: bool,
+    request_id: u64,
+    cancel: Option<Arc<AtomicBool>>,
     error: Option<String>,
     storage_error: bool,
+    rates_version: u64,
     provider: Option<String>,
     selected: Option<String>,
     providers: Vec<String>,
@@ -171,9 +213,13 @@ impl UsageStats {
             rates: Rates::default(),
             rates_open: false,
             rows: None,
+            loaded_since: None,
             loading: true,
+            request_id: 0,
+            cancel: None,
             error: None,
             storage_error: false,
+            rates_version: 0,
             provider: None,
             selected: None,
             providers: Vec::new(),
@@ -198,18 +244,34 @@ impl UsageStats {
         Format::new(locale())
     }
 
-    /// Read the turns again up to now; the first load also reads the rates.
+    /// Read turns for the selected interval up to now; the first load also
+    /// reads the saved rates. Aggregation runs off the UI thread, and starting
+    /// a new load cancels any older SQLite scan.
     fn load(&mut self, with_rates: bool, cx: &mut Context<Self>) {
+        if let Some(cancel) = self.cancel.take() {
+            cancel.store(true, Ordering::Release);
+        }
+        self.request_id = self.request_id.wrapping_add(1);
+        let request = self.request_id;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Some(cancel.clone());
         self.end = natsu_core::time::now_ms() as i64;
+        let end = self.end;
+        let range = self.range;
+        let requested_provider = self.provider.clone();
+        let initial_rates = self.rates.clone();
+        let rates_version = self.rates_version;
         self.error = None;
         self.loading = true;
         let Some(source) = cx.try_global::<Source>().cloned() else {
             self.loading = false;
+            self.cancel = None;
             self.error = Some(tr("Session store unavailable").into());
             cx.notify();
             return;
         };
-        let since = stats::range_start(&chrono::Local, self.end, Range::Year);
+        let since = stats::range_start(&chrono::Local, end, range);
+        let work_cancel = cancel.clone();
         let work = cx.background_executor().spawn(async move {
             let rates = with_rates.then(|| {
                 locked(&source.store)
@@ -222,27 +284,61 @@ impl UsageStats {
                             .unwrap_or_default()
                     })
             });
-            (load_turns(&source.store, since), rates)
+            let turns = load_turns(&source.store, since, &work_cancel);
+            if work_cancel.load(Ordering::Acquire) {
+                return None;
+            }
+            let effective_rates = rates.as_ref().unwrap_or(&initial_rates);
+            let payload = turns.map(|turns| {
+                let mut providers: Vec<String> = turns.iter().map(|t| t.provider.clone()).collect();
+                providers.sort();
+                providers.dedup();
+                let filter = requested_provider
+                    .as_deref()
+                    .filter(|p| providers.iter().any(|known| known == p));
+                let figures = aggregate(&turns, filter, end, range, effective_rates);
+                (Arc::new(turns), providers, figures)
+            });
+            Some((payload, rates))
         });
         self._load = Some(cx.spawn(async move |this, cx| {
-            let (turns, rates) = work.await;
+            let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(rates) = rates {
+                if this.request_id != request || cancel.load(Ordering::Acquire) {
+                    return;
+                }
+                this.cancel = None;
+                let Some((turns, rates)) = result else {
+                    return;
+                };
+                let rates_changed = this.rates_version != rates_version;
+                if let Some(rates) = rates
+                    && !rates_changed
+                {
                     this.rates = rates;
                 }
                 match turns {
-                    Ok(turns) => {
-                        let mut providers: Vec<String> =
-                            turns.iter().map(|t| t.provider.clone()).collect();
-                        providers.sort();
-                        providers.dedup();
+                    Ok((rows, providers, figures)) => {
                         this.providers = providers;
-                        this.rows = Some(Arc::new(turns));
+                        this.rows = Some(rows);
+                        this.loaded_since = Some(since);
+                        if !rates_changed && this.range == range && this.end == end {
+                            for model in &figures.summary.models {
+                                let index = this.model_colors.len();
+                                this.model_colors.entry(model.key.clone()).or_insert(index);
+                            }
+                            this.figures = figures;
+                            this.hover = Hover::default();
+                        } else {
+                            this.recompute();
+                        }
                     }
-                    Err(error) => this.error = Some(error),
+                    Err(error) => {
+                        this.error = Some(error);
+                        this.recompute();
+                    }
                 }
                 this.loading = false;
-                this.recompute();
                 cx.notify();
             });
         }));
@@ -258,28 +354,18 @@ impl UsageStats {
 
     fn recompute(&mut self) {
         let rows = self.rows.clone().unwrap_or_default();
-        let filtered: Vec<UsageTurn>;
-        let rows: &[UsageTurn] = match self.provider_filter() {
-            Some(provider) => {
-                filtered = rows
-                    .iter()
-                    .filter(|row| row.provider == provider)
-                    .cloned()
-                    .collect();
-                &filtered
-            }
-            None => &rows,
-        };
-        let summary = stats::summarize(&chrono::Local, rows, self.end, self.range, &self.rates);
-        let efficiency = stats::model_efficiency(&summary);
-        for model in &summary.models {
+        let figures = aggregate(
+            &rows,
+            self.provider_filter(),
+            self.end,
+            self.range,
+            &self.rates,
+        );
+        for model in &figures.summary.models {
             let index = self.model_colors.len();
             self.model_colors.entry(model.key.clone()).or_insert(index);
         }
-        self.figures = Figures {
-            summary,
-            efficiency,
-        };
+        self.figures = figures;
         self.hover = Hover::default();
     }
 
@@ -310,8 +396,13 @@ impl UsageStats {
         if self.chart != ChartMode::ByModel {
             self.chart = ChartMode::default_for(range);
         }
-        self.recompute();
-        cx.notify();
+        let needed = stats::range_start(&chrono::Local, self.end, range);
+        if self.loaded_since.is_some_and(|have| have <= needed) {
+            self.recompute();
+            cx.notify();
+        } else {
+            self.load(false, cx);
+        }
     }
 
     fn set_provider(&mut self, provider: Option<String>, cx: &mut Context<Self>) {
@@ -330,6 +421,7 @@ impl UsageStats {
             return;
         }
         self.rates.set(key, input, value);
+        self.rates_version = self.rates_version.wrapping_add(1);
         self.recompute();
         let json = self.rates.to_json();
         let Some(source) = cx.try_global::<Source>().cloned() else {
@@ -488,19 +580,49 @@ impl UsageStats {
     }
 }
 
+impl Drop for UsageStats {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.cancel.take() {
+            cancel.store(true, Ordering::Release);
+        }
+    }
+}
+
 impl Render for UsageStats {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.rates_open {
             self.ensure_fields(cx);
         }
         let body: AnyElement = if let Some(error) = &self.error {
+            let retry_missing_rates = self.rows.is_none();
             div()
                 .id("usage-error")
                 .role(Role::Alert)
                 .pt_4()
+                .flex()
+                .items_center()
+                .gap_3()
                 .text_size(px(13.))
                 .text_color(content(0.7))
                 .child(tr_fmt("Could not load usage. {error}", &[("error", error)]))
+                .child(
+                    div()
+                        .id("usage-retry")
+                        .role(Role::Button)
+                        .aria_label(tr("Retry"))
+                        .px_2p5()
+                        .py_1()
+                        .rounded_md()
+                        .bg(content(0.08))
+                        .text_size(px(12.))
+                        .text_color(content(0.9))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(content(0.14)))
+                        .child(tr("Retry"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.load(retry_missing_rates, cx);
+                        })),
+                )
                 .into_any_element()
         } else if self.rows.is_none() {
             div()
