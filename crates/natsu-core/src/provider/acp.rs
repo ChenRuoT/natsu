@@ -530,12 +530,14 @@ impl Protocol {
                         json!({"sessionId":self.acp.session,"configId":"model","value":model}),
                     ));
                 }
-            } else if matches!(kind, Kind::Fx | Kind::Cursor) {
+            } else if matches!(kind, Kind::Fx | Kind::Cursor | Kind::Antigravity) {
+                // agy can return only mode after a loadCodeAssist failure.
+                // Require selection to succeed before sending the prompt.
                 self.acp.options.push_back((
                     "session/set_config_option",
                     json!({"sessionId":self.acp.session,"configId":"model","value":model}),
                 ));
-            } else if matches!(kind, Kind::Antigravity | Kind::Devin | Kind::Dsh) {
+            } else if matches!(kind, Kind::Devin | Kind::Dsh) {
                 // These servers only accept config options they advertised.
             } else {
                 self.acp.options.push_back((
@@ -704,6 +706,16 @@ impl Protocol {
             }
             Stage::Configure => {
                 let method = self.acp.pending_method;
+                if kind == Kind::Antigravity
+                    && method == "session/set_config_option"
+                    && self.acp.pending_params["configId"] == "model"
+                    && self.acp.setup["configOptions"]
+                        .as_array()
+                        .and_then(|options| model_option(options))
+                        .is_none()
+                {
+                    return Err(format!("Antigravity returned no model list and could not select {}. Check agy connectivity and sign-in, then retry. {detail}", self.acp.pending_params["value"]));
+                }
                 // Cursor's adapter falls back from config selection to the
                 // older model method, then tolerates unsupported controls.
                 if kind == Kind::Cursor {
@@ -1897,6 +1909,37 @@ mod tests {
         assert!(events.is_empty());
         assert_eq!(last(&mut out)["result"]["outcome"]["optionId"], "no");
     }
+    #[test]
+    fn antigravity_requires_selection_without_catalog() {
+        for rejected in [true, false] {
+            let mut p = protocol(Kind::Antigravity);
+            p.request.model = Some("gemini-helium".into());
+            let mut out = Vec::new();
+            p.acp_start(&mut out).unwrap();
+            let init = last(&mut out);
+            p.acp_frame(json!({"id":init["id"],"result":{}}), &mut out)
+                .unwrap();
+            let new = last(&mut out);
+            assert_eq!(new["method"], "session/new");
+            p.acp_frame(json!({"id":new["id"],"result":{"sessionId":"s","configOptions":[{"id":"mode","currentValue":"default"}]}}), &mut out).unwrap();
+            let set = last(&mut out);
+            assert_eq!(set["method"], "session/set_config_option");
+            assert_eq!(
+                set["params"],
+                json!({"sessionId":"s","configId":"model","value":"gemini-helium"})
+            );
+            if rejected {
+                let err = p.acp_frame(json!({"id":set["id"],"error":{"code":-32602,"message":"Unknown model ID"}}), &mut out).unwrap_err();
+                assert!(err.contains("no model list") && err.contains("Unknown model ID"));
+                assert!(out.is_empty());
+            } else {
+                p.acp_frame(json!({"id":set["id"],"result":{}}), &mut out)
+                    .unwrap();
+                assert_eq!(last(&mut out)["method"], "session/prompt");
+            }
+        }
+    }
+
     #[test]
     fn antigravity_reports_confirmed_models_through_resume_and_streaming() {
         for (requested, fail) in [
