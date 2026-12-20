@@ -1,51 +1,29 @@
-# Natsu 0.1.0-beta.3 · Native desktop (GPUI)
+# Natsu 0.1.0-beta.4 · Native desktop (GPUI)
 
-## Changes since beta.2
+## Changes since beta.3
 
-### Conversations and workspace
+### Mono and Usage heatmaps
 
-- **Return to an unfinished prompt** (#134). Open another conversation, then
-  choose **New Chat** in the same project and worktree to pick up at the same
-  cursor position, with attachments and model selection intact. Ordinary local
-  chats enter history on the first write. Unsent text stays in memory during
-  the current run. Use `/draft` to save it before quitting.
-- Switch layouts from either title bar. The sidebar's **Working** list stays
-  visible even when only one eligible chat remains (#162, #163).
-- Use **Tab** and **Shift+Tab** to cycle search scopes in either layout. Open
-  files without an active chat and keep your search results (#160, #152).
-- Import recent Codex history during setup and see why files were skipped
-  (#151). In Inbox, load older GitHub items without triggering automations
-  (#166).
-- Confirm before archiving a session, deleting a note or discarding changes
-  from a unified diff. Escape cancels the active prompt, and translated button
-  labels no longer determine which action cancels (#165, #157, #158, #156, #169).
+- Hover a day in **Mono → Overview** to magnify it and the surrounding
+  dates. The pixel pattern stays inside the rounded tile, including at the
+  right edge of the calendar. Click to send a brief ripple through nearby
+  cells. With reduced motion enabled, the lens responds immediately and
+  clicks change the shading without a ripple.
+- The same interaction works in **Usage** across all four time ranges.
+  Dashed cells indicate unavailable measurements. Scroll horizontally
+  through the year on narrow screens.
+- Switch between the heatmap and trend using the controls beside the
+  chart. Compare models as separate curves and select a model from either
+  the efficiency plot or the table to highlight it in both (#179).
 
-### Reading and visuals
+### Swarm and Antigravity
 
-- Scroll vertically over wide tables and code blocks without losing your
-  place. Long inline paths wrap inside table cells. CJK text wraps around
-  inline code while closing punctuation stays with the code (#159, #161, #173).
-- Chart labels use measured text widths, heatmap columns fit the viewport,
-  and ring captions keep whole characters when shortened (#174).
-- With **Background effect → None**, chat artwork extends down to the
-  composer (#138).
-- Paired clients can request a visual tab through `conversation.visualTab`
-  without switching the desktop view. This adds a protocol operation.
-  Phone controls are unchanged (#167).
-
-### Providers, performance and Windows
-
-- Claude context readings now distinguish the current context from cumulative
-  usage, including after compaction. Antigravity's working title follows
-  confirmed model and effort changes (#170, #171).
-- Temporary quota refresh failures keep the last reading and retry with
-  increasing delays (#164). Checkpoints reuse Git index data for unchanged
-  worktrees to reduce repeated work (#172).
-- On Windows, terminal startup avoids a ConPTY delay and Antigravity quota
-  checks avoid flashing a console (#155, #154).
-- New Windows taskbar pins carry the selected Natsu or Natsu Development
-  data mode (#168). You may need to recreate older pins that lost their
-  arguments. Relaunching from Explorer pins has not been manually verified.
+- Click a Swarm member's row to open their conversation beside the lead.
+  Click their name to filter posts. The board adapts to narrow panes and
+  keeps run status and budget visible (#179).
+- Antigravity sends the model you selected even when the CLI omits its
+  model list. If the CLI rejects that choice, Natsu shows its error and
+  stops before sending your prompt (#180).
 
 ## Installation and upgrades
 
@@ -61,7 +39,7 @@
   `natsu.db` before upgrading. The native app uses the same
   `com.chenruot.natsu` data directory.
 
-[Full changes since beta.2](https://github.com/ChenRuoT/natsu/compare/native-v0.1.0-beta.2...native-v0.1.0-beta.3)
+[Full changes since beta.3](https://github.com/ChenRuoT/natsu/compare/native-v0.1.0-beta.3...native-v0.1.0-beta.4)
 
 Please report the Natsu version, operating system/architecture, installation
 format, provider, and reproduction steps with any issue. Remove credentials and
@@ -73,6 +51,6 @@ private conversation content from logs and screenshots.
 continuation of `hardbeat920/monocode`. Historical upstream native release
 inventories (including upstream `0.16.0-preview.13` and `0.16.0-preview.14`,
 with contributions from `@keyCat`, `@Kaloyanes`, and upstream contributors) are
-preserved in [preview-13-change-audit.md](https://github.com/ChenRuoT/natsu/blob/native-v0.1.0-beta.3/docs/native/preview-13-change-audit.md) and
-[preview-14-change-audit.md](https://github.com/ChenRuoT/natsu/blob/native-v0.1.0-beta.3/docs/native/preview-14-change-audit.md); see [LICENSE](https://github.com/ChenRuoT/natsu/blob/native-v0.1.0-beta.3/LICENSE)
-and [NOTICE](https://github.com/ChenRuoT/natsu/blob/native-v0.1.0-beta.3/NOTICE) for complete copyright and third-party notices.
+preserved in [preview-13-change-audit.md](https://github.com/ChenRuoT/natsu/blob/native-v0.1.0-beta.4/docs/native/preview-13-change-audit.md) and
+[preview-14-change-audit.md](https://github.com/ChenRuoT/natsu/blob/native-v0.1.0-beta.4/docs/native/preview-14-change-audit.md); see [LICENSE](https://github.com/ChenRuoT/natsu/blob/native-v0.1.0-beta.4/LICENSE)
+and [NOTICE](https://github.com/ChenRuoT/natsu/blob/native-v0.1.0-beta.4/NOTICE) for complete copyright and third-party notices.
