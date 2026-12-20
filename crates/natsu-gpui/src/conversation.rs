@@ -1154,7 +1154,7 @@ impl Conversation {
         self.begin_turn(cx);
         let generation = self.submission_generation;
         let source_provider = self.summary.provider.clone();
-        let source_account = self.settings.account.id.clone();
+        let source_account = self.settings.account.clone();
         self.status = if self.settings.pending_provider_switch.is_some() {
             "Preparing handoff…"
         } else {
@@ -1310,7 +1310,7 @@ impl Conversation {
                             return;
                         }
                         let source_selected = this.summary.provider == source_provider
-                            && this.settings.account.id == source_account;
+                            && this.settings.account.id == source_account.id;
                         if let Some(cwd) = update.worktree_cwd
                             && (this.settings.worktree_cwd.as_ref() != Some(&cwd)
                                 || this.settings.new_worktree)
@@ -1355,7 +1355,7 @@ impl Conversation {
                         if let Some(id) = update.provider_id {
                             if let Some(pending) = this.settings.pending_provider_switch.as_mut()
                                 && pending.from == source_provider
-                                && pending.account.id == source_account
+                                && pending.account.id == source_account.id
                             {
                                 pending.provider_id = Some(id);
                             } else if source_selected {
@@ -1370,7 +1370,7 @@ impl Conversation {
                         if let Some(model) = update.config_model {
                             if let Some(pending) = this.settings.pending_provider_switch.as_mut()
                                 && pending.from == source_provider
-                                && pending.account.id == source_account
+                                && pending.account.id == source_account.id
                             {
                                 pending.model = Some(model);
                             } else if source_selected {
@@ -1381,7 +1381,7 @@ impl Conversation {
                         if let Some(settings) = update.config_settings {
                             if let Some(pending) = this.settings.pending_provider_switch.as_mut()
                                 && pending.from == source_provider
-                                && pending.account.id == source_account
+                                && pending.account.id == source_account.id
                             {
                                 pending.model_settings.extend(settings);
                             } else if source_selected {
@@ -1582,6 +1582,20 @@ impl Conversation {
                             // The runtime saved the receipt's stop; settings save the
                             // view's copy next, so it must agree.
                             let stopped = stopping || this.notification_cancelled;
+                            // A handoff can change the selected account before this turn ends.
+                            if !stopped
+                                && !this.is_remote()
+                                && this.status == "Ready"
+                                && this.settings.usage_limit.is_none()
+                                && let Some(center) = crate::accounts::get(cx)
+                            {
+                                let key = crate::accounts::Key::new(
+                                    kind,
+                                    source_account.clone(),
+                                    model_id.as_deref(),
+                                );
+                                center.update(cx, |center, cx| center.retry_after_turn(key, cx));
+                            }
                             this.transcript.update(cx, |view, _| {
                                 if let Some(turn) = view.active_turn()
                                     && let Some(info) = view.turns.get_mut(&turn)

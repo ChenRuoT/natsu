@@ -84,6 +84,7 @@ impl Key {
 }
 #[derive(Clone, Default)]
 pub(crate) struct Cached {
+    temporary_failures: u8,
     pub snapshot: Option<Snapshot>,
     pub fetching: bool,
     pub error: Option<FetchError>,
@@ -92,16 +93,62 @@ pub(crate) struct Cached {
     pub queued: bool,
 }
 impl Cached {
+    fn retry_after_turn(&mut self) -> bool {
+        if self.fetching || self.temporary_failures == 0 {
+            return false;
+        }
+        // Keep the last attempt time. Several chats finishing together must
+        // not bypass the one-minute floor or force a second request.
+        self.temporary_failures = 1;
+        true
+    }
+
+    pub(crate) fn begin_refresh(&mut self, force: bool, now: Instant) -> bool {
+        let reset = self.snapshot.as_ref().is_some_and(|s| {
+            s.windows.iter().any(|w| {
+                w.resets_at
+                    .is_some_and(|at| at > s.updated_at && at <= usage::now_ms())
+            })
+        });
+        let normal = if reset { 300 } else { 900 };
+        let retry = match self.temporary_failures {
+            1 => 60,
+            2 => 120,
+            3 => 240,
+            4 => 480,
+            _ => normal,
+        };
+        let interval = Duration::from_secs(normal.min(retry));
+        if self.fetching
+            || (!force
+                && self
+                    .attempted
+                    .is_some_and(|at| now.saturating_duration_since(at) < interval))
+        {
+            return false;
+        }
+        if force {
+            self.temporary_failures = 0;
+        }
+        self.fetching = true;
+        self.attempted = Some(now);
+        true
+    }
+
     pub(crate) fn complete(&mut self, result: Result<Snapshot, FetchError>) {
         self.fetching = false;
         match result {
             Ok(snapshot) => {
+                self.temporary_failures = 0;
                 self.snapshot = Some(snapshot);
                 self.error = None;
             }
             Err(error) => {
                 if error.unavailable {
                     self.snapshot = None;
+                    self.temporary_failures = 0;
+                } else {
+                    self.temporary_failures = self.temporary_failures.saturating_add(1);
                 }
                 self.error = Some(error);
             }
@@ -420,30 +467,26 @@ impl Accounts {
             detail: None,
         }
     }
+    pub(crate) fn retry_after_turn(&mut self, key: Key, cx: &mut Context<Self>) {
+        if self
+            .usage
+            .get_mut(&key)
+            .is_some_and(Cached::retry_after_turn)
+        {
+            self.refresh(key, false, cx);
+        }
+    }
+
     pub(crate) fn refresh(&mut self, key: Key, force: bool, cx: &mut Context<Self>) {
         if cfg!(test) {
             return;
         }
         let state = self.usage.entry(key.clone()).or_default();
-        if state.fetching {
+        if !state.begin_refresh(force, Instant::now()) {
+            // Only an in-flight check can defer a forced refresh.
             state.queued |= force;
             return;
         }
-        let reset = state.snapshot.as_ref().is_some_and(|s| {
-            s.windows.iter().any(|w| {
-                w.resets_at
-                    .is_some_and(|at| at > s.updated_at && at <= usage::now_ms())
-            })
-        });
-        if !force
-            && state
-                .attempted
-                .is_some_and(|at| at.elapsed() < Duration::from_secs(if reset { 300 } else { 900 }))
-        {
-            return;
-        }
-        state.fetching = true;
-        state.attempted = Some(Instant::now());
         let generation = state.generation;
         let request = key.clone();
         let work = cx.background_executor().spawn(async move {
@@ -831,6 +874,7 @@ impl Accounts {
                 state.fetching = false;
                 state.snapshot = None;
                 state.attempted = None;
+                state.temporary_failures = 0;
             }
         }
         self.refresh(Key::new(kind, self.profile(id), None), true, cx);
@@ -931,6 +975,121 @@ impl Drop for Accounts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn temporary_usage_failures_back_off_until_success_or_manual_refresh() {
+        let offline = || {
+            Err(FetchError {
+                message: "offline".into(),
+                unavailable: false,
+            })
+        };
+        let mut state = Cached::default();
+        let mut now = Instant::now();
+        assert!(state.begin_refresh(false, now));
+        for seconds in [60, 120, 240, 480, 900, 900] {
+            state.complete(offline());
+            now += Duration::from_secs(seconds);
+            assert!(!state.begin_refresh(false, now - Duration::from_secs(1)));
+            assert!(state.begin_refresh(false, now));
+            assert!(!state.begin_refresh(true, now));
+        }
+        state.complete(offline());
+        assert!(state.begin_refresh(true, now));
+        state.complete(offline());
+        now += Duration::from_secs(60);
+        assert!(state.begin_refresh(false, now));
+        state.complete(Ok(Snapshot::default()));
+        assert!(!state.begin_refresh(false, now + Duration::from_secs(899)));
+        now += Duration::from_secs(900);
+        assert!(state.begin_refresh(false, now));
+        state.complete(offline());
+        assert!(state.begin_refresh(false, now + Duration::from_secs(60)));
+        state.complete(Err(FetchError {
+            message: "signed out".into(),
+            unavailable: true,
+        }));
+        assert!(!state.begin_refresh(false, now + Duration::from_secs(959)));
+        assert!(state.begin_refresh(false, now + Duration::from_secs(960)));
+    }
+
+    #[test]
+    fn a_clean_turn_only_shortens_temporary_backoff_and_respects_the_floor() {
+        let mut state = Cached::default();
+        let now = Instant::now();
+        assert!(!state.retry_after_turn());
+        for _ in 0..5 {
+            state.complete(Err(FetchError {
+                message: "offline".into(),
+                unavailable: false,
+            }));
+        }
+        state.attempted = Some(now);
+        assert!(state.retry_after_turn());
+        assert!(!state.begin_refresh(false, now + Duration::from_secs(59)));
+        assert!(state.retry_after_turn());
+        assert!(state.begin_refresh(false, now + Duration::from_secs(60)));
+        assert!(!state.retry_after_turn());
+        state.complete(Err(FetchError {
+            message: "signed out".into(),
+            unavailable: true,
+        }));
+        assert!(!state.retry_after_turn());
+        assert!(!state.begin_refresh(false, now + Duration::from_secs(120)));
+    }
+
+    #[gpui::test]
+    fn a_completed_turn_only_shortens_its_own_usage_key(cx: &mut gpui::TestAppContext) {
+        let store = Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(Path::new(":memory:")).unwrap(),
+        ));
+        cx.update(|cx| install(store, cx));
+        let center = cx.update(|cx| get(cx).unwrap());
+        center.update(cx, |center, cx| {
+            let profile = center.profile(accounts::DEFAULT);
+            let used = Key::new(Kind::Pi, profile.clone(), Some("pi:anthropic/a"));
+            let other = Key::new(Kind::Pi, profile, Some("openai-codex/b"));
+            let second = Key::new(Kind::Pi, center.profile("second"), Some("anthropic/c"));
+            for key in [&used, &other, &second] {
+                let state = center.usage.entry(key.clone()).or_default();
+                for _ in 0..3 {
+                    state.complete(Err(FetchError {
+                        message: "offline".into(),
+                        unavailable: false,
+                    }));
+                }
+            }
+            center.retry_after_turn(used.clone(), cx);
+            assert_eq!(center.usage[&used].temporary_failures, 1);
+            assert_eq!(center.usage[&other].temporary_failures, 3);
+            assert_eq!(center.usage[&second].temporary_failures, 3);
+        });
+    }
+
+    #[test]
+    fn an_elapsed_reset_keeps_its_five_minute_refresh_ceiling() {
+        let now = Instant::now();
+        let mut state = Cached::default();
+        state.complete(Ok(Snapshot {
+            updated_at: 1,
+            windows: vec![usage::Window {
+                used_percent: 100.,
+                minutes: 300,
+                resets_at: Some(2),
+            }],
+            ..Default::default()
+        }));
+        state.attempted = Some(now);
+        for _ in 0..5 {
+            state.complete(Err(FetchError {
+                message: "offline".into(),
+                unavailable: false,
+            }));
+        }
+        assert!(state.snapshot.is_some());
+        assert!(!state.begin_refresh(false, now + Duration::from_secs(299)));
+        assert!(state.begin_refresh(false, now + Duration::from_secs(300)));
+    }
+
     #[test]
     fn usage_cache_preserves_stale_data_on_errors_and_separates_accounts_and_pi_billing() {
         let snapshot = Snapshot {
