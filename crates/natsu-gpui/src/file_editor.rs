@@ -872,7 +872,7 @@ impl FileEditor {
             PromptLevel::Warning,
             tr("Discard your edits and reload this file?"),
             None,
-            &[tr("Reload"), tr("Cancel")],
+            &crate::modal::confirm_buttons(tr("Reload")),
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {

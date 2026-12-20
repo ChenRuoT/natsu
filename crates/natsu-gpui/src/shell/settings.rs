@@ -523,10 +523,10 @@ impl Shell {
     }
     fn delete_from_settings(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = window.prompt(
-            gpui::PromptLevel::Warning,
+            gpui::PromptLevel::Critical,
             tr("Delete this conversation permanently?"),
             Some(tr("Its messages and saved settings will be removed.")),
-            &[tr("Delete"), tr("Cancel")],
+            &crate::modal::confirm_buttons(tr("Delete")),
             cx,
         );
         cx.spawn(async move |this, cx| {

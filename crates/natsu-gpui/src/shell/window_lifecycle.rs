@@ -254,7 +254,7 @@ impl Shell {
             gpui::PromptLevel::Warning,
             tr("Reload Natsu?"),
             Some(detail),
-            &[tr("Reload"), tr("Cancel")],
+            &crate::modal::confirm_buttons(tr("Reload")),
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -319,7 +319,7 @@ impl Shell {
             tray_window::show(window, cx);
         }
         let answer = window.prompt(
-            gpui::PromptLevel::Warning,
+            gpui::PromptLevel::Critical,
             title,
             Some(&detail.join("\n")),
             &buttons,
