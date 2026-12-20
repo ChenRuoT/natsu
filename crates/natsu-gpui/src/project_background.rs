@@ -2,11 +2,9 @@
 //! view-relative masks happen while painting, including during live resize.
 use crate::popover::AnchorSlot;
 use gpui::{
-    App, Asset, Bounds, Context, ObjectFit, RenderImage, Role, Window, canvas, div, img,
-    prelude::*, px,
+    App, Asset, Bounds, Context, Corners, ObjectFit, Pixels, RenderImage, Role, Window, canvas,
+    div, img, prelude::*, px,
 };
-#[cfg(any(target_os = "macos", test))]
-use gpui::{Corners, Pixels};
 #[cfg(target_os = "macos")]
 use natsu_core::project_appearance::background_texture;
 use natsu_core::project_appearance::{Background, Effect, read_image};
@@ -225,6 +223,23 @@ impl ProjectBackground {
             None => self.loading = true,
         }
     }
+    // Both the Metal layer and the software overlay add a vertical fade. For
+    // plain artwork, clip the sprite itself to the card at paint time instead.
+    fn plain_artwork(&self, image: Arc<RenderImage>) -> impl IntoElement {
+        let clip = self.clip.clone();
+        let preview = self.preview;
+        canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let cover = ObjectFit::Cover.get_bounds(bounds, image.size(0));
+                let radii = corners(bounds, preview, clip.as_ref().and_then(AnchorSlot::get));
+                if let Err(error) = window.paint_image(bounds, cover, radii, image, 0, false) {
+                    log::warn!("Failed to paint chat background: {error}");
+                }
+            },
+        )
+        .size_full()
+    }
     fn mask(&self, begin: bool, settings: &Background, opacity: f32) -> impl IntoElement {
         let clip = self.clip.clone();
         let preview = self.preview;
@@ -280,7 +295,6 @@ impl ProjectBackground {
 
 // Round only corners that meet the inset card's perimeter. Split headers,
 // review panes and terminal docks retain their straight interior boundaries.
-#[cfg(any(target_os = "macos", test))]
 fn corners(bounds: Bounds<Pixels>, preview: bool, card: Option<Bounds<Pixels>>) -> Corners<Pixels> {
     if preview {
         return Corners::all(px(11.));
@@ -329,6 +343,9 @@ impl Render for ProjectBackground {
             .size_full()
             .overflow_hidden()
             .when_some(self.image.clone(), |d, image| {
+                if !settings.effect.uses_vertical_fade() {
+                    return d.opacity(opacity).child(self.plain_artwork(image));
+                }
                 d.child(self.mask(true, &settings, opacity))
                     .child(img(image).size_full().object_fit(ObjectFit::Cover).when(
                         cfg!(not(target_os = "macos")),
@@ -381,6 +398,44 @@ mod tests {
         assert_eq!(corners(below_header, false, Some(card)).top_left, px(0.));
         assert_eq!(corners(inset, false, None), Corners::default());
         assert_eq!(corners(inset, true, None), Corners::all(px(11.)));
+    }
+
+    #[gpui::test]
+    fn only_stylized_artwork_adds_a_mask_in_chats_and_previews(cx: &mut TestAppContext) {
+        for (effect, empty, preview) in [
+            (Effect::None, false, false),
+            (Effect::None, true, false),
+            (Effect::None, true, true),
+            (Effect::Dither, false, false),
+        ] {
+            let window = cx.open_window(size(px(320.), px(180.)), |_, _| ProjectBackground {
+                settings: Some(Background {
+                    path: concat!(env!("CARGO_MANIFEST_DIR"), "/assets/natsu.png").into(),
+                    effect,
+                    session_opacity: 0.30,
+                    ..Default::default()
+                }),
+                empty,
+                preview,
+                ..Default::default()
+            });
+            cx.refresh().unwrap();
+            cx.run_until_parked();
+            cx.refresh().unwrap();
+            cx.run_until_parked();
+            window
+                .update(cx, |background, window, _| {
+                    assert!(background.image.is_some());
+                    // This window contains only the artwork sprite. A vertical
+                    // mask would add row quads or a pair of Metal markers.
+                    assert_eq!(
+                        window.painted_quads().is_empty(),
+                        effect == Effect::None,
+                        "effect={effect:?}, empty={empty}, preview={preview}"
+                    );
+                })
+                .unwrap();
+        }
     }
 
     #[gpui::test]
