@@ -7,14 +7,41 @@ use crate::pane_motion::PaneSlide;
 use crate::right_panel::{DIFF_ADD, DIFF_DEL, format_integer, tabular};
 use gpui::rgb;
 use natsu_core::i18n::{tr, tr_fmt};
-use std::{cell::RefCell, time::Instant};
+use std::{cell::RefCell, collections::HashSet, time::Instant};
 
 const SQUARES: usize = 5;
+const DISMISSED_NO_GIT_KEY: &str = "dismissed-no-git-folders";
+
+pub(super) fn load_dismissed_no_git(store: &Database) -> HashSet<String> {
+    locked(store)
+        .ok()
+        .and_then(|store| store.setting(DISMISSED_NO_GIT_KEY).ok().flatten())
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .map(|paths| paths.into_iter().collect())
+        .unwrap_or_default()
+}
+
+fn save_dismissed_no_git(store: &Database, folder_key: String) -> Result<(), String> {
+    let store = locked(store)?;
+    let mut dismissed: HashSet<String> = store
+        .setting(DISMISSED_NO_GIT_KEY)?
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .map(|paths| paths.into_iter().collect())
+        .unwrap_or_default();
+    if dismissed.insert(folder_key) {
+        let mut sorted: Vec<String> = dismissed.into_iter().collect();
+        sorted.sort();
+        let json = serde_json::to_string(&sorted).map_err(|e| e.to_string())?;
+        store.save_setting(DISMISSED_NO_GIT_KEY, &json)?;
+    }
+    Ok(())
+}
 
 #[derive(Default)]
 pub(super) struct ChangesShelf {
     pub open: bool,
     pub unversioned: Option<String>,
+    pub dismissed_no_git: HashSet<String>,
     /// The card growing up from the composer or folding back down into it.
     slide: RefCell<Option<PaneSlide>>,
 }
@@ -53,7 +80,20 @@ impl ChangesShelf {
 }
 
 impl Conversation {
-    pub(super) fn review_notice(&self, cx: &gpui::App) -> Option<AnyElement> {
+    fn dismiss_no_git_notice(&mut self, cx: &mut Context<Self>) {
+        let folder_key = natsu_core::files::path_key(self.execution_cwd());
+        if self.changes.dismissed_no_git.insert(folder_key.clone()) {
+            let store = self.store.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    let _ = save_dismissed_no_git(&store, folder_key);
+                })
+                .detach();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn review_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.busy
             || !self.summary.has_messages
             || self.is_remote()
@@ -62,23 +102,50 @@ impl Conversation {
         {
             return None;
         }
-        let message = if self.git.is_none()
+        let folder_key = natsu_core::files::path_key(self.execution_cwd());
+        let no_git = self.git.is_none()
             && self.changes.unversioned.as_deref() == Some(self.execution_cwd())
-        {
+            && !self.changes.dismissed_no_git.contains(&folder_key);
+        let message = if no_git {
             tr("This folder has no Git repository. Change tracking and Undo are unavailable.")
         } else {
             self.review.read(cx).notice()?
         };
+        let dismiss = no_git.then(|| {
+            use crate::swarm::Tip as _;
+            div()
+                .id("session-review-notice-dismiss")
+                .debug_selector(|| "session-review-notice-dismiss".into())
+                .role(Role::Button)
+                .aria_label(tr("Hide for this folder"))
+                .tip(tr("Hide for this folder"))
+                .flex_shrink_0()
+                .size(px(18.))
+                .rounded_sm()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_color(content(0.45))
+                .hover(|s| s.bg(content(0.1)).text_color(content(0.95)))
+                .child(icon("x", 12.))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _, _, cx| this.dismiss_no_git_notice(cx)))
+        });
         Some(
             div()
                 .id("session-review-notice")
                 .debug_selector(|| "session-review-notice".into())
                 .role(Role::Status)
+                .flex()
+                .items_center()
+                .gap_2()
                 .text_size(px(12.))
                 .text_color(content(0.7))
                 .px_3()
                 .py_1()
-                .child(message)
+                .child(div().flex_1().min_w_0().child(message))
+                .children(dismiss)
                 .into_any_element(),
         )
     }

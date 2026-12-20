@@ -1896,6 +1896,7 @@ impl Conversation {
     fn load_git(&mut self, cx: &mut Context<Self>) {
         let cwd = self.execution_cwd().to_owned();
         let work_cwd = cwd.clone();
+        let store = self.store.clone();
         let work = cx.background_executor().spawn(async move {
             let path = Path::new(&work_cwd);
             let git = crate::git_cache::load(path).ok();
@@ -1907,13 +1908,17 @@ impl Conversation {
                 && path
                     .ancestors()
                     .all(|p| matches!(p.join(".git").try_exists(), Ok(false)));
-            (git, unversioned)
+            let dismissed = unversioned.then(|| changes_shelf::load_dismissed_no_git(&store));
+            (git, unversioned, dismissed)
         });
         cx.spawn(async move |this, cx| {
-            let (git, unversioned) = work.await;
+            let (git, unversioned, dismissed) = work.await;
             let _ = this.update(cx, |this, cx| {
                 if this.execution_cwd() == cwd {
                     this.changes.unversioned = unversioned.then_some(cwd);
+                    if let Some(dismissed) = dismissed {
+                        this.changes.dismissed_no_git.extend(dismissed);
+                    }
                     this.branch = git.as_ref().and_then(|s| s.current.clone());
                     this.git = git;
                     cx.notify();
