@@ -1,4 +1,4 @@
-//! Port of src/features/settings/ui/StatisticsPage.tsx: Settings › Statistics.
+//! Settings › Statistics.
 //! The figures come from `natsu_core::usage::statistics`; this module only
 //! loads turns, keeps the page's choices and draws them.
 mod activity;
@@ -8,6 +8,7 @@ mod table;
 mod tests;
 mod widgets;
 
+use crate::swarm::Tip;
 use crate::{
     input::{self, Input},
     popover::AnchorSlot,
@@ -69,6 +70,7 @@ fn load_turns(store: &Database, since: i64) -> Result<Vec<UsageTurn>, String> {
 pub(crate) enum ChartMode {
     #[default]
     Trend,
+    ByModel,
     Heatmap,
 }
 impl ChartMode {
@@ -140,6 +142,8 @@ pub(crate) struct UsageStats {
     selected: Option<String>,
     providers: Vec<String>,
     figures: Figures,
+    // Keep each model's colour across provider and date changes.
+    model_colors: HashMap<String, usize>,
     hover: Hover,
     /// The page's width, for the narrow layout.
     frame: AnchorSlot,
@@ -174,6 +178,7 @@ impl UsageStats {
             selected: None,
             providers: Vec::new(),
             figures: Figures::default(),
+            model_colors: HashMap::new(),
             hover: Hover::default(),
             frame: AnchorSlot::default(),
             trend_plot: AnchorSlot::default(),
@@ -267,6 +272,10 @@ impl UsageStats {
         };
         let summary = stats::summarize(&chrono::Local, rows, self.end, self.range, &self.rates);
         let efficiency = stats::model_efficiency(&summary);
+        for model in &summary.models {
+            let index = self.model_colors.len();
+            self.model_colors.entry(model.key.clone()).or_insert(index);
+        }
         self.figures = Figures {
             summary,
             efficiency,
@@ -281,6 +290,12 @@ impl UsageStats {
             .filter(|key| self.figures.summary.model(key).is_some())
     }
 
+    fn toggle_model(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.selected = (self.emphasis() != Some(key)).then(|| key.to_owned());
+        self.hover.trend = None;
+        cx.notify();
+    }
+
     fn narrow(&self) -> bool {
         self.frame
             .get()
@@ -292,7 +307,9 @@ impl UsageStats {
             return;
         }
         self.range = range;
-        self.chart = ChartMode::default_for(range);
+        if self.chart != ChartMode::ByModel {
+            self.chart = ChartMode::default_for(range);
+        }
         self.recompute();
         cx.notify();
     }
@@ -432,16 +449,23 @@ impl UsageStats {
         let spinning = self.loading && self.rows.is_some();
         div()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x_3()
-            .gap_y_2()
-            .child(range)
-            .children(providers)
-            .child(div().flex_1())
+            .items_start()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x_3()
+                    .gap_y_2()
+                    .child(range)
+                    .children(providers),
+            )
             .child(
                 div()
                     .id("usage-refresh")
+                    .flex_shrink_0()
                     .debug_selector(|| "usage-refresh".into())
                     .role(Role::Button)
                     .aria_label(tr("Refresh"))
@@ -490,7 +514,7 @@ impl Render for UsageStats {
         } else {
             div()
                 .when(self.loading, |d| d.opacity(0.6))
-                .child(self.activity_card(cx))
+                .child(self.activity(cx))
                 .child(self.model_usage(cx))
                 .child(self.frontier(cx))
                 .into_any_element()
@@ -546,69 +570,65 @@ impl UsageStats {
             .id("usage-metrics")
             .role(Role::TabList)
             .aria_label(tr("Metric"))
+            .min_w_0()
             .grid()
             .grid_cols(if narrow { 2 } else { 4 })
-            .border_b_1()
-            .border_color(content(0.05))
+            .gap_1p5()
             .children(Metric::ALL.into_iter().enumerate().map(|(index, metric)| {
                 let selected = self.metric == metric;
                 let (value, note) = tile(metric, &self.figures.summary, format);
-                let right_rule = if narrow { index % 2 == 0 } else { index < 3 };
-                let bottom_rule = narrow && index < 2;
                 div()
                     .id(SharedString::from(format!("usage-metric-{index}")))
                     .debug_selector(move || format!("usage-metric-{index}"))
                     .role(Role::Tab)
                     .aria_label(metric_label(metric))
                     .aria_selected(selected)
-                    .relative()
+                    .tip(note.clone())
                     .min_w_0()
-                    .px_4()
-                    .py_3()
+                    .rounded_lg()
+                    .px_3()
+                    .py_2()
                     .cursor_pointer()
-                    .border_color(content(0.05))
-                    .when(right_rule, |d| d.border_r_1())
-                    .when(bottom_rule, |d| d.border_b_1())
                     .map(|d| {
                         if selected {
-                            d.bg(content(0.04))
+                            d.bg(metric_accent(metric, 0.10))
                         } else {
-                            d.hover(|s| s.bg(content(0.03)))
+                            d.hover(|s| s.bg(content(0.05)))
                         }
-                    })
-                    .when(selected, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .right_0()
-                                .h(px(2.))
-                                .bg(metric_accent(metric, 1.)),
-                        )
                     })
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_size(px(11.))
                             .line_height(px(16.))
-                            .text_color(content(if selected { 0.75 } else { 0.45 }))
+                            .text_color(content(if selected { 0.9 } else { 0.6 }))
+                            .when(selected, |d| {
+                                d.child(
+                                    div()
+                                        .size(px(6.))
+                                        .rounded_full()
+                                        .bg(metric_accent(metric, 1.)),
+                                )
+                            })
                             .child(metric_label(metric)),
                     )
                     .child(
                         div()
-                            .my(px(2.))
-                            .text_size(px(22.))
-                            .line_height(px(32.))
+                            .truncate()
+                            .font_features(crate::right_panel::tabular())
+                            .text_size(px(20.))
+                            .line_height(px(26.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(content(1.))
+                            .text_color(content(0.95))
                             .child(value),
                     )
                     .child(
                         div()
-                            .truncate()
                             .text_size(px(11.))
                             .line_height(px(16.))
-                            .text_color(content(0.45))
+                            .text_color(content(0.55))
                             .child(note),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {

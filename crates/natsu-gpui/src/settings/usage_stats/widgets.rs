@@ -2,8 +2,8 @@
 //! chart canvas paints.
 use crate::theme::*;
 use gpui::{
-    AnyElement, App, Div, FontWeight, Hsla, Pixels, Point, Role, SharedString, TextRun, Window,
-    div, point, prelude::*, px,
+    AnyElement, App, FontWeight, Hsla, Pixels, Point, Role, SharedString, TextRun, Window, div,
+    point, prelude::*, px,
 };
 use natsu_core::provider::Kind;
 
@@ -17,18 +17,7 @@ pub(super) fn provider_title(provider: &str) -> SharedString {
         .unwrap_or_else(|| SharedString::from(provider.to_owned()))
 }
 
-/// The settings card surface.
-pub(super) fn card() -> Div {
-    div()
-        .min_w_0()
-        .overflow_hidden()
-        .rounded_xl()
-        .border_1()
-        .border_color(content(0.1))
-        .bg(content(0.03))
-}
-
-/// A titled card, laid out like a settings group.
+/// Align related rows with their heading on the page surface.
 pub(super) fn section(
     id: &'static str,
     title: &'static str,
@@ -42,7 +31,7 @@ pub(super) fn section(
         .role(Role::Region)
         .aria_label(title)
         .min_w_0()
-        .pt_8()
+        .pt_6()
         .child(
             div()
                 .flex()
@@ -55,13 +44,13 @@ pub(super) fn section(
                     div()
                         .min_w_0()
                         .flex_1()
-                        .min_w(px(256.))
+                        .flex_basis(px(256.))
                         .child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(px(12.))
                                 .line_height(px(19.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(content(1.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(content(0.85))
                                 .child(title),
                         )
                         .when_some(description, |d, text| {
@@ -80,7 +69,7 @@ pub(super) fn section(
                     d.child(div().flex_shrink_0().pb(px(2.)).child(action))
                 }),
         )
-        .child(card().children(children))
+        .children(children)
         .into_any_element()
 }
 
@@ -113,12 +102,11 @@ pub(super) fn segmented<T: PartialEq + Clone + 'static>(
         .role(Role::RadioGroup)
         .aria_label(label)
         .flex()
-        .flex_shrink_0()
+        .flex_wrap()
         .max_w_full()
         .gap(px(2.))
         .rounded_md()
-        .border_1()
-        .border_color(content(0.1))
+        .bg(content(0.035))
         .p(px(2.))
         .text_size(px(12.))
         .line_height(px(16.))
@@ -132,13 +120,13 @@ pub(super) fn segmented<T: PartialEq + Clone + 'static>(
                 .role(Role::RadioButton)
                 .aria_label(option.label.clone())
                 .aria_selected(selected)
-                .min_w_0()
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .gap(px(6.))
                 .whitespace_nowrap()
                 .rounded(px(5.))
-                .px(px(10.))
+                .px_2()
                 .py_1()
                 .cursor_pointer()
                 .map(|d| {
@@ -146,7 +134,7 @@ pub(super) fn segmented<T: PartialEq + Clone + 'static>(
                         d.bg(content(0.1)).text_color(content(1.))
                     } else {
                         d.text_color(content(0.5))
-                            .hover(|s| s.text_color(content(1.)))
+                            .hover(|s| s.bg(content(0.05)).text_color(content(1.)))
                     }
                 })
                 .when_some(option.provider, |d, provider| {
@@ -178,7 +166,7 @@ pub(super) fn tooltip(x: f32, y: f32, width: f32, children: Vec<AnyElement>) -> 
         .border_color(content(0.1))
         .bg(background_base())
         .shadow_lg()
-        .px(px(10.))
+        .px_2()
         .py_2()
         .text_size(px(12.))
         .line_height(px(17.))
