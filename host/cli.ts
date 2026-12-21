@@ -37,8 +37,10 @@ import {
   type RemoteProvider,
 } from "../src/features/connections/model/protocol";
 import { connectionInfo, installService, uninstallService } from "./service";
-import { version } from "../package.json";
+import { version as packageVersion } from "../package.json";
 import { protectWindowsDirectory } from "./windows";
+
+const version = process.env.NATSU_HOST_VERSION || packageVersion;
 
 process.umask(0o077);
 // npm-based providers can launch Node subprocesses without a separate Node

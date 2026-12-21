@@ -1,0 +1,127 @@
+name: Host packages
+
+# Builds the six standalone natsu-host archives with the natsu-host-link
+# relay for direct phone access (Natsu Mesh, #190). release.yml (Tauri) and
+# native-release.yml (GPUI) call it and attach the `host-packages` artifact;
+# pull requests that touch the relay or the packaging run it to prove every
+# target still builds.
+
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - crates/natsu-host-link/**
+      - crates/mobile-link/**
+      - host/package.mjs
+      - host/build.mjs
+      - .github/workflows/host-packages.yml
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  relay:
+    name: natsu-host-link (${{ matrix.host }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # musl keeps the Linux relay free of the host's glibc version.
+          - { os: ubuntu-latest, host: linux-x64, target: x86_64-unknown-linux-musl, zig: true }
+          - { os: ubuntu-latest, host: linux-arm64, target: aarch64-unknown-linux-musl, zig: true }
+          - { os: macos-latest, host: darwin-arm64, target: aarch64-apple-darwin }
+          - { os: macos-latest, host: darwin-x64, target: x86_64-apple-darwin }
+          - { os: windows-latest, host: win32-x64, target: x86_64-pc-windows-msvc }
+          - { os: windows-latest, host: win32-arm64, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: host-link-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') }}
+      - name: Install zig for musl cross builds
+        if: matrix.zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.13.0
+      - name: Install cargo-zigbuild
+        if: matrix.zig
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - name: Build the relay
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.zig || '' }}" = true ]; then
+            cargo zigbuild --locked --release -p natsu-host-link --target ${{ matrix.target }}
+          else
+            cargo build --locked --release -p natsu-host-link --target ${{ matrix.target }}
+          fi
+          EXE=natsu-host-link
+          case "${{ matrix.target }}" in *windows*) EXE=natsu-host-link.exe ;; esac
+          mkdir -p "stage/${{ matrix.host }}"
+          cp "target/${{ matrix.target }}/release/$EXE" "stage/${{ matrix.host }}/"
+      - name: Smoke-test the native relay
+        if: matrix.host == 'linux-x64' || matrix.host == 'darwin-arm64' || matrix.host == 'win32-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXE=$(ls stage/${{ matrix.host }}/natsu-host-link*)
+          "$EXE" identity | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);if(!v.certificate||!v.privateKey)process.exit(1)})'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-link-${{ matrix.host }}
+          path: stage/
+          if-no-files-found: error
+
+  package:
+    name: Package host archives
+    needs: relay
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: host-link-*
+          merge-multiple: true
+          path: build/host-link
+      - name: Cache pinned host runtimes
+        uses: actions/cache@v4
+        with:
+          path: build/host-runtime-cache
+          key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-all-${{ hashFiles('host/package.mjs') }}
+      # A release tag names the host after its desktop: v1.2.3 or native-v1.2.3.
+      - name: Package all six targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            VERSION="${GITHUB_REF_NAME#native-}"
+            export NATSU_HOST_VERSION="${VERSION#v}"
+          fi
+          npm run host:package -- --all --require-link
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-packages
+          path: |
+            build/host-packages/*.tar.gz
+            build/host-packages/*.zip
+            build/host-packages/*.sha256
+          if-no-files-found: error
