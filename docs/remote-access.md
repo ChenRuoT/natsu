@@ -88,6 +88,24 @@ SSH-installed hosts have a launcher at `~/.natsu-host/bin/natsu-host`; use it in
 
 On Windows, the launcher is `%USERPROFILE%\.natsu-host\bin\natsu-host.cmd`. The scheduled task is named `Natsu Host-<user SID>`; `service uninstall` unregisters it and stops the host. Normal cancellation and shutdown stop the provider's process tree. A plain manual `start` is detached, but use `service install` for SSH-hosted Windows sessions so Task Scheduler owns the process independently of the SSH login.
 
+## Direct phone access (preview, Natsu Mesh)
+
+A phone can pair with a host directly and follow its sessions while no desktop is running ([#190](https://github.com/ChenRuoT/natsu/issues/190), part of the [Natsu Mesh epic](https://github.com/ChenRuoT/natsu/issues/189)). This preview is read-only: the phone lists the host's projects and sessions, reads a conversation and watches a running turn. Sending, answering and stopping come in [#191](https://github.com/ChenRuoT/natsu/issues/191).
+
+```sh
+natsu-host mobile enable --listen 100.101.102.103      # e.g. the host's Tailscale IP; UDP 38416 by default
+natsu-host mobile invite                               # one-time natsu://pair link, valid 15 minutes
+natsu-host mobile devices
+natsu-host mobile revoke PHONE_ID
+natsu-host mobile disable                              # paired phones stay paired
+```
+
+`--listen` binds exactly that address. To listen on every interface (`0.0.0.0` or `::`), also give the addresses phones dial with `--advertise HOST[:PORT]` (repeatable, up to 16). A running host starts, restarts or stops its relay within a few seconds of these commands. The host never maps ports on a router; reach it over a private network such as Tailscale or the LAN.
+
+How it fits together: `natsu-host-link` (`crates/natsu-host-link`) is a small Rust relay that terminates the phone protocol (natsu-link QUIC, `natsu-mobile/1`, the same as the desktop's) with the host's identity. It forwards each authenticated frame, tagged with the phone's certificate fingerprint, to the host's loopback `/mobile` route under a per-launch secret. Pairing, devices, the catalog, transcripts and watches live in the Node host (`host/mobile.ts`), which checks the device on every call. The relay reads its configuration from stdin and exits when the host does. The host's identity and paired phones are kept in `host.db`; phones are separate from desktop device credentials, so `devices`/`revoke` and `mobile devices`/`mobile revoke` manage different lists.
+
+The host looks for the relay in `NATSU_HOST_LINK`, then beside the host bundle, then on `PATH`. Release archives do not include it yet; build it with `cargo build --release -p natsu-host-link`. `natsu-host-link probe 'natsu://pair?i=…' [--watch SECONDS]` pairs like a phone, reads the workspace and its newest conversation, then unpairs, to check that a phone on the same network could connect.
+
 ## Release packaging
 
 `npm run host:package` builds a self-contained package for the current Windows/Mac/Linux architecture. `npm run host:package -- --all` builds all six archives, using pinned official Node binaries and checksums. Archives contain the host bundle, runtime, launcher, and licenses. `host/package.mjs` pins the runtime version. Cross-packaging Windows on Unix requires `zip` and `unzip`; native Windows packaging uses PowerShell.

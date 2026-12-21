@@ -1,0 +1,17 @@
+[package]
+name = "natsu-host-link"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "QUIC relay that lets phones reach natsu-host directly (Natsu Mesh)"
+
+[[bin]]
+name = "natsu-host-link"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+natsu-mobile-link = { path = "../mobile-link" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "io-util", "sync", "macros"] }

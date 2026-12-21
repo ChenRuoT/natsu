@@ -22,6 +22,8 @@ export class HostStore {
   // served from memory instead of re-parsing whole transcripts. Callers must
   // treat returned values as immutable.
   private cache = new Map<string, HostSession>();
+  /** Told the session ID after every save, so watchers can wake. */
+  readonly saved = new Set<(sessionId: string) => void>();
 
   constructor(path: string) {
     this.attachmentDir = join(dirname(path), "attachments");
@@ -193,7 +195,9 @@ export class HostStore {
     this.db
       .prepare("DELETE FROM events WHERE session_id=? AND revision<?")
       .run(value.session.id, value.revision - 2_000);
-    return this.remember(value);
+    const saved = this.remember(value);
+    for (const listener of this.saved) listener(saved.session.id);
+    return saved;
   }
 
   updateSession(
