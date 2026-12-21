@@ -159,6 +159,8 @@ export const workspace = {
   "workspace.connectScreen.connectButton": "Connect to desktop",
   "workspace.connectScreen.pasteLink": "Paste a pairing link",
   "workspace.connectScreen.scanHint": "Scan the code in desktop Settings → Connections",
+  "workspace.connectScreen.addTitle": "Pair another computer",
+  "workspace.connectScreen.addSubtitle": "Scan the code in desktop Settings → Connections, or run natsu-host mobile invite on a host.",
   "workspace.connectScreen.cancel": "Cancel",
   "workspace.connectionNotice.reconnectingLabel": "Reconnecting to your desktop. Tap to try again now.",
   "workspace.connectionNotice.reconnecting": "Reconnecting to desktop",

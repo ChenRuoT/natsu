@@ -58,6 +58,8 @@ export function ConnectScreen() {
       setCameraError(t("workspace.connectScreen.cameraDenied"));
   };
   const error = connection.error || cameraError;
+  // Pairing one more computer from Settings, with one already paired.
+  const adding = !!connection.pairing && connection.adding;
   const colliders = useScreenColliders();
   return (
     <View style={styles.root}>
@@ -97,14 +99,14 @@ export function ConnectScreen() {
             onLayout={colliders.layout("title")}
             onTextLayout={colliders.lines("title")}
           >
-            {t("workspace.connectScreen.title")}
+            {adding ? t("workspace.connectScreen.addTitle") : t("workspace.connectScreen.title")}
           </Text>
           <Text
             style={styles.subtitle}
             onLayout={colliders.layout("subtitle")}
             onTextLayout={colliders.lines("subtitle")}
           >
-            {t("workspace.connectScreen.subtitle")}
+            {adding ? t("workspace.connectScreen.addSubtitle") : t("workspace.connectScreen.subtitle")}
           </Text>
         </Animated.View>
         <Animated.View
@@ -142,6 +144,15 @@ export function ConnectScreen() {
               <Text style={styles.secondaryLabel}>{t("workspace.connectScreen.pasteLink")}</Text>
             </LiquidView>
           </View>
+          {adding ? (
+            <Pressable
+              onPress={() => connection.setAdding(false)}
+              disabled={connection.working}
+              accessibilityRole="button"
+            >
+              <Text style={connectionStyles.secondary}>{t("workspace.connectScreen.cancel")}</Text>
+            </Pressable>
+          ) : null}
         </Animated.View>
       </View>
       <PairingLinkSheet

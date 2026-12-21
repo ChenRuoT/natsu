@@ -37,6 +37,8 @@ export const appZh: Record<keyof typeof app, string> = {
   "app.settingsIndex.disconnectFailedTitle": "无法断开连接",
   "app.settingsIndex.desktopConnected": "已连接到桌面端",
   "app.settingsIndex.desktopUnavailable": "桌面端不可用。你保存的工作区会保留在这里。",
+  "app.settingsIndex.computersHeading": "电脑",
+  "app.settingsIndex.pairAnother": "配对另一台电脑",
   "app.settingsIndex.notificationsHeading": "通知",
   "app.settingsIndex.blockedNote": "系统设置中已关闭本应用的通知。<link>打开设置</link>",
   "app.settingsIndex.preferencesHeading": "偏好设置",

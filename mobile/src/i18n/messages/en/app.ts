@@ -36,6 +36,8 @@ export const app = {
   "app.settingsIndex.disconnectFailedTitle": "Could not disconnect",
   "app.settingsIndex.desktopConnected": "Connected to desktop",
   "app.settingsIndex.desktopUnavailable": "Desktop unavailable. Your saved workspace stays here.",
+  "app.settingsIndex.computersHeading": "Computers",
+  "app.settingsIndex.pairAnother": "Pair another computer",
   "app.settingsIndex.notificationsHeading": "Notifications",
   "app.settingsIndex.blockedNote":
     "Notifications are off for this app in system settings. <link>Open Settings</link>",
