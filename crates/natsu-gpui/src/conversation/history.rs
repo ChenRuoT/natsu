@@ -126,11 +126,7 @@ impl Conversation {
         let work = cx.background_executor().spawn(async move {
             let (history, turns, before) = {
                 let store = locked(&store)?;
-                (
-                    store.load(id)?,
-                    store.agent_settings(id)?.unwrap_or_default().turns,
-                    store.history_before(id)?,
-                )
+                store.load_history_with_turns(id)?
             };
             Ok::<_, String>((
                 crate::transcript::PreparedHistory::new(history.rows, mono),

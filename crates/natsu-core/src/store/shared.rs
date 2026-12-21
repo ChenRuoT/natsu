@@ -483,6 +483,11 @@ impl Store {
         ))?;
         Ok(())
     }
+    pub(crate) fn shared_extra_setting(&self, key: &str) -> Option<String> {
+        self.shared
+            .as_ref()
+            .and_then(|shared| shared.extras.borrow().get(key).cloned())
+    }
     pub(super) fn shared_setting(&self, key: &str) -> Result<Option<String>, String> {
         if let Some((id, message)) = key
             .strip_prefix("mono-delivered:")
@@ -751,6 +756,13 @@ impl Store {
     }
 
     pub(super) fn shared_agent(&self, id: i64) -> Result<Option<Settings>, String> {
+        self.shared_agent_with_blocks(id, None)
+    }
+    fn shared_agent_with_blocks(
+        &self,
+        id: i64,
+        blocks: Option<&mut Vec<Value>>,
+    ) -> Result<Option<Settings>, String> {
         if let Some(chat) = self.new_chats().borrow().get(&id) {
             return Ok(chat.settings.clone());
         }
@@ -853,13 +865,20 @@ impl Store {
         settings.account.id = account.unwrap_or_else(|| crate::accounts::DEFAULT.into());
         // Desktop blocks are authoritative. Native-only legacy metadata remains
         // available, but cannot override a saved desktop turn's identity/time.
-        let mut blocks = self.shared_blocks(id)?;
+        let mut owned_blocks;
+        let blocks: &mut Vec<Value> = match blocks {
+            Some(blocks) => blocks,
+            None => {
+                owned_blocks = self.shared_blocks(id)?;
+                &mut owned_blocks
+            }
+        };
         // Turns an earlier build saved without agy's usage. A remote session's
         // conversation file is on the other machine.
         if provider == "antigravity" {
             if let Some(conversation) = provider_id.as_deref() {
                 if self.remote_session(id).ok().flatten().is_none() {
-                    super::antigravity_turns::backfill(&mut blocks, conversation);
+                    super::antigravity_turns::backfill(blocks, conversation);
                 }
             }
         }
@@ -877,7 +896,7 @@ impl Store {
                         .is_some()
                     }))
         });
-        for (turn, source) in project_turns(&blocks)? {
+        for (turn, source) in project_turns(blocks)? {
             let info = settings.turns.entry(turn).or_default();
             if !source.provider.is_empty() {
                 info.provider = source.provider;
@@ -1117,6 +1136,16 @@ impl Store {
             window: window.filter(|w| *w > 0).map(|w| w as u64),
         }))
     }
+    fn shared_blob_blocks(&self, original: &str) -> Result<Vec<Value>, String> {
+        let raw: String = sql(self.conn.query_row(
+            "SELECT blocks_json FROM sessions WHERE id=?1",
+            [original],
+            |r| r.get(0),
+        ))?;
+        #[cfg(test)]
+        BLOB_DECODES.with(|count| count.set(count.get() + 1));
+        parse(&raw)
+    }
     /// The blocks whose rows this store numbers: an indexed Mono's window, or
     /// the whole history of one stored as a blob.
     pub(super) fn shared_blocks(&self, id: i64) -> Result<Vec<Value>, String> {
@@ -1124,13 +1153,90 @@ impl Store {
         if let Some(from) = self.shared_window(id, &original)? {
             self.shared_indexed_blocks(&original, from, i64::MAX)
         } else {
-            let raw: String = sql(self.conn.query_row(
-                "SELECT blocks_json FROM sessions WHERE id=?1",
-                [original],
-                |r| r.get(0),
-            ))?;
-            parse(&raw)
+            self.shared_blob_blocks(&original)
         }
+    }
+    pub(super) fn shared_load_session(&self, id: i64) -> Result<super::LoadedSession, String> {
+        if self.new_chats().borrow().contains_key(&id) {
+            return Ok(super::LoadedSession {
+                transcript: Transcript::default(),
+                settings: self.shared_agent(id),
+                context: self.context_usage(id).ok().flatten(),
+                follow_ups: self.finish_follow_ups(id, Default::default())?,
+                history_before: None,
+            });
+        }
+        let original = self.persisted_session_id(id)?;
+        if self.shared_window(id, &original)?.is_some() {
+            // Preserve single-block streaming projection for indexed Monos.
+            let follow_ups = self.finish_follow_ups(id, self.shared_follow_ups(id)?)?;
+            let transcript = self.shared_load(id)?;
+            return Ok(super::LoadedSession {
+                transcript,
+                settings: self.shared_agent(id),
+                context: self.context_usage(id).ok().flatten(),
+                follow_ups,
+                history_before: self.shared_history_before(id).ok().flatten(),
+            });
+        }
+        let mut blocks = self.shared_blob_blocks(&original)?;
+        let rows = blocks::project(&blocks)?;
+        self.shared
+            .as_ref()
+            .unwrap()
+            .snapshots
+            .borrow_mut()
+            .insert(id, HistoryRevision::of(&blocks));
+        // Compute follow-up draft placement before any antigravity backfill mutation.
+        let follow_ups = self.finish_follow_ups_with_blocks(
+            id,
+            self.shared_follow_ups_with_blocks(id, Some(&blocks))?,
+            Some(&blocks),
+        )?;
+        let settings = self.shared_agent_with_blocks(id, Some(&mut blocks));
+        drop(blocks);
+        let context = self.context_usage(id).ok().flatten();
+        Ok(super::LoadedSession {
+            transcript: Transcript { rows },
+            settings,
+            context,
+            follow_ups,
+            history_before: None,
+        })
+    }
+    pub(super) fn shared_load_history_with_turns(
+        &self,
+        id: i64,
+    ) -> Result<super::LoadedHistory, String> {
+        if self.new_chats().borrow().contains_key(&id) {
+            return Ok((
+                Transcript::default(),
+                self.shared_agent(id)?.unwrap_or_default().turns,
+                None,
+            ));
+        }
+        let original = self.persisted_session_id(id)?;
+        if self.shared_window(id, &original)?.is_some() {
+            return Ok((
+                self.shared_load(id)?,
+                self.shared_agent(id)?.unwrap_or_default().turns,
+                self.shared_history_before(id)?,
+            ));
+        }
+        let mut blocks = self.shared_blob_blocks(&original)?;
+        let rows = blocks::project(&blocks)?;
+        self.shared
+            .as_ref()
+            .unwrap()
+            .snapshots
+            .borrow_mut()
+            .insert(id, HistoryRevision::of(&blocks));
+        let turns = self
+            .shared_agent_with_blocks(id, Some(&mut blocks))?
+            .unwrap_or_default()
+            .turns;
+        drop(blocks);
+        Ok((Transcript { rows }, turns, None))
     }
     pub(super) fn shared_load(&self, id: i64) -> Result<Transcript, String> {
         if self.new_chats().borrow().contains_key(&id) {
@@ -1869,6 +1975,13 @@ impl Store {
         }
     }
     pub(crate) fn shared_follow_ups(&self, id: i64) -> Result<crate::follow_up::State, String> {
+        self.shared_follow_ups_with_blocks(id, None)
+    }
+    fn shared_follow_ups_with_blocks(
+        &self,
+        id: i64,
+        blocks: Option<&[Value]>,
+    ) -> Result<crate::follow_up::State, String> {
         if self.new_chats().borrow().contains_key(&id) {
             return Ok(Default::default());
         }
@@ -1894,7 +2007,14 @@ impl Store {
             .borrow_mut()
             .insert(id, raw.clone());
         state.messages = parse::<Vec<Value>>(&raw)?.iter().map(follow_up).collect();
-        let blocks = self.shared_blocks(id)?;
+        let owned_blocks;
+        let blocks: &[Value] = match blocks {
+            Some(blocks) => blocks,
+            None => {
+                owned_blocks = self.shared_blocks(id)?;
+                &owned_blocks
+            }
+        };
         state.draft = None;
         if let Some((at, block)) = blocks.iter().enumerate().find(|(_, b)| b["draft"] == true) {
             let mut draft = follow_up(block);
@@ -2040,5 +2160,115 @@ fn update_follow_up(value: &mut Value, message: &crate::follow_up::Message) {
     if value["attachments"].is_null() {
         value["attachments"]=json!(message.attachments.iter().map(|p|json!({"id":p.to_string_lossy(),"path":p,"name":p.file_name().unwrap_or_default().to_string_lossy(),
             "mimeType":"application/octet-stream","kind":"file","size":std::fs::metadata(p).map(|m|m.len()).unwrap_or(0)})).collect::<Vec<_>>());
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static BLOB_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod load_decode_tests {
+    use super::*;
+
+    fn reset_blob_decodes() {
+        BLOB_DECODES.with(|count| count.set(0));
+    }
+    fn blob_decodes() -> usize {
+        BLOB_DECODES.with(std::cell::Cell::get)
+    }
+
+    #[test]
+    fn load_session_and_reload_decode_single_blob_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("natsu.db");
+        let store = Store::open_natsu(&path).unwrap();
+        let session = store.create("claude", "/repo").unwrap();
+        let blocks = json!([
+            {
+                "id": "u1",
+                "role": "user",
+                "text": "/natsu inspect repo",
+                "appRequestId": "delivered-1",
+                "startedAt": 1000,
+                "durationMs": 42,
+                "turnModel": { "harness": "claude", "id": "sonnet" }
+            },
+            {
+                "id": "a1",
+                "role": "assistant",
+                "text": "Done"
+            },
+            {
+                "id": "u2",
+                "role": "user",
+                "text": "draft follow-up",
+                "draft": true
+            }
+        ]);
+        let queued = json!([
+            { "id": "delivered-1", "text": "already sent" },
+            { "id": "pending-1", "text": "still waiting" }
+        ]);
+        store
+            .conn
+            .execute(
+                "UPDATE sessions SET blocks_json=?2, queued_messages_json=?3, has_user_message=1 WHERE id=?1",
+                params![
+                    store.persisted_session_id(session.id).unwrap(),
+                    blocks.to_string(),
+                    queued.to_string(),
+                ],
+            )
+            .unwrap();
+
+        let expected_transcript = store.load(session.id).unwrap();
+        let expected_settings = store.agent_settings(session.id).unwrap().unwrap();
+        let expected_follow_ups = store.follow_ups(session.id).unwrap();
+
+        reset_blob_decodes();
+        let loaded = store.load_session(session.id).unwrap();
+        assert_eq!(blob_decodes(), 1);
+        assert_eq!(loaded.transcript.rows.len(), expected_transcript.rows.len());
+        let settings = loaded.settings.unwrap().unwrap();
+        assert_eq!(
+            settings.operator_enabled,
+            expected_settings.operator_enabled
+        );
+        assert!(settings.operator_enabled);
+        assert_eq!(settings.turns.len(), expected_settings.turns.len());
+        assert_eq!(
+            loaded
+                .follow_ups
+                .messages
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["pending-1"]
+        );
+        assert_eq!(
+            loaded.follow_ups.messages.len(),
+            expected_follow_ups.messages.len()
+        );
+        assert_eq!(
+            loaded
+                .follow_ups
+                .draft
+                .as_ref()
+                .map(|d| (&d.id, &d.text, d.at)),
+            expected_follow_ups
+                .draft
+                .as_ref()
+                .map(|d| (&d.id, &d.text, d.at))
+        );
+        assert_eq!(loaded.history_before, None);
+
+        reset_blob_decodes();
+        let (reloaded, turns, before) = store.load_history_with_turns(session.id).unwrap();
+        assert_eq!(blob_decodes(), 1);
+        assert_eq!(reloaded.rows.len(), expected_transcript.rows.len());
+        assert_eq!(turns.len(), expected_settings.turns.len());
+        assert_eq!(before, None);
     }
 }

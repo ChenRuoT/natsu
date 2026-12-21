@@ -289,5 +289,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Changed 1 file", "已更改 1 个文件"),
     ("Changed {count} files", "已更改 {count} 个文件"),
     ("This folder has no Git repository. Change tracking and Undo are unavailable.", "此文件夹没有 Git 仓库，无法记录或撤销更改。"),
+    ("Hide for this folder", "在此文件夹中隐藏"),
     ("Some changes in this shared folder could not be attributed to this chat.", "此文件夹由多个会话共用，部分更改无法确认归属，未列入此聊天。"),
 ];

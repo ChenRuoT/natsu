@@ -55,6 +55,23 @@ pub struct Reminder {
     pub fired_at: Option<u64>,
 }
 
+/// One consistent local read for opening a conversation, decoding a
+/// single-blob `blocks_json` history at most once.
+pub struct LoadedSession {
+    pub transcript: Transcript,
+    pub settings: Result<Option<crate::agent::Settings>, String>,
+    pub context: Option<crate::context::Usage>,
+    pub follow_ups: crate::follow_up::State,
+    pub history_before: Option<i64>,
+}
+
+/// Restored transcript, turn metadata, and paging cursor from one read.
+pub type LoadedHistory = (
+    Transcript,
+    std::collections::HashMap<usize, crate::agent::TurnInfo>,
+    Option<i64>,
+);
+
 pub struct Store {
     conn: Connection,
     path: std::path::PathBuf,
@@ -738,6 +755,34 @@ impl Store {
             return Ok(HistoryPage::default());
         }
         self.shared_load_before(session, before, all)
+    }
+    /// One consistent local read for opening a conversation, decoding a
+    /// single-blob `blocks_json` history at most once.
+    pub fn load_session(&self, session: i64) -> Result<LoadedSession, String> {
+        if self.shared.is_some() && session >= 0 && self.remote_session(session)?.is_none() {
+            return self.shared_load_session(session);
+        }
+        let follow_ups = self.follow_ups(session)?;
+        let transcript = self.load(session)?;
+        Ok(LoadedSession {
+            transcript,
+            settings: self.agent_settings(session),
+            context: self.context_usage(session).ok().flatten(),
+            follow_ups,
+            history_before: self.history_before(session).ok().flatten(),
+        })
+    }
+    /// Restore a conversation's transcript and turn metadata from one
+    /// consistent read, decoding a single-blob `blocks_json` at most once.
+    pub fn load_history_with_turns(&self, session: i64) -> Result<LoadedHistory, String> {
+        if self.shared.is_some() && session >= 0 && self.remote_session(session)?.is_none() {
+            return self.shared_load_history_with_turns(session);
+        }
+        Ok((
+            self.load(session)?,
+            self.agent_settings(session)?.unwrap_or_default().turns,
+            self.history_before(session)?,
+        ))
     }
     pub fn load(&self, session: i64) -> Result<Transcript, String> {
         if let Some(remote) = self.remote_session(session)? {

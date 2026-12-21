@@ -236,7 +236,7 @@ impl Conversation {
         if self.attaching {
             return true;
         }
-        self.attaching = true;
+        self.begin_attachment_read(cx);
         let store = self.store.clone();
         let id = self.summary.id;
         let mut all = self.attachments.clone();
@@ -289,7 +289,7 @@ impl Conversation {
         let incoming = std::mem::take(&mut self.pending_attachments);
         let mut all = self.attachments.clone();
         all.extend(incoming.iter().cloned());
-        self.attaching = true;
+        self.begin_attachment_read(cx);
         let work = cx.background_executor().spawn(async move {
             natsu_core::composer::validate_attachments(&all).map(|_| incoming)
         });
@@ -302,12 +302,32 @@ impl Conversation {
         .detach();
         cx.notify();
     }
-    fn finish_attachment_read(
+    pub(super) fn begin_attachment_read(&mut self, cx: &mut Context<Self>) {
+        self.attaching = true;
+        self.attaching_indicator = false;
+        self.attaching_generation = self.attaching_generation.wrapping_add(1);
+        let generation = self.attaching_generation;
+        self._attaching_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(200))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.attaching && this.attaching_generation == generation {
+                    this.attaching_indicator = true;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+    pub(super) fn finish_attachment_read(
         &mut self,
         result: Result<Vec<PathBuf>, String>,
         cx: &mut Context<Self>,
     ) {
         self.attaching = false;
+        self.attaching_indicator = false;
+        self.attaching_generation = self.attaching_generation.wrapping_add(1);
+        self._attaching_timer = None;
         match result {
             Ok(paths) => {
                 // Keep removals made while the background validation ran.
@@ -396,7 +416,7 @@ impl Conversation {
         let attachments = &self.attachments;
         self.attachment_photos
             .retain(|path, _| attachments.contains(path));
-        if self.attachments.is_empty() && self.attachment_error.is_none() && !self.attaching {
+        if self.attachments.is_empty() && self.attachment_error.is_none() {
             return None;
         }
         for path in &self.attachments {
@@ -500,14 +520,6 @@ impl Conversation {
                         .child(remove)
                         .into_any_element()
                 }))
-                .when(self.attaching, |d| {
-                    d.child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(content(0.5))
-                            .child(tr("Attaching…")),
-                    )
-                })
                 .when_some(self.attachment_error.clone(), |d, error| {
                     d.child(
                         div()

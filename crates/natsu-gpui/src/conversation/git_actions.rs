@@ -678,6 +678,90 @@ mod tests {
     }
 
     #[gpui::test]
+    fn non_git_review_notice_can_be_dismissed_per_folder(cx: &mut TestAppContext) {
+        let folder_a = Repo::plain_folder();
+        let folder_b = Repo::plain_folder();
+        let store: Database = Arc::new(Mutex::new(Store::open(Path::new(":memory:")).unwrap()));
+        let mut summary_a = store
+            .lock()
+            .unwrap()
+            .create("codex", &folder_a.cwd())
+            .unwrap();
+        summary_a.has_messages = true;
+        let window_a = cx.update(|cx| {
+            input::bind(cx);
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    let mut chat = Conversation::new(summary_a, store.clone(), cx);
+                    chat.loaded = true;
+                    chat.load_git(cx);
+                    chat
+                })
+            })
+            .unwrap()
+        });
+        let visual_a = &mut gpui::VisualTestContext::from_window(window_a.into(), cx);
+        visual_a.run_until_parked();
+        let dismiss = visual_a
+            .debug_bounds("session-review-notice-dismiss")
+            .expect("dismiss button visible on no-Git notice");
+        visual_a.simulate_click(dismiss.center(), Default::default());
+        visual_a.run_until_parked();
+        assert!(visual_a.debug_bounds("session-review-notice").is_none());
+
+        // Refreshing Git status must not bring the dismissed notice back.
+        window_a
+            .update(visual_a, |chat, _, cx| chat.refresh_git(cx))
+            .unwrap();
+        visual_a.run_until_parked();
+        assert!(visual_a.debug_bounds("session-review-notice").is_none());
+
+        // A new chat in the same folder stays dismissed.
+        let mut summary_a2 = store
+            .lock()
+            .unwrap()
+            .create("codex", &folder_a.cwd())
+            .unwrap();
+        summary_a2.has_messages = true;
+        let window_a2 = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    let mut chat = Conversation::new(summary_a2, store.clone(), cx);
+                    chat.loaded = true;
+                    chat.load_git(cx);
+                    chat
+                })
+            })
+            .unwrap()
+        });
+        let visual_a2 = &mut gpui::VisualTestContext::from_window(window_a2.into(), cx);
+        visual_a2.run_until_parked();
+        assert!(visual_a2.debug_bounds("session-review-notice").is_none());
+
+        // A different plain folder still shows its own warning.
+        let mut summary_b = store
+            .lock()
+            .unwrap()
+            .create("codex", &folder_b.cwd())
+            .unwrap();
+        summary_b.has_messages = true;
+        let window_b = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    let mut chat = Conversation::new(summary_b, store.clone(), cx);
+                    chat.loaded = true;
+                    chat.load_git(cx);
+                    chat
+                })
+            })
+            .unwrap()
+        });
+        let visual_b = &mut gpui::VisualTestContext::from_window(window_b.into(), cx);
+        visual_b.run_until_parked();
+        assert!(visual_b.debug_bounds("session-review-notice").is_some());
+    }
+
+    #[gpui::test]
     fn shell_edits_in_the_recorded_turns_offer_the_pill(cx: &mut TestAppContext) {
         let repo = Repo::new();
         std::fs::write(repo.0.join("own.rs"), "written by a shell command\n").unwrap();

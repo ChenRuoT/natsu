@@ -307,3 +307,62 @@ fn calendar_lens_keeps_usage_targets_and_missing_values_in_every_range(cx: &mut 
         assert_eq!(painted(visual), idle);
     }
 }
+
+#[gpui::test]
+fn initial_load_fetches_selected_day_and_widens_on_demand(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("natsu-usage-range-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let now = natsu_core::time::now_ms() as i64;
+    let store = database(&dir, now);
+    let old = json!([
+        {"id":"old-turn","role":"user","startedAt":now - 10 * 86_400_000,"durationMs":5_000,
+         "turnModel":{"harness":"claude","id":"claude:opus"},
+         "turnMetrics":{"inputTokens":500,"outputTokens":50}}
+    ]);
+    let conn = rusqlite::Connection::open(dir.join("natsu.db")).unwrap();
+    conn.execute(
+        "INSERT INTO sessions(id,cwd,harness,model,runtime_mode,title,blocks_json,created_at,updated_at)
+         VALUES('older','/repo','claude','claude:opus','default','older',?1,?2,?2)",
+        rusqlite::params![old.to_string(), now - 10 * 86_400_000],
+    )
+    .unwrap();
+    drop(conn);
+
+    cx.update(|cx| Source::install(store.clone(), None, cx));
+    let window = window(cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    let page = stats(&window, visual);
+    let day_since = page.read_with(visual, |page, _| {
+        assert_eq!(page.range, Range::Day);
+        assert_eq!(page.figures.summary.total.turns, 4);
+        assert_eq!(page.rows.as_ref().unwrap().len(), 4);
+        let expected = stats::range_start(&chrono::Local, page.end, Range::Day);
+        assert_eq!(page.loaded_since, Some(expected));
+        expected
+    });
+
+    let month = visual.debug_bounds("usage-range-2").unwrap();
+    visual.simulate_click(month.center(), Default::default());
+    visual.run_until_parked();
+    let month_since = page.read_with(visual, |page, _| {
+        assert_eq!(page.range, Range::Month);
+        assert_eq!(page.figures.summary.total.turns, 5);
+        assert_eq!(page.rows.as_ref().unwrap().len(), 5);
+        let have = page.loaded_since.unwrap();
+        assert!(have < day_since);
+        have
+    });
+
+    let day = visual.debug_bounds("usage-range-0").unwrap();
+    visual.simulate_click(day.center(), Default::default());
+    visual.run_until_parked();
+    page.read_with(visual, |page, _| {
+        assert_eq!(page.range, Range::Day);
+        assert_eq!(page.figures.summary.total.turns, 4);
+        assert_eq!(page.loaded_since, Some(month_since));
+    });
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
+}
