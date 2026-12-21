@@ -95,6 +95,18 @@ impl Kind {
     pub fn subscription_usage(self) -> bool {
         matches!(self, Self::Codex | Self::Claude)
     }
+    /// Providers with a subscription/plan quota probe implemented in `usage::fetch_for`.
+    pub fn quota_probe(self) -> bool {
+        matches!(
+            self,
+            Self::Codex
+                | Self::Claude
+                | Self::Antigravity
+                | Self::OpenCode
+                | Self::Devin
+                | Self::Pi
+        )
+    }
     /// The name shown when the binary is missing, matching the React harness map.
     fn install_name(self) -> &'static str {
         match self {

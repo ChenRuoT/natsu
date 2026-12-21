@@ -56,12 +56,14 @@ fn snapshot(outcome: Outcome, now: i64) -> Result<Snapshot, FetchError> {
     match outcome {
         Outcome::Ok(groups) => {
             let windows = windows(&groups);
+            let detail_groups = window_groups(&groups);
             // Only daily or unnamed buckets: nothing the footer can show.
-            if windows.is_empty() {
+            if windows.is_empty() && detail_groups.is_empty() {
                 return Err(FetchError::failed(UNAVAILABLE));
             }
             Ok(Snapshot {
                 windows,
+                groups: detail_groups,
                 updated_at: now,
                 ..Default::default()
             })
@@ -94,6 +96,41 @@ fn windows(groups: &[Group]) -> Vec<Window> {
             .max_by(|a, b| a.used_percent.total_cmp(&b.used_percent))
     };
     [300, 10_080].into_iter().filter_map(tightest).collect()
+}
+
+/// Preserve per-model-family quota buckets for the Plan limits monitor page.
+fn window_groups(groups: &[Group]) -> Vec<super::WindowGroup> {
+    groups
+        .iter()
+        .filter_map(|group| {
+            let items: Vec<super::WindowGroupItem> = group
+                .buckets
+                .iter()
+                .filter_map(|bucket| {
+                    let minutes = window_minutes(bucket.window.as_deref())?;
+                    let used_percent =
+                        ((1.0 - bucket.remaining_fraction) * 10_000.0).round() / 100.0;
+                    Some(super::WindowGroupItem {
+                        id: bucket.id.clone(),
+                        label: (!bucket.name.trim().is_empty()).then(|| bucket.name.clone()),
+                        window: Window {
+                            used_percent: used_percent.clamp(0.0, 100.0),
+                            minutes,
+                            resets_at: bucket
+                                .reset_time
+                                .as_deref()
+                                .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+                                .map(|at| at.timestamp_millis()),
+                        },
+                    })
+                })
+                .collect();
+            (!items.is_empty()).then(|| super::WindowGroup {
+                name: group.name.clone(),
+                windows: items,
+            })
+        })
+        .collect()
 }
 
 fn window_minutes(window: Option<&str>) -> Option<u64> {

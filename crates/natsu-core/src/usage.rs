@@ -7,6 +7,7 @@ pub use claude::{
     ClaudeAuth,
 };
 mod devin;
+pub mod forecast;
 mod opencode;
 mod pi;
 pub mod statistics;
@@ -46,9 +47,28 @@ impl Window {
     }
 }
 
+/// One quota bucket inside a named model family or scoped window group.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WindowGroupItem {
+    pub id: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    pub window: Window,
+}
+
+/// Optional per-model-family or scoped quota groups behind the summary windows.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WindowGroup {
+    pub name: String,
+    pub windows: Vec<WindowGroupItem>,
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub windows: Vec<Window>,
+    /// Per-model-family or scoped windows (e.g. Antigravity families, Claude scoped weekly caps).
+    #[serde(default)]
+    pub groups: Vec<WindowGroup>,
     pub updated_at: i64,
     #[serde(default)]
     pub reset_credits: Option<ResetCredits>,
@@ -457,13 +477,55 @@ fn parse_claude(value: &Value) -> Result<Snapshot, FetchError> {
             )
         })
         .collect::<Vec<_>>();
-    if windows.is_empty() {
+    let scoped = value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(key, raw)| {
+            let suffix = key.strip_prefix("seven_day_")?;
+            if suffix.is_empty() || !raw.is_object() {
+                return None;
+            }
+            let w = window(
+                raw,
+                10_080,
+                &["utilization", "used_percentage", "usedPercent"],
+            )?;
+            let pretty = suffix
+                .split('_')
+                .filter(|part| !part.is_empty())
+                .map(|part| {
+                    let mut chars = part.chars();
+                    match chars.next() {
+                        Some(first) => first.to_uppercase().to_string() + chars.as_str(),
+                        None => String::new(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            Some(WindowGroupItem {
+                id: key.clone(),
+                label: Some(pretty),
+                window: w,
+            })
+        })
+        .collect::<Vec<_>>();
+    let groups = if scoped.is_empty() {
+        Vec::new()
+    } else {
+        vec![WindowGroup {
+            name: "Model weekly limits".into(),
+            windows: scoped,
+        }]
+    };
+    if windows.is_empty() && groups.is_empty() {
         return Err(FetchError::unavailable(
             "No Claude subscription usage available for this account.",
         ));
     }
     Ok(Snapshot {
         windows,
+        groups,
         updated_at: now_ms(),
         ..Default::default()
     })
@@ -625,6 +687,18 @@ mod tests {
         assert_eq!(snapshot.windows[1].used_percent, 0.);
         assert!(parse_claude(&json!({})).unwrap_err().unavailable);
         assert!(!parse_claude(&json!(null)).unwrap_err().unavailable);
+
+        let scoped = parse_claude(&json!({
+            "five_hour": {"utilization": 12.0, "resets_at": "2026-10-18T12:30:00Z"},
+            "seven_day": {"utilization": 40.0, "resets_at": "2026-10-25T12:30:00Z"},
+            "seven_day_sonnet": {"utilization": 65.0, "resets_at": "2026-10-25T12:30:00Z"}
+        }))
+        .unwrap();
+        assert_eq!(scoped.groups.len(), 1);
+        assert_eq!(scoped.groups[0].windows.len(), 1);
+        assert_eq!(scoped.groups[0].windows[0].id, "seven_day_sonnet");
+        assert_eq!(scoped.groups[0].windows[0].label.as_deref(), Some("Sonnet"));
+        assert_eq!(scoped.groups[0].windows[0].window.used_percent, 65.0);
     }
     #[test]
     fn reset_countdowns_match_the_footer() {
