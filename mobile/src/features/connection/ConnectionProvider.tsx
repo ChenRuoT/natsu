@@ -47,13 +47,22 @@ export type Catalog = {
   monoFiles?: boolean;
 };
 const EMPTY: Catalog = { projects: [], monos: [], sessions: [] };
+/** The active computer, as earlier versions kept their only pairing. */
 const PAIRING = "natsu.mobile.pairing";
+/** Every paired computer (desktops and hosts), and which one is active. */
+const PAIRINGS = "natsu.mobile.pairings";
+const ACTIVE = "natsu.mobile.activePairing";
 const IDENTITY = "natsu.mobile.identity";
 const key = (fingerprint: string, kind: string) =>
   `natsu.mobile.${fingerprint}.${kind}`;
 type Connection = {
   restoring: boolean;
+  /** The computer the app shows; one connection is active at a time. */
   pairing: Pairing | null;
+  /** Every paired computer, the active one included. */
+  pairings: Desktop[];
+  /** Pairing another computer while one is paired: the connect screen is up. */
+  adding: boolean;
   catalog: Catalog;
   selection: MobileSelection | null;
   connected: boolean;
@@ -62,13 +71,21 @@ type Connection = {
   pair: (text: string) => Promise<void>;
   refresh: () => Promise<void>;
   select: (selection: MobileSelection) => Promise<void>;
+  /** Forgets the active computer and switches to another paired one, if any. */
   disconnect: () => Promise<void>;
+  switchTo: (fingerprint: string) => Promise<void>;
+  forget: (fingerprint: string) => Promise<void>;
+  setAdding: (adding: boolean) => void;
   command: <T>(method: string, params?: object, id?: string) => Promise<T>;
 };
 const Context = createContext<Connection | null>(null);
 export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [restoring, setRestoring] = useState(true);
   const [pairing, setPairing] = useState<Pairing | null>(null);
+  const [pairings, setPairings] = useState<Desktop[]>([]);
+  const [adding, setAdding] = useState(false);
+  const saved = useRef<Desktop[]>([]);
+  const identityRef = useRef<Identity | null>(null);
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
   const [selection, setSelection] = useState<MobileSelection | null>(null);
   const [connected, setConnected] = useState(false);
@@ -79,28 +96,69 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const lastCatalog = useRef<string | null>(null);
   const pairingNow = useRef(false);
   const generation = useRef(0);
+  /** Shows `desktop`: its saved catalog and choice at once, then fresh ones. */
+  const activate = useCallback(async (desktop: Desktop | undefined) => {
+    generation.current++;
+    lastCatalog.current = null;
+    const identity = identityRef.current;
+    if (!desktop || !identity) {
+      active.current = null;
+      setPairing(null);
+      setConnected(false);
+      setCatalog(EMPTY);
+      setSelection(null);
+      await Promise.all([Storage.removeItem(ACTIVE), Storage.removeItem(PAIRING)]);
+      return;
+    }
+    const value = { desktop, identity };
+    active.current = value;
+    setPairing(value);
+    setConnected(false);
+    setError(null);
+    const [chosen, cached] = await Promise.all([
+      Storage.getItem(key(desktop.fingerprint, "selection")),
+      Storage.getItem(key(desktop.fingerprint, "catalog")),
+      Storage.setItem(ACTIVE, desktop.fingerprint),
+      Storage.setItem(PAIRING, JSON.stringify(desktop)),
+    ]);
+    if (active.current !== value) return;
+    setSelection(chosen ? normalizeSelection(JSON.parse(chosen)) : null);
+    setCatalog(cached ? JSON.parse(cached) : EMPTY);
+  }, []);
+  /** Saves the list with `desktop` added or updated in place. */
+  const savePairing = useCallback(async (desktop: Desktop) => {
+    const list = saved.current.some((entry) => entry.fingerprint === desktop.fingerprint)
+      ? saved.current.map((entry) => (entry.fingerprint === desktop.fingerprint ? desktop : entry))
+      : [...saved.current, desktop];
+    saved.current = list;
+    setPairings(list);
+    await Storage.setItem(PAIRINGS, JSON.stringify(list));
+  }, []);
   useEffect(() => {
     let disposed = false;
     void (async () => {
       try {
-        const [desktop, identity] = await Promise.all([
+        const [legacy, list, chosenActive, identity] = await Promise.all([
           Storage.getItem(PAIRING),
+          Storage.getItem(PAIRINGS),
+          Storage.getItem(ACTIVE),
           SecureStore.getItemAsync(IDENTITY),
         ]);
-        if (disposed || !desktop || !identity) return;
-        const value: Pairing = {
-          desktop: JSON.parse(desktop),
-          identity: JSON.parse(identity),
-        };
-        const [chosen, saved] = await Promise.all([
-          Storage.getItem(key(value.desktop.fingerprint, "selection")),
-          Storage.getItem(key(value.desktop.fingerprint, "catalog")),
-        ]);
-        if (disposed) return;
-        active.current = value;
-        setPairing(value);
-        setSelection(chosen ? normalizeSelection(JSON.parse(chosen)) : null);
-        if (saved) setCatalog(JSON.parse(saved));
+        if (disposed || !identity) return;
+        // Earlier versions kept one pairing; it becomes the first of the list.
+        const desktops: Desktop[] = list
+          ? JSON.parse(list)
+          : legacy
+            ? [JSON.parse(legacy)]
+            : [];
+        if (!list && legacy) await Storage.setItem(PAIRINGS, JSON.stringify(desktops));
+        const desktop =
+          desktops.find((entry) => entry.fingerprint === chosenActive) ?? desktops[0];
+        identityRef.current = JSON.parse(identity);
+        saved.current = desktops;
+        setPairings(desktops);
+        if (disposed || !desktop) return;
+        await activate(desktop);
       } catch {
         if (!disposed)
           setError(tNow("workspace.connectionProvider.restoreFailed"));
@@ -111,7 +169,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     return () => {
       disposed = true;
     };
-  }, []);
+  }, [activate]);
   const refresh = useCallback(async () => {
     const value = active.current;
     if (!value || refreshing.current) return;
@@ -129,6 +187,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       if (next.addresses?.length) {
         value.desktop.addresses = next.addresses;
         await Storage.setItem(PAIRING, JSON.stringify(value.desktop));
+        await savePairing(value.desktop);
       }
       // The poll repeats every few seconds; only a changed workspace is saved
       // and re-rendered.
@@ -150,7 +209,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     } finally {
       refreshing.current = false;
     }
-  }, []);
+  }, [savePairing]);
   useEffect(() => {
     if (!pairing) return;
     let disposed = false;
@@ -208,17 +267,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           },
         },
       });
-      const value = { desktop, identity };
-      await Storage.setItem(PAIRING, JSON.stringify(desktop));
-      const chosen = await Storage.getItem(
-        key(desktop.fingerprint, "selection"),
-      );
-      generation.current++;
-      active.current = value;
-      setPairing(value);
-      setCatalog(EMPTY);
-      lastCatalog.current = null;
-      setSelection(chosen ? normalizeSelection(JSON.parse(chosen)) : null);
+      identityRef.current = identity;
+      await savePairing(desktop);
+      await activate(desktop);
+      setAdding(false);
       await refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -226,7 +278,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       pairingNow.current = false;
       setWorking(false);
     }
-  }, [refresh]);
+  }, [activate, refresh, savePairing]);
   const select = useCallback(async (value: MobileSelection) => {
     const pairing = active.current;
     if (!pairing) return;
@@ -236,23 +288,40 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     );
     if (active.current === pairing) setSelection(value);
   }, []);
+  const switchTo = useCallback(
+    async (fingerprint: string) => {
+      const desktop = saved.current.find((entry) => entry.fingerprint === fingerprint);
+      if (!desktop || active.current?.desktop.fingerprint === fingerprint) return;
+      await activate(desktop);
+      await refresh();
+    },
+    [activate, refresh],
+  );
+  /** Unpairs one computer. The active one gives way to the next paired one. */
+  const forget = useCallback(
+    async (fingerprint: string) => {
+      const desktop = saved.current.find((entry) => entry.fingerprint === fingerprint);
+      const identity = identityRef.current;
+      if (!desktop) return;
+      const list = saved.current.filter((entry) => entry.fingerprint !== fingerprint);
+      saved.current = list;
+      setPairings(list);
+      await Storage.setItem(PAIRINGS, JSON.stringify(list));
+      if (identity) void request({ desktop, identity }, "device.leave").catch(() => {});
+      await Storage.removeItem(key(fingerprint, "catalog"));
+      if (active.current?.desktop.fingerprint === fingerprint) {
+        setError(null);
+        await activate(list[0]);
+        if (list[0]) await refresh();
+      }
+      // Keep this installation's identity, so a new invitation can recover cleanly.
+    },
+    [activate, refresh],
+  );
   const disconnect = useCallback(async () => {
     const value = active.current;
-    generation.current++;
-    active.current = null;
-    setPairing(null);
-    setConnected(false);
-    setCatalog(EMPTY);
-    lastCatalog.current = null;
-    setSelection(null);
-    setError(null);
-    await Storage.removeItem(PAIRING);
-    if (value) {
-      void request(value, "device.leave").catch(() => {});
-      await Storage.removeItem(key(value.desktop.fingerprint, "catalog"));
-    }
-    // Keep this installation's identity, so a new invitation can recover cleanly.
-  }, []);
+    if (value) await forget(value.desktop.fingerprint);
+  }, [forget]);
   const command = useCallback(
     async <T,>(
       method: string,
@@ -270,6 +339,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     () => ({
       restoring,
       pairing,
+      pairings,
+      adding,
       catalog,
       selection,
       connected,
@@ -279,11 +350,16 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       refresh,
       select,
       disconnect,
+      switchTo,
+      forget,
+      setAdding,
       command,
     }),
     [
       restoring,
       pairing,
+      pairings,
+      adding,
       catalog,
       selection,
       connected,
@@ -293,6 +369,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       refresh,
       select,
       disconnect,
+      switchTo,
+      forget,
       command,
     ],
   );

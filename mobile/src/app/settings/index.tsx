@@ -105,6 +105,41 @@ export default function SettingsScreen() {
         </View>
       </View>
 
+      {/* Every paired computer, desktops and hosts alike; one is active at a time. */}
+      <Text style={styles.heading}>{t("app.settingsIndex.computersHeading")}</Text>
+      <View style={styles.card}>
+        {connection.pairings.map((desktop) => {
+          const current = desktop.fingerprint === connection.pairing?.desktop.fingerprint;
+          return (
+            <Fragment key={desktop.fingerprint}>
+              <SettingsRow
+                icon="computer"
+                label={desktop.name}
+                showChevron={false}
+                accessory={
+                  current ? <Icon name="check" size={18} color={colors.accent} /> : undefined
+                }
+                onPress={
+                  current
+                    ? undefined
+                    : () =>
+                        void connection
+                          .switchTo(desktop.fingerprint)
+                          .then(() => router.replace("/"))
+                }
+              />
+              <View style={styles.divider} />
+            </Fragment>
+          );
+        })}
+        <SettingsRow
+          icon="add"
+          label={t("app.settingsIndex.pairAnother")}
+          showChevron={false}
+          onPress={() => connection.setAdding(true)}
+        />
+      </View>
+
       <Text style={styles.heading}>{t("app.settingsIndex.notificationsHeading")}</Text>
       <View style={styles.card}>
         {NOTIFICATION_CATEGORIES.map((category, index) => (

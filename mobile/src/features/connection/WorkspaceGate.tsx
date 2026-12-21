@@ -19,7 +19,7 @@ export function WorkspaceGate({ children }: { children: ReactNode }) {
         <ActivityIndicator color={colors.content} />
       </View>
     );
-  if (!connection.pairing) return <ConnectScreen />;
+  if (!connection.pairing || connection.adding) return <ConnectScreen />;
   if (connection.selection === null) return <WorkspacePicker />;
   return children;
 }

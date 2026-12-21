@@ -161,6 +161,8 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "workspace.connectScreen.connectButton": "连接桌面端",
   "workspace.connectScreen.pasteLink": "粘贴配对链接",
   "workspace.connectScreen.scanHint": "在桌面端“设置 → 连接”中扫描二维码",
+  "workspace.connectScreen.addTitle": "配对另一台电脑",
+  "workspace.connectScreen.addSubtitle": "扫描桌面端「设置 → 连接」中的二维码，或在 host 上运行 natsu-host mobile invite。",
   "workspace.connectScreen.cancel": "取消",
   "workspace.connectionNotice.reconnectingLabel": "正在重新连接桌面端，点按即可立即重试。",
   "workspace.connectionNotice.reconnecting": "正在重新连接桌面端",
