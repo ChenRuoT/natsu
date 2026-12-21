@@ -59,7 +59,12 @@ const output = resolve("build/host-packages");
 const cache = resolve("build/host-runtime-cache");
 await mkdir(output, { recursive: true });
 await mkdir(cache, { recursive: true });
-const { version } = JSON.parse(await readFile("package.json", "utf8"));
+const version =
+  process.env.NATSU_HOST_VERSION ||
+  JSON.parse(await readFile("package.json", "utf8")).version;
+// The QUIC relay for direct phone access, built per target by
+// .github/workflows/host-packages.yml into build/host-link/<target>/.
+const requireLink = args.includes("--require-link");
 for (const target of targets) {
   if (!(target in runtimes))
     throw new Error(`Unsupported host target: ${target}`);
@@ -111,6 +116,15 @@ for (const target of targets) {
   await copyFile("build/host/natsu-host.mjs", join(folder, "host.mjs"));
   await copyFile("host/provider-guard.mjs", join(folder, "provider-guard.mjs"));
   await copyFile("LICENSE", join(folder, "NATSU-LICENSE"));
+  const relay = windows ? "natsu-host-link.exe" : "natsu-host-link";
+  const built = resolve("build/host-link", target, relay);
+  try {
+    await copyFile(built, join(folder, relay));
+    if (!windows) await chmod(join(folder, relay), 0o755);
+  } catch (error) {
+    if (requireLink || error.code !== "ENOENT") throw new Error(`Missing ${built}: build natsu-host-link for ${target} first`);
+    console.warn(`${target}: no ${relay}; phones cannot connect to this host directly`);
+  }
   await writeFile(
     join(folder, "version.json"),
     JSON.stringify({ version, nodeVersion, target }),

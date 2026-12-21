@@ -73,7 +73,7 @@ jobs:
           NODE
 
   release:
-    needs: [verify, macos, linux, linux-rpm, windows, host]
+    needs: [verify, macos, linux, linux-rpm, windows, host, host-packages]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -313,19 +313,13 @@ jobs:
         with:
           path: build/host-runtime-cache
           key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-${{ runner.os == 'Linux' && 'all' || 'native' }}-${{ hashFiles('host/package.mjs') }}
-      - run: npm run host:package -- --all
-        if: runner.os == 'Linux'
+      # Smoke-tests this runner's package; host-packages builds the six release archives.
       - run: npm run host:package
-        if: runner.os != 'Linux'
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: host-packages
-          path: |
-            build/host-packages/*.tar.gz
-            build/host-packages/*.zip
-            build/host-packages/*.sha256
-          if-no-files-found: error
+
+  host-packages:
+    name: Host archives with the phone relay
+    needs: verify
+    uses: ./.github/workflows/host-packages.yml
 
   linux:
     name: Linux packages

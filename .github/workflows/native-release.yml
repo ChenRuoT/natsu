@@ -254,9 +254,15 @@ jobs:
             native-dist/*.rpm
           if-no-files-found: error
 
+  # SSH setup installs the host that matches this release (native-v<version>),
+  # with the relay that lets phones reach it directly (#190).
+  host-packages:
+    name: Host archives with the phone relay
+    uses: ./.github/workflows/host-packages.yml
+
   publish:
     name: Publish Natsu and its update feed
-    needs: [build, rpm]
+    needs: [build, rpm, host-packages]
     runs-on: macos-latest
     permissions:
       contents: write
@@ -285,6 +291,10 @@ jobs:
           pattern: native-*
           merge-multiple: true
           path: native-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: host-packages
+          path: host-packages
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -336,6 +346,8 @@ jobs:
             fi
             FILES+=("native-dist/$file")
           done < "$RUNNER_TEMP/native-files.txt"
+          # Host archives go only to the GitHub release, where SSH setup downloads them.
+          for file in host-packages/*; do FILES+=("$file"); done
           gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
           gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease="$PRERELEASE" --latest="$LATEST"
           # This is the only mutable feed written by the release job.

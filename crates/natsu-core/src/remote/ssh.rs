@@ -388,6 +388,19 @@ fn powershell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
+/// The host version SSH setup installs and the release it downloads from: the
+/// native release this app was built as (`native-v<version>`, which also
+/// publishes the host archives under that version). Development builds name
+/// the crate version, which has no release, so setup says the package is
+/// unavailable instead of installing a mismatched host.
+fn host_release() -> (&'static str, String) {
+    let version = option_env!("NATSU_NATIVE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+    (
+        version,
+        format!("https://github.com/ChenRuoT/natsu/releases/download/native-v{version}"),
+    )
+}
+
 pub fn bootstrap_script(platform: HostPlatform) -> String {
     let template = match platform {
         HostPlatform::Unix => include_str!("remote_bootstrap.sh"),
@@ -397,8 +410,7 @@ pub fn bootstrap_script(platform: HostPlatform) -> String {
 }
 
 fn bootstrap_script_from_template(platform: HostPlatform, template: &str) -> String {
-    let version = env!("CARGO_PKG_VERSION");
-    let url = format!("https://github.com/ChenRuoT/natsu/releases/download/v{version}");
+    let (version, url) = host_release();
     match platform {
         // include_str! preserves checkout line endings, including Windows CRLF.
         HostPlatform::Unix => template
@@ -806,6 +818,9 @@ mod tests {
         assert!(script.contains("checksum mismatch"));
         assert!(script.contains("\"$FORCE_UPGRADE\" = 1"));
         assert!(script.contains("service uninstall"));
+        let (version, url) = host_release();
+        assert!(url.ends_with(&format!("/releases/download/native-v{version}")));
+        assert!(script.contains(&url));
         assert!(upgrade_script(HostPlatform::Unix, 3774).starts_with("NATSU_HOST_FORCE_UPGRADE=1"));
         assert!(!upgrade_script(HostPlatform::Unix, 3774).contains('\r'));
         assert!(upgrade_script(HostPlatform::Windows, 3774)
