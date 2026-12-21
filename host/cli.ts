@@ -23,6 +23,15 @@ import { acquireHostOwner } from "./owner";
 import { HostEngine } from "./engine";
 import { hostProviders } from "./providers";
 import { createHostServer } from "./server";
+import { HostMobile, fingerprint, type LinkAddress } from "./mobile";
+import {
+  MobileRelay,
+  isWildcard,
+  listenAddress,
+  parseAddress,
+  relayIdentity,
+  relayPath,
+} from "./mobile-link";
 import {
   REMOTE_PROVIDERS,
   type RemoteProvider,
@@ -86,6 +95,12 @@ async function main() {
   pair --name <device>  Issue a device credential (shown once)
   devices               List paired devices
   revoke <device-id>    Revoke a device credential
+  mobile enable --listen <ip[:port]> [--advertise <host[:port]>]...
+                        Let phones connect directly over QUIC (UDP 38416 by default)
+  mobile invite         Print a one-time pairing link (valid 15 minutes)
+  mobile devices        List paired phones
+  mobile revoke <id>    Revoke a phone
+  mobile disable        Stop accepting phones; paired phones stay paired
 Options: --data-dir <directory> --port <port> (default 3774)
 Connect another computer using an SSH forward to the loopback port.`);
     return;
@@ -214,6 +229,17 @@ Connect another computer using an SSH forward to the loopback port.`);
     console.log("Device revoked");
     return;
   }
+  const relay = relayPath(fileURLToPath(import.meta.url));
+  const mobile = new HostMobile(store, () => relayIdentity(relay));
+  if (command === "mobile") {
+    try {
+      await mobileCommand(mobile);
+    } finally {
+      mobile.close();
+      store.close();
+    }
+    return;
+  }
   if (command !== "serve") {
     store.close();
     throw new Error("Unknown command; run with --help");
@@ -239,6 +265,8 @@ Connect another computer using an SSH forward to the loopback port.`);
     }
     const engine = new HostEngine(store, hostProviders);
     const secret = randomBytes(32).toString("base64url");
+    const mobileSecret = randomBytes(32).toString("base64url");
+    const mobileRelay = new MobileRelay(mobile, relay, port, mobileSecret);
     let stopping = false;
     let stop: () => Promise<void>;
     // A separate local administrative credential cannot be used as a paired
@@ -270,10 +298,12 @@ Connect another computer using an SSH forward to the loopback port.`);
           response.writeHead(400).end();
         }
       });
-    });
+    }, { host: mobile, secret: mobileSecret });
     stop = async () => {
       if (stopping) return;
       stopping = true;
+      mobileRelay.stop();
+      mobile.close();
       server.close();
       server.closeAllConnections();
       await engine.close();
@@ -290,6 +320,7 @@ Connect another computer using an SSH forward to the loopback port.`);
       JSON.stringify({ pid: process.pid, port, secret }),
       { mode: 0o600 },
     );
+    mobileRelay.start();
     process.once("SIGTERM", () => {
       void stop();
     });
@@ -312,6 +343,60 @@ Connect another computer using an SSH forward to the loopback port.`);
     cleanup();
     throw error;
   }
+}
+
+const many = (name: string): string[] =>
+  args.flatMap((value, i) => (args[i - 1] === `--${name}` ? [value] : []));
+
+async function mobileCommand(mobile: HostMobile) {
+  const action = args[1];
+  if (action === "enable") {
+    const listen = parseAddress(option("listen", ""));
+    const advertised: LinkAddress[] = many("advertise").map((value) =>
+      parseAddress(value, listen.port),
+    );
+    if (!advertised.length) {
+      if (isWildcard(listen.host))
+        throw new Error("Listening on every interface: give the addresses phones dial with --advertise");
+      advertised.push(listen);
+    }
+    await mobile.enable(listenAddress(listen), advertised);
+    console.log(
+      `Mobile access enabled on ${listenAddress(listen)} (UDP). Phones dial ${advertised
+        .map(listenAddress)
+        .join(", ")}.\nA running host picks this up within seconds. Next: natsu-host mobile invite`,
+    );
+    return;
+  }
+  if (action === "disable") {
+    mobile.disable();
+    console.log("Mobile access disabled. Paired phones stay paired; enable again to let them back in.");
+    return;
+  }
+  if (action === "invite") {
+    const invite = await mobile.invite();
+    if (args.includes("--json")) console.log(JSON.stringify(invite));
+    else
+      console.log(
+        `Open this on your phone, or paste it into Natsu's pairing screen. It works once and expires at ${new Date(
+          invite.expires * 1000,
+        ).toLocaleTimeString()}.\n\n${invite.url}\n\nHost identity: ${fingerprint(
+          (await mobile.identity()).certificate,
+        ).slice(0, 16)}…`,
+      );
+    return;
+  }
+  if (action === "devices") {
+    console.log(JSON.stringify({ config: mobile.config(), devices: mobile.devices() }, null, 2));
+    return;
+  }
+  if (action === "revoke") {
+    if (!args[2] || args[2].startsWith("--")) throw new Error("Provide a phone ID to revoke");
+    if (!mobile.revoke(args[2])) throw new Error("Phone not found");
+    console.log("Phone revoked");
+    return;
+  }
+  throw new Error("Use: mobile enable | invite | devices | revoke <id> | disable");
 }
 
 main().catch((error) => {

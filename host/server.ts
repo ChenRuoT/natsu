@@ -13,6 +13,7 @@ import {
   type RemoteProvider,
 } from "../src/features/connections/model/protocol";
 import { HostEngine } from "./engine";
+import type { HostMobile } from "./mobile";
 import { writeAttachmentChunk, readAttachmentChunk } from "./attachments";
 import type { LinkedWorkItem } from "../src/features/sessions/model/session";
 import { parseGithubWorkItemUrl } from "../src/features/sessions/model/sessionWorkItem";
@@ -139,6 +140,8 @@ export function createHostServer(
   engine: HostEngine,
   providers: RemoteProvider[],
   lifecycle?: (request: IncomingMessage, response: ServerResponse) => void,
+  /** Direct phone access: the relay's loopback route and its per-launch secret. */
+  mobile?: { host: HostMobile; secret: string },
 ) {
   const catalogs = new Map<
     string,
@@ -205,6 +208,10 @@ export function createHostServer(
       response.setHeader("Content-Type", "application/json");
       response.setHeader("Cache-Control", "no-store");
       response.setHeader("X-Content-Type-Options", "nosniff");
+      if (request.url === "/mobile" && mobile) {
+        await mobileRoute(mobile, request, response);
+        return;
+      }
       try {
         // Desktop native HTTP supplies credentials. This endpoint intentionally
         // accepts no browser origin and provides no permissive CORS escape hatch.
@@ -631,4 +638,75 @@ export function createHostServer(
       }
     },
   );
+}
+
+/** Room for a phone message's attachments (the relay's request limit) plus the envelope. */
+const MOBILE_BODY = 33 * 1024 * 1024;
+
+/**
+ * The relay's only route. It carries frames the relay already authenticated
+ * with TLS, tagged with the peer's certificate fingerprint; HostMobile checks
+ * the device again on every call.
+ */
+async function mobileRoute(
+  mobile: { host: HostMobile; secret: string },
+  request: IncomingMessage,
+  response: ServerResponse,
+) {
+  try {
+    if (
+      request.headers.origin ||
+      request.method !== "POST" ||
+      request.headers.authorization !== `Bearer ${mobile.secret}`
+    ) {
+      response.writeHead(403).end(JSON.stringify({ error: "Forbidden" }));
+      return;
+    }
+    let size = 0;
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size > MOBILE_BODY) throw new Error("Message exceeds the connection limit");
+      chunks.push(chunk);
+    }
+    const input = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+      op?: unknown;
+      peer?: unknown;
+      request?: unknown;
+      watchId?: unknown;
+      waitMs?: unknown;
+    };
+    const peer = typeof input.peer === "string" && /^[0-9a-f]{64}$/.test(input.peer)
+      ? input.peer
+      : undefined;
+    let result: unknown;
+    switch (input.op) {
+      case "gate":
+        result = mobile.host.gate();
+        break;
+      case "request":
+        if (!peer) throw new Error("Missing peer");
+        result = await mobile.host.request(peer, input.request);
+        break;
+      case "watch":
+        if (!peer) throw new Error("Missing peer");
+        result = { watchId: mobile.host.watch(peer, input.request) };
+        break;
+      case "next":
+        result = await mobile.host.next(String(input.watchId ?? ""), Number(input.waitMs) || 10_000);
+        break;
+      case "close":
+        mobile.host.closeWatch(String(input.watchId ?? ""));
+        result = null;
+        break;
+      default:
+        throw new Error("Unsupported relay operation");
+    }
+    response.end(JSON.stringify({ result }));
+  } catch (error) {
+    if (!response.destroyed)
+      response.writeHead(400).end(
+        JSON.stringify({ error: error instanceof Error ? error.message : "Host request failed" }),
+      );
+  }
 }
