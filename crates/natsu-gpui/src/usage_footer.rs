@@ -4,7 +4,6 @@ use crate::{
 };
 use gpui::{
     App, Context, FocusHandle, FontWeight, KeyBinding, Role, Window, actions, div, prelude::*, px,
-    rgb,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 #[cfg(test)]
@@ -495,6 +494,11 @@ impl UsageFooter {
             .when(
                 state.error.is_some() && (has_windows || self.has_banked_resets()),
                 |d| {
+                    let detail = state
+                        .error
+                        .as_ref()
+                        .map(|e| error_text(&e.message))
+                        .unwrap_or_default();
                     d.child(
                         div()
                             .mb_2()
@@ -504,8 +508,11 @@ impl UsageFooter {
                             .bg(gpui::rgba(0xfbbf241a))
                             .text_size(px(10.))
                             .line_height(px(16.))
-                            .text_color(rgb(0xfcd34d))
-                            .child(tr("Couldn’t refresh. Showing the last available snapshot.")),
+                            .text_color(warning_ink())
+                            .child(tr("Couldn’t refresh. Showing the last available snapshot."))
+                            .when(!detail.is_empty(), |d| {
+                                d.child(div().mt(px(2.)).text_color(content(0.65)).child(detail))
+                            }),
                     )
                 },
             )
@@ -554,7 +561,10 @@ impl UsageFooter {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .children(windows.map(|w| self.window_card(w, now))),
+                    .children(windows.map(|w| {
+                        let updated_at = state.snapshot.as_ref().map_or(0, |s| s.updated_at);
+                        self.window_card(w, updated_at, now)
+                    })),
             )
             .children(
                 state
@@ -590,6 +600,45 @@ impl UsageFooter {
             )
             .children(self.suggestion(cx))
             .children(self.banked_resets(cx))
+            .when(crate::accounts::get(cx).is_some(), |d| {
+                d.child(
+                    div()
+                        .id("usage-open-all-limits")
+                        .role(Role::Button)
+                        .aria_label(tr("View all plan limits"))
+                        .mt_2()
+                        .pt_2()
+                        .border_t_1()
+                        .border_color(content(0.06))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .rounded_md()
+                        .px_1()
+                        .py_1()
+                        .cursor_pointer()
+                        .text_size(px(11.))
+                        .text_color(content(0.55))
+                        .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(icon("gauge", 12.))
+                                .child(tr("View all plan limits")),
+                        )
+                        .child(icon("chevron-right", 12.).text_color(content(0.4)))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.dismiss(window, cx);
+                            if let Some(center) = crate::accounts::get(cx) {
+                                center.update(cx, |_, cx| {
+                                    cx.emit(crate::accounts::AccountEvent::ViewLimits);
+                                });
+                            }
+                        })),
+                )
+            })
             .into_any()
     }
     /// The active account under the title: "Default account Pro · email ›".
@@ -664,14 +713,33 @@ impl UsageFooter {
         }
         cx.notify();
     }
-    fn window_card(&self, w: &usage::Window, now: i64) -> gpui::Div {
-        let used = w.used_percent.clamp(0., 100.);
+    fn window_card(&self, w: &usage::Window, updated_at: i64, now: i64) -> gpui::Div {
+        use crate::settings::plan_limits::widgets::{format_eta_summary, pace_bar, status_chip};
+        let forecast = usage::forecast::forecast(w, updated_at, now);
+        let used = forecast.used_percent;
         let shown = self.display_percent(used);
         let label = match w.minutes {
             1_440 => tr("Daily limit"),
             10_080 => tr("Weekly limit"),
             43_200 => tr("Monthly limit"),
             _ => tr("5-hour limit"),
+        };
+        let forecast_note = if forecast.hits_limit_before_reset
+            && let Some(eta) = forecast.eta_ms
+        {
+            Some(tr_fmt(
+                "Hits 100% in {eta}",
+                &[("eta", &format_eta_summary(eta, now))],
+            ))
+        } else if forecast.baseline_ready
+            && let Some(projected) = forecast.projected_end_percent
+        {
+            Some(tr_fmt(
+                "Projected {percent}%",
+                &[("percent", &format!("{projected:.0}"))],
+            ))
+        } else {
+            None
         };
         div()
             .rounded_lg()
@@ -684,8 +752,8 @@ impl UsageFooter {
                 div()
                     .flex()
                     .justify_between()
-                    .items_baseline()
-                    .gap_3()
+                    .items_center()
+                    .gap_2()
                     .child(
                         div()
                             .font_weight(FontWeight::MEDIUM)
@@ -694,33 +762,30 @@ impl UsageFooter {
                     )
                     .child(
                         div()
-                            .flex_shrink_0()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child({
-                                let percent = format!("{shown:.0}");
-                                if self.show_remaining {
-                                    tr_fmt("{percent}% remaining", &[("percent", &percent)])
-                                } else {
-                                    tr_fmt("{percent}% used", &[("percent", &percent)])
-                                }
-                            }),
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(status_chip(&forecast))
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .font_features(crate::right_panel::tabular())
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child({
+                                        let percent = format!("{shown:.0}");
+                                        if self.show_remaining {
+                                            tr_fmt("{percent}% remaining", &[("percent", &percent)])
+                                        } else {
+                                            tr_fmt("{percent}% used", &[("percent", &percent)])
+                                        }
+                                    }),
+                            ),
                     ),
             )
             .child(
                 div()
                     .mt_2()
-                    .h(px(6.))
-                    .w_full()
-                    .rounded_full()
-                    .bg(content(0.1))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .w(gpui::relative(shown as f32 / 100.))
-                            .rounded_full()
-                            .bg(usage_color(used)),
-                    ),
+                    .child(pace_bar(&forecast, self.show_remaining, 6.)),
             )
             .child(
                 div()
@@ -728,17 +793,18 @@ impl UsageFooter {
                     .flex()
                     .justify_between()
                     .gap_3()
+                    .font_features(crate::right_panel::tabular())
                     .text_size(px(10.))
                     .line_height(px(16.))
                     .text_color(content(0.4))
-                    .child({
+                    .child(forecast_note.unwrap_or_else(|| {
                         let percent = format!("{:.0}", 100. - shown);
                         if self.show_remaining {
                             tr_fmt("{percent}% used", &[("percent", &percent)])
                         } else {
                             tr_fmt("{percent}% remaining", &[("percent", &percent)])
                         }
-                    })
+                    }))
                     .child(div().truncate().child(w.reset_label(now))),
             )
     }

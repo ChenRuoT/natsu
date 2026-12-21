@@ -50,6 +50,14 @@ impl Shell {
                     })
                     .detach();
                 }
+                AccountEvent::ViewLimits => {
+                    cx.spawn(async move |this, cx| {
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            this.open_settings(crate::settings::Section::Limits, window, cx)
+                        });
+                    })
+                    .detach();
+                }
             },
         ));
     }

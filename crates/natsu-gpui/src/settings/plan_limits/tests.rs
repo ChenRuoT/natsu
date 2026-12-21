@@ -1,0 +1,195 @@
+use super::*;
+use crate::{
+    accounts::Accounts,
+    settings::{Preferences, Section, SettingsContext, SettingsView},
+};
+use gpui::{
+    Bounds, TestAppContext, VisualTestContext, WindowBounds, WindowHandle, WindowOptions, point,
+    size,
+};
+use natsu_core::{
+    accounts as core_accounts,
+    store::Store,
+    usage::{FetchError, Snapshot, Window, WindowGroup, WindowGroupItem},
+};
+use std::sync::{Arc, Mutex};
+
+fn install_accounts(cx: &mut TestAppContext) -> gpui::Entity<Accounts> {
+    let dir = std::env::temp_dir().join(format!("natsu-plan-limits-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Arc::new(Mutex::new(
+        Store::open_natsu(&dir.join("natsu.db")).unwrap(),
+    ));
+    cx.update(|cx| {
+        accounts::install(store, cx);
+        accounts::get(cx).unwrap()
+    })
+}
+
+fn open_limits_settings(cx: &mut TestAppContext) -> WindowHandle<SettingsView> {
+    let window = cx.update(|cx| {
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    point(px(0.), px(0.)),
+                    size(px(1200.), px(900.)),
+                ))),
+                ..Default::default()
+            },
+            |_, cx| {
+                cx.new(|cx| {
+                    SettingsView::new(
+                        Section::Limits,
+                        Preferences::default(),
+                        SettingsContext::default(),
+                        cx,
+                    )
+                })
+            },
+        )
+        .unwrap()
+    });
+    cx.refresh().unwrap();
+    cx.run_until_parked();
+    window
+}
+
+#[gpui::test]
+fn plan_limits_renders_groups_errors_and_filters_at_risk(cx: &mut TestAppContext) {
+    let center = install_accounts(cx);
+    let now = usage::now_ms();
+    center.update(cx, |center, cx| {
+        // Codex: healthy weekly window
+        let codex_key = Key::new(Kind::Codex, center.profile(core_accounts::DEFAULT), None);
+        let mut codex = Cached::default();
+        codex.complete(Ok(Snapshot {
+            windows: vec![Window {
+                used_percent: 20.0,
+                minutes: 10_080,
+                resets_at: Some(now + 5 * 24 * 60 * 60_000),
+            }],
+            updated_at: now,
+            ..Default::default()
+        }));
+        center.usage.insert(codex_key, codex);
+
+        // Claude: ahead of pace + stale refresh error (must NOT hide the error text)
+        let claude_key = Key::new(Kind::Claude, center.profile(core_accounts::DEFAULT), None);
+        let mut claude = Cached::default();
+        claude.complete(Ok(Snapshot {
+            windows: vec![Window {
+                used_percent: 82.0,
+                minutes: 300,
+                resets_at: Some(now + 4 * 60 * 60_000),
+            }],
+            updated_at: now,
+            ..Default::default()
+        }));
+        claude.complete(Err(FetchError {
+            message: "Token expired".into(),
+            unavailable: false,
+        }));
+        center.usage.insert(claude_key, claude);
+        center.identities.insert(
+            (Kind::Claude, core_accounts::DEFAULT.into()),
+            core_accounts::Identity {
+                email: Some("alice@example.com".into()),
+                plan: Some("Max".into()),
+                name: None,
+                organization: None,
+            },
+        );
+
+        // Antigravity: model groups preserved
+        let agy_key = Key::new(
+            Kind::Antigravity,
+            center.profile(core_accounts::DEFAULT),
+            None,
+        );
+        let mut agy = Cached::default();
+        agy.complete(Ok(Snapshot {
+            windows: vec![Window {
+                used_percent: 60.0,
+                minutes: 300,
+                resets_at: Some(now + 3 * 60 * 60_000),
+            }],
+            groups: vec![WindowGroup {
+                name: "Gemini".into(),
+                windows: vec![WindowGroupItem {
+                    id: "gemini-5h".into(),
+                    label: Some("Gemini 5h".into()),
+                    window: Window {
+                        used_percent: 60.0,
+                        minutes: 300,
+                        resets_at: Some(now + 3 * 60 * 60_000),
+                    },
+                }],
+            }],
+            updated_at: now,
+            ..Default::default()
+        }));
+        center.usage.insert(agy_key, agy);
+        cx.notify();
+    });
+
+    let window = open_limits_settings(cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+
+    for selector in [
+        "plan-limits-page",
+        "limits-provider-codex",
+        "limits-provider-claude",
+        "limits-provider-antigravity",
+        "limits-unmetered",
+    ] {
+        assert!(visual.debug_bounds(selector).is_some(), "{selector}");
+    }
+
+    // Verify rail summary spots Critical/Watch + error
+    let (worst, has_error) = center.read_with(visual, |c, _| c.limits_rail_summary(now));
+    assert!(worst.is_some_and(|r| r >= Risk::Watch));
+    assert!(has_error);
+
+    // Filter to At risk hides healthy Codex card
+    let view = window
+        .update(visual, |v, _, _| v.plan_limits.clone().unwrap())
+        .unwrap();
+    view.update(visual, |page, cx| {
+        page.filter = FilterMode::AtRisk;
+        cx.notify();
+    });
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("limits-provider-codex").is_none());
+    assert!(visual.debug_bounds("limits-provider-claude").is_some());
+    assert!(visual.debug_bounds("limits-provider-antigravity").is_some());
+    // Toggle back to All accounts and verify mode toggle + Open Statistics emit events
+    let show_all = visual.debug_bounds("limits-show-all");
+    assert!(
+        show_all.is_none(),
+        "At risk is non-empty so empty card is hidden"
+    );
+
+    let remaining = visual.debug_bounds("limits-display-mode-1").unwrap();
+    visual.simulate_click(remaining.center(), Default::default());
+    visual.run_until_parked();
+    window
+        .update(visual, |v, _, _| assert!(v.prefs.show_remaining_usage))
+        .unwrap();
+
+    // Open Statistics jumps straight to Section::Statistics
+    let stats_btn = visual.debug_bounds("limits-open-statistics").unwrap();
+    visual.simulate_click(stats_btn.center(), Default::default());
+    visual.run_until_parked();
+    window
+        .update(visual, |v, _, _| assert_eq!(v.section, Section::Statistics))
+        .unwrap();
+}
+
+#[test]
+fn mask_email_hides_local_part_and_handles_invalid_strings() {
+    assert_eq!(mask_email("alice@example.com"), "al•••@example.com");
+    assert_eq!(mask_email("a@b.co"), "a•••@b.co");
+    assert_eq!(mask_email("not-an-email"), "•••");
+}

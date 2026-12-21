@@ -10,6 +10,7 @@ mod model;
 mod notification_preferences;
 mod pages;
 mod palettes;
+pub(crate) mod plan_limits;
 mod preferences;
 mod skill_document;
 pub(crate) mod usage_stats;
@@ -263,6 +264,8 @@ pub(crate) struct SettingsView {
     mobile: pages::MobileState,
     /// Settings › Statistics, made the first time it opens.
     usage_stats: Option<Entity<usage_stats::UsageStats>>,
+    /// Settings › Plan limits, made the first time it opens.
+    plan_limits: Option<Entity<plan_limits::PlanLimits>>,
     _subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -419,6 +422,7 @@ impl SettingsView {
             accent_anchor: AnchorSlot::default(),
             mobile: pages::MobileState::default(),
             usage_stats: None,
+            plan_limits: None,
             _subscriptions: subscriptions,
         };
         this.watch_mobile(cx);

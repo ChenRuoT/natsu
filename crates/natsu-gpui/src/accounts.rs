@@ -174,6 +174,7 @@ pub(crate) enum AccountEvent {
     AuthStarted,
     PickerDismiss,
     Manage,
+    ViewLimits,
     Authenticated(Kind, String),
     Removing(Kind, String),
     Select {
@@ -467,6 +468,26 @@ impl Accounts {
             detail: None,
         }
     }
+    /// Read-only summary of cached quota states for the bottom-left rail badge.
+    pub(crate) fn limits_rail_summary(&self, now: i64) -> (Option<usage::forecast::Risk>, bool) {
+        let mut worst: Option<usage::forecast::Risk> = None;
+        let mut has_error = false;
+        for (key, state) in &self.usage {
+            if !key.kind.quota_probe() {
+                continue;
+            }
+            if state.error.is_some() {
+                has_error = true;
+            }
+            if let Some(snapshot) = &state.snapshot
+                && let Some(risk) = usage::forecast::worst_risk(snapshot, now)
+            {
+                worst = Some(worst.map_or(risk, |cur| cur.max(risk)));
+            }
+        }
+        (worst, has_error)
+    }
+
     pub(crate) fn retry_after_turn(&mut self, key: Key, cx: &mut Context<Self>) {
         if self
             .usage
