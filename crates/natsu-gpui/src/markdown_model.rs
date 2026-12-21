@@ -1161,18 +1161,21 @@ mod note_break_tests {
 
     #[test]
     fn codex_file_citations_become_literal_links_without_markdown_injection() {
-        let input = concat!(
-            ":codex-file-citation{path=\"C:/demo/report.docx\" purpose=\"output\"}\n\n",
-            ":codex-file-citation{path=\"C:/demo/报告.md\" purpose=\"output\"}\n\n",
-            "参考了:codex-file-citation{path=\"C:/demo/Team Notes/资料[2](final).pdf\" purpose=\"source\"}",
-            "和:codex-file-citation{path=\"C:/demo/100%20done+a.md\" purpose=\"source\"}。\n\n",
-            "[报告.md](C:/demo/报告.md)"
+        let base = if cfg!(windows) { "C:/demo" } else { "/demo" };
+        let input = format!(
+            ":codex-file-citation{{path=\"{base}/report.docx\" purpose=\"output\"}}\n\n\
+             :codex-file-citation{{path=\"{base}/报告.md\" purpose=\"output\"}}\n\n\
+             参考了:codex-file-citation{{path=\"{base}/Team Notes/资料[2](final).pdf\" purpose=\"source\"}}\
+             和:codex-file-citation{{path=\"{base}/100%20done+a.md\" purpose=\"source\"}}。\n\n\
+             [报告.md]({base}/报告.md)"
         );
-        let tree = parse_full(input);
+        let tree = parse_full(&input);
         assert_eq!(tree.blocks.len(), 4);
         assert_eq!(tree.blocks[0].range.start, 0);
         assert_eq!(tree.blocks[0].range.end, input.find("\n\n").unwrap() + 1);
 
+        let expected_report = format!("{base}/report.docx");
+        let expected_report_url = format!("natsu-literal-file:{expected_report}");
         let Block::Paragraph { runs } = &tree.blocks[0].block else {
             panic!("expected paragraph 0");
         };
@@ -1180,11 +1183,11 @@ mod note_break_tests {
         assert_eq!(runs[0].text, "report.docx");
         assert_eq!(
             runs[0].style.link.as_deref(),
-            Some("natsu-literal-file:C:/demo/report.docx")
+            Some(expected_report_url.as_str())
         );
         let (resolved, loc) =
             crate::file_editor::file_location(runs[0].style.link.as_deref().unwrap(), "/repo");
-        assert_eq!(resolved.replace('\\', "/"), "C:/demo/report.docx");
+        assert_eq!(resolved.replace('\\', "/"), expected_report);
         assert_eq!(loc, None);
 
         let Block::Paragraph { runs } = &tree.blocks[2].block else {
@@ -1194,26 +1197,27 @@ mod note_break_tests {
             runs.iter().map(|r| r.text.as_str()).collect::<String>(),
             "参考了资料[2](final).pdf和100%20done+a.md。"
         );
+        let expected_pdf_url = format!("natsu-literal-file:{base}/Team Notes/资料[2](final).pdf");
+        let expected_pct = format!("{base}/100%20done+a.md");
+        let expected_pct_url = format!("natsu-literal-file:{expected_pct}");
         let links: Vec<_> = runs
             .iter()
             .filter_map(|r| r.style.link.as_deref())
             .collect();
         assert_eq!(
             links,
-            vec![
-                "natsu-literal-file:C:/demo/Team Notes/资料[2](final).pdf",
-                "natsu-literal-file:C:/demo/100%20done+a.md",
-            ]
+            vec![expected_pdf_url.as_str(), expected_pct_url.as_str()]
         );
         let (resolved, loc) = crate::file_editor::file_location(links[1], "/repo");
-        assert_eq!(resolved.replace('\\', "/"), "C:/demo/100%20done+a.md");
+        assert_eq!(resolved.replace('\\', "/"), expected_pct);
         assert_eq!(loc, None);
 
+        let expected_md = format!("{base}/报告.md");
         let Block::Paragraph { runs } = &tree.blocks[3].block else {
             panic!("expected control markdown link");
         };
         assert_eq!(runs[0].text, "报告.md");
-        assert_eq!(runs[0].style.link.as_deref(), Some("C:/demo/报告.md"));
+        assert_eq!(runs[0].style.link.as_deref(), Some(expected_md.as_str()));
     }
 
     #[test]

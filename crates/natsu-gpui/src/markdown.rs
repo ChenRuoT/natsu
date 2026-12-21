@@ -1276,13 +1276,17 @@ mod file_link_tests {
             Some("/project/docs/src/lib.rs")
         );
         assert_eq!(runs[2].style.link.as_deref(), Some("https://example.com"));
+        let literal_path = if cfg!(windows) {
+            "C:/demo/100%20done.md"
+        } else {
+            "/demo/100%20done.md"
+        };
+        let expected_url = format!("natsu-literal-file:{literal_path}");
         let mut literal = rows(&Block::Paragraph {
             runs: vec![InlineRun {
                 text: "100%20done.md".into(),
                 style: InlineStyle {
-                    link: Some(crate::file_editor::literal_file_url(
-                        "C:/demo/100%20done.md",
-                    )),
+                    link: Some(crate::file_editor::literal_file_url(literal_path)),
                     ..Default::default()
                 },
             }],
@@ -1294,7 +1298,7 @@ mod file_link_tests {
         };
         assert_eq!(
             slashes(runs[0].style.link.as_deref()).as_deref(),
-            Some("natsu-literal-file:C:/demo/100%20done.md")
+            Some(expected_url.as_str())
         );
         assert!(local_link(runs[0].style.link.as_deref().unwrap()));
     }
