@@ -77,7 +77,7 @@ function setup() {
     store.close();
     rmSync(directory, { recursive: true, force: true });
   });
-  return { store, engine, mobile, project, session, turns, identities, directory };
+  return { store, engine, mobile, project, session, turns, identities, directory, provider };
 }
 
 const call = (method: string, params: object = {}) => ({ version: 1, id: method, method, params });
@@ -233,6 +233,106 @@ describe("what a directly paired phone reads", () => {
       "Device revoked or not paired",
     );
     turns[0].finish();
+  });
+});
+
+describe("continuing work from a directly paired phone", () => {
+  const bound = async () => {
+    const context = setup();
+    context.mobile.bind({
+      engine: context.engine,
+      providers: ["codex"],
+      models: async () => ({
+        models: { codex: [{ id: "codex:gpt-test", harness: "codex", name: "GPT Test", settings: [] }] },
+        errors: {},
+      }) as never,
+    });
+    const paired = await pair(context.mobile);
+    const send = (method: string, params: object, id = method) =>
+      context.mobile.request(paired.peer, { version: 1, id, method, params });
+    return { ...context, ...paired, send };
+  };
+
+  it("needs a command ID for anything that changes the host", async () => {
+    const { mobile, peer, session } = await bound();
+    await expect(
+      mobile.request(peer, { version: 1, method: "conversation.send", params: { conversationId: session, text: "x" } }),
+    ).rejects.toThrow("Missing command ID");
+  });
+
+  it("sends once per command ID, even when the phone retries after a lost reply", async () => {
+    const { send, session, turns, store } = await bound();
+    await send("conversation.send", { conversationId: session, text: "Run the tests" }, "c1");
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    await send("conversation.send", { conversationId: session, text: "Run the tests" }, "c1");
+    const users = store.session(session).session.blocks.filter((block) => block.role === "user");
+    expect(users).toHaveLength(1);
+    expect(turns[0].input.text).toBe("Run the tests");
+    turns[0].finish();
+  });
+
+  it("starts a session with the phone's pick, or the project's latest, and an attachment", async () => {
+    const { send, project, turns, store } = await bound();
+    const started = (await send(
+      "session.start",
+      {
+        projectId: project.id,
+        text: "Describe this",
+        attachments: [{ name: "note.txt", mimeType: "text/plain", data: Buffer.from("hello").toString("base64") }],
+      },
+      "s1",
+    )) as { sessionId: string };
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    const value = store.session(started.sessionId);
+    // The project's existing session ran codex:test in supervised mode.
+    expect(value.session).toMatchObject({ harness: "codex", model: "codex:test", runtimeMode: "supervised" });
+    expect(turns[0].input.attachments).toEqual([expect.objectContaining({ name: "note.txt", size: 5 })]);
+    const again = (await send("session.start", { projectId: project.id, text: "Describe this",
+      attachments: [{ name: "note.txt", mimeType: "text/plain", data: Buffer.from("hello").toString("base64") }] }, "s1")) as { sessionId: string };
+    expect(again.sessionId).toBe(started.sessionId);
+    turns[0].finish();
+  });
+
+  it("answers only the question it shows and stops only the turn that runs", async () => {
+    const { send, session, turns, store, provider } = await bound();
+    // Nothing runs yet: a Stop is a no-op, not an error.
+    await expect(send("session.cancel", { conversationId: session }, "stop0")).resolves.toBeNull();
+    await send("conversation.send", { conversationId: session, text: "Pick one" }, "c1");
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    turns[0].input.onEvent({
+      type: "question.asked",
+      requestId: 7,
+      title: "Which?",
+      questions: [{ id: "q", prompt: "Which?", multiSelect: false, allowCustom: false, options: [{ id: "a", label: "A" }] }],
+    } as never);
+    await vi.waitFor(() => expect(store.session(session).session.pendingQuestion).toBeTruthy());
+    await expect(
+      send("session.answerQuestion", { conversationId: session, requestId: 6, reply: { kind: "skipped" } }, "a0"),
+    ).rejects.toThrow("already answered");
+    await send("session.answerQuestion", { conversationId: session, requestId: 7, reply: { kind: "answered", answers: { q: ["A"] } } }, "a1");
+    expect(provider.answer).toHaveBeenCalledWith(session, 7, { kind: "answered", answers: { q: ["A"] } });
+    await expect(
+      send("session.cancel", { conversationId: session, runId: "an-earlier-turn" }, "stop1"),
+    ).resolves.toBeNull();
+    expect(provider.cancel).not.toHaveBeenCalled();
+    await send("session.cancel", { conversationId: session }, "stop2");
+    await vi.waitFor(() => expect(provider.cancel).toHaveBeenCalled());
+  });
+
+  it("offers the host's models and keeps a host session's provider", async () => {
+    const { send, session, project } = await bound();
+    const catalog = (await send("models.list", { projectId: project.id })) as {
+      harnesses: Array<{ id: string }>;
+      models: Array<{ id: string }>;
+      current: { harness: string; model: string };
+    };
+    expect(catalog.harnesses.map((entry) => entry.id)).toEqual(["codex"]);
+    expect(catalog.models.map((entry) => entry.id)).toEqual(["codex:gpt-test"]);
+    expect(catalog.current).toMatchObject({ harness: "codex", model: "codex:test" });
+    await expect(
+      send("session.configure", { conversationId: session, harness: "claude", model: "claude:x" }, "cfg0"),
+    ).rejects.toThrow("keeps its provider");
+    await send("session.configure", { conversationId: session, model: "codex:gpt-test", runtimeMode: "full-access" }, "cfg1");
   });
 });
 

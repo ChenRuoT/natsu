@@ -198,6 +198,7 @@ export function createHostServer(
     }
     return catalog;
   };
+  mobile?.host.bind({ engine, providers, models });
   return createServer(
     { requestTimeout: 20_000, headersTimeout: 10_000, maxHeaderSize: 8192 },
     async (request, response) => {
