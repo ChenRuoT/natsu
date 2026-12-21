@@ -6,7 +6,12 @@ import {
   verify,
 } from "node:crypto";
 import { hostname } from "node:os";
-import type { HostSession } from "../src/features/connections/model/protocol";
+import { statSync } from "node:fs";
+import type {
+  HostModelCatalog,
+  HostSession,
+  RemoteProvider,
+} from "../src/features/connections/model/protocol";
 import { mobileTranscript } from "../src/features/mobile/model/mobileTranscript";
 import {
   turnsBefore,
@@ -16,12 +21,27 @@ import {
 } from "../src/features/mobile/model/mobileWatch";
 import { resolveModel } from "../src/features/sessions/model/models";
 import {
+  HARNESS_TITLE,
+  RUNTIME_MODES,
+  RUNTIME_MODE_HINT,
+  RUNTIME_MODE_LABEL,
   hasPendingApproval,
   sessionDisplayTitle,
   type HarnessId,
+  type RuntimeMode,
 } from "../src/features/sessions/model/session";
 import { mobileUsageLimit } from "../src/features/sessions/model/usageLimit";
 import type { HostStore } from "./store";
+import type { HostEngine } from "./engine";
+import { MAX_REMOTE_ATTACHMENT_BYTES, attachmentPath, writeAttachmentChunk } from "./attachments";
+
+/** What a phone's commands run on: the host's engine and its providers. */
+export type MobileRuntime = {
+  engine: HostEngine;
+  providers: RemoteProvider[];
+  models: (projectId?: string) => Promise<HostModelCatalog>;
+};
+const ATTACHMENT_CHUNK = 384 * 1024;
 
 /**
  * Direct phone access to this host (Natsu Mesh, #190). A thin Rust relay
@@ -128,6 +148,7 @@ function text(value: unknown, max = 256): string | undefined {
 
 export class HostMobile {
   private watches = new Map<string, Watch>();
+  private runtime?: MobileRuntime;
   private unsubscribe: () => void;
 
   constructor(
@@ -145,6 +166,11 @@ export class HostMobile {
     };
     store.saved.add(listener);
     this.unsubscribe = () => store.saved.delete(listener);
+  }
+
+  /** Lets phones send, start, answer and stop (#191); without it they only read. */
+  bind(runtime: MobileRuntime) {
+    this.runtime = runtime;
   }
 
   close() {
@@ -329,6 +355,18 @@ export class HostMobile {
         return this.read(String(params.conversationId ?? ""));
       case "conversation.older":
         return this.older(params);
+      case "models.list":
+        return this.models(params);
+      case "conversation.send":
+      case "session.start":
+      case "session.configure":
+      case "session.cancel":
+      case "session.answerQuestion": {
+        const id = text(request.id, 128);
+        if (!id) throw new Error("Missing command ID");
+        // One namespace per phone, so two phones' command IDs never collide.
+        return this.mutate(method, params, `mobile:${device.id}:${id}`);
+      }
       default:
         throw new Error("Unsupported mobile operation");
     }
@@ -487,6 +525,205 @@ export class HostMobile {
       return [page.start, page.end];
     });
     return { turns: conversation.turns, older };
+  }
+
+  // MARK: commands
+
+  private engine(): MobileRuntime {
+    if (!this.runtime) throw new Error("Unsupported mobile operation");
+    return this.runtime;
+  }
+
+  private async mutate(method: string, params: Record<string, unknown>, commandId: string) {
+    const { engine } = this.engine();
+    switch (method) {
+      case "conversation.send": {
+        const sessionId = this.session(String(params.conversationId ?? "")).session.id;
+        engine.command({
+          type: "send",
+          commandId,
+          sessionId,
+          text: typeof params.text === "string" ? params.text : "",
+          ...this.attachments(params.attachments, commandId),
+        });
+        return null;
+      }
+      case "session.start": {
+        const choice = await this.choice(String(params.projectId ?? ""), undefined, params);
+        const { sessionId } = engine.command({
+          type: "create",
+          commandId: `${commandId}:create`,
+          projectId: String(params.projectId ?? ""),
+          harness: choice.harness,
+          model: choice.model,
+          modelSettings: choice.modelSettings,
+          runtimeMode: choice.runtimeMode,
+        });
+        engine.command({
+          type: "send",
+          commandId: `${commandId}:send`,
+          sessionId,
+          text: typeof params.text === "string" ? params.text : "",
+          ...this.attachments(params.attachments, commandId),
+        });
+        return { sessionId };
+      }
+      case "session.configure": {
+        const value = this.session(String(params.conversationId ?? ""));
+        if (params.harness !== undefined && params.harness !== value.session.harness)
+          throw new Error("A host session keeps its provider; start a new session to switch");
+        const choice = await this.choice(value.projectId, value, params);
+        engine.command({
+          type: "configure",
+          commandId,
+          sessionId: value.session.id,
+          model: choice.model,
+          modelSettings: choice.modelSettings,
+          runtimeMode: choice.runtimeMode,
+        });
+        return null;
+      }
+      case "session.cancel": {
+        const value = this.session(String(params.conversationId ?? ""));
+        // The turn the phone saw, when it says; a Stop never ends a later turn.
+        const runId = text(params.runId) ?? value.runId;
+        if (value.status !== "running" || !runId || runId !== value.runId) return null;
+        engine.command({ type: "cancel", commandId, sessionId: value.session.id, runId });
+        return null;
+      }
+      case "session.answerQuestion": {
+        const value = this.session(String(params.conversationId ?? ""));
+        const question = value.session.pendingQuestion;
+        if (!question || question.requestId !== params.requestId || !value.runId)
+          throw new Error("This question was already answered");
+        engine.command({
+          type: "answer",
+          commandId,
+          sessionId: value.session.id,
+          runId: value.runId,
+          requestId: question.requestId,
+          reply: params.reply,
+        });
+        return null;
+      }
+    }
+    throw new Error("Unsupported mobile operation");
+  }
+
+  /**
+   * The phone's inline attachments as host uploads. IDs come from the command,
+   * so a retried command rewrites the same files byte for byte.
+   */
+  private attachments(value: unknown, commandId: string) {
+    if (value === undefined) return {};
+    if (!Array.isArray(value) || value.length > 20) throw new Error("Invalid attachments");
+    const attachments = value.map((entry, index) => {
+      const item = record(entry);
+      const name = text(item.name, 255);
+      const mimeType = text(item.mimeType, 128);
+      if (!name || !mimeType || typeof item.data !== "string")
+        throw new Error("Invalid attachment");
+      const bytes = Buffer.from(item.data, "base64");
+      if (bytes.length > MAX_REMOTE_ATTACHMENT_BYTES) throw new Error("Attachment is too large");
+      const hash = createHash("sha256").update(`${commandId}:${index}`).digest("hex");
+      const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+      let written = 0;
+      try {
+        written = statSync(attachmentPath(this.store, id)).size;
+      } catch {
+        /* not uploaded yet */
+      }
+      if (written !== bytes.length)
+        for (let offset = 0; offset < bytes.length || offset === 0; offset += ATTACHMENT_CHUNK) {
+          writeAttachmentChunk(this.store, {
+            id,
+            offset,
+            size: bytes.length,
+            data: bytes.subarray(offset, offset + ATTACHMENT_CHUNK).toString("base64"),
+          });
+          if (bytes.length === 0) break;
+        }
+      const kind = mimeType.startsWith("image/")
+        ? "image"
+        : mimeType.startsWith("audio/")
+          ? "audio"
+          : "file";
+      return { id, name, mimeType, kind, size: bytes.length };
+    });
+    return attachments.length ? { attachments } : {};
+  }
+
+  /**
+   * What a session runs with: the phone's pick where it gave one, else the
+   * session's own, else the project's latest session's, else the first model
+   * of the first provider the host has.
+   */
+  private async choice(
+    projectId: string,
+    current: HostSession | undefined,
+    params: Record<string, unknown>,
+  ): Promise<{ harness: RemoteProvider; model: string; modelSettings: Record<string, string>; runtimeMode: RuntimeMode }> {
+    const { providers, models } = this.engine();
+    this.store.project(projectId);
+    const base =
+      current?.session ??
+      this.store.summaries(projectId).find((summary) => !summary.draft && summary.model);
+    const catalog = await models(projectId).catch(() => ({ models: {}, errors: {} }) as HostModelCatalog);
+    const harness = (
+      providers.includes(params.harness as RemoteProvider)
+        ? params.harness
+        : base && providers.includes(base.harness as RemoteProvider)
+          ? base.harness
+          : providers[0]
+    ) as RemoteProvider | undefined;
+    if (!harness) throw new Error("No provider is installed on this host");
+    const model =
+      text(params.model, 200) ??
+      (base?.harness === harness ? base.model : undefined) ??
+      catalog.models[harness]?.[0]?.id;
+    if (!model) throw new Error(`No ${HARNESS_TITLE[harness as HarnessId] ?? harness} model is available on this host`);
+    const settings = record(params.modelSettings);
+    const modelSettings = Object.fromEntries(
+      Object.entries(
+        Object.keys(settings).length
+          ? settings
+          : ((current?.session.modelSettings as Record<string, unknown> | undefined) ?? {}),
+      ).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+    );
+    const runtimeMode = (
+      RUNTIME_MODES.includes(params.runtimeMode as RuntimeMode)
+        ? params.runtimeMode
+        : (base?.runtimeMode ?? "supervised")
+    ) as RuntimeMode;
+    return { harness, model, modelSettings, runtimeMode };
+  }
+
+  /** The phone's model sheet for a conversation, or a new session in a project. */
+  private async models(params: Record<string, unknown>) {
+    const { providers, models } = this.engine();
+    const conversation = text(params.conversationId);
+    const current = conversation ? this.session(conversation) : undefined;
+    const projectId = current?.projectId ?? String(params.projectId ?? "");
+    const catalog = await models(projectId);
+    const choice = await this.choice(projectId, current, {});
+    return {
+      harnesses: providers.map((id) => ({ id, label: HARNESS_TITLE[id as HarnessId] ?? id })),
+      models: providers.flatMap((harness) =>
+        (catalog.models[harness] ?? []).map((entry) => ({
+          id: entry.id,
+          harness,
+          name: entry.name,
+          provider: entry.provider?.name,
+          settings: entry.settings ?? [],
+        })),
+      ),
+      runtimeModes: RUNTIME_MODES.map((id) => ({
+        id,
+        label: RUNTIME_MODE_LABEL[id],
+        hint: RUNTIME_MODE_HINT[id],
+      })),
+      current: choice,
+    };
   }
 
   // MARK: watches

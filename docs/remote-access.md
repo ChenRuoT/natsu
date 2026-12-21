@@ -90,7 +90,7 @@ On Windows, the launcher is `%USERPROFILE%\.natsu-host\bin\natsu-host.cmd`. The 
 
 ## Direct phone access (preview, Natsu Mesh)
 
-A phone can pair with a host directly and follow its sessions while no desktop is running ([#190](https://github.com/ChenRuoT/natsu/issues/190), part of the [Natsu Mesh epic](https://github.com/ChenRuoT/natsu/issues/189)). This preview is read-only: the phone lists the host's projects and sessions, reads a conversation and watches a running turn. Sending, answering and stopping come in [#191](https://github.com/ChenRuoT/natsu/issues/191).
+A phone can pair with a host directly and follow its sessions while no desktop is running ([#190](https://github.com/ChenRuoT/natsu/issues/190), part of the [Natsu Mesh epic](https://github.com/ChenRuoT/natsu/issues/189)). The phone lists the host's projects and sessions, reads a conversation and watches a running turn. It can also send a follow-up (with attachments), start a session in one of the host's projects, change the model and permission mode, answer the agent's question and stop the running turn ([#191](https://github.com/ChenRuoT/natsu/issues/191)). Each change runs once per phone command ID, so a retry after a lost reply never repeats it. Approvals from the phone and notifications come later ([#192](https://github.com/ChenRuoT/natsu/issues/192), [#193](https://github.com/ChenRuoT/natsu/issues/193)).
 
 ```sh
 natsu-host mobile enable --listen 100.101.102.103      # e.g. the host's Tailscale IP; UDP 38416 by default
