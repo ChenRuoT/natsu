@@ -298,6 +298,22 @@ pub(super) fn tooltip_row(
         .into_any_element()
 }
 
+/// The colour of the `index`-th line of a chart that compares things. The
+/// brand's two, then three that stay apart from them and from each other with
+/// any colour vision, on both themes, and are not a status colour. More lines
+/// than that are grey and rest on their marks.
+pub(super) fn series_color(index: usize) -> Hsla {
+    let (light, dark) = match index {
+        0 => return crate::swarm::glacier(1.),
+        1 => return crate::swarm::mist(1.),
+        2 => (0xa454d7, 0xa377d3),
+        3 => (0x628202, 0x8dab54),
+        4 => (0x2c518e, 0x2564e0),
+        _ => return content(0.5),
+    };
+    gpui::rgb(if is_light() { light } else { dark }).into()
+}
+
 /// A horizontal gridline with its value on the left; the baseline is stronger.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_tick(

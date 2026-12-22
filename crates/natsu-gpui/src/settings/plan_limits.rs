@@ -3,9 +3,11 @@
 //! drawn with the parts Statistics uses. Reads only the shared `Accounts`
 //! cache unless the user explicitly clicks Refresh.
 mod burndown;
+mod plot;
 mod table;
 #[cfg(test)]
 mod tests;
+mod trend;
 pub(crate) mod widgets;
 
 use crate::{
@@ -111,6 +113,12 @@ pub(crate) struct PlanLimits {
     last_sample_revision: u64,
     history_loading: bool,
     history_reload_queued: bool,
+    /// Which windows the trend shows; the long ones until one is picked.
+    trend_span: Option<trend::Span>,
+    trend_focus: Option<String>,
+    trend_hover: Option<f32>,
+    trend_colors: HashMap<String, usize>,
+    trend_slot: AnchorSlot,
     frame: AnchorSlot,
     _clock: Task<()>,
     _accounts_obs: Option<Subscription>,
@@ -161,6 +169,11 @@ impl PlanLimits {
             last_sample_revision: initial_rev,
             history_loading: false,
             history_reload_queued: false,
+            trend_span: None,
+            trend_focus: None,
+            trend_hover: None,
+            trend_colors: HashMap::new(),
+            trend_slot: AnchorSlot::default(),
             frame: AnchorSlot::default(),
             _clock: clock,
             _accounts_obs: accounts_obs,
@@ -634,6 +647,16 @@ impl Render for PlanLimits {
         let (entries, overview) = self.collect_entries(now, cx);
         let any_fetching = entries.iter().any(|e| e.state.fetching);
         let at_risk = self.filter == FilterMode::AtRisk;
+        let mut series = self.trend_series(&entries, now);
+        if at_risk {
+            let calm: HashSet<_> = entries
+                .iter()
+                .filter(|entry| !entry.needs_attention)
+                .map(|entry| (entry.kind, entry.id.clone()))
+                .collect();
+            series.retain(|s| !calm.contains(&s.account()));
+        }
+        let trend = self.trend(series, now, cx);
 
         // Providers in `Kind::ALL` order; one with nothing to show on any of
         // its accounts goes to the quiet list below the table.
@@ -664,12 +687,25 @@ impl Render for PlanLimits {
             .child(self.toolbar(any_fetching, cx))
             .child(self.overview_tiles(&overview, now))
             .child(self.updated_line(&overview, any_fetching, now))
+            .children(trend)
             .child(windows)
             .when(!at_risk && !idle.is_empty(), |d| {
                 d.child(self.idle_section(idle, cx))
             })
             .child(self.unmetered_section(cx))
     }
+}
+
+/// The summary windows that no group repeats. They are the tightest of the
+/// groups, so an equal one would only show the same quota twice.
+fn summary_windows(snapshot: &usage::Snapshot) -> impl Iterator<Item = &usage::Window> {
+    snapshot.windows.iter().filter(|w| {
+        !snapshot
+            .groups
+            .iter()
+            .flat_map(|g| &g.windows)
+            .any(|item| item.window == **w)
+    })
 }
 
 fn mask_email(email: &str) -> String {

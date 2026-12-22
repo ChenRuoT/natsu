@@ -447,16 +447,7 @@ impl PlanLimits {
         if let Some(snapshot) = snapshot {
             let (provider, billing) = (entry.kind.id(), entry.key.billing.as_str());
             let updated_at = snapshot.updated_at;
-            // The summary windows are the tightest of the groups, so they
-            // would only repeat rows the groups already have.
-            let repeated = |w: &usage::Window| {
-                snapshot
-                    .groups
-                    .iter()
-                    .flat_map(|g| &g.windows)
-                    .any(|item| item.window == *w)
-            };
-            for w in snapshot.windows.iter().filter(|w| !repeated(w)) {
+            for w in super::summary_windows(snapshot) {
                 let key = QuotaSampleKey::summary(provider, &entry.id, billing, w.minutes);
                 let title = window_title(w.minutes, None);
                 rows.push(self.window_row(key, title, w, updated_at, now, cx));

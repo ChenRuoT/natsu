@@ -33,7 +33,8 @@ fn open_limits_settings(cx: &mut TestAppContext) -> WindowHandle<SettingsView> {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(0.), px(0.)),
-                    size(px(1200.), px(900.)),
+                    // Tall enough to click every row without scrolling.
+                    size(px(1200.), px(1800.)),
                 ))),
                 ..Default::default()
             },
@@ -360,6 +361,18 @@ fn expanding_window_loads_burndown_curve_and_degrades_gracefully(cx: &mut TestAp
     let window = open_limits_settings(cx);
     let visual = &mut VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked();
+
+    // Both quotas are in the shared chart, one length of window at a time.
+    assert!(visual.debug_bounds("limits-trend-chart").is_some());
+    assert!(visual.debug_bounds("limits-trend-series-0").is_some());
+    assert!(visual.debug_bounds("limits-trend-series-1").is_none());
+    let short = visual.debug_bounds("limits-trend-span-1").unwrap();
+    visual.simulate_click(short.center(), Default::default());
+    visual.run_until_parked();
+    let line = visual.debug_bounds("limits-trend-series-0").unwrap();
+    visual.simulate_click(line.center(), Default::default());
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("limits-trend-chart").is_some());
 
     // Expand Claude 5h row -> renders burndown panel + chart canvas.
     let claude_row = visual

@@ -3,110 +3,32 @@
 //! line in the risk's colour over a shaded stretch from now to the reset.
 use super::{
     PlanLimits,
+    plot::{LEFT, RIGHT, dash, display_value, dot, line, stroke_mark, time_axis, trace},
     widgets::{critical_color, format_clock_time, rate_text, risk_bar_color},
 };
 use crate::{
-    settings::charts::{
-        Align, limited_slope, measure, paint_text, paint_tick, tooltip, tooltip_row,
-    },
+    settings::charts::{Align, measure, paint_text, paint_tick, tooltip, tooltip_row},
     theme::*,
 };
-use chrono::{Duration, Local, NaiveDateTime, NaiveTime, TimeZone};
 use gpui::{
     AnyElement, App, Bounds, Context, Div, FontWeight, Hsla, MouseMoveEvent, PathBuilder, Pixels,
     Point, Role, SharedString, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::{
-    i18n::{locale, tr, tr_fmt},
+    i18n::{tr, tr_fmt},
     usage::{
         QuotaSampleKey,
         forecast::{BurndownCurve, BurndownPoint, ForecastSource, WindowForecast},
-        statistics::Format,
     },
 };
 
-/// Plot geometry; the left edge and the axis match Statistics' trend.
-const LEFT: f32 = 44.;
-const RIGHT: f32 = 12.;
+/// Plot geometry below the shared left and right edges.
 const TOP: f32 = 24.;
 const BOTTOM: f32 = 168.;
 const HEIGHT: f32 = 190.;
 
 fn measured() -> Hsla {
     crate::swarm::glacier(1.)
-}
-
-fn dash(
-    from: Point<Pixels>,
-    to: Point<Pixels>,
-    (on, off): (f32, f32),
-    width: f32,
-    color: Hsla,
-    window: &mut Window,
-) {
-    let mut path = PathBuilder::stroke(px(width)).dash_array(&[px(on), px(off)]);
-    path.move_to(from);
-    path.line_to(to);
-    if let Ok(path) = path.build() {
-        window.paint_path(path, color);
-    }
-}
-
-/// A point on the curve, ringed with the page's colour as Statistics' are.
-fn dot(center: Point<Pixels>, radius: f32, color: Hsla, window: &mut Window) {
-    window.paint_quad(
-        fill(
-            Bounds::new(
-                center - point(px(radius), px(radius)),
-                size(px(radius * 2.), px(radius * 2.)),
-            ),
-            color,
-        )
-        .corner_radii(px(radius))
-        .border_widths(px(1.5))
-        .border_color(background_base()),
-    );
-}
-
-fn display_value(used_percent: f64, show_remaining: bool) -> f64 {
-    let used = used_percent.clamp(0., 100.);
-    if show_remaining { 100. - used } else { used }
-}
-
-/// Round local times between `start` and `end`, about `most` of them, with
-/// whether they are whole days.
-fn time_ticks(start: i64, end: i64, most: usize) -> (Vec<i64>, bool) {
-    let hours = ((end - start).max(1) as f64 / 3_600_000.).max(1.);
-    let step = [1i64, 2, 3, 6, 12, 24, 48, 72, 120, 168, 240]
-        .into_iter()
-        .find(|step| hours / *step as f64 <= most.max(1) as f64)
-        .unwrap_or(720);
-    let Some(first) = Local.timestamp_millis_opt(start).earliest() else {
-        return (Vec::new(), false);
-    };
-    let mut at = first.naive_local().date().and_time(NaiveTime::MIN);
-    let mut ticks = Vec::new();
-    while ticks.len() < 64 {
-        if let Some(ms) = Local.from_local_datetime(&at).earliest() {
-            let ms = ms.timestamp_millis();
-            if ms >= end {
-                break;
-            }
-            if ms > start {
-                ticks.push(ms);
-            }
-        }
-        at += Duration::hours(step);
-    }
-    (ticks, step >= 24)
-}
-
-fn local(at: i64) -> NaiveDateTime {
-    Local
-        .timestamp_millis_opt(at)
-        .earliest()
-        .map(|time| time.naive_local())
-        .unwrap_or_default()
 }
 
 /// The figures under the pointer at `frac` of the window.
@@ -169,7 +91,7 @@ impl Plot {
         };
         let at = |x: f32, y: f32| origin + point(px(x), px(y));
         let spot = |p: &BurndownPoint| at(x(p.at_ms), y(p.used_percent));
-        let muted = content(0.45);
+
         let now_x = x(curve.now_ms);
 
         // Everything after now is a projection.
@@ -245,37 +167,14 @@ impl Plot {
             );
         }
 
-        let format = Format::new(locale());
-        let most = ((right - LEFT) / 64.) as usize;
-        let (ticks, days) = time_ticks(curve.window_start_ms, curve.window_end_ms, most.min(8));
-        for ms in ticks {
-            let time = local(ms);
-            let text = if !days {
-                format.clock(time)
-            } else if span <= 8. * 86_400_000. {
-                format.weekday(time)
-            } else {
-                format.day(time)
-            };
-            let half = measure(&text, 10., window) / 2.;
-            let tick_x = x(ms);
-            if tick_x - half < LEFT || tick_x + half > right {
-                continue;
-            }
-            window.paint_quad(fill(
-                Bounds::new(at(tick_x - 0.5, BOTTOM), size(px(1.), px(3.))),
-                content(0.15),
-            ));
-            paint_text(
-                &text,
-                at(tick_x, HEIGHT - 9.),
-                Align::Middle,
-                10.,
-                muted,
-                window,
-                cx,
-            );
-        }
+        time_axis(
+            origin,
+            (curve.window_start_ms, curve.window_end_ms),
+            right,
+            BOTTOM,
+            window,
+            cx,
+        );
 
         if let Some(frac) = self.hover {
             let hover_x = LEFT + frac.clamp(0., 1.) * (right - LEFT);
@@ -335,44 +234,18 @@ impl Plot {
         let (Some(first), Some(last)) = (points.first(), points.last()) else {
             return;
         };
-        let slope = |a: &(f32, f32), b: &(f32, f32)| {
-            let run = b.0 - a.0;
-            (run > 0.01).then(|| f64::from((b.1 - a.1) / run))
-        };
-        let tangents: Vec<f32> = (0..points.len())
-            .map(|i| {
-                let before = i.checked_sub(1).and_then(|p| slope(&points[p], &points[i]));
-                let after = points.get(i + 1).and_then(|next| slope(&points[i], next));
-                limited_slope(before, after) as f32
-            })
-            .collect();
-        let trace = |path: &mut PathBuilder| {
-            for i in 1..points.len() {
-                let (a, b) = (points[i - 1], points[i]);
-                let third = (b.0 - a.0) / 3.;
-                path.cubic_bezier_to(
-                    at(b.0, b.1),
-                    at(a.0 + third, a.1 + tangents[i - 1] * third),
-                    at(b.0 - third, b.1 - tangents[i] * third),
-                );
-            }
-        };
+        let origin = at(0., 0.);
         if points.len() > 1 {
             let mut area = PathBuilder::fill();
             area.move_to(at(first.0, BOTTOM));
             area.line_to(at(first.0, first.1));
-            trace(&mut area);
+            trace(&mut area, origin, &points);
             area.line_to(at(last.0, BOTTOM));
             area.close();
             if let Ok(area) = area.build() {
                 window.paint_path(area, measured().opacity(0.12));
             }
-            let mut line = PathBuilder::stroke(px(2.));
-            line.move_to(at(first.0, first.1));
-            trace(&mut line);
-            if let Ok(line) = line.build() {
-                window.paint_path(line, measured());
-            }
+            line(origin, &points, 2., measured(), window);
         }
         // Newest first; a sample that would touch the last mark is left to the line.
         let mut edge = f32::INFINITY;
@@ -382,29 +255,6 @@ impl Plot {
                 edge = p.0;
             }
         }
-    }
-}
-
-/// A short stretch of a line, for the legend and the readout.
-fn stroke_mark(color: Hsla, dashed: bool) -> AnyElement {
-    let bar = |width: f32| {
-        div()
-            .w(px(width))
-            .h(px(2.))
-            .flex_shrink_0()
-            .rounded_full()
-            .bg(color)
-    };
-    if dashed {
-        div()
-            .flex()
-            .flex_shrink_0()
-            .gap(px(2.))
-            .child(bar(4.))
-            .child(bar(4.))
-            .into_any_element()
-    } else {
-        bar(10.).into_any_element()
     }
 }
 
