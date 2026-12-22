@@ -83,6 +83,9 @@ export function markViewing(sessionId: string) {
   };
 }
 
+/** Whether a session's screen is up. */
+export const isViewing = (sessionId: string) => viewing.has(sessionId);
+
 /** Takes a session off the finished shelf, as it's opened or put away. */
 export function dismissFinished(sessionId: string) {
   if (!activity.finished.some((entry) => entry.session.id === sessionId)) return;

@@ -11,7 +11,10 @@ const state = vi.hoisted(() => ({
   os: "android",
   appState: "active",
   paired: true,
+  pairing: { desktop: { fingerprint: "desktop" } },
   enabled: true,
+  response: null as object | null,
+  presented: [] as { request: { identifier: string; content: { data: object } } }[],
   push: false,
   sessions: [] as { id: string; projectId: string; busy: boolean; waiting: string | null }[],
   settings: { status: "undetermined", canAskAgain: true } as {
@@ -27,10 +30,17 @@ const state = vi.hoisted(() => ({
   schedule: vi.fn(),
   pushToken: vi.fn(),
   command: vi.fn(),
+  switchTo: vi.fn(),
+  dismiss: vi.fn(),
+  clearResponse: vi.fn(),
+  navigate: vi.fn(),
+  alert: vi.fn(),
+  stored: new Map<string, string>(),
 }));
 
 vi.mock("react-native", () => ({
   Platform: { get OS() { return state.os; } },
+  Alert: { alert: state.alert },
   AppState: {
     get currentState() { return state.appState; },
     addEventListener: (_event: string, listener: (next: string) => void) => {
@@ -46,25 +56,41 @@ vi.mock("expo-notifications", () => ({
   setNotificationChannelAsync: state.setChannel,
   scheduleNotificationAsync: state.schedule,
   getExpoPushTokenAsync: state.pushToken,
-  useLastNotificationResponse: () => null,
+  useLastNotificationResponse: () => state.response,
+  clearLastNotificationResponseAsync: state.clearResponse,
+  getPresentedNotificationsAsync: async () => state.presented,
+  dismissNotificationAsync: state.dismiss,
   DEFAULT_ACTION_IDENTIFIER: "default",
   AndroidImportance: { DEFAULT: 3 },
   IosAuthorizationStatus: { NOT_DETERMINED: 0 },
 }));
-vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
+vi.mock("expo-router", () => ({
+  router: {
+    push: (to: object) => state.navigate("push", to),
+    replace: (to: string) => state.navigate("replace", to),
+  },
+}));
+vi.mock("expo-sqlite/kv-store", () => ({
+  default: {
+    getItemSync: (key: string) => state.stored.get(key) ?? null,
+    setItem: async (key: string, value: string) => void state.stored.set(key, value),
+  },
+}));
 vi.mock("expo-constants", () => ({
   default: { expoConfig: { extra: { eas: { projectId: "project-id" } } } },
 }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({
-    pairing: state.paired ? "desktop" : null,
+    pairing: state.paired ? state.pairing : null,
+    pairings: [{ fingerprint: "desktop" }, { fingerprint: "host" }],
+    switchTo: state.switchTo,
     connected: state.paired,
     catalog: { sessions: state.sessions, projects: [], push: state.push },
     command: state.command,
   }),
 }));
-vi.mock("@/features/settings/notifications", () => ({
-  NOTIFICATION_CATEGORIES: [{ id: "agentFinished" }, { id: "monoMessages" }],
+vi.mock("@/features/settings/notifications", async (importOriginal) => ({
+  ...await importOriginal<object>(),
   useNotificationPreferences: () => ({ enabled: () => state.enabled }),
 }));
 
@@ -83,6 +109,11 @@ beforeEach(() => {
   state.enabled = true;
   state.push = false;
   state.sessions = [];
+  state.response = null;
+  state.presented = [];
+  state.clearResponse.mockResolvedValue(undefined);
+  state.switchTo.mockResolvedValue(undefined);
+  state.dismiss.mockResolvedValue(undefined);
   state.settings = { status: "undetermined", canAskAgain: true };
   state.getPermissions.mockImplementation(async () => state.settings);
   state.requestPermissions.mockResolvedValue({ status: "granted" });
@@ -178,7 +209,9 @@ it("registers its push token and turned-off categories with a desktop that pushe
   expect(state.pushToken).toHaveBeenCalledWith({ projectId: "project-id" });
   expect(state.command).toHaveBeenCalledWith("device.push", {
     token: "ExponentPushToken[phone]",
-    disabled: ["agentFinished", "monoMessages"],
+    // An older desktop knows approvals and questions as one, "agentInput".
+    disabled: ["agentApproval", "agentQuestion", "agentFinished", "monoMessages", "agentInput"],
+    locale: "en",
   });
 });
 
@@ -192,7 +225,7 @@ it("tells a pushing desktop it can't notify without permission", async () => {
   state.sessions = [{ ...state.sessions[0], busy: false }];
   await render();
   expect(state.pushToken).not.toHaveBeenCalled();
-  expect(state.command).toHaveBeenCalledWith("device.push", { token: null, disabled: [] });
+  expect(state.command).toHaveBeenCalledWith("device.push", { token: null, disabled: [], locale: "en" });
 });
 
 it("keeps local alerts on Android, which has no push credentials yet", async () => {
@@ -230,8 +263,125 @@ it("retries a push token that failed to come, and posts its own alerts meanwhile
     expect(state.command).toHaveBeenCalledWith("device.push", {
       token: "ExponentPushToken[phone]",
       disabled: [],
+      locale: "en",
     });
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("labels its own approval and question alerts apart", async () => {
+  state.sessions = [{ id: "session", projectId: "project", busy: true, waiting: null }];
+  await render();
+  state.appState = "background";
+  for (const [waiting, category, body] of [
+    ["approval", "agentApproval", "Needs your approval"],
+    ["question", "agentQuestion", "Has a question for you"],
+  ]) {
+    state.sessions = [{ ...state.sessions[0], waiting }];
+    await render();
+    expect(state.schedule).toHaveBeenLastCalledWith(expect.objectContaining({
+      content: expect.objectContaining({
+        body,
+        data: { projectId: "project", sessionId: "session", category, computer: "desktop" },
+      }),
+    }));
+  }
+});
+
+const tap = (data: object) => {
+  state.response = {
+    actionIdentifier: "default",
+    notification: { request: { content: { data } } },
+  };
+  return render();
+};
+const session = {
+  pathname: "/project/[projectId]/session/[sessionId]",
+  params: { projectId: "p", sessionId: "s" },
+};
+
+it("opens a desktop's notification as before", async () => {
+  await tap({ projectId: "p", sessionId: "s" });
+  expect(state.navigate.mock.calls).toEqual([["push", session]]);
+  expect(state.switchTo).not.toHaveBeenCalled();
+  // Drawn again before the tap is cleared, it opens nothing twice.
+  await render();
+  expect(state.navigate).toHaveBeenCalledOnce();
+});
+
+it("switches to the host that sent a notification before asking what it is about", async () => {
+  const order: string[] = [];
+  state.switchTo.mockImplementation(async (to: string) => { order.push(`switch ${to}`); });
+  state.command.mockImplementation(async (method: string, params: object) => {
+    order.push(`${method} ${JSON.stringify(params)}`);
+    return { projectId: "p", sessionId: "s" };
+  });
+  await tap({ node: "host", ref: "opaque" });
+  expect(order).toEqual(["switch host", 'notification.resolve {"ref":"opaque"}']);
+  expect(state.navigate.mock.calls).toEqual([["replace", "/"], ["push", session]]);
+});
+
+it.each([
+  ["a host no longer paired", { node: "stranger", ref: "opaque" }],
+  ["a session that is gone", { node: "desktop", ref: "opaque" }],
+])("says why a notification from %s opens nothing", async (_name, data) => {
+  state.command.mockResolvedValue(null);
+  await tap(data);
+  expect(state.switchTo).not.toHaveBeenCalled();
+  expect(state.navigate).not.toHaveBeenCalled();
+  expect(state.alert).toHaveBeenCalledOnce();
+});
+
+it("clears what is settled from the tray and keeps the rest", async () => {
+  state.settings = { status: "granted", canAskAgain: true, granted: true };
+  state.sessions = [
+    { id: "asking", projectId: "p", busy: true, waiting: "question" },
+    { id: "working", projectId: "p", busy: true, waiting: null },
+    { id: "done", projectId: "p", busy: false, waiting: null },
+  ];
+  state.command.mockImplementation(async (_method: string, { ref }: { ref: string }) => {
+    if (ref === "offline") throw new Error("connection lost");
+    return ref === "expired" ? null : { projectId: "p", sessionId: ref };
+  });
+  const data: Record<string, object> = {
+    "answered on the desktop": { sessionId: "working", projectId: "p" },
+    "approval, now a question": { sessionId: "asking", computer: "desktop", category: "agentApproval" },
+    "question settled, turn over": { sessionId: "done", computer: "desktop", category: "agentQuestion" },
+    "host's, answered": { node: "desktop", ref: "working" },
+    "host's, forgotten there": { node: "desktop", ref: "expired" },
+    "KEEP question open": { sessionId: "asking", computer: "desktop", category: "agentQuestion" },
+    "KEEP finished, unread": { sessionId: "done", computer: "desktop", category: "agentFinished" },
+    "KEEP desktop's, unclear": { sessionId: "done", projectId: "p" },
+    "KEEP unknown session": { sessionId: "elsewhere", projectId: "p" },
+    "KEEP another computer's": { sessionId: "working", computer: "host", category: "agentQuestion" },
+    "KEEP another host's": { node: "host", ref: "working" },
+    "KEEP could not ask": { node: "desktop", ref: "offline" },
+    "KEEP Mono": { monoId: "mono" },
+  };
+  state.presented = Object.entries(data).map(([identifier, value]) => ({
+    request: { identifier, content: { data: value } },
+  }));
+  await render();
+  // The answered permission prompt has it look again.
+  expect([...new Set(state.dismiss.mock.calls.flat())]).toEqual(
+    Object.keys(data).filter((name) => !name.startsWith("KEEP")),
+  );
+});
+
+it("carries an earlier choice about approvals and questions over to both", async () => {
+  state.stored.set("notifications.disabled", JSON.stringify(["agentInput"]));
+  const { useNotificationPreferences, disabledForPush } =
+    await vi.importActual<typeof import("@/features/settings/notifications")>("@/features/settings/notifications");
+  let preferences!: ReturnType<typeof useNotificationPreferences>;
+  function Probe() {
+    preferences = useNotificationPreferences();
+    return null;
+  }
+  await act(async () => root.render(<Probe />));
+  expect(disabledForPush(preferences.enabled)).toEqual(["agentApproval", "agentQuestion", "agentInput"]);
+  act(() => preferences.setEnabled("agentQuestion", true));
+  // One off: an older desktop goes on sending both, as it can't tell them apart.
+  expect(disabledForPush(preferences.enabled)).toEqual(["agentApproval"]);
+  expect(JSON.parse(state.stored.get("notifications.disabled")!)).toEqual(["agentApproval"]);
 });
