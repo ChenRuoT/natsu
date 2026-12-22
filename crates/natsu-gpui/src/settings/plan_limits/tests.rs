@@ -193,3 +193,131 @@ fn mask_email_hides_local_part_and_handles_invalid_strings() {
     assert_eq!(mask_email("a@b.co"), "a•••@b.co");
     assert_eq!(mask_email("not-an-email"), "•••");
 }
+
+#[gpui::test]
+fn expanding_window_loads_burndown_curve_and_degrades_gracefully(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!(
+        "natsu-plan-limits-burndown-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Arc::new(Mutex::new(
+        Store::open_natsu(&dir.join("natsu.db")).unwrap(),
+    ));
+    let now = usage::now_ms();
+    let min = 60_000_i64;
+    let reset = Some(now + 180 * min);
+
+    // Seed 3 same-cycle Claude 5h samples in the temp sidecar SQLite DB.
+    {
+        let guard = store.lock().unwrap();
+        let records = [
+            usage::QuotaSampleRecord {
+                key: usage::QuotaSampleKey::summary("claude", core_accounts::DEFAULT, "", 300),
+                scope: String::new(),
+                label: String::new(),
+                minutes: 300,
+                resets_at: reset,
+                used_percent: 12.0,
+                recorded_at: now - 60 * min,
+            },
+            usage::QuotaSampleRecord {
+                key: usage::QuotaSampleKey::summary("claude", core_accounts::DEFAULT, "", 300),
+                scope: String::new(),
+                label: String::new(),
+                minutes: 300,
+                resets_at: reset,
+                used_percent: 28.0,
+                recorded_at: now - 30 * min,
+            },
+            usage::QuotaSampleRecord {
+                key: usage::QuotaSampleKey::summary("claude", core_accounts::DEFAULT, "", 300),
+                scope: String::new(),
+                label: String::new(),
+                minutes: 300,
+                resets_at: reset,
+                used_percent: 48.0,
+                recorded_at: now,
+            },
+        ];
+        assert_eq!(guard.record_quota_samples(&records).unwrap(), 3);
+    }
+
+    let center = cx.update(|cx| {
+        accounts::install(store, cx);
+        accounts::get(cx).unwrap()
+    });
+    center.update(cx, |center, cx| {
+        let claude_key = Key::new(Kind::Claude, center.profile(core_accounts::DEFAULT), None);
+        let mut claude = Cached::default();
+        claude.complete(Ok(Snapshot {
+            windows: vec![Window {
+                used_percent: 48.0,
+                minutes: 300,
+                resets_at: reset,
+            }],
+            updated_at: now,
+            ..Default::default()
+        }));
+        center.usage.insert(claude_key, claude);
+
+        // Codex window with no reset time -> degraded empty burndown panel.
+        let codex_key = Key::new(Kind::Codex, center.profile(core_accounts::DEFAULT), None);
+        let mut codex = Cached::default();
+        codex.complete(Ok(Snapshot {
+            windows: vec![Window {
+                used_percent: 20.0,
+                minutes: 10_080,
+                resets_at: None,
+            }],
+            updated_at: now,
+            ..Default::default()
+        }));
+        center.usage.insert(codex_key, codex);
+        cx.notify();
+    });
+
+    let window = open_limits_settings(cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+
+    // Expand Claude 5h row -> renders burndown panel + chart canvas.
+    let claude_row = visual
+        .debug_bounds("limits-window-claude-window:300m")
+        .unwrap();
+    visual.simulate_click(claude_row.center(), Default::default());
+    visual.run_until_parked();
+
+    assert!(
+        visual
+            .debug_bounds("limits-burndown-panel-window:300m")
+            .is_some()
+    );
+    assert!(
+        visual
+            .debug_bounds("limits-burndown-chart-window:300m")
+            .is_some()
+    );
+
+    // Expand Codex weekly row (missing resets_at) -> shows degraded panel, NO chart canvas.
+    let codex_row = visual
+        .debug_bounds("limits-window-codex-window:10080m")
+        .unwrap();
+    visual.simulate_click(codex_row.center(), Default::default());
+    visual.run_until_parked();
+
+    assert!(
+        visual
+            .debug_bounds("limits-burndown-panel-window:10080m")
+            .is_some()
+    );
+    assert!(
+        visual
+            .debug_bounds("limits-burndown-chart-window:10080m")
+            .is_none()
+    );
+
+    // Clean up temp test dir.
+    let _ = std::fs::remove_dir_all(&dir);
+}

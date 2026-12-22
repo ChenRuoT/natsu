@@ -225,6 +225,7 @@ pub(crate) struct Accounts {
     identity_loading: std::collections::HashSet<(Kind, String)>,
     identity_generation: HashMap<(Kind, String), u64>,
     store: Database,
+    pub(crate) sample_revision: u64,
     editor: Option<Editor>,
     signin: Option<SignIn>,
     pub error: Option<String>,
@@ -268,6 +269,7 @@ impl Accounts {
             book,
             root,
             store,
+            sample_revision: 0,
             usage: HashMap::new(),
             reset_actions: HashMap::new(),
             identities: HashMap::new(),
@@ -292,23 +294,45 @@ impl Accounts {
     /// only from the CLI's own stream; copy the latest into its snapshot.
     fn sync_claude_token_windows(&mut self) -> bool {
         let key = Key::new(Kind::Claude, self.profile(accounts::DEFAULT), None);
-        let Some(snapshot) = self
-            .usage
-            .get_mut(&key)
-            .and_then(|state| state.snapshot.as_mut())
-            .filter(|s| s.claude_auth == Some(usage::ClaudeAuth::OauthToken))
-        else {
-            return false;
+        let (synced, snapshot_to_persist) = {
+            let Some(snapshot) = self
+                .usage
+                .get_mut(&key)
+                .and_then(|state| state.snapshot.as_mut())
+                .filter(|s| s.claude_auth == Some(usage::ClaudeAuth::OauthToken))
+            else {
+                return false;
+            };
+            let (windows, updated_at) = usage::claude_token_windows(usage::now_ms());
+            if windows == snapshot.windows {
+                return false;
+            }
+            snapshot.windows = windows;
+            if updated_at > 0 {
+                snapshot.updated_at = updated_at;
+            }
+            (true, snapshot.clone())
         };
-        let (windows, updated_at) = usage::claude_token_windows(usage::now_ms());
-        if windows == snapshot.windows {
-            return false;
+        if synced {
+            // Note: `sync_claude_token_windows` runs on the timer inside `update`.
+            let records = usage::snapshot_samples(
+                key.kind.id(),
+                &key.profile.id,
+                &key.billing,
+                &snapshot_to_persist,
+            );
+            if !records.is_empty() && !cfg!(test) {
+                let store = self.store.clone();
+                std::thread::spawn(move || {
+                    if let Ok(store) = locked(&store)
+                        && let Err(err) = store.record_quota_samples(&records)
+                    {
+                        eprintln!("Failed to persist Claude token quota samples: {err}");
+                    }
+                });
+            }
         }
-        snapshot.windows = windows;
-        if updated_at > 0 {
-            snapshot.updated_at = updated_at;
-        }
-        true
+        synced
     }
     /// The identity to show for an account. A default Claude account that
     /// signs in without claude.ai has none: the CLI's saved profile may
@@ -498,6 +522,47 @@ impl Accounts {
         }
     }
 
+    pub(crate) fn store(&self) -> Database {
+        self.store.clone()
+    }
+
+    fn persist_samples(&self, key: &Key, snapshot: &Snapshot, cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        let records =
+            usage::snapshot_samples(key.kind.id(), &key.profile.id, &key.billing, snapshot);
+        if records.is_empty() {
+            return;
+        }
+        let store = self.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            match locked(&store) {
+                Ok(store) => match store.record_quota_samples(&records) {
+                    Ok(changed) => changed,
+                    Err(err) => {
+                        eprintln!("Failed to persist quota samples: {err}");
+                        0
+                    }
+                },
+                Err(err) => {
+                    eprintln!("Failed to lock store for quota samples: {err}");
+                    0
+                }
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let changed = work.await;
+            if changed > 0 {
+                let _ = this.update(cx, |this, cx| {
+                    this.sample_revision = this.sample_revision.wrapping_add(1);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(crate) fn refresh(&mut self, key: Key, force: bool, cx: &mut Context<Self>) {
         if cfg!(test) {
             return;
@@ -528,6 +593,7 @@ impl Accounts {
                 let queued = std::mem::take(&mut state.queued);
                 let refreshed = result.is_ok();
                 state.complete(result);
+                let persisted_snapshot = refreshed.then(|| state.snapshot.clone()).flatten();
                 if refreshed
                     && let Some(action) = this.reset_actions.get_mut(&key)
                     && !action.applying()
@@ -537,6 +603,9 @@ impl Accounts {
                 if let Some(identity) = state.snapshot.as_ref().and_then(|s| s.identity.clone()) {
                     this.identities
                         .insert((key.kind, key.profile.id.clone()), identity);
+                }
+                if let Some(snapshot) = persisted_snapshot {
+                    this.persist_samples(&key, &snapshot, cx);
                 }
                 if queued {
                     this.refresh(key, true, cx);

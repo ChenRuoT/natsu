@@ -2,6 +2,7 @@
 //! Real-time subscription quota monitoring, multi-provider/multi-account
 //! overview, pacing markers, and consumption forecasts. Reads only the shared
 //! `Accounts` cache unless the user explicitly clicks Refresh.
+mod burndown;
 #[cfg(test)]
 mod tests;
 pub(crate) mod widgets;
@@ -21,10 +22,11 @@ use natsu_core::{
     i18n::{tr, tr_fmt},
     provider::Kind,
     usage::{
-        self, WindowGroup,
-        forecast::{self, Risk},
+        self, QuotaSample, QuotaSampleKey, WindowGroup,
+        forecast::{self, ForecastSource, Risk},
     },
 };
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use widgets::{
     format_clock_time, format_eta_summary, ok_color, pace_bar, reset_countdown_label, risk_ink,
@@ -89,7 +91,14 @@ pub(crate) struct PlanLimits {
     mask_emails: bool,
     project: String,
     confirm_reset: Option<(Key, String)>,
-    revealed_emails: std::collections::HashSet<(Kind, String)>,
+    revealed_emails: HashSet<(Kind, String)>,
+    expanded_windows: HashSet<QuotaSampleKey>,
+    history: HashMap<QuotaSampleKey, Vec<QuotaSample>>,
+    chart_slots: HashMap<QuotaSampleKey, AnchorSlot>,
+    hover: Option<(QuotaSampleKey, f32)>,
+    last_sample_revision: u64,
+    history_loading: bool,
+    history_reload_queued: bool,
     frame: AnchorSlot,
     _clock: Task<()>,
     _accounts_obs: Option<Subscription>,
@@ -114,19 +123,89 @@ impl PlanLimits {
                 }
             }
         });
-        let accounts_obs =
-            accounts::get(cx).map(|center| cx.observe(&center, |_, _, cx| cx.notify()));
-        Self {
+        let accounts_obs = accounts::get(cx).map(|center| {
+            cx.observe(&center, |this, center, cx| {
+                let rev = center.read(cx).sample_revision;
+                if rev != this.last_sample_revision {
+                    this.schedule_history_reload(cx);
+                }
+                cx.notify();
+            })
+        });
+        let initial_rev = accounts::get(cx)
+            .map(|c| c.read(cx).sample_revision)
+            .unwrap_or(0);
+        let mut view = Self {
             filter: FilterMode::All,
             show_remaining,
             mask_emails,
             project,
             confirm_reset: None,
             revealed_emails: Default::default(),
+            expanded_windows: Default::default(),
+            history: HashMap::new(),
+            chart_slots: HashMap::new(),
+            hover: None,
+            last_sample_revision: initial_rev,
+            history_loading: false,
+            history_reload_queued: false,
             frame: AnchorSlot::default(),
             _clock: clock,
             _accounts_obs: accounts_obs,
+        };
+        view.schedule_history_reload(cx);
+        view
+    }
+
+    fn schedule_history_reload(&mut self, cx: &mut Context<Self>) {
+        let Some(center) = accounts::get(cx) else {
+            return;
+        };
+        if self.history_loading {
+            self.history_reload_queued = true;
+            return;
         }
+        let store = center.read(cx).store();
+        let revision = center.read(cx).sample_revision;
+        let since = usage::now_ms().saturating_sub(45 * 24 * 60 * 60_000);
+        self.history_loading = true;
+        let work = cx.background_executor().spawn(async move {
+            let Ok(guard) = crate::runtime::locked(&store) else {
+                return Err("Store unavailable".to_owned());
+            };
+            guard.all_quota_samples(since)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.history_loading = false;
+                this.last_sample_revision = revision;
+                match result {
+                    Ok(map) => this.history = map,
+                    Err(err) => eprintln!("Failed to load quota sample history: {err}"),
+                }
+                if this.history_reload_queued {
+                    this.history_reload_queued = false;
+                    this.schedule_history_reload(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn sample_slice(&self, key: &QuotaSampleKey) -> &[QuotaSample] {
+        self.history.get(key).map_or(&[], Vec::as_slice)
+    }
+
+    fn window_forecast(
+        &self,
+        sample_key: &QuotaSampleKey,
+        w: &usage::Window,
+        updated_at: i64,
+        now: i64,
+    ) -> forecast::WindowForecast {
+        forecast::forecast_with_samples(w, updated_at, now, self.sample_slice(sample_key))
     }
 
     pub(crate) fn sync_prefs(&mut self, show_remaining: bool, mask_emails: bool, project: &str) {
@@ -237,10 +316,34 @@ impl PlanLimits {
                         let s = center.status(kind, &suggested.id);
                         (suggested, s)
                     });
-                let worst_risk = state
-                    .snapshot
-                    .as_ref()
-                    .and_then(|snap| forecast::worst_risk(snap, now));
+                let worst_risk = state.snapshot.as_ref().and_then(|snap| {
+                    snap.windows
+                        .iter()
+                        .map(|w| {
+                            let sk = QuotaSampleKey::summary(
+                                kind.id(),
+                                &account.id,
+                                &key.billing,
+                                w.minutes,
+                            );
+                            self.window_forecast(&sk, w, snap.updated_at, now).risk
+                        })
+                        .chain(snap.groups.iter().flat_map(|g| {
+                            g.windows.iter().map(|item| {
+                                let sk = QuotaSampleKey::grouped(
+                                    kind.id(),
+                                    &account.id,
+                                    &key.billing,
+                                    &g.name,
+                                    &item.id,
+                                    item.window.minutes,
+                                );
+                                self.window_forecast(&sk, &item.window, snap.updated_at, now)
+                                    .risk
+                            })
+                        }))
+                        .max()
+                });
                 let has_error = state.error.is_some();
                 let needs_attention = has_error || worst_risk.is_some_and(|r| r >= Risk::Watch);
                 if needs_attention {
@@ -256,7 +359,13 @@ impl PlanLimits {
                         banked_resets = banked_resets.saturating_add(credits.available_count);
                     }
                     for w in &snap.windows {
-                        let f = forecast::forecast(w, snap.updated_at, now);
+                        let sk = QuotaSampleKey::summary(
+                            kind.id(),
+                            &account.id,
+                            &key.billing,
+                            w.minutes,
+                        );
+                        let f = self.window_forecast(&sk, w, snap.updated_at, now);
                         let name = format!("{} · {}", kind.label(), window_title(w.minutes, None));
                         if f.hits_limit_before_reset
                             && let Some(eta) = f.eta_ms
@@ -547,7 +656,7 @@ impl PlanLimits {
     }
 
     fn provider_card(
-        &self,
+        &mut self,
         kind: Kind,
         accounts: Vec<AccountEntry>,
         now: i64,
@@ -697,7 +806,12 @@ impl PlanLimits {
             .into_any_element()
     }
 
-    fn account_section(&self, entry: AccountEntry, now: i64, cx: &mut Context<Self>) -> AnyElement {
+    fn account_section(
+        &mut self,
+        entry: AccountEntry,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let multi = core_accounts::PROVIDERS.contains(&entry.kind);
         let revealed = !self.mask_emails
             || self
@@ -958,16 +1072,26 @@ impl PlanLimits {
             )
             .when(has_windows, |d| {
                 let windows = entry.state.snapshot.as_ref().unwrap().windows.clone();
+                let provider = entry.kind.id();
+                let account_id = entry.id.clone();
+                let billing = entry.key.billing.clone();
                 d.child(
-                    div().flex().flex_col().gap_3().children(
-                        windows
-                            .iter()
-                            .map(|w| self.window_row(None, w, updated_at, now)),
-                    ),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .children(windows.iter().map(|w| {
+                            let sk =
+                                QuotaSampleKey::summary(provider, &account_id, &billing, w.minutes);
+                            self.window_row(sk, None, w, updated_at, now, cx)
+                        })),
                 )
             })
             .when(has_groups, |d| {
                 let groups = entry.state.snapshot.as_ref().unwrap().groups.clone();
+                let provider = entry.kind.id();
+                let account_id = entry.id.clone();
+                let billing = entry.key.billing.clone();
                 d.child(
                     div()
                         .mt_4()
@@ -977,11 +1101,17 @@ impl PlanLimits {
                         .flex()
                         .flex_col()
                         .gap_3()
-                        .children(
-                            groups
-                                .into_iter()
-                                .map(|group| self.group_section(group, updated_at, now)),
-                        ),
+                        .children(groups.into_iter().map(|group| {
+                            self.group_section(
+                                provider,
+                                &account_id,
+                                &billing,
+                                group,
+                                updated_at,
+                                now,
+                                cx,
+                            )
+                        })),
                 )
             })
             .children(extra_balance)
@@ -990,7 +1120,17 @@ impl PlanLimits {
             .into_any_element()
     }
 
-    fn group_section(&self, group: WindowGroup, updated_at: i64, now: i64) -> AnyElement {
+    fn group_section(
+        &mut self,
+        provider: &str,
+        account_id: &str,
+        billing: &str,
+        group: WindowGroup,
+        updated_at: i64,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let scope = group.name.clone();
         div()
             .flex()
             .flex_col()
@@ -1002,23 +1142,47 @@ impl PlanLimits {
                     .text_color(content(0.4))
                     .child(group.name),
             )
-            .child(div().pl_3().flex().flex_col().gap_2p5().children(
-                group.windows.iter().map(|item| {
-                    self.window_row(item.label.as_deref(), &item.window, updated_at, now)
-                }),
-            ))
+            .child(
+                div()
+                    .pl_3()
+                    .flex()
+                    .flex_col()
+                    .gap_2p5()
+                    .children(group.windows.iter().map(|item| {
+                        let sk = QuotaSampleKey::grouped(
+                            provider,
+                            account_id,
+                            billing,
+                            &scope,
+                            &item.id,
+                            item.window.minutes,
+                        );
+                        self.window_row(
+                            sk,
+                            item.label.as_deref(),
+                            &item.window,
+                            updated_at,
+                            now,
+                            cx,
+                        )
+                    })),
+            )
             .into_any_element()
     }
 
     fn window_row(
-        &self,
+        &mut self,
+        sample_key: QuotaSampleKey,
         custom_label: Option<&str>,
         w: &usage::Window,
         updated_at: i64,
         now: i64,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
-        let f = forecast::forecast(w, updated_at, now);
+        let samples = self.sample_slice(&sample_key);
+        let f = forecast::forecast_with_samples(w, updated_at, now, samples);
         let title = window_title(w.minutes, custom_label);
+        let expanded = self.expanded_windows.contains(&sample_key);
         let shown = if self.show_remaining {
             f.remaining_percent
         } else {
@@ -1047,13 +1211,17 @@ impl PlanLimits {
             }
         } else {
             if let Some(rate) = f.burn_rate_per_hour {
-                meta.push(
-                    tr_fmt(
-                        "Burn {rate}",
-                        &[("rate", &forecast::format_rate(rate, w.minutes))],
-                    )
-                    .into(),
-                );
+                if rate == 0.0 && f.source == ForecastSource::EwmaRecent {
+                    meta.push(tr("Flat burn rate").into());
+                } else {
+                    meta.push(
+                        tr_fmt(
+                            "Burn {rate}",
+                            &[("rate", &forecast::format_rate(rate, w.minutes))],
+                        )
+                        .into(),
+                    );
+                }
             }
             if let Some(projected) = f.projected_end_percent {
                 meta.push(
@@ -1077,6 +1245,13 @@ impl PlanLimits {
             } else if f.used_percent < 100.0 {
                 meta.push(tr("Lasts until reset").into());
             }
+            meta.push(
+                match f.source {
+                    ForecastSource::EwmaRecent => tr("EWMA"),
+                    ForecastSource::CumulativeAverage => tr("Cumulative avg"),
+                }
+                .into(),
+            );
         }
         if let Some(daily) = f.daily_budget_percent {
             meta.push(
@@ -1131,18 +1306,37 @@ impl PlanLimits {
 
         let head_left = div()
             .flex()
-            .items_baseline()
+            .items_center()
             .justify_between()
             .gap_2()
             .when(!compact, |d| d.w(px(176.)).flex_shrink_0())
             .child(
                 div()
                     .min_w_0()
-                    .truncate()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(content(0.85))
-                    .child(title),
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(
+                        icon(
+                            if expanded {
+                                "chevron-down"
+                            } else {
+                                "chevron-right"
+                            },
+                            11.,
+                        )
+                        .flex_shrink_0()
+                        .text_color(content(0.4)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(content(0.85))
+                            .child(title.clone()),
+                    ),
             )
             .child(
                 div()
@@ -1175,9 +1369,42 @@ impl PlanLimits {
                     .child(reset_cd),
             );
 
-        div()
+        let toggle_key = sample_key.clone();
+        let row_id = SharedString::from(format!(
+            "limits-window-{}-{}-{}",
+            sample_key.provider, sample_key.account_id, sample_key.window_id
+        ));
+        let row_selector = format!(
+            "limits-window-{}-{}",
+            sample_key.provider, sample_key.window_id
+        );
+        let aria_label = if expanded {
+            tr_fmt("Hide burndown curve for {window}", &[("window", &title)])
+        } else {
+            tr_fmt("Show burndown curve for {window}", &[("window", &title)])
+        };
+
+        let header_row = div()
+            .id(row_id)
+            .debug_selector(move || row_selector.clone())
+            .role(Role::Button)
+            .aria_label(aria_label)
+            .cursor_pointer()
+            .rounded_md()
+            .mx(px(-6.))
+            .px(px(6.))
+            .py(px(4.))
+            .hover(|s| s.bg(content(0.04)))
             .flex()
             .flex_col()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.expanded_windows.remove(&toggle_key) {
+                    this.expanded_windows.insert(toggle_key.clone());
+                } else if this.hover.as_ref().is_some_and(|(k, _)| k == &toggle_key) {
+                    this.hover = None;
+                }
+                cx.notify();
+            }))
             .map(|d| {
                 if compact {
                     d.child(
@@ -1203,7 +1430,63 @@ impl PlanLimits {
                     )
                     .child(div().pl(px(192.)).child(meta_line))
                 }
-            })
+            });
+
+        let panel = expanded.then(|| {
+            let curve =
+                forecast::build_burndown(w, updated_at, now, self.sample_slice(&sample_key));
+            let hover_frac = self
+                .hover
+                .as_ref()
+                .filter(|(k, _)| k == &sample_key)
+                .map(|(_, frac)| *frac);
+            let slot = self
+                .chart_slots
+                .entry(sample_key.clone())
+                .or_default()
+                .clone();
+            let weak_move = cx.weak_entity();
+            let weak_exit = cx.weak_entity();
+            let element = burndown::burndown_panel(
+                sample_key,
+                &f,
+                curve,
+                self.show_remaining,
+                hover_frac,
+                slot,
+                move |key, frac, cx| {
+                    let _ = weak_move.update(cx, |this, cx| {
+                        let changed = this
+                            .hover
+                            .as_ref()
+                            .is_none_or(|(k, f)| k != &key || (*f - frac).abs() > 0.004);
+                        if changed {
+                            this.hover = Some((key, frac));
+                            cx.notify();
+                        }
+                    });
+                },
+                move |key, cx| {
+                    let _ = weak_exit.update(cx, |this, cx| {
+                        if this.hover.as_ref().is_some_and(|(k, _)| k == &key) {
+                            this.hover = None;
+                            cx.notify();
+                        }
+                    });
+                },
+            );
+            if compact {
+                element
+            } else {
+                div().pl(px(192.)).child(element).into_any_element()
+            }
+        });
+
+        div()
+            .flex()
+            .flex_col()
+            .child(header_row)
+            .children(panel)
             .into_any_element()
     }
 

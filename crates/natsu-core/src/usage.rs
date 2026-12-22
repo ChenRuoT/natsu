@@ -63,6 +63,141 @@ pub struct WindowGroup {
     pub windows: Vec<WindowGroupItem>,
 }
 
+/// Stable logical identity for a persisted quota window sample series.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct QuotaSampleKey {
+    pub provider: String,
+    pub account_id: String,
+    pub billing: String,
+    pub window_id: String,
+}
+
+impl QuotaSampleKey {
+    pub fn summary(provider: &str, account_id: &str, billing: &str, minutes: u64) -> Self {
+        Self {
+            provider: provider.to_owned(),
+            account_id: account_id.to_owned(),
+            billing: billing.to_owned(),
+            window_id: summary_window_id(minutes),
+        }
+    }
+
+    pub fn grouped(
+        provider: &str,
+        account_id: &str,
+        billing: &str,
+        scope: &str,
+        item_id: &str,
+        minutes: u64,
+    ) -> Self {
+        Self {
+            provider: provider.to_owned(),
+            account_id: account_id.to_owned(),
+            billing: billing.to_owned(),
+            window_id: group_window_id(scope, item_id, minutes),
+        }
+    }
+}
+
+/// One persisted observation for a quota window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuotaSample {
+    pub recorded_at: i64,
+    pub used_percent: f64,
+    pub resets_at: Option<i64>,
+}
+
+/// Full record written to the `quota_samples` SQLite table.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QuotaSampleRecord {
+    pub key: QuotaSampleKey,
+    pub scope: String,
+    pub label: String,
+    pub minutes: u64,
+    pub resets_at: Option<i64>,
+    pub used_percent: f64,
+    pub recorded_at: i64,
+}
+
+/// Canonical `window_id` for a top-level summary window.
+pub fn summary_window_id(minutes: u64) -> String {
+    format!("window:{minutes}m")
+}
+
+/// Canonical `window_id` for a grouped model-family or scoped quota window.
+pub fn group_window_id(scope: &str, item_id: &str, minutes: u64) -> String {
+    let trimmed_scope = scope.trim();
+    let trimmed_id = item_id.trim();
+    let id = if trimmed_id.is_empty() {
+        format!("{minutes}m")
+    } else {
+        trimmed_id.to_owned()
+    };
+    format!("group:{trimmed_scope}:{id}")
+}
+
+/// Expand a quota snapshot into persistable sample records for both summary
+/// windows and preserved model/scoped groups.
+pub fn snapshot_samples(
+    provider: &str,
+    account_id: &str,
+    billing: &str,
+    snapshot: &Snapshot,
+) -> Vec<QuotaSampleRecord> {
+    let recorded_at = if snapshot.updated_at > 0 {
+        snapshot.updated_at
+    } else {
+        now_ms()
+    };
+    let mut records = Vec::with_capacity(
+        snapshot.windows.len()
+            + snapshot
+                .groups
+                .iter()
+                .map(|g| g.windows.len())
+                .sum::<usize>(),
+    );
+    for w in &snapshot.windows {
+        if w.minutes == 0 || !w.used_percent.is_finite() {
+            continue;
+        }
+        records.push(QuotaSampleRecord {
+            key: QuotaSampleKey::summary(provider, account_id, billing, w.minutes),
+            scope: String::new(),
+            label: String::new(),
+            minutes: w.minutes,
+            resets_at: w.resets_at,
+            used_percent: w.used_percent.clamp(0.0, 100.0),
+            recorded_at,
+        });
+    }
+    for group in &snapshot.groups {
+        let scope = group.name.trim();
+        for item in &group.windows {
+            if item.window.minutes == 0 || !item.window.used_percent.is_finite() {
+                continue;
+            }
+            records.push(QuotaSampleRecord {
+                key: QuotaSampleKey::grouped(
+                    provider,
+                    account_id,
+                    billing,
+                    scope,
+                    &item.id,
+                    item.window.minutes,
+                ),
+                scope: scope.to_owned(),
+                label: item.label.clone().unwrap_or_default(),
+                minutes: item.window.minutes,
+                resets_at: item.window.resets_at,
+                used_percent: item.window.used_percent.clamp(0.0, 100.0),
+                recorded_at,
+            });
+        }
+    }
+    records
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub windows: Vec<Window>,
