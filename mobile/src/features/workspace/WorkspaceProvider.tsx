@@ -1,7 +1,6 @@
 import {
   closeWatch,
   hasNativeTranscript,
-  makeCommandId,
   nextUpdates,
   openWatch,
 } from "@/features/connection/nativeLink";
@@ -22,11 +21,18 @@ import {
   useConnection,
   type Conversation,
 } from "@/features/connection/ConnectionProvider";
+import { replyLost } from "@/features/connection/linkErrors";
+import {
+  commandIdFor,
+  forgetCommandId,
+  receiptScope,
+  settleReceipt,
+} from "@/features/connection/receipts";
 import { selectedWorkspace } from "@/features/connection/selection";
 import type { ModelCatalog, ModelChoice } from "@/features/models/types";
 import { toWire, type Attachment } from "@/features/sessions/attachments";
 import { t as tNow } from "@/i18n/i18n";
-import type { DisplayedQuestionPrompt, Message, UsageLimitState, Mono, MonoSubsessions, Project, QuestionPrompt, QuestionReply, SessionSummary, Turn, TurnItem } from "./types";
+import type { ApprovalDecision, ApprovalPrompt, DisplayedQuestionPrompt, Message, UsageLimitState, Mono, MonoSubsessions, Project, QuestionPrompt, QuestionReply, SessionSummary, Turn, TurnItem } from "./types";
 import { applyFrames, type WatchFrame } from "./watchUpdates";
 /**
  * The workspace: what the desktop has and what can be done with it. Changes
@@ -71,6 +77,13 @@ type Workspace = {
     conversationId: string,
     requestId: number,
     reply: QuestionReply,
+  ) => Promise<void>;
+  /** Allows one waiting request once, or denies it. Rejects with the
+   *  computer's reason, as when it was already decided elsewhere. */
+  decideApproval: (
+    conversationId: string,
+    instance: string,
+    decision: ApprovalDecision,
   ) => Promise<void>;
   /** Stops a timed question skipping itself while it is being answered, as on desktop. */
   keepQuestionOpen: (conversationId: string, requestId: number) => Promise<void>;
@@ -124,6 +137,8 @@ type Status = {
   errors: Record<string, string>;
   /** What each conversation's agent waits on the user to answer. */
   questions: Record<string, DisplayedQuestionPrompt>;
+  /** What each conversation's agent waits to be allowed to do. */
+  approvals: Record<string, ApprovalPrompt[]>;
   usageLimits: Record<string, UsageLimitState>;
 };
 export type SessionPage = { sessions: SessionSummary[]; hasMore: boolean };
@@ -156,6 +171,7 @@ export type NativeTranscriptStatus = {
   /** Persistent across coalesced snapshots; absent from older native builds. */
   questionGeneration?: number;
 };
+const NO_APPROVALS: ApprovalPrompt[] = [];
 const WorkspaceContext = createContext<Workspace | null>(null);
 const LiveContext = createContext<Live | null>(null);
 const StatusContext = createContext<Status | null>(null);
@@ -248,6 +264,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         : withoutKey(previous, id),
     );
   }, []);
+  const [approvals, setApprovals] = useState<Record<string, ApprovalPrompt[]>>({});
+  // Decided here, by conversation and instance: a frame sent before the
+  // computer took the decision must not bring its card back. An instance is
+  // never reused, so these need no clearing.
+  const decided = useRef(new Set<string>());
+  const showApprovals = useCallback((id: string, waiting: ApprovalPrompt[] | undefined) => {
+    const shown = (waiting ?? []).filter(({ instance }) => !decided.current.has(`${id}\n${instance}`));
+    setApprovals((previous) =>
+      shown.length === 0
+        ? withoutKey(previous, id)
+        : JSON.stringify(previous[id]) === JSON.stringify(shown)
+          ? previous
+          : withValue(previous, id, shown),
+    );
+  }, []);
   const [pending, setPending] = useState<Record<string, PendingSend>>({});
   const nativeUserCounts = useRef<Record<string, number>>({});
   const nativeLastUsers = useRef<Record<string, string | null>>({});
@@ -290,6 +321,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (countUserItems(received) > 0) starting.current.delete(id);
       setBusy((previous) => withValue(previous, id, result.busy));
       showQuestion(id, result.question);
+      showApprovals(id, result.approvals);
       showUsageLimit(id, result.usageLimit);
       // A read carries the whole conversation.
       setWindowOlder((previous) => withValue(previous, id, false));
@@ -299,7 +331,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (current.current.pairing === paired && !startupCatalogError(starting.current, id, message))
         setErrors((previous) => withValue(previous, id, message));
     }
-  }, [showQuestion, showUsageLimit]);
+  }, [showApprovals, showQuestion, showUsageLimit]);
   // The open conversation streams from the desktop: one watch, whose frames
   // land as the desktop sends them. A desktop that cannot watch, or a dropped
   // link, falls back to reading once a second until a watch opens again.
@@ -339,6 +371,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (applied.busy !== undefined) setBusy((previous) => withValue(previous, id, applied.busy!));
       if (applied.usageLimit !== undefined) showUsageLimit(id, applied.usageLimit);
       for (const question of applied.questions) showQuestion(id, question);
+      if (applied.approvals) showApprovals(id, applied.approvals);
       if (applied.older !== undefined)
         setWindowOlder((previous) => withValue(previous, id, applied.older!));
       const error = applied.error && !startupCatalogError(starting.current, id, applied.error)
@@ -413,29 +446,103 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       save();
       if (watchId !== null) void closeWatch(watchId);
     };
-  }, [watching, desktop, read, showQuestion, showUsageLimit]);
-  const mutationIds = useRef(new Map<string, string>());
-  const { command, refresh } = connection;
-  const mutate = useCallback(async <T,>(method: string, params: object): Promise<T> => {
-    const signature = JSON.stringify([method, params]);
-    const pending = mutationIds.current;
-    let id = pending.get(signature);
-    if (!id) {
-      id = makeCommandId();
-      pending.set(signature, id);
-    }
-    try {
-      const result = await command<T>(method, params, id);
-      pending.delete(signature);
-      return result;
-    } catch (reason) {
-      // Keep the ID for a user retry after a lost reply. The desktop deduplicates it.
-      if (pending.size > 128) {
-        const oldest = pending.keys().next().value;
-        if (oldest) pending.delete(oldest);
+  }, [watching, desktop, read, showApprovals, showQuestion, showUsageLimit]);
+  // The native transcript keeps its own watch, and passes on only the fields
+  // its build knows, which approvals are not. While the catalog says the open
+  // conversation waits on the user, a second, small watch brings them.
+  const waiting = !!watching && (
+    watching.startsWith("mono:")
+      ? connection.catalog.monos.some((mono) => monoConversationId(mono.id) === watching && mono.status === "needs-you")
+      : connection.catalog.sessions.some((session) => session.id === watching && session.waiting === "approval")
+  );
+  useEffect(() => {
+    if (!watching || !desktop || !hasNativeTranscript || !waiting) return;
+    const id = watching;
+    let disposed = false;
+    let watchId: number | null = null;
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const run = async () => {
+      while (!disposed) {
+        const pairing = current.current.pairing;
+        if (AppState.currentState !== "active" || !pairing) {
+          await pause(500);
+          continue;
+        }
+        try {
+          watchId = await openWatch(pairing, "conversation.watch", {
+            conversationId: id,
+            tail: 1,
+            incremental: true,
+          });
+          let first = true;
+          while (!disposed && AppState.currentState === "active") {
+            const frames = await nextUpdates<WatchFrame>(watchId, 10_000);
+            if (disposed) break;
+            for (const frame of frames) {
+              if (frame.error) continue;
+              // The first frame has them, unless this computer never sends any.
+              if (first && !frame.approvals) return;
+              first = false;
+              if (Array.isArray(frame.approvals)) showApprovals(id, frame.approvals);
+            }
+          }
+        } catch {
+          if (!disposed) await pause(1000);
+        } finally {
+          if (watchId !== null) void closeWatch(watchId);
+          watchId = null;
+        }
       }
-      throw reason;
-    }
+    };
+    void run();
+    return () => {
+      disposed = true;
+      if (watchId !== null) void closeWatch(watchId);
+      watchId = null;
+      showApprovals(id, undefined);
+    };
+  }, [watching, desktop, waiting, showApprovals]);
+  // Commands under way, by what they ask: asked twice, both get the one answer.
+  const inFlight = useRef(new Map<string, Promise<unknown>>());
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const { command, refresh } = connection;
+  const mutate = useCallback(<T,>(method: string, params: Record<string, unknown>, settle = true): Promise<T> => {
+    const pairing = current.current.pairing;
+    const computer = pairing?.desktop.fingerprint ?? "";
+    const signature = JSON.stringify([computer, method, params]);
+    const running = inFlight.current.get(signature);
+    if (running) return running as Promise<T>;
+    const run = async () => {
+      // Kept after a failure, so the user's retry is the same command to the
+      // computer, which runs it once.
+      const id = commandIdFor(signature);
+      let result: T;
+      try {
+        result = await command<T>(method, params, id);
+      } catch (reason) {
+        if (!settle || !pairing || !replyLost(reason)) throw reason;
+        // It may have run. Find out from that computer; never send it again.
+        const scope = receiptScope(computer, String(params.conversationId ?? params.projectId ?? ""));
+        try {
+          result = await settleReceipt<T>(pairing, id, scope, () => mounted.current);
+        } catch (unsettled) {
+          // A later Stop is for a later turn, not a retry of this one.
+          if (method === "session.cancel") forgetCommandId(signature);
+          throw unsettled;
+        }
+      }
+      forgetCommandId(signature);
+      return result;
+    };
+    const promise = run().finally(() => inFlight.current.delete(signature));
+    inFlight.current.set(signature, promise);
+    return promise;
   }, [command]);
   const startSession = useCallback(
     async (projectId: string, text: string, choice?: StartChoice, attachments: Attachment[] = []) => {
@@ -590,9 +697,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     [mutate],
   );
+  const decideApproval = useCallback(
+    async (conversationId: string, instance: string, decision: ApprovalDecision) => {
+      await mutate("session.decideApproval", { conversationId, instance, decision });
+      decided.current.add(`${conversationId}\n${instance}`);
+      setApprovals((previous) => {
+        const left = previous[conversationId]?.filter((approval) => approval.instance !== instance);
+        if (!left) return previous;
+        return left.length ? withValue(previous, conversationId, left) : withoutKey(previous, conversationId);
+      });
+    },
+    [mutate],
+  );
+  // Only holds a timed question; a lost one is simply asked again, by a touch.
   const keepQuestionOpen = useCallback(
     async (conversationId: string, requestId: number) => {
-      await mutate("session.keepQuestionOpen", { conversationId, requestId });
+      await mutate("session.keepQuestionOpen", { conversationId, requestId }, false);
     },
     [mutate],
   );
@@ -741,6 +861,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       sendMessage,
       stop,
       answerQuestion,
+      decideApproval,
       keepQuestionOpen,
       recoverUsage,
       listSessions,
@@ -767,6 +888,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     sendMessage,
     stop,
     answerQuestion,
+    decideApproval,
     keepQuestionOpen,
     recoverUsage,
     listSessions,
@@ -784,8 +906,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [messages, turns, pending, history, windowOlder],
   );
   const status = useMemo<Status>(
-    () => ({ busy, errors, questions, usageLimits }),
-    [busy, errors, questions, usageLimits],
+    () => ({ busy, errors, questions, approvals, usageLimits }),
+    [busy, errors, questions, approvals, usageLimits],
   );
   return (
     <WorkspaceContext value={workspace}>
@@ -826,6 +948,7 @@ export function useConversation(id: string | null, watching = true) {
     busy: id ? !!status.busy[id] : false,
     error: id ? (status.errors[id] ?? null) : null,
     question: id ? (status.questions[id] ?? null) : null,
+    approvals: id ? (status.approvals[id] ?? NO_APPROVALS) : NO_APPROVALS,
     usageLimit: id ? (status.usageLimits[id] ?? null) : null,
   };
 }

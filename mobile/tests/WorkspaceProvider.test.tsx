@@ -8,10 +8,13 @@ import {
   useWorkspace,
   WorkspaceProvider,
 } from "@/features/workspace/WorkspaceProvider";
+import { abandonReceipts, dismissUnsettled, receiptScope, useUnsettled } from "@/features/connection/receipts";
 import type { Turn } from "@/features/workspace/types";
 
 const link = vi.hoisted(() => ({
-  pairing: { desktop: { fingerprint: "desktop" } },
+  pairing: { desktop: { fingerprint: "desktop", name: "Tower" } },
+  sessions: [] as object[],
+  request: vi.fn(),
   command: vi.fn(),
   refresh: vi.fn(),
   openWatch: vi.fn(),
@@ -33,7 +36,7 @@ vi.mock("expo-sqlite/kv-store", () => ({
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({
     pairing: link.pairing,
-    catalog: { projects: [{ id: "project" }], monos: [], sessions: [] },
+    catalog: { projects: [{ id: "project" }], monos: [], sessions: link.sessions },
     selection: { projectIds: ["project"], monoIds: [] },
     command: link.command,
     refresh: link.refresh,
@@ -42,6 +45,7 @@ vi.mock("@/features/connection/ConnectionProvider", () => ({
 vi.mock("@/features/connection/nativeLink", () => ({
   get hasNativeTranscript() { return link.nativeTranscript; },
   makeCommandId: () => "request-id",
+  request: link.request,
   openWatch: link.openWatch,
   nextUpdates: link.nextUpdates,
   closeWatch: link.closeWatch,
@@ -84,6 +88,7 @@ describe("starting mobile sessions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     link.nativeTranscript = false;
+    link.sessions = [];
     link.storage.clear();
     vi.stubGlobal("__DEV__", false);
     link.openWatch.mockResolvedValue(1);
@@ -359,6 +364,178 @@ describe("starting mobile sessions", () => {
     act(() => workspace.nativeTranscriptStatus("session", { ...status, questionGeneration: 3 }));
     expect(conversation.question).toMatchObject(question(7));
     expect(conversation.question!.displayId).not.toBe(displayId);
+  });
+
+  const approval = (instance: string) => ({
+    instance, title: `Run ${instance}`, detail: "npm test", complete: true, allowOnce: true,
+  });
+
+  it("shows waiting approvals, and never brings a decided one back", async () => {
+    render("session");
+    await act(async () => {});
+    await frame([{ busy: true, order: [], turns: [], approvals: [approval("a"), approval("b")] }]);
+    expect(conversation.approvals.map(({ instance }) => instance)).toEqual(["a", "b"]);
+    link.command.mockResolvedValue(null);
+    await act(async () => { await workspace.decideApproval("session", "a", "deny"); });
+    expect(link.command).toHaveBeenCalledWith(
+      "session.decideApproval", { conversationId: "session", instance: "a", decision: "deny" }, "request-id",
+    );
+    // A frame written before the computer took the decision.
+    await frame([{ approvals: [approval("a"), approval("b")] }]);
+    expect(conversation.approvals.map(({ instance }) => instance)).toEqual(["b"]);
+    await frame([{ approvals: [] }]);
+    expect(conversation.approvals).toEqual([]);
+  });
+
+  it("keeps an approval the computer would not decide", async () => {
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], approvals: [approval("a")] }]);
+    link.command.mockRejectedValue(new Error("Already denied on Tower"));
+    await expect(workspace.decideApproval("session", "a", "allow")).rejects.toThrow("Already denied on Tower");
+    expect(link.request).not.toHaveBeenCalled();
+    expect(conversation.approvals).toHaveLength(1);
+  });
+
+  it("brings approvals beside the native transcript only while one is waiting", async () => {
+    link.nativeTranscript = true;
+    render("session");
+    await act(async () => {});
+    expect(link.openWatch).not.toHaveBeenCalled();
+    link.sessions = [{ id: "session", projectId: "project", title: "Fix", waiting: "approval" }];
+    await act(async () => render("session"));
+    expect(link.openWatch).toHaveBeenCalledWith(expect.anything(), "conversation.watch", {
+      conversationId: "session", tail: 1, incremental: true,
+    });
+    await frame([{ order: [], turns: [], approvals: [approval("a")] }]);
+    expect(conversation.approvals).toHaveLength(1);
+    link.sessions = [{ id: "session", projectId: "project", title: "Fix" }];
+    await act(async () => render("session"));
+    expect(conversation.approvals).toEqual([]);
+    expect(link.closeWatch).toHaveBeenCalledWith(1);
+  });
+
+  it("stops asking a computer that never sends approvals", async () => {
+    link.nativeTranscript = true;
+    link.sessions = [{ id: "session", projectId: "project", title: "Fix", waiting: "approval" }];
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [] }]);
+    expect(conversation.approvals).toEqual([]);
+    expect(link.closeWatch).toHaveBeenCalledOnce();
+    expect(link.openWatch).toHaveBeenCalledOnce();
+  });
+
+  describe("when a reply is lost", () => {
+    const lost = () => link.command.mockRejectedValueOnce(new Error("connection lost"));
+    let unsettled: ReturnType<typeof useUnsettled>;
+    function Notices() {
+      unsettled = useUnsettled(receiptScope("desktop", "session"));
+      return null;
+    }
+    beforeEach(() => {
+      vi.useFakeTimers();
+      act(() => root.render(<WorkspaceProvider><Probe id={null} /><Notices /></WorkspaceProvider>));
+    });
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const track = (promise: Promise<unknown>) => {
+      const outcome = { state: "open", error: "" };
+      promise.then(
+        () => { outcome.state = "done"; },
+        (reason: Error) => { outcome.state = "failed"; outcome.error = reason.message; },
+      );
+      return outcome;
+    };
+
+    it("asks that computer what became of it, and never sends it again", async () => {
+      lost();
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.decideApproval("session", "x", "allow")); });
+      expect(unsettled).toMatchObject([{ computer: "Tower", state: "checking" }]);
+      // Still out of reach, then still working on it, then done.
+      link.request
+        .mockRejectedValueOnce(new Error("Cannot reach your desktop. Check that Natsu is running."))
+        .mockResolvedValueOnce({ state: "running" })
+        .mockResolvedValueOnce({ state: "done", result: null });
+      await wait(1_000);
+      expect(unsettled).toHaveLength(1);
+      expect(outcome.state).toBe("open");
+      await wait(4_000);
+      expect(outcome.state).toBe("done");
+      expect(unsettled).toEqual([]);
+      expect(link.command).toHaveBeenCalledOnce();
+      expect(link.request.mock.calls).toEqual(Array(3).fill(
+        [link.pairing, "command.status", { commandId: "request-id" }],
+      ));
+    });
+
+    it("says when the computer never got it, and leaves trying again to the user", async () => {
+      lost();
+      link.request.mockResolvedValue({ state: "unknown" });
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.answerQuestion("session", 7, reply)); });
+      await wait(1_000);
+      expect(outcome).toEqual({ state: "failed", error: "Tower never received this. You can try again." });
+      expect(link.command).toHaveBeenCalledOnce();
+      expect(unsettled).toEqual([]);
+    });
+
+    it("admits it can't tell with a computer too old to ask", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      lost();
+      link.request.mockRejectedValue(new Error("Unsupported mobile operation"));
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.answerQuestion("session", 7, reply)); });
+      await wait(1_000);
+      expect(outcome.state).toBe("failed");
+      expect(outcome.error).toMatch(/^Result unknown/);
+      expect(link.request).toHaveBeenCalledOnce();
+    });
+
+    it("goes on asking the same computer after the user leaves it, and keeps a bad outcome for them", async () => {
+      lost();
+      link.request.mockResolvedValue({ state: "unknown" });
+      await act(async () => { track(workspace.answerQuestion("session", 7, reply)); });
+      act(() => root.render(<Notices />));
+      await wait(1_000);
+      expect(link.request).toHaveBeenCalledWith(link.pairing, "command.status", { commandId: "request-id" });
+      expect(unsettled).toMatchObject([{ state: "notReceived" }]);
+      act(() => dismissUnsettled(unsettled[0].id));
+      expect(unsettled).toEqual([]);
+    });
+
+    it("stops asking a computer once it is unpaired", async () => {
+      lost();
+      link.request.mockRejectedValue(new Error("connection lost"));
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.answerQuestion("session", 7, reply)); });
+      await wait(1_000);
+      act(() => abandonReceipts("desktop"));
+      expect(unsettled).toEqual([]);
+      await wait(60_000);
+      expect(link.request).toHaveBeenCalledOnce();
+      expect(outcome.state).toBe("failed");
+    });
+
+    it("does not doubt a refusal", async () => {
+      link.command.mockRejectedValueOnce(new Error("This session is already running"));
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.answerQuestion("session", 7, reply)); });
+      expect(outcome).toEqual({ state: "failed", error: "This session is already running" });
+      expect(unsettled).toEqual([]);
+      expect(link.request).not.toHaveBeenCalled();
+    });
+
+    it("sends one command for the same request made twice at once", async () => {
+      const answer = deferred<null>();
+      link.command.mockReturnValue(answer.promise);
+      const both = Promise.all([
+        workspace.decideApproval("session", "y", "allow"),
+        workspace.decideApproval("session", "y", "allow"),
+      ]);
+      expect(link.command).toHaveBeenCalledOnce();
+      await act(async () => { answer.resolve(null); await both; });
+    });
   });
 
   it("uses native generations for display identity and protects replacements from old answers", async () => {

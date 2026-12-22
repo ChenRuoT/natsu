@@ -32,7 +32,9 @@ import { useT } from "@/i18n/i18n";
 import { useOpenSessionAfterStarting } from "@/features/settings/newSessions";
 import type { Attachment } from "@/features/sessions/attachments";
 import { Composer } from "@/features/sessions/Composer";
+import { ApprovalCard } from "@/features/sessions/ApprovalCard";
 import { QuestionCard } from "@/features/sessions/QuestionCard";
+import { UnsettledNotice } from "@/features/connection/UnsettledNotice";
 import { EmptySession } from "@/features/sessions/EmptySession";
 import {
   latestSessionError,
@@ -359,6 +361,10 @@ export function ProjectScreen({
       dockStyle={sessionId ? undefined : pages.slide}
       composer={
         <>
+          <UnsettledNotice item={sessionId ?? project.id} />
+          {sessionId && conversation.approvals.length ? (
+            <ApprovalCard conversationId={sessionId} approvals={conversation.approvals} />
+          ) : null}
           {sessionId && conversation.question ? (
             <QuestionCard conversationId={sessionId} prompt={conversation.question} />
           ) : null}

@@ -251,7 +251,7 @@ vi.mock("@/features/workspace/WorkspaceProvider", () => ({
     monos: ["first", "second"].map(id => ({ id, name: id, mascot: "cat", color: "blue", status: "idle" })),
   }),
   monoConversationId: (id: string) => `mono:${id}`,
-  useConversation: (id: string | null) => { desktop.watched = id; return { usageLimit: desktop.usageLimit }; },
+  useConversation: (id: string | null) => { desktop.watched = id; return { usageLimit: desktop.usageLimit, approvals: [] }; },
   useConversationTurns: () => ({ turns: [], hasOlder: false }),
 }));
 vi.mock("@/features/workspace/WorkspaceMenu", () => ({

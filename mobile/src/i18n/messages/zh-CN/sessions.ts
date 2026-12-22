@@ -149,6 +149,15 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
   "sessions.finishedSessions.cardLabel": "{title}，已完成。打开",
   "sessions.finishedSessions.putAway": "收起",
 
+  "sessions.approvalCard.heading": "等待你批准",
+  "sessions.approvalCard.progress": "{current} / {total}",
+  "sessions.approvalCard.next": "下一个",
+  "sessions.approvalCard.allowOnce": "允许一次",
+  "sessions.approvalCard.deny": "拒绝",
+  "sessions.approvalCard.incomplete":
+    "手机未收到完整的请求内容，在这里只能拒绝。如需允许，请在电脑上的 Natsu 中操作。",
+  "sessions.approvalCard.noAllowOnce": "此请求不支持仅允许一次，在这里只能拒绝。",
+  "sessions.approvalCard.notApplied": "决定未生效",
   "sessions.questionCard.answerNotSent": "回答未发送",
   "sessions.questionCard.defaultTitle": "问题",
   "sessions.questionCard.progress": "{current} / {total}",
