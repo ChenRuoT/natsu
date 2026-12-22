@@ -10,7 +10,6 @@ import {
 } from "react";
 import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
-import * as SecureStore from "expo-secure-store";
 import Storage from "expo-sqlite/kv-store";
 import type {
   Project,
@@ -29,6 +28,7 @@ import {
   type Desktop,
   type Identity,
 } from "./nativeLink";
+import { proveIdentity, storedIdentity } from "./identity";
 import { t as tNow } from "@/i18n/i18n";
 import { normalizeSelection, type MobileSelection } from "./selection";
 
@@ -52,7 +52,6 @@ const PAIRING = "natsu.mobile.pairing";
 /** Every paired computer (desktops and hosts), and which one is active. */
 const PAIRINGS = "natsu.mobile.pairings";
 const ACTIVE = "natsu.mobile.activePairing";
-const IDENTITY = "natsu.mobile.identity";
 const key = (fingerprint: string, kind: string) =>
   `natsu.mobile.${fingerprint}.${kind}`;
 type Connection = {
@@ -142,7 +141,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           Storage.getItem(PAIRING),
           Storage.getItem(PAIRINGS),
           Storage.getItem(ACTIVE),
-          SecureStore.getItemAsync(IDENTITY),
+          storedIdentity(),
         ]);
         if (disposed || !identity) return;
         // Earlier versions kept one pairing; it becomes the first of the list.
@@ -154,7 +153,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         if (!list && legacy) await Storage.setItem(PAIRINGS, JSON.stringify(desktops));
         const desktop =
           desktops.find((entry) => entry.fingerprint === chosenActive) ?? desktops[0];
-        identityRef.current = JSON.parse(identity);
+        identityRef.current = identity;
         saved.current = desktops;
         setPairings(desktops);
         if (disposed || !desktop) return;
@@ -235,22 +234,11 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       const invitation = parseInvitation(text);
-      const existing = await SecureStore.getItemAsync(IDENTITY);
-      const identity = existing
-        ? (JSON.parse(existing) as Identity)
-        : await nativeCall<Identity>({ operation: "identity" });
-      await SecureStore.setItemAsync(IDENTITY, JSON.stringify(identity), {
-        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-      });
       const fingerprint = await nativeCall<string>({
         operation: "fingerprint",
         identity: invitation.identity,
       });
-      const proof = await nativeCall<string>({
-        operation: "proof",
-        identity,
-        invitation: fingerprint,
-      });
+      const { identity, proof } = await proveIdentity(fingerprint);
       const desktop = await nativeCall<Desktop>({
         operation: "exchange",
         identity: invitation.identity,

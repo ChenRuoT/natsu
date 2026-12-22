@@ -37,7 +37,26 @@ pub struct Identity {
 }
 impl Identity {
     pub fn generate() -> LinkResult<Self> {
-        let key = rcgen::KeyPair::generate().map_err(|e| e.to_string())?;
+        Self::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+    }
+
+    // rcgen 0.14.12 changed its default to P-384. Only migrate a matching
+    // P-384 pair during explicit enrollment, never on reconnect or parse errors.
+    fn needs_reissue(&self) -> LinkResult<bool> {
+        let invalid = "Invalid device identity";
+        let key = rcgen::KeyPair::try_from(self.key_der()?.as_slice()).map_err(|_| invalid)?;
+        let der = self.certificate_der()?;
+        let (rest, cert) = x509_parser::parse_x509_certificate(&der).map_err(|_| invalid)?;
+        if !rest.is_empty()
+            || cert.public_key().subject_public_key.data.as_ref() != key.public_key_raw()
+        {
+            return Err(invalid.into());
+        }
+        Ok(key.algorithm() == &rcgen::PKCS_ECDSA_P384_SHA384)
+    }
+
+    fn generate_for(alg: &'static rcgen::SignatureAlgorithm) -> LinkResult<Self> {
+        let key = rcgen::KeyPair::generate_for(alg).map_err(|e| e.to_string())?;
         let cert = rcgen::CertificateParams::new(vec!["natsu.local".into()])
             .map_err(|e| e.to_string())?
             .self_signed(&key)
@@ -201,6 +220,30 @@ mod tests {
         let proof = legacy.identity.proof(invitation).unwrap();
         assert_eq!(proof, legacy.proof, "ECDSA proof encoding must not change");
         assert!(verify_proof(&legacy.identity.certificate, "another-invitation", &proof).is_err());
+    }
+
+    #[test]
+    fn stored_identity_curve_and_key_binding() {
+        let roundtrip = |id: Identity| -> Identity {
+            serde_json::from_value(serde_json::to_value(id).unwrap()).unwrap()
+        };
+        let mut old = roundtrip(Identity::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap());
+        assert_eq!(old.proof("invite").unwrap_err(), "Invalid device identity");
+        assert!(old.needs_reissue().unwrap());
+        let current = roundtrip(Identity::generate().unwrap());
+        assert!(!current.needs_reissue().unwrap());
+        verify_proof(
+            &current.certificate,
+            "invite",
+            &current.proof("invite").unwrap(),
+        )
+        .unwrap();
+        old.certificate = Identity::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384)
+            .unwrap()
+            .certificate;
+        assert!(old.needs_reissue().is_err());
+        old.private_key = "AAAA".into();
+        assert!(old.needs_reissue().is_err());
     }
 
     #[test]
