@@ -313,7 +313,7 @@ impl UsageFooter {
                     .into_iter()
                     .find(|a| a.id == self.key.profile.id)
             })
-            .map(|a| a.label)
+            .map(|a| crate::settings::plan_limits::widgets::account_label(&a))
             .unwrap_or_else(|| tr("Removed account").into());
         div()
             .id("usage-switch-account")
@@ -463,7 +463,10 @@ impl UsageFooter {
                                     .text_size(px(13.))
                                     .line_height(px(16.))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .child(format!("{} usage", self.kind.label())),
+                                    .child(tr_fmt(
+                                        "{provider} usage",
+                                        &[("provider", &self.kind.label())],
+                                    )),
                             )
                             .child(
                                 div()
@@ -656,7 +659,7 @@ impl UsageFooter {
                     .into_iter()
                     .find(|a| a.id == id)
             })
-            .map(|a| a.label)
+            .map(|a| crate::settings::plan_limits::widgets::account_label(&a))
             .unwrap_or_else(|| tr("Removed account").into());
         let subtitle = center
             .and_then(|center| center.update(cx, |center, cx| center.subtitle(kind, &id, cx)))
@@ -805,7 +808,11 @@ impl UsageFooter {
                             tr_fmt("{percent}% remaining", &[("percent", &percent)])
                         }
                     }))
-                    .child(div().truncate().child(w.reset_label(now))),
+                    .child(
+                        div()
+                            .truncate()
+                            .child(crate::settings::plan_limits::widgets::reset_text(w, now)),
+                    ),
             )
     }
     fn suggestion(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -934,7 +941,7 @@ impl Render for UsageFooter {
                         format!(
                             "{} · {}",
                             self.percent_label(w.used_percent),
-                            w.reset_label(now)
+                            crate::settings::plan_limits::widgets::reset_text(w, now)
                         )
                     })
                     .collect::<Vec<_>>()

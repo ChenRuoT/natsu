@@ -130,6 +130,15 @@ fn plan_limits_renders_groups_errors_and_filters_at_risk(cx: &mut TestAppContext
             ..Default::default()
         }));
         center.usage.insert(agy_key, agy);
+
+        // Pi: never connected, so it is listed quietly and is not a risk.
+        let pi_key = Key::new(Kind::Pi, center.profile(core_accounts::DEFAULT), None);
+        let mut pi = Cached::default();
+        pi.complete(Err(FetchError {
+            message: "Not signed in".into(),
+            unavailable: true,
+        }));
+        center.usage.insert(pi_key, pi);
         cx.notify();
     });
 
@@ -142,9 +151,18 @@ fn plan_limits_renders_groups_errors_and_filters_at_risk(cx: &mut TestAppContext
         "limits-provider-codex",
         "limits-provider-claude",
         "limits-provider-antigravity",
+        "limits-window-antigravity-group:Gemini:gemini-5h",
+        "limits-idle-pi",
         "limits-unmetered",
     ] {
         assert!(visual.debug_bounds(selector).is_some(), "{selector}");
+    }
+    // The summary window only repeats the group's, and Pi has no block.
+    for selector in [
+        "limits-window-antigravity-window:300m",
+        "limits-provider-pi",
+    ] {
+        assert!(visual.debug_bounds(selector).is_none(), "{selector}");
     }
 
     // Verify rail summary spots Critical/Watch + error
@@ -162,6 +180,7 @@ fn plan_limits_renders_groups_errors_and_filters_at_risk(cx: &mut TestAppContext
     });
     visual.run_until_parked();
     assert!(visual.debug_bounds("limits-provider-codex").is_none());
+    assert!(visual.debug_bounds("limits-idle-pi").is_none());
     assert!(visual.debug_bounds("limits-provider-claude").is_some());
     assert!(visual.debug_bounds("limits-provider-antigravity").is_some());
     // Toggle back to All accounts and verify mode toggle + Open Statistics emit events
@@ -192,6 +211,66 @@ fn mask_email_hides_local_part_and_handles_invalid_strings() {
     assert_eq!(mask_email("alice@example.com"), "al•••@example.com");
     assert_eq!(mask_email("a@b.co"), "a•••@b.co");
     assert_eq!(mask_email("not-an-email"), "•••");
+}
+
+#[test]
+fn an_unsaved_reading_is_drawn_but_not_counted_as_a_sample() {
+    let now = 1_800_000_000_000;
+    let minute = 60_000;
+    let resets_at = Some(now + 120 * minute);
+    let window = Window {
+        used_percent: 30.,
+        minutes: 300,
+        resets_at,
+    };
+    let saved: Vec<QuotaSample> = [(60, 10.), (30, 20.)]
+        .into_iter()
+        .map(|(ago, used_percent)| QuotaSample {
+            recorded_at: now - ago * minute,
+            used_percent,
+            resets_at,
+        })
+        .collect();
+    let drawn = forecast::cycle_samples(&window, now, now, &saved);
+    assert_eq!(drawn.len(), 3);
+    assert_eq!(widgets::recorded_samples(&window, now, now, &saved), 2);
+}
+
+#[test]
+fn window_titles_drop_only_names_that_repeat_the_length() {
+    assert_eq!(
+        window_title(10_080, Some("Weekly Limit Remaining")),
+        "Weekly limit"
+    );
+    assert_eq!(
+        window_title(300, Some("Five Hour Limit Remaining")),
+        "5-hour limit"
+    );
+    // The length does not match, or the name is unknown: keep the original.
+    assert_eq!(
+        window_title(300, Some("Weekly Limit Remaining")),
+        "Weekly Limit Remaining"
+    );
+    assert_eq!(window_title(300, Some("Gemini 5h")), "Gemini 5h");
+    assert_eq!(window_title(300, None), "5-hour limit");
+}
+
+#[test]
+fn durations_match_the_core_text_in_english() {
+    for minutes in [0, 39, 60, 231, 1_440, 6_600] {
+        let ms = minutes * 60_000 + 1;
+        let core = usage::duration(ms);
+        assert_eq!(duration_text(ms), core, "{minutes}");
+        let window = Window {
+            used_percent: 1.,
+            resets_at: Some(ms),
+            minutes: 300,
+        };
+        assert_eq!(
+            super::widgets::reset_text(&window, 0),
+            window.reset_label(0)
+        );
+    }
 }
 
 #[gpui::test]

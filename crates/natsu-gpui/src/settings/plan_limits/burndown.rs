@@ -1,115 +1,59 @@
-//! Burndown curve panel for an expanded Plan limits window row.
-//! Renders observed same-cycle samples, even-pace reference line, projected
-//! extrapolation segment, 100% exhaustion threshold, and lightweight hover
-//! readouts using Natsu's GPUI canvas primitives.
-use super::widgets::{critical_color, format_clock_time, risk_bar_color};
-use crate::{popover::AnchorSlot, theme::*};
+//! The burndown curve under a selected window, drawn as Statistics' trend.
+//! What was measured is a solid Glacier line; what is projected is a dashed
+//! line in the risk's colour over a shaded stretch from now to the reset.
+use super::{
+    PlanLimits,
+    widgets::{critical_color, format_clock_time, rate_text, risk_bar_color},
+};
+use crate::{
+    settings::charts::{
+        Align, limited_slope, measure, paint_text, paint_tick, tooltip, tooltip_row,
+    },
+    theme::*,
+};
+use chrono::{Duration, Local, NaiveDateTime, NaiveTime, TimeZone};
 use gpui::{
-    AnyElement, App, Bounds, FontWeight, Hsla, MouseMoveEvent, PathBuilder, Pixels, Point, Role,
-    SharedString, TextRun, Window, canvas, div, fill, point, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Div, FontWeight, Hsla, MouseMoveEvent, PathBuilder, Pixels,
+    Point, Role, SharedString, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::{
-    i18n::{tr, tr_fmt},
+    i18n::{locale, tr, tr_fmt},
     usage::{
         QuotaSampleKey,
-        forecast::{BurndownCurve, ForecastSource, WindowForecast},
+        forecast::{BurndownCurve, BurndownPoint, ForecastSource, WindowForecast},
+        statistics::Format,
     },
 };
 
-const PAD_LEFT: f32 = 38.;
-const PAD_RIGHT: f32 = 12.;
-const PAD_TOP: f32 = 14.;
-const PAD_BOTTOM: f32 = 22.;
-const CHART_HEIGHT: f32 = 122.;
+/// Plot geometry; the left edge and the axis match Statistics' trend.
+const LEFT: f32 = 44.;
+const RIGHT: f32 = 12.;
+const TOP: f32 = 24.;
+const BOTTOM: f32 = 168.;
+const HEIGHT: f32 = 190.;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Align {
-    Start,
-    Middle,
-    End,
+fn measured() -> Hsla {
+    crate::swarm::glacier(1.)
 }
 
-fn shape_line(text: &str, size: f32, color: Hsla, window: &mut Window) -> gpui::ShapedLine {
-    let mut font = window.text_style().font();
-    font.features = crate::right_panel::tabular();
-    let run = TextRun {
-        len: text.len(),
-        font,
-        color,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    window
-        .text_system()
-        .shape_line(text.to_owned().into(), px(size), &[run], None)
-}
-
-fn paint_text(
-    text: &str,
-    at: Point<Pixels>,
-    align: Align,
-    size: f32,
-    color: Hsla,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if text.is_empty() {
-        return;
-    }
-    let line = shape_line(text, size, color, window);
-    let width = line.width.as_f32();
-    let shift = match align {
-        Align::Start => 0.,
-        Align::Middle => width / 2.,
-        Align::End => width,
-    };
-    let height = size * 1.3;
-    let _ = line.paint(
-        at - point(px(shift), px(height / 2.)),
-        px(height),
-        gpui::TextAlign::Left,
-        None,
-        window,
-        cx,
-    );
-}
-
-fn paint_dashed_line(
+fn dash(
     from: Point<Pixels>,
     to: Point<Pixels>,
-    dash: f32,
-    gap: f32,
+    (on, off): (f32, f32),
     width: f32,
     color: Hsla,
     window: &mut Window,
 ) {
-    let dx = (to.x - from.x).as_f32();
-    let dy = (to.y - from.y).as_f32();
-    let len = (dx * dx + dy * dy).sqrt();
-    if len <= 0.5 || dash <= 0. {
-        return;
-    }
-    let ux = dx / len;
-    let uy = dy / len;
-    let mut builder = PathBuilder::stroke(px(width));
-    let mut dist = 0.;
-    let mut segments = 0usize;
-    while dist < len {
-        let end = (dist + dash).min(len);
-        builder.move_to(point(from.x + px(ux * dist), from.y + px(uy * dist)));
-        builder.line_to(point(from.x + px(ux * end), from.y + px(uy * end)));
-        segments += 1;
-        dist += dash + gap;
-    }
-    if segments > 0
-        && let Ok(path) = builder.build()
-    {
+    let mut path = PathBuilder::stroke(px(width)).dash_array(&[px(on), px(off)]);
+    path.move_to(from);
+    path.line_to(to);
+    if let Ok(path) = path.build() {
         window.paint_path(path, color);
     }
 }
 
-fn paint_dot(center: Point<Pixels>, radius: f32, color: Hsla, window: &mut Window) {
+/// A point on the curve, ringed with the page's colour as Statistics' are.
+fn dot(center: Point<Pixels>, radius: f32, color: Hsla, window: &mut Window) {
     window.paint_quad(
         fill(
             Bounds::new(
@@ -118,613 +62,612 @@ fn paint_dot(center: Point<Pixels>, radius: f32, color: Hsla, window: &mut Windo
             ),
             color,
         )
-        .corner_radii(px(radius)),
+        .corner_radii(px(radius))
+        .border_widths(px(1.5))
+        .border_color(background_base()),
     );
 }
 
 fn display_value(used_percent: f64, show_remaining: bool) -> f64 {
-    let clamped = used_percent.clamp(0.0, 100.0);
-    if show_remaining {
-        100.0 - clamped
-    } else {
-        clamped
-    }
+    let used = used_percent.clamp(0., 100.);
+    if show_remaining { 100. - used } else { used }
 }
 
-fn legend_item(label: &'static str, color: Hsla, dashed: bool) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(5.))
-        .text_size(px(10.))
-        .text_color(content(0.5))
-        .child(if dashed {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(2.))
-                .child(div().w(px(5.)).h(px(1.5)).rounded_full().bg(color))
-                .child(div().w(px(5.)).h(px(1.5)).rounded_full().bg(color))
-        } else {
-            div()
-                .flex()
-                .items_center()
-                .child(div().w(px(12.)).h(px(2.)).rounded_full().bg(color))
-        })
-        .child(label)
-        .into_any_element()
-}
-
-pub(super) fn source_badge(forecast: &WindowForecast) -> AnyElement {
-    let (label, tinted) = match forecast.source {
-        ForecastSource::EwmaRecent => (tr("Recent rate (EWMA)"), true),
-        ForecastSource::CumulativeAverage => (tr("Cumulative avg estimate"), false),
+/// Round local times between `start` and `end`, about `most` of them, with
+/// whether they are whole days.
+fn time_ticks(start: i64, end: i64, most: usize) -> (Vec<i64>, bool) {
+    let hours = ((end - start).max(1) as f64 / 3_600_000.).max(1.);
+    let step = [1i64, 2, 3, 6, 12, 24, 48, 72, 120, 168, 240]
+        .into_iter()
+        .find(|step| hours / *step as f64 <= most.max(1) as f64)
+        .unwrap_or(720);
+    let Some(first) = Local.timestamp_millis_opt(start).earliest() else {
+        return (Vec::new(), false);
     };
-    div()
-        .rounded_full()
-        .bg(if tinted {
-            crate::swarm::glacier(if is_light() { 0.12 } else { 0.16 })
-        } else {
-            content(0.06)
-        })
-        .px(px(6.))
-        .py(px(1.))
-        .text_size(px(10.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(if tinted {
-            crate::swarm::glacier(if is_light() { 0.95 } else { 0.9 })
-        } else {
-            content(0.55)
-        })
-        .child(label)
-        .into_any_element()
+    let mut at = first.naive_local().date().and_time(NaiveTime::MIN);
+    let mut ticks = Vec::new();
+    while ticks.len() < 64 {
+        if let Some(ms) = Local.from_local_datetime(&at).earliest() {
+            let ms = ms.timestamp_millis();
+            if ms >= end {
+                break;
+            }
+            if ms > start {
+                ticks.push(ms);
+            }
+        }
+        at += Duration::hours(step);
+    }
+    (ticks, step >= 24)
 }
 
-struct HoverReadout {
-    x_px: f32,
+fn local(at: i64) -> NaiveDateTime {
+    Local
+        .timestamp_millis_opt(at)
+        .earliest()
+        .map(|time| time.naive_local())
+        .unwrap_or_default()
+}
+
+/// The figures under the pointer at `frac` of the window.
+struct Readout {
     at_ms: i64,
-    actual_used: Option<f64>,
+    /// The nearest sample, when one is close enough to stand for this time.
+    actual: Option<BurndownPoint>,
     pace_used: f64,
     projected_used: Option<f64>,
 }
 
-fn compute_hover(curve: &BurndownCurve, frac: f32, width: f32) -> HoverReadout {
-    let clamped = frac.clamp(0.0, 1.0);
-    let span_ms = (curve.window_end_ms - curve.window_start_ms).max(1) as f64;
-    let at_ms = curve.window_start_ms + (span_ms * clamped as f64).round() as i64;
-    let pace_used = (clamped as f64 * 100.0).clamp(0.0, 100.0);
-
-    // Nearest observed sample when hovering up to `now` (within 8% of window width).
-    let actual_used = if at_ms <= curve.now_ms + (span_ms * 0.02) as i64 {
-        let tolerance = (span_ms * 0.08).max(60_000.0) as i64;
-        curve
-            .actual
-            .iter()
-            .min_by_key(|p| p.at_ms.saturating_sub(at_ms).abs())
-            .filter(|p| p.at_ms.saturating_sub(at_ms).abs() <= tolerance)
-            .map(|p| p.used_percent)
-    } else {
-        None
-    };
-
-    let projected_used = if curve.projection.len() == 2 {
-        let p0 = curve.projection[0];
-        let p1 = curve.projection[1];
-        if at_ms >= p0.at_ms && at_ms <= p1.at_ms && p1.at_ms > p0.at_ms {
-            let t = (at_ms - p0.at_ms) as f64 / (p1.at_ms - p0.at_ms) as f64;
-            Some((p0.used_percent + (p1.used_percent - p0.used_percent) * t).clamp(0.0, 100.0))
-        } else if at_ms > p1.at_ms && curve.forecast.hits_limit_before_reset {
-            Some(100.0)
-        } else {
-            None
+fn readout(curve: &BurndownCurve, frac: f32) -> Readout {
+    let frac = f64::from(frac.clamp(0., 1.));
+    let span = (curve.window_end_ms - curve.window_start_ms).max(1) as f64;
+    let at_ms = curve.window_start_ms + (span * frac).round() as i64;
+    let tolerance = (span * 0.08).max(60_000.) as i64;
+    let actual = curve
+        .actual
+        .iter()
+        .min_by_key(|p| (p.at_ms - at_ms).abs())
+        .filter(|p| {
+            (p.at_ms - at_ms).abs() <= tolerance && at_ms <= curve.now_ms + (span * 0.02) as i64
+        })
+        .copied();
+    let projected_used = match curve.projection.as_slice() {
+        [from, to] if at_ms >= from.at_ms && at_ms <= to.at_ms && to.at_ms > from.at_ms => {
+            let t = (at_ms - from.at_ms) as f64 / (to.at_ms - from.at_ms) as f64;
+            Some(from.used_percent + (to.used_percent - from.used_percent) * t)
         }
-    } else {
-        None
+        [_, to] if at_ms > to.at_ms && curve.forecast.hits_limit_before_reset => Some(100.),
+        _ => None,
     };
-
-    let plot_w = (width - PAD_LEFT - PAD_RIGHT).max(1.0);
-    HoverReadout {
-        x_px: PAD_LEFT + clamped * plot_w,
+    Readout {
         at_ms,
-        actual_used,
-        pace_used,
+        actual,
+        pace_used: frac * 100.,
         projected_used,
     }
 }
 
-fn tooltip_card(
-    readout: &HoverReadout,
-    width: f32,
-    now_ms: i64,
+struct Plot {
+    curve: BurndownCurve,
     show_remaining: bool,
-    accent: Hsla,
-) -> AnyElement {
-    let flip = readout.x_px > width / 2.0;
-    let mut rows: Vec<AnyElement> = Vec::new();
-    let fmt_pct = |used: f64| format!("{:.0}%", display_value(used, show_remaining));
-
-    if let Some(actual) = readout.actual_used {
-        rows.push(tooltip_row(accent, false, tr("Actual"), fmt_pct(actual)));
-    }
-    rows.push(tooltip_row(
-        content(0.4),
-        true,
-        tr("Even pace"),
-        fmt_pct(readout.pace_used),
-    ));
-    if let Some(proj) = readout.projected_used {
-        rows.push(tooltip_row(accent, true, tr("Projected"), fmt_pct(proj)));
-    }
-
-    let time_label = {
-        let clock = format_clock_time(readout.at_ms, now_ms);
-        if clock.is_empty() {
-            tr("Now").to_owned()
-        } else {
-            clock
-        }
-    };
-
-    div()
-        .absolute()
-        .top(px(8.))
-        .map(|d| {
-            if flip {
-                d.right(px((width - readout.x_px + 10.).max(8.)))
-            } else {
-                d.left(px((readout.x_px + 10.).max(8.)))
-            }
-        })
-        .rounded_lg()
-        .border_1()
-        .border_color(content(0.1))
-        .bg(background_base())
-        .shadow_lg()
-        .px_2p5()
-        .py_1p5()
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .text_size(px(10.))
-        .child(
-            div()
-                .font_features(crate::right_panel::tabular())
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(content(0.85))
-                .child(time_label),
-        )
-        .children(rows)
-        .into_any_element()
+    hover: Option<f32>,
+    projected: Hsla,
 }
 
-fn tooltip_row(color: Hsla, dashed: bool, label: &'static str, value: String) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .text_color(content(0.55))
-                .child(
-                    div()
-                        .w(px(8.))
-                        .h(px(2.))
-                        .rounded_full()
-                        .bg(color.opacity(if dashed { 0.7 } else { 1.0 })),
-                )
-                .child(label),
-        )
-        .child(
-            div()
-                .font_features(crate::right_panel::tabular())
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(content(0.9))
-                .child(value),
-        )
-        .into_any_element()
-}
+impl Plot {
+    fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let curve = &self.curve;
+        let origin = bounds.origin;
+        let right = bounds.size.width.as_f32().max(160.) - RIGHT;
+        let span = (curve.window_end_ms - curve.window_start_ms).max(1) as f64;
+        let x = |ms: i64| {
+            let share = ((ms - curve.window_start_ms) as f64 / span).clamp(0., 1.);
+            LEFT + share as f32 * (right - LEFT)
+        };
+        let y = |used: f64| {
+            BOTTOM - display_value(used, self.show_remaining) as f32 / 100. * (BOTTOM - TOP)
+        };
+        let at = |x: f32, y: f32| origin + point(px(x), px(y));
+        let spot = |p: &BurndownPoint| at(x(p.at_ms), y(p.used_percent));
+        let muted = content(0.45);
+        let now_x = x(curve.now_ms);
 
-fn paint_curve(
-    curve: &BurndownCurve,
-    show_remaining: bool,
-    hover_frac: Option<f32>,
-    bounds: Bounds<Pixels>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let origin = bounds.origin;
-    let width = bounds.size.width.as_f32().max(180.);
-    let plot_left = PAD_LEFT;
-    let plot_right = width - PAD_RIGHT;
-    let plot_top = PAD_TOP;
-    let plot_bottom = CHART_HEIGHT - PAD_BOTTOM;
-    let plot_w = (plot_right - plot_left).max(1.);
-    let plot_h = (plot_bottom - plot_top).max(1.);
-    let span = (curve.window_end_ms - curve.window_start_ms).max(1) as f64;
-
-    let x_of = |ms: i64| {
-        let t = ((ms - curve.window_start_ms) as f64 / span).clamp(0.0, 1.0) as f32;
-        plot_left + t * plot_w
-    };
-    let y_of = |used_pct: f64| {
-        let v = (display_value(used_pct, show_remaining) / 100.0).clamp(0.0, 1.0) as f32;
-        plot_bottom - v * plot_h
-    };
-    let at = |x: f32, y: f32| origin + point(px(x), px(y));
-
-    // Horizontal gridlines at 0%, 50%, 100%
-    for pct in [0.0_f64, 50.0, 100.0] {
-        let gy = y_of(pct);
-        let is_limit = (pct - 100.0).abs() < 0.1;
-        if is_limit {
-            paint_dashed_line(
-                at(plot_left, gy),
-                at(plot_right, gy),
-                4.,
-                3.,
-                1.,
-                critical_color(0.45),
+        // Everything after now is a projection.
+        window.paint_quad(fill(
+            Bounds::new(at(now_x, TOP), size(px(right - now_x), px(BOTTOM - TOP))),
+            content(0.035),
+        ));
+        for shown in [0., 50., 100.] {
+            paint_tick(
+                origin,
+                LEFT,
+                right,
+                BOTTOM - shown / 100. * (BOTTOM - TOP),
+                shown == 0.,
+                &format!("{shown:.0}%"),
                 window,
+                cx,
             );
-        } else {
+        }
+        // Even use, corner to corner.
+        dash(
+            spot(&curve.reference[0]),
+            spot(&curve.reference[1]),
+            (2., 4.),
+            1.,
+            content(0.3),
+            window,
+        );
+        // The limit is solid, so only the projection reads as a guess.
+        window.paint_quad(fill(
+            Bounds::new(at(LEFT, y(100.) - 0.5), size(px(right - LEFT), px(1.))),
+            critical_color(0.6),
+        ));
+
+        // The reset closes the window; "now" splits it.
+        window.paint_quad(fill(
+            Bounds::new(
+                at(right - 1., TOP - 6.),
+                size(px(2.), px(BOTTOM - TOP + 6.)),
+            ),
+            content(0.45),
+        ));
+        window.paint_quad(fill(
+            Bounds::new(
+                at(now_x - 0.5, TOP - 6.),
+                size(px(1.), px(BOTTOM - TOP + 6.)),
+            ),
+            content(0.3),
+        ));
+        let clock = format_clock_time(curve.window_end_ms, curve.now_ms);
+        let reset = tr_fmt("Resets {time}", &[("time", &clock)]);
+        let reset_left = right - measure(&reset, 10., window);
+        paint_text(
+            &reset,
+            at(right, 9.),
+            Align::End,
+            10.,
+            content(0.7),
+            window,
+            cx,
+        );
+        let now = tr("Now");
+        let half = measure(now, 10., window) / 2.;
+        if now_x + half + 8. < reset_left {
+            paint_text(
+                now,
+                at(now_x.max(LEFT + half), 9.),
+                Align::Middle,
+                10.,
+                content(0.7),
+                window,
+                cx,
+            );
+        }
+
+        let format = Format::new(locale());
+        let most = ((right - LEFT) / 64.) as usize;
+        let (ticks, days) = time_ticks(curve.window_start_ms, curve.window_end_ms, most.min(8));
+        for ms in ticks {
+            let time = local(ms);
+            let text = if !days {
+                format.clock(time)
+            } else if span <= 8. * 86_400_000. {
+                format.weekday(time)
+            } else {
+                format.day(time)
+            };
+            let half = measure(&text, 10., window) / 2.;
+            let tick_x = x(ms);
+            if tick_x - half < LEFT || tick_x + half > right {
+                continue;
+            }
             window.paint_quad(fill(
-                Bounds::new(at(plot_left, gy - 0.5), size(px(plot_w), px(1.))),
-                content(if pct == 0.0 { 0.14 } else { 0.07 }),
+                Bounds::new(at(tick_x - 0.5, BOTTOM), size(px(1.), px(3.))),
+                content(0.15),
+            ));
+            paint_text(
+                &text,
+                at(tick_x, HEIGHT - 9.),
+                Align::Middle,
+                10.,
+                muted,
+                window,
+                cx,
+            );
+        }
+
+        if let Some(frac) = self.hover {
+            let hover_x = LEFT + frac.clamp(0., 1.) * (right - LEFT);
+            window.paint_quad(fill(
+                Bounds::new(at(hover_x - 0.5, TOP), size(px(1.), px(BOTTOM - TOP))),
+                content(0.2),
             ));
         }
-        let label = format!("{:.0}%", display_value(pct, show_remaining));
-        paint_text(
-            &label,
-            at(plot_left - 6., gy),
-            Align::End,
-            9.5,
-            if is_limit {
-                critical_color(0.85)
-            } else {
-                content(0.42)
-            },
-            window,
-            cx,
-        );
-    }
 
-    // Even-pace reference diagonal
-    paint_dashed_line(
-        at(
-            x_of(curve.reference[0].at_ms),
-            y_of(curve.reference[0].used_percent),
-        ),
-        at(
-            x_of(curve.reference[1].at_ms),
-            y_of(curve.reference[1].used_percent),
-        ),
-        4.,
-        4.,
-        1.,
-        content(0.24),
-        window,
-    );
-
-    // Current time vertical marker
-    let now_x = x_of(curve.now_ms);
-    paint_dashed_line(
-        at(now_x, plot_top),
-        at(now_x, plot_bottom),
-        3.,
-        3.,
-        1.,
-        content(0.25),
-        window,
-    );
-    if now_x - plot_left > 34. && plot_right - now_x > 34. {
-        paint_text(
-            tr("Now"),
-            at(now_x, plot_bottom + 11.),
-            Align::Middle,
-            9.5,
-            content(0.5),
-            window,
-            cx,
-        );
-    }
-
-    // X-axis start and reset labels
-    let start_label = format_clock_time(curve.window_start_ms, curve.now_ms);
-    let end_label = format_clock_time(curve.window_end_ms, curve.now_ms);
-    paint_text(
-        &start_label,
-        at(plot_left, plot_bottom + 11.),
-        Align::Start,
-        9.5,
-        content(0.42),
-        window,
-        cx,
-    );
-    paint_text(
-        &end_label,
-        at(plot_right, plot_bottom + 11.),
-        Align::End,
-        9.5,
-        content(0.42),
-        window,
-        cx,
-    );
-
-    let line_color = risk_bar_color(curve.forecast.risk);
-
-    // Soft area fill underneath actual curve
-    if curve.actual.len() >= 2 {
-        let base_y = y_of(0.0);
-        let mut area = PathBuilder::fill();
-        let first = curve.actual[0];
-        area.move_to(at(x_of(first.at_ms), base_y));
-        for p in &curve.actual {
-            area.line_to(at(x_of(p.at_ms), y_of(p.used_percent)));
-        }
-        let last = *curve.actual.last().unwrap();
-        area.line_to(at(x_of(last.at_ms), base_y));
-        area.close();
-        if let Ok(path) = area.build() {
-            window.paint_path(path, line_color.opacity(0.11));
-        }
-    }
-
-    // Actual polyline
-    if curve.actual.len() >= 2 {
-        let mut line = PathBuilder::stroke(px(2.));
-        for (i, p) in curve.actual.iter().enumerate() {
-            let pt = at(x_of(p.at_ms), y_of(p.used_percent));
-            if i == 0 {
-                line.move_to(pt);
-            } else {
-                line.line_to(pt);
+        self.paint_measured(&x, &y, &at, window);
+        if let [from, to] = curve.projection.as_slice() {
+            let (from, to) = (spot(from), spot(to));
+            dash(from, to, (5., 4.), 2., self.projected, window);
+            dot(to, 4., self.projected, window);
+            if curve.forecast.hits_limit_before_reset
+                && let Some(eta) = curve.forecast.eta_ms
+            {
+                let text = tr_fmt(
+                    "Limit at {time}",
+                    &[("time", &format_clock_time(eta, curve.now_ms))],
+                );
+                let eta_x = x(eta);
+                let room = eta_x + 10. + measure(&text, 11., window) < right - 6.;
+                paint_text(
+                    &text,
+                    at(
+                        if room { eta_x + 10. } else { eta_x - 10. },
+                        y(100.) + if self.show_remaining { -11. } else { 11. },
+                    ),
+                    if room { Align::Start } else { Align::End },
+                    11.,
+                    content(0.85),
+                    window,
+                    cx,
+                );
             }
         }
-        if let Ok(path) = line.build() {
-            window.paint_path(path, line_color);
+        if let Some(sample) = self.hover.and_then(|frac| readout(curve, frac).actual) {
+            dot(spot(&sample), 5., measured(), window);
         }
     }
 
-    // Sample dots (suppressed if too dense)
-    if curve.actual.len() <= 24 {
-        for p in &curve.actual {
-            paint_dot(
-                at(x_of(p.at_ms), y_of(p.used_percent)),
-                2.5,
-                line_color,
-                window,
-            );
-        }
-    } else if let Some(last) = curve.actual.last() {
-        paint_dot(
-            at(x_of(last.at_ms), y_of(last.used_percent)),
-            3.,
-            line_color,
-            window,
-        );
-    }
-
-    // Projected dashed segment
-    if curve.projection.len() == 2 {
-        let p0 = curve.projection[0];
-        let p1 = curve.projection[1];
-        paint_dashed_line(
-            at(x_of(p0.at_ms), y_of(p0.used_percent)),
-            at(x_of(p1.at_ms), y_of(p1.used_percent)),
-            5.,
-            4.,
-            1.5,
-            line_color.opacity(0.85),
-            window,
-        );
-        let end_color = if curve.forecast.hits_limit_before_reset {
-            critical_color(1.)
-        } else {
-            line_color.opacity(0.85)
+    /// The samples as a smooth line over a light fill down to the axis.
+    fn paint_measured(
+        &self,
+        x: &impl Fn(i64) -> f32,
+        y: &impl Fn(f64) -> f32,
+        at: &impl Fn(f32, f32) -> Point<Pixels>,
+        window: &mut Window,
+    ) {
+        let points: Vec<(f32, f32)> = self
+            .curve
+            .actual
+            .iter()
+            .map(|p| (x(p.at_ms), y(p.used_percent)))
+            .collect();
+        let (Some(first), Some(last)) = (points.first(), points.last()) else {
+            return;
         };
-        paint_dot(
-            at(x_of(p1.at_ms), y_of(p1.used_percent)),
-            3.,
-            end_color,
-            window,
-        );
-    }
-
-    // Hover crosshair
-    if let Some(frac) = hover_frac {
-        let hx = plot_left + frac.clamp(0.0, 1.0) * plot_w;
-        window.paint_quad(fill(
-            Bounds::new(at(hx - 0.5, plot_top), size(px(1.), px(plot_h))),
-            content(0.32),
-        ));
+        let slope = |a: &(f32, f32), b: &(f32, f32)| {
+            let run = b.0 - a.0;
+            (run > 0.01).then(|| f64::from((b.1 - a.1) / run))
+        };
+        let tangents: Vec<f32> = (0..points.len())
+            .map(|i| {
+                let before = i.checked_sub(1).and_then(|p| slope(&points[p], &points[i]));
+                let after = points.get(i + 1).and_then(|next| slope(&points[i], next));
+                limited_slope(before, after) as f32
+            })
+            .collect();
+        let trace = |path: &mut PathBuilder| {
+            for i in 1..points.len() {
+                let (a, b) = (points[i - 1], points[i]);
+                let third = (b.0 - a.0) / 3.;
+                path.cubic_bezier_to(
+                    at(b.0, b.1),
+                    at(a.0 + third, a.1 + tangents[i - 1] * third),
+                    at(b.0 - third, b.1 - tangents[i] * third),
+                );
+            }
+        };
+        if points.len() > 1 {
+            let mut area = PathBuilder::fill();
+            area.move_to(at(first.0, BOTTOM));
+            area.line_to(at(first.0, first.1));
+            trace(&mut area);
+            area.line_to(at(last.0, BOTTOM));
+            area.close();
+            if let Ok(area) = area.build() {
+                window.paint_path(area, measured().opacity(0.12));
+            }
+            let mut line = PathBuilder::stroke(px(2.));
+            line.move_to(at(first.0, first.1));
+            trace(&mut line);
+            if let Ok(line) = line.build() {
+                window.paint_path(line, measured());
+            }
+        }
+        // Newest first; a sample that would touch the last mark is left to the line.
+        let mut edge = f32::INFINITY;
+        for p in points.iter().rev() {
+            if edge - p.0 >= 9. {
+                dot(at(p.0, p.1), 3.5, measured(), window);
+                edge = p.0;
+            }
+        }
     }
 }
 
-pub(super) fn burndown_panel(
-    sample_key: QuotaSampleKey,
-    forecast: &WindowForecast,
-    curve: Option<BurndownCurve>,
-    show_remaining: bool,
-    hover_frac: Option<f32>,
-    slot: AnchorSlot,
-    on_hover_move: impl Fn(QuotaSampleKey, f32, &mut App) + Clone + 'static,
-    on_hover_exit: impl Fn(QuotaSampleKey, &mut App) + Clone + 'static,
-) -> AnyElement {
-    let line_color = risk_bar_color(forecast.risk);
-    let count_text = if forecast.sample_count > 0 {
-        Some(tr_fmt(
-            "{count} samples",
-            &[("count", &forecast.sample_count)],
-        ))
-    } else {
-        None
+/// A short stretch of a line, for the legend and the readout.
+fn stroke_mark(color: Hsla, dashed: bool) -> AnyElement {
+    let bar = |width: f32| {
+        div()
+            .w(px(width))
+            .h(px(2.))
+            .flex_shrink_0()
+            .rounded_full()
+            .bg(color)
     };
+    if dashed {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .gap(px(2.))
+            .child(bar(4.))
+            .child(bar(4.))
+            .into_any_element()
+    } else {
+        bar(10.).into_any_element()
+    }
+}
 
-    let header = div()
+fn legend(projected: Option<Hsla>) -> Div {
+    let entry = |mark: AnyElement, text: &'static str| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(mark)
+            .child(text)
+    };
+    div()
         .flex()
         .flex_wrap()
         .items_center()
-        .justify_between()
-        .gap_2()
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(content(0.75))
-                        .child(tr("Burndown curve")),
-                )
-                .when(forecast.baseline_ready, |d| d.child(source_badge(forecast)))
-                .children(count_text.map(|text| {
-                    div()
-                        .font_features(crate::right_panel::tabular())
-                        .text_size(px(10.))
-                        .text_color(content(0.45))
-                        .child(text)
-                })),
-        )
-        .when(curve.as_ref().is_some_and(|c| c.has_history), |d| {
-            d.child(
+        .gap_x_4()
+        .gap_y_1()
+        .pb_1()
+        .text_size(px(11.))
+        .text_color(content(0.55))
+        .child(entry(stroke_mark(measured(), false), tr("Measured")))
+        .children(projected.map(|color| entry(stroke_mark(color, true), tr("Projected"))))
+        .child(entry(stroke_mark(content(0.3), true), tr("Even pace")))
+        .child(entry(stroke_mark(critical_color(0.6), false), tr("Limit")))
+}
+
+/// The forecast behind the row's figures, which no longer crowd it.
+fn details(
+    f: &WindowForecast,
+    minutes: u64,
+    recorded: Option<usize>,
+) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    if f.baseline_ready && !f.reset_due {
+        if let Some(rate) = f.burn_rate_per_hour {
+            let flat = rate == 0. && f.source == ForecastSource::EwmaRecent;
+            out.push((
+                tr("Burn rate"),
+                if flat {
+                    tr("Flat").into()
+                } else {
+                    rate_text(rate, minutes)
+                },
+            ));
+        }
+        if let Some(percent) = f.projected_end_percent {
+            let percent = format!("{percent:.0}");
+            out.push((
+                tr("Projected at reset"),
+                tr_fmt("{percent}% used", &[("percent", &percent)]),
+            ));
+        }
+        if let Some(gap) = f.pace_gap_pp {
+            let gap = format!("{gap:+.0}");
+            out.push((
+                tr("Against even pace"),
+                tr_fmt("{gap} pp", &[("gap", &gap)]),
+            ));
+        }
+    }
+    if let Some(daily) = f.daily_budget_percent {
+        out.push((tr("Daily budget"), rate_text(daily / 24., minutes)));
+    }
+    if f.baseline_ready && !f.reset_due {
+        out.push((
+            tr("Based on"),
+            match f.source {
+                ForecastSource::EwmaRecent => tr("Recent rate (EWMA)"),
+                ForecastSource::CumulativeAverage => tr("Average so far"),
+            }
+            .into(),
+        ));
+    }
+    out.extend(recorded.map(|count| (tr("Samples"), count.to_string())));
+    out
+}
+
+impl PlanLimits {
+    pub(super) fn burndown_panel(
+        &mut self,
+        key: QuotaSampleKey,
+        f: &WindowForecast,
+        minutes: u64,
+        curve: Option<BurndownCurve>,
+        recorded: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = format!("{}-{}-{}", key.provider, key.account_id, key.window_id);
+        let selector = format!("limits-burndown-panel-{}", key.window_id);
+        let details = div()
+            .flex()
+            .flex_wrap()
+            .gap_x_6()
+            .gap_y_2()
+            .font_features(crate::right_panel::tabular())
+            .line_height(px(16.))
+            .children(
+                details(f, minutes, recorded)
+                    .into_iter()
+                    .map(|(label, value)| {
+                        div()
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(content(0.45))
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(content(0.85))
+                                    .child(value),
+                            )
+                    }),
+            );
+        let body = match curve {
+            Some(curve) if curve.has_history => {
+                let projected = risk_bar_color(f.risk).opacity(1.);
+                let shown = (curve.projection.len() == 2).then_some(projected);
                 div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_3()
-                    .child(legend_item(tr("Actual"), line_color, false))
-                    .child(legend_item(tr("Even pace"), content(0.32), true))
-                    .child(legend_item(tr("Projected"), line_color.opacity(0.85), true)),
-            )
-        });
+                    .child(legend(shown))
+                    .child(self.plot(key, &id, curve, projected, cx))
+            }
+            other => div()
+                .pb_1()
+                .max_w(px(672.))
+                .text_size(px(12.))
+                .line_height(px(19.5))
+                .text_color(content(0.45))
+                .child(if other.is_some() {
+                    tr("The curve appears after two samples in this window. Each refresh adds one when usage has changed.")
+                } else if f.reset_due {
+                    tr("Window reset passed — refresh for new quota.")
+                } else {
+                    tr("Reset time unavailable; burndown chart and forecast are disabled.")
+                }),
+        };
+        div()
+            .id(SharedString::from(format!("limits-burndown-panel-{id}")))
+            .debug_selector(move || selector.clone())
+            .role(Role::Region)
+            .aria_label(tr("Burndown curve"))
+            .min_w_0()
+            .pt_3()
+            .pb_4()
+            .map(|d| {
+                if self.stacked() {
+                    d.px_2()
+                } else {
+                    d.pl(px(32.)).pr_2()
+                }
+            })
+            .child(body)
+            .child(details.pt_2())
+            .into_any_element()
+    }
 
-    let body: AnyElement = match curve {
-        None => {
-            let msg = if forecast.reset_due {
-                tr("Window reset passed — refresh for new quota.")
-            } else {
-                tr("Reset time unavailable; burndown chart and forecast are disabled.")
-            };
-            div()
-                .rounded_md()
-                .border_1()
-                .border_color(content(0.05))
-                .bg(content(0.015))
-                .px_3()
-                .py_3()
-                .text_size(px(11.))
-                .text_color(content(0.5))
-                .child(msg)
-                .into_any_element()
-        }
-        Some(curve) if !curve.has_history => div()
-            .rounded_md()
-            .border_1()
-            .border_color(content(0.05))
-            .bg(content(0.015))
-            .px_3()
-            .py_3()
-            .text_size(px(11.))
-            .text_color(content(0.5))
-            .child(tr_fmt(
-                "Collecting samples for the burndown curve ({count} recorded so far).",
-                &[("count", &curve.actual.len())],
-            ))
-            .into_any_element(),
-        Some(curve) => {
-            let width = slot
-                .get()
-                .map(|b| b.size.width.as_f32())
-                .unwrap_or(480.)
-                .max(180.);
-            let readout = hover_frac.map(|frac| {
-                let info = compute_hover(&curve, frac, width);
-                tooltip_card(&info, width, curve.now_ms, show_remaining, line_color)
-            });
-            let paint_curve_data = curve.clone();
-            let slot_move = slot.clone();
-            let key_move = sample_key.clone();
-            let key_exit = sample_key.clone();
-            let chart_selector = format!("limits-burndown-chart-{}", sample_key.window_id);
-            let exit_move = on_hover_exit.clone();
-            div()
-                .id(SharedString::from(format!(
-                    "limits-burndown-chart-{}-{}-{}",
-                    sample_key.provider, sample_key.account_id, sample_key.window_id
-                )))
-                .debug_selector(move || chart_selector.clone())
-                .relative()
-                .w_full()
-                .h(px(CHART_HEIGHT))
-                .child(slot.layout_probe())
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |bounds, (), window, cx| {
-                            paint_curve(
-                                &paint_curve_data,
-                                show_remaining,
-                                hover_frac,
-                                bounds,
-                                window,
-                                cx,
-                            );
-                        },
-                    )
-                    .size_full(),
-                )
-                .children(readout)
-                .on_mouse_move(move |event: &MouseMoveEvent, _, cx| {
-                    let Some(bounds) = slot_move.get() else {
-                        return;
-                    };
-                    let width = bounds.size.width.as_f32().max(180.);
-                    let plot_w = (width - PAD_LEFT - PAD_RIGHT).max(1.);
-                    let local_x = (event.position.x - bounds.origin.x).as_f32();
-                    if local_x < PAD_LEFT || local_x > width - PAD_RIGHT {
-                        exit_move(key_move.clone(), cx);
+    fn plot(
+        &mut self,
+        key: QuotaSampleKey,
+        id: &str,
+        curve: BurndownCurve,
+        projected: Hsla,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let slot = self.chart_slots.entry(key.clone()).or_default().clone();
+        let hover = self
+            .hover
+            .as_ref()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, frac)| *frac);
+        let show_remaining = self.show_remaining;
+        let card = hover.map(|frac| {
+            let width = slot.get().map_or(640., |b| b.size.width.as_f32()).max(160.);
+            let at = readout(&curve, frac);
+            let percent = |used: f64| format!("{:.0}%", display_value(used, show_remaining));
+            let headline = at.actual.map(|p| p.used_percent).or(at.projected_used);
+            let mut rows = vec![
+                div()
+                    .text_color(content(0.6))
+                    .child(format_clock_time(at.at_ms, curve.now_ms))
+                    .into_any_element(),
+            ];
+            rows.extend(headline.map(|used| {
+                let shown = format!("{:.0}", display_value(used, show_remaining));
+                div()
+                    .mb_1()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if show_remaining {
+                        tr_fmt("{percent}% left", &[("percent", &shown)])
                     } else {
-                        let frac = ((local_x - PAD_LEFT) / plot_w).clamp(0.0, 1.0);
-                        on_hover_move(key_move.clone(), frac, cx);
-                    }
-                })
-                .on_hover(move |hovered: &bool, _, cx| {
-                    if !hovered {
-                        on_hover_exit(key_exit.clone(), cx);
-                    }
-                })
-                .into_any_element()
-        }
-    };
-
-    let panel_id = SharedString::from(format!(
-        "limits-burndown-panel-{}-{}-{}",
-        sample_key.provider, sample_key.account_id, sample_key.window_id
-    ));
-    let selector_id = format!("limits-burndown-panel-{}", sample_key.window_id);
-    div()
-        .id(panel_id)
-        .debug_selector(move || selector_id.clone())
-        .role(Role::Region)
-        .aria_label(tr("Burndown curve"))
-        .mt_2()
-        .rounded_lg()
-        .border_1()
-        .border_color(content(0.05))
-        .bg(content(0.02))
-        .px_3()
-        .py_2p5()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(header)
-        .child(body)
-        .into_any_element()
+                        tr_fmt("{percent}% used", &[("percent", &shown)])
+                    })
+                    .into_any_element()
+            }));
+            if let Some(sample) = at.actual {
+                rows.push(tooltip_row(
+                    Some(stroke_mark(measured(), false)),
+                    tr("Measured"),
+                    percent(sample.used_percent),
+                ));
+            }
+            if let Some(used) = at.projected_used {
+                rows.push(tooltip_row(
+                    Some(stroke_mark(projected, true)),
+                    tr("Projected"),
+                    percent(used),
+                ));
+            }
+            rows.push(tooltip_row(
+                Some(stroke_mark(content(0.3), true)),
+                tr("Even pace"),
+                percent(at.pace_used),
+            ));
+            let x = LEFT + frac * (width - RIGHT - LEFT);
+            tooltip(x, TOP, width, rows)
+        });
+        let plot = Plot {
+            curve,
+            show_remaining,
+            hover,
+            projected,
+        };
+        let selector = format!("limits-burndown-chart-{}", key.window_id);
+        let left_key = key.clone();
+        div()
+            .id(SharedString::from(format!("limits-burndown-chart-{id}")))
+            .debug_selector(move || selector.clone())
+            .role(Role::Image)
+            .aria_label(tr("Burndown curve"))
+            .relative()
+            .w_full()
+            .h(px(HEIGHT))
+            .child(slot.layout_probe())
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, cx| plot.paint(bounds, window, cx),
+                )
+                .size_full(),
+            )
+            .children(card)
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                let Some(bounds) = slot.get() else { return };
+                let x = (event.position.x - bounds.origin.x).as_f32();
+                let right = bounds.size.width.as_f32().max(160.) - RIGHT;
+                let next = (LEFT..=right)
+                    .contains(&x)
+                    .then(|| (key.clone(), (x - LEFT) / (right - LEFT)));
+                if next != this.hover {
+                    this.hover = next;
+                    cx.notify();
+                }
+            }))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if !hovered && this.hover.as_ref().is_some_and(|(k, _)| *k == left_key) {
+                    this.hover = None;
+                    cx.notify();
+                }
+            }))
+            .into_any_element()
+    }
 }

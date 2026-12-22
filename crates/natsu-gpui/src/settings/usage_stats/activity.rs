@@ -1,8 +1,6 @@
 //! Usage activity: totals, smooth per-model trends and calendar heatmaps.
-use super::{
-    ChartMode, UsageStats, metric_accent, metric_label,
-    widgets::{Align, paint_text, tooltip, tooltip_row},
-};
+use super::{ChartMode, UsageStats, metric_accent, metric_label};
+use crate::settings::charts::{Align, limited_slope, paint_text, paint_tick, tooltip, tooltip_row};
 use crate::{heatmap, swarm::Tip, theme::*, visuals::dither::hoverable};
 use chrono::{Datelike, Local, NaiveDateTime, TimeZone};
 use gpui::{
@@ -89,23 +87,9 @@ struct Curve {
     muted: bool,
 }
 
-// Equally spaced samples. The smaller adjacent slope bounds both control
-// points to their interval. At a peak or valley the tangent is horizontal.
+// Equally spaced samples, so a slope is the plain difference.
 fn tangent(before: Option<f64>, value: f64, after: Option<f64>) -> f64 {
-    match (before, after) {
-        (Some(a), Some(b)) => {
-            let left = value - a;
-            let right = b - value;
-            if left.signum() == right.signum() {
-                left.signum() * left.abs().min(right.abs())
-            } else {
-                0.
-            }
-        }
-        (Some(a), None) => value - a,
-        (None, Some(b)) => b - value,
-        _ => 0.,
-    }
+    limited_slope(before.map(|a| value - a), after.map(|b| b - value))
 }
 
 /// Columns, or a line, with their ticks: what the canvas paints.
@@ -155,22 +139,13 @@ impl Trend {
             self.ticks.iter().collect()
         };
         for (value, text) in ticks {
-            let line_y = y(*value);
-            let color = if *value == self.scale.min {
-                content(0.15)
-            } else {
-                content(0.08)
-            };
-            window.paint_quad(fill(
-                Bounds::new(at(LEFT, line_y - 0.5), size(px(right - LEFT), px(1.))),
-                color,
-            ));
-            paint_text(
+            paint_tick(
+                origin,
+                LEFT,
+                right,
+                y(*value),
+                *value == self.scale.min,
                 text,
-                at(LEFT - 8., line_y),
-                Align::End,
-                10.,
-                content(0.45),
                 window,
                 cx,
             );

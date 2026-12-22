@@ -500,7 +500,8 @@ impl Accounts {
             if !key.kind.quota_probe() {
                 continue;
             }
-            if state.error.is_some() {
+            // A provider that was never connected needs no attention.
+            if state.error.as_ref().is_some_and(|e| !e.unavailable) {
                 has_error = true;
             }
             if let Some(snapshot) = &state.snapshot
