@@ -1,4 +1,5 @@
 import { TurnNotReadyError } from "../../core/types";
+import { approvalRequest } from "../../core/approvalRequest";
 import {
   modelContextWindow,
   nativeModelId,
@@ -988,6 +989,12 @@ async function handleEvent(
         kind,
         callId,
         preview,
+        // The patterns are what "allow" would match; only the metadata says
+        // what the tool was actually given.
+        request: approvalRequest(
+          { ...metadata, patterns },
+          { complete: ["input", "command", "diff"].some((key) => !!metadata[key]) },
+        ),
       });
       await pending;
       break;

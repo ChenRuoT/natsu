@@ -4,6 +4,7 @@ import type {
   InterjectionMeta,
   RuntimeMode,
   TaskListItem,
+  ApprovalRequest,
   ToolPreview,
   TurnIntent,
   TurnMetrics,
@@ -101,6 +102,7 @@ export type HarnessEvent =
       kind?: string;
       callId?: string;
       preview?: ToolPreview;
+      request?: ApprovalRequest;
     }
   | {
       type: "approval.resolved";

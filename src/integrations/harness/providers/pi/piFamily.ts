@@ -1,4 +1,5 @@
 import { TurnNotReadyError } from "../../core/types";
+import { approvalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import { taskListFromToolInput } from "../../../../features/sessions/model/taskList";
 import { normalizeProjectPath } from "../../../../features/projects/model/recents";
@@ -1117,6 +1118,11 @@ async function handleExtensionUi(
     requestId: uiId,
     title: extensionUiTitle(request),
     kind: "other",
+    // An extension's confirmation is only its own words.
+    request: approvalRequest({
+      title: "title" in request ? request.title : undefined,
+      message: "message" in request ? request.message : undefined,
+    }),
   });
   const decision = await new Promise<ApprovalDecision>((resolve) => {
     live.approvals.set(uiId, { request, resolve });

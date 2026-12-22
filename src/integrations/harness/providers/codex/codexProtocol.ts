@@ -1,3 +1,5 @@
+import type { ApprovalRequest } from "../../../../features/sessions/model/session";
+import { approvalRequest } from "../../core/approvalRequest";
 import type {
   Attachment,
   RuntimeMode,
@@ -1358,10 +1360,46 @@ function mapItemStatus(status: string | undefined, completed: boolean): string {
   return completed ? "completed" : "in_progress";
 }
 
+/** Codex's own bookkeeping, which says nothing about what will run. */
+const APPROVAL_IDS = new Set([
+  "threadId",
+  "turnId",
+  "itemId",
+  "approvalId",
+  "callId",
+  "conversationId",
+  "startedAtMs",
+  "availableDecisions",
+  "commandActions",
+  "proposedExecpolicyAmendment",
+  "proposedNetworkPolicyAmendments",
+]);
+
+/** What a Codex request asks for in full; a file change's comes from its item. */
+export function codexApprovalInput(
+  method: string,
+  params: unknown,
+  changes?: unknown,
+): ApprovalRequest {
+  const rec = asRecord(params) ?? {};
+  const input: Record<string, unknown> = Object.fromEntries(
+    Object.entries(rec).filter(([key]) => !APPROVAL_IDS.has(key)),
+  );
+  if (Array.isArray(input.command))
+    input.command = codexCommandText(rec) ?? input.command;
+  if (method !== "item/fileChange/requestApproval") return approvalRequest(input);
+  const known = Array.isArray(changes) && changes.length > 0;
+  return approvalRequest(known ? { ...input, changes } : input, {
+    complete: known,
+  });
+}
+
 export function mapApprovalRequest(
   method: string,
   params: unknown,
   requestId: number,
+  /** The file changes last announced for the item, for a file-change request. */
+  changes?: unknown,
 ): {
   kind: CodexApprovalKind;
   event: Extract<HarnessEvent, { type: "approval.requested" }>;
@@ -1388,6 +1426,7 @@ export function mapApprovalRequest(
         kind: "execute",
         callId,
         preview: presentation.preview,
+        request: codexApprovalInput(method, params),
       },
     };
   }
@@ -1404,6 +1443,7 @@ export function mapApprovalRequest(
         title,
         kind: "edit",
         callId,
+        request: codexApprovalInput(method, params, changes),
       },
     };
   }
@@ -1419,6 +1459,7 @@ export function mapApprovalRequest(
         title: reason,
         kind: "other",
         callId,
+        request: codexApprovalInput(method, params),
       },
     };
   }
