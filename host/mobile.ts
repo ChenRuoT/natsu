@@ -35,6 +35,7 @@ import {
 import { mobileUsageLimit } from "../src/features/sessions/model/usageLimit";
 import type { HostStore } from "./store";
 import { settledApproval, type HostEngine } from "./engine";
+import { readProject, runGitAction } from "./mobile-project";
 import { MAX_REMOTE_ATTACHMENT_BYTES, attachmentPath, writeAttachmentChunk } from "./attachments";
 
 /** What a phone's commands run on: the host's engine and its providers. */
@@ -84,6 +85,9 @@ export type PushSubscription = { token: string; locale: "en" | "zh-CN" };
 type Accepted = { state: "done"; result: unknown } | { state: "running" } | { state: "unknown" };
 /** Outcomes and notification references are for a phone that was away, not an archive. */
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long a Git action holds a request open, and how long its failure is kept. */
+const GIT_WAIT_MS = 15_000;
+const FAILURE_MS = 60_000;
 
 type Watch = {
   peer: string;
@@ -166,6 +170,7 @@ export class HostMobile {
     /** Makes a fresh link identity; the relay does it, since Node cannot sign certificates. */
     private makeIdentity: () => Promise<LinkIdentity>,
     private name: () => string = hostname,
+    private gitWaitMs = GIT_WAIT_MS,
   ) {
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS mobile_devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, fingerprint TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
@@ -385,6 +390,24 @@ export class HostMobile {
         return this.older(params);
       case "models.list":
         return this.models(params);
+      case "project.worktrees":
+      case "project.changes":
+      case "project.files":
+      case "project.file":
+      case "project.search":
+      case "project.git":
+        return readProject(method, this.store.project(String(params.projectId ?? "")).cwd, params);
+      case "project.gitAction": {
+        const id = text(request.id, 128);
+        if (!id) throw new Error("Missing command ID");
+        const outcome = this.once(method, params, `mobile:${device.id}:${id}`, device);
+        // A push can outlast a request: the phone asks again under the same ID.
+        outcome.catch(() => {});
+        return Promise.race([
+          outcome,
+          new Promise((resolve) => setTimeout(resolve, this.gitWaitMs, { pending: true }).unref()),
+        ]);
+      }
       case "device.push":
         this.subscribe(device.id, params);
         return null;
@@ -621,9 +644,15 @@ export class HostMobile {
       this.store.db
         .prepare("INSERT OR REPLACE INTO mobile_commands VALUES (?, ?, ?, ?)")
         .run(commandId, signature, JSON.stringify(value ?? null), at);
-      return value;
-    } finally {
       this.active.delete(commandId);
+      return value;
+    } catch (error) {
+      // A Git action may fail between two asks; keep the failure to hand over
+      // instead of running it again. Others may be retried at once.
+      if (method === "project.gitAction")
+        setTimeout(() => this.active.delete(commandId), FAILURE_MS).unref();
+      else this.active.delete(commandId);
+      throw error;
     }
   }
 
@@ -656,6 +685,10 @@ export class HostMobile {
   ): Promise<unknown> {
     const { engine } = this.engine();
     switch (method) {
+      case "project.gitAction": {
+        const project = this.store.project(String(params.projectId ?? ""));
+        return engine.withIdleProject(project.id, () => runGitAction(project.cwd, params));
+      }
       case "conversation.send": {
         const sessionId = this.session(String(params.conversationId ?? "")).session.id;
         engine.command({

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostProvider } from "./providers";
@@ -440,6 +441,70 @@ describe("continuing work from a directly paired phone", () => {
       send("session.configure", { conversationId: session, harness: "claude", model: "claude:x" }, "cfg0"),
     ).rejects.toThrow("keeps its provider");
     await send("session.configure", { conversationId: session, model: "codex:gpt-test", runtimeMode: "full-access" }, "cfg1");
+  });
+});
+
+describe("a project's pages from a directly paired phone", () => {
+  const repository = async () => {
+    const context = setup();
+    const { directory, engine } = context;
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: directory, stdio: "pipe", encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "Test");
+    git("config", "core.autocrlf", "false");
+    writeFileSync(join(directory, ".gitignore"), "host.db*\n");
+    mkdirSync(join(directory, "src"));
+    writeFileSync(join(directory, "src", "main.ts"), "one\ntwo\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "first");
+    const mobile = new HostMobile(context.store, async () => fakeIdentity(), () => "box", 50);
+    cleanups.push(() => mobile.close());
+    mobile.bind({ engine, providers: ["codex"], models: async () => ({ models: {}, errors: {} }) });
+    const { peer } = await pair(mobile);
+    const send = (method: string, params: object = {}, id = method) =>
+      mobile.request(peer, { version: 1, id, method, params: { projectId: context.project.id, ...params } }) as Promise<any>;
+    return { ...context, git, send };
+  };
+
+  it("reads files, changes and status, and nothing outside the project", async () => {
+    const { send, directory } = await repository();
+    writeFileSync(join(directory, "src", "main.ts"), "one\nthree\n");
+    expect((await send("project.files", { path: "" })).entries).toContainEqual({ name: "src", isDir: true, ignored: false });
+    expect((await send("project.files")).entries.map((entry: any) => entry.name)).not.toContain(".git");
+    // As a transcript writes it.
+    expect(await send("project.file", { path: "main.ts:2" })).toEqual({ path: "src/main.ts", text: "one\nthree\n", truncated: false });
+    expect((await send("project.search", { query: "main" })).results).toEqual([{ path: "src/main.ts", name: "main.ts" }]);
+    const { files } = await send("project.changes");
+    expect(files).toMatchObject([{ relative: "src/main.ts", status: "modified", staged: false, unstaged: true }]);
+    expect(files[0].lines.filter((line: any) => line.kind !== "context" && line.kind !== "hunk").map((line: any) => [line.kind, line.text]))
+      .toEqual([["del", "two"], ["add", "three"]]);
+    expect(await send("project.git")).toMatchObject({ branch: "main", files: 1, remote: false, canGenerate: false });
+    for (const path of ["../outside.txt", "/etc/passwd", "C:\\Windows\\win.ini"])
+      await expect(send("project.file", { path })).rejects.toThrow();
+    await expect(send("project.changes", { worktreePath: tmpdir() })).rejects.toThrow("worktree");
+  });
+
+  it("commits once however often a slow action is asked for, and waits for running turns", async () => {
+    const { send, directory, git, engine, session, turns } = await repository();
+    writeFileSync(join(directory, "src", "main.ts"), "changed\n");
+    const until = async (params: object, id: string) => {
+      for (;;) {
+        const reply = await send("project.gitAction", params, id);
+        if (!reply.pending) return reply;
+      }
+    };
+    expect(await until({ action: "stage", paths: ["src/main.ts"] }, "g1")).toEqual({});
+    const commit = { action: "commit", message: "second" };
+    await until(commit, "g2");
+    await until(commit, "g2");
+    expect(git("log", "--format=%s").trim().split("\n")).toEqual(["second", "first"]);
+    // Nothing left to commit: the failure comes back, not "pending" for ever.
+    await expect(until(commit, "g3")).rejects.toThrow();
+    engine.command({ type: "send", commandId: "t", sessionId: session, text: "Go" });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    await expect(until({ action: "stageAll" }, "g4")).rejects.toThrow("running host sessions");
+    turns[0].finish();
   });
 });
 

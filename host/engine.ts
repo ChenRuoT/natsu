@@ -324,7 +324,7 @@ export class HostEngine {
         .some((session) => session.status === "running")
     )
       throw new Error(
-        "Wait for running host sessions before switching branches",
+        "Wait for running host sessions to finish before changing this repository",
       );
     this.switchingProjects.add(projectId);
     try {

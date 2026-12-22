@@ -60,14 +60,23 @@ export async function existingPath(root: string, input: unknown, allowRoot = fal
   return actual;
 }
 
-async function git(root: string, args: string[], maxBuffer = 4 * 1024 * 1024) {
+/** Commit hooks and the network take longer than reading a repository does. */
+const SLOW_GIT_MS = 5 * 60_000;
+
+async function git(
+  root: string,
+  args: string[],
+  maxBuffer = 4 * 1024 * 1024,
+  timeout = 10_000,
+) {
   return (
     await exec("git", ["-c", "core.pager=cat", ...args], {
       cwd: root,
-      timeout: 10_000,
+      timeout,
       maxBuffer,
       encoding: "utf8",
-      env: { ...process.env, LC_ALL: "C" },
+      // Nobody is at this host to answer a credential prompt.
+      env: { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" },
     })
   ).stdout;
 }
@@ -705,11 +714,17 @@ export async function hostFileDiff(
   root: string,
   input: unknown,
   staged: boolean,
+  /** Its entry from an index just read, to spare reading it again per file. */
+  known?: GitChangedFile,
 ): Promise<GitFileDiff> {
   const path = workspacePath(root, input);
   const relativePath = relative(root, path).split(sep).join("/");
-  const index = await hostGitIndex(root);
-  const file = index.files.find((entry) => entry.relative === relativePath);
+  const file =
+    known?.relative === relativePath
+      ? known
+      : (await hostGitIndex(root)).files.find(
+          (entry) => entry.relative === relativePath,
+        );
   if (!file) throw new Error("File has no uncommitted changes");
   const original = await gitBlob(
     root,
@@ -818,11 +833,18 @@ export async function hostGitAction(
         message.length > 100_000
       )
         throw new Error("Enter a commit message");
-      await git(root, ["commit", "-m", message], 1024 * 1024);
+      await git(root, ["commit", "-m", message], 1024 * 1024, SLOW_GIT_MS);
       return;
     }
     case "push":
-      await git(root, ["push", "-u", "origin", "HEAD"]);
+      await git(root, ["push", "-u", "origin", "HEAD"], undefined, SLOW_GIT_MS);
+      return;
+    case "sync":
+      if ((await hostGitIndex(root)).upstream) {
+        await git(root, ["pull", "--no-edit", "--ff"], undefined, SLOW_GIT_MS);
+        await git(root, ["push"], undefined, SLOW_GIT_MS);
+      } else
+        await git(root, ["push", "-u", "origin", "HEAD"], undefined, SLOW_GIT_MS);
       return;
     case "createPr": {
       const output = await exec("gh", ["pr", "create", "--fill"], {
