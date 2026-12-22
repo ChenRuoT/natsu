@@ -16,6 +16,9 @@ use std::{
 #[serde(tag = "operation", rename_all = "camelCase")]
 enum Call {
     Identity,
+    NeedsReissue {
+        identity: Identity,
+    },
     Fingerprint {
         identity: Identity,
     },
@@ -110,6 +113,7 @@ fn execute(input: &str) -> LinkResult<Value> {
     let call: Call =
         serde_json::from_str(input).map_err(|_| "Invalid native connection request")?;
     match call {
+        Call::NeedsReissue { identity } => Ok(json!(identity.needs_reissue()?)),
         Call::Identity => serde_json::to_value(Identity::generate()?).map_err(|e| e.to_string()),
         Call::Fingerprint { identity } => Ok(json!(identity.fingerprint()?)),
         Call::Proof {
@@ -244,6 +248,27 @@ pub extern "system" fn Java_expo_modules_natsulink_NatsuLinkModule_nativeCall(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn enrollment_survives_native_json_round_trip() {
+        let identity = execute(r#"{"operation":"identity"}"#).unwrap();
+        assert!(identity["privateKey"].is_string());
+        let check =
+            |id: Value| execute(&json!({"operation":"needsReissue","identity":id}).to_string());
+        assert_eq!(check(identity.clone()).unwrap(), false);
+        let legacy = Identity::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+        assert_eq!(check(json!(legacy)).unwrap(), true);
+        let proof = execute(
+            &json!({"operation":"proof","identity":identity,"invitation":"test"}).to_string(),
+        )
+        .unwrap();
+        crate::verify_proof(
+            identity["certificate"].as_str().unwrap(),
+            "test",
+            proof.as_str().unwrap(),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn native_transcript_wire_contract_and_cleanup() {
         let invoke =
