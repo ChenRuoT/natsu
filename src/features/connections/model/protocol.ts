@@ -26,6 +26,8 @@ export type HostDescriptor = {
   providers: RemoteProvider[];
   capabilities: string[];
   platform?: "win32" | "darwin" | "linux";
+  /** Whether phones connect to this host themselves; missing on older hosts. */
+  mobileAccess?: { enabled: boolean };
 };
 export type HostProject = { id: string; cwd: string; name: string };
 export type HostDirectory = {

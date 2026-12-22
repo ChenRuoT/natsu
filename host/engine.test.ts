@@ -655,7 +655,7 @@ describe("headless session ownership", () => {
         commandId: "approval-2",
         decision: "deny",
       }),
-    ).toThrow("already resolved");
+    ).toThrow("already allowed");
     expect(provider.approve).toHaveBeenCalledTimes(1);
     expect(provider.approve).toHaveBeenCalledWith(id, 7, "allow");
   });

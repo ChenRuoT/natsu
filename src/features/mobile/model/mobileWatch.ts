@@ -1,6 +1,7 @@
 import { t as tNow } from "../../../shared/i18n/i18n";
 import type { MobileUsageLimit } from "../../sessions/model/usageLimit";
 import type { UserQuestionPrompt } from "../../sessions/model/userQuestion";
+import type { ApprovalPrompt } from "./mobileApproval";
 import type { MobileTurn } from "./mobileTranscript";
 
 /** What the phone last received for a watch, to send only what changed since. */
@@ -10,6 +11,10 @@ export type WatchBaseline = {
   /** The pending question as last sent, as JSON; "null" for none. */
   question: string;
   usageLimit?: string;
+  /** The waiting approvals as last sent, as JSON; missing where a node sends none. */
+  approvals?: string;
+  /** The running turn as last sent; missing where a node does not name it. */
+  runId?: string | null;
   order: string[];
   turns: Map<string, string>;
 };
@@ -72,7 +77,8 @@ function editsBetween(
  * not the whole transcript. Capable phones opt into field edits and text
  * suffixes instead of retransmitting a growing turn. The pending question
  * comes with the first frame and again whenever it changes, null once it is
- * answered. Null when nothing changed.
+ * answered; the waiting approvals go the same way, for a node that can decide
+ * them. Null when nothing changed.
  */
 export function watchUpdate(
   baseline: WatchBaseline | null,
@@ -82,11 +88,16 @@ export function watchUpdate(
     turns: MobileTurn[];
     question?: UserQuestionPrompt | null;
     usageLimit?: MobileUsageLimit | null;
+    approvals?: ApprovalPrompt[];
+    /** The turn that runs, which a Stop names; null between turns. */
+    runId?: string | null;
   },
   incremental = false,
 ): { update: object; baseline: WatchBaseline } | null {
   const usageLimit = JSON.stringify(conversation.usageLimit ?? null);
   const question = JSON.stringify(conversation.question ?? null);
+  const approvals =
+    conversation.approvals && JSON.stringify(conversation.approvals);
   const turns = new Map(
     conversation.turns.map((turn) => [turn.id, JSON.stringify(turn)]),
   );
@@ -100,12 +111,14 @@ export function watchUpdate(
     baseline.older === conversation.older &&
     baseline.question === question &&
     baseline.usageLimit === usageLimit &&
+    baseline.approvals === approvals &&
+    baseline.runId === conversation.runId &&
     changed.length === 0 &&
     baseline.order.length === order.length &&
     baseline.order.every((id, index) => id === order[index])
   )
     return null;
-  const { busy, older } = conversation;
+  const { busy, older, runId } = conversation;
   const patches: WatchPatch[] = [];
   const replaced = incremental
     ? changed.filter((turn) => {
@@ -136,8 +149,12 @@ export function watchUpdate(
       ...(baseline?.question !== question
         ? { question: conversation.question ?? null }
         : {}),
+      ...(baseline?.approvals !== approvals
+        ? { approvals: conversation.approvals }
+        : {}),
+      ...(baseline?.runId !== runId ? { runId } : {}),
     },
-    baseline: { busy, older, question, usageLimit, order, turns },
+    baseline: { busy, older, question, usageLimit, approvals, runId, order, turns },
   };
 }
 

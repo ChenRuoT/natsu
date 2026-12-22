@@ -8,6 +8,29 @@ const turn = (id: string, text: string): MobileTurn => ({
 });
 
 describe("mobile watch frames", () => {
+  it("names the running turn, and clears it when the turn ends", () => {
+    const base = { older: false, turns: [turn("a", "text")] };
+    const first = watchUpdate(null, { ...base, busy: true, runId: "one" })!;
+    expect(first.update).toMatchObject({ runId: "one" });
+    const next = watchUpdate(first.baseline, { ...base, busy: true, runId: "two" })!;
+    expect(next.update).toMatchObject({ runId: "two" });
+    const ended = watchUpdate(next.baseline, { ...base, busy: false, runId: null })!;
+    expect(ended.update).toMatchObject({ runId: null });
+  });
+
+  it("sends waiting approvals when they change, and none from a node that cannot decide", () => {
+    const base = { busy: true, older: false, turns: [turn("a", "text")] };
+    expect(watchUpdate(null, base)!.update).not.toHaveProperty("approvals");
+    const approvals = [
+      { instance: "r:1:h", title: "Run", detail: "make", complete: true, allowOnce: true },
+    ];
+    const first = watchUpdate(null, { ...base, approvals })!;
+    expect(first.update).toMatchObject({ approvals });
+    expect(watchUpdate(first.baseline, { ...base, approvals: [...approvals] })).toBeNull();
+    const decided = watchUpdate(first.baseline, { ...base, approvals: [] })!;
+    expect(decided.update).toMatchObject({ approvals: [], turns: [] });
+  });
+
   it("keeps snapshots for new turns, small replacements, and phones without incremental support", () => {
     const previous = turn("a", "before");
     const first = watchUpdate(

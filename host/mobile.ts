@@ -12,7 +12,9 @@ import type {
   HostSession,
   RemoteProvider,
 } from "../src/features/connections/model/protocol";
+import type { ApprovalPrompt } from "../src/features/mobile/model/mobileApproval";
 import { mobileTranscript } from "../src/features/mobile/model/mobileTranscript";
+import { needsApproval, toolCallLabel } from "../src/features/sessions/model/transcriptActivity";
 import {
   turnsBefore,
   watchUpdate,
@@ -32,7 +34,7 @@ import {
 } from "../src/features/sessions/model/session";
 import { mobileUsageLimit } from "../src/features/sessions/model/usageLimit";
 import type { HostStore } from "./store";
-import type { HostEngine } from "./engine";
+import { settledApproval, type HostEngine } from "./engine";
 import { MAX_REMOTE_ATTACHMENT_BYTES, attachmentPath, writeAttachmentChunk } from "./attachments";
 
 /** What a phone's commands run on: the host's engine and its providers. */
@@ -76,6 +78,12 @@ export type MobileDevice = {
 };
 /** Who the TLS gate admits: paired devices forever, invitations until they expire. */
 export type GateEntry = { fingerprint: string; expires: number | null };
+
+/** Where a phone is notified, in its language. */
+export type PushSubscription = { token: string; locale: "en" | "zh-CN" };
+type Accepted = { state: "done"; result: unknown } | { state: "running" } | { state: "unknown" };
+/** Outcomes and notification references are for a phone that was away, not an archive. */
+const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 type Watch = {
   peer: string;
@@ -148,6 +156,8 @@ function text(value: unknown, max = 256): string | undefined {
 
 export class HostMobile {
   private watches = new Map<string, Watch>();
+  /** Commands still being carried out, for a phone that asks again meanwhile. */
+  private active = new Map<string, { signature: string; result: Promise<unknown> }>();
   private runtime?: MobileRuntime;
   private unsubscribe: () => void;
 
@@ -159,7 +169,10 @@ export class HostMobile {
   ) {
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS mobile_devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, fingerprint TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS mobile_invitations (fingerprint TEXT PRIMARY KEY, expires INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS mobile_invitations (fingerprint TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS mobile_commands (id TEXT PRIMARY KEY, signature TEXT NOT NULL, result TEXT NOT NULL, at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS mobile_push (device_id TEXT PRIMARY KEY, token TEXT NOT NULL, disabled TEXT NOT NULL, locale TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS mobile_refs (ref TEXT PRIMARY KEY, session_id TEXT NOT NULL, at INTEGER NOT NULL);`);
     const listener = (sessionId: string) => {
       for (const watch of this.watches.values())
         if (watch.sessionId === sessionId) watch.wake?.();
@@ -221,13 +234,24 @@ export class HostMobile {
 
   /** This node's link identity, made once and kept with the host's data. */
   async identity(): Promise<LinkIdentity> {
-    const saved = this.meta("mobile.identity");
-    if (saved) return JSON.parse(saved) as LinkIdentity;
+    const saved = this.savedIdentity();
+    if (saved) return saved;
     if (this.devices().length)
       throw new Error("Host mobile identity is missing. Revoke paired phones before making a new one.");
     const identity = await this.makeIdentity();
     this.setMeta("mobile.identity", JSON.stringify(identity));
     return identity;
+  }
+
+  savedIdentity(): LinkIdentity | undefined {
+    const saved = this.meta("mobile.identity");
+    return saved ? (JSON.parse(saved) as LinkIdentity) : undefined;
+  }
+
+  /** How phones know this node. */
+  nodeFingerprint(): string | undefined {
+    const saved = this.savedIdentity();
+    return saved && fingerprint(saved.certificate);
   }
 
   // MARK: devices and invitations
@@ -242,6 +266,7 @@ export class HostMobile {
     const device = this.devices().find((entry) => entry.id === id);
     if (!device) return false;
     this.store.db.prepare("DELETE FROM mobile_devices WHERE id=?").run(id);
+    this.store.db.prepare("DELETE FROM mobile_push WHERE device_id=?").run(id);
     this.endWatches(device.fingerprint);
     return true;
   }
@@ -309,6 +334,9 @@ export class HostMobile {
       .slice(0, 80) || "Phone";
     const id = randomUUID();
     this.store.transaction(() => {
+      this.store.db
+        .prepare("DELETE FROM mobile_push WHERE device_id IN (SELECT id FROM mobile_devices WHERE fingerprint=?)")
+        .run(device);
       this.store.db.prepare("DELETE FROM mobile_devices WHERE fingerprint=?").run(device);
       this.store.db
         .prepare("INSERT INTO mobile_devices VALUES (?, ?, ?, ?)")
@@ -357,15 +385,23 @@ export class HostMobile {
         return this.older(params);
       case "models.list":
         return this.models(params);
+      case "device.push":
+        this.subscribe(device.id, params);
+        return null;
+      case "notification.resolve":
+        return this.resolve(params);
+      case "command.status":
+        return this.accepted(device, params);
       case "conversation.send":
       case "session.start":
       case "session.configure":
       case "session.cancel":
+      case "session.decideApproval":
       case "session.answerQuestion": {
         const id = text(request.id, 128);
         if (!id) throw new Error("Missing command ID");
         // One namespace per phone, so two phones' command IDs never collide.
-        return this.mutate(method, params, `mobile:${device.id}:${id}`);
+        return this.once(method, params, `mobile:${device.id}:${id}`, device);
       }
       default:
         throw new Error("Unsupported mobile operation");
@@ -395,7 +431,7 @@ export class HostMobile {
         return count <= RECENT_SESSIONS || session.busy;
       }),
       addresses: this.config()?.addresses ?? [],
-      push: false,
+      push: !!this.runtime,
     };
   }
 
@@ -485,7 +521,28 @@ export class HostMobile {
             autoResolveAt: session.pendingQuestion.autoResolveAt,
           }
         : null,
+      approvals: this.approvals(value),
+      runId: value.status === "running" ? (value.runId ?? null) : null,
     };
+  }
+
+  /**
+   * The approvals waiting on a turn. Each is named by its turn, its request and
+   * what it shows, so a decision only ever lands on what the person read.
+   */
+  approvals(value: HostSession): ApprovalPrompt[] {
+    if (value.status !== "running" || !value.runId) return [];
+    return value.session.blocks.filter(needsApproval).map((block) => {
+      const { requestId, request } = block.approval!;
+      const prompt = {
+        title: toolCallLabel(block, value.session.cwd),
+        detail: request?.detail ?? "",
+        complete: request?.complete === true,
+        allowOnce: request?.once !== false,
+      };
+      const shown = createHash("sha256").update(JSON.stringify(prompt)).digest("hex").slice(0, 16);
+      return { instance: `${value.runId}:${requestId}:${shown}`, ...prompt };
+    });
   }
 
   private read(id: string) {
@@ -534,7 +591,69 @@ export class HostMobile {
     return this.runtime;
   }
 
-  private async mutate(method: string, params: Record<string, unknown>, commandId: string) {
+  /** Runs a phone's command once: asked again, it answers with the first outcome. */
+  private async once(
+    method: string,
+    params: Record<string, unknown>,
+    commandId: string,
+    device: MobileDevice,
+  ): Promise<unknown> {
+    const signature = createHash("sha256").update(JSON.stringify([method, params])).digest("hex");
+    const reused = "Command ID was already used with different input";
+    const row = this.store.db
+      .prepare("SELECT signature, result FROM mobile_commands WHERE id=?")
+      .get(commandId);
+    if (row) {
+      if (row.signature !== signature) throw new Error(reused);
+      return JSON.parse(String(row.result));
+    }
+    const active = this.active.get(commandId);
+    if (active) {
+      if (active.signature !== signature) throw new Error(reused);
+      return active.result;
+    }
+    const result = this.mutate(method, params, commandId, device);
+    this.active.set(commandId, { signature, result });
+    try {
+      const value = await result;
+      const at = Date.now();
+      this.store.db.prepare("DELETE FROM mobile_commands WHERE at<?").run(at - KEEP_MS);
+      this.store.db
+        .prepare("INSERT OR REPLACE INTO mobile_commands VALUES (?, ?, ?, ?)")
+        .run(commandId, signature, JSON.stringify(value ?? null), at);
+      return value;
+    } finally {
+      this.active.delete(commandId);
+    }
+  }
+
+  /** What became of a command whose reply the phone lost. */
+  private accepted(device: MobileDevice, params: Record<string, unknown>): Accepted {
+    const id = text(params.commandId, 128);
+    if (!id) throw new Error("Missing command ID");
+    const commandId = `mobile:${device.id}:${id}`;
+    if (this.active.has(commandId)) return { state: "running" };
+    const row = this.store.db.prepare("SELECT result FROM mobile_commands WHERE id=?").get(commandId);
+    if (row) return { state: "done", result: JSON.parse(String(row.result)) };
+    // The host may have stopped between carrying it out and noting the outcome.
+    if (this.store.accepted(commandId)) return { state: "done", result: null };
+    const started = this.store.accepted(`${commandId}:send`);
+    if (started) return { state: "done", result: { sessionId: started.sessionId } };
+    return { state: "unknown" };
+  }
+
+  /** The commands above wait for a model catalog; the phone may be revoked meanwhile. */
+  private stillPaired(device: MobileDevice) {
+    if (!this.config() || !this.device(device.fingerprint))
+      throw new Error("Device revoked or not paired");
+  }
+
+  private async mutate(
+    method: string,
+    params: Record<string, unknown>,
+    commandId: string,
+    device: MobileDevice,
+  ): Promise<unknown> {
     const { engine } = this.engine();
     switch (method) {
       case "conversation.send": {
@@ -550,6 +669,7 @@ export class HostMobile {
       }
       case "session.start": {
         const choice = await this.choice(String(params.projectId ?? ""), undefined, params);
+        this.stillPaired(device);
         const { sessionId } = engine.command({
           type: "create",
           commandId: `${commandId}:create`,
@@ -573,6 +693,7 @@ export class HostMobile {
         if (params.harness !== undefined && params.harness !== value.session.harness)
           throw new Error("A host session keeps its provider; start a new session to switch");
         const choice = await this.choice(value.projectId, value, params);
+        this.stillPaired(device);
         engine.command({
           type: "configure",
           commandId,
@@ -589,6 +710,36 @@ export class HostMobile {
         const runId = text(params.runId) ?? value.runId;
         if (value.status !== "running" || !runId || runId !== value.runId) return null;
         engine.command({ type: "cancel", commandId, sessionId: value.session.id, runId });
+        return null;
+      }
+      case "session.decideApproval": {
+        const value = this.session(String(params.conversationId ?? ""));
+        const { decision } = params;
+        if (decision !== "allow" && decision !== "deny") throw new Error("Invalid decision");
+        const instance = text(params.instance) ?? "";
+        const [runId, requestId] = instance.split(":");
+        const prompt = this.approvals(value).find((entry) => entry.instance === instance);
+        if (!prompt)
+          throw new Error(
+            runId === value.runId && /^\d+$/.test(requestId ?? "")
+              ? settledApproval(value.session, Number(requestId))
+              : "This request is no longer waiting",
+          );
+        if (decision === "allow" && !prompt.allowOnce)
+          throw new Error("This agent cannot allow a single request; decide on the desktop");
+        if (decision === "allow" && !prompt.complete)
+          throw new Error("The full request cannot be shown here; decide on the desktop");
+        engine.command(
+          {
+            type: "approve",
+            commandId,
+            sessionId: value.session.id,
+            runId: value.runId,
+            requestId: Number(requestId),
+            decision,
+          },
+          { device: device.name },
+        );
         return null;
       }
       case "session.answerQuestion": {
@@ -724,6 +875,64 @@ export class HostMobile {
       })),
       current: choice,
     };
+  }
+
+  // MARK: notifications
+
+  private subscribe(deviceId: string, params: Record<string, unknown>) {
+    if (params.token === null || params.token === undefined) {
+      this.store.db.prepare("DELETE FROM mobile_push WHERE device_id=?").run(deviceId);
+      return;
+    }
+    const token = text(params.token);
+    if (!token || !/^Expo(nent)?PushToken\[[^\]]+\]$/.test(token)) throw new Error("Invalid push token");
+    const disabled = (Array.isArray(params.disabled) ? params.disabled : [])
+      .filter((value): value is string => typeof value === "string" && value.length <= 64)
+      .slice(0, 16);
+    this.store.db
+      .prepare("INSERT OR REPLACE INTO mobile_push VALUES (?, ?, ?, ?)")
+      .run(deviceId, token, JSON.stringify(disabled), params.locale === "zh-CN" ? "zh-CN" : "en");
+  }
+
+  /** The paired phones that want to hear of `category`; none while access is off. */
+  subscriptions(category: string): PushSubscription[] {
+    if (!this.config()) return [];
+    return this.store.db
+      .prepare("SELECT token, disabled, locale FROM mobile_push WHERE device_id IN (SELECT id FROM mobile_devices)")
+      .all()
+      .filter((row) => {
+        const off = JSON.parse(String(row.disabled)) as string[];
+        // Before questions and approvals were told apart, one switch covered both.
+        return !off.includes(category) && !(category !== "agentFinished" && off.includes("agentInput"));
+      })
+      .map((row) => ({ token: String(row.token), locale: row.locale === "zh-CN" ? "zh-CN" : "en" }));
+  }
+
+  forgetTokens(tokens: string[]) {
+    for (const token of tokens)
+      this.store.db.prepare("DELETE FROM mobile_push WHERE token=?").run(token);
+  }
+
+  /** A name for a session that means nothing off this host. */
+  reference(sessionId: string): string {
+    const ref = randomBytes(16).toString("base64url");
+    const at = Date.now();
+    this.store.db.prepare("DELETE FROM mobile_refs WHERE at<?").run(at - KEEP_MS);
+    this.store.db.prepare("INSERT INTO mobile_refs VALUES (?, ?, ?)").run(ref, sessionId, at);
+    return ref;
+  }
+
+  private resolve(params: Record<string, unknown>) {
+    const row = this.store.db
+      .prepare("SELECT session_id AS id FROM mobile_refs WHERE ref=?")
+      .get(text(params.ref) ?? "");
+    if (!row) return null;
+    try {
+      const value = this.store.session(String(row.id));
+      return { projectId: value.projectId, sessionId: value.session.id };
+    } catch {
+      return null; // deleted since
+    }
   }
 
   // MARK: watches

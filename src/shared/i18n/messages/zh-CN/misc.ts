@@ -232,7 +232,7 @@ export const miscZh: Record<keyof typeof misc, string> = {
   "mobile.transcript.waitingAnswersEllipsis": "等待回答…",
   "mobile.transcript.waitingTask": "等待后台任务…",
   "mobile.transcript.waitingTasks": "等待 {count} 个后台任务…",
-  "mobile.transcript.approvalOnDesktop": "等待在桌面端批准：{label}",
+  "mobile.transcript.approvalOnDesktop": "等待批准：{label}",
   "mobile.transcript.handedOff": "已交接",
   "mobile.transcript.thinking": "思考中",
   "mobile.useMobileWorkspace.commandIdReused": "命令 ID 已用于不同的输入",
