@@ -12,7 +12,7 @@ use crate::{
 };
 use gpui::{
     AnyElement, App, Bounds, Context, Div, FontWeight, Hsla, MouseMoveEvent, PathBuilder, Pixels,
-    Point, Role, SharedString, Window, canvas, div, fill, point, prelude::*, px, size,
+    Point, Role, SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::{
     i18n::{tr, tr_fmt},
@@ -342,7 +342,7 @@ impl PlanLimits {
         curve: Option<BurndownCurve>,
         recorded: Option<usize>,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let id = format!("{}-{}-{}", key.provider, key.account_id, key.window_id);
         let selector = format!("limits-burndown-panel-{}", key.window_id);
         let details = div()
@@ -411,7 +411,6 @@ impl PlanLimits {
             })
             .child(body)
             .child(details.pt_2())
-            .into_any_element()
     }
 
     fn plot(

@@ -324,6 +324,24 @@ fn expanding_window_loads_burndown_curve_and_degrades_gracefully(cx: &mut TestAp
         assert_eq!(guard.record_quota_samples(&records).unwrap(), 3);
     }
 
+    // Two saved turns: one in the window, one from before it.
+    {
+        let turn = |id: &str, at: i64| {
+            serde_json::json!({"id":id,"role":"user","startedAt":at,
+                "turnModel":{"harness":"claude","id":"claude:opus"},
+                "turnMetrics":{"inputTokens":1200,"outputTokens":300}})
+        };
+        let blocks = serde_json::json!([turn("old", now - 300 * min), turn("new", now - 20 * min)]);
+        rusqlite::Connection::open(dir.join("natsu.db"))
+            .unwrap()
+            .execute(
+                "INSERT INTO sessions(id,cwd,harness,model,model_settings,runtime_mode,title,blocks_json,created_at,updated_at)
+                 VALUES('s','/repo','claude','','{}','default','t',?1,?2,?2)",
+                rusqlite::params![blocks.to_string(), now],
+            )
+            .unwrap();
+    }
+
     let center = cx.update(|cx| {
         accounts::install(store, cx);
         accounts::get(cx).unwrap()
@@ -391,6 +409,17 @@ fn expanding_window_loads_burndown_curve_and_degrades_gracefully(cx: &mut TestAp
             .debug_bounds("limits-burndown-chart-window:300m")
             .is_some()
     );
+    // Below it, what the window's saved turns used.
+    assert!(
+        visual
+            .debug_bounds("limits-use-models-window:300m")
+            .is_some()
+    );
+    assert!(
+        visual
+            .debug_bounds("limits-use-projects-window:300m")
+            .is_some()
+    );
 
     // Expand Codex weekly row (missing resets_at) -> shows degraded panel, NO chart canvas.
     let codex_row = visual
@@ -409,6 +438,8 @@ fn expanding_window_loads_burndown_curve_and_degrades_gracefully(cx: &mut TestAp
             .debug_bounds("limits-burndown-chart-window:10080m")
             .is_none()
     );
+    // No reset, so no window to count turns in.
+    assert!(visual.debug_bounds("limits-use-window:10080m").is_none());
 
     // Clean up temp test dir.
     let _ = std::fs::remove_dir_all(&dir);

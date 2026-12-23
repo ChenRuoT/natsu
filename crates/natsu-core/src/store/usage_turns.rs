@@ -14,6 +14,7 @@ const QUERY: &str = "SELECT json_object(
     'duration', b.value ->> '$.durationMs',
     'provider', coalesce(b.value ->> '$.turnModel.harness', s.harness),
     'model', b.value ->> '$.turnModel.id',
+    'project', s.cwd, 'harness', s.harness, 'account', {account},
     'metrics', json_extract(b.value, '$.turnMetrics'))
  FROM sessions s, json_each(s.blocks_json) b
  WHERE s.updated_at >= ?1
@@ -45,7 +46,10 @@ impl Store {
             .progress_handler(2000, Some(move || flag.load(Ordering::Acquire)))
             .map_err(|e| e.to_string())?;
         let result = (|| {
-            let mut stmt = self.conn.prepare(QUERY).map_err(|e| e.to_string())?;
+            // A database from an older desktop has no accounts yet.
+            let account = self.shared_field("provider_account_id", "NULL");
+            let query = QUERY.replace("{account}", &account);
+            let mut stmt = self.conn.prepare(&query).map_err(|e| e.to_string())?;
             let rows = stmt
                 .query_map([since], |row| row.get::<_, String>(0))
                 .map_err(|e| e.to_string())?;
@@ -125,10 +129,33 @@ mod tests {
         assert_eq!(turns[0].model.as_deref(), Some("claude:opus"));
         assert_eq!(turns[0].metrics.cache_read_tokens, Some(5.));
         assert_eq!(turns[0].metrics.cost_usd, Some(0.5));
+        assert_eq!(turns[0].project, "/repo");
+        assert_eq!(turns[0].account.as_deref(), Some("default"));
         // Without a turn model, the session's harness names the provider.
         assert_eq!(turns[1].provider, "claude");
         assert_eq!(turns[1].model, None);
         assert_eq!(turns[1].duration, None);
+    }
+
+    #[test]
+    fn a_turn_takes_its_sessions_account_unless_the_provider_changed() {
+        let turn = |id: &str, harness: &str| {
+            json!({"id":id,"role":"user","startedAt":2_000,"turnModel":{"harness":harness,"id":"m"},
+                "turnMetrics":{"inputTokens":1}})
+        };
+        let (_dir, store) = store_with(&[(
+            "a",
+            "claude",
+            5_000,
+            json!([turn("before", "codex"), turn("now", "claude")]),
+        )]);
+        store
+            .conn
+            .execute("UPDATE sessions SET provider_account_id='work'", [])
+            .unwrap();
+        let turns = store.usage_turns(0).unwrap();
+        assert_eq!(turns[0].account, None);
+        assert_eq!(turns[1].account.as_deref(), Some("work"));
     }
 
     #[test]

@@ -606,6 +606,7 @@ impl PlanLimits {
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.expanded_windows.remove(&toggle) {
                     this.expanded_windows.insert(toggle.clone());
+                    this.window_use.expire();
                 } else if this.hover.as_ref().is_some_and(|(k, _)| k == &toggle) {
                     this.hover = None;
                 }
@@ -725,7 +726,9 @@ impl PlanLimits {
             let recorded = w
                 .resets_at
                 .map(|_| recorded_samples(w, updated_at, now, samples));
+            let used = self.attribution(&key, w.minutes, w.resets_at, now, cx);
             self.burndown_panel(key, &f, w.minutes, curve, recorded, cx)
+                .children(used)
         });
         div().child(row).children(panel).into_any_element()
     }

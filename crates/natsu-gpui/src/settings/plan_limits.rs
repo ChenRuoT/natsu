@@ -2,6 +2,7 @@
 //! Subscription quotas, pacing and forecasts for every provider and account,
 //! drawn with the parts Statistics uses. Reads only the shared `Accounts`
 //! cache unless the user explicitly clicks Refresh.
+mod attribution;
 mod burndown;
 mod plot;
 mod table;
@@ -124,6 +125,7 @@ pub(crate) struct PlanLimits {
     expanded_windows: HashSet<QuotaSampleKey>,
     history: HashMap<QuotaSampleKey, Vec<QuotaSample>>,
     chart_slots: HashMap<QuotaSampleKey, AnchorSlot>,
+    window_use: attribution::WindowUse,
     hover: Option<(QuotaSampleKey, f32)>,
     last_sample_revision: u64,
     history_loading: bool,
@@ -162,6 +164,7 @@ impl PlanLimits {
             cx.observe(&center, |this, center, cx| {
                 let rev = center.read(cx).sample_revision;
                 if rev != this.last_sample_revision {
+                    this.window_use.expire();
                     this.schedule_history_reload(cx);
                 }
                 cx.notify();
@@ -182,6 +185,7 @@ impl PlanLimits {
             expanded_windows: Default::default(),
             history: HashMap::new(),
             chart_slots: HashMap::new(),
+            window_use: Default::default(),
             hover: None,
             last_sample_revision: initial_rev,
             history_loading: false,
@@ -286,6 +290,7 @@ impl PlanLimits {
             }
         });
         self.ask_for_quota(Kind::Claude, QueryPlace::Page, cx);
+        self.window_use.expire();
         cx.notify();
     }
 
@@ -297,6 +302,7 @@ impl PlanLimits {
             self.refresh_provider_inner(center, kind, true, cx);
         });
         self.ask_for_quota(kind, QueryPlace::Provider, cx);
+        self.window_use.expire();
         cx.notify();
     }
 

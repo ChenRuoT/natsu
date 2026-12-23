@@ -63,7 +63,7 @@ fn load_rates(store: &natsu_core::store::Store, imported: Option<&str>) -> Rates
 }
 
 /// Turns since `since`, read on a WAL reader so the writer stays free.
-fn load_turns(
+pub(super) fn load_turns(
     store: &Database,
     since: i64,
     cancel: &Arc<AtomicBool>,
