@@ -281,7 +281,8 @@ impl Shell {
     }
 
     /// Asks the machines whose projects phones see here to describe
-    /// themselves. One that cannot be reached keeps its last known answer.
+    /// themselves. One that cannot be reached, or only by logging in again,
+    /// keeps its last known answer; opening a session there asks it too.
     fn check_host_access(&self, cx: &App) -> Task<()> {
         if !self.mobile.host.as_ref().is_some_and(MobileHost::enabled) {
             return Task::ready(());
@@ -297,7 +298,9 @@ impl Shell {
         let remote = self.remote.clone();
         cx.background_executor().spawn(async move {
             for machine in remote.list().unwrap_or_default() {
-                if environments.contains(&machine.environment_id) {
+                if environments.contains(&machine.environment_id)
+                    && remote.reachable_without_login(&machine)
+                {
                     let _ = remote.request(&machine.id, "environment.describe", json!({}));
                 }
             }

@@ -46,6 +46,13 @@ impl Connections {
         self.direct.set(environment_id, direct);
     }
 
+    /// Whether asking this machine something takes no new SSH login. Repeated
+    /// checks nobody asked for must not make one: where it needs a password it
+    /// fails each time, and a server may block an address for that.
+    pub fn reachable_without_login(&self, machine: &Machine) -> bool {
+        machine.ssh.is_none() || self.tunnels.live(&machine.id)
+    }
+
     fn store_path(&self) -> PathBuf {
         self.data_dir.join("remote-machines.json")
     }
