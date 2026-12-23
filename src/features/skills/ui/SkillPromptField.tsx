@@ -204,7 +204,7 @@ export function SkillPromptField({ value, harness, cwd, onChange }: Props) {
         }}
         onSelect={(event) => syncSlashToken(event.currentTarget)}
         placeholder={t("skills.skillPromptField.placeholder")}
-        className="composer-field relative min-h-28 w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent px-3 py-3 font-sans text-sm leading-5.5 outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap"
+        className="composer-field relative min-h-28 w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent px-3 py-3 font-sans text-sm leading-5.5 focus-visible:-outline-offset-2 placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap"
       />
     </div>
   );

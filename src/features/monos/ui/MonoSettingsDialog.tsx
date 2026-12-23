@@ -440,7 +440,7 @@ function NameField({ monoId, fallback }: { monoId: string; fallback: string }) {
           event.currentTarget.blur();
         }
       }}
-      className="mt-3 h-8 w-full max-w-64 rounded-md bg-transparent px-2 text-center text-[15px] font-medium text-content outline-none placeholder:text-content/60 hover:bg-content/5 focus:bg-content/5"
+      className="mt-3 h-8 w-full max-w-64 rounded-md bg-transparent px-2 text-center text-[15px] font-medium text-content placeholder:text-content/60 hover:bg-content/5 focus:bg-content/5"
     />
   );
 }

@@ -263,7 +263,7 @@ export function AssignmentModel({
                 setInEffort(false);
               }}
               onKeyDown={onSearchKey}
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/40"
+              className="min-w-0 flex-1 rounded-sm bg-transparent text-[13px] text-content placeholder:text-content/40"
             />
           </label>
           <div
@@ -521,7 +521,7 @@ export function OrchestrationPreview({
   const secondary =
     "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] text-content/50 hover:bg-content/8 hover:text-content disabled:opacity-35";
   const field =
-    "w-full rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content outline-none placeholder:text-content/35 focus:border-content/30";
+    "w-full rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content placeholder:text-content/35 focus:border-content/30";
   const fieldLabel = "mb-1 block text-[11px] leading-tight text-content/45";
   return (
     <div

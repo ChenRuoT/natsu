@@ -410,7 +410,7 @@ function AutomationsContent({
               placeholder={t("automations.view.filterLabel")}
               spellCheck={false}
               autoComplete="off"
-              className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] outline-none placeholder:text-content/40"
+              className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] placeholder:text-content/40"
             />
           </label>
           <button
@@ -1044,7 +1044,7 @@ function AutomationEditor({
                 value={draft.name}
                 onChange={(event) => update("name", event.target.value)}
                 placeholder={t("automations.editor.untitled")}
-                className="min-w-0 flex-1 bg-transparent text-[20px] font-semibold leading-tight text-content outline-none placeholder:text-content/35"
+                className="min-w-0 flex-1 rounded-sm bg-transparent text-[20px] font-semibold leading-tight text-content placeholder:text-content/35"
               />
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                 {!draft.id || dirty ? (
@@ -1281,7 +1281,7 @@ function AutomationEditor({
                       value={triggerQuery}
                       onChange={(event) => setTriggerQuery(event.target.value)}
                       placeholder={t("automations.editor.searchTriggers")}
-                      className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35"
+                      className="min-w-0 flex-1 rounded-sm bg-transparent text-[13px] text-content placeholder:text-content/35"
                     />
                   </label>
                   <div className="p-1">

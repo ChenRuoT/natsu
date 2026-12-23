@@ -243,7 +243,7 @@ function HistoryToolbar({
                   closeSearch();
                 }
               }}
-              className="h-full min-w-0 flex-1 bg-transparent text-[12px] font-normal text-content outline-none placeholder:text-content/35"
+              className="h-full min-w-0 flex-1 rounded-sm bg-transparent text-[12px] font-normal text-content placeholder:text-content/35"
             />
             <button
               type="button"

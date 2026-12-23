@@ -333,6 +333,7 @@ function PrCheckRow({
     <li
       ref={rowRef}
       tabIndex={-1}
+      // focus-visible-allow: programmatic scroll/focus target (tabIndex=-1)
       className={`min-w-0 rounded-xl outline-none ${expanded ? "bg-content/[0.02]" : ""}`}
     >
       <div className="group/check flex min-w-0 items-center gap-2 rounded-xl px-2 py-2 hover:bg-content/[0.02] @max-[420px]/checks:gap-1">

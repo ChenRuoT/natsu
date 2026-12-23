@@ -276,7 +276,7 @@ export function NotesView({
             aria-label={t("notes.notesView.filter")}
             spellCheck={false}
             autoComplete="off"
-            className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] text-content outline-none placeholder:text-content/40"
+            className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] text-content placeholder:text-content/40"
           />
         </div>
         <button
@@ -898,7 +898,7 @@ function NoteEditor({
             }}
             onKeyDown={onTitleKeyDown}
             aria-label={t("notes.noteEditor.titleLabel")}
-            className="w-full border-0 bg-transparent p-0 text-[20px] font-semibold leading-tight text-content outline-none placeholder:text-content/35"
+            className="w-full rounded-sm border-0 bg-transparent p-0 text-[20px] font-semibold leading-tight text-content placeholder:text-content/35"
             placeholder={t("notes.noteEditor.untitled")}
           />
           {time ? (
@@ -1101,7 +1101,7 @@ function NoteTagsEditor({
           placeholder={t("notes.noteEditor.addTagPlaceholder")}
           spellCheck={false}
           autoComplete="off"
-          className="h-6 min-w-20 flex-1 border-0 bg-transparent px-1 text-[11px] text-content outline-none placeholder:text-content/35"
+          className="h-6 min-w-20 flex-1 rounded-sm border-0 bg-transparent px-1 text-[11px] text-content placeholder:text-content/35"
         />
       ) : null}
     </div>

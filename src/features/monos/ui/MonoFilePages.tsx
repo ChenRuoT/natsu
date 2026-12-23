@@ -395,7 +395,7 @@ function FactEditor({
         onBlur={() => {
           void commit(true);
         }}
-        className="block min-h-7 min-w-0 flex-1 resize-none bg-transparent py-[5px] text-[12px] leading-[18px] text-content/90 outline-none placeholder:text-content/35"
+        className="block min-h-7 min-w-0 flex-1 resize-none rounded-sm bg-transparent py-[5px] text-[12px] leading-[18px] text-content/90 placeholder:text-content/35"
       />
     </div>
   );

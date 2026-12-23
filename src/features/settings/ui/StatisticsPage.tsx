@@ -471,7 +471,7 @@ export function StatisticsPage({
                                       onChange={(e) =>
                                         updateRate(key, field, e.target.value)
                                       }
-                                      className="w-20 rounded-md border border-content/10 bg-transparent px-2 py-1 text-right text-content tabular-nums outline-none placeholder:text-content/25 focus:border-content/30"
+                                      className="w-20 rounded-md border border-content/10 bg-transparent px-2 py-1 text-right text-content tabular-nums placeholder:text-content/25 focus:border-content/30"
                                     />
                                   </label>
                                 ))}

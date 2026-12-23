@@ -47,7 +47,7 @@ const TOOL_BUTTON =
   "grid size-6.5 shrink-0 place-items-center rounded-md text-content/55 transition-colors hover:bg-content/8 hover:text-content disabled:opacity-50";
 const INPUT_COLUMNS = "grid-cols-[1.625rem_minmax(0,1fr)_1.625rem]";
 const FIELD_CLASSES =
-  "scrollbar-none block min-w-0 w-full resize-none bg-transparent py-1 text-[13px] leading-4.5 text-content outline-none placeholder:text-content/35";
+  "scrollbar-none block min-w-0 w-full resize-none rounded-sm bg-transparent py-1 text-[13px] leading-4.5 text-content placeholder:text-content/35";
 
 type Props = {
   sessionId: string;

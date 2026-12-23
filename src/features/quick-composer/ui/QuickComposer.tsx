@@ -640,7 +640,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
               : undefined
           }
           spellCheck
-          className="composer-field scrollbar-none relative block w-full resize-none bg-transparent pl-5 pr-9 pt-4 pb-2 text-[16px] leading-6 outline-none select-text"
+          className="composer-field scrollbar-none relative block w-full resize-none bg-transparent pl-5 pr-9 pt-4 pb-2 text-[16px] leading-6 focus-visible:-outline-offset-2 select-text"
         />
       </div>
 
@@ -856,7 +856,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
                   aria-label={t("quickComposer.composer.findProject")}
                   spellCheck={false}
                   autoComplete="off"
-                  className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35"
+                  className="min-w-0 flex-1 rounded-sm bg-transparent text-[13px] text-content placeholder:text-content/35"
                 />
               </label>
               <div

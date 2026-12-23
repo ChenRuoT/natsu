@@ -221,6 +221,7 @@ function NativePopover({
         else if (ref) ref.current = el;
       }}
       style={{ maxHeight: maxHeight ?? 400, ...style }}
+      // focus-visible-allow: programmatic popover container (tabIndex=-1 when focused)
       className={`relative w-full outline-none ${className ?? ""}`}
     >
       {children}
@@ -390,6 +391,7 @@ function WebPopover({
           transformOrigin: origin(position?.side ?? side, align),
           ...style,
         }}
+        // focus-visible-allow: programmatic popover container (tabIndex=-1 when focused)
         className={`${position ? "popover-open " : ""}relative z-[1] outline-none ${className ?? ""}`}
       >
         {children}

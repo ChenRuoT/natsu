@@ -411,7 +411,7 @@ export function SearchView({
             autoCorrect="off"
             autoCapitalize="off"
             data-tauri-drag-region="false"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none select-text placeholder:text-content/40"
+            className="min-w-0 flex-1 rounded-sm bg-transparent text-[13px] text-content select-text placeholder:text-content/40"
           />
           {loading ? (
             <LoaderCircle

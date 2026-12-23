@@ -40,7 +40,7 @@ const secondary =
 const primary =
   "flex h-7 items-center gap-1.5 rounded-md bg-content px-2.5 text-[11px] font-medium text-background-base hover:bg-content/80 disabled:opacity-40";
 const field =
-  "w-full rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content outline-none placeholder:text-content/35 focus:border-content/30";
+  "w-full rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content placeholder:text-content/35 focus:border-content/30";
 const fieldLabel = "mb-1 block text-[11px] leading-tight text-content/45";
 
 function Radios({

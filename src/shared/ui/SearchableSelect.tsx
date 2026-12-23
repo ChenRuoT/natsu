@@ -209,14 +209,14 @@ export function SearchableSelect({
         }}
         className={
           variant === "row"
-            ? "inline-flex h-7 max-w-full items-center gap-1 rounded-md bg-content/10 py-0 pr-1.5 pl-2 text-left text-[12px] outline-none hover:bg-content/[0.14] focus-visible:bg-content/[0.14] disabled:opacity-50"
+            ? "inline-flex h-7 max-w-full items-center gap-1 rounded-md bg-content/10 py-0 pr-1.5 pl-2 text-left text-[12px] hover:bg-content/[0.14] focus-visible:bg-content/[0.14] disabled:opacity-50"
             : variant === "panel"
-              ? "flex h-14 w-full items-center justify-end gap-3 rounded-xl border border-content/6 bg-content/6 px-4 text-right text-[14px] font-medium outline-none hover:bg-content/8 focus:border-content/12 focus:bg-content/8 disabled:opacity-50 active:scale-[0.995]"
+              ? "flex h-14 w-full items-center justify-end gap-3 rounded-xl border border-content/6 bg-content/6 px-4 text-right text-[14px] font-medium hover:bg-content/8 focus:border-content/12 focus:bg-content/8 disabled:opacity-50 active:scale-[0.995]"
               : variant === "pill"
-                ? "inline-flex h-7 max-w-full items-center gap-1 rounded-md bg-content/10 py-0 pr-1.5 pl-2 text-left text-[12px] outline-none hover:bg-content/[0.14] focus-visible:bg-content/[0.14] disabled:opacity-50"
+                ? "inline-flex h-7 max-w-full items-center gap-1 rounded-md bg-content/10 py-0 pr-1.5 pl-2 text-left text-[12px] hover:bg-content/[0.14] focus-visible:bg-content/[0.14] disabled:opacity-50"
                 : variant === "transparent"
-                  ? "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-content/10 bg-transparent px-2.5 text-left text-[13px] outline-none hover:border-content/20 focus:border-content/25 disabled:opacity-50 active:scale-[0.99]"
-                  : "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-content/10 bg-background-base px-2.5 text-left text-[13px] outline-none hover:border-content/20 focus:border-content/25 disabled:opacity-50 active:scale-[0.99]"
+                  ? "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-content/10 bg-transparent px-2.5 text-left text-[13px] hover:border-content/20 focus:border-content/25 disabled:opacity-50 active:scale-[0.99]"
+                  : "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-content/10 bg-background-base px-2.5 text-left text-[13px] hover:border-content/20 focus:border-content/25 disabled:opacity-50 active:scale-[0.99]"
         }
       >
         <span
@@ -266,7 +266,7 @@ export function SearchableSelect({
                   setActive(0);
                 }}
                 onKeyDown={onSearchKeyDown}
-                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+                className="min-w-0 flex-1 rounded-sm bg-transparent text-[12px] text-content placeholder:text-content/35"
               />
             </label>
           ) : null}
@@ -278,7 +278,7 @@ export function SearchableSelect({
             aria-activedescendant={searchable ? undefined : activeId}
             tabIndex={searchable ? undefined : 0}
             onKeyDown={searchable ? undefined : onSearchKeyDown}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1 outline-none"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1 focus-visible:-outline-offset-2"
           >
             {filtered.length > 0 ? (
               filtered.map((option, index) => {

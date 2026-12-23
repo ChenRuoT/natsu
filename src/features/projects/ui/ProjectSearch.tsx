@@ -200,7 +200,7 @@ export function ProjectSearch({
             placeholder={t("projects.projectSearch.searchLabel")}
             aria-label={t("projects.projectSearch.searchLabel")}
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent py-1.5 text-[12px] text-content outline-none placeholder:text-content/35"
+            className="min-w-0 flex-1 rounded-sm bg-transparent py-1.5 text-[12px] text-content placeholder:text-content/35"
           />
           <Toggle
             label={t("projects.projectSearch.matchCase")}
@@ -230,7 +230,7 @@ export function ProjectSearch({
           placeholder={t("projects.projectSearch.includeLabel")}
           aria-label={t("projects.projectSearch.includeLabel")}
           spellCheck={false}
-          className="w-full rounded-md border border-content/10 bg-content/5 px-2 py-1.5 text-[11px] text-content outline-none placeholder:text-content/35"
+          className="w-full rounded-md border border-content/10 bg-content/5 px-2 py-1.5 text-[11px] text-content placeholder:text-content/35"
         />
         <input
           value={exclude}
@@ -238,7 +238,7 @@ export function ProjectSearch({
           placeholder={t("projects.projectSearch.excludeLabel")}
           aria-label={t("projects.projectSearch.excludeLabel")}
           spellCheck={false}
-          className="w-full rounded-md border border-content/10 bg-content/5 px-2 py-1.5 text-[11px] text-content outline-none placeholder:text-content/35"
+          className="w-full rounded-md border border-content/10 bg-content/5 px-2 py-1.5 text-[11px] text-content placeholder:text-content/35"
         />
       </div>
 

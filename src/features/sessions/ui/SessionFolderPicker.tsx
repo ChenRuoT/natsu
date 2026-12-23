@@ -90,7 +90,7 @@ export function SessionFolderPicker({ folders, onPick, onDismiss }: Props) {
               pick(rows[active]);
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35"
+          className="min-w-0 flex-1 rounded-sm bg-transparent text-[13px] text-content placeholder:text-content/35"
         />
         <button
           type="button"

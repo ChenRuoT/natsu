@@ -820,6 +820,7 @@ function SettingsSearch({
           aria-controls={listId}
           spellCheck={false}
           autoComplete="off"
+          // focus-visible-allow: parent container draws focus-within:border-content/20
           className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
         />
         {query ? (
@@ -1610,6 +1611,7 @@ function GitlabSettings() {
                 aria-label={t("settings.inbox.gitlab.urlLabel")}
                 autoComplete="url"
                 spellCheck={false}
+                // focus-visible-allow: parent label draws focus-within:border-content/20
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
               />
             </label>
@@ -1625,6 +1627,7 @@ function GitlabSettings() {
                 aria-label={t("settings.inbox.gitlab.tokenLabel")}
                 autoComplete="off"
                 spellCheck={false}
+                // focus-visible-allow: parent label draws focus-within:border-content/20
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
               />
             </label>
@@ -1736,6 +1739,7 @@ function AzureDevOpsSettings() {
                 aria-label={t("settings.inbox.azure.orgUrlLabel")}
                 autoComplete="url"
                 spellCheck={false}
+                // focus-visible-allow: parent label draws focus-within:border-content/20
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
               />
             </label>
@@ -1751,6 +1755,7 @@ function AzureDevOpsSettings() {
                 aria-label={t("settings.inbox.azure.tokenLabel")}
                 autoComplete="off"
                 spellCheck={false}
+                // focus-visible-allow: parent label draws focus-within:border-content/20
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
               />
             </label>
@@ -1885,6 +1890,7 @@ function LinearSettings() {
                 aria-label={t("settings.inbox.linear.apiKeyLabel")}
                 autoComplete="off"
                 spellCheck={false}
+                // focus-visible-allow: parent label draws focus-within:border-content/20
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
               />
             </label>
@@ -3012,7 +3018,7 @@ function ShortcutEditor({
           onFocus={beginRecording}
           onClick={beginRecording}
           onBlur={() => setRecording(false)}
-          className={`h-6 w-28 shrink-0 truncate rounded-md border bg-transparent px-1.5 py-0 font-mono text-[11px] leading-none outline-none focus:border-accent ${
+          className={`h-6 w-28 shrink-0 truncate rounded-md border bg-transparent px-1.5 py-0 font-mono text-[11px] leading-none focus:border-accent ${
             busy ? "opacity-50" : ""
           } ${
             display === null
@@ -3246,6 +3252,7 @@ function KeybindingsPage() {
               aria-label={t("settings.keybindings.filterLabel")}
               spellCheck={false}
               autoComplete="off"
+              // focus-visible-allow: parent label draws focus-within:border-content/20
               className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
             />
           </label>
@@ -3564,7 +3571,7 @@ function ProviderBinaryControl({
                 disabled={working}
                 autoFocus
                 onChange={(event) => setDraft(event.target.value)}
-                className="mt-1.5 h-8 w-full rounded-md border border-content/10 bg-content/[0.04] px-2 font-mono text-[11px] text-content outline-none placeholder:font-sans placeholder:text-content/35 focus:border-accent/45 disabled:opacity-50"
+                className="mt-1.5 h-8 w-full rounded-md border border-content/10 bg-content/[0.04] px-2 font-mono text-[11px] text-content placeholder:font-sans placeholder:text-content/35 focus:border-accent/45 disabled:opacity-50"
               />
               <p className="mt-1.5 text-[10px] text-content/40">
                 {t("settings.providers.binary.pathHelp")}
@@ -4594,6 +4601,7 @@ function ProviderAccountEditor({
               { provider: HARNESS_TITLE[editor.provider] },
             )}
             onChange={(event) => onLabel(event.target.value)}
+            // focus-visible-allow: parent label draws focus-within:border-accent/45
             className="h-full w-full bg-transparent px-2.5 text-[12px] text-content outline-none placeholder:text-content/25 disabled:opacity-50"
           />
         </label>
@@ -5521,7 +5529,7 @@ function Select({
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={() => setOpen((prev) => !prev)}
-        className="flex w-full items-center justify-between gap-2 rounded-md border border-content/10 bg-content/5 px-2 py-1 text-left text-[12px] text-content outline-none hover:border-content/20"
+        className="flex w-full items-center justify-between gap-2 rounded-md border border-content/10 bg-content/5 px-2 py-1 text-left text-[12px] text-content hover:border-content/20"
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           {selected?.icon ? (

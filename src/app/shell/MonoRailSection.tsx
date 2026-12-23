@@ -365,7 +365,7 @@ function MonoMenu({
           commitName();
           onClose();
         }}
-        className="mb-2 w-full rounded-lg border border-content/10 bg-content/5 px-2.5 py-1.5 text-[13px] text-content outline-none ring-accent/40 placeholder:text-content/45 focus:ring-1"
+        className="mb-2 w-full rounded-lg border border-content/10 bg-content/5 px-2.5 py-1.5 text-[13px] text-content ring-accent/40 placeholder:text-content/45 focus:ring-1"
       />
       <div className="mb-2 flex flex-col gap-2">
         <MascotPicker

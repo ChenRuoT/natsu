@@ -245,6 +245,7 @@ export function SkillsPage({
                     aria-label={t("settings.skills.filterLabel")}
                     spellCheck={false}
                     autoComplete="off"
+                    // focus-visible-allow: parent label draws focus-within:border-content/20
                     className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
                   />
                 </label>

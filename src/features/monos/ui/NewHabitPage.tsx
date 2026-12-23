@@ -104,7 +104,7 @@ export function NewHabitPage({
                 create();
               }
             }}
-            className="h-8 w-full rounded-md bg-transparent px-2 text-[13px] font-medium text-content outline-none placeholder:text-content/35 hover:bg-content/5 focus:bg-content/5"
+            className="h-8 w-full rounded-md bg-transparent px-2 text-[13px] font-medium text-content placeholder:text-content/35 hover:bg-content/5 focus:bg-content/5"
           />
         </div>
 
@@ -199,7 +199,7 @@ function ScheduleFields({
             if (event.target.value)
               onChange({ ...schedule, time: event.target.value });
           }}
-          className="h-7 rounded-md bg-content/10 px-2 text-[12px] text-content outline-none hover:bg-content/[0.14] focus-visible:bg-content/[0.14]"
+          className="h-7 rounded-md bg-content/10 px-2 text-[12px] text-content hover:bg-content/[0.14] focus-visible:bg-content/[0.14]"
         />
       )}
     </span>
@@ -231,7 +231,7 @@ function Instructions({
           onSubmit();
         }
       }}
-      className="block w-full resize-none rounded-md bg-transparent px-2 py-1 text-[12px] leading-5 text-content/75 outline-none placeholder:text-content/35 hover:bg-content/5 focus:bg-content/5 focus:text-content/90"
+      className="block w-full resize-none rounded-md bg-transparent px-2 py-1 text-[12px] leading-5 text-content/75 placeholder:text-content/35 hover:bg-content/5 focus:bg-content/5 focus:text-content/90"
     />
   );
 }

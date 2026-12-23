@@ -82,6 +82,7 @@ export function QuickPermissions({
       aria-label={t("quickComposer.permissions.listLabel")}
       aria-activedescendant={`${id}-${active}`}
       tabIndex={-1}
+      // focus-visible-allow: programmatic container focus target (tabIndex=-1)
       className="min-h-0 overflow-y-auto overscroll-none border-t border-stroke p-2 outline-none"
       onKeyDown={(event) => {
         if (event.key === "Escape") {

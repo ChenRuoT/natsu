@@ -223,7 +223,7 @@ export function CheckRepairForm({
               setSessionId(choices[active]?.id ?? "");
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+          className="min-w-0 flex-1 rounded-sm bg-transparent text-[12px] text-content placeholder:text-content/35"
         />
       </label>
       <div

@@ -246,7 +246,7 @@ export function QuickModelSelector({
             placeholder={t("quickComposer.modelSelector.searchPlaceholder")}
             autoComplete="off"
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35"
+            className="min-w-0 flex-1 rounded-sm bg-transparent text-[13px] text-content placeholder:text-content/35"
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {

@@ -545,7 +545,7 @@ export function TerminalGridBackground() {
       aria-label={playing ? t(game.playLabelKey) : undefined}
       className={
         playing
-          ? "absolute inset-0 z-20 overflow-hidden bg-background-base outline-none"
+          ? "absolute inset-0 z-20 overflow-hidden bg-background-base focus-visible:-outline-offset-2"
           : "group pointer-events-auto absolute inset-x-0 top-0 z-0 h-48"
       }
     >

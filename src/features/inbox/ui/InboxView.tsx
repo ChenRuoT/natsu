@@ -998,7 +998,7 @@ export function InboxView({
               aria-label={t("inbox.view.filter")}
               spellCheck={false}
               autoComplete="off"
-              className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] text-content outline-none placeholder:text-content/40"
+              className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] text-content placeholder:text-content/40"
             />
           </div>
           <button
@@ -3354,7 +3354,7 @@ function InboxProjectPicker({
         <div
           ref={menu}
           role="listbox"
-          className="absolute left-0 top-full z-30 mt-1 max-h-64 min-w-full max-w-64 overflow-y-auto rounded-lg border border-content/10 bg-content/10 p-1 shadow-xl backdrop-blur-xl outline-none"
+          className="absolute left-0 top-full z-30 mt-1 max-h-64 min-w-full max-w-64 overflow-y-auto rounded-lg border border-content/10 bg-content/10 p-1 shadow-xl backdrop-blur-xl focus-visible:-outline-offset-2"
         >
           {projects.map((project) => {
             const active = selected

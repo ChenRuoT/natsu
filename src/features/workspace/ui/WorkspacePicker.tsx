@@ -610,7 +610,7 @@ export function WorktreeBasePicker({
                   dismiss();
                 }
               }}
-              className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/40"
+              className="min-w-0 flex-1 rounded-sm bg-transparent text-[12px] text-content placeholder:text-content/40"
             />
           </label>
           <div

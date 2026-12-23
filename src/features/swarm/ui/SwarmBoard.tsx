@@ -415,7 +415,7 @@ export function SwarmBoard({
             value={recipient}
             disabled={pending}
             onChange={(event) => setRecipient(event.target.value)}
-            className="h-7 max-w-[40%] shrink-0 rounded-md bg-content/5 px-1.5 text-[11px] text-content/70 outline-none hover:bg-content/10"
+            className="h-7 max-w-[40%] shrink-0 rounded-md bg-content/5 px-1.5 text-[11px] text-content/70 hover:bg-content/10"
           >
             <option value={LEAD}>Lead</option>
             <option value={ALL}>All members</option>
@@ -432,7 +432,7 @@ export function SwarmBoard({
             disabled={pending}
             maxLength={20_000}
             onChange={(event) => setDraft(event.target.value)}
-            className="h-7 min-w-0 flex-1 rounded-md border border-content/12 bg-background-base/40 px-2 text-[12px] text-content outline-none placeholder:text-content/35 focus:border-content/30"
+            className="h-7 min-w-0 flex-1 rounded-md border border-content/12 bg-background-base/40 px-2 text-[12px] text-content placeholder:text-content/35 focus:border-content/30"
           />
           <button
             type="submit"

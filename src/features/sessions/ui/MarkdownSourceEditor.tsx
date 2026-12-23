@@ -69,7 +69,7 @@ export function MarkdownSourceEditor({
         onBlur={onBlur}
         spellCheck={false}
         placeholder={placeholder ?? t("sessions.markdownSourceEditor.placeholder")}
-        className={`markdown-source-field absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent font-mono text-[13px] leading-5 whitespace-pre-wrap wrap-break-word outline-none ${lineNumbers ? "py-0 pr-0" : "py-3 pr-3"}`}
+        className={`markdown-source-field absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent font-mono text-[13px] leading-5 whitespace-pre-wrap wrap-break-word focus-visible:-outline-offset-2 ${lineNumbers ? "py-0 pr-0" : "py-3 pr-3"}`}
         style={{ paddingLeft: textOffset }}
       />
     </div>

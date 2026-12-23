@@ -501,7 +501,7 @@ export function UnifiedDiffView({
           role="region"
           aria-label={t("scm.unifiedDiffView.unifiedDiff")}
           tabIndex={0}
-          className={`unified-diff diff-review-scroll outline-none ${fill ? "h-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-none" : "overflow-x-clip"}`}
+          className={`unified-diff diff-review-scroll focus-visible:-outline-offset-2 ${fill ? "h-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-none" : "overflow-x-clip"}`}
         >
           <div
             ref={content}

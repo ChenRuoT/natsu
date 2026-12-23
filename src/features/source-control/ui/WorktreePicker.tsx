@@ -209,7 +209,7 @@ export function WorktreePicker({
                   void select(rows[active]);
                 }
               }}
-              className="min-w-0 flex-1 bg-transparent text-[12px] outline-none"
+              className="min-w-0 flex-1 rounded-sm bg-transparent text-[12px]"
             />
           </label>
           {worktreeRemoved && (

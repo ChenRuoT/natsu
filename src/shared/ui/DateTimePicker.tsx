@@ -269,6 +269,7 @@ export function DateTimePicker({
             onChange={(event) =>
               onChange(`${dateKey(selected)}T${event.target.value}`)
             }
+            // focus-visible-allow: parent container draws focus-within:outline-2 focus-within:outline-accent
             className="w-full bg-transparent px-2 py-1.5 text-center font-mono text-xs tabular-nums text-content outline-none placeholder:text-content/30"
           />
         </div>

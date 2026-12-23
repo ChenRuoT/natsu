@@ -22,7 +22,7 @@ const COLUMNS = 8;
 const CATEGORY_ICONS = ["😀", "👋", "🐻", "🍔", "🚗", "⚽", "💡", "🔣", "🏳️"];
 
 const CELL =
-  "grid size-8 place-items-center rounded-md text-[20px] leading-none outline-none";
+  "grid size-8 place-items-center rounded-md text-[20px] leading-none focus-visible:-outline-offset-2";
 
 // Module-level, so the list's memoized rows keep their components.
 const LIST_COMPONENTS: EmojiPickerListComponents = {
@@ -116,6 +116,7 @@ export function EmojiPickerPopover({
               placeholder={t("ui.emojiPicker.search")}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
+              // focus-visible-allow: parent label draws focus-within:border-accent/60
               className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35 [&::-webkit-search-cancel-button]:hidden"
             />
           </label>
@@ -143,7 +144,7 @@ export function EmojiPickerPopover({
         ) : null}
         <Picker.Viewport
           ref={viewport}
-          className="relative min-h-0 flex-1 px-2 outline-none"
+          className="relative min-h-0 flex-1 px-2 focus-visible:-outline-offset-2"
         >
           <Picker.Loading className="absolute inset-0 grid place-items-center text-[12px] text-content/45">
             {t("ui.emojiPicker.loading")}

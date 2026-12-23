@@ -117,7 +117,7 @@ export function McpServerPicker({
               if (server?.availability === "available") onPick(server);
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/40"
+          className="min-w-0 flex-1 rounded-sm bg-transparent text-[13px] text-content placeholder:text-content/40"
           placeholder={t("sessions.mcpServerPicker.searchPlaceholder")}
         />
         <button

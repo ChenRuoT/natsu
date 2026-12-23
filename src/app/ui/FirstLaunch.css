@@ -208,6 +208,7 @@
 
 .first-launch-body h1 {
   margin: 0;
+  /* focus-visible-allow: programmatic step heading focus target (tabIndex=-1) */
   outline: none;
   font-size: 21px;
   font-weight: 650;

@@ -1026,6 +1026,7 @@ export const FileTree = memo(function FileTree({
       <div
         ref={rootRef}
         tabIndex={-1}
+        // focus-visible-allow: programmatic container focus target (tabIndex=-1)
         className="flex h-full min-h-0 flex-col outline-none"
         onKeyDown={onKeyDown}
         onContextMenu={onBackgroundMenu}
@@ -1485,7 +1486,7 @@ export function NameRow({
             }
           }}
           onBlur={() => finish(issue === null || issue.severity !== "error")}
-          className="h-5 min-w-0 flex-1 rounded-sm bg-content/10 px-1 text-[14px] leading-none text-content outline-none ring-1 ring-accent"
+          className="h-5 min-w-0 flex-1 rounded-sm bg-content/10 px-1 text-[14px] leading-none text-content ring-1 ring-accent"
         />
       </div>
       {showIssue ? (

@@ -313,7 +313,7 @@ export function PromptOutline({
               }}
               onClick={() => jumpTo(prompt.id)}
               style={{ height: BAR_HEIGHT_PX + stack.gap }}
-              className="flex w-full shrink-0 items-center justify-end outline-none"
+              className="flex w-full shrink-0 items-center justify-end rounded-sm"
             >
               <span
                 aria-hidden="true"

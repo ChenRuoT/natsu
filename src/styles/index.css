@@ -10,6 +10,41 @@
    the whole group inside `:where()` WebKit keys the rule on `.group`. */
 @custom-variant group-focus-within (&:where(.group:focus-within *));
 
+/* Global keyboard focus indicator (WCAG 2.2 SC 2.4.7 / C40). Placed in
+   @layer base so component-level focus-visible:* utilities override cleanly. */
+@layer base {
+  :where(
+    a,
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex="-1"]),
+    [role="button"],
+    [role="link"],
+    [role="checkbox"],
+    [role="radio"],
+    [role="switch"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="option"],
+    [role="combobox"],
+    [role="listbox"],
+    [role="slider"],
+    [role="spinbutton"],
+    [role="textbox"],
+    [role="searchbox"],
+    [role="treeitem"]
+  ):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--color-background-base);
+  }
+}
+
 @container settings (width < 560px) {
   .settings-row {
     flex-direction: column;
@@ -2445,7 +2480,12 @@ header[data-tauri-drag-region] button {
   height: 4px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-content) 15%, transparent);
-  outline: none;
+}
+
+.sidebar-opacity-slider:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 2px var(--color-background-base);
 }
 
 .sidebar-opacity-slider::-webkit-slider-thumb {
@@ -2455,6 +2495,13 @@ header[data-tauri-drag-region] button {
   border-radius: 999px;
   background: var(--color-content);
   cursor: pointer;
+}
+
+.sidebar-opacity-slider:focus-visible::-webkit-slider-thumb {
+  background: var(--color-accent);
+  box-shadow:
+    0 0 0 2px var(--color-background-base),
+    0 0 0 4px var(--color-accent);
 }
 
 .agent-markdown [data-streamdown="code-block"],
@@ -2512,7 +2559,6 @@ header[data-tauri-drag-region] button {
   padding: 0;
   border: 0;
   border-radius: 6px;
-  outline: none;
   background: transparent;
   box-shadow: none;
   color: color-mix(in srgb, var(--color-content) 45%, transparent);

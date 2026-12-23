@@ -1671,7 +1671,7 @@ function ModelFlyout({
             value={query}
             placeholder={t("sessions.modelPicker.searchPlaceholder")}
             aria-label={t("sessions.modelPicker.searchPlaceholder")}
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/40"
+            className="min-w-0 flex-1 rounded-sm bg-transparent text-[13px] text-content placeholder:text-content/40"
             onChange={(event) => onQuery(event.target.value)}
             onKeyDown={onSearchKey}
           />

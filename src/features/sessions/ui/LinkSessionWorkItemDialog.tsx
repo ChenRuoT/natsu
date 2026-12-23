@@ -57,7 +57,7 @@ export function LinkSessionWorkItemDialog({
               setUrl(event.target.value);
               if (error) setError("");
             }}
-            className={`h-9 rounded-md border bg-content/5 px-2.5 text-[13px] text-content outline-none placeholder:text-content/30 focus:border-content/30 ${
+            className={`h-9 rounded-md border bg-content/5 px-2.5 text-[13px] text-content placeholder:text-content/30 focus:border-content/30 ${
               error ? "border-red-400/60" : "border-content/10"
             }`}
           />

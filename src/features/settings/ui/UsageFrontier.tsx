@@ -343,7 +343,7 @@ export function UsageFrontier({
                     role="img"
                     tabIndex={0}
                     aria-label={summary(p)}
-                    className="outline-none"
+                    className="focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
                     onFocus={() => setActive(p.key)}
                     onBlur={() => setActive(null)}
                     onPointerEnter={() => setActive(p.key)}

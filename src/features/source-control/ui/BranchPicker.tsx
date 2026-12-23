@@ -387,7 +387,7 @@ export function BranchPicker({
               autoCorrect="off"
               autoCapitalize="off"
               disabled={busy}
-              className="min-w-0 flex-1 bg-transparent font-sans text-[13px] text-content outline-none placeholder:text-content/40 disabled:opacity-60"
+              className="min-w-0 flex-1 rounded-sm bg-transparent font-sans text-[13px] text-content placeholder:text-content/40 disabled:opacity-60"
               onChange={(e) => {
                 setQuery(e.target.value);
                 setActive(0);
