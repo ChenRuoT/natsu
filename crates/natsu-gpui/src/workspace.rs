@@ -144,6 +144,9 @@ pub(crate) struct Workspace {
     pub project_rail_assignments: HashMap<String, String>,
     pub classic_sidebar_tabs: HashMap<String, String>,
     pub classic_sidebar_tab_order: Vec<String>,
+    /// The commit graph under Classic's Changes: open state and height.
+    pub classic_graph_open: bool,
+    pub classic_graph_height: f32,
     pub new_layout_prompt_dismissed: bool,
     /// The rail stops asking for a GitHub star once dismissed.
     pub github_star_prompt_dismissed: bool,
@@ -382,6 +385,8 @@ impl Default for Workspace {
             project_rail_assignments: HashMap::new(),
             classic_sidebar_tabs: HashMap::new(),
             classic_sidebar_tab_order: Vec::new(),
+            classic_graph_open: true,
+            classic_graph_height: crate::history::GRAPH_DEFAULT,
             new_layout_prompt_dismissed: false,
             github_star_prompt_dismissed: false,
             preferences: crate::settings::Preferences::default(),
@@ -504,6 +509,7 @@ impl Workspace {
         } else {
             220.
         };
+        state.classic_graph_height = state.classic_graph_height.max(crate::history::GRAPH_MIN);
         if state.project.is_empty() {
             state.project = cwd.into();
         }

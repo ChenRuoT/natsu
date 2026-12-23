@@ -4,6 +4,8 @@ mod app_commands;
 mod app_views;
 mod archive;
 mod automation_runs;
+#[cfg(test)]
+mod classic_graph_tests;
 mod classic_sidebar;
 #[cfg(test)]
 mod classic_surface_tests;
@@ -458,6 +460,8 @@ enum ResizeTarget {
     Sidebar,
     Projects,
     RightPanel,
+    /// The commit graph under Classic's Changes.
+    Graph,
     Dock(String),
     /// A pane sash, with its group's length in pixels.
     Sash {
@@ -782,6 +786,10 @@ pub(crate) struct Shell {
     /// A project's dock sliding open (toward 1) or shut (toward 0).
     dock_slide: Option<(String, PaneSlide)>,
     dock_resize: Option<(f32, f32)>,
+    /// A drag of the classic Graph's top edge: pointer and height at its start.
+    graph_resize: Option<(f32, f32)>,
+    /// The classic Changes pane, which the Graph shares.
+    classic_changes_bounds: AnchorSlot,
     dock_hover: Option<usize>,
     /// Tab animations for the dock's terminals, with each tab's last title.
     dock_tab_motion: crate::tab_motion::TabMotion<gpui::EntityId, SharedString>,
@@ -1188,6 +1196,8 @@ impl Shell {
             terminal_pane_views: HashMap::new(),
             dock_slide: None,
             dock_resize: None,
+            graph_resize: None,
+            classic_changes_bounds: AnchorSlot::default(),
             dock_hover: None,
             dock_tab_motion: Default::default(),
             dock_drag: None,
@@ -1737,10 +1747,14 @@ impl Shell {
                 && self.settings.is_none())
             .then(|| self.classic_sidebar_tab.tool_tab())
             .flatten();
+            let graph = self
+                .workspace
+                .classic_layout
+                .then_some(self.workspace.classic_graph_open);
             let terminal_tab = self.terminal_in_panel(cx);
             panel.update(cx, |p, cx| {
                 p.set_shown(shown, cx);
-                p.set_sidebar_tab(sidebar_tab, cx);
+                p.set_sidebar(sidebar_tab, graph, cx);
                 p.set_terminal_tab(terminal_tab, cx);
             });
         }
@@ -1780,11 +1794,10 @@ impl Shell {
                 .clone()
                 .cached(StyleRefinement::default().size_full())
                 .into_any_element(),
-            classic_sidebar::ClassicSidebarTab::Changes => panel
-                .changes
-                .clone()
-                .cached(StyleRefinement::default().size_full())
-                .into_any_element(),
+            classic_sidebar::ClassicSidebarTab::Changes => {
+                let (changes, history) = (panel.changes.clone(), panel.history.clone());
+                self.classic_changes_pane(changes, history, cx)
+            }
             classic_sidebar::ClassicSidebarTab::Sessions => div().into_any_element(),
         }
     }
@@ -1948,14 +1961,13 @@ impl Shell {
         self.observations.push(cx.subscribe_in(
             &history,
             window,
-            |this, _, event: &crate::history::HistoryEvent, window, cx| {
-                let crate::history::HistoryEvent::OpenCommit {
+            |this, _, event: &crate::history::HistoryEvent, window, cx| match event {
+                crate::history::HistoryEvent::OpenCommit {
                     cwd,
                     sha,
                     short_sha,
                     subject,
-                } = event;
-                this.open_review(
+                } => this.open_review(
                     crate::review::ReviewTab::Commit {
                         cwd: cwd.clone(),
                         sha: sha.clone(),
@@ -1964,7 +1976,11 @@ impl Shell {
                     },
                     window,
                     cx,
-                );
+                ),
+                crate::history::HistoryEvent::ToggleGraph => {
+                    this.workspace.classic_graph_open = !this.workspace.classic_graph_open;
+                    this.persist(cx);
+                }
             },
         ));
         self.right_panel = Some(panel);
@@ -3213,6 +3229,7 @@ impl Shell {
             || self.review_drag
             || self.pane_sash.is_some()
             || self.dock_resize.is_some()
+            || self.graph_resize.is_some()
             || self.project_resize.is_some()
         {
             return;
@@ -4235,7 +4252,7 @@ impl Shell {
         })
     }
     /// The target's current size, the range it rests in, and pixels per unit.
-    fn resize_extent(&self, target: &ResizeTarget) -> Option<(f32, f32, f32, f32)> {
+    fn resize_extent(&self, target: &ResizeTarget, cx: &App) -> Option<(f32, f32, f32, f32)> {
         Some(match target {
             ResizeTarget::Projects => (self.workspace.project_rail_width, 176., 360., 1.),
             ResizeTarget::Sidebar => {
@@ -4246,6 +4263,11 @@ impl Shell {
                 let (min, max) = (self.right_panel_min, crate::right_panel::WIDTH_MAX);
                 let max = max.min((self.viewport_width * 0.5).floor()).max(min);
                 (self.right_panel_width(), min, max, 1.)
+            }
+            ResizeTarget::Graph => {
+                let (min, max) = self.classic_graph_limits(cx)?;
+                let height = self.workspace.classic_graph_height;
+                (height.clamp(min, max), min, max, 1.)
             }
             ResizeTarget::Dock(project) => {
                 let dock = self.workspace.docks.get(project)?;
@@ -4268,6 +4290,7 @@ impl Shell {
             ResizeTarget::Projects => self.workspace.project_rail_width = value,
             ResizeTarget::Sidebar => self.workspace.sidebar_width = value,
             ResizeTarget::RightPanel => self.workspace.right_panel_width = value,
+            ResizeTarget::Graph => self.workspace.classic_graph_height = value,
             ResizeTarget::Dock(project) => {
                 if let Some(dock) = self.workspace.docks.get_mut(project) {
                     dock.size = value;
@@ -4280,7 +4303,7 @@ impl Shell {
     }
     /// Follows the pointer to `value`, stopping at the target's limits.
     fn drag_resize(&mut self, target: ResizeTarget, value: f32, cx: &mut Context<Self>) {
-        let Some((_, min, max, _)) = self.resize_extent(&target) else {
+        let Some((_, min, max, _)) = self.resize_extent(&target, cx) else {
             return;
         };
         let clamped = value.clamp(min, max);
@@ -4300,6 +4323,7 @@ impl Shell {
             self.project_resize.take().is_some(),
             self.right_resize.take().is_some(),
             self.dock_resize.take().is_some(),
+            self.graph_resize.take().is_some(),
         ]
         .contains(&true);
         if any {
@@ -9277,6 +9301,7 @@ impl Render for Shell {
                 this.move_classic_sidebar_tab(event, cx);
                 this.drag_sash(event, cx);
                 this.drag_dock(event, cx);
+                this.drag_classic_graph(event, cx);
                 this.drag_review(event, cx);
                 if let Some((start, width)) = this.project_resize {
                     if event.pressed_button == Some(MouseButton::Left) {

@@ -252,6 +252,8 @@ pub(crate) struct Changes {
     menu: Option<OpenMenu>,
     branch_anchor: AnchorSlot,
     commit_anchor: AnchorSlot,
+    /// The commit box as last laid out; it grows with its message.
+    commit_box: AnchorSlot,
     _subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<ChangesEvent> for Changes {}
@@ -288,10 +290,20 @@ impl Changes {
             menu: None,
             branch_anchor: AnchorSlot::default(),
             commit_anchor: AnchorSlot::default(),
+            commit_box: AnchorSlot::default(),
             _subscriptions: subscriptions,
         };
         this.rebuild(cx);
         this
+    }
+    /// The height that keeps the header, the whole commit box and a few files
+    /// in view beside Classic's Graph.
+    pub(crate) fn reserved_height(&self) -> f32 {
+        let commit_box = self
+            .commit_box
+            .get()
+            .map_or(80., |bounds| bounds.size.height.as_f32());
+        PANE_HEADER_HEIGHT + commit_box + ROW * 3.
     }
     pub(crate) fn set_view(&mut self, view: ChangesView, cx: &mut Context<Self>) {
         self.view = view;
@@ -1150,10 +1162,12 @@ impl Changes {
             tr("Generate commit message")
         };
         div()
+            .relative()
             .flex_shrink_0()
             .border_b_1()
             .border_color(stroke())
             .p_2()
+            .child(self.commit_box.layout_probe())
             .child(
                 div()
                     .relative()

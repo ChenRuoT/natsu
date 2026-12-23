@@ -628,6 +628,113 @@ impl Shell {
             .into_any()
     }
 
+    /// Classic has no right panel, so its Changes carries the commit graph
+    /// below the files, as GitChangesPanel's `showGraph` does.
+    pub(super) fn classic_changes_pane(
+        &self,
+        changes: Entity<crate::changes::Changes>,
+        history: Entity<crate::history::History>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use crate::history::GRAPH_HEADER;
+        let available = self.git.read(cx).available();
+        let open = self.workspace.classic_graph_open;
+        let reserved = changes.read(cx).reserved_height();
+        let height = self.workspace.classic_graph_height;
+        div()
+            .relative()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(self.classic_changes_bounds.probe())
+            .child(
+                div()
+                    .flex_1()
+                    .min_h(px(if available { reserved } else { 0. }))
+                    .w_full()
+                    .child(changes.cached(StyleRefinement::default().size_full())),
+            )
+            .when(available, |d| {
+                d.child(
+                    // A short window takes room from the graph first, down to
+                    // its header, and leaves the saved height alone.
+                    div()
+                        .debug_selector(|| "classic-graph".into())
+                        .relative()
+                        .w_full()
+                        .min_h(px(GRAPH_HEADER + 1.))
+                        .map(|d| {
+                            if open {
+                                d.h(px(height)).flex_shrink(1.)
+                            } else {
+                                d.h(px(GRAPH_HEADER + 1.)).flex_shrink_0()
+                            }
+                        })
+                        .border_t_1()
+                        .border_color(crate::right_panel::stroke())
+                        .child(history.cached(StyleRefinement::default().size_full()))
+                        .when(open, |d| d.child(self.classic_graph_sash(height, cx))),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn classic_graph_sash(&self, height: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("classic-graph-sash")
+            .debug_selector(|| "classic-graph-sash".into())
+            .group("resize-handle")
+            .role(Role::Splitter)
+            .aria_label(tr("Resize graph"))
+            .aria_numeric_value(height.into())
+            .absolute()
+            .top(px(-3.5))
+            .left_0()
+            .right_0()
+            .h(px(6.))
+            .cursor(CursorStyle::ResizeUpDown)
+            .child(resize_border(false, self.graph_resize.is_some()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    // A double click restores the default height.
+                    if event.click_count == 2 {
+                        this.workspace.classic_graph_height = crate::history::GRAPH_DEFAULT;
+                        this.persist(cx);
+                    } else if let Some((height, ..)) = this.resize_extent(&ResizeTarget::Graph, cx)
+                    {
+                        this.graph_resize = Some((event.position.y.as_f32(), height));
+                        this.sidebar_frame.update(cx, |_, cx| cx.notify());
+                    }
+                }),
+            )
+    }
+
+    /// The graph's heights that leave Changes its own room.
+    pub(super) fn classic_graph_limits(&self, cx: &App) -> Option<(f32, f32)> {
+        let pane = self.classic_changes_bounds.get()?.size.height.as_f32();
+        let changes = &self.right_panel.as_ref()?.read(cx).changes;
+        let min = crate::history::GRAPH_MIN;
+        let max = pane - changes.read(cx).reserved_height();
+        Some((min, max.floor().max(min)))
+    }
+
+    pub(super) fn drag_classic_graph(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some((start, height)) = self.graph_resize else {
+            return;
+        };
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.release_resizes(cx);
+            return;
+        }
+        let height = height + start - event.position.y.as_f32();
+        self.drag_resize(ResizeTarget::Graph, height, cx);
+        self.sidebar_frame.update(cx, |_, cx| cx.notify());
+    }
+
     fn start_classic_sidebar_tab(&mut self, tab: ClassicSidebarTab, event: &MouseDownEvent) {
         let order = ClassicSidebarTab::normalize(&self.workspace.classic_sidebar_tab_order);
         let Some(bounds) = order

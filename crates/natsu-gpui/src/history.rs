@@ -1,22 +1,29 @@
-//! GitHistoryGraph.tsx's standalone History tab: its toolbar, search and
-//! 44px rows with the swimlane graph painted per row.
+//! GitHistoryGraph.tsx: the standalone History tab with its toolbar, search
+//! and 44px rows, and the collapsible Graph under Classic's Changes with
+//! 22px rows. Both paint the swimlane graph per row.
 use crate::{
-    git_graph::{self, GraphCommit, NodeKind, Row, RowGraph, SWIMLANE_WIDTH},
+    git_graph::{self, GraphCommit, NodeKind, Row, RowGraph, SWIMLANE_HEIGHT, SWIMLANE_WIDTH},
     git_status::{GitChanged, ProjectGit},
     input::{self, Input},
     right_panel::*,
+    swarm::Tip,
     theme::*,
 };
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding, Role,
-    ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window, actions, canvas,
-    div, fill, point, prelude::*, px, rgb, size, uniform_list,
+    AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding,
+    Role, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window, actions,
+    canvas, div, fill, point, prelude::*, px, rgb, size, uniform_list,
 };
 use natsu_core::i18n::tr;
 use natsu_core::scm::{self, HistoryCommit};
 use std::{collections::HashMap, path::PathBuf};
 
 const ROW: f32 = 44.;
+/// The embedded Graph's header, as tall as the Changes section headers.
+pub(crate) const GRAPH_HEADER: f32 = 28.;
+/// GRAPH_PANEL_MIN and GRAPH_PANEL_DEFAULT.
+pub(crate) const GRAPH_MIN: f32 = 120.;
+pub(crate) const GRAPH_DEFAULT: f32 = 240.;
 actions!(history, [CloseSearch]);
 
 pub(crate) fn bind(cx: &mut App) {
@@ -34,6 +41,8 @@ pub(crate) enum HistoryEvent {
         short_sha: String,
         subject: String,
     },
+    /// The embedded Graph's header was pressed; its owner saves the choice.
+    ToggleGraph,
 }
 impl gpui::EventEmitter<HistoryEvent> for History {}
 
@@ -47,6 +56,9 @@ pub(crate) struct History {
     git: Entity<ProjectGit>,
     cwd: String,
     enabled: bool,
+    /// Drawn under Classic's Changes, open or folded to its header. `None`
+    /// is the History tab.
+    embedded: Option<bool>,
     items: Vec<Item>,
     /// historyByCwd: a revisit opens on the last read.
     cache: HashMap<String, Vec<HistoryCommit>>,
@@ -61,6 +73,7 @@ pub(crate) struct History {
     hovered: Option<usize>,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
+    toggle_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -88,6 +101,7 @@ impl History {
             git,
             cwd: String::new(),
             enabled: false,
+            embedded: None,
             items: Vec::new(),
             cache: HashMap::new(),
             request: 0,
@@ -101,6 +115,7 @@ impl History {
             hovered: None,
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
+            toggle_focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
     }
@@ -110,6 +125,32 @@ impl History {
         if enabled && !was {
             self.sync_project(cx);
             self.load(cx);
+        }
+    }
+    pub(crate) fn set_embedded(&mut self, embedded: Option<bool>, cx: &mut Context<Self>) {
+        if self.embedded == embedded {
+            return;
+        }
+        let resized = self.embedded.is_some() != embedded.is_some();
+        self.embedded = embedded;
+        if resized {
+            // The rows change height, and so do their lanes.
+            let height = self.row_height();
+            for item in &mut self.items {
+                item.graph = git_graph::row_graph(&item.row, height);
+            }
+            self.scroll = UniformListScrollHandle::new();
+        }
+        if embedded == Some(false) {
+            self.clear_search(cx);
+        }
+        cx.notify();
+    }
+    fn row_height(&self) -> f32 {
+        if self.embedded.is_some() {
+            SWIMLANE_HEIGHT
+        } else {
+            ROW
         }
     }
     /// The window came back into focus.
@@ -135,10 +176,7 @@ impl History {
         self.request += 1;
         self.loading = false;
         self.error = None;
-        self.search_open = false;
-        self.query.clear();
-        self.search
-            .update(cx, |s, cx| s.set_text(String::new(), cx));
+        self.clear_search(cx);
         let cached = self.cache.get(&self.cwd).cloned().unwrap_or_default();
         self.set_commits(cached);
         cx.notify();
@@ -203,11 +241,12 @@ impl History {
             })
             .collect();
         let rows = git_graph::layout(&graph);
+        let height = self.row_height();
         self.items = commits
             .into_iter()
             .zip(rows)
             .map(|(commit, row)| {
-                let graph = git_graph::row_graph(&row, ROW);
+                let graph = git_graph::row_graph(&row, height);
                 Item { commit, row, graph }
             })
             .collect();
@@ -238,12 +277,15 @@ impl History {
         window.focus(&focus, cx);
         cx.notify();
     }
-    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn clear_search(&mut self, cx: &mut Context<Self>) {
         self.search_open = false;
         self.query.clear();
         self.search
             .update(cx, |s, cx| s.set_text(String::new(), cx));
         self.filter();
+    }
+    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_search(cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -273,7 +315,6 @@ impl History {
             .or_else(|| head.map(|h| h.commit.short_sha.clone()))
             .unwrap_or_else(|| tr("History").into())
             .into();
-        let can_refresh = self.available() && !self.loading;
         div()
             .flex_shrink_0()
             .child(pane_header("history-toolbar", tr("History")).map(|d| {
@@ -282,28 +323,7 @@ impl History {
                         .on_action(cx.listener(|this, _: &CloseSearch, window, cx| {
                             this.close_search(window, cx)
                         }))
-                        .child(icon("search", 14.).text_color(content(0.45)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .font_weight(FontWeight::NORMAL)
-                                .text_color(content(1.))
-                                .child(self.search.clone()),
-                        )
-                        .child(
-                            header_action(
-                                "history-close-search",
-                                tr("Close history search"),
-                                "x",
-                                12.,
-                                true,
-                                false,
-                            )
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.close_search(window, cx)),
-                            ),
-                        )
+                        .children(self.search_controls(cx))
                 } else {
                     d.child(
                         div()
@@ -315,58 +335,157 @@ impl History {
                             .child(icon("git-branch-hi", 14.).text_color(content(0.45)))
                             .child(div().min_w_0().truncate().child(label)),
                     )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(2.))
-                            .child(
-                                header_action(
-                                    "history-search",
-                                    tr("Search history"),
-                                    "search",
-                                    14.,
-                                    true,
-                                    false,
-                                )
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.open_search(window, cx)),
-                                ),
-                            )
-                            .child(
-                                header_action(
-                                    "history-refresh",
-                                    tr("Refresh history"),
-                                    "refresh-cw",
-                                    14.,
-                                    can_refresh,
-                                    self.loading,
-                                )
-                                .when(can_refresh, |d| {
-                                    d.on_click(cx.listener(|this, _, _, cx| this.load(cx)))
-                                }),
-                            ),
-                    )
+                    .child(self.actions(cx))
                 }
             }))
-            .when_some(self.error.clone(), |d, error| {
-                d.child(
-                    div()
-                        .id("history-error")
-                        .role(Role::Alert)
-                        .border_b_1()
-                        .border_color(stroke())
-                        .px_3()
-                        .py_2()
-                        .text_size(px(11.))
-                        .text_color(rgb(RED_400))
-                        .child(error),
+            .children(self.error_strip())
+    }
+    /// The open search: its icon, field and close button.
+    fn search_controls(&self, cx: &mut Context<Self>) -> [AnyElement; 3] {
+        [
+            icon("search", 14.)
+                .text_color(content(0.45))
+                .into_any_element(),
+            div()
+                .flex_1()
+                .min_w_0()
+                .font_weight(FontWeight::NORMAL)
+                .text_color(content(1.))
+                .child(self.search.clone())
+                .into_any_element(),
+            header_action(
+                "history-close-search",
+                tr("Close history search"),
+                "x",
+                12.,
+                true,
+                false,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx)))
+            .into_any_element(),
+        ]
+    }
+    fn actions(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let can_refresh = self.available() && !self.loading;
+        div()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(
+                header_action(
+                    "history-search",
+                    tr("Search history"),
+                    "search",
+                    14.,
+                    true,
+                    false,
                 )
+                .debug_selector(|| "history-search".into())
+                .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
+            )
+            .child(
+                header_action(
+                    "history-refresh",
+                    tr("Refresh history"),
+                    "refresh-cw",
+                    14.,
+                    can_refresh,
+                    self.loading,
+                )
+                .when(can_refresh, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| this.load(cx)))
+                }),
+            )
+    }
+    fn error_strip(&self) -> Option<impl IntoElement + use<>> {
+        let error = self.error.clone()?;
+        Some(
+            div()
+                .id("history-error")
+                .role(Role::Alert)
+                .border_b_1()
+                .border_color(stroke())
+                .px_3()
+                .py_2()
+                .text_size(px(11.))
+                .text_color(rgb(RED_400))
+                .child(error),
+        )
+    }
+    /// The embedded Graph's header, styled like the Changes sections above it.
+    fn graph_header(&self, open: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let searching = open && self.search_open;
+        div()
+            .id("graph-header")
+            .debug_selector(|| "graph-header".into())
+            .h(px(GRAPH_HEADER))
+            .flex_shrink_0()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap_1()
+            .pr(px(6.))
+            .text_size(px(12.))
+            .child(
+                div()
+                    .id("graph-toggle")
+                    .debug_selector(|| "graph-toggle".into())
+                    .role(Role::Button)
+                    .aria_label(if open {
+                        tr("Collapse graph")
+                    } else {
+                        tr("Expand graph")
+                    })
+                    .aria_expanded(open)
+                    .track_focus(&self.toggle_focus)
+                    .tab_index(0)
+                    .h_full()
+                    .min_w_0()
+                    .when(!searching, |d| d.flex_1())
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .pl(px(6.))
+                    .hover(|s| s.bg(content(0.05)))
+                    .focus_visible(|s| s.bg(content(0.1)))
+                    .child(
+                        icon(
+                            if open {
+                                "chevron-down"
+                            } else {
+                                "chevron-right"
+                            },
+                            14.,
+                        )
+                        .text_color(content(0.5)),
+                    )
+                    .when(!searching, |d| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(10.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(content(0.55))
+                                .child(tr("Graph").to_uppercase()),
+                        )
+                    })
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(HistoryEvent::ToggleGraph))),
+            )
+            .when(open && !searching, |d| d.child(self.actions(cx)))
+            .when(searching, |d| {
+                d.key_context("HistorySearch")
+                    .on_action(cx.listener(|this, _: &CloseSearch, window, cx| {
+                        this.close_search(window, cx)
+                    }))
+                    .children(self.search_controls(cx))
             })
     }
 
-    fn row(&self, ix: usize, cx: &mut Context<Self>) -> impl IntoElement {
+    fn row(&self, ix: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let compact = self.embedded.is_some();
+        let height = self.row_height();
         let item = &self.items[ix];
         let commit = &item.commit;
         let active = self.selected.as_deref() == Some(commit.sha.as_str());
@@ -394,18 +513,34 @@ impl History {
             }
             t.into()
         };
-        div()
+        let subject = if commit.subject.is_empty() {
+            commit.short_sha.clone()
+        } else {
+            commit.subject.clone()
+        };
+        let lanes = canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                paint_graph(
+                    &graph, bounds, compact, filtered, head, active, hovered, window,
+                )
+            },
+        )
+        .w(px(width))
+        .h(px(height))
+        .flex_shrink_0();
+        let row = div()
             .id(("history-row", ix))
+            .debug_selector(move || format!("history-row-{ix}"))
             .role(Role::Button)
             .aria_label(title)
             .aria_selected(active)
-            .h(px(ROW))
+            .h(px(height))
             .w_full()
             .min_w_0()
             .flex()
             .items_stretch()
-            .pl_1()
-            .pr_3()
+            .map(|d| if compact { d.pr_2() } else { d.pl_1().pr_3() })
             .text_color(content(1.))
             .when(active, |d| d.bg(selection()))
             .when(!active, |d| d.hover(|s| s.bg(content(0.05))))
@@ -422,76 +557,122 @@ impl History {
                     cx.notify();
                 }
             }))
-            .on_click(cx.listener(move |this, _, _, cx| this.select(ix, cx)))
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        paint_graph(&graph, bounds, filtered, head, active, hovered, window)
-                    },
+            .on_click(cx.listener(move |this, _, _, cx| this.select(ix, cx)));
+        if compact {
+            // The sidebar is narrow: the lanes never take over half of it,
+            // and the full title is a hover away.
+            return row
+                .tip(self.row_tip(ix))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .max_w(gpui::relative(0.5))
+                        .overflow_hidden()
+                        .child(lanes),
                 )
-                .w(px(width))
-                .h(px(ROW))
-                .flex_shrink_0(),
-            )
-            .child(
-                div()
-                    .ml_1()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .gap(px(2.))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(12.))
-                                    .line_height(px(16.))
-                                    .when(head, |d| d.font_weight(FontWeight::MEDIUM))
-                                    .child(if commit.subject.is_empty() {
-                                        commit.short_sha.clone()
-                                    } else {
-                                        commit.subject.clone()
-                                    }),
-                            )
-                            .when_some(badge, |d, badge| d.child(ref_pill(&badge))),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(10.))
-                            .line_height(px(14.))
-                            .text_color(content(0.4))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(commit.author.clone()),
-                            )
-                            .when_some(date, |d, date| d.child(div().flex_shrink_0().child(date)))
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .font_family(crate::fonts::mono())
-                                    .text_color(content(0.3))
-                                    .child(commit.short_sha.clone()),
-                            ),
-                    ),
-            )
+                .child(
+                    div()
+                        .ml_1()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .overflow_hidden()
+                        .text_size(px(12.))
+                        .line_height(px(SWIMLANE_HEIGHT))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .when(head, |d| d.font_weight(FontWeight::SEMIBOLD))
+                                .child(subject),
+                        )
+                        .child(
+                            // The author gives way before the subject does.
+                            div()
+                                .min_w_0()
+                                .flex_shrink(1000.)
+                                .truncate()
+                                .text_color(content(0.45))
+                                .child(commit.author.clone()),
+                        ),
+                )
+                .children(badge.map(|badge| ref_pill(&badge, background_base())));
+        }
+        row.child(lanes).child(
+            div()
+                .ml_1()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(2.))
+                .overflow_hidden()
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .when(head, |d| d.font_weight(FontWeight::MEDIUM))
+                                .child(subject),
+                        )
+                        .when_some(badge, |d, badge| {
+                            d.child(ref_pill(&badge, rgb(BACKGROUND_BASE).into()))
+                        }),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(10.))
+                        .line_height(px(14.))
+                        .text_color(content(0.4))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(commit.author.clone()),
+                        )
+                        .when_some(date, |d, date| d.child(div().flex_shrink_0().child(date)))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .font_family(crate::fonts::mono())
+                                .text_color(content(0.3))
+                                .child(commit.short_sha.clone()),
+                        ),
+                ),
+        )
+    }
+    /// The Tauri row's `title`: hash, subject, author, time and every ref.
+    fn row_tip(&self, ix: usize) -> String {
+        use chrono::{Local, TimeZone};
+        let commit = &self.items[ix].commit;
+        let mut tip = format!("{} {}", commit.short_sha, commit.subject);
+        if !commit.author.is_empty() {
+            tip.push_str(&format!(" — {}", commit.author));
+        }
+        if let Some(date) = Local.timestamp_opt(commit.timestamp, 0).single() {
+            tip.push_str(&format!("\n{}", date.format("%Y-%m-%d %H:%M")));
+        }
+        if !commit.refs.is_empty() {
+            let refs: Vec<&str> = commit.refs.iter().map(|r| r.name.as_str()).collect();
+            tip.push_str(&format!("\n{}", refs.join(", ")));
+        }
+        tip
     }
 }
 
@@ -529,7 +710,7 @@ fn header_action(
         })
 }
 
-fn ref_pill(r: &git_graph::GraphRef) -> impl IntoElement {
+fn ref_pill(r: &git_graph::GraphRef, ink: Hsla) -> impl IntoElement + use<> {
     let local = r.kind == "local";
     div()
         .ml_1()
@@ -546,12 +727,12 @@ fn ref_pill(r: &git_graph::GraphRef) -> impl IntoElement {
         .text_size(px(10.))
         .line_height(px(10.))
         .map(|d| match r.color {
-            Some(color) => d.bg(rgb(color)).text_color(rgb(BACKGROUND_BASE)),
+            Some(color) => d.bg(rgb(color)).text_color(ink),
             None => d.bg(content(0.1)).text_color(content(0.55)),
         })
         .when(local, |d| {
             d.child(icon("git-branch-2", 10.).text_color(match r.color {
-                Some(_) => rgb(BACKGROUND_BASE).into(),
+                Some(_) => ink,
                 None => content(0.55),
             }))
         })
@@ -609,6 +790,18 @@ fn soft(color: u32) -> Hsla {
     .map(|c| (to_srgb(c).clamp(0., 1.) * 255.).round() as u32);
     rgb((rgb_[0] << 16) | (rgb_[1] << 8) | rgb_[2]).into()
 }
+/// [`over_base`] with the painted theme's own colours.
+fn over_surface(alpha: f32) -> Hsla {
+    let (ink, base) = (content(1.).to_rgb(), background_base().to_rgb());
+    let mix = |ink: f32, base: f32| ink * alpha + base * (1. - alpha);
+    gpui::Rgba {
+        r: mix(ink.r, base.r),
+        g: mix(ink.g, base.g),
+        b: mix(ink.b, base.b),
+        a: 1.,
+    }
+    .into()
+}
 /// `color-mix(in srgb, content N%, background-base)`.
 fn over_base(alpha: f32) -> Hsla {
     let mix = |s: u32| {
@@ -620,10 +813,13 @@ fn over_base(alpha: f32) -> Hsla {
 }
 
 /// The row SVG and index.css's `.git-history-item` cutouts: strokes in the
-/// background colour, cleared or tinted on hover and selection.
+/// background colour, cleared or tinted on hover and selection. The embedded
+/// Graph keeps the lanes' own colours; the History tab softens them.
+#[allow(clippy::too_many_arguments)]
 fn paint_graph(
     graph: &RowGraph,
     bounds: Bounds<gpui::Pixels>,
+    compact: bool,
     filtered: bool,
     head: bool,
     active: bool,
@@ -631,9 +827,17 @@ fn paint_graph(
     window: &mut Window,
 ) {
     let origin = bounds.origin;
+    let ink = |color: u32| -> Hsla {
+        if compact {
+            rgb(color).into()
+        } else {
+            soft(color)
+        }
+    };
+    let over = if compact { over_surface } else { over_base };
     if !filtered {
         for path in &graph.paths {
-            let color = soft(path.color).opacity(0.8);
+            let color = ink(path.color).opacity(if compact { 1. } else { 0.8 });
             git_graph::stroke_path(&path.d, origin, path.stroke_width, color, window);
         }
     }
@@ -641,11 +845,11 @@ fn paint_graph(
     for (ix, circle) in graph.circles.iter().enumerate() {
         let cx = if filtered { SWIMLANE_WIDTH } else { circle.cx };
         let centre = origin + point(px(cx), px(circle.cy));
-        let base: Hsla = rgb(BACKGROUND_BASE).into();
+        let base = over(0.);
         let tint = if active {
-            over_base(0.1)
+            over(0.1)
         } else if hovered {
-            over_base(0.05)
+            over(0.05)
         } else {
             base
         };
@@ -657,7 +861,7 @@ fn paint_graph(
         let fill_color = if head && ix + 1 == count {
             Some(tint)
         } else {
-            circle.fill.map(soft)
+            circle.fill.map(ink)
         };
         let disc = |r: f32, color: Hsla, window: &mut Window| {
             window.paint_quad(
@@ -716,10 +920,13 @@ impl Render for History {
         };
         let list_len = self.visible.len();
         let entity = cx.entity();
+        let open = self.embedded.unwrap_or(true);
         div()
             .id("history")
-            .role(Role::TabPanel)
-            .aria_label(tr("History"))
+            .map(|d| match self.embedded {
+                Some(_) => d.role(Role::Region).aria_label(tr("Graph")),
+                None => d.role(Role::TabPanel).aria_label(tr("History")),
+            })
             .track_focus(&self.focus)
             .size_full()
             .min_h_0()
@@ -727,8 +934,14 @@ impl Render for History {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .child(self.toolbar(cx))
+            .map(|d| match self.embedded {
+                Some(open) => d
+                    .child(self.graph_header(open, cx))
+                    .when(open, |d| d.children(self.error_strip())),
+                None => d.child(self.toolbar(cx)),
+            })
             .map(|d| match empty {
+                _ if !open => d,
                 Some((text, centred)) => d.child(
                     div()
                         .px_3()
@@ -757,6 +970,15 @@ impl Render for History {
 }
 
 impl History {
+    #[cfg(test)]
+    pub(crate) fn shown_subjects(&self) -> Vec<String> {
+        let subject = |ix: &usize| self.items[*ix].commit.subject.clone();
+        self.visible.iter().map(subject).collect()
+    }
+    #[cfg(test)]
+    pub(crate) fn requests(&self) -> u64 {
+        self.request
+    }
     #[allow(dead_code)]
     fn reveal(&self, ix: usize) {
         self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
