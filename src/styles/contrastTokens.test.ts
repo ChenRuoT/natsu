@@ -75,7 +75,10 @@ function readPercentVar(block: string, name: string): number {
 }
 
 describe("semantic muted text tokens", () => {
-  const css = readFileSync(resolve(process.cwd(), "src/styles/index.css"), "utf8");
+  const css = readFileSync(
+    resolve(process.cwd(), "src/styles/index.css"),
+    "utf8",
+  ).replace(/\r\n/g, "\n");
 
   it("defines --color-content-secondary and --color-content-muted in @theme", () => {
     const themeBlock = readBlock(css, "@theme {");
