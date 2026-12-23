@@ -196,6 +196,7 @@ impl Shell {
         }
         self.workspace.classic_layout = !self.workspace.classic_layout;
         self.project_resize = None;
+        self.graph_resize = None;
         self.layout_changed(cx);
         self.sync_settings(cx);
     }

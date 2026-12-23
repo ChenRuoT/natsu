@@ -257,6 +257,8 @@ pub(crate) struct RightPanel {
     order: Vec<RightTab>,
     shown: bool,
     sidebar_tab: Option<RightTab>,
+    /// Classic draws History under its Changes, open or folded.
+    sidebar_graph: Option<bool>,
     /// Whether the Terminal tab follows the others; the shell draws its pane.
     terminal_tab: bool,
     /// Classic reserves the title bar's height; rounded content starts at
@@ -306,6 +308,7 @@ impl RightPanel {
             order: RightTab::normalize(&order),
             shown: false,
             sidebar_tab: None,
+            sidebar_graph: None,
             terminal_tab: false,
             top_inset: 0.,
             tab_width: tabs_width(3),
@@ -375,9 +378,17 @@ impl RightPanel {
         cx.emit(PanelEvent::Tab(tab));
         cx.notify();
     }
-    pub(crate) fn set_sidebar_tab(&mut self, tab: Option<RightTab>, cx: &mut Context<Self>) {
-        if self.sidebar_tab != tab {
+    /// Classic's sidebar tool, and its Graph's open state; both are `None` in
+    /// the other layouts.
+    pub(crate) fn set_sidebar(
+        &mut self,
+        tab: Option<RightTab>,
+        graph: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        if (self.sidebar_tab, self.sidebar_graph) != (tab, graph) {
             self.sidebar_tab = tab;
+            self.sidebar_graph = graph;
             self.sync_panes(cx);
         }
     }
@@ -392,8 +403,10 @@ impl RightPanel {
         self.changes.update(cx, |c, cx| {
             c.set_enabled(shown && tab == RightTab::Changes, cx)
         });
+        let graph = self.sidebar_tab == Some(RightTab::Changes) && self.sidebar_graph == Some(true);
         self.history.update(cx, |h, cx| {
-            h.set_enabled(shown && tab == RightTab::Graph, cx)
+            h.set_embedded(self.sidebar_graph, cx);
+            h.set_enabled(graph || shown && tab == RightTab::Graph, cx)
         });
     }
     pub(crate) fn focus_pane(&self, window: &mut Window, cx: &mut App) {

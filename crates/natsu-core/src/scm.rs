@@ -821,13 +821,31 @@ fn history_tips(root: &Path) -> Vec<String> {
     tips
 }
 
+/// Only a folder outside any repository and a branch without commits have an
+/// empty history; every other git failure is reported.
 fn history_for(root: &Path, limit: Option<u32>) -> Result<History, String> {
-    if !git_is_work_tree(root) {
-        return Ok(History::default());
+    match git_read(root, &["rev-parse", "--is-inside-work-tree"]) {
+        Ok(inside) if inside.trim() == "true" => {}
+        Ok(_) => return Ok(History::default()),
+        // A broken `.git` file names its target instead of the parents.
+        Err(error) if error.contains("not a git repository (or any") => {
+            return Ok(History::default());
+        }
+        Err(error) => return Err(error),
     }
     let n = limit.unwrap_or(HISTORY_DEFAULT).clamp(1, HISTORY_MAX);
     let count = n.to_string();
     let head = git_stdout(root, &["rev-parse", "HEAD"]);
+    if head.is_none() {
+        // Without a revision, git tells an unborn branch from a broken one.
+        match git_read(root, &["log", "--max-count=1", "--format=%H"]) {
+            Err(error) if error.contains("does not have any commits yet") => {
+                return Ok(History::default());
+            }
+            Err(error) => return Err(error),
+            Ok(_) => {}
+        }
+    }
     let remotes = git_remote_names(root);
     let tips = history_tips(root);
     let mut args = vec![
@@ -840,12 +858,7 @@ fn history_for(root: &Path, limit: Option<u32>) -> Result<History, String> {
     ];
     args.extend(tips);
     let args_ref: Vec<&str> = args.iter().map(String::as_str).collect();
-    let Some(text) = git_run(root, &args_ref) else {
-        return Ok(History {
-            head,
-            commits: Vec::new(),
-        });
-    };
+    let text = git_read(root, &args_ref)?;
     Ok(History {
         commits: parse_history_log(&text, head.as_deref(), &remotes),
         head,
@@ -1197,6 +1210,28 @@ fn git_checked(root: &Path, args: &[&str]) -> Result<(), String> {
         return Err(msg.to_string());
     }
     Err(format!("git {} failed", args.join(" ")))
+}
+
+/// A read's output, or git's own message in English when it fails.
+fn git_read(root: &Path, args: &[&str]) -> Result<String, String> {
+    let output = git_cmd_for_args(args)
+        .arg("--no-pager")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|e| format!("Could not run git: {e}"))?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    Err(if error.is_empty() {
+        format!("git {} failed", args.first().unwrap_or(&""))
+    } else {
+        error
+    })
 }
 
 fn git_run(root: &Path, args: &[&str]) -> Option<String> {
