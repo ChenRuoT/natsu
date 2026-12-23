@@ -11,6 +11,8 @@ import {
 } from "react";
 import { setGrabbing, suppressTextSelection } from "../../../shared/lib/drag";
 import { beginLayoutTransition } from "../../../shared/lib/layoutTransition";
+import { useT } from "../../../shared/i18n/i18n";
+import { ResizeHandle } from "../../../shared/ui/ResizeHandle";
 import {
   paneDropFromPoint,
   setExternalTitleTabDrop,
@@ -1011,20 +1013,26 @@ function Sash({
   onCommit: (ratio: number) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const row = sash.dir === "right";
   const boundary = sash.sizes
     .slice(0, sash.index + 1)
     .reduce((sum, size) => sum + size, 0);
   const group = sash.group;
+  const defaultBoundary = (sash.index + 1) / sash.sizes.length;
 
   return (
-    <div
-      role="separator"
+    <ResizeHandle
       data-pane-sash=""
-      aria-orientation={row ? "vertical" : "horizontal"}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(boundary * 100)}
+      orientation={row ? "vertical" : "horizontal"}
+      label={t("workspace.paneTree.resizePane")}
+      min={0}
+      max={100}
+      value={Math.round(boundary * 100)}
+      step={2}
+      largeStep={10}
+      onAdjust={(nextPct) => onCommit(Math.min(1, Math.max(0, nextPct / 100)))}
+      onReset={() => onCommit(defaultBoundary)}
       className={
         row ? "absolute z-10 w-px bg-stroke" : "absolute z-10 h-px bg-stroke"
       }
@@ -1109,6 +1117,6 @@ function Sash({
           window.addEventListener("keydown", keydown);
         }}
       />
-    </div>
+    </ResizeHandle>
   );
 }

@@ -223,6 +223,7 @@ export const workspace = {
   "terminal.dock.sideLeft": "Dock Left",
   "terminal.dock.sideRight": "Dock Right",
   "terminal.dock.resize": "Resize terminal",
+  "workspace.paneTree.resizePane": "Resize pane",
   "terminal.dock.terminalsLabel": "Terminals",
   "terminal.dock.newTerminal": "New Terminal ({shortcut})",
   "terminal.dock.moveTerminal": "Move Terminal",

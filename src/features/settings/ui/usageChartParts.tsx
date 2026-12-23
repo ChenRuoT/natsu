@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
+import { useRovingTabIndex } from "../../../shared/hooks/useRovingTabIndex";
 import { HARNESSES, HARNESS_TITLE } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 
@@ -50,6 +51,12 @@ export function Segmented<T extends string>({
   options: { value: T; label: ReactNode; name?: string }[];
   onChange: (value: T) => void;
 }) {
+  const roving = useRovingTabIndex({
+    items: options.map((option) => option.value),
+    activeId: value,
+    onSelect: onChange,
+    orientation: "both",
+  });
   return (
     <div
       role="radiogroup"
@@ -64,8 +71,9 @@ export function Segmented<T extends string>({
           aria-checked={value === option.value}
           aria-label={option.name}
           title={option.name}
+          {...roving.getItemProps(option.value)}
           onClick={() => onChange(option.value)}
-          className={`inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] px-2.5 py-1 transition-colors ${
+          className={`inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] px-2.5 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
             value === option.value
               ? "bg-selection text-content"
               : "text-content/50 hover:text-content"

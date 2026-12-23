@@ -2,6 +2,8 @@ export const files = {
   "ui.colorPicker.swatchLabel": "Color {index}",
   "ui.colorPicker.customColor": "Custom color",
   "ui.colorPicker.saturationBrightness": "Saturation and brightness",
+  "ui.colorPicker.saturationBrightnessValue":
+    "Saturation {saturation}%, brightness {brightness}%",
   "ui.colorPicker.hue": "Hue",
   "ui.colorPicker.hexColor": "Hex color",
   "ui.dateTimePicker.previousMonth": "Previous month",

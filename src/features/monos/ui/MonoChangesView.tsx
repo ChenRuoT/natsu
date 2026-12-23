@@ -6,6 +6,7 @@ import {
   type ComponentProps,
 } from "react";
 import { Popover } from "../../../shared/ui/Popover";
+import { useRovingTabIndex } from "../../../shared/hooks/useRovingTabIndex";
 import {
   Check,
   ChevronDown,
@@ -234,6 +235,22 @@ function ProjectTabs({
   for (const entry of projects) {
     groups.set(entry.main, [...(groups.get(entry.main) ?? []), entry]);
   }
+  const groupEntries = [...groups];
+  const resolveTarget = (main: string, checkouts: SessionProject[]) =>
+    checkouts.find(
+      (entry) =>
+        entry.root === (main === selected.main ? selected.root : lastRoots.get(main)),
+    ) ?? checkouts[0];
+  const roving = useRovingTabIndex({
+    items: groupEntries.map(([main]) => main),
+    activeId: selected.main,
+    onSelect: (main) => {
+      const checkouts = groups.get(main);
+      if (!checkouts?.length) return;
+      onSelect(resolveTarget(main, checkouts).root);
+    },
+    orientation: "horizontal",
+  });
   return (
     <div
       role="tablist"
@@ -241,7 +258,7 @@ function ProjectTabs({
       // Sideways only, with the native bounce at either end.
       className="flex h-9 shrink-0 items-center gap-px overflow-x-auto overflow-y-hidden overscroll-x-contain border-b border-stroke px-2"
     >
-      {[...groups].map(([main, checkouts]) => {
+      {groupEntries.map(([main, checkouts]) => {
         const key = projectKey(main);
         const seed = projectName(main);
         const label = resolveTabGroupLabel(key, groupLabels, seed);
@@ -251,10 +268,7 @@ function ProjectTabs({
           (total, entry) => total + entry.files.length,
           0,
         );
-        const target =
-          checkouts.find(
-            (entry) => entry.root === (active ? selected.root : lastRoots.get(main)),
-          ) ?? checkouts[0];
+        const target = resolveTarget(main, checkouts);
         return (
           <div
             key={main}
@@ -270,8 +284,9 @@ function ProjectTabs({
               aria-selected={active}
               title={target.root}
               data-mono-project={main}
+              {...roving.getItemProps(main)}
               onClick={() => onSelect(target.root)}
-              className={`flex h-full items-center gap-1.5 pl-2 ${
+              className={`flex h-full items-center gap-1.5 rounded-md pl-2 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
                 checkouts.length > 1 ? "" : "pr-2"
               }`}
             >

@@ -21,10 +21,12 @@ import { IconButton } from "../../../app/shell/TitleBar";
 import {
   clampDockSize,
   defaultDockSize,
+  dockSizeBounds,
   isVerticalDock,
   type DockSide,
   type ProjectTerminalDock,
 } from "../../projects/model/projectTerminal";
+import { ResizeHandle } from "../../../shared/ui/ResizeHandle";
 import { MOD } from "../../../platform/tauri/platform";
 import type { TerminalMetaPatch } from "../model/terminalTab";
 import {
@@ -133,10 +135,13 @@ export function ProjectTerminalDock({
     [],
   );
 
-  const viewport = () => ({
-    width: window.innerWidth,
-    height: window.innerHeight,
-  });
+  const viewport = () =>
+    typeof window === "undefined"
+      ? { width: 1280, height: 800 }
+      : {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        };
 
   const paint = (next: number) => {
     pending.current = next;
@@ -195,6 +200,14 @@ export function ProjectTerminalDock({
           ? "absolute inset-y-0 -right-px z-10 w-1.5 cursor-col-resize touch-none"
           : "absolute inset-y-0 -left-px z-10 w-1.5 cursor-col-resize touch-none";
 
+  const bounds = dockSizeBounds(dock.side, viewport());
+  const applySize = (next: number) => {
+    const clamped = clampDockSize(dock.side, next, viewport());
+    pending.current = clamped;
+    onSizePaint(clamped);
+    commit();
+  };
+
   return (
     <section
       data-project-terminal-dock=""
@@ -210,11 +223,13 @@ export function ProjectTerminalDock({
       onMouseDown={onFocus}
       onFocus={onFocus}
     >
-      <div
-        role="separator"
-        aria-orientation={vertical ? "horizontal" : "vertical"}
-        aria-label={t("terminal.dock.resize")}
-        aria-valuenow={dock.size}
+      <ResizeHandle
+        orientation={vertical ? "horizontal" : "vertical"}
+        label={t("terminal.dock.resize")}
+        value={dock.size}
+        min={bounds.min}
+        max={bounds.max}
+        reverse={dock.side === "bottom" || dock.side === "right"}
         className={`${sash} ${dragging ? "bg-content/15" : "hover:bg-content/10"}`}
         onPointerDown={onResizePointerDown}
         onPointerMove={onResizePointerMove}
@@ -224,6 +239,8 @@ export function ProjectTerminalDock({
           pending.current = defaultDockSize(dock.side);
           commit();
         }}
+        onAdjust={applySize}
+        onReset={() => applySize(defaultDockSize(dock.side))}
       />
       <SurfaceTabs
         files={dock.pane.files}

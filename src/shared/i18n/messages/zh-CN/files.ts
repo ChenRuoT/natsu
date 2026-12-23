@@ -4,6 +4,8 @@ export const filesZh: Record<keyof typeof files, string> = {
   "ui.colorPicker.swatchLabel": "颜色 {index}",
   "ui.colorPicker.customColor": "自定义颜色",
   "ui.colorPicker.saturationBrightness": "饱和度和明度",
+  "ui.colorPicker.saturationBrightnessValue":
+    "饱和度 {saturation}%，明度 {brightness}%",
   "ui.colorPicker.hue": "色相",
   "ui.colorPicker.hexColor": "十六进制颜色",
   "ui.dateTimePicker.previousMonth": "上个月",

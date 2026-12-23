@@ -16,6 +16,7 @@ import type {
 import { orchestrator } from "../model/orchestration";
 import { resizeComposer } from "../../sessions/model/composerResize";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
+import { useRovingTabIndex } from "../../../shared/hooks/useRovingTabIndex";
 import {
   mergeModelSettings,
   modelEffortLabel,
@@ -785,36 +786,19 @@ export function OrchestrationPreview({
             {editable ? (
               <>
                 <span>{t("orchestration.preview.parallelWorkers")}</span>
-                <div
-                  role="radiogroup"
-                  aria-label={t("orchestration.preview.parallelWorkers")}
-                  className="flex items-center gap-0.5 rounded-md bg-content/5 p-0.5"
-                >
-                  {[1, 2, 3, 4].map((number) => (
-                    <button
-                      key={number}
-                      type="button"
-                      role="radio"
-                      aria-checked={proposal.settings.maxWorkers === number}
-                      onClick={() =>
-                        actions?.update(proposal.leadId, block.id, {
-                          ...proposal,
-                          settings: {
-                            ...proposal.settings,
-                            maxWorkers: number,
-                          },
-                        })
-                      }
-                      className={`grid size-5 place-items-center rounded-[5px] text-[11px] leading-none tabular-nums ${
-                        proposal.settings.maxWorkers === number
-                          ? "bg-selection-hover font-medium text-content"
-                          : "text-content/45 hover:bg-content/8 hover:text-content"
-                      }`}
-                    >
-                      {number}
-                    </button>
-                  ))}
-                </div>
+                <WorkerCountRadios
+                  label={t("orchestration.preview.parallelWorkers")}
+                  value={proposal.settings.maxWorkers}
+                  onChange={(number) =>
+                    actions?.update(proposal.leadId, block.id, {
+                      ...proposal,
+                      settings: {
+                        ...proposal.settings,
+                        maxWorkers: number,
+                      },
+                    })
+                  }
+                />
               </>
             ) : (
               <span>
@@ -836,6 +820,50 @@ export function OrchestrationPreview({
           </span>
         </div>
       )}
+    </div>
+  );
+}
+
+const WORKER_COUNTS = [1, 2, 3, 4] as const;
+
+function WorkerCountRadios({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const roving = useRovingTabIndex({
+    items: WORKER_COUNTS,
+    activeId: value as (typeof WORKER_COUNTS)[number],
+    onSelect: onChange,
+    orientation: "both",
+  });
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="flex items-center gap-0.5 rounded-md bg-content/5 p-0.5"
+    >
+      {WORKER_COUNTS.map((number) => (
+        <button
+          key={number}
+          type="button"
+          role="radio"
+          aria-checked={value === number}
+          {...roving.getItemProps(number)}
+          onClick={() => onChange(number)}
+          className={`grid size-5 place-items-center rounded-[5px] text-[11px] leading-none tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
+            value === number
+              ? "bg-selection-hover font-medium text-content"
+              : "text-content/45 hover:bg-content/8 hover:text-content"
+          }`}
+        >
+          {number}
+        </button>
+      ))}
     </div>
   );
 }

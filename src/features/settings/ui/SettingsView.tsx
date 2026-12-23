@@ -1,4 +1,5 @@
 import { StatisticsPage } from "./StatisticsPage";
+import { useRovingTabIndex } from "../../../shared/hooks/useRovingTabIndex";
 import { invoke } from "@tauri-apps/api/core";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -5197,6 +5198,12 @@ function Segmented<T extends string>({
   onChange: (value: T) => void;
   optionIdPrefix?: string;
 }) {
+  const roving = useRovingTabIndex({
+    items: options.map((option) => option.value),
+    activeId: value,
+    onSelect: onChange,
+    orientation: "both",
+  });
   return (
     <div
       role="radiogroup"
@@ -5217,8 +5224,9 @@ function Segmented<T extends string>({
           type="button"
           role="radio"
           aria-checked={value === option.value}
+          {...roving.getItemProps(option.value)}
           onClick={() => onChange(option.value)}
-          className={`min-w-0 rounded-[5px] px-2.5 py-1 ${
+          className={`min-w-0 rounded-[5px] px-2.5 py-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
             value === option.value
               ? "bg-selection text-content"
               : "text-content/50 hover:text-content"

@@ -49,6 +49,11 @@
   scrollbar-width: none;
   overscroll-behavior-x: none;
 }
+.diff-review-code-scroll:focus-visible,
+.diff-review-horizontal-scroll:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
 .diff-review-code-scroll::-webkit-scrollbar {
   display: none;
 }

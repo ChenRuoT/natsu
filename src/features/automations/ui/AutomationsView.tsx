@@ -10,6 +10,10 @@ import {
   type ReactNode,
 } from "react";
 import { AccessPicker } from "../../sessions/ui/AccessPicker";
+import {
+  useRovingTabIndex,
+  type RovingItemProps,
+} from "../../../shared/hooks/useRovingTabIndex";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import {
   AlertCircle,
@@ -1168,26 +1172,16 @@ function AutomationEditor({
             </div>
           </header>
           {historyAvailable ? (
-            <div
-              role="tablist"
-              aria-label={t("automations.editor.viewLabel")}
-              className="flex h-9 items-stretch gap-4"
-            >
-              <PageTab
-                id={settingsTabId}
-                controls={tabPanelId}
-                label={t("automations.editor.tabSettings")}
-                selected={!showingHistory}
-                onSelect={() => setTab("settings")}
-              />
-              <PageTab
-                id={historyTabId}
-                controls={tabPanelId}
-                label={t("automations.editor.tabHistory")}
-                selected={showingHistory}
-                onSelect={() => setTab("history")}
-              />
-            </div>
+            <AutomationViewTabs
+              label={t("automations.editor.viewLabel")}
+              settingsTabId={settingsTabId}
+              historyTabId={historyTabId}
+              tabPanelId={tabPanelId}
+              settingsLabel={t("automations.editor.tabSettings")}
+              historyLabel={t("automations.editor.tabHistory")}
+              activeTab={showingHistory ? "history" : "settings"}
+              onSelect={setTab}
+            />
           ) : (
             <div className="pb-5" />
           )}
@@ -1646,18 +1640,73 @@ function SettingsSelect({
   );
 }
 
+const AUTOMATION_TABS = ["settings", "history"] as const;
+
+function AutomationViewTabs({
+  label,
+  settingsTabId,
+  historyTabId,
+  tabPanelId,
+  settingsLabel,
+  historyLabel,
+  activeTab,
+  onSelect,
+}: {
+  label: string;
+  settingsTabId: string;
+  historyTabId: string;
+  tabPanelId: string;
+  settingsLabel: string;
+  historyLabel: string;
+  activeTab: "settings" | "history";
+  onSelect: (tab: "settings" | "history") => void;
+}) {
+  const roving = useRovingTabIndex({
+    items: AUTOMATION_TABS,
+    activeId: activeTab,
+    onSelect,
+    orientation: "horizontal",
+  });
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="flex h-9 items-stretch gap-4"
+    >
+      <PageTab
+        id={settingsTabId}
+        controls={tabPanelId}
+        label={settingsLabel}
+        selected={activeTab === "settings"}
+        rovingProps={roving.getItemProps("settings")}
+        onSelect={() => onSelect("settings")}
+      />
+      <PageTab
+        id={historyTabId}
+        controls={tabPanelId}
+        label={historyLabel}
+        selected={activeTab === "history"}
+        rovingProps={roving.getItemProps("history")}
+        onSelect={() => onSelect("history")}
+      />
+    </div>
+  );
+}
+
 function PageTab({
   id,
   controls,
   label,
   selected,
   onSelect,
+  rovingProps,
 }: {
   id: string;
   controls: string;
   label: string;
   selected: boolean;
   onSelect: () => void;
+  rovingProps?: RovingItemProps;
 }) {
   return (
     <button
@@ -1666,8 +1715,9 @@ function PageTab({
       role="tab"
       aria-selected={selected}
       aria-controls={controls}
+      {...rovingProps}
       onClick={onSelect}
-      className={`relative flex h-9 items-center text-[12px] leading-none ${
+      className={`relative flex h-9 items-center text-[12px] leading-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
         selected ? "text-content" : "text-content/50 hover:text-content"
       }`}
     >

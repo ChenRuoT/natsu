@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n/i18n";
+import {
+  useRovingTabIndex,
+  type RovingItemProps,
+} from "../../../shared/hooks/useRovingTabIndex";
 
 export type MarkdownViewMode = "preview" | "source";
 
@@ -35,8 +39,16 @@ type ToggleProps = {
   onChange: (mode: MarkdownViewMode) => void;
 };
 
+const MARKDOWN_MODES: readonly MarkdownViewMode[] = ["preview", "source"];
+
 export function MarkdownModeToggle({ mode, onChange }: ToggleProps) {
   const t = useT();
+  const roving = useRovingTabIndex({
+    items: MARKDOWN_MODES,
+    activeId: mode,
+    onSelect: onChange,
+    orientation: "horizontal",
+  });
   return (
     <div
       role="tablist"
@@ -46,11 +58,13 @@ export function MarkdownModeToggle({ mode, onChange }: ToggleProps) {
       <ModeTab
         label={t("sessions.markdownModeToggle.preview")}
         selected={mode === "preview"}
+        rovingProps={roving.getItemProps("preview")}
         onSelect={() => onChange("preview")}
       />
       <ModeTab
         label={t("sessions.markdownModeToggle.source")}
         selected={mode === "source"}
+        rovingProps={roving.getItemProps("source")}
         onSelect={() => onChange("source")}
       />
     </div>
@@ -61,17 +75,20 @@ function ModeTab({
   label,
   selected,
   onSelect,
+  rovingProps,
 }: {
   label: string;
   selected: boolean;
   onSelect: () => void;
+  rovingProps?: RovingItemProps;
 }) {
   return (
     <button
       type="button"
       role="tab"
       aria-selected={selected}
-      className={`rounded px-2 py-0.5 font-sans text-[11px] ${
+      {...rovingProps}
+      className={`rounded px-2 py-0.5 font-sans text-[11px] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
         selected
           ? "bg-selection-strong text-content"
           : "text-content/45 hover:text-content/80"

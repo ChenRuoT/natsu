@@ -11,6 +11,10 @@ import {
   Search,
 } from "../../../shared/ui/icons";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
+import {
+  useRovingTabIndex,
+  type RovingItemProps,
+} from "../../../shared/hooks/useRovingTabIndex";
 import { artifactLabel, type ArtifactCard } from "../../artifacts/artifacts";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import type { MonoSpawnedSession, Session } from "../../sessions/model/session";
@@ -471,6 +475,12 @@ function OverviewTabs({
   onChange: (tab: MonoOverviewTab) => void;
 }) {
   const t = useT();
+  const roving = useRovingTabIndex({
+    items: TABS.map((entry) => entry.id),
+    activeId: tab,
+    onSelect: onChange,
+    orientation: "horizontal",
+  });
   return (
     <div
       role="tablist"
@@ -493,6 +503,7 @@ function OverviewTabs({
             role="tab"
             aria-selected={selected}
             aria-label={label}
+            rovingProps={roving.getItemProps(id)}
             onClick={() => onChange(id)}
           />
         );
@@ -512,6 +523,7 @@ function TabButton({
   count,
   dot = false,
   onClick,
+  rovingProps,
   ...aria
 }: {
   label: string;
@@ -520,6 +532,7 @@ function TabButton({
   count?: number;
   dot?: boolean;
   onClick: () => void;
+  rovingProps?: RovingItemProps;
   role?: "tab";
   "aria-selected"?: boolean;
   "aria-pressed"?: boolean;
@@ -529,10 +542,11 @@ function TabButton({
     <button
       type="button"
       {...aria}
+      {...rovingProps}
       title={aria["aria-label"]}
       data-tauri-drag-region="false"
       onClick={onClick}
-      className={`flex h-6 items-center rounded-md px-2 text-[12px] transition-colors duration-200 ${
+      className={`flex h-6 items-center rounded-md px-2 text-[12px] transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
         selected
           ? "bg-content/8 text-content"
           : "text-content/45 hover:bg-content/5 hover:text-content/80"

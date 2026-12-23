@@ -1,4 +1,5 @@
 import { useT, t as tNow, type TFunction } from "../../../shared/i18n/i18n";
+import { useRovingTabIndex } from "../../../shared/hooks/useRovingTabIndex";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Plus, RefreshCw, X } from "../../../shared/ui/icons";
 
@@ -687,6 +688,13 @@ export function BtwSheet({
     };
   }, [open, visible, activeTabId, btw.seed.key]);
 
+  const roving = useRovingTabIndex({
+    items: tabs.map((tab) => tab.id),
+    activeId: activeTabId,
+    onSelect: btw.selectTab,
+    orientation: "horizontal",
+  });
+
   if (!rendered) return null;
 
   return (
@@ -735,6 +743,7 @@ export function BtwSheet({
                       role="tab"
                       aria-selected={selected}
                       title={tab.question}
+                      {...roving.getItemProps(tab.id)}
                       onClick={() => btw.selectTab(tab.id)}
                       className="flex h-full min-w-0 items-center gap-1.5 rounded-md pr-1 pl-2.5 text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                     >

@@ -17,6 +17,11 @@ import { OverlayNav } from "../../../app/shell/TitleBar";
 import { WindowControls } from "../../../app/shell/WindowControls";
 import { useDragResize } from "../../../shared/hooks/useDragResize";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
+import {
+  useRovingTabIndex,
+  type RovingItemProps,
+} from "../../../shared/hooks/useRovingTabIndex";
+import { ResizeHandle } from "../../../shared/ui/ResizeHandle";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
 import { formatRelativeTime } from "../../inbox/model/githubTasks";
 import {
@@ -331,15 +336,18 @@ export function NotesView({
           </ul>
         )}
       </div>
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t("notes.notesView.resizeList")}
+      <ResizeHandle
+        orientation="vertical"
+        label={t("notes.notesView.resizeList")}
+        value={resize.width}
+        min={resize.min}
+        max={resize.max}
         className={`absolute inset-y-0 -right-px z-10 w-1.5 cursor-col-resize touch-none ${
           resize.dragging ? "bg-content/15" : "hover:bg-content/10"
         }`}
         onPointerDown={resize.onPointerDown}
         onDoubleClick={resize.onDoubleClick}
+        onKeyDown={resize.onKeyDown}
       />
     </div>
   );
@@ -429,22 +437,68 @@ function NoteProjectMark({
   );
 }
 
+const NOTE_MODES = ["preview", "source"] as const;
+
+function NoteModeTabs({
+  label,
+  previewLabel,
+  sourceLabel,
+  mode,
+  onChange,
+}: {
+  label: string;
+  previewLabel: string;
+  sourceLabel: string;
+  mode: "preview" | "source";
+  onChange: (mode: "preview" | "source") => void;
+}) {
+  const roving = useRovingTabIndex({
+    items: NOTE_MODES,
+    activeId: mode,
+    onSelect: onChange,
+    orientation: "horizontal",
+  });
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="flex h-9 items-stretch gap-4 border-b border-stroke"
+    >
+      <NoteDetailTab
+        label={previewLabel}
+        selected={mode === "preview"}
+        rovingProps={roving.getItemProps("preview")}
+        onSelect={() => onChange("preview")}
+      />
+      <NoteDetailTab
+        label={sourceLabel}
+        selected={mode === "source"}
+        rovingProps={roving.getItemProps("source")}
+        onSelect={() => onChange("source")}
+      />
+    </div>
+  );
+}
+
 function NoteDetailTab({
   label,
   selected,
   onSelect,
+  rovingProps,
 }: {
   label: string;
   selected: boolean;
   onSelect: () => void;
+  rovingProps?: RovingItemProps;
 }) {
   return (
     <button
       type="button"
       role="tab"
       aria-selected={selected}
+      {...rovingProps}
       onClick={onSelect}
-      className={`relative flex h-9 items-center text-[12px] leading-none ${
+      className={`relative flex h-9 items-center text-[12px] leading-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
         selected ? "text-content" : "text-content/50 hover:text-content"
       }`}
     >
@@ -957,22 +1011,13 @@ function NoteEditor({
             </div>
           ) : null}
         </header>
-        <div
-          role="tablist"
-          aria-label={t("notes.noteEditor.sections")}
-          className="flex h-9 items-stretch gap-4 border-b border-stroke"
-        >
-          <NoteDetailTab
-            label={t("notes.noteEditor.preview")}
-            selected={mode === "preview"}
-            onSelect={() => setMode("preview")}
-          />
-          <NoteDetailTab
-            label={t("notes.noteEditor.source")}
-            selected={mode === "source"}
-            onSelect={() => setMode("source")}
-          />
-        </div>
+        <NoteModeTabs
+          label={t("notes.noteEditor.sections")}
+          previewLabel={t("notes.noteEditor.preview")}
+          sourceLabel={t("notes.noteEditor.source")}
+          mode={mode}
+          onChange={setMode}
+        />
         <div
           ref={dropZoneRef}
           aria-busy={imageBusy}

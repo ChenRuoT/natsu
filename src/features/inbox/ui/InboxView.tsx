@@ -45,6 +45,11 @@ import { IconButton, OverlayNav } from "../../../app/shell/TitleBar";
 import { WindowControls } from "../../../app/shell/WindowControls";
 import { useDragResize } from "../../../shared/hooks/useDragResize";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
+import {
+  useRovingTabIndex,
+  type RovingItemProps,
+} from "../../../shared/hooks/useRovingTabIndex";
+import { ResizeHandle } from "../../../shared/ui/ResizeHandle";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
 import {
   githubStatus,
@@ -302,14 +307,53 @@ function peekInboxForRail(recents: RecentProject[], cwd: string) {
   });
 }
 
+function InboxSourceTabList({
+  label,
+  sources,
+  activeSource,
+  onSelect,
+}: {
+  label: string;
+  sources: readonly InboxSource[];
+  activeSource: InboxSource;
+  onSelect: (source: InboxSource) => void;
+}) {
+  const roving = useRovingTabIndex({
+    items: sources,
+    activeId: activeSource,
+    onSelect,
+    orientation: "horizontal",
+  });
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="flex min-w-0 basis-0 items-center gap-px"
+      style={{ flexGrow: sources.length }}
+    >
+      {sources.map((option) => (
+        <InboxSourceTab
+          key={option}
+          source={option}
+          selected={activeSource === option}
+          rovingProps={roving.getItemProps(option)}
+          onSelect={onSelect}
+        />
+      ))}
+    </div>
+  );
+}
+
 function InboxSourceTab({
   source,
   selected,
   onSelect,
+  rovingProps,
 }: {
   source: InboxSource;
   selected: boolean;
   onSelect: (source: InboxSource) => void;
+  rovingProps?: RovingItemProps;
 }) {
   const label = INBOX_SOURCE_LABELS[source];
   return (
@@ -317,8 +361,9 @@ function InboxSourceTab({
       type="button"
       role="tab"
       aria-selected={selected}
+      {...rovingProps}
       onClick={() => onSelect(source)}
-      className={`flex h-6 min-w-0 flex-1 items-center justify-center rounded-md px-2 text-[12px] leading-none ${
+      className={`flex h-6 min-w-0 flex-1 items-center justify-center rounded-md px-2 text-[12px] leading-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
         selected
           ? "bg-selection text-content"
           : "text-content/50 hover:bg-content/5 hover:text-content"
@@ -949,21 +994,12 @@ export function InboxView({
     >
       <div className="flex h-9 shrink-0 items-center gap-px border-b border-stroke px-2">
         {visibleSources.length > 0 ? (
-          <div
-            role="tablist"
-            aria-label={t("inbox.view.sourceLabel")}
-            className="flex min-w-0 basis-0 items-center gap-px"
-            style={{ flexGrow: visibleSources.length }}
-          >
-            {visibleSources.map((option) => (
-              <InboxSourceTab
-                key={option}
-                source={option}
-                selected={source === option}
-                onSelect={onSourceChange}
-              />
-            ))}
-          </div>
+          <InboxSourceTabList
+            label={t("inbox.view.sourceLabel")}
+            sources={visibleSources}
+            activeSource={source}
+            onSelect={onSourceChange}
+          />
         ) : null}
         {connectableSources.length > 0 ? (
           <button
@@ -1140,15 +1176,18 @@ export function InboxView({
           </ul>
         )}
       </div>
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t("inbox.view.resizeList")}
+      <ResizeHandle
+        orientation="vertical"
+        label={t("inbox.view.resizeList")}
+        value={resize.width}
+        min={resize.min}
+        max={resize.max}
         className={`absolute inset-y-0 -right-px z-10 w-1.5 cursor-col-resize touch-none ${
           resize.dragging ? "bg-content/15" : "hover:bg-content/10"
         }`}
         onPointerDown={resize.onPointerDown}
         onDoubleClick={resize.onDoubleClick}
+        onKeyDown={resize.onKeyDown}
       />
     </div>
   );
@@ -1387,14 +1426,17 @@ export function LinkedWorkItemPanel({
         visible ? "flex" : "hidden"
       } ${opening ? "overflow-hidden" : ""}`}
     >
-      <div
-        role="separator"
-        aria-label={t("inbox.linkedPanel.resizeLabel", {
+      <ResizeHandle
+        orientation="vertical"
+        label={t("inbox.linkedPanel.resizeLabel", {
           kind: kindLabel.toLowerCase(),
         })}
-        aria-orientation="vertical"
+        value={resize.width}
+        min={resize.min}
+        max={resize.max}
         onPointerDown={resize.onPointerDown}
         onDoubleClick={resize.onDoubleClick}
+        onKeyDown={resize.onKeyDown}
         className={`absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize touch-none ${
           resize.dragging ? "bg-content/15" : "hover:bg-content/10"
         }`}

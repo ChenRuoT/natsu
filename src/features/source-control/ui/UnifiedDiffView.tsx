@@ -565,6 +565,11 @@ export function UnifiedDiffView({
                       </div>
                       <div
                         ref={bindCodeScroller}
+                        role="region"
+                        aria-label={t("scm.unifiedDiffView.fileDiffCode", {
+                          label: byId.get(section.fileId)?.label ?? section.fileId,
+                        })}
+                        tabIndex={0}
                         className="diff-review-code-scroll"
                         onScroll={(event) =>
                           syncHorizontal(event.currentTarget)

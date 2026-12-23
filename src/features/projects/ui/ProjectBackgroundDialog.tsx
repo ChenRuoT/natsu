@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
+import { useRovingTabIndex } from "../../../shared/hooks/useRovingTabIndex";
 import { useT } from "../../../shared/i18n/i18n";
 import { Loader } from "../../../shared/ui/icons";
 import { Modal } from "../../../shared/ui/Modal";
@@ -273,37 +274,13 @@ export function ProjectBackgroundDialog({
         {locked ? null : (
           <>
             <ProjectBackgroundRow label={t("projects.backgroundDialog.showOn")}>
-              <div
-                role="radiogroup"
-                aria-label={t("projects.backgroundDialog.showOnLabel")}
-                className="grid w-44 grid-cols-2 gap-0.5 rounded-md border border-content/10 p-0.5 text-[12px]"
-              >
-                {[
-                  {
-                    value: "empty" as const,
-                    label: t("projects.backgroundDialog.scopeEmpty"),
-                  },
-                  {
-                    value: "all" as const,
-                    label: t("projects.backgroundDialog.scopeAll"),
-                  },
-                ].map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={scope === option.value}
-                    onClick={() => updateScope(option.value)}
-                    className={`rounded-[5px] px-1.5 py-1 ${
-                      scope === option.value
-                        ? "bg-selection text-content"
-                        : "text-content/50 hover:text-content"
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
+              <ScopeRadioGroup
+                label={t("projects.backgroundDialog.showOnLabel")}
+                scope={scope}
+                emptyLabel={t("projects.backgroundDialog.scopeEmpty")}
+                allLabel={t("projects.backgroundDialog.scopeAll")}
+                onChange={updateScope}
+              />
             </ProjectBackgroundRow>
 
             <ProjectBackgroundRow
@@ -380,6 +357,58 @@ function ProjectBackgroundRow({
     <div className="flex items-center justify-between gap-4 border-t border-stroke pt-4">
       <span className="text-[13px] font-medium text-content">{label}</span>
       {children}
+    </div>
+  );
+}
+
+const SCOPE_OPTIONS = ["empty", "all"] as const;
+
+function ScopeRadioGroup({
+  label,
+  scope,
+  emptyLabel,
+  allLabel,
+  onChange,
+}: {
+  label: string;
+  scope: ChatBackgroundScope;
+  emptyLabel: string;
+  allLabel: string;
+  onChange: (scope: ChatBackgroundScope) => void;
+}) {
+  const roving = useRovingTabIndex({
+    items: SCOPE_OPTIONS,
+    activeId: scope,
+    onSelect: onChange,
+    orientation: "both",
+  });
+  const options = [
+    { value: "empty" as const, label: emptyLabel },
+    { value: "all" as const, label: allLabel },
+  ];
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="grid w-44 grid-cols-2 gap-0.5 rounded-md border border-content/10 p-0.5 text-[12px]"
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={scope === option.value}
+          {...roving.getItemProps(option.value)}
+          onClick={() => onChange(option.value)}
+          className={`rounded-[5px] px-1.5 py-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
+            scope === option.value
+              ? "bg-selection text-content"
+              : "text-content/50 hover:text-content"
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
     </div>
   );
 }

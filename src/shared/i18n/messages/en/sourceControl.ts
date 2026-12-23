@@ -255,6 +255,7 @@ export const sourceControl = {
     "Diff is too large to display in full. Some patches are unavailable.",
   "scm.unifiedDiffView.unifiedDiff": "Unified diff",
   "scm.unifiedDiffView.scrollHorizontally": "Scroll diff horizontally",
+  "scm.unifiedDiffView.fileDiffCode": "Diff code for {label}",
   "scm.unifiedDiffView.oldColumn": "Old",
   "scm.unifiedDiffView.newColumn": "New",
   "scm.unifiedDiffView.collapseFile": "Collapse {label}",

@@ -3,10 +3,14 @@ import {
   useEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { suppressTextSelection } from "../lib/drag";
 import { beginLayoutTransition } from "../lib/layoutTransition";
+
+const KEYBOARD_STEP = 16;
+const KEYBOARD_LARGE_STEP = 64;
 
 type Options = {
   min: number;
@@ -14,6 +18,8 @@ type Options = {
   max: () => number;
   defaultWidth: number;
   initial: number;
+  step?: number;
+  largeStep?: number;
   onCommit?: (width: number) => void;
 };
 
@@ -28,6 +34,8 @@ export function useDragResize({
   max,
   defaultWidth,
   initial,
+  step = KEYBOARD_STEP,
+  largeStep = KEYBOARD_LARGE_STEP,
   onCommit,
 }: Options) {
   const minRef = useRef(min);
@@ -38,6 +46,12 @@ export function useDragResize({
   onCommitRef.current = onCommit;
   const defaultRef = useRef(defaultWidth);
   defaultRef.current = defaultWidth;
+  const directionRef = useRef(direction);
+  directionRef.current = direction;
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const largeStepRef = useRef(largeStep);
+  largeStepRef.current = largeStep;
 
   const clamp = useCallback((value: number) => {
     return clampTo(value, minRef.current, maxRef.current());
@@ -135,6 +149,34 @@ export function useDragResize({
     commit(defaultRef.current);
   };
 
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const delta = event.shiftKey ? largeStepRef.current : stepRef.current;
+    const sign = directionRef.current === "left" ? -1 : 1;
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      commit(widthRef.current + delta * sign);
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      commit(widthRef.current - delta * sign);
+    } else if (event.key === "PageUp") {
+      event.preventDefault();
+      commit(widthRef.current + largeStepRef.current);
+    } else if (event.key === "PageDown") {
+      event.preventDefault();
+      commit(widthRef.current - largeStepRef.current);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      commit(minRef.current);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      commit(maxRef.current());
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      commit(defaultRef.current);
+    }
+  };
+
   /** Takes a width set elsewhere, without reporting it back as a commit. */
   const setPaneWidth = useCallback(
     (next: number) => {
@@ -147,10 +189,13 @@ export function useDragResize({
 
   return {
     width,
+    min,
+    max: Math.round(max()),
     dragging,
     setPaneRef,
     setPaneWidth,
     onPointerDown,
     onDoubleClick,
+    onKeyDown,
   };
 }

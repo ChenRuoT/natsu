@@ -133,6 +133,7 @@ import {
 } from "react";
 import { useStableValue } from "../shared/hooks/useStableValue";
 import { useDragResize } from "../shared/hooks/useDragResize";
+import { ResizeHandle } from "../shared/ui/ResizeHandle";
 import { beginLayoutTransition } from "../shared/lib/layoutTransition";
 import { noteProjectStep, Sidebar } from "./shell/Sidebar";
 import { ApprovalToasts } from "../features/sessions/ui/ApprovalToasts";
@@ -15086,13 +15087,12 @@ function Workspace({
                       aria-label={t("app.App.projectToolsLabel")}
                       className="flex min-h-0 flex-1 flex-col"
                     />
-                    <div
-                      role="separator"
-                      aria-orientation="vertical"
-                      aria-label={t("app.App.resizeRightSidebarLabel")}
-                      aria-valuenow={rightPanelResize.width}
-                      aria-valuemin={RIGHT_PANEL_WIDTH_MIN}
-                      aria-valuemax={RIGHT_PANEL_WIDTH_MAX}
+                    <ResizeHandle
+                      orientation="vertical"
+                      label={t("app.App.resizeRightSidebarLabel")}
+                      value={rightPanelResize.width}
+                      min={RIGHT_PANEL_WIDTH_MIN}
+                      max={RIGHT_PANEL_WIDTH_MAX}
                       className={`absolute inset-y-0 -left-px z-10 w-1.5 cursor-col-resize touch-none ${
                         rightPanelResize.dragging
                           ? "bg-content/15"
@@ -15100,6 +15100,7 @@ function Workspace({
                       }`}
                       onPointerDown={rightPanelResize.onPointerDown}
                       onDoubleClick={rightPanelResize.onDoubleClick}
+                      onKeyDown={rightPanelResize.onKeyDown}
                     />
                   </div>
                 ) : null}

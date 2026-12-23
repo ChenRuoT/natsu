@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { hexToHsv, hsvToHex, normalizeHex, type Hsv } from "../lib/colorUtils";
@@ -194,6 +195,62 @@ export function ColorPickerPopover({ value, onChange }: Props) {
     window.addEventListener("pointercancel", onUp);
   };
 
+  const onSvKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = event.shiftKey ? 10 : 1;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, s: clampRange(prev.s - step, 0, 100) }));
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, s: clampRange(prev.s + step, 0, 100) }));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, v: clampRange(prev.v + step, 0, 100) }));
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, v: clampRange(prev.v - step, 0, 100) }));
+    } else if (event.key === "PageUp") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, v: clampRange(prev.v + 10, 0, 100) }));
+    } else if (event.key === "PageDown") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, v: clampRange(prev.v - 10, 0, 100) }));
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      applyHsv((prev) => (event.shiftKey ? { ...prev, v: 0 } : { ...prev, s: 0 }));
+    } else if (event.key === "End") {
+      event.preventDefault();
+      applyHsv((prev) =>
+        event.shiftKey ? { ...prev, v: 100 } : { ...prev, s: 100 },
+      );
+    }
+  };
+
+  const onHueKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = event.shiftKey ? 10 : 1;
+    if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, h: clampRange(prev.h - step, 0, 360) }));
+    } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, h: clampRange(prev.h + step, 0, 360) }));
+    } else if (event.key === "PageUp") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, h: clampRange(prev.h + 10, 0, 360) }));
+    } else if (event.key === "PageDown") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, h: clampRange(prev.h - 10, 0, 360) }));
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, h: 0 }));
+    } else if (event.key === "End") {
+      event.preventDefault();
+      applyHsv((prev) => ({ ...prev, h: 360 }));
+    }
+  };
+
   const preview = hsvToHex(hsv.h, hsv.s, hsv.v);
   const hueColor = hsvToHex(hsv.h, 100, 100);
 
@@ -202,15 +259,21 @@ export function ColorPickerPopover({ value, onChange }: Props) {
       <div
         ref={svRef}
         role="slider"
+        tabIndex={0}
         aria-label={t("ui.colorPicker.saturationBrightness")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(hsv.s)}
-        className="relative h-28 w-full cursor-crosshair touch-none rounded-md"
+        aria-valuetext={t("ui.colorPicker.saturationBrightnessValue", {
+          saturation: Math.round(hsv.s),
+          brightness: Math.round(hsv.v),
+        })}
+        className="relative h-28 w-full cursor-crosshair touch-none rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         style={{
           background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, ${hueColor})`,
         }}
         onPointerDown={onSvPointer}
+        onKeyDown={onSvKeyDown}
       >
         <span
           className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-md"
@@ -225,16 +288,18 @@ export function ColorPickerPopover({ value, onChange }: Props) {
       <div
         ref={hueRef}
         role="slider"
+        tabIndex={0}
         aria-label={t("ui.colorPicker.hue")}
         aria-valuemin={0}
         aria-valuemax={360}
         aria-valuenow={Math.round(hsv.h)}
-        className="relative mt-2 h-3 w-full cursor-ew-resize touch-none rounded-full"
+        className="relative mt-2 h-3 w-full cursor-ew-resize touch-none rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         style={{
           background:
             "linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)",
         }}
         onPointerDown={onHuePointer}
+        onKeyDown={onHueKeyDown}
       >
         <span
           className="pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-md"
@@ -266,4 +331,8 @@ export function ColorPickerPopover({ value, onChange }: Props) {
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
+}
+
+function clampRange(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }

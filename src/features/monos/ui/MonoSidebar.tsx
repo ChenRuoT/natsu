@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { IconButton } from "../../../app/shell/TitleBar";
 import { useDragResize } from "../../../shared/hooks/useDragResize";
+import { ResizeHandle } from "../../../shared/ui/ResizeHandle";
 import { PanelRightToggle } from "../../../shared/ui/icons";
 import { useT } from "../../../shared/i18n/i18n";
 
@@ -56,17 +57,20 @@ export function MonoSidebar({
       }
       className="mono-details-panel relative flex h-full min-h-0 shrink-0 flex-col border-l border-stroke font-sans"
     >
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t(
+      <ResizeHandle
+        orientation="vertical"
+        label={t(
           kind === "details"
             ? "mono.sidebar.resizeDetails"
             : "mono.sidebar.resizeSessions",
         )}
+        value={resize.width}
+        min={resize.min}
+        max={resize.max}
         className={`absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize touch-none ${resize.dragging ? "bg-content/15" : "hover:bg-content/10"}`}
         onPointerDown={resize.onPointerDown}
         onDoubleClick={resize.onDoubleClick}
+        onKeyDown={resize.onKeyDown}
       />
       {windowControls ? (
         <div className="absolute right-0 top-0 z-30 h-10">{windowControls}</div>

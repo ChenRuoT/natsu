@@ -3,6 +3,7 @@ import { PanelLeft, RotateCcw } from "../../../shared/ui/icons";
 import { IconButton } from "../../../app/shell/TitleBar";
 import { useT } from "../../../shared/i18n/i18n";
 import { useDragResize } from "../../../shared/hooks/useDragResize";
+import { ResizeHandle } from "../../../shared/ui/ResizeHandle";
 import { inboxItemRef, type InboxItem } from "../model/githubTasks";
 import { inboxAskKey } from "../model/inboxAsk";
 
@@ -68,12 +69,15 @@ export function InboxDiscussionPanel({
       })}
       className="relative flex min-h-0 shrink-0 flex-col border-l border-stroke max-[1100px]:absolute max-[1100px]:inset-0 max-[1100px]:z-10 max-[1100px]:!w-auto"
     >
-      <div
-        role="separator"
-        aria-label={t("inbox.discussionPanel.resizeLabel")}
-        aria-orientation="vertical"
+      <ResizeHandle
+        orientation="vertical"
+        label={t("inbox.discussionPanel.resizeLabel")}
+        value={resize.width}
+        min={resize.min}
+        max={resize.max}
         onPointerDown={resize.onPointerDown}
         onDoubleClick={resize.onDoubleClick}
+        onKeyDown={resize.onKeyDown}
         className="absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize max-[1100px]:hidden"
       />
       <header className="flex h-11 shrink-0 items-center border-b border-stroke px-3">

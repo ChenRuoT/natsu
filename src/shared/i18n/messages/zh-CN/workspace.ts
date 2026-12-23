@@ -215,6 +215,7 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "terminal.dock.sideLeft": "停靠在左侧",
   "terminal.dock.sideRight": "停靠在右侧",
   "terminal.dock.resize": "调整终端大小",
+  "workspace.paneTree.resizePane": "调整窗格大小",
   "terminal.dock.terminalsLabel": "终端",
   "terminal.dock.newTerminal": "新建终端（{shortcut}）",
   "terminal.dock.moveTerminal": "移动终端",

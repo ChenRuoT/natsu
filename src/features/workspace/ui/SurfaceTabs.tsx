@@ -6,6 +6,7 @@ import {
 } from "../../../shared/ui/icons";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { useRovingTabIndex } from "../../../shared/hooks/useRovingTabIndex";
 import { copyText } from "../../../platform/tauri/clipboard";
 import {
   basename,
@@ -308,6 +309,15 @@ export function SurfaceTabs({
     });
   }, [activeFileId, sortable.draggingId]);
 
+  const roving = useRovingTabIndex({
+    items: displayed
+      .filter((entry) => !entry.closing)
+      .map((entry) => entry.item.id),
+    activeId: activeFileId,
+    onSelect: onSelectFile,
+    orientation: "horizontal",
+  });
+
   return (
     <div className="flex h-9 min-w-0 shrink-0 border-b border-stroke">
       <div
@@ -400,12 +410,13 @@ export function SurfaceTabs({
                 role="tab"
                 aria-selected={active}
                 title={appendProblems(tooltip, errors, t)}
+                {...roving.getItemProps(file.id, { disabled: closing })}
                 onClick={() => {
                   if (sortable.consumeClick()) return;
                   onSelectFile(file.id);
                 }}
                 onDoubleClick={() => onPinFile?.(file.id)}
-                className={`relative flex h-7.5 min-w-0 flex-1 cursor-default items-center gap-1.5 self-center rounded-md px-2 pr-7 text-left text-[13px] ${
+                className={`relative flex h-7.5 min-w-0 flex-1 cursor-default items-center gap-1.5 self-center rounded-md px-2 pr-7 text-left text-[13px] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
                   active
                     ? "bg-selection text-content"
                     : "text-content/50 hover:bg-content/5 hover:text-content"

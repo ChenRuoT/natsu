@@ -160,6 +160,7 @@ import {
 import type { InstalledUpdate } from "../model/updateNotice";
 import { TAB_GROUP_COLORS } from "../../features/workspace/model/tabGroups";
 import { useDragResize } from "../../shared/hooks/useDragResize";
+import { ResizeHandle } from "../../shared/ui/ResizeHandle";
 import { useGitFileStatuses } from "../../features/source-control/hooks/useGitFileStatuses";
 import { useLockOverscroll } from "../../shared/hooks/useLockOverscroll";
 import { useProjectDiffStats } from "../../features/source-control/hooks/useProjectDiffStats";
@@ -3234,13 +3235,12 @@ function SidebarComponent({
           onClose={() => setLinkingSession(null)}
         />
       ) : null}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t("shell.sidebar.resizeLabel")}
-        aria-valuenow={resize.width}
-        aria-valuemin={minWidth}
-        aria-valuemax={MAX_WIDTH}
+      <ResizeHandle
+        orientation="vertical"
+        label={t("shell.sidebar.resizeLabel")}
+        value={resize.width}
+        min={minWidth}
+        max={MAX_WIDTH}
         className={`absolute inset-y-0 -right-px z-10 w-1.5 cursor-col-resize touch-none${
           inset
             ? ""
@@ -3250,6 +3250,7 @@ function SidebarComponent({
         }`}
         onPointerDown={resize.onPointerDown}
         onDoubleClick={resize.onDoubleClick}
+        onKeyDown={resize.onKeyDown}
       />
     </aside>
   );

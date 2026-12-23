@@ -244,6 +244,7 @@ export const sourceControlZh: Record<keyof typeof sourceControl, string> = {
     "差异内容过大，无法完整显示。部分补丁不可用。",
   "scm.unifiedDiffView.unifiedDiff": "统一差异",
   "scm.unifiedDiffView.scrollHorizontally": "水平滚动差异",
+  "scm.unifiedDiffView.fileDiffCode": "{label} 的差异代码",
   "scm.unifiedDiffView.oldColumn": "旧",
   "scm.unifiedDiffView.newColumn": "新",
   "scm.unifiedDiffView.collapseFile": "折叠 {label}",

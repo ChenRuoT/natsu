@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { useT } from "../../../shared/i18n/i18n";
+import { useRovingTabIndex } from "../../../shared/hooks/useRovingTabIndex";
 import { HARNESS_TITLE, RUNTIME_MODE_LABEL, type Block } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { findModel, modelEffortLabel } from "../../sessions/model/models";
@@ -54,6 +55,12 @@ function Radios({
   value: number;
   onChange(value: number): void;
 }) {
+  const roving = useRovingTabIndex({
+    items: values,
+    activeId: value,
+    onSelect: onChange,
+    orientation: "both",
+  });
   return (
     <div role="radiogroup" aria-label={label} className="flex items-center gap-0.5 rounded-md bg-content/5 p-0.5">
       {values.map((number) => (
@@ -62,8 +69,9 @@ function Radios({
           type="button"
           role="radio"
           aria-checked={value === number}
+          {...roving.getItemProps(number)}
           onClick={() => onChange(number)}
-          className={`grid h-5 min-w-5 place-items-center rounded-[5px] px-1 text-[11px] leading-none tabular-nums ${
+          className={`grid h-5 min-w-5 place-items-center rounded-[5px] px-1 text-[11px] leading-none tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
             value === number
               ? "bg-selection-hover font-medium text-content"
               : "text-content/45 hover:bg-content/8 hover:text-content"

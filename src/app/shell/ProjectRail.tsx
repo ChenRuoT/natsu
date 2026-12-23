@@ -24,6 +24,7 @@ import {
   type MouseEvent,
 } from "react";
 import { useDragResize } from "../../shared/hooks/useDragResize";
+import { ResizeHandle } from "../../shared/ui/ResizeHandle";
 import { useLockOverscroll } from "../../shared/hooks/useLockOverscroll";
 import { useProjectDiffStats } from "../../features/source-control/hooks/useProjectDiffStats";
 import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
@@ -609,13 +610,12 @@ export function ProjectRail({
           }}
         />
       ) : null}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t("shell.projectRail.resizeLabel")}
-        aria-valuenow={resize.width}
-        aria-valuemin={PROJECT_RAIL_WIDTH_MIN}
-        aria-valuemax={PROJECT_RAIL_WIDTH_MAX}
+      <ResizeHandle
+        orientation="vertical"
+        label={t("shell.projectRail.resizeLabel")}
+        value={resize.width}
+        min={PROJECT_RAIL_WIDTH_MIN}
+        max={PROJECT_RAIL_WIDTH_MAX}
         className={`absolute inset-y-0 -right-px z-10 w-1.5 cursor-col-resize touch-none ${
           headerless
             ? ""
@@ -625,6 +625,7 @@ export function ProjectRail({
         }`}
         onPointerDown={resize.onPointerDown}
         onDoubleClick={resize.onDoubleClick}
+        onKeyDown={resize.onKeyDown}
       />
     </nav>
   );

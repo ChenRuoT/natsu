@@ -17,6 +17,7 @@ import {
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { suppressTextSelection } from "../../../shared/lib/drag";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
+import { ResizeHandle } from "../../../shared/ui/ResizeHandle";
 import {
   gitHistory,
   subscribeGitChanged,
@@ -633,17 +634,28 @@ export function GraphResizeSash({
     window.addEventListener("pointercancel", onUp);
   };
 
+  const applyHeight = (next: number) => {
+    const clamped = clamp(next);
+    paintedRef.current = clamped;
+    paintRef.current(clamped);
+    commitRef.current(clamped);
+  };
+
   return (
-    <div
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label={t("scm.gitHistoryGraph.resizeGraph")}
-      aria-valuenow={height}
+    <ResizeHandle
+      orientation="horizontal"
+      label={t("scm.gitHistoryGraph.resizeGraph")}
+      value={height}
+      min={GRAPH_PANEL_MIN}
+      max={Math.round(maxHeight())}
+      reverse
       className={`z-10 h-1.5 shrink-0 cursor-row-resize touch-none ${
         dragging ? "bg-content/15" : "hover:bg-content/10"
       }`}
       onPointerDown={onPointerDown}
-      onDoubleClick={() => commitRef.current(clamp(GRAPH_PANEL_DEFAULT))}
+      onDoubleClick={() => applyHeight(GRAPH_PANEL_DEFAULT)}
+      onAdjust={applyHeight}
+      onReset={() => applyHeight(GRAPH_PANEL_DEFAULT)}
     />
   );
 }

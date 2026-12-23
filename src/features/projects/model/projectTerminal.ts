@@ -51,6 +51,20 @@ export function defaultDockSize(side: DockSide): number {
   return DOCK_SIZE_DEFAULT[side];
 }
 
+export function dockSizeBounds(
+  side: DockSide,
+  viewport: { width: number; height: number } = {
+    width: 1280,
+    height: 800,
+  },
+): { min: number; max: number } {
+  const vertical = isVerticalDock(side);
+  const min = vertical ? VERTICAL_MIN : HORIZONTAL_MIN;
+  const span = vertical ? viewport.height : viewport.width;
+  const max = Math.max(min, Math.floor(span * 0.7));
+  return { min, max };
+}
+
 export function clampDockSize(
   side: DockSide,
   value: number,
@@ -59,10 +73,7 @@ export function clampDockSize(
     height: 800,
   },
 ): number {
-  const vertical = isVerticalDock(side);
-  const min = vertical ? VERTICAL_MIN : HORIZONTAL_MIN;
-  const span = vertical ? viewport.height : viewport.width;
-  const max = Math.max(min, Math.floor(span * 0.7));
+  const { min, max } = dockSizeBounds(side, viewport);
   if (!Number.isFinite(value)) return defaultDockSize(side);
   return Math.min(max, Math.max(min, Math.round(value)));
 }

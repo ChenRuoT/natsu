@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useState } from "react";
+import { useRovingTabIndex } from "../../../shared/hooks/useRovingTabIndex";
 import { useLocale, useT, type MessageKey } from "../../../shared/i18n/i18n";
 import { PercentageBar } from "../../../shared/ui/PercentageBar";
 import { ChevronRight, RefreshCw } from "../../../shared/ui/icons";
@@ -173,6 +174,13 @@ export function StatisticsPage({
     },
   };
   const tokenTotal = total.input + total.output;
+  const metricKeys = Object.keys(tiles) as UsageMetric[];
+  const metricRoving = useRovingTabIndex({
+    items: metricKeys,
+    activeId: metric,
+    onSelect: setMetric,
+    orientation: "horizontal",
+  });
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -242,14 +250,15 @@ export function StatisticsPage({
               aria-label={t("settings.statistics.metric")}
               className="grid grid-cols-2 border-b border-content/5 @min-[640px]/settings:grid-cols-4"
             >
-              {(Object.keys(tiles) as UsageMetric[]).map((key) => (
+              {metricKeys.map((key) => (
                 <button
                   key={key}
                   type="button"
                   role="tab"
                   aria-selected={metric === key}
+                  {...metricRoving.getItemProps(key)}
                   onClick={() => setMetric(key)}
-                  className={`group relative min-w-0 border-content/5 px-4 py-3 text-left transition-colors odd:border-r @max-[639px]/settings:[&:nth-child(-n+2)]:border-b @min-[640px]/settings:border-r @min-[640px]/settings:last:border-r-0 ${metricAccent(key)} ${
+                  className={`group relative min-w-0 border-content/5 px-4 py-3 text-left transition-colors odd:border-r @max-[639px]/settings:[&:nth-child(-n+2)]:border-b @min-[640px]/settings:border-r @min-[640px]/settings:last:border-r-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${metricAccent(key)} ${
                     metric === key
                       ? "bg-content/[0.04]"
                       : "hover:bg-content/[0.03]"

@@ -19,6 +19,7 @@ import { PixelMascot } from "../../projects/ui/PixelMascot";
 import { MarkdownSourceEditor } from "../../sessions/ui/MarkdownSourceEditor";
 import { playCue } from "../../settings/model/sounds";
 import { useT, type MessageKey } from "../../../shared/i18n/i18n";
+import { useRovingTabIndex } from "../../../shared/hooks/useRovingTabIndex";
 import {
   MEMORY_MAX_BYTES,
   MEMORY_MAX_LINES,
@@ -229,6 +230,12 @@ export function MascotPicker({
 }) {
   const t = useT();
   const large = columns === 5;
+  const roving = useRovingTabIndex({
+    items: PROJECT_MASCOTS.map((mascot) => mascot.name),
+    activeId: current,
+    onSelect: onPick,
+    orientation: "both",
+  });
   return (
     <div
       role="radiogroup"
@@ -245,8 +252,9 @@ export function MascotPicker({
             aria-checked={selected}
             aria-label={name}
             title={name.charAt(0).toUpperCase() + name.slice(1)}
+            {...roving.getItemProps(name)}
             onClick={() => onPick(name)}
-            className={`grid min-w-0 place-items-center ${
+            className={`grid min-w-0 place-items-center focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
               large ? "h-12 rounded-lg" : "h-8 rounded-md"
             } ${
               selected
