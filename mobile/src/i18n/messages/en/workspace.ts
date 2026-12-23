@@ -105,6 +105,8 @@ export const workspace = {
   "workspace.monoHome.resetConversation": "Reset Conversation",
   "workspace.monoHome.hide": "Hide",
   "workspace.monoHome.deleteMono": "Delete Mono",
+  "workspace.workspaceProvider.turnChanged":
+    "The turn on screen has ended and another one started. Check what it is doing, then stop it.",
   "workspace.workspaceProvider.thinking": "Thinking…",
   "changes.changesView.stageFailed": "Couldn't stage",
   "changes.changesView.unstageFailed": "Couldn't unstage",

@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
+import Storage from "expo-sqlite/kv-store";
 
 import { t as tNow } from "@/i18n/i18n";
 import { errorText, replyLost } from "./linkErrors";
@@ -9,7 +10,8 @@ import { makeCommandId, request, type Pairing } from "./nativeLink";
  * Commands whose reply was lost. The computer may have run one, so it is never
  * sent again from here: the phone asks that same computer what became of it,
  * by command ID, until it says. This outlives the workspace screens, which
- * start over when the user switches to another computer.
+ * start over when the user switches to another computer, and the app itself:
+ * what is kept says which command and where, never what it said.
  */
 export type Unsettled = {
   id: string;
@@ -24,6 +26,7 @@ type Status<T> = { state: "done"; result: T } | { state: "running" } | { state: 
 const ASK_MS = [1_000, 2_000, 4_000, 10_000];
 const RUNNING_MS = 2_000;
 
+const STORAGE_KEY = "natsu.mobile.receipts";
 let unsettled: readonly Unsettled[] = [];
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
@@ -32,13 +35,20 @@ const subscribe = (listener: () => void) => {
     listeners.delete(listener);
   };
 };
-function put(id: string, next: Unsettled | null) {
-  unsettled = [...unsettled.filter((entry) => entry.id !== id), ...(next ? [next] : [])];
+function replaceAll(next: readonly Unsettled[]) {
+  unsettled = next;
   listeners.forEach((listener) => listener());
+  void Storage.setItem(STORAGE_KEY, JSON.stringify(next)).catch((reason) =>
+    console.warn("Could not save unfinished commands", reason),
+  );
 }
+const put = (id: string, next: Unsettled | null) =>
+  replaceAll([...unsettled.filter((entry) => entry.id !== id), ...(next ? [next] : [])]);
 
 /** Two computers may use the same IDs, so a scope names the computer too. */
 export const receiptScope = (fingerprint: string, item: string) => `${fingerprint}\n${item}`;
+const isAt = (entry: Unsettled, fingerprint: string) =>
+  entry.scope.startsWith(receiptScope(fingerprint, ""));
 
 export function useUnsettled(scope: string): Unsettled[] {
   const all = useSyncExternalStore(subscribe, () => unsettled);
@@ -68,8 +78,30 @@ export function abandonReceipts(fingerprint: string) {
     if (desktop.fingerprint === fingerprint) {
       forgotten.add(desktop);
       open.delete(id);
-      put(id, null);
     }
+  if (unsettled.some((entry) => isAt(entry, fingerprint)))
+    replaceAll(unsettled.filter((entry) => !isAt(entry, fingerprint)));
+}
+
+/** Takes up, as the app starts, what it still had to ask its computers. */
+export async function resumeReceipts(pairings: Pairing[]) {
+  let kept: unknown;
+  try {
+    kept = JSON.parse((await Storage.getItem(STORAGE_KEY)) ?? "[]");
+  } catch {
+    return;
+  }
+  if (!Array.isArray(kept)) return;
+  for (const entry of kept as Unsettled[]) {
+    if (typeof entry?.id !== "string" || typeof entry.scope !== "string") continue;
+    if (unsettled.some(({ id }) => id === entry.id)) continue;
+    const pairing = pairings.find(({ desktop }) => isAt(entry, desktop.fingerprint));
+    if (!pairing) continue;
+    // Whoever sent it is gone, so its outcome shows only in the list.
+    if (entry.state === "checking")
+      void settleReceipt(pairing, entry.id, entry.scope, () => false).catch(() => {});
+    else put(entry.id, entry);
+  }
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

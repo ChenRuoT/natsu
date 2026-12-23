@@ -273,39 +273,32 @@ export function SessionNotifications() {
         const target = data.ref
           ? await command.current<Target>("notification.resolve", { ref: data.ref })
           : data;
-        if (!target?.projectId || !target.sessionId)
+        if (!target || !openTarget(target))
           throw new Error(tNow("workspace.sessionNotifications.gone"));
-        router.push({
-          pathname: "/project/[projectId]/session/[sessionId]",
-          params: { projectId: target.projectId, sessionId: target.sessionId },
-        });
       };
       void open().catch((reason) =>
         Alert.alert(tNow("workspace.sessionNotifications.notOpened"), errorText(reason)),
       );
       return;
     }
-    // A Mono's habit run names its session too: that opens as the sheet a
-    // Mono's sessions do, in whichever project, picked for the phone or not.
-    if (data?.monoId && data.projectId && data.sessionId) {
-      router.push({
-        pathname: "/session",
-        params: { projectId: data.projectId, sessionId: data.sessionId },
-      });
-      return;
-    }
-    if (data?.monoId) {
-      router.push({ pathname: "/mono/[monoId]", params: { monoId: data.monoId } });
-      return;
-    }
-    if (!data?.projectId || !data.sessionId) return;
-    router.push({
-      pathname: "/project/[projectId]/session/[sessionId]",
-      params: { projectId: data.projectId, sessionId: data.sessionId },
-    });
+    if (data) openTarget(data);
   }, [response, computer, pairings, switchTo]);
 
   return null;
+}
+
+/** Opens a session or a Mono's chat; false when it names neither. */
+function openTarget({ monoId, projectId, sessionId }: NoticeData): boolean {
+  // A Mono's habit run names its session too: that opens as the sheet a
+  // Mono's sessions do, in whichever project, picked for the phone or not.
+  if (projectId && sessionId)
+    router.push({
+      pathname: monoId ? "/session" : "/project/[projectId]/session/[sessionId]",
+      params: { projectId, sessionId },
+    });
+  else if (monoId) router.push({ pathname: "/mono/[monoId]", params: { monoId } });
+  else return false;
+  return true;
 }
 
 /** Whether notifications are turned off for the app; checked again each

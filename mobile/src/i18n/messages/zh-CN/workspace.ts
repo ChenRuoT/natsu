@@ -107,6 +107,8 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "workspace.monoHome.resetConversation": "重置对话",
   "workspace.monoHome.hide": "隐藏",
   "workspace.monoHome.deleteMono": "删除 Mono",
+  "workspace.workspaceProvider.turnChanged":
+    "屏幕上的回合已结束，新的回合已开始。请先查看它在做什么，再决定是否停止。",
   "workspace.workspaceProvider.thinking": "思考中…",
   "changes.changesView.stageFailed": "无法暂存",
   "changes.changesView.unstageFailed": "无法取消暂存",

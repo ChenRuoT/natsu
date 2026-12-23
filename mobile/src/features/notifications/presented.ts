@@ -2,14 +2,15 @@ import type { NotificationCategory } from "@/features/settings/notifications";
 import type { SessionSummary } from "@/features/workspace/types";
 
 /** What a notification carries. A desktop's push names the session or Mono it
- *  is about; a host's says only which host sent it, and a reference that host
- *  explains when asked; the phone's own also say what they are for. */
+ *  is about; a host's holds only a reference that the host explains when
+ *  asked; the phone's own also say what they are for. */
 export type NoticeData = {
   projectId?: string;
   sessionId?: string;
   monoId?: string;
-  /** The host that sent it, by fingerprint, and its reference. */
+  /** The computer that sent it, by fingerprint; missing from an older one. */
   node?: string;
+  /** A host's reference. */
   ref?: string;
   /** For the phone's own alerts: the computer, by fingerprint, and the kind. */
   computer?: string;

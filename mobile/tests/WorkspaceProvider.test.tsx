@@ -8,7 +8,7 @@ import {
   useWorkspace,
   WorkspaceProvider,
 } from "@/features/workspace/WorkspaceProvider";
-import { abandonReceipts, dismissUnsettled, receiptScope, useUnsettled } from "@/features/connection/receipts";
+import { abandonReceipts, dismissUnsettled, receiptScope, resumeReceipts, useUnsettled } from "@/features/connection/receipts";
 import type { Turn } from "@/features/workspace/types";
 
 const link = vi.hoisted(() => ({
@@ -90,6 +90,8 @@ describe("starting mobile sessions", () => {
     link.nativeTranscript = false;
     link.sessions = [];
     link.storage.clear();
+    // Its own each time: an unpaired one is never asked again.
+    link.pairing = { desktop: { fingerprint: "desktop", name: "Tower" } };
     vi.stubGlobal("__DEV__", false);
     link.openWatch.mockResolvedValue(1);
     link.nextUpdates.mockImplementation(() => {
@@ -426,6 +428,94 @@ describe("starting mobile sessions", () => {
     expect(link.openWatch).toHaveBeenCalledOnce();
   });
 
+  const stopped = () => link.command.mock.calls.filter(([method]) => method === "session.cancel").map(([, params]) => params);
+
+  it("stops the turn on screen, by the name its computer gave it", async () => {
+    link.command.mockResolvedValue({ messages: [], turns: [], busy: false });
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true, runId: "run-1" }]);
+    await act(async () => { await workspace.stop("session"); });
+    await frame([{ busy: true, runId: "run-2" }]);
+    await act(async () => { await workspace.stop("session"); });
+    // From a list, nothing says which turn the user means.
+    await act(async () => { await workspace.stop("other"); });
+    expect(stopped()).toEqual([
+      { conversationId: "session", runId: "run-1" },
+      { conversationId: "session", runId: "run-2" },
+      { conversationId: "other" },
+    ]);
+  });
+
+  it("stops as before on a computer that doesn't name its turns", async () => {
+    link.command.mockResolvedValue({ messages: [], turns: [], busy: false });
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true }]);
+    await act(async () => { await workspace.stop("session"); });
+    expect(stopped()).toEqual([{ conversationId: "session" }]);
+  });
+
+  it("forgets the turn once the conversation is closed", async () => {
+    link.command.mockResolvedValue({ messages: [], turns: [], busy: false });
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true, runId: "run-1" }]);
+    render(null);
+    await act(async () => { await workspace.stop("session"); });
+    expect(stopped()).toEqual([{ conversationId: "session" }]);
+  });
+
+  describe("stopping beside the native transcript", () => {
+    const user = (turn: string) => ({ id: turn, items: [{ type: "user", id: "u", text: "Go" }] });
+    const status = { busy: true, error: null, hasTurns: true, userCount: 1, pendingId: null };
+    const answers = (latest: object) => link.command.mockImplementation(async (method: string) =>
+      method === "conversation.read" ? { messages: [], turns: [user("1"), user("2")], busy: true, ...latest } : null);
+    beforeEach(() => {
+      link.nativeTranscript = true;
+      render("session");
+      act(() => workspace.nativeTranscriptStatus("session", { ...status, lastUserId: "2/u" }));
+    });
+
+    it("names the turn when it is the one on screen", async () => {
+      answers({ runId: "run-2" });
+      await act(async () => { await workspace.stop("session"); });
+      expect(stopped()).toEqual([{ conversationId: "session", runId: "run-2" }]);
+    });
+
+    it("does not stop a turn that isn't on screen yet", async () => {
+      answers({ runId: "run-3", turns: [user("2"), user("3")] });
+      await expect(workspace.stop("session")).rejects.toThrow("another one started");
+      expect(stopped()).toEqual([]);
+    });
+
+    it("has nothing to stop once the turn ended", async () => {
+      answers({ runId: null });
+      await act(async () => { await workspace.stop("session"); });
+      expect(stopped()).toEqual([]);
+    });
+
+    it("stops the turn just sent from here before the transcript shows it", async () => {
+      answers({ runId: "run-3", turns: [user("2"), user("3")] });
+      await act(async () => { await workspace.sendMessage("session", "Go"); });
+      await act(async () => { await workspace.stop("session"); });
+      expect(stopped()).toEqual([{ conversationId: "session", runId: "run-3" }]);
+    });
+
+    it("does not take another device's turn for the one just sent from here", async () => {
+      answers({ runId: "run-3", turns: [user("2"), user("3")] });
+      await act(async () => { await workspace.sendMessage("session", "Something else"); });
+      await expect(workspace.stop("session")).rejects.toThrow("another one started");
+      expect(stopped()).toEqual([]);
+    });
+
+    it("stops as before on a computer that doesn't name its turns", async () => {
+      answers({ turns: [user("2"), user("3")] });
+      await act(async () => { await workspace.stop("session"); });
+      expect(stopped()).toEqual([{ conversationId: "session" }]);
+    });
+  });
+
   describe("when a reply is lost", () => {
     const lost = () => link.command.mockRejectedValueOnce(new Error("connection lost"));
     let unsettled: ReturnType<typeof useUnsettled>;
@@ -502,6 +592,41 @@ describe("starting mobile sessions", () => {
       expect(unsettled).toMatchObject([{ state: "notReceived" }]);
       act(() => dismissUnsettled(unsettled[0].id));
       expect(unsettled).toEqual([]);
+    });
+
+    it("keeps what it still has to ask across a restart, without the message", async () => {
+      lost();
+      link.request.mockRejectedValue(new Error("connection lost"));
+      await act(async () => { track(workspace.sendMessage("session", "a secret plan")); });
+      const kept = link.storage.get("natsu.mobile.receipts")!;
+      expect(JSON.parse(kept)).toEqual([
+        { id: "request-id", scope: "desktop\nsession", computer: "Tower", state: "checking" },
+      ]);
+      // The app is gone, and with it everything but the storage.
+      act(() => abandonReceipts("desktop"));
+      await wait(10_000);
+      link.request.mockReset().mockResolvedValue({ state: "unknown" });
+      link.command.mockClear();
+      link.storage.set("natsu.mobile.receipts", kept);
+      const pairing = { ...link.pairing, desktop: { ...link.pairing.desktop } } as never;
+      await act(async () => { await resumeReceipts([pairing]); });
+      expect(unsettled).toMatchObject([{ state: "checking" }]);
+      await wait(1_000);
+      expect(link.request).toHaveBeenCalledExactlyOnceWith(pairing, "command.status", { commandId: "request-id" });
+      expect(link.command).not.toHaveBeenCalled();
+      expect(unsettled).toMatchObject([{ state: "notReceived" }]);
+      act(() => dismissUnsettled("request-id"));
+      expect(link.storage.get("natsu.mobile.receipts")).toBe("[]");
+    });
+
+    it("takes nothing up for a computer that is no longer paired", async () => {
+      link.storage.set("natsu.mobile.receipts", JSON.stringify([
+        { id: "old", scope: "stranger\nsession", computer: "Old", state: "checking" },
+      ]));
+      await act(async () => { await resumeReceipts([link.pairing as never]); });
+      await wait(10_000);
+      expect(unsettled).toEqual([]);
+      expect(link.request).not.toHaveBeenCalled();
     });
 
     it("stops asking a computer once it is unpaired", async () => {

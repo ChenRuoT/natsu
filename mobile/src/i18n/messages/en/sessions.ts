@@ -165,6 +165,7 @@ export const sessions = {
     "The full request didn't reach the phone, so it can only be denied here. Allow it in Natsu on your computer.",
   "sessions.approvalCard.noAllowOnce":
     "This request can't be allowed just once, so it can only be denied here.",
+  "sessions.approvalCard.scrollToEnd": "Scroll to the end of the request to allow it.",
   "sessions.approvalCard.notApplied": "Decision not applied",
   "sessions.questionCard.answerNotSent": "Answer not sent",
   "sessions.questionCard.defaultTitle": "Question",

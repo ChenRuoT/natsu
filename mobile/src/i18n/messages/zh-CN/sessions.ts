@@ -157,6 +157,7 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
   "sessions.approvalCard.incomplete":
     "手机未收到完整的请求内容，在这里只能拒绝。如需允许，请在电脑上的 Natsu 中操作。",
   "sessions.approvalCard.noAllowOnce": "此请求不支持仅允许一次，在这里只能拒绝。",
+  "sessions.approvalCard.scrollToEnd": "滚动到请求末尾后才能允许。",
   "sessions.approvalCard.notApplied": "决定未生效",
   "sessions.questionCard.answerNotSent": "回答未发送",
   "sessions.questionCard.defaultTitle": "问题",

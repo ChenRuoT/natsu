@@ -279,7 +279,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           : withValue(previous, id, shown),
     );
   }, []);
+  // The turn each open conversation shows at work, as its computer names it.
+  const runIds = useRef(new Map<string, string | null>());
   const [pending, setPending] = useState<Record<string, PendingSend>>({});
+  const pendingRef = useRef(pending);
+  useLayoutEffect(() => {
+    pendingRef.current = pending;
+  }, [pending]);
   const nativeUserCounts = useRef<Record<string, number>>({});
   const nativeLastUsers = useRef<Record<string, string | null>>({});
   const starting = useRef(new Map<string, number>());
@@ -297,6 +303,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [monoEdits, setMonoEdits] = useState<MonoEdits>({});
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
   const [watching, watch] = useState<string | null>(null);
+  const watchingRef = useRef(watching);
+  useLayoutEffect(() => {
+    watchingRef.current = watching;
+  }, [watching]);
   // Conversations showing turns from the disk cache, until the desktop's arrive.
   // They may be long out of date, so a watch opens on the latest turns rather
   // than carrying on from them.
@@ -322,6 +332,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setBusy((previous) => withValue(previous, id, result.busy));
       showQuestion(id, result.question);
       showApprovals(id, result.approvals);
+      if (result.runId !== undefined) runIds.current.set(id, result.runId);
       showUsageLimit(id, result.usageLimit);
       // A read carries the whole conversation.
       setWindowOlder((previous) => withValue(previous, id, false));
@@ -372,6 +383,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (applied.usageLimit !== undefined) showUsageLimit(id, applied.usageLimit);
       for (const question of applied.questions) showQuestion(id, question);
       if (applied.approvals) showApprovals(id, applied.approvals);
+      if (applied.runId !== undefined) runIds.current.set(id, applied.runId);
       if (applied.older !== undefined)
         setWindowOlder((previous) => withValue(previous, id, applied.older!));
       const error = applied.error && !startupCatalogError(starting.current, id, applied.error)
@@ -382,6 +394,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       );
       return true;
     };
+    // What it said when it was last open is not the turn at work now.
+    runIds.current.delete(id);
     const run = async () => {
       // Opened before, on an earlier run of the app: show its last turns
       // while the watch opens.
@@ -662,10 +676,32 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
   const stop = useCallback(
     async (conversationId: string) => {
-      await mutate("session.cancel", { conversationId });
+      // The turn on screen, so a Stop that comes late can't end the next one.
+      // Unknown for a session stopped from a list, or on an older computer:
+      // that stops whichever turn is at work.
+      let runId: string | null | undefined;
+      if (watchingRef.current === conversationId) {
+        const shown = nativeLastUsers.current[conversationId];
+        const sent = pendingRef.current[conversationId];
+        if (!hasNativeTranscript) runId = runIds.current.get(conversationId);
+        else if (shown || sent) {
+          // The native transcript doesn't pass the turn on. Read it, and take
+          // it only while the latest message is still the one on screen, or
+          // one just sent from here that the transcript has yet to show.
+          const latest = await command<Conversation>("conversation.read", { conversationId });
+          if (latest.runId === null) return;
+          const last = lastUser(latest.turns);
+          const onScreen = !!last && (last.id === shown ||
+            (!!sent && last.text === lastUser([sent.turn])?.text));
+          if (latest.runId && !onScreen)
+            throw new Error(tNow("workspace.workspaceProvider.turnChanged"));
+          runId = latest.runId;
+        }
+      }
+      await mutate("session.cancel", { conversationId, ...(runId ? { runId } : {}) });
       if (!hasNativeTranscript) await read(conversationId);
     },
-    [mutate, read],
+    [command, mutate, read],
   );
   const recoverUsage = useCallback(async (conversationId: string, state: UsageLimitState, automatic?: boolean) => {
     if (usagePending.current.has(conversationId)) return;
@@ -991,6 +1027,15 @@ function countUserItems(turns: Turn[] | undefined) {
     for (const item of turn.items) if (item.type === "user") count++;
   }
   return count;
+}
+
+/** The latest user message, named as the native transcript's status names it. */
+function lastUser(turns: Turn[] | undefined): { id: string; text?: string } | null {
+  for (const turn of (turns ?? []).toReversed()) {
+    const item = turn.items.findLast((entry) => entry.type === "user");
+    if (item) return { id: `${turn.id}/${item.id}`, text: item.text };
+  }
+  return null;
 }
 
 /** Paged-in history ahead of the watched turns, without any turn twice. */

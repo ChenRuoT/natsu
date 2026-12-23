@@ -323,6 +323,24 @@ it("switches to the host that sent a notification before asking what it is about
 });
 
 it.each([
+  ["a session", { projectId: "p", sessionId: "s" }, session],
+  ["a Mono", { monoId: "m" }, { pathname: "/mono/[monoId]", params: { monoId: "m" } }],
+  ["a Mono's habit run", { monoId: "m", projectId: "p", sessionId: "s" }, { pathname: "/session", params: session.params }],
+])("opens %s on the desktop that sent its notification", async (_name, data, route) => {
+  // From the computer in use: straight there.
+  await tap({ ...data, node: "desktop" });
+  expect(state.switchTo).not.toHaveBeenCalled();
+  expect(state.navigate.mock.calls).toEqual([["push", route]]);
+  state.navigate.mockClear();
+  // From the other one: there first, and nothing to ask it.
+  await tap({ ...data, node: "host" });
+  expect(state.switchTo).toHaveBeenCalledExactlyOnceWith("host");
+  expect(state.navigate.mock.calls).toEqual([["replace", "/"], ["push", route]]);
+  expect(state.command).not.toHaveBeenCalled();
+  expect(state.alert).not.toHaveBeenCalled();
+});
+
+it.each([
   ["a host no longer paired", { node: "stranger", ref: "opaque" }],
   ["a session that is gone", { node: "desktop", ref: "opaque" }],
 ])("says why a notification from %s opens nothing", async (_name, data) => {

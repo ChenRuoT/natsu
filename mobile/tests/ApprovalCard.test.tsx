@@ -1,16 +1,34 @@
-import { act, type ReactNode } from "react";
+import { act, useEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { ApprovalCard } from "@/features/sessions/ApprovalCard";
 import type { ApprovalPrompt } from "@/features/workspace/types";
 
-const state = vi.hoisted(() => ({ decideApproval: vi.fn(), alert: vi.fn(), offline: false }));
+type ScrollProps = {
+  children?: ReactNode;
+  onLayout: (event: object) => void;
+  onContentSizeChange: (width: number, height: number) => void;
+  onScroll: (event: object) => void;
+};
+const state = vi.hoisted(() => ({
+  decideApproval: vi.fn(), alert: vi.fn(), offline: false, content: 100, body: null as unknown as ScrollProps,
+}));
+const VIEW = 200;
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     View,
-    ScrollView: View,
+    ScrollView: (props: ScrollProps) => {
+      state.body = props;
+      useEffect(() => {
+        props.onLayout({ nativeEvent: { layout: { height: Math.min(VIEW, state.content) } } });
+        props.onContentSizeChange(300, state.content);
+        // Laid out once, as it mounts.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, []);
+      return <div>{props.children}</div>;
+    },
     Text: View,
     Pressable: ({ children, onPress, disabled }: { children?: ReactNode; onPress?: () => void; disabled?: boolean }) => (
       <button disabled={disabled} onClick={onPress}>{children}</button>
@@ -55,6 +73,7 @@ const press = (label: string) => act(async () => { button(label)!.click(); });
 beforeEach(() => {
   vi.clearAllMocks();
   state.offline = false;
+  state.content = 100;
   state.decideApproval.mockResolvedValue(undefined);
   host = document.createElement("div");
   root = createRoot(host);
@@ -117,6 +136,53 @@ it("steps through several requests and stays on the one shown as others go", asy
   render(c);
   expect(host.textContent).toContain("run c");
   expect(button("Next")).toBeUndefined();
+});
+
+const scroll = (y: number) => act(() => state.body.onScroll({ nativeEvent: { contentOffset: { y } } }));
+const resize = (content: number) => act(() => state.body.onContentSizeChange(300, content));
+
+it("allows a request taller than the card only once its end was on screen", async () => {
+  state.content = 500;
+  render(command);
+  expect(host.textContent).toContain("Scroll to the end");
+  expect(button("Allow once")!.disabled).toBe(true);
+  expect(button("Deny")!.disabled).toBe(false);
+  scroll(250);
+  await press("Allow once");
+  expect(state.decideApproval).not.toHaveBeenCalled();
+  scroll(300);
+  expect(host.textContent).not.toContain("Scroll to the end");
+  // Going back up to read it again doesn't take that away.
+  scroll(0);
+  await press("Allow once");
+  expect(state.decideApproval).toHaveBeenCalledExactlyOnceWith("session", "run-1:4", "allow");
+});
+
+it("asks again when a new layout hides the end", () => {
+  render(command);
+  expect(button("Allow once")!.disabled).toBe(false);
+  // Larger text: what fitted no longer does.
+  resize(260);
+  act(() => state.body.onLayout({ nativeEvent: { layout: { height: VIEW } } }));
+  expect(button("Allow once")!.disabled).toBe(true);
+  expect(host.textContent).toContain("Scroll to the end");
+  scroll(60);
+  expect(button("Allow once")!.disabled).toBe(false);
+});
+
+it("counts the reading of each request by itself", async () => {
+  state.content = 500;
+  const [a, b] = ["a", "b"].map((instance) => ({ ...command, instance }));
+  render(a, b);
+  scroll(300);
+  expect(button("Allow once")!.disabled).toBe(false);
+  await press("Next");
+  expect(button("Allow once")!.disabled).toBe(true);
+  await press("Next");
+  expect(button("Allow once")!.disabled).toBe(false);
+  // Decided elsewhere, so the unread one takes its place.
+  render(b);
+  expect(button("Allow once")!.disabled).toBe(true);
 });
 
 it("takes no decision while the computer is out of reach", () => {

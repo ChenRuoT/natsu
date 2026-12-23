@@ -31,7 +31,7 @@ import {
 } from "./nativeLink";
 import { explainFailure } from "./diagnosis";
 import { proveIdentity, storedIdentity } from "./identity";
-import { abandonReceipts } from "./receipts";
+import { abandonReceipts, resumeReceipts } from "./receipts";
 import type { Invitation } from "./invitation";
 import { errorText } from "./linkErrors";
 import { t as tNow } from "@/i18n/i18n";
@@ -160,6 +160,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           desktops.find((entry) => entry.fingerprint === chosenActive) ?? desktops[0];
         identityRef.current = identity;
         saved.current = desktops;
+        void resumeReceipts(desktops.map((desktop) => ({ desktop, identity })));
         setPairings(desktops);
         if (disposed || !desktop) return;
         await activate(desktop);
@@ -410,6 +411,8 @@ export type Conversation = {
   /** Every request waiting to be allowed; absent from a computer that can't
    *  take the decision from the phone. */
   approvals?: ApprovalPrompt[];
+  /** The turn at work, or null for none; absent from an older computer. */
+  runId?: string | null;
   usageLimit?: UsageLimitState | null;
 };
 

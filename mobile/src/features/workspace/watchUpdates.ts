@@ -13,6 +13,8 @@ export type WatchFrame = {
   /** Every waiting approval, when they change; never sent by an older computer. */
   approvals?: ApprovalPrompt[];
   usageLimit?: UsageLimitState | null;
+  /** The turn at work when it changes, null for none; never sent by an older computer. */
+  runId?: string | null;
   error?: string;
 };
 
@@ -87,6 +89,7 @@ export function applyFrames(
   /** Ordered transitions: a clear allows a later question to reuse its ID. */
   questions: (QuestionPrompt | null)[];
   approvals?: ApprovalPrompt[];
+  runId?: string | null;
   error?: string;
 } | null {
   let turns = previous;
@@ -94,6 +97,7 @@ export function applyFrames(
   let usageLimit: UsageLimitState | null | undefined;
   const questions: (QuestionPrompt | null)[] = [];
   let approvals: ApprovalPrompt[] | undefined;
+  let runId: string | null | undefined;
   let older: boolean | undefined;
   let error: string | undefined;
   for (const frame of frames) {
@@ -107,6 +111,7 @@ export function applyFrames(
     if (frame.older !== undefined) older = frame.older;
     if (frame.question !== undefined) questions.push(frame.question);
     if (Array.isArray(frame.approvals)) approvals = frame.approvals;
+    if (frame.runId !== undefined) runId = frame.runId;
     if (!frame.order) continue;
     const known = new Map(turns.map((turn) => [turn.id, turn]));
     for (const turn of frame.turns ?? []) known.set(turn.id, turn);
@@ -133,5 +138,5 @@ export function applyFrames(
         ? turns
         : next;
   }
-  return { turns, busy, older, questions, error, ...(approvals ? { approvals } : {}), ...(usageLimit !== undefined ? { usageLimit } : {}) };
+  return { turns, busy, older, questions, error, ...(approvals ? { approvals } : {}), ...(runId !== undefined ? { runId } : {}), ...(usageLimit !== undefined ? { usageLimit } : {}) };
 }
