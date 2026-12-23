@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -96,16 +98,37 @@ fn same_path(a: &Path, b: &Path) -> bool {
     }
 }
 
-pub(crate) fn contains_working_dir(root: &Path, cwd: &Path) -> bool {
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+fn canonicalize_or_owned(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn canonical_contains(root: &Path, cwd: &Path) -> bool {
     if cfg!(windows) {
-        let root = path_to_js(&root).to_lowercase();
-        let cwd = path_to_js(&cwd).to_lowercase();
+        let root = path_to_js(root).to_lowercase();
+        let cwd = path_to_js(cwd).to_lowercase();
         cwd == root || cwd.starts_with(&format!("{}/", root.trim_end_matches('/')))
     } else {
         cwd.starts_with(root)
     }
+}
+
+pub(crate) fn contains_working_dir(root: &Path, cwd: &Path) -> bool {
+    let root = canonicalize_or_owned(root);
+    let cwd = canonicalize_or_owned(cwd);
+    canonical_contains(&root, &cwd)
+}
+
+fn active_session_cwds(conn: &rusqlite::Connection) -> Result<Vec<(String, String)>, String> {
+    let mut query = conn
+        .prepare("SELECT id, COALESCE(NULLIF(worktree_cwd, ''), cwd) FROM sessions WHERE worktree_removed = 0")
+        .map_err(|e| e.to_string())?;
+    let rows = query
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())
 }
 
 fn session_ids(conn: &rusqlite::Connection, path: &Path) -> Result<Vec<String>, String> {
@@ -128,38 +151,164 @@ fn session_ids(conn: &rusqlite::Connection, path: &Path) -> Result<Vec<String>, 
     Ok(ids)
 }
 
+fn assign_session_ids_with<F>(
+    worktrees: &mut [Worktree],
+    sessions: Vec<(String, String)>,
+    mut canonicalize: F,
+) where
+    F: FnMut(&Path) -> PathBuf,
+{
+    if worktrees.is_empty() || sessions.is_empty() {
+        return;
+    }
+    let worktree_roots: Vec<PathBuf> = worktrees
+        .iter()
+        .map(|tree| canonicalize(Path::new(&tree.path)))
+        .collect();
+    let mut matches_by_cwd: HashMap<PathBuf, Vec<usize>> = HashMap::new();
+    for (id, cwd) in sessions {
+        let expanded = expand_home(&cwd);
+        let matching_indices = matches_by_cwd.entry(expanded).or_insert_with_key(|path| {
+            let canonical_cwd = canonicalize(path);
+            worktree_roots
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, root)| canonical_contains(root, &canonical_cwd).then_some(idx))
+                .collect()
+        });
+        for &idx in matching_indices.iter() {
+            worktrees[idx].session_ids.push(id.clone());
+        }
+    }
+}
+
+fn assign_session_ids(worktrees: &mut [Worktree], sessions: Vec<(String, String)>) {
+    assign_session_ids_with(worktrees, sessions, canonicalize_or_owned);
+}
+
+const MAX_GIT_WORKERS: usize = 8;
+
+#[derive(Clone, Copy)]
+enum WorktreeGitCheck {
+    Dirty,
+    Unpushed,
+}
+
+enum WorktreeGitCheckResult {
+    Dirty(Option<bool>),
+    Unpushed(Option<u64>),
+}
+
+fn run_worktree_git_check(path: &Path, check: WorktreeGitCheck) -> WorktreeGitCheckResult {
+    match check {
+        WorktreeGitCheck::Dirty => WorktreeGitCheckResult::Dirty(
+            git(path, &["status", "--porcelain", "--untracked-files=normal"])
+                .ok()
+                .map(|status| !status.is_empty()),
+        ),
+        WorktreeGitCheck::Unpushed => WorktreeGitCheckResult::Unpushed(
+            git(path, &["rev-list", "--count", "HEAD", "--not", "--remotes"])
+                .ok()
+                .and_then(|count| count.trim().parse().ok()),
+        ),
+    }
+}
+
+fn populate_worktree_git_status(worktrees: &mut [Worktree]) {
+    for tree in worktrees.iter_mut() {
+        tree.missing = !Path::new(&tree.path).is_dir();
+    }
+    let checks: Vec<(usize, WorktreeGitCheck)> = worktrees
+        .iter()
+        .enumerate()
+        .filter(|(_, tree)| !tree.missing)
+        .flat_map(|(idx, _)| {
+            [
+                (idx, WorktreeGitCheck::Dirty),
+                (idx, WorktreeGitCheck::Unpushed),
+            ]
+        })
+        .collect();
+    if checks.is_empty() {
+        return;
+    }
+    let worker_count = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, MAX_GIT_WORKERS)
+        .min(checks.len());
+    if worker_count <= 1 {
+        for (tree_idx, check) in checks {
+            let result = run_worktree_git_check(Path::new(&worktrees[tree_idx].path), check);
+            match result {
+                WorktreeGitCheckResult::Dirty(dirty) => worktrees[tree_idx].dirty = dirty,
+                WorktreeGitCheckResult::Unpushed(unpushed) => {
+                    worktrees[tree_idx].unpushed = unpushed;
+                }
+            }
+        }
+        return;
+    }
+    let next = AtomicUsize::new(0);
+    let worktree_paths: Vec<&Path> = worktrees.iter().map(|tree| Path::new(&tree.path)).collect();
+    let batches: Vec<Vec<(usize, WorktreeGitCheckResult)>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..worker_count)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut local = Vec::new();
+                    loop {
+                        let task_idx = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(&(tree_idx, check)) = checks.get(task_idx) else {
+                            break;
+                        };
+                        let result = run_worktree_git_check(worktree_paths[tree_idx], check);
+                        local.push((tree_idx, result));
+                    }
+                    local
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap_or_default())
+            .collect()
+    });
+    for batch in batches {
+        for (tree_idx, result) in batch {
+            match result {
+                WorktreeGitCheckResult::Dirty(dirty) => worktrees[tree_idx].dirty = dirty,
+                WorktreeGitCheckResult::Unpushed(unpushed) => {
+                    worktrees[tree_idx].unpushed = unpushed;
+                }
+            }
+        }
+    }
+}
+
 fn default_root(main: &Path) -> PathBuf {
     let name = main.file_name().unwrap_or_default().to_string_lossy();
     main.with_file_name(format!("{name}-worktrees"))
 }
 
-#[tauri::command(async)]
-pub fn git_worktrees(cwd: String, store: State<'_, SessionStore>) -> Result<Worktrees, String> {
-    let mut worktrees = list(&expand_home(&cwd))?;
+fn load_worktrees(root: &Path, store: &SessionStore) -> Result<Worktrees, String> {
+    let mut worktrees = list(root)?;
     let main = worktrees.first().ok_or("No working copies found")?;
     let default_root = path_to_js(&default_root(Path::new(&main.path)));
-    {
+    let sessions = {
         let conn = store.lock_conn()?;
-        for tree in &mut worktrees {
-            tree.session_ids = session_ids(&conn, Path::new(&tree.path))?;
-        }
-    }
-    for tree in &mut worktrees {
-        let path = Path::new(&tree.path);
-        tree.missing = !path.is_dir();
-        if !tree.missing {
-            tree.dirty = git(path, &["status", "--porcelain", "--untracked-files=normal"])
-                .ok()
-                .map(|status| !status.is_empty());
-            tree.unpushed = git(path, &["rev-list", "--count", "HEAD", "--not", "--remotes"])
-                .ok()
-                .and_then(|count| count.trim().parse().ok());
-        }
-    }
+        active_session_cwds(&conn)?
+    };
+    assign_session_ids(&mut worktrees, sessions);
+    populate_worktree_git_status(&mut worktrees);
     Ok(Worktrees {
         worktrees,
         default_root,
     })
+}
+
+#[tauri::command(async)]
+pub fn git_worktrees(cwd: String, store: State<'_, SessionStore>) -> Result<Worktrees, String> {
+    load_worktrees(&expand_home(&cwd), &store)
 }
 
 fn create(root: &Path, branch: &str, base: &str, existing: bool) -> Result<Worktree, String> {
@@ -1239,5 +1388,411 @@ mod tests {
             )
             .unwrap();
         assert!(detached);
+    }
+
+    #[test]
+    fn git_worktrees_queries_sessions_once_and_matches_single_worktree_output() {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+        use std::sync::Arc;
+
+        let repo = repo();
+        let root = repo.0.join("repo");
+        let clean = create(&root, "feature/clean", "main", false).unwrap();
+        let dirty = create(&root, "feature/dirty", "main", false).unwrap();
+        let missing = create(&root, "feature/missing", "main", false).unwrap();
+
+        let clean_nested = Path::new(&clean.path).join("nested").join("sub");
+        std::fs::create_dir_all(&clean_nested).unwrap();
+
+        let dirty_path = Path::new(&dirty.path);
+        std::fs::write(dirty_path.join("committed.txt"), "extra commit\n").unwrap();
+        git_checked(dirty_path, &["add", "committed.txt"]).unwrap();
+        git_checked(
+            dirty_path,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-m",
+                "extra",
+            ],
+        )
+        .unwrap();
+        std::fs::write(dirty_path.join("untracked.txt"), "dirty\n").unwrap();
+
+        let dirty_nested = dirty_path.join("nested");
+        std::fs::create_dir_all(&dirty_nested).unwrap();
+        #[cfg(unix)]
+        let dirty_symlink = {
+            let link = repo.0.join("dirty-link");
+            std::os::unix::fs::symlink(&dirty_nested, &link).unwrap();
+            link
+        };
+
+        std::fs::remove_dir_all(&missing.path).unwrap();
+
+        let store = SessionStore::open_in_memory().unwrap();
+        {
+            let conn = store.lock_conn().unwrap();
+            let mut rows: Vec<(&str, String, Option<String>, i64, i64)> = vec![
+                ("main-direct", path_to_js(&root), None, 0, 0),
+                (
+                    "clean-worktree",
+                    path_to_js(&root),
+                    Some(clean.path.clone()),
+                    0,
+                    0,
+                ),
+                (
+                    "clean-nested",
+                    path_to_js(&root),
+                    Some(path_to_js(&clean_nested)),
+                    0,
+                    0,
+                ),
+                (
+                    "clean-archived",
+                    path_to_js(&root),
+                    Some(clean.path.clone()),
+                    1,
+                    0,
+                ),
+                ("dirty-direct", dirty.path.clone(), None, 0, 0),
+                ("missing-direct", missing.path.clone(), None, 0, 0),
+                (
+                    "missing-worktree",
+                    path_to_js(&root),
+                    Some(missing.path.clone()),
+                    0,
+                    0,
+                ),
+                (
+                    "removed-session",
+                    path_to_js(&root),
+                    Some(clean.path.clone()),
+                    0,
+                    1,
+                ),
+                (
+                    "sibling-other",
+                    format!("{}-other", path_to_js(&root)),
+                    None,
+                    0,
+                    0,
+                ),
+            ];
+            #[cfg(unix)]
+            rows.push(("dirty-symlink", path_to_js(&dirty_symlink), None, 0, 0));
+
+            for (id, cwd, worktree, archived, removed) in rows {
+                conn.execute(
+                    "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, blocks_json, created_at, updated_at, worktree_cwd, archived, worktree_removed)
+                     VALUES (?1, ?2, 'codex', 'test', 'supervised', 'Test', '[]', 0, 0, ?3, ?4, ?5)",
+                    rusqlite::params![id, cwd, worktree, archived, removed],
+                )
+                .unwrap();
+            }
+        }
+
+        let select_count = Arc::new(AtomicUsize::new(0));
+        {
+            let count = Arc::clone(&select_count);
+            let conn = store.lock_conn().unwrap();
+            conn.authorizer(Some(move |ctx: AuthContext<'_>| {
+                if matches!(ctx.action, AuthAction::Select) {
+                    count.fetch_add(1, Ordering::Relaxed);
+                }
+                Authorization::Allow
+            }))
+            .unwrap();
+        }
+
+        let loaded = load_worktrees(&root, &store).unwrap();
+        assert_eq!(
+            select_count.load(Ordering::Relaxed),
+            1,
+            "git_worktrees must execute exactly one SELECT on sessions"
+        );
+
+        let conn = store.lock_conn().unwrap();
+        conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
+            .unwrap();
+
+        let expected_trees = list(&root).unwrap();
+        assert_eq!(
+            loaded.default_root,
+            path_to_js(&default_root(Path::new(&expected_trees[0].path)))
+        );
+        let loaded_paths: Vec<&str> = loaded.worktrees.iter().map(|t| t.path.as_str()).collect();
+        let expected_paths: Vec<&str> = expected_trees.iter().map(|t| t.path.as_str()).collect();
+        assert_eq!(loaded_paths, expected_paths);
+
+        for tree in &loaded.worktrees {
+            let expected_ids = session_ids(&conn, Path::new(&tree.path)).unwrap();
+            assert_eq!(
+                tree.session_ids, expected_ids,
+                "session_ids mismatch for worktree {}",
+                tree.path
+            );
+        }
+
+        let find = |path: &str| {
+            loaded
+                .worktrees
+                .iter()
+                .find(|t| t.path == path)
+                .expect("worktree present")
+        };
+        let sorted = |ids: &[String]| {
+            let mut copy = ids.to_vec();
+            copy.sort();
+            copy
+        };
+
+        let main_tree = &loaded.worktrees[0];
+        assert!(!main_tree.missing);
+        assert_eq!(main_tree.dirty, Some(false));
+        assert_eq!(main_tree.unpushed, Some(1));
+        assert_eq!(sorted(&main_tree.session_ids), vec!["main-direct"]);
+
+        let clean_tree = find(&clean.path);
+        assert!(!clean_tree.missing);
+        assert_eq!(clean_tree.dirty, Some(false));
+        assert_eq!(clean_tree.unpushed, Some(1));
+        assert_eq!(
+            sorted(&clean_tree.session_ids),
+            vec!["clean-archived", "clean-nested", "clean-worktree"]
+        );
+
+        let dirty_tree = find(&dirty.path);
+        assert!(!dirty_tree.missing);
+        assert_eq!(dirty_tree.dirty, Some(true));
+        assert_eq!(dirty_tree.unpushed, Some(2));
+        #[cfg(unix)]
+        assert_eq!(
+            sorted(&dirty_tree.session_ids),
+            vec!["dirty-direct", "dirty-symlink"]
+        );
+        #[cfg(not(unix))]
+        assert_eq!(sorted(&dirty_tree.session_ids), vec!["dirty-direct"]);
+
+        let missing_tree = find(&missing.path);
+        assert!(missing_tree.missing);
+        assert_eq!(missing_tree.dirty, None);
+        assert_eq!(missing_tree.unpushed, None);
+        assert_eq!(
+            sorted(&missing_tree.session_ids),
+            vec!["missing-direct", "missing-worktree"]
+        );
+    }
+
+    #[test]
+    fn assign_session_ids_canonicalizes_each_worktree_and_unique_session_path_once() {
+        let repo = repo();
+        let root = repo.0.join("repo");
+        let wt1 = create(&root, "feature/one", "main", false).unwrap();
+        let wt2 = create(&root, "feature/two", "main", false).unwrap();
+        let sub1 = Path::new(&wt1.path).join("sub");
+        std::fs::create_dir_all(&sub1).unwrap();
+        let other = repo.0.join("unrelated");
+        std::fs::create_dir_all(&other).unwrap();
+
+        let mut empty_trees = list(&root).unwrap();
+        let mut empty_calls = 0usize;
+        assign_session_ids_with(&mut empty_trees, Vec::new(), |path| {
+            empty_calls += 1;
+            canonicalize_or_owned(path)
+        });
+        assert_eq!(empty_calls, 0);
+
+        let mut trees = list(&root).unwrap();
+        let unique_paths = [
+            path_to_js(&root),
+            wt1.path.clone(),
+            path_to_js(&sub1),
+            wt2.path.clone(),
+            path_to_js(&other),
+        ];
+        let sessions: Vec<(String, String)> = (0..150)
+            .map(|i| {
+                (
+                    format!("s-{i}"),
+                    unique_paths[i % unique_paths.len()].clone(),
+                )
+            })
+            .collect();
+
+        let mut canonicalize_calls = 0usize;
+        assign_session_ids_with(&mut trees, sessions, |path| {
+            canonicalize_calls += 1;
+            canonicalize_or_owned(path)
+        });
+
+        assert_eq!(
+            canonicalize_calls,
+            trees.len() + unique_paths.len(),
+            "expected W + U canonicalize calls"
+        );
+        assert_eq!(trees[0].session_ids.len(), 30);
+        let wt1_tree = trees.iter().find(|t| t.path == wt1.path).unwrap();
+        assert_eq!(wt1_tree.session_ids.len(), 60);
+        let wt2_tree = trees.iter().find(|t| t.path == wt2.path).unwrap();
+        assert_eq!(wt2_tree.session_ids.len(), 30);
+    }
+
+    #[test]
+    #[ignore = "performance benchmark; run with --ignored --nocapture"]
+    fn benchmark_git_worktrees_before_and_after() {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+
+        let repo = repo();
+        let root = repo.0.join("repo");
+        let mut dirs = vec![path_to_js(&root)];
+        for i in 1..=9 {
+            let tree = create(&root, &format!("feature/wt-{i}"), "main", false).unwrap();
+            let wt_path = Path::new(&tree.path);
+            let sub = wt_path.join(format!("pkg-{i}"));
+            std::fs::create_dir_all(&sub).unwrap();
+            if i % 2 == 0 {
+                std::fs::write(wt_path.join("dirty.txt"), format!("change {i}\n")).unwrap();
+            }
+            dirs.push(tree.path.clone());
+            dirs.push(path_to_js(&sub));
+        }
+        let unrelated = repo.0.join("other-project");
+        std::fs::create_dir_all(&unrelated).unwrap();
+        dirs.push(path_to_js(&unrelated));
+        // 10 worktrees, 20 unique directories, 400 sessions.
+        let store = SessionStore::open_in_memory().unwrap();
+        {
+            let conn = store.lock_conn().unwrap();
+            for i in 0..400 {
+                let dir = &dirs[i % dirs.len()];
+                conn.execute(
+                    "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, blocks_json, created_at, updated_at)
+                     VALUES (?1, ?2, 'codex', 'test', 'supervised', 'Bench', '[]', 0, 0)",
+                    rusqlite::params![format!("sess-{i:04}"), dir],
+                )
+                .unwrap();
+            }
+        }
+
+        let select_count = Arc::new(AtomicUsize::new(0));
+        {
+            let count = Arc::clone(&select_count);
+            let conn = store.lock_conn().unwrap();
+            conn.authorizer(Some(move |ctx: AuthContext<'_>| {
+                if matches!(ctx.action, AuthAction::Select) {
+                    count.fetch_add(1, Ordering::Relaxed);
+                }
+                Authorization::Allow
+            }))
+            .unwrap();
+        }
+
+        let legacy = |root: &Path, store: &SessionStore| -> (Worktrees, Duration) {
+            let mut worktrees = list(root).unwrap();
+            let main = worktrees.first().unwrap();
+            let default_root = path_to_js(&default_root(Path::new(&main.path)));
+            let lock_start = Instant::now();
+            {
+                let conn = store.lock_conn().unwrap();
+                for tree in &mut worktrees {
+                    tree.session_ids = session_ids(&conn, Path::new(&tree.path)).unwrap();
+                }
+            }
+            let lock_hold = lock_start.elapsed();
+            for tree in &mut worktrees {
+                let path = Path::new(&tree.path);
+                tree.missing = !path.is_dir();
+                if !tree.missing {
+                    tree.dirty = git(path, &["status", "--porcelain", "--untracked-files=normal"])
+                        .ok()
+                        .map(|status| !status.is_empty());
+                    tree.unpushed =
+                        git(path, &["rev-list", "--count", "HEAD", "--not", "--remotes"])
+                            .ok()
+                            .and_then(|count| count.trim().parse().ok());
+                }
+            }
+            (
+                Worktrees {
+                    worktrees,
+                    default_root,
+                },
+                lock_hold,
+            )
+        };
+
+        let iterations = 5u32;
+        let mut before_total = Duration::ZERO;
+        let mut before_lock = Duration::ZERO;
+        let mut before_queries = 0usize;
+        let mut before_result = None;
+        for _ in 0..iterations {
+            select_count.store(0, Ordering::Relaxed);
+            let start = Instant::now();
+            let (res, lock_hold) = legacy(&root, &store);
+            before_total += start.elapsed();
+            before_lock += lock_hold;
+            before_queries = select_count.load(Ordering::Relaxed);
+            before_result = Some(res);
+        }
+
+        let mut after_total = Duration::ZERO;
+        let mut after_lock = Duration::ZERO;
+        let mut after_queries = 0usize;
+        let mut after_result = None;
+        for _ in 0..iterations {
+            select_count.store(0, Ordering::Relaxed);
+            let start = Instant::now();
+            let mut worktrees = list(&root).unwrap();
+            let main = worktrees.first().unwrap();
+            let default_root = path_to_js(&default_root(Path::new(&main.path)));
+            let lock_start = Instant::now();
+            let sessions = {
+                let conn = store.lock_conn().unwrap();
+                active_session_cwds(&conn).unwrap()
+            };
+            after_lock += lock_start.elapsed();
+            assign_session_ids(&mut worktrees, sessions);
+            populate_worktree_git_status(&mut worktrees);
+            after_total += start.elapsed();
+            after_queries = select_count.load(Ordering::Relaxed);
+            after_result = Some(Worktrees {
+                worktrees,
+                default_root,
+            });
+        }
+
+        let before = before_result.unwrap();
+        let after = after_result.unwrap();
+        assert_eq!(before.default_root, after.default_root);
+        assert_eq!(before.worktrees.len(), after.worktrees.len());
+        for (b, a) in before.worktrees.iter().zip(after.worktrees.iter()) {
+            assert_eq!(b.path, a.path);
+            assert_eq!(b.missing, a.missing);
+            assert_eq!(b.dirty, a.dirty);
+            assert_eq!(b.unpushed, a.unpushed);
+            assert_eq!(b.session_ids, a.session_ids);
+        }
+
+        eprintln!(
+            "=== git_worktrees benchmark (10 worktrees, 400 sessions, 20 unique dirs, avg of {iterations} runs) ==="
+        );
+        eprintln!(
+            "BEFORE: queries={before_queries}, lock_hold={:?}, wall_clock={:?}",
+            before_lock / iterations,
+            before_total / iterations
+        );
+        eprintln!(
+            "AFTER:  queries={after_queries}, lock_hold={:?}, wall_clock={:?}",
+            after_lock / iterations,
+            after_total / iterations
+        );
     }
 }
