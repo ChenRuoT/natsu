@@ -52,12 +52,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: host-link-${{ matrix.target }}
-          save-if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install zig for musl cross builds
         if: matrix.zig
         uses: mlugg/setup-zig@v2
         with:
           version: 0.13.0
+          use-cache: false
       - name: Install cargo-zigbuild
         if: matrix.zig
         uses: taiki-e/install-action@v2
@@ -119,8 +120,9 @@ jobs:
           pattern: host-link-*
           merge-multiple: true
           path: build/host-link
-      - name: Cache pinned host runtimes
-        uses: actions/cache@v4
+      - name: Restore pinned host runtimes
+        id: host-runtime-cache
+        uses: actions/cache/restore@v4
         with:
           path: build/host-runtime-cache
           key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-all-${{ hashFiles('host/package.mjs') }}
@@ -134,6 +136,12 @@ jobs:
             export NATSU_HOST_VERSION="${VERSION#v}"
           fi
           npm run host:package -- --all --require-link
+      - name: Save pinned host runtimes
+        if: github.ref == 'refs/heads/main' && steps.host-runtime-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/host-runtime-cache
+          key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-all-${{ hashFiles('host/package.mjs') }}
       - uses: actions/upload-artifact@v4
         with:
           name: host-packages

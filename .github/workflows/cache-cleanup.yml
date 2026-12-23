@@ -1,0 +1,264 @@
+name: Cache cleanup
+
+# Keeps GitHub Actions cache usage comfortably below the 10 GiB repository
+# limit:
+# - Purges any legacy PR-scoped caches immediately when a pull request closes.
+# - Prunes superseded cache generations on refs/heads/main daily (or on manual
+#   dispatch), while always retaining the newest entry per logical cache family
+#   and skipping caches created within the last 30 minutes.
+
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview candidate cache deletions without deleting anything
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cache-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Prune Actions caches
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Delete caches for closed pull request
+        if: github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          node - <<'NODE'
+          const { execFileSync } = require("node:child_process");
+
+          const repo = process.env.GH_REPO;
+          const prNumber = process.env.PR_NUMBER;
+          const ref = `refs/pull/${prNumber}/merge`;
+
+          function listCaches(targetRef) {
+            const raw = execFileSync(
+              "gh",
+              [
+                "api",
+                "--paginate",
+                `repos/${repo}/actions/caches?ref=${encodeURIComponent(targetRef)}&per_page=100`,
+                "--jq",
+                ".actions_caches[]",
+              ],
+              { encoding: "utf8" },
+            );
+            return raw
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((line) => JSON.parse(line));
+          }
+
+          function deleteCache(cache) {
+            try {
+              execFileSync(
+                "gh",
+                ["api", "-X", "DELETE", `repos/${repo}/actions/caches/${cache.id}`],
+                { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+              );
+              return "deleted";
+            } catch (err) {
+              const output = `${err.stdout || ""}\n${err.stderr || ""}\n${err.message || ""}`;
+              if (/\b404\b/.test(output)) {
+                return "not_found";
+              }
+              throw err;
+            }
+          }
+
+          const caches = listCaches(ref);
+          console.log(`Found ${caches.length} cache(s) for ${ref}.`);
+          let deleted = 0;
+          let skipped404 = 0;
+          let reclaimedBytes = 0;
+
+          for (const cache of caches) {
+            const status = deleteCache(cache);
+            if (status === "deleted") {
+              deleted += 1;
+              reclaimedBytes += Number(cache.size_in_bytes || 0);
+              console.log(`Deleted cache #${cache.id} (${cache.key}, ${cache.size_in_bytes} bytes)`);
+            } else {
+              skipped404 += 1;
+              console.log(`Cache #${cache.id} (${cache.key}) already gone (HTTP 404); ignoring.`);
+            }
+          }
+
+          const mib = (reclaimedBytes / (1024 * 1024)).toFixed(1);
+          console.log(`Summary for ${ref}: deleted=${deleted}, ignored_404=${skipped404}, reclaimed=${mib} MiB.`);
+          NODE
+
+      - name: Prune superseded caches on main
+        if: github.event_name != 'pull_request'
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          node - <<'NODE'
+          const { execFileSync } = require("node:child_process");
+
+          const repo = process.env.GH_REPO;
+          const dryRun = String(process.env.DRY_RUN).toLowerCase() === "true";
+          const ref = "refs/heads/main";
+          const MIN_AGE_MS = 30 * 60 * 1000;
+          const PLATFORM_TOKEN_RE =
+            /(?:^|[-_:])(linux|macos|windows|darwin|win32|ubuntu-[\d.]+|fedora:[\d.]+|almalinux:[\d.]+|(?:x86_64|aarch64)-[a-z0-9-]+)(?:$|[-_:])/i;
+
+          function cacheFamily(key) {
+            if (key.startsWith("v0-rust-")) {
+              const twoHashes = key.match(/^(v0-rust-.+)-([0-9a-f]{8})-([0-9a-f]{8})$/);
+              if (twoHashes) {
+                const [, base, envHash] = twoHashes;
+                return PLATFORM_TOKEN_RE.test(base) ? base : `${base}-${envHash}`;
+              }
+              const oneHash = key.match(/^(v0-rust-.+)-[0-9a-f]{8,}$/);
+              if (oneHash) {
+                return oneHash[1];
+              }
+              return key;
+            }
+
+            // Playwright browser caches: playwright-<os>-<project>-<version>
+            const playwrightMatch = key.match(/^(playwright-[^-]+-[^-]+)-.+$/);
+            if (playwrightMatch) {
+              return playwrightMatch[1];
+            }
+
+            // Hash-suffixed caches: npm-<os>-<hash>, npm-mobile-<os>-<hash>,
+            // npm-<image>-<os>-<hash>, host-runtime-v1-<os>-<arch>-<mode>-<hash>,
+            // node-cache-<os>-npm-<hash>.
+            const hashSuffixed = key.match(/^((?:npm|host-runtime|node-cache)-.+)-[0-9a-f]{32,}$/i);
+            if (hashSuffixed) {
+              return hashSuffixed[1];
+            }
+
+            return key;
+          }
+
+          function listCaches(targetRef) {
+            const raw = execFileSync(
+              "gh",
+              [
+                "api",
+                "--paginate",
+                `repos/${repo}/actions/caches?ref=${encodeURIComponent(targetRef)}&per_page=100`,
+                "--jq",
+                ".actions_caches[]",
+              ],
+              { encoding: "utf8" },
+            );
+            return raw
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((line) => JSON.parse(line));
+          }
+
+          function deleteCache(cache) {
+            try {
+              execFileSync(
+                "gh",
+                ["api", "-X", "DELETE", `repos/${repo}/actions/caches/${cache.id}`],
+                { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+              );
+              return "deleted";
+            } catch (err) {
+              const output = `${err.stdout || ""}\n${err.stderr || ""}\n${err.message || ""}`;
+              if (/\b404\b/.test(output)) {
+                return "not_found";
+              }
+              throw err;
+            }
+          }
+
+          const now = Date.now();
+          const caches = listCaches(ref);
+          const groups = new Map();
+
+          for (const cache of caches) {
+            const family = cacheFamily(cache.key);
+            if (!groups.has(family)) {
+              groups.set(family, []);
+            }
+            groups.get(family).push(cache);
+          }
+
+          console.log(
+            `Found ${caches.length} cache(s) on ${ref} across ${groups.size} logical family group(s) (dry_run=${dryRun}).`,
+          );
+
+          const toDelete = [];
+          let skippedRecent = 0;
+
+          for (const [family, entries] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+            entries.sort((a, b) => {
+              const timeDiff = Date.parse(b.created_at) - Date.parse(a.created_at);
+              if (!Number.isNaN(timeDiff) && timeDiff !== 0) return timeDiff;
+              return Number(b.id) - Number(a.id);
+            });
+
+            const [newest, ...older] = entries;
+            console.log(
+              `[keep]   family=${family} id=${newest.id} key=${newest.key} created_at=${newest.created_at} size=${newest.size_in_bytes}`,
+            );
+
+            for (const entry of older) {
+              const createdMs = Date.parse(entry.created_at);
+              if (Number.isNaN(createdMs) || now - createdMs < MIN_AGE_MS) {
+                skippedRecent += 1;
+                console.log(
+                  `[skip]   family=${family} id=${entry.id} key=${entry.key} created_at=${entry.created_at} (created within last 30 minutes)`,
+                );
+                continue;
+              }
+              toDelete.push({ family, entry });
+            }
+          }
+
+          let deleted = 0;
+          let skipped404 = 0;
+          let reclaimedBytes = 0;
+
+          for (const { family, entry } of toDelete) {
+            if (dryRun) {
+              reclaimedBytes += Number(entry.size_in_bytes || 0);
+              console.log(
+                `[dry-run] would delete family=${family} id=${entry.id} key=${entry.key} created_at=${entry.created_at} size=${entry.size_in_bytes}`,
+              );
+              continue;
+            }
+            const status = deleteCache(entry);
+            if (status === "deleted") {
+              deleted += 1;
+              reclaimedBytes += Number(entry.size_in_bytes || 0);
+              console.log(
+                `[delete] family=${family} id=${entry.id} key=${entry.key} created_at=${entry.created_at} size=${entry.size_in_bytes}`,
+              );
+            } else {
+              skipped404 += 1;
+              console.log(
+                `[404]    family=${family} id=${entry.id} key=${entry.key} already gone; ignoring.`,
+              );
+            }
+          }
+
+          const mib = (reclaimedBytes / (1024 * 1024)).toFixed(1);
+          console.log(
+            `Summary for ${ref}: groups=${groups.size}, candidates=${toDelete.length}, deleted=${deleted}, skipped_recent=${skippedRecent}, ignored_404=${skipped404}, ${dryRun ? "would_reclaim" : "reclaimed"}=${mib} MiB.`,
+          );
+          NODE

@@ -68,7 +68,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+      - name: Restore npm cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -76,6 +81,7 @@ jobs:
         with:
           workspaces: crates/natsu-gpui
           key: native-release-${{ matrix.target }}
+          save-if: false
           cache-on-failure: true
       - name: Configure native channel and version
         shell: bash
@@ -284,7 +290,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+      - name: Restore npm cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
@@ -300,6 +311,7 @@ jobs:
         with:
           workspaces: crates/natsu-gpui
           key: native-publication-verifier
+          save-if: false
       # The signed update feed needs the updater and R2 secrets. Without them
       # (like release.yml) only the installers are attached to the GitHub
       # release and the builds have automatic updates disabled.
