@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostProvider } from "./providers";
@@ -40,7 +40,7 @@ function proof(invitation: string, key = createPrivateKey({
 }
 
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), "natsu-mobile-test-"));
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "natsu-mobile-test-")));
   const store = new HostStore(join(directory, "host.db"));
   const project = store.addProject(directory, "Repo");
   const turns: Array<{ input: SendTurnInput; finish: () => void }> = [];
