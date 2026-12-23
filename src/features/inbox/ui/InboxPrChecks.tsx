@@ -758,6 +758,7 @@ export function InboxPrChecks({
       {rows.length > 0 ? (
         <div className="flex items-center justify-between gap-3 py-2">
           <div
+            role="group"
             className="inline-flex gap-0.5 rounded-lg border border-stroke bg-content/[0.02] p-0.5"
             aria-label={t("inbox.prChecks.filterLabel")}
           >

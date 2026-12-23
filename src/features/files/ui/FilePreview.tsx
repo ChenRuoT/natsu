@@ -141,6 +141,7 @@ export function FilePreview({
                 : undefined
             }
             tabIndex={variant === "popover" ? 0 : undefined}
+            role={variant === "popover" ? "region" : undefined}
             aria-label={
               variant === "popover"
                 ? t("files.filePreview.previewLinesLabel")

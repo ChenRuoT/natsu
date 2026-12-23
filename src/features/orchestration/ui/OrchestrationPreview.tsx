@@ -525,6 +525,7 @@ export function OrchestrationPreview({
   const fieldLabel = "mb-1 block text-[11px] leading-tight text-content/45";
   return (
     <div
+      role="group"
       className="mb-2 overflow-hidden rounded-xl border border-content/10 bg-content/3 font-sans"
       aria-label={t("orchestration.preview.proposalLabel")}
       data-orchestration-review

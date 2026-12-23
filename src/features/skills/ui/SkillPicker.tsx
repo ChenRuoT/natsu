@@ -25,6 +25,7 @@ type Props = {
   cwd: string;
   compact?: boolean;
   showCreate?: boolean;
+  listboxId?: string;
   error?: string | null;
   busy?: boolean;
   onActive: (index: number) => void;
@@ -42,6 +43,7 @@ export function SkillPicker({
   cwd,
   compact = false,
   showCreate = true,
+  listboxId,
   error,
   busy,
   onActive,
@@ -76,6 +78,7 @@ export function SkillPicker({
             query={query}
             active={active}
             compact={compact}
+            listboxId={listboxId}
             onActive={onActive}
             onPick={onPick}
           />
@@ -101,6 +104,7 @@ function SkillList({
   query,
   active,
   compact,
+  listboxId,
   onActive,
   onPick,
 }: {
@@ -108,6 +112,7 @@ function SkillList({
   query: string;
   active: number;
   compact?: boolean;
+  listboxId?: string;
   onActive: (index: number) => void;
   onPick: (skill: Skill) => void;
 }) {
@@ -145,17 +150,24 @@ function SkillList({
 
   if (skills.length === 0) {
     return (
-      <p className="px-3 py-2.5 text-[12px] text-content/50">
-        {query.trim()
-          ? t("skills.skillPicker.noMatches")
-          : t("skills.skillPicker.noCommands")}
-      </p>
+      <div
+        id={listboxId}
+        role="listbox"
+        aria-label={t("skills.skillPicker.listLabel")}
+      >
+        <p className="px-3 py-2.5 text-[12px] text-content/50">
+          {query.trim()
+            ? t("skills.skillPicker.noMatches")
+            : t("skills.skillPicker.noCommands")}
+        </p>
+      </div>
     );
   }
 
   return (
     <div
       ref={lockOverscroll}
+      id={listboxId}
       role="listbox"
       aria-label={t("skills.skillPicker.listLabel")}
       onMouseMove={onListMouseMove}
@@ -166,6 +178,7 @@ function SkillList({
         return (
           <button
             key={`${skill.kind}:${skill.source}:${skill.invocation}`}
+            id={listboxId ? `${listboxId}-option-${index}` : undefined}
             ref={highlighted ? activeRef : undefined}
             type="button"
             role="option"

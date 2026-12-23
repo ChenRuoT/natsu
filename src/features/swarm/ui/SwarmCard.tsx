@@ -305,6 +305,7 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
   const live = run && (run.status === "active" || run.status === "paused");
   return (
     <div
+      role="group"
       className="mb-2 overflow-hidden rounded-xl border border-content/10 bg-content/3 font-sans"
       aria-label="Swarm"
       data-swarm-card

@@ -464,6 +464,7 @@ export function CheckRepairProgress({
   if (!groups.length) return null;
   return (
     <div
+      role="region"
       className="space-y-2"
       aria-label={t("inbox.checkRepairProgress.progressLabel")}
     >

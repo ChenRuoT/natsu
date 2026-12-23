@@ -197,6 +197,7 @@ export function AddRemoteProjectDialog({
               onChange={(event) => setPath(event.target.value)}
             />
             <div
+              role="group"
               aria-label={t("connections.addRemote.foldersLabel")}
               className="min-h-24 flex-1 overflow-y-auto overscroll-contain rounded-md border border-content/10"
             >

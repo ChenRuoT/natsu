@@ -456,6 +456,7 @@ export function UnifiedDiffView({
             <ChevronUp className="size-3.5" />
           </IconButton>
           <span
+            role="status"
             className="min-w-9 select-none text-center text-[10px] font-normal tabular-nums text-content/40"
             aria-label={t("scm.unifiedDiffView.hunkPosition")}
           >

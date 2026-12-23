@@ -566,6 +566,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
       </div>
       {attachments.files.length ? (
         <div
+          role="group"
           aria-label={t("quickComposer.composer.attachments")}
           className="flex max-h-28 shrink-0 flex-wrap gap-1.5 overflow-y-auto px-5 pt-4 pb-1"
         >
@@ -628,6 +629,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
               : t("quickComposer.composer.openProjectFirst")
           }
           disabled={!cwd}
+          role="combobox"
           aria-label={t("quickComposer.composer.promptLabel")}
           aria-autocomplete="list"
           aria-controls={

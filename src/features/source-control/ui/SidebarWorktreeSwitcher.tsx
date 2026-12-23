@@ -707,13 +707,16 @@ function OpenTabs({ stats }: { stats?: { tabs: number; busy: boolean } }) {
   return (
     <span
       title={label}
-      aria-label={label}
       className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-content/40"
     >
       {stats.busy ? (
-        <span className="size-1.5 animate-pulse rounded-full bg-accent" />
+        <span
+          aria-hidden="true"
+          className="size-1.5 animate-pulse rounded-full bg-accent"
+        />
       ) : null}
-      {stats.tabs}
+      <span aria-hidden="true">{stats.tabs}</span>
+      <span className="sr-only">{label}</span>
     </span>
   );
 }

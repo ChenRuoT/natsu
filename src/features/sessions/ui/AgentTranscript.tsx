@@ -2022,6 +2022,7 @@ function TurnDuration({
   return (
     <div
       data-turn-actions
+      role="group"
       aria-label={label}
       className={`flex w-full min-w-0 max-w-full items-center gap-2.5 overflow-hidden px-4 pt-1 pb-3 font-sans text-sm text-content/40${revealOnHover ? " turn-actions-hover" : ""}`}
     >
@@ -4162,6 +4163,7 @@ function SubagentPanel({
   if (steps.length === 0 && !report && !output.omitted) {
     return (
       <div
+        role="group"
         aria-label={t("wiring.agentTranscript.subagent", { name })}
         title={brief}
         className="-mx-1.5 flex min-w-0 items-center gap-2 px-1.5 py-1"
@@ -4470,6 +4472,7 @@ function ActivityInterjectionRow({ block }: { block: Block }) {
   if (!block.text.trim()) {
     return (
       <div
+        role="group"
         aria-label={`${chrome.label} note`}
         className="flex min-w-0 items-center gap-1.5 py-1"
       >
@@ -4550,6 +4553,7 @@ function ActivityThinkingRow({
   if (!expandable) {
     return (
       <div
+        role="group"
         aria-label={t("sessions.agentTranscript.thinkingLabel", { text })}
         className="flex min-w-0 items-center gap-1.5 py-1"
       >
@@ -4623,6 +4627,7 @@ function ActivityNoteRow({
   if (!expandable) {
     return (
       <div
+        role="group"
         aria-label={t("sessions.agentTranscript.agentSaid", { text })}
         className="flex min-w-0 items-center gap-1.5 py-1"
       >
@@ -4713,6 +4718,7 @@ function ActivityToolRow({
     <div className="flex min-w-0 flex-col">
       {errorDetail ? (
         <div
+          role="group"
           aria-label={t("wiring.agentTranscript.failedToolCall", { label })}
           className="group flex min-w-0 items-center gap-1.5 py-1"
         >
@@ -4743,6 +4749,7 @@ function ActivityToolRow({
         </div>
       ) : (
         <div
+          role="group"
           aria-label={t("wiring.agentTranscript.toolCall", { label })}
           className="flex min-w-0 items-center gap-1.5 py-1"
         >
@@ -5074,6 +5081,7 @@ function ToolCall({
         </button>
       ) : (
         <div
+          role="group"
           aria-label={`${stateLabel} tool call: ${label}`}
           className="flex w-full min-w-0 items-center gap-2"
         >

@@ -439,6 +439,7 @@ export function SurfaceTabs({
                 </TabLabel>
                 {dirty ? (
                   <span
+                    role="img"
                     className="size-1.5 shrink-0 rounded-full bg-content/70"
                     title={t("workspace.surfaceTabs.unsavedChanges")}
                     aria-label={t("workspace.surfaceTabs.unsavedChanges")}

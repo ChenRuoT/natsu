@@ -242,3 +242,24 @@ it("keeps /plan in the prompt and sends the plan intent", async () => {
     }),
   });
 });
+
+it("exposes valid combobox ARIA role and listbox links while closed and open", async () => {
+  expect(prompt.getAttribute("role")).toBe("combobox");
+  expect(prompt.getAttribute("aria-autocomplete")).toBe("list");
+  expect(prompt.getAttribute("aria-expanded")).toBe("false");
+  expect(prompt.getAttribute("aria-controls")).toBeNull();
+  expect(prompt.getAttribute("aria-activedescendant")).toBeNull();
+
+  input("/");
+  const listbox = commands()!;
+  expect(prompt.getAttribute("aria-expanded")).toBe("true");
+  expect(prompt.getAttribute("aria-controls")).toBe(listbox.id);
+  const activeId = prompt.getAttribute("aria-activedescendant");
+  expect(activeId).toBeTruthy();
+  expect(listbox.querySelector(`#${CSS.escape(activeId!)}`)).not.toBeNull();
+
+  await key("Escape");
+  expect(prompt.getAttribute("aria-expanded")).toBe("false");
+  expect(prompt.getAttribute("aria-controls")).toBeNull();
+  expect(prompt.getAttribute("aria-activedescendant")).toBeNull();
+});

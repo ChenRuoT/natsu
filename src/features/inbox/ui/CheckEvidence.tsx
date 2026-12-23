@@ -147,6 +147,7 @@ function CheckAnnotation({
       ) : null}
       {excerpt.length ? (
         <div
+          role="group"
           className="overflow-x-auto py-2 font-mono text-[11px] leading-5"
           aria-label={t("inbox.checkEvidence.sourceAt", { commit: headOid })}
         >

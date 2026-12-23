@@ -125,6 +125,7 @@ export function OrchestrationSidebarAgents({
         a second scroll region here made rows clip mid-line.
       */}
       <div
+        role="list"
         aria-label={t(
           summary.swarm
             ? "orchestration.sidebarAgents.swarmListLabel"
@@ -149,6 +150,7 @@ export function OrchestrationSidebarAgents({
           return (
             <div
               key={task.sessionId}
+              role="listitem"
               data-orchestration-agent={task.sessionId}
               // Expanding lights the whole row, header and detail together.
               // On the rail, each agent is a step branching off it.

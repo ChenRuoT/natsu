@@ -46,13 +46,13 @@ type Props = {
 
 /** Body of the project rail while settings are open. */
 export function SettingsNav({ section, onSelect, onClose }: Props) {
-  const lockOverscroll = useLockOverscroll<HTMLDivElement>();
+  const lockOverscroll = useLockOverscroll<HTMLElement>();
   // Re-renders on language change; the rail labels come from the settings model.
   const t = useT();
 
   return (
     <>
-      <div
+      <nav
         ref={lockOverscroll}
         aria-label={t("shell.settingsRail.ariaLabel")}
         className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-none px-2 py-3"
@@ -73,7 +73,7 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
             ))}
           </div>
         ))}
-      </div>
+      </nav>
       <div className="flex shrink-0 flex-col gap-px p-2">
         <NavRow
           label={t("shell.settingsRail.back")}

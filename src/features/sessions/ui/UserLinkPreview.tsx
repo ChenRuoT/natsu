@@ -451,6 +451,7 @@ function GithubWorkItemCard({
           </div>
           {assignees.length > 0 ? (
             <div
+              role="group"
               className="flex shrink-0 -space-x-1"
               aria-label={t("sessions.userLinkPreview.assignedTo", {
                 people: assignees.map((person) => person.login).join(", "),
@@ -481,6 +482,7 @@ function GithubWorkItemCardSkeleton() {
   const t = useT();
   return (
     <div
+      role="status"
       aria-label={t("sessions.userLinkPreview.loadingDetails")}
       className="mt-2.5 space-y-2"
     >

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -35,6 +36,7 @@ type Props = {
 /** Automation instructions field with the composer's slash-skill behavior. */
 export function SkillPromptField({ value, harness, cwd, onChange }: Props) {
   const t = useT();
+  const listboxId = useId();
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const slashAnchorRef = useRef<HTMLSpanElement>(null);
   const slashRef = useRef<SlashToken | null>(null);
@@ -163,6 +165,7 @@ export function SkillPromptField({ value, harness, cwd, onChange }: Props) {
             cwd={cwd}
             compact
             showCreate={false}
+            listboxId={listboxId}
             onActive={setActive}
             onPick={pickSkill}
             onStartCreate={() => undefined}
@@ -186,9 +189,17 @@ export function SkillPromptField({ value, harness, cwd, onChange }: Props) {
         ref={fieldRef}
         rows={1}
         spellCheck={false}
+        role="combobox"
         aria-label={t("skills.skillPromptField.instructionsLabel")}
+        aria-autocomplete="list"
         aria-haspopup="listbox"
+        aria-controls={slash !== null ? listboxId : undefined}
         aria-expanded={slash !== null}
+        aria-activedescendant={
+          slash !== null && rankedSkills[active]
+            ? `${listboxId}-option-${active}`
+            : undefined
+        }
         value={value}
         onBlur={() => setSlash(null)}
         onChange={(event) => {

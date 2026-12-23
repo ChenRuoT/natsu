@@ -1019,6 +1019,7 @@ function BankedResets({
       </div>
 
       <div
+        role="group"
         className="mt-2 max-h-56 overflow-y-auto overscroll-contain"
         aria-label={t("shell.usageChip.availableBankedAria")}
       >

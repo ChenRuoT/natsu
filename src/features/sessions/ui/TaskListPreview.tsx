@@ -68,22 +68,25 @@ function TaskState({ status }: { status: TaskListItemStatus }) {
   if (status === "completed") {
     return (
       <span
+        role="img"
         aria-label={t("sessions.taskListPreview.completed")}
         className="mt-px grid size-4 shrink-0 place-items-center rounded-full bg-emerald-400/20 text-emerald-300"
       >
-        <Check className="size-2.5" strokeWidth={2.5} />
+        <Check className="size-2.5" strokeWidth={2.5} aria-hidden="true" />
       </span>
     );
   }
   if (status === "in_progress") {
     return (
       <span
+        role="img"
         aria-label={t("sessions.taskListPreview.inProgress")}
         className="mt-px grid size-4 shrink-0 place-items-center text-sky-300"
       >
         <Loader
           className="size-4 motion-safe:animate-spin"
           strokeWidth={2}
+          aria-hidden="true"
         />
       </span>
     );
@@ -91,15 +94,17 @@ function TaskState({ status }: { status: TaskListItemStatus }) {
   if (status === "cancelled") {
     return (
       <span
+        role="img"
         aria-label={t("sessions.taskListPreview.cancelled")}
         className="mt-px grid size-4 shrink-0 place-items-center rounded-full bg-content/8 text-content/35"
       >
-        <Minus className="size-2.5" strokeWidth={2} />
+        <Minus className="size-2.5" strokeWidth={2} aria-hidden="true" />
       </span>
     );
   }
   return (
     <span
+      role="img"
       aria-label={t("sessions.taskListPreview.pending")}
       className="mt-px size-4 shrink-0 rounded-full border border-content/25 bg-content/[0.02]"
     />

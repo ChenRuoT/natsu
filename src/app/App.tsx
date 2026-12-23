@@ -15083,6 +15083,7 @@ function Workspace({
                   >
                     <div
                       ref={setRightPanelHost}
+                      role="region"
                       aria-label={t("app.App.projectToolsLabel")}
                       className="flex min-h-0 flex-1 flex-col"
                     />

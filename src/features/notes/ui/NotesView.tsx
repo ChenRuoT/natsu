@@ -1053,6 +1053,7 @@ function NoteTagsEditor({
 
   return (
     <div
+      role="group"
       className="flex min-w-0 flex-wrap items-center gap-1.5"
       aria-label={t("notes.noteEditor.tags")}
     >

@@ -542,6 +542,7 @@ export function TerminalGridBackground() {
       onMouseDown={() => {
         if (playing) rootRef.current?.focus();
       }}
+      role={playing ? "application" : undefined}
       aria-label={playing ? t(game.playLabelKey) : undefined}
       className={
         playing

@@ -141,6 +141,7 @@ export function WorkspaceIdentity({ worktree }: { worktree: boolean }) {
     : t("workspace.workspacePicker.currentCheckout");
   return (
     <div
+      role="group"
       title={t("workspace.workspacePicker.identityTitle", { label })}
       aria-label={t("workspace.workspacePicker.identityAria", { label })}
       className="-ml-1.5 flex h-6 min-w-0 shrink-0 items-center gap-1.5 px-1.5 text-[12px] text-content/55 opacity-40"

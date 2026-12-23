@@ -5112,6 +5112,7 @@ export const SessionCard = memo(function SessionCard({
   const linkedWorkItem = session.linkedWorkItem;
   const linkedUpdateDot = linkedUpdate ? (
     <span
+      role="img"
       title={
         linkedWorkItem?.kind === "pr"
           ? t("shell.sidebar.linkedPrUpdated")

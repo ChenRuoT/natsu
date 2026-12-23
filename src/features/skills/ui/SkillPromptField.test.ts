@@ -147,4 +147,42 @@ describe("SkillPromptField", () => {
     expect(document.querySelector("[data-skill-picker]")).toBeNull();
     expect(field.value).toBe("/rev");
   });
+
+  it("exposes combobox ARIA role and links aria-controls and aria-activedescendant to the listbox", () => {
+    const field = container.querySelector<HTMLTextAreaElement>("textarea")!;
+    expect(field.getAttribute("role")).toBe("combobox");
+    expect(field.getAttribute("aria-autocomplete")).toBe("list");
+    expect(field.getAttribute("aria-haspopup")).toBe("listbox");
+    expect(field.getAttribute("aria-expanded")).toBe("false");
+    expect(field.getAttribute("aria-controls")).toBeNull();
+    expect(field.getAttribute("aria-activedescendant")).toBeNull();
+
+    type("/");
+    const listbox = document.querySelector<HTMLElement>('[role="listbox"]');
+    expect(listbox).not.toBeNull();
+    expect(listbox?.id).toBeTruthy();
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    expect(field.getAttribute("aria-controls")).toBe(listbox?.id);
+    const activeId = field.getAttribute("aria-activedescendant");
+    expect(activeId).toBeTruthy();
+    expect(document.getElementById(activeId!)?.getAttribute("role")).toBe(
+      "option",
+    );
+
+    act(() => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    const nextActiveId = field.getAttribute("aria-activedescendant");
+    expect(nextActiveId).toBeTruthy();
+    expect(nextActiveId).not.toBe(activeId);
+    expect(document.getElementById(nextActiveId!)?.getAttribute("role")).toBe(
+      "option",
+    );
+  });
 });

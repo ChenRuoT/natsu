@@ -466,6 +466,7 @@ function TitleTabItem({
             </TabLabel>
             {tab.dirty ? (
               <span
+                role="img"
                 className="size-1.5 shrink-0 rounded-full bg-content/70"
                 title={t("shell.titleBar.unsavedChanges")}
                 aria-label={t("shell.titleBar.unsavedChanges")}
