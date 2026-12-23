@@ -23,7 +23,7 @@ use std::{
 
 /// Tailwind's amber-500 and emerald-500.
 const AMBER: u32 = 0xf59e0b;
-const EMERALD: u32 = 0x10b981;
+pub(super) const EMERALD: u32 = 0x10b981;
 /// The public TestFlight invite for the iPhone beta.
 const TESTFLIGHT_URL: &str = "https://testflight.apple.com/join/xdwX38bB";
 /// How long Pair phone waits for the desktop to listen and make a code.
@@ -113,7 +113,7 @@ pub(super) fn short_fingerprint(fingerprint: &str) -> String {
     }
 }
 
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -141,7 +141,8 @@ impl SettingsView {
                         this.mobile.known = None;
                         cx.notify();
                     }
-                    if this.ctx.mobile_invite.is_some() {
+                    if this.ctx.mobile_invite.is_some() || this.connections.phones.showing_invite()
+                    {
                         cx.notify();
                     }
                     cx.emit(SettingsEvent::MobileRefresh);
@@ -1181,7 +1182,7 @@ fn expired_qr_blur() -> impl IntoElement {
 
 /// Dark modules on white with the same two-module quiet zone as React's
 /// QRCode.toDataURL. All edges land on device pixels so cameras see crisp ink.
-fn qr_canvas(qr: Arc<Qr>) -> impl IntoElement {
+pub(super) fn qr_canvas(qr: Arc<Qr>) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {

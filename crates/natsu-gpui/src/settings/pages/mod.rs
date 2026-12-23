@@ -4,6 +4,7 @@ mod archive;
 mod chat;
 mod connections;
 mod general;
+mod host_phones;
 mod inbox;
 mod keybindings;
 mod mcp;
