@@ -37,10 +37,7 @@ function find(query: string) {
   );
   const input = container.querySelector<HTMLInputElement>("input")!;
   act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(input, query);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
@@ -132,11 +129,7 @@ it("preserves archive match order when navigation loads an older page", async ()
       }),
     ),
   );
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Next match"]')!
-      .click(),
-  );
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Next match"]')!.click());
   await act(async () => {
     vi.advanceTimersByTime(1);
   });

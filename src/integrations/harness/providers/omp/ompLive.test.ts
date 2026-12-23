@@ -6,10 +6,8 @@ const transport = vi.hoisted(() => ({
     sessionId: string;
     command: Record<string, unknown>;
   }>,
-  prompt: undefined as
-    ((sessionId: string, command: Record<string, unknown>) => void) | undefined,
-  fast: undefined as
-    ((sessionId: string, command: Record<string, unknown>) => void) | undefined,
+  prompt: undefined as ((sessionId: string, command: Record<string, unknown>) => void) | undefined,
+  fast: undefined as ((sessionId: string, command: Record<string, unknown>) => void) | undefined,
   writeChild: vi.fn(),
   spawnChild: vi.fn(),
   forkData: undefined as unknown,
@@ -23,8 +21,7 @@ vi.mock("../../core/child", () => ({
   spawnChild: transport.spawnChild,
   killChild: async () => undefined,
   unwatchChild: (id: string) => transport.watchers.delete(id),
-  watchChild: (id: string, onLine: (line: string) => void) =>
-    transport.watchers.set(id, onLine),
+  watchChild: (id: string, onLine: (line: string) => void) => transport.watchers.set(id, onLine),
   writeChild: transport.writeChild,
 }));
 
@@ -46,11 +43,7 @@ import { ATTACHMENT_ONLY_PROMPT } from "../../../../features/sessions/model/atta
 function frame(sessionId: string, value: Record<string, unknown>) {
   transport.watchers.get(sessionId)?.(JSON.stringify(value));
 }
-function response(
-  sessionId: string,
-  command: Record<string, unknown>,
-  data?: unknown,
-) {
+function response(sessionId: string, command: Record<string, unknown>, data?: unknown) {
   frame(sessionId, {
     type: "response",
     id: command.id,
@@ -80,30 +73,27 @@ beforeEach(() => {
   transport.forkData = undefined;
   transport.stateSessionId = undefined;
   transport.writeChild.mockReset();
-  transport.writeChild.mockImplementation(
-    async (sessionId: string, line: string) => {
-      const command = JSON.parse(line);
-      transport.requests.push({ sessionId, command });
-      if (command.type === "extension_ui_response") return;
-      if (command.type === "prompt")
-        return transport.prompt?.(sessionId, command);
-      if (command.type === "set_fast_mode" && transport.fast)
-        return transport.fast(sessionId, command);
-      response(
-        sessionId,
-        command,
-        command.type === "get_state"
-          ? { sessionId: transport.stateSessionId ?? "provider-session" }
-          : command.type === "get_available_commands"
-            ? { commands: [{ name: "workflow", source: "custom" }] }
-            : command.type === "get_fork_messages"
-              ? { messages: [{ entryId: "entry", text: "latest" }] }
-              : command.type === "fork"
-                ? (transport.forkData ?? {})
-                : {},
-      );
-    },
-  );
+  transport.writeChild.mockImplementation(async (sessionId: string, line: string) => {
+    const command = JSON.parse(line);
+    transport.requests.push({ sessionId, command });
+    if (command.type === "extension_ui_response") return;
+    if (command.type === "prompt") return transport.prompt?.(sessionId, command);
+    if (command.type === "set_fast_mode" && transport.fast)
+      return transport.fast(sessionId, command);
+    response(
+      sessionId,
+      command,
+      command.type === "get_state"
+        ? { sessionId: transport.stateSessionId ?? "provider-session" }
+        : command.type === "get_available_commands"
+          ? { commands: [{ name: "workflow", source: "custom" }] }
+          : command.type === "get_fork_messages"
+            ? { messages: [{ entryId: "entry", text: "latest" }] }
+            : command.type === "fork"
+              ? (transport.forkData ?? {})
+              : {},
+    );
+  });
 });
 afterEach(async () => {
   for (const id of [...transport.watchers.keys()]) {
@@ -122,15 +112,12 @@ async function started(turnInput = input()) {
   await vi.waitFor(() =>
     expect(
       transport.requests.some(
-        (r) =>
-          r.sessionId === turnInput.sessionId && r.command.type === "prompt",
+        (r) => r.sessionId === turnInput.sessionId && r.command.type === "prompt",
       ),
     ).toBe(true),
   );
   const request = transport.requests
-    .filter(
-      (r) => r.sessionId === turnInput.sessionId && r.command.type === "prompt",
-    )
+    .filter((r) => r.sessionId === turnInput.sessionId && r.command.type === "prompt")
     .at(-1)!.command;
   return { turn, request, settled: () => settled };
 }
@@ -186,22 +173,57 @@ describe("Pi-family edit recovery", () => {
 });
 
 describe("OMP command lifecycle over the real RPC multiplexer", () => {
-  it.each([["pi", sendPiTurn], ["omp", sendOmpTurn]] as const)(
+  it.each([
+    ["pi", sendPiTurn],
+    ["omp", sendOmpTurn],
+  ] as const)(
     "forwards %s extension result details into the subagent trail",
     async (flavor, send) => {
       const sessionId = `${flavor}-subagent`;
       const turn = send({ ...input(sessionId, "Investigate auth"), model: `${flavor}:default` });
-      await vi.waitFor(() => expect(transport.requests.some((r) => r.sessionId === sessionId && r.command.type === "prompt")).toBe(true));
+      await vi.waitFor(() =>
+        expect(
+          transport.requests.some((r) => r.sessionId === sessionId && r.command.type === "prompt"),
+        ).toBe(true),
+      );
       try {
-        frame(sessionId, { type: "tool_execution_start", toolCallId: "spawn", toolName: "task", args: { agent: "scout", task: "Check auth" } });
-        const result = { content: [{ type: "text", text: "Found auth" }], details: { results: [
-          { agent: "scout", task: "Check auth", exitCode: 0, messages: [{ role: "assistant", content: [{ type: "text", text: "Reading auth" }] }] },
-        ] } };
-        frame(sessionId, { type: "tool_execution_update", toolCallId: "spawn", partialResult: result });
-        frame(sessionId, { type: "tool_execution_end", toolCallId: "spawn", result, isError: false });
+        frame(sessionId, {
+          type: "tool_execution_start",
+          toolCallId: "spawn",
+          toolName: "task",
+          args: { agent: "scout", task: "Check auth" },
+        });
+        const result = {
+          content: [{ type: "text", text: "Found auth" }],
+          details: {
+            results: [
+              {
+                agent: "scout",
+                task: "Check auth",
+                exitCode: 0,
+                messages: [
+                  { role: "assistant", content: [{ type: "text", text: "Reading auth" }] },
+                ],
+              },
+            ],
+          },
+        };
+        frame(sessionId, {
+          type: "tool_execution_update",
+          toolCallId: "spawn",
+          partialResult: result,
+        });
+        frame(sessionId, {
+          type: "tool_execution_end",
+          toolCallId: "spawn",
+          result,
+          isError: false,
+        });
         const session = events.reduce(applyHarnessEvent, newSession(flavor, "/repo"));
         const row = session.blocks.find((block) => block.tool?.callId === "spawn");
-        expect(row?.agentRun?.steps).toEqual([expect.objectContaining({ kind: "message", text: "Reading auth" })]);
+        expect(row?.agentRun?.steps).toEqual([
+          expect.objectContaining({ kind: "message", text: "Reading auth" }),
+        ]);
         expect(row?.tool?.status).toBe("completed");
         expect(row?.tool?.detail).toBe("Found auth");
       } finally {
@@ -211,7 +233,10 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
     },
   );
 
-  it.each([["pi", sendPiTurn], ["omp", sendOmpTurn]] as const)(
+  it.each([
+    ["pi", sendPiTurn],
+    ["omp", sendOmpTurn],
+  ] as const)(
     "keeps a %s tool finished when a progress update arrives after its end",
     async (flavor, send) => {
       const sessionId = `${flavor}-late-update`;
@@ -221,9 +246,7 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
       });
       await vi.waitFor(() =>
         expect(
-          transport.requests.some(
-            (r) => r.sessionId === sessionId && r.command.type === "prompt",
-          ),
+          transport.requests.some((r) => r.sessionId === sessionId && r.command.type === "prompt"),
         ).toBe(true),
       );
       const text = (value: string) => ({
@@ -304,20 +327,14 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
           ).toBe(true),
         );
         expect(
-          transport.requests.find(
-            (r) => r.sessionId === sessionId && r.command.type === "prompt",
-          )?.command.message,
-        ).toBe(
-          `${ATTACHMENT_ONLY_PROMPT}\n\nAttached file (read from disk): "/tmp/report.pdf"`,
-        );
+          transport.requests.find((r) => r.sessionId === sessionId && r.command.type === "prompt")
+            ?.command.message,
+        ).toBe(`${ATTACHMENT_ONLY_PROMPT}\n\nAttached file (read from disk): "/tmp/report.pdf"`);
         await steer(turnInput);
         expect(
-          transport.requests.find(
-            (r) => r.sessionId === sessionId && r.command.type === "steer",
-          )?.command.message,
-        ).toBe(
-          `${ATTACHMENT_ONLY_PROMPT}\n\nAttached file (read from disk): "/tmp/report.pdf"`,
-        );
+          transport.requests.find((r) => r.sessionId === sessionId && r.command.type === "steer")
+            ?.command.message,
+        ).toBe(`${ATTACHMENT_ONLY_PROMPT}\n\nAttached file (read from disk): "/tmp/report.pdf"`);
       } finally {
         frame(sessionId, { type: "agent_end" });
         await turn;
@@ -330,9 +347,7 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
       ...input(),
       modelSettings: { fast: "true" },
     });
-    const fast = transport.requests.find(
-      (request) => request.command.type === "set_fast_mode",
-    );
+    const fast = transport.requests.find((request) => request.command.type === "set_fast_mode");
     const promptIndex = transport.requests.findIndex(
       (request) => request.command.type === "prompt",
     );
@@ -377,9 +392,7 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
     });
 
     expect(
-      transport.requests.filter(
-        (request) => request.command.type === "set_fast_mode",
-      ),
+      transport.requests.filter((request) => request.command.type === "set_fast_mode"),
     ).toHaveLength(1);
     expect(events).toContainEqual({
       type: "session.configChanged",
@@ -437,17 +450,14 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
       response(id, command, { agentInvoked: false });
     };
     await sendOmpTurn(input());
-    expect(
-      transport.requests.find((r) => r.command.type === "prompt")?.command
-        .message,
-    ).toBe("/workflow foo");
+    expect(transport.requests.find((r) => r.command.type === "prompt")?.command.message).toBe(
+      "/workflow foo",
+    );
     expect(events).toContainEqual({
       type: "status",
       text: "Selected reviewer: careful",
     });
-    expect(events.filter((e) => e.type === "message.completed")).toHaveLength(
-      1,
-    );
+    expect(events.filter((e) => e.type === "message.completed")).toHaveLength(1);
     expect(transport.spawnChild).toHaveBeenCalledWith(
       "omp-test",
       "/fake/omp",
@@ -469,31 +479,26 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
     expect(onAccepted).toHaveBeenCalledOnce();
   });
 
-  it.each(["before", "after"])(
-    "handles prompt_result %s its acknowledgement",
-    async (order) => {
-      transport.prompt = (id, command) => {
-        if (order === "before")
-          frame(id, {
-            type: "prompt_result",
-            id: command.id,
-            agentInvoked: false,
-          });
-        response(id, command);
-      };
-      const running = await started();
-      if (order === "after")
-        frame("omp-test", {
+  it.each(["before", "after"])("handles prompt_result %s its acknowledgement", async (order) => {
+    transport.prompt = (id, command) => {
+      if (order === "before")
+        frame(id, {
           type: "prompt_result",
-          id: running.request.id,
+          id: command.id,
           agentInvoked: false,
         });
-      await running.turn;
-      expect(events.filter((e) => e.type === "message.completed")).toHaveLength(
-        1,
-      );
-    },
-  );
+      response(id, command);
+    };
+    const running = await started();
+    if (order === "after")
+      frame("omp-test", {
+        type: "prompt_result",
+        id: running.request.id,
+        agentInvoked: false,
+      });
+    await running.turn;
+    expect(events.filter((e) => e.type === "message.completed")).toHaveLength(1);
+  });
 
   it("ignores results belonging to another request and nonterminal agent_end", async () => {
     const running = await started();
@@ -516,8 +521,7 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
   });
 
   it("keeps normal chat and agent-invoking commands active until terminal completion", async () => {
-    transport.prompt = (id, command) =>
-      response(id, command, { agentInvoked: true });
+    transport.prompt = (id, command) => response(id, command, { agentInvoked: true });
     const running = await started(input("omp-test", "Explain this code"));
     expect(running.request.message).toBe("Explain this code");
     expect(running.settled()).toBe(false);
@@ -568,8 +572,7 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
 
   it("uses prompt for a slash command submitted while streaming, without finishing the main turn", async () => {
     const running = await started(input("omp-test", "hello"));
-    transport.prompt = (id, command) =>
-      response(id, command, { agentInvoked: false });
+    transport.prompt = (id, command) => response(id, command, { agentInvoked: false });
     await steerOmpTurn({ ...input(), text: "/usage" });
     expect(transport.requests.at(-1)?.command).toMatchObject({
       type: "prompt",
@@ -590,18 +593,14 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
       settled = true;
     });
     await vi.waitFor(() =>
-      expect(transport.requests.some((r) => r.command.type === "prompt")).toBe(
-        true,
-      ),
+      expect(transport.requests.some((r) => r.command.type === "prompt")).toBe(true),
     );
     frame("pi-test", { type: "agent_end", willRetry: true });
     await Promise.resolve();
     expect(settled).toBe(false);
     frame("pi-test", { type: "agent_settled" });
     await turn;
-    expect(events.filter((e) => e.type === "message.completed")).toHaveLength(
-      1,
-    );
+    expect(events.filter((e) => e.type === "message.completed")).toHaveLength(1);
   });
 
   it("surfaces displayed OMP advisor notes and hides internal messages", async () => {
@@ -637,14 +636,10 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
       customType: "advisor",
       severity: "blocker",
     });
-    expect(
-      events.filter((event) => event.type === "interjection"),
-    ).toHaveLength(1);
-    expect(
-      events.some(
-        (event) => "text" in event && event.text === "internal mount details",
-      ),
-    ).toBe(false);
+    expect(events.filter((event) => event.type === "interjection")).toHaveLength(1);
+    expect(events.some((event) => "text" in event && event.text === "internal mount details")).toBe(
+      false,
+    );
     frame("omp-test", { type: "agent_end" });
     await running.turn;
   });
@@ -653,9 +648,7 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
     const running = await started();
     const start = events.length;
     frame("omp-test", { type: "advisor_yielded" });
-    expect(events.slice(start)).toEqual([
-      { type: "status", text: expect.any(String) },
-    ]);
+    expect(events.slice(start)).toEqual([{ type: "status", text: expect.any(String) }]);
     frame("omp-test", { type: "agent_end" });
     await running.turn;
   });
@@ -691,9 +684,7 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
       model: "pi:default",
     });
     await vi.waitFor(() =>
-      expect(transport.requests.some((r) => r.command.type === "prompt")).toBe(
-        true,
-      ),
+      expect(transport.requests.some((r) => r.command.type === "prompt")).toBe(true),
     );
     frame("pi-test", {
       type: "message_start",
@@ -716,17 +707,14 @@ describe("OMP live command inventories", () => {
       b: unknown[] = [],
       otherCwd: unknown[] = [];
     const unsub = [
-      ompCommandProvider.subscribe!(
-        { sessionId: "omp-test", cwd: "/repo/" },
-        (commands) => a.push(commands),
+      ompCommandProvider.subscribe!({ sessionId: "omp-test", cwd: "/repo/" }, (commands) =>
+        a.push(commands),
       ),
-      ompCommandProvider.subscribe!(
-        { sessionId: "other", cwd: "/repo" },
-        (commands) => b.push(commands),
+      ompCommandProvider.subscribe!({ sessionId: "other", cwd: "/repo" }, (commands) =>
+        b.push(commands),
       ),
-      ompCommandProvider.subscribe!(
-        { sessionId: "omp-test", cwd: "/elsewhere" },
-        (commands) => otherCwd.push(commands),
+      ompCommandProvider.subscribe!({ sessionId: "omp-test", cwd: "/elsewhere" }, (commands) =>
+        otherCwd.push(commands),
       ),
     ];
     const running = await started();
@@ -763,10 +751,7 @@ describe("OMP workflow dialogs", () => {
       options: ["fast", "\u001b[32mcareful\u001b[0m"],
     });
     const question = events.find((e) => e.type === "question.asked");
-    expect(question?.questions[0]?.options.map((o) => o.label)).toEqual([
-      "fast",
-      "careful",
-    ]);
+    expect(question?.questions[0]?.options.map((o) => o.label)).toEqual(["fast", "careful"]);
     respondQuestion(OMP_FLAVOR, "omp-test", question!.requestId, {
       kind: "answered",
       answers: { choose: ["1"] },
@@ -786,36 +771,33 @@ describe("OMP workflow dialogs", () => {
     await running.turn;
   });
 
-  it.each(["input", "editor"])(
-    "returns %s text to the workflow",
-    async (method) => {
-      const running = await started();
-      frame("omp-test", {
-        type: "extension_ui_request",
-        id: "text",
-        method,
-        title: "Instructions",
-      });
-      const question = events.find((e) => e.type === "question.asked");
-      respondQuestion(OMP_FLAVOR, "omp-test", question!.requestId, {
-        kind: "answered",
-        answers: {},
-        custom: { text: "Review security\nand correctness" },
-      });
-      await vi.waitFor(() =>
-        expect(transport.requests.at(-1)?.command).toMatchObject({
-          type: "extension_ui_response",
-          value: "Review security\nand correctness",
-        }),
-      );
-      frame("omp-test", {
-        type: "prompt_result",
-        id: running.request.id,
-        agentInvoked: false,
-      });
-      await running.turn;
-    },
-  );
+  it.each(["input", "editor"])("returns %s text to the workflow", async (method) => {
+    const running = await started();
+    frame("omp-test", {
+      type: "extension_ui_request",
+      id: "text",
+      method,
+      title: "Instructions",
+    });
+    const question = events.find((e) => e.type === "question.asked");
+    respondQuestion(OMP_FLAVOR, "omp-test", question!.requestId, {
+      kind: "answered",
+      answers: {},
+      custom: { text: "Review security\nand correctness" },
+    });
+    await vi.waitFor(() =>
+      expect(transport.requests.at(-1)?.command).toMatchObject({
+        type: "extension_ui_response",
+        value: "Review security\nand correctness",
+      }),
+    );
+    frame("omp-test", {
+      type: "prompt_result",
+      id: running.request.id,
+      agentInvoked: false,
+    });
+    await running.turn;
+  });
 
   it("resolves pending questions when the user stops a command", async () => {
     const running = await started();

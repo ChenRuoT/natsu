@@ -42,14 +42,13 @@ export function useProjectSpaceSlide(
   enabled: boolean,
 ) {
   const previous = useRef({ cwd, spaces });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useLayoutEffect(() => {
     const before = previous.current;
     previous.current = { cwd, spaces };
     if (!enabled || sameProjectPath(before.cwd, cwd)) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    const from = before.spaces.findIndex((path) =>
-      sameProjectPath(path, before.cwd),
-    );
+    const from = before.spaces.findIndex((path) => sameProjectPath(path, before.cwd));
     const to = spaces.findIndex((path) => sameProjectPath(path, cwd));
     if (from < 0 || to < 0) return;
     const direction = to > from ? 1 : -1;
@@ -114,9 +113,7 @@ export function ProjectSpacesBar({
       >
         {spaces.map((path) => {
           const current = sameProjectPath(path, cwd);
-          const working = busy.some((busyPath) =>
-            sameProjectPath(busyPath, path),
-          );
+          const working = busy.some((busyPath) => sameProjectPath(busyPath, path));
           const label = resolveTabGroupLabel(
             projectKey(path),
             groupLabels,
@@ -127,11 +124,7 @@ export function ProjectSpacesBar({
               key={path}
               type="button"
               title={label}
-              aria-label={
-                working
-                  ? t("shell.projectSpaces.workingLabel", { label })
-                  : label
-              }
+              aria-label={working ? t("shell.projectSpaces.workingLabel", { label }) : label}
               aria-current={current ? "true" : undefined}
               data-tauri-drag-region="false"
               onClick={() => {

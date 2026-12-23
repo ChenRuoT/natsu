@@ -105,8 +105,7 @@ export const sidebarZh: Record<keyof typeof sidebar, string> = {
   "shell.usageChip.backToAccountsAria": "返回账号列表",
   "shell.usageChip.accountName": "账号名称",
   "shell.usageChip.accountNamePlaceholder": "工作或个人",
-  "shell.usageChip.addAccountHint":
-    "为此账号设置一个本地名称，然后在浏览器中完成登录。",
+  "shell.usageChip.addAccountHint": "为此账号设置一个本地名称，然后在浏览器中完成登录。",
   "shell.usageChip.waitingBrowser": "正在等待浏览器…",
   "shell.usageChip.signInAndAdd": "登录并添加账号",
   "shell.usageChip.addAccountFailed": "无法添加此账号",
@@ -146,11 +145,9 @@ export const sidebarZh: Record<keyof typeof sidebar, string> = {
   "shell.sidebar.tab.files": "资源管理器",
   "shell.sidebar.tab.changes": "更改",
   "shell.sidebar.tab.graph": "历史",
-  "shell.sidebar.remoteConnectToChange":
-    "请先连接此项目的远程主机，再更改其会话。",
+  "shell.sidebar.remoteConnectToChange": "请先连接此项目的远程主机，再更改其会话。",
   "shell.sidebar.remoteUpdateFailed": "无法更新此会话。\n\n{error}",
-  "shell.sidebar.remoteConnectToDelete":
-    "请先连接此项目所在的机器，再删除其会话。",
+  "shell.sidebar.remoteConnectToDelete": "请先连接此项目所在的机器，再删除其会话。",
   "shell.sidebar.deleteConfirm.one": "删除此会话？此操作无法撤销。",
   "shell.sidebar.deleteConfirm.other": "删除 {count} 个对话？此操作无法撤销。",
   "shell.sidebar.remoteDeleteFailed": "无法删除此会话。\n\n{error}",
@@ -237,18 +234,14 @@ export const sidebarZh: Record<keyof typeof sidebar, string> = {
   "shell.sidebar.linkedPrUpdated": "关联的 PR 自此会话后已更新",
   "shell.sidebar.linkedIssueUpdated": "关联的议题自此会话后已更新",
   "shell.sidebar.linkedUpdatedAria": "关联的工作项已更新",
-  "shell.sidebar.openPrTitle":
-    "在本会话旁打开 PR #{number}（{shortcut}-点击在 GitHub 中打开）",
-  "shell.sidebar.openIssueTitle":
-    "在本会话旁打开议题 #{number}（{shortcut}-点击在 GitHub 中打开）",
+  "shell.sidebar.openPrTitle": "在本会话旁打开 PR #{number}（{shortcut}-点击在 GitHub 中打开）",
+  "shell.sidebar.openIssueTitle": "在本会话旁打开议题 #{number}（{shortcut}-点击在 GitHub 中打开）",
   "shell.sidebar.openPrAria": "打开 PR #{number}",
   "shell.sidebar.openIssueAria": "打开议题 #{number}",
   "shell.sidebar.archiveAria": "{action} {title}",
   "shell.sidebar.automationStarted": "由自动化启动",
-  "shell.sidebar.orchestratorIconAria.one":
-    "编排器，{count} 个子 Agent，{done} 个已完成",
-  "shell.sidebar.orchestratorIconAria.other":
-    "Orchestrator，{count} 个子 Agent，{done} 个已完成",
+  "shell.sidebar.orchestratorIconAria.one": "编排器，{count} 个子 Agent，{done} 个已完成",
+  "shell.sidebar.orchestratorIconAria.other": "Orchestrator，{count} 个子 Agent，{done} 个已完成",
   "shell.sidebar.subagents": "子 Agent",
   "shell.sidebar.subagentsDone": "{done}/{total} 已完成",
   "shell.sidebar.expandProjects": "展开项目",

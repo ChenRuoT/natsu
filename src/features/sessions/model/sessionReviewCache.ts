@@ -1,9 +1,5 @@
 import { subscribeGitChanged } from "../../../platform/tauri/fs";
-import {
-  sessionCheckpointStatus,
-  subscribeReviewChanged,
-  type CheckpointFile,
-} from "./checkpoint";
+import { sessionCheckpointStatus, subscribeReviewChanged, type CheckpointFile } from "./checkpoint";
 
 type Snapshot = { files: CheckpointFile[]; error: string | null };
 type Entry = {
@@ -55,8 +51,7 @@ function cancelTimer(entry: Entry) {
 }
 
 function load(entry: Entry): Promise<void> {
-  if (entry.inFlight?.revision === entry.revision)
-    return entry.inFlight.promise;
+  if (entry.inFlight?.revision === entry.revision) return entry.inFlight.promise;
   if (!entry.dirty) return Promise.resolve();
   cancelTimer(entry);
   entry.dirty = false;
@@ -113,12 +108,7 @@ export const sessionReviewCache = {
   getSnapshot(sessionId: string, cwd: string): Snapshot {
     return entryFor(sessionId, cwd).snapshot;
   },
-  subscribe(
-    sessionId: string,
-    cwd: string,
-    scope: string | undefined,
-    listener: () => void,
-  ) {
+  subscribe(sessionId: string, cwd: string, scope: string | undefined, listener: () => void) {
     watchChanges();
     const entry = entryFor(sessionId, cwd);
     if (entry.scope !== scope) {

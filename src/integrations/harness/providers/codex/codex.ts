@@ -37,10 +37,7 @@ import {
   type CodexTurnUsage,
 } from "./codexProtocol";
 import { JsonRpcClient, type JsonRpcId } from "../../core/jsonRpc";
-import {
-  deleteGeneratedImages,
-  saveGeneratedImage,
-} from "../../../../platform/tauri/fs";
+import { deleteGeneratedImages, saveGeneratedImage } from "../../../../platform/tauri/fs";
 import {
   codexAsyncQuestions,
   codexAsyncQuestionResponse,
@@ -153,13 +150,10 @@ const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const cancelledThreads = new Set<string>();
 
-let resolveCodexBinaryImpl: () => Promise<{ path: string }> =
-  resolveCodexBinary;
+let resolveCodexBinaryImpl: () => Promise<{ path: string }> = resolveCodexBinary;
 
 /** Test seam. */
-export function setCodexBinaryResolver(
-  fn: () => Promise<{ path: string }>,
-): void {
+export function setCodexBinaryResolver(fn: () => Promise<{ path: string }>): void {
   resolveCodexBinaryImpl = fn;
 }
 
@@ -191,9 +185,7 @@ export async function sendCodexTurn(input: SendTurnInput): Promise<void> {
   await live.turns;
 }
 
-export async function compactCodexContext(
-  input: CompactContextInput,
-): Promise<void> {
+export async function compactCodexContext(input: CompactContextInput): Promise<void> {
   if (input.ephemeral && !hasLiveCodexSession(input.sessionId, true)) {
     throw new Error("Send a message before compacting this chat");
   }
@@ -252,30 +244,22 @@ export async function rewindCodexLastTurn(
   return { submitted: false };
 }
 
-async function lastUserTurnId(
-  live: Live,
-  providerTurnId?: string,
-): Promise<string> {
+async function lastUserTurnId(live: Live, providerTurnId?: string): Promise<string> {
   const exact = providerTurnId?.trim();
   if (exact) return exact;
 
-  const page = await live.rpc.request<{ data?: unknown[] }>(
-    "thread/turns/list",
-    {
-      threadId: live.threadId,
-      limit: 100,
-      sortDirection: "desc",
-      itemsView: "summary",
-    },
-  );
+  const page = await live.rpc.request<{ data?: unknown[] }>("thread/turns/list", {
+    threadId: live.threadId,
+    limit: 100,
+    sortDirection: "desc",
+    itemsView: "summary",
+  });
   const turns = Array.isArray(page.data) ? page.data : [];
   const userTurn = turns.find((candidate) => {
     const turn = asRecord(candidate);
     return (
       Array.isArray(turn?.items) &&
-      turn.items.some(
-        (item) => stringField(asRecord(item), "type") === "userMessage",
-      )
+      turn.items.some((item) => stringField(asRecord(item), "type") === "userMessage")
     );
   });
   const latest = asRecord(userTurn);
@@ -296,10 +280,7 @@ export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
     prompt: input.text.trim() || undefined,
     attachments: input.attachments,
   });
-  if (
-    !params.input ||
-    (Array.isArray(params.input) && params.input.length === 0)
-  ) {
+  if (!params.input || (Array.isArray(params.input) && params.input.length === 0)) {
     return;
   }
 
@@ -307,9 +288,7 @@ export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
     await live.rpc.request("turn/steer", params);
   } catch (error) {
     if (live.activeTurnId !== turnId)
-      throw new TurnNotReadyError(
-        "The Codex turn ended before the follow-up arrived",
-      );
+      throw new TurnNotReadyError("The Codex turn ended before the follow-up arrived");
     throw error;
   }
   live.onEvent({ type: "turn.started", providerTurnId: turnId });
@@ -372,10 +351,7 @@ export function respondCodexQuestion(
     });
 }
 
-export function keepCodexQuestionOpen(
-  sessionId: string,
-  requestId: number,
-): void {
+export function keepCodexQuestionOpen(sessionId: string, requestId: number): void {
   const live = liveByThread.get(sessionId);
   const pending = live?.questions.get(requestId);
   if (!live || !pending || pending.timer === undefined) return;
@@ -396,11 +372,7 @@ function clearServerRequests(live: Live): void {
 }
 
 function showNextQuestion(live: Live): void {
-  if (
-    live.visibleQuestionId !== null &&
-    live.questions.has(live.visibleQuestionId)
-  )
-    return;
+  if (live.visibleQuestionId !== null && live.questions.has(live.visibleQuestionId)) return;
   const next = live.questions.entries().next().value;
   live.visibleQuestionId = next?.[0] ?? null;
   if (next) {
@@ -434,10 +406,7 @@ export async function cancelCodexTurn(sessionId: string): Promise<void> {
       })
       .catch(() => undefined);
   }
-  finishActiveTurn(live, [
-    { type: "message.completed" },
-    { type: "reasoning.completed" },
-  ]);
+  finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
 }
 
 export async function stopCodexSession(sessionId: string): Promise<void> {
@@ -488,16 +457,9 @@ export async function migrateMonoCodexSession(input: {
 }
 
 /** Ephemeral context exists only while its app-server is alive. */
-export function hasLiveCodexSession(
-  sessionId: string,
-  ephemeral?: boolean,
-): boolean {
+export function hasLiveCodexSession(sessionId: string, ephemeral?: boolean): boolean {
   const live = liveByThread.get(sessionId);
-  return (
-    !!live &&
-    !live.rpc.isClosed &&
-    (ephemeral === undefined || live.ephemeral === ephemeral)
-  );
+  return !!live && !live.rpc.isClosed && (ephemeral === undefined || live.ephemeral === ephemeral);
 }
 
 async function ensureLive(input: HarnessSessionInput): Promise<Live> {
@@ -509,16 +471,11 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     resumeByThread.get(input.sessionId)?.ephemeral ??
     false;
   const codexStore =
-    input.codexStore ??
-    existing?.codexStore ??
-    resumeByThread.get(input.sessionId)?.codexStore;
+    input.codexStore ?? existing?.codexStore ?? resumeByThread.get(input.sessionId)?.codexStore;
   if (
     existing &&
     existing.cwd === input.cwd &&
-    sameProviderAccountId(
-      existing.providerAccountId,
-      input.providerAccountId,
-    ) &&
+    sameProviderAccountId(existing.providerAccountId, input.providerAccountId) &&
     existing.controlsAgents === controlsAgents &&
     existing.swarmEpoch === input.swarmControl?.epoch &&
     existing.ephemeral === ephemeral &&
@@ -533,10 +490,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     // control, so its local CLI socket matches the current policy.
     if (
       existing.cwd !== input.cwd ||
-      !sameProviderAccountId(
-        existing.providerAccountId,
-        input.providerAccountId,
-      )
+      !sameProviderAccountId(existing.providerAccountId, input.providerAccountId)
     ) {
       resumeByThread.delete(input.sessionId);
     }
@@ -582,11 +536,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
           const queued = live.notificationQueue
             .catch(() => undefined)
             .then(() => {
-              if (
-                live.muteUpdates ||
-                live.cancelled ||
-                turnGeneration !== live.turnGeneration
-              ) {
+              if (live.muteUpdates || live.cancelled || turnGeneration !== live.turnGeneration) {
                 return;
               }
               return handleNotification(live, method, params);
@@ -617,8 +567,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
               : undefined;
         void response?.catch((error: unknown) => {
           if (live?.muteUpdates || (live && live.turnDone !== turn)) return;
-          const failure =
-            error instanceof Error ? error : new Error(String(error));
+          const failure = error instanceof Error ? error : new Error(String(error));
           if (live?.turnFailed) {
             live.turnFailed(failure);
           } else {
@@ -656,9 +605,15 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     input.sessionId,
     path,
     input.swarmControl
-      ? ["app-server", "-c", "mcp_servers.natsu_swarm.command=" + JSON.stringify(input.swarmControl.cli),
-         "-c", 'mcp_servers.natsu_swarm.args=["swarm","mcp"]',
-         "-c", 'mcp_servers.natsu_swarm.env_vars=["NATSU_CONTROL_ENDPOINT","NATSU_CONTROL_TOKEN"]']
+      ? [
+          "app-server",
+          "-c",
+          "mcp_servers.natsu_swarm.command=" + JSON.stringify(input.swarmControl.cli),
+          "-c",
+          'mcp_servers.natsu_swarm.args=["swarm","mcp"]',
+          "-c",
+          'mcp_servers.natsu_swarm.env_vars=["NATSU_CONTROL_ENDPOINT","NATSU_CONTROL_TOKEN"]',
+        ]
       : ["app-server"],
     input.cwd,
     {
@@ -684,10 +639,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     });
     await rpc.notify("initialized", undefined);
     if (store?.hasThread && canResume && resume) {
-      await restoreMonoCodexAgentState(
-        input.providerAccountId,
-        resume.threadId,
-      );
+      await restoreMonoCodexAgentState(input.providerAccountId, resume.threadId);
     }
 
     const model = nativeModelId(input.model);
@@ -706,21 +658,18 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
           model,
           serviceTier,
         });
-        const opened = await rpc.request<{ thread?: { id?: string } }>(
-          "thread/resume",
-          {
-            threadId: resume.threadId,
-            ...params,
-            ...(storeConfig
-              ? {
-                  config: {
-                    ...storeConfig,
-                    ...(params.config as Record<string, unknown> | undefined),
-                  },
-                }
-              : {}),
-          },
-        );
+        const opened = await rpc.request<{ thread?: { id?: string } }>("thread/resume", {
+          threadId: resume.threadId,
+          ...params,
+          ...(storeConfig
+            ? {
+                config: {
+                  ...storeConfig,
+                  ...(params.config as Record<string, unknown> | undefined),
+                },
+              }
+            : {}),
+        });
         threadId = opened.thread?.id ?? resume.threadId;
         didResume = true;
       } catch (error) {
@@ -741,21 +690,18 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         model,
         serviceTier,
       });
-      const opened = await rpc.request<{ thread?: { id?: string } }>(
-        "thread/start",
-        {
-          ...params,
-          ...(storeConfig
-            ? {
-                config: {
-                  ...storeConfig,
-                  ...(params.config as Record<string, unknown> | undefined),
-                },
-              }
-            : {}),
-          ...(ephemeral ? { ephemeral: true } : {}),
-        },
-      );
+      const opened = await rpc.request<{ thread?: { id?: string } }>("thread/start", {
+        ...params,
+        ...(storeConfig
+          ? {
+              config: {
+                ...storeConfig,
+                ...(params.config as Record<string, unknown> | undefined),
+              },
+            }
+          : {}),
+        ...(ephemeral ? { ephemeral: true } : {}),
+      });
       threadId = opened.thread?.id?.trim();
     }
 
@@ -858,10 +804,7 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   settlePendingTurn(live);
 
   try {
-    const response = await live.rpc.request<{ turn?: { id?: string } }>(
-      "turn/start",
-      params,
-    );
+    const response = await live.rpc.request<{ turn?: { id?: string } }>("turn/start", params);
     input.onAccepted?.();
     const turnId = response.turn?.id ?? live.activeTurnId;
     // turn/completed can arrive before turn/start returns; don't resurrect a
@@ -908,42 +851,25 @@ async function runCompaction(live: Live): Promise<void> {
   }
 }
 
-function noteFileChanges(
-  live: Live,
-  method: string,
-  rec: Record<string, unknown> | null,
-): void {
+function noteFileChanges(live: Live, method: string, rec: Record<string, unknown> | null): void {
   if (method === "turn/started") live.fileChanges.clear();
   const item = method === "item/started" ? asRecord(rec?.item) : null;
   if (item?.type === "fileChange" && typeof item.id === "string")
     live.fileChanges.set(item.id, item.changes);
-  else if (
-    method === "item/fileChange/patchUpdated" &&
-    typeof rec?.itemId === "string"
-  )
+  else if (method === "item/fileChange/patchUpdated" && typeof rec?.itemId === "string")
     live.fileChanges.set(rec.itemId, rec.changes);
 }
 
-function handleNotification(
-  live: Live,
-  method: string,
-  params: unknown,
-): void | Promise<void> {
+function handleNotification(live: Live, method: string, params: unknown): void | Promise<void> {
   if (live.muteUpdates || live.cancelled) return;
   const rec = asRecord(params);
   if (method === "serverRequest/resolved") {
     for (const pending of live.approvals.values()) {
-      if (
-        pending.rpcId === rec?.requestId &&
-        pending.threadId === rec?.threadId
-      )
+      if (pending.rpcId === rec?.requestId && pending.threadId === rec?.threadId)
         pending.resolve("cancelled");
     }
     for (const pending of live.questions.values()) {
-      if (
-        pending.rpcId === rec?.requestId &&
-        pending.threadId === rec?.threadId
-      )
+      if (pending.rpcId === rec?.requestId && pending.threadId === rec?.threadId)
         pending.resolve("cancelled");
     }
     return;
@@ -954,9 +880,7 @@ function handleNotification(
   // subagent — mirror it onto the row that spawned them.
   const threadId =
     stringField(rec, "threadId") ??
-    (method === "thread/started"
-      ? stringField(asRecord(rec?.thread), "id")
-      : undefined);
+    (method === "thread/started" ? stringField(asRecord(rec?.thread), "id") : undefined);
   if (threadId && threadId !== live.threadId) {
     return handleSubagentNotification(live, threadId, method, params);
   }
@@ -966,19 +890,14 @@ function handleNotification(
   // UI uses for busy / stop / "Working for".
   const mapped = mapCodexNotification(method, params);
   if (mapped.diagnostic) {
-    console.debug(
-      `[natsu] codex ${live.threadId} ${method}`,
-      mapped.diagnostic,
-    );
+    console.debug(`[natsu] codex ${live.threadId} ${method}`, mapped.diagnostic);
   }
   // Codex describes one spawned agent through more than one item type. The
   // first row to name a child thread owns it; a later item for the same thread
   // would otherwise stand up a second agent that never does anything.
   const duplicate = bindSubagentThreads(live, method, rec);
   const snapshot = method === "item/completed";
-  const itemId = snapshot
-    ? stringField(asRecord(rec?.item), "id")
-    : stringField(rec, "itemId");
+  const itemId = snapshot ? stringField(asRecord(rec?.item), "id") : stringField(rec, "itemId");
   let pending: Promise<void> | undefined;
   for (const event of mapped.events) {
     if (duplicate && duplicateAgentRow(event)) continue;
@@ -1022,8 +941,7 @@ function handleNotification(
     const backlog = live.pendingSubagent.get(childId);
     live.pendingSubagent.delete(childId);
     for (const pendingStep of backlog ?? []) {
-      const emit = () =>
-        emitSubagentSteps(live, owner, pendingStep.method, pendingStep.params);
+      const emit = () => emitSubagentSteps(live, owner, pendingStep.method, pendingStep.params);
       if (replay) {
         replay = replay.then(emit);
       } else {
@@ -1061,21 +979,13 @@ function handleNotification(
   return afterImages();
 }
 
-function showCodexAsyncQuestion(
-  live: Live,
-  rec: Record<string, unknown> | null,
-): void {
+function showCodexAsyncQuestion(live: Live, rec: Record<string, unknown> | null): void {
   const item = asRecord(rec?.item);
   const itemId = stringField(item, "id");
   const turnId = stringField(rec, "turnId") ?? live.activeTurnId;
-  if (
-    !itemId ||
-    !turnId ||
-    turnId !== live.activeTurnId ||
-    live.emittedAsyncQuestions.has(itemId)
-  )
+  if (!itemId || !turnId || turnId !== live.activeTurnId || live.emittedAsyncQuestions.has(itemId))
     return;
-  let questions;
+  let questions: ReturnType<typeof codexAsyncQuestions>;
   try {
     questions = codexAsyncQuestions(item);
   } catch (error) {
@@ -1114,11 +1024,7 @@ function showCodexAsyncQuestion(
       type: "question.resolved",
       requestId: uiId,
       decision:
-        reply === "cancelled"
-          ? "cancelled"
-          : reply.kind === "answered"
-            ? "answered"
-            : "skipped",
+        reply === "cancelled" ? "cancelled" : reply.kind === "answered" ? "answered" : "skipped",
     });
     showNextQuestion(live);
   });
@@ -1134,11 +1040,7 @@ async function materializeGeneratedImage(
       data: event.data,
       name: event.name,
     });
-    if (
-      live.cancelled ||
-      live.muteUpdates ||
-      turnGeneration !== live.turnGeneration
-    ) {
+    if (live.cancelled || live.muteUpdates || turnGeneration !== live.turnGeneration) {
       void deleteGeneratedImages([asset.path]).catch(() => undefined);
       return;
     }
@@ -1152,11 +1054,7 @@ async function materializeGeneratedImage(
       ...(event.alt ? { alt: event.alt } : {}),
     });
   } catch (cause) {
-    if (
-      live.cancelled ||
-      live.muteUpdates ||
-      turnGeneration !== live.turnGeneration
-    ) {
+    if (live.cancelled || live.muteUpdates || turnGeneration !== live.turnGeneration) {
       return;
     }
     live.onEvent({
@@ -1214,9 +1112,7 @@ function bindSubagentThreads(
   }
   const callId = stringField(item, "id");
   if (!callId) return false;
-  const children = codexSubagentThreadIds(item).filter(
-    (childId) => childId !== live.threadId,
-  );
+  const children = codexSubagentThreadIds(item).filter((childId) => childId !== live.threadId);
   let claimed = 0;
   for (const childId of children) {
     const owner = live.subagentThreads.get(childId);
@@ -1264,11 +1160,7 @@ function handleSubagentNotification(
     return emitSubagentSteps(live, callId, method, params);
   }
   if (!live.activeTurnId) return;
-  if (
-    method !== "item/started" &&
-    method !== "item/completed" &&
-    method !== "thread/started"
-  )
+  if (method !== "item/started" && method !== "item/completed" && method !== "thread/started")
     return;
   const backlog = live.pendingSubagent.get(threadId) ?? [];
   if (backlog.length >= MAX_PENDING_SUBAGENT) return;
@@ -1314,10 +1206,7 @@ function trackAgentRow(live: Live, event: HarnessEvent): void {
  * spawn call returns immediately; this is the first word on whether the agent
  * it started actually finished.
  */
-function settleSubagentRows(
-  live: Live,
-  rec: Record<string, unknown> | null,
-): void {
+function settleSubagentRows(live: Live, rec: Record<string, unknown> | null): void {
   const item = asRecord(rec?.item);
   if (!item) return;
   for (const state of codexSubagentStates(item)) {
@@ -1360,10 +1249,7 @@ function publishCodexText(
   snapshot: boolean,
   itemId: string | undefined,
 ): void {
-  const emitted =
-    role === "assistant"
-      ? live.emittedAssistantByItem
-      : live.emittedReasoningByItem;
+  const emitted = role === "assistant" ? live.emittedAssistantByItem : live.emittedReasoningByItem;
   // Keep id-less notifications compatible without mixing them into known items.
   const key = itemId ?? "";
   const already = emitted.get(key) ?? "";
@@ -1424,7 +1310,7 @@ async function handleServerRequest(
       await live.rpc.respond(id, { answers: {} });
       return;
     }
-    let questions;
+    let questions: ReturnType<typeof codexQuestions>;
     try {
       questions = codexQuestions(params);
     } catch (error) {
@@ -1462,15 +1348,10 @@ async function handleServerRequest(
       type: "question.resolved",
       requestId: uiId,
       decision:
-        reply === "cancelled"
-          ? "cancelled"
-          : reply.kind === "answered"
-            ? "answered"
-            : "skipped",
+        reply === "cancelled" ? "cancelled" : reply.kind === "answered" ? "answered" : "skipped",
     });
     showNextQuestion(live);
-    if (reply !== "cancelled")
-      await live.rpc.respond(id, codexQuestionResponse(questions, reply));
+    if (reply !== "cancelled") await live.rpc.respond(id, codexQuestionResponse(questions, reply));
     return;
   }
 
@@ -1636,10 +1517,7 @@ function waitApproval(
   });
 }
 
-function autoApproval(
-  runtimeMode: RuntimeMode,
-  kind: CodexApprovalKind,
-): ApprovalDecision | null {
+function autoApproval(runtimeMode: RuntimeMode, kind: CodexApprovalKind): ApprovalDecision | null {
   if (runtimeMode === "supervised") return null;
   if (runtimeMode === "full-access") return "allow";
   if (runtimeMode === "auto") {

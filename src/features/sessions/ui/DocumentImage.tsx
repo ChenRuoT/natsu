@@ -25,11 +25,7 @@ export function ImageAltText({ alt, title }: { alt?: string; title?: string }) {
   const text = alt?.trim();
   if (!text) return null;
   return (
-    <span
-      data-image-alt=""
-      title={title}
-      className="text-[0.92em] italic text-content/45"
-    >
+    <span data-image-alt="" title={title} className="text-[0.92em] italic text-content/45">
       {text}
     </span>
   );
@@ -100,9 +96,7 @@ export function DocumentImage({
           setFailed(true);
           return;
         }
-        const created = URL.createObjectURL(
-          new Blob([bytes], { type: mime }),
-        );
+        const created = URL.createObjectURL(new Blob([bytes], { type: mime }));
         blobRef.current = created;
         setUrl(created);
       },
@@ -128,6 +122,7 @@ export function DocumentImage({
   };
   if (!url) {
     return (
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
       <span
         ref={boxRef}
         data-document-image={path}

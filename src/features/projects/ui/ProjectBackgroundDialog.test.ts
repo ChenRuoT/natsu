@@ -103,9 +103,7 @@ describe("project background dialog", () => {
         }),
       ),
     );
-    const dialog = document.querySelector<HTMLElement>(
-      '[role="dialog"][aria-modal="true"]',
-    )!;
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
     expect(dialog.className).toContain("max-h-[calc(100dvh-32px)]");
     expect(dialog.parentElement?.className).toContain("top-1/2");
     expect(dialog.parentElement?.className).toContain("-translate-y-1/2");
@@ -113,9 +111,7 @@ describe("project background dialog", () => {
     const heading = Array.from(dialog.querySelectorAll("span")).find(
       (node) => node.textContent === "Background effect",
     )!;
-    expect(heading.nextElementSibling?.textContent).toBe(
-      "Shows the original artwork.",
-    );
+    expect(heading.nextElementSibling?.textContent).toBe("Shows the original artwork.");
     expect(
       heading.parentElement?.nextElementSibling?.querySelector(
         '[aria-label="Project background effect: None"]',
@@ -135,15 +131,9 @@ describe("project background dialog", () => {
     ).find((option) => option.textContent?.includes("Dither"))!;
     await act(async () => dither.click());
 
-    expect(trigger.getAttribute("aria-label")).toBe(
-      "Project background effect: Dither",
-    );
-    expect(loadProjectChatBackgroundSettings("/work/alpha")?.effect).toBe(
-      "dither",
-    );
-    expect(loadProjectChatBackgroundSettings("/work/beta")?.effect).toBe(
-      "ascii",
-    );
+    expect(trigger.getAttribute("aria-label")).toBe("Project background effect: Dither");
+    expect(loadProjectChatBackgroundSettings("/work/alpha")?.effect).toBe("dither");
+    expect(loadProjectChatBackgroundSettings("/work/beta")?.effect).toBe("ascii");
   });
 
   it("previews a project Haze background with its own image and visibility", async () => {
@@ -164,18 +154,10 @@ describe("project background dialog", () => {
       ),
     );
 
-    const preview = document.querySelector<HTMLElement>(
-      ".gradient-blur-background",
-    )!;
+    const preview = document.querySelector<HTMLElement>(".gradient-blur-background")!;
     expect(preview.style.opacity).toBe("0.35");
-    expect(preview.style.getPropertyValue("--chat-background-image")).toContain(
-      "alpha.png",
-    );
-    expect(loadProjectChatBackgroundSettings("/work/alpha")?.effect).toBe(
-      "gradient-blur",
-    );
-    expect(
-      document.querySelector('[aria-label="Project background effect: Haze"]'),
-    ).not.toBeNull();
+    expect(preview.style.getPropertyValue("--chat-background-image")).toContain("alpha.png");
+    expect(loadProjectChatBackgroundSettings("/work/alpha")?.effect).toBe("gradient-blur");
+    expect(document.querySelector('[aria-label="Project background effect: Haze"]')).not.toBeNull();
   });
 });

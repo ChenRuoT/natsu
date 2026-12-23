@@ -12,10 +12,7 @@ export type McpSettingsSnapshot = {
 const snapshots = new Map<string, McpSettingsSnapshot>();
 const requests = new Map<string, Promise<McpSettingsSnapshot>>();
 const healthRequests = new Map<string, Promise<void>>();
-const listeners = new Map<
-  string,
-  Set<(snapshot: McpSettingsSnapshot) => void>
->();
+const listeners = new Map<string, Set<(snapshot: McpSettingsSnapshot) => void>>();
 
 export function getCachedMcpSettings(cwd: string) {
   return snapshots.get(cwd);
@@ -36,7 +33,9 @@ export function subscribeMcpSettings(
 
 function publish(cwd: string, snapshot: McpSettingsSnapshot) {
   snapshots.set(cwd, snapshot);
-  listeners.get(cwd)?.forEach((listener) => listener(snapshot));
+  listeners.get(cwd)?.forEach((listener) => {
+    listener(snapshot);
+  });
 }
 
 /** Discovery is shared across settings and pickers; health never delays the list. */
@@ -59,11 +58,7 @@ export function loadMcpSettings(
   }
   const discovery = request;
   return discovery.then((snapshot) => {
-    if (
-      options.claudeHealth !== false &&
-      !snapshot.error &&
-      requests.get(cwd) === discovery
-    ) {
+    if (options.claudeHealth !== false && !snapshot.error && requests.get(cwd) === discovery) {
       loadClaudeHealth(cwd, discovery);
     }
     return snapshots.get(cwd) ?? snapshot;
@@ -83,20 +78,14 @@ async function fetchMcpSettings(cwd: string): Promise<McpSettingsSnapshot> {
   }
 }
 
-function loadClaudeHealth(
-  cwd: string,
-  discovery: Promise<McpSettingsSnapshot>,
-) {
+function loadClaudeHealth(cwd: string, discovery: Promise<McpSettingsSnapshot>) {
   if (healthRequests.has(cwd)) return;
   const request = invoke<string>("claude_mcp_list", { cwd })
     .then((output) => {
       if (requests.get(cwd) !== discovery) return;
       const snapshot = snapshots.get(cwd)!;
       const health = new Map(
-        parseClaudeMcpList(output).map((server) => [
-          server.name,
-          server.status,
-        ]),
+        parseClaudeMcpList(output).map((server) => [server.name, server.status]),
       );
       const servers: McpServerRow[] = snapshot.servers.map((server) => ({
         ...server,
@@ -109,11 +98,7 @@ function loadClaudeHealth(
       }));
       // Claude can supply connections that are not stored in a local config file.
       for (const [name, status] of health) {
-        if (
-          servers.some(
-            (server) => server.provider === "claude" && server.name === name,
-          )
-        )
+        if (servers.some((server) => server.provider === "claude" && server.name === name))
           continue;
         servers.push({
           provider: "claude",

@@ -1,10 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { Block, Session } from "../sessions/model/session";
-import {
-  t as tNow,
-  type MessageKey,
-  type TFunction,
-} from "../../shared/i18n/i18n";
+import { t as tNow, type MessageKey, type TFunction } from "../../shared/i18n/i18n";
 
 /** Extend this union when a renderer and storage support for a new kind exist. */
 export type ArtifactKind = "document" | "html";
@@ -50,9 +46,7 @@ export function getArtifact(id: string): Promise<Artifact | null> {
   return invoke("artifacts_get", { id });
 }
 
-export async function saveArtifact(
-  artifact: ArtifactUpsert,
-): Promise<Artifact> {
+export async function saveArtifact(artifact: ArtifactUpsert): Promise<Artifact> {
   const saved = await invoke<Artifact>("artifacts_upsert", { artifact });
   window.dispatchEvent(new Event(ARTIFACTS_CHANGED_EVENT));
   return saved;
@@ -70,11 +64,7 @@ export function artifactCards(blocks: readonly Block[]): ArtifactCard[] {
 }
 
 /** Retries and edits update the existing reference instead of adding a card. */
-export function recordArtifactCard(
-  session: Session,
-  turnId: string,
-  card: ArtifactCard,
-): Session {
+export function recordArtifactCard(session: Session, turnId: string, card: ArtifactCard): Session {
   return {
     ...session,
     blocks: session.blocks.map((block) =>
@@ -82,9 +72,7 @@ export function recordArtifactCard(
         ? {
             ...block,
             artifactCards: [
-              ...(block.artifactCards ?? []).filter(
-                (entry) => entry.id !== card.id,
-              ),
+              ...(block.artifactCards ?? []).filter((entry) => entry.id !== card.id),
               card,
             ],
           }

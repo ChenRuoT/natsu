@@ -21,10 +21,7 @@ export function ConfirmReset({
   failure: string;
   onConfirm: () => Promise<void>;
   /** The trigger; focus returns to `ref` when the dialog closes. */
-  children: (
-    open: () => void,
-    ref: RefObject<HTMLButtonElement | null>,
-  ) => ReactNode;
+  children: (open: () => void, ref: RefObject<HTMLButtonElement | null>) => ReactNode;
 }) {
   const t = useT();
   const [confirming, setConfirming] = useState(false);

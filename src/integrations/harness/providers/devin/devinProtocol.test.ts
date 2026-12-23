@@ -84,12 +84,11 @@ describe("devin auth helpers", () => {
       allow: ["Exec(python3)"],
       ask: ["exec", DEVIN_ASK_EDITS_RULE],
     });
-    expect(JSON.parse(devinAskEditsConfig(null)).permissions.ask).toEqual([
+    expect(JSON.parse(devinAskEditsConfig(null)).permissions.ask).toEqual([DEVIN_ASK_EDITS_RULE]);
+    expect(JSON.parse(devinAskEditsConfig(JSON.stringify(merged))).permissions.ask).toEqual([
+      "exec",
       DEVIN_ASK_EDITS_RULE,
     ]);
-    expect(
-      JSON.parse(devinAskEditsConfig(JSON.stringify(merged))).permissions.ask,
-    ).toEqual(["exec", DEVIN_ASK_EDITS_RULE]);
     // Fails closed rather than starting Supervised without the rule.
     expect(() => devinAskEditsConfig("{} /* unterminated")).toThrow(/not valid JSON/);
     expect(() => devinAskEditsConfig("[]")).toThrow(/not a JSON object/);
@@ -117,13 +116,13 @@ describe("devin auth helpers", () => {
       deny: ["Write(.env*)"],
       ask: ["exec", DEVIN_ASK_EDITS_RULE],
     });
-    expect(
-      JSON.parse(devinAskEditsConfig("{ // comment\r\n}")).permissions.ask,
-    ).toEqual([DEVIN_ASK_EDITS_RULE]);
+    expect(JSON.parse(devinAskEditsConfig("{ // comment\r\n}")).permissions.ask).toEqual([
+      DEVIN_ASK_EDITS_RULE,
+    ]);
   });
 
   it.each([
-    '{} /* unterminated',
+    "{} /* unterminated",
     '{"a": 1/* a comment cannot join number tokens */2}',
     '{"permissions": {"ask": /* still the wrong type */ "Write(**)"}}',
     '{"permissions": [/* still the wrong type */]}',
@@ -147,14 +146,12 @@ describe("devin auth helpers", () => {
       'api_server_url = "https://server.example"',
     ].join("\n");
     expect(devinApiKeyFromCredentials(toml)).toBe("devin-secret-value");
-    expect(devinApiKeyFromCredentials("api_server_url = \"x\"")).toBeNull();
+    expect(devinApiKeyFromCredentials('api_server_url = "x"')).toBeNull();
     expect(devinApiKeyFromCredentials("windsurf_api_key = ''")).toBeNull();
   });
 
   it("passes the key on the advertised method's _meta", () => {
-    expect(
-      devinAuthMethodId({ authMethods: [{ id: "devin-browser" }] }),
-    ).toBe("devin-browser");
+    expect(devinAuthMethodId({ authMethods: [{ id: "devin-browser" }] })).toBe("devin-browser");
     expect(devinAuthMethodId({})).toBe("devin-browser");
     expect(devinAuthenticateParams("devin-browser", "k")).toEqual({
       methodId: "devin-browser",
@@ -166,11 +163,10 @@ describe("devin auth helpers", () => {
   });
 
   it("adds login help to authentication failures only", () => {
-    expect(devinStartupError(new Error("ACP host has not authenticated")).message)
-      .toContain(DEVIN_AUTH_HELP);
-    expect(devinStartupError(new Error("boom")).message).toBe(
-      "Devin did not start. boom",
+    expect(devinStartupError(new Error("ACP host has not authenticated")).message).toContain(
+      DEVIN_AUTH_HELP,
     );
+    expect(devinStartupError(new Error("boom")).message).toBe("Devin did not start. boom");
   });
 
   it("does not blame the login when a running turn times out", () => {
@@ -178,9 +174,7 @@ describe("devin auth helpers", () => {
       "Devin stopped responding before the turn finished.",
     );
     expect(devinTurnError(new Error("boom")).message).toBe("boom");
-    expect(devinTurnError(new Error("api key expired")).message).toContain(
-      DEVIN_AUTH_HELP,
-    );
+    expect(devinTurnError(new Error("api key expired")).message).toContain(DEVIN_AUTH_HELP);
   });
 });
 
@@ -282,15 +276,19 @@ describe("devin catalog", () => {
   it("maps a model and its settings back to Devin's exact value", () => {
     const families = devinModelFamilies(CHOICES);
     expect(devinModelValue(families, "claude-opus-5-5")).toBe("claude-opus-5-5-medium");
-    expect(devinModelValue(families, "claude-opus-5-5", { effort: "max", fast: "true" }))
-      .toBe("claude-opus-5-5-max-fast");
+    expect(devinModelValue(families, "claude-opus-5-5", { effort: "max", fast: "true" })).toBe(
+      "claude-opus-5-5-max-fast",
+    );
     // No fast variant at this effort: keep the effort, drop the speed.
-    expect(devinModelValue(families, "claude-opus-5-5", { effort: "medium", fast: "true" }))
-      .toBe("claude-opus-5-5-medium");
-    expect(devinModelValue(families, "gpt-6-sol", { effort: "none", fast: "true" }))
-      .toBe("gpt-6-sol-none-priority");
-    expect(devinModelValue(families, "swe-1-7-lightning", { effort: "max" }))
-      .toBe("swe-1-7-lightning");
+    expect(devinModelValue(families, "claude-opus-5-5", { effort: "medium", fast: "true" })).toBe(
+      "claude-opus-5-5-medium",
+    );
+    expect(devinModelValue(families, "gpt-6-sol", { effort: "none", fast: "true" })).toBe(
+      "gpt-6-sol-none-priority",
+    );
+    expect(devinModelValue(families, "swe-1-7-lightning", { effort: "max" })).toBe(
+      "swe-1-7-lightning",
+    );
     expect(devinModelValue(families, "glm-5-2-1m", { effort: "none" })).toBe("glm-5-2-none-1m");
     // Single models and older saved ids pass through untouched.
     expect(devinModelValue(families, "adaptive", { effort: "high" })).toBe("adaptive");
@@ -377,10 +375,7 @@ describe("devin catalog", () => {
     expect(adaptive.settings?.[0]?.id).toBe("effort");
     // A fast variant still pairs into a toggle.
     const swe16 = models.find((model) => model.nativeId === "swe-1-6")!;
-    expect(swe16.settings?.map((setting) => setting.id)).toEqual([
-      "effort",
-      "fast",
-    ]);
+    expect(swe16.settings?.map((setting) => setting.id)).toEqual(["effort", "fast"]);
   });
 
   it("uses each model's own effort levels when the probe read them", () => {
@@ -443,10 +438,7 @@ describe("devin catalog", () => {
     expect(fusion.nativeId).toBe("fusion");
     expect(fusion.name).toBe("Fusion");
     // Each lead is paired at one effort, so there is nothing to choose.
-    expect(fusion.settings?.map((setting) => setting.id)).toEqual([
-      "lead",
-      "sidekick",
-    ]);
+    expect(fusion.settings?.map((setting) => setting.id)).toEqual(["lead", "sidekick"]);
     const [lead, sidekick] = fusion.settings!;
     expect(lead.options).toEqual([
       { value: "claude-fable-5-1", label: "Claude Fable 5.1" },
@@ -461,18 +453,31 @@ describe("devin catalog", () => {
 
   it("offers a fusion effort only when a lead has more than one", () => {
     const families = devinModelFamilies([
-      { value: "fusion-gpt-6-sol-high-sidekick-swe-2-medium", label: "Fusion (GPT-6 Sol High Thinking + SWE-2 Medium)" },
-      { value: "fusion-gpt-6-sol-max-sidekick-swe-2-medium", label: "Fusion (GPT-6 Sol Max Thinking + SWE-2 Medium)" },
+      {
+        value: "fusion-gpt-6-sol-high-sidekick-swe-2-medium",
+        label: "Fusion (GPT-6 Sol High Thinking + SWE-2 Medium)",
+      },
+      {
+        value: "fusion-gpt-6-sol-max-sidekick-swe-2-medium",
+        label: "Fusion (GPT-6 Sol Max Thinking + SWE-2 Medium)",
+      },
     ]);
     const models = modelsFromDevinSession({
       configOptions: [
         {
           id: "model",
-          options: families[0].variants.map((variant) => ({ value: variant.value, name: variant.name })),
+          options: families[0].variants.map((variant) => ({
+            value: variant.value,
+            name: variant.name,
+          })),
         },
       ],
     });
-    expect(models[0].settings?.map((setting) => setting.id)).toEqual(["lead", "effort", "sidekick"]);
+    expect(models[0].settings?.map((setting) => setting.id)).toEqual([
+      "lead",
+      "effort",
+      "sidekick",
+    ]);
     expect(devinModelValue(families, "fusion", { effort: "max" })).toBe(
       "fusion-gpt-6-sol-max-sidekick-swe-2-medium",
     );
@@ -492,15 +497,15 @@ describe("devin catalog", () => {
       "fusion-gpt-6-sol-high-sidekick-swe-2-medium",
     );
     // GPT-6 Sol has no medium variant: keep its real effort.
-    expect(
-      devinModelValue(families, "fusion", { lead: "gpt-6-sol", effort: "medium" }),
-    ).toBe("fusion-gpt-6-sol-high-sidekick-swe-2-medium");
+    expect(devinModelValue(families, "fusion", { lead: "gpt-6-sol", effort: "medium" })).toBe(
+      "fusion-gpt-6-sol-high-sidekick-swe-2-medium",
+    );
     expect(devinModelValue(families, "fusion", { sidekick: "glm-5-2" })).toBe(
       "fusion-claude-fable-5-1-medium-sidekick-glm-5-2",
     );
-    expect(
-      devinModelValue(families, "fusion", { sidekick: "swe-2-high" }),
-    ).toBe("fusion-claude-fable-5-1-medium-sidekick-swe-2-high");
+    expect(devinModelValue(families, "fusion", { sidekick: "swe-2-high" })).toBe(
+      "fusion-claude-fable-5-1-medium-sidekick-swe-2-high",
+    );
     // A lead Devin does not pair falls back to the first fusion entry.
     expect(devinModelValue(families, "fusion", { lead: "kimi-k3" })).toBe(
       "fusion-claude-fable-5-1-medium-sidekick-swe-2-medium",
@@ -560,15 +565,41 @@ describe("devin updates", () => {
       update({
         sessionUpdate: "available_commands_update",
         availableCommands: [
-          { name: "compact", description: "Force compaction", _meta: { "cognition.ai/category": "Session" } },
-          { name: "loop", description: "Loop", input: { hint: "<prompt>" }, _meta: { "cognition.ai/category": "Session" } },
-          { name: "remotion-docs", description: "Docs", _meta: { "cognition.ai/category": "Skills" } },
+          {
+            name: "compact",
+            description: "Force compaction",
+            _meta: { "cognition.ai/category": "Session" },
+          },
+          {
+            name: "loop",
+            description: "Loop",
+            input: { hint: "<prompt>" },
+            _meta: { "cognition.ai/category": "Session" },
+          },
+          {
+            name: "remotion-docs",
+            description: "Docs",
+            _meta: { "cognition.ai/category": "Skills" },
+          },
         ],
       }),
     );
     expect(commands).toEqual([
-      { name: "compact", description: "Force compaction", invocation: "devin:compact", source: "devin", origin: "Session" },
-      { name: "loop", description: "Loop", invocation: "loop", source: "devin", origin: "Session", inputHint: "<prompt>" },
+      {
+        name: "compact",
+        description: "Force compaction",
+        invocation: "devin:compact",
+        source: "devin",
+        origin: "Session",
+      },
+      {
+        name: "loop",
+        description: "Loop",
+        invocation: "loop",
+        source: "devin",
+        origin: "Session",
+        inputHint: "<prompt>",
+      },
     ]);
   });
 

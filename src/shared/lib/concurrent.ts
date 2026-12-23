@@ -5,10 +5,7 @@ export async function forEachConcurrent<T>(
   task: (item: T, index: number) => Promise<void>,
   shouldContinue: () => boolean = () => true,
 ): Promise<void> {
-  const workerCount = Math.min(
-    items.length,
-    Math.max(1, Math.floor(concurrency) || 1),
-  );
+  const workerCount = Math.min(items.length, Math.max(1, Math.floor(concurrency) || 1));
   let nextIndex = 0;
 
   const worker = async () => {

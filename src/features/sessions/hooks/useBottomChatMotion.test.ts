@@ -3,11 +3,7 @@ import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Block } from "../model/session";
-import {
-  followSpring,
-  stepFollowSpring,
-  useBottomChatMotion,
-} from "./useBottomChatMotion";
+import { followSpring, stepFollowSpring, useBottomChatMotion } from "./useBottomChatMotion";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -74,8 +70,7 @@ function Harness({
               element.getBoundingClientRect = () => {
                 const content = element.parentElement!;
                 const offset = Number.parseFloat(
-                  content.style.transform.match(/translateY\((.*)px\)/)?.[1] ??
-                    "0",
+                  content.style.transform.match(/translateY\((.*)px\)/)?.[1] ?? "0",
                 );
                 return {
                   top: (positions.get(block.id) ?? 0) - top + offset,
@@ -143,9 +138,7 @@ function advance(ms: number) {
 }
 
 function offset(content: HTMLElement) {
-  return Number.parseFloat(
-    content.style.transform.match(/translateY\((.*)px\)/)?.[1] ?? "0",
-  );
+  return Number.parseFloat(content.style.transform.match(/translateY\((.*)px\)/)?.[1] ?? "0");
 }
 
 beforeEach(() => {
@@ -184,10 +177,7 @@ beforeEach(() => {
       }
     },
   );
-  originalAnimate = Object.getOwnPropertyDescriptor(
-    HTMLElement.prototype,
-    "animate",
-  );
+  originalAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "animate");
   Object.defineProperty(HTMLElement.prototype, "animate", {
     configurable: true,
     value: function (this: HTMLElement) {
@@ -204,8 +194,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  if (originalAnimate)
-    Object.defineProperty(HTMLElement.prototype, "animate", originalAnimate);
+  if (originalAnimate) Object.defineProperty(HTMLElement.prototype, "animate", originalAnimate);
   else delete (HTMLElement.prototype as { animate?: unknown }).animate;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -238,9 +227,7 @@ describe("bottom chat motion", () => {
     render(blocks, true, false, undefined, true);
     advance(40);
     const visibleTop = top - offset(view.content);
-    act(() =>
-      view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })),
-    );
+    act(() => view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })));
     expect(top).toBeCloseTo(visibleTop);
     expect(following.current).toBe(false);
     expect(view.content.style.transform).toBe("");
@@ -250,33 +237,30 @@ describe("bottom chat motion", () => {
     expect(frames.size).toBe(0);
   });
 
-  it.each(["short", "scrolling"])(
-    "eases growing %s conversations upward",
-    (length) => {
-      positions.set("user", 340);
-      render([{ id: "user", role: "user", text: "Hello" }]);
-      const view = viewport();
-      if (length === "short") positions.set("user", 280);
-      else scrollHeight += 60;
-      view.resize();
-      expect(offset(view.content)).toBe(60);
-      expect(top).toBe(length === "short" ? 0 : 60);
-      advance(40);
-      const moving = offset(view.content);
-      expect(moving).toBeGreaterThan(0);
-      expect(moving).toBeLessThan(60);
+  it.each(["short", "scrolling"])("eases growing %s conversations upward", (length) => {
+    positions.set("user", 340);
+    render([{ id: "user", role: "user", text: "Hello" }]);
+    const view = viewport();
+    if (length === "short") positions.set("user", 280);
+    else scrollHeight += 60;
+    view.resize();
+    expect(offset(view.content)).toBe(60);
+    expect(top).toBe(length === "short" ? 0 : 60);
+    advance(40);
+    const moving = offset(view.content);
+    expect(moving).toBeGreaterThan(0);
+    expect(moving).toBeLessThan(60);
 
-      // A new line extends the in-flight movement, rather than restarting it.
-      if (length === "short") positions.set("user", 250);
-      else scrollHeight += 30;
-      view.resize();
-      expect(offset(view.content)).toBeCloseTo(moving + 30);
-      expect(frames.size).toBe(1);
-      for (let index = 0; index < 12; index++) advance(85);
-      expect(view.content.style.transform).toBe("");
-      expect(frames.size).toBe(0);
-    },
-  );
+    // A new line extends the in-flight movement, rather than restarting it.
+    if (length === "short") positions.set("user", 250);
+    else scrollHeight += 30;
+    view.resize();
+    expect(offset(view.content)).toBeCloseTo(moving + 30);
+    expect(frames.size).toBe(1);
+    for (let index = 0; index < 12; index++) advance(85);
+    expect(view.content.style.transform).toBe("");
+    expect(frames.size).toBe(0);
+  });
 
   it("keeps easing the reply's last lines after it finishes", () => {
     const blocks: Block[] = [{ id: "user", role: "user", text: "Hello" }];
@@ -310,9 +294,7 @@ describe("bottom chat motion", () => {
     view.resize();
     expect(frames.size).toBe(1);
     following.current = false;
-    act(() =>
-      view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -30 })),
-    );
+    act(() => view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -30 })));
     expect(top).toBe(0);
     top = 60;
     scrollHeight = 550;
@@ -328,10 +310,7 @@ describe("bottom chat motion", () => {
     positions.set("user", 900);
     render([{ id: "user", role: "user", text: "Hello" }]);
     const view = viewport();
-    const anchorRect = vi.spyOn(
-      view.content.lastElementChild!,
-      "getBoundingClientRect",
-    );
+    const anchorRect = vi.spyOn(view.content.lastElementChild!, "getBoundingClientRect");
     const scrollerRect = vi.spyOn(view.scroller, "getBoundingClientRect");
     scrollWrites = [];
     scrollAdjustments = [];
@@ -363,10 +342,7 @@ describe("bottom chat motion", () => {
     advance(40);
     const moving = offset(view.content);
     const visibleTop = top - moving;
-    const anchorRect = vi.spyOn(
-      view.content.lastElementChild!,
-      "getBoundingClientRect",
-    );
+    const anchorRect = vi.spyOn(view.content.lastElementChild!, "getBoundingClientRect");
     scrollWrites = [];
     scrollAdjustments = [];
 
@@ -393,9 +369,7 @@ describe("bottom chat motion", () => {
     positions.set("user", 900);
     render(history);
     const view = viewport();
-    act(() =>
-      view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })),
-    );
+    act(() => view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })));
     top = 300;
     const scrollerRect = vi.spyOn(view.scroller, "getBoundingClientRect");
     scrollWrites = [];
@@ -423,9 +397,7 @@ describe("bottom chat motion", () => {
     positions.set("user", 900);
     render(blocks);
     const view = viewport();
-    act(() =>
-      view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })),
-    );
+    act(() => view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })));
     top = 300;
     act(() => view.scroller.dispatchEvent(new Event("scroll")));
     view.resize();
@@ -447,9 +419,7 @@ describe("bottom chat motion", () => {
     positions.set("user", 900);
     render(blocks);
     const view = viewport();
-    act(() =>
-      view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })),
-    );
+    act(() => view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })));
     top = 300;
     scrollHeight = 1100;
     view.resize();
@@ -475,20 +445,13 @@ describe("bottom chat motion", () => {
     render(history);
     viewport();
     expect(entrances).toHaveLength(0);
-    const sent: Block[] = [
-      ...history,
-      { id: "new", role: "user", text: "Hello" },
-    ];
+    const sent: Block[] = [...history, { id: "new", role: "user", text: "Hello" }];
     render(sent);
     render([...sent, { id: "reply", role: "assistant", text: "One" }]);
     render([...sent, { id: "reply", role: "assistant", text: "One two" }]);
-    expect(entrances.map(({ message }) => message.dataset.chatMessage)).toEqual(
-      ["new", "reply"],
-    );
+    expect(entrances.map(({ message }) => message.dataset.chatMessage)).toEqual(["new", "reply"]);
     render(sent, false);
-    expect(
-      entrances.every(({ cancel }) => cancel.mock.calls.length === 1),
-    ).toBe(true);
+    expect(entrances.every(({ cancel }) => cancel.mock.calls.length === 1)).toBe(true);
     render(sent);
     expect(entrances).toHaveLength(2);
   });
@@ -523,9 +486,7 @@ describe("bottom chat motion", () => {
       true,
       new Set(history.map((block) => block.id)),
     );
-    expect(entrances.map(({ message }) => message.dataset.chatMessage)).toEqual(
-      ["reply"],
-    );
+    expect(entrances.map(({ message }) => message.dataset.chatMessage)).toEqual(["reply"]);
   });
 });
 

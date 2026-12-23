@@ -16,8 +16,7 @@ export const skillsZh: Record<keyof typeof skills, string> = {
   "settings.skills.addTitle": "创建一个可编辑的入门 SKILL.md",
   "settings.skills.closeButton": "关闭",
   "settings.skills.loading": "正在加载 Skill…",
-  "settings.skills.emptyHint":
-    "还没有 Skill。点击“添加 Skill”可创建入门 SKILL.md。",
+  "settings.skills.emptyHint": "还没有 Skill。点击“添加 Skill”可创建入门 SKILL.md。",
   "settings.skills.noMatches": "没有匹配的 Skill",
   "settings.skills.previewNameTitle": "预览 {name}",
   "settings.skills.scopePersonal": "个人",

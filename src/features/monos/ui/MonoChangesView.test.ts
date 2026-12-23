@@ -60,16 +60,10 @@ import {
   type GitFileLocation,
 } from "../../../platform/tauri/fs";
 import { generateCommitMessage } from "../../../integrations/harness";
-import {
-  keepSessionChanges,
-  sessionCheckpointStatus,
-} from "../../sessions/model/checkpoint";
+import { keepSessionChanges, sessionCheckpointStatus } from "../../sessions/model/checkpoint";
 
 /** Locate the attached projects' folders, then the session's files. */
-function locateAs(
-  files: (GitFileLocation | null)[],
-  attached: (GitFileLocation | null)[] = [],
-) {
+function locateAs(files: (GitFileLocation | null)[], attached: (GitFileLocation | null)[] = []) {
   vi.mocked(gitLocateFiles).mockResolvedValue([...attached, ...files]);
 }
 
@@ -94,13 +88,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  const paths = [
-    "a/same.txt",
-    "a/extra.txt",
-    "b/same.txt",
-    "b/reverted.txt",
-    "outside.txt",
-  ];
+  const paths = ["a/same.txt", "a/extra.txt", "b/same.txt", "b/reverted.txt", "outside.txt"];
   vi.mocked(sessionCheckpointStatus).mockResolvedValue({
     files: paths.map((relative) => ({
       path: `/home/${relative}`,
@@ -186,18 +174,16 @@ async function click(button: HTMLButtonElement | null) {
 }
 
 async function switchRepo(name: "a" | "b") {
-  await click(
-    container.querySelector(`[role="tab"][data-mono-project="/home/${name}"]`),
-  );
+  await click(container.querySelector(`[role="tab"][data-mono-project="/home/${name}"]`));
 }
 
 async function message(value: string) {
   await act(async () => {
     const field = active().querySelector("textarea")!;
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!.call(field, value);
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      field,
+      value,
+    );
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
@@ -216,16 +202,12 @@ it("preserves repo drafts and stages, commits and pushes only in the chosen repo
   expect(active().querySelector("textarea")!.value).toBe("Draft B");
   await click(active().querySelector('[aria-label="Commit options"]'));
   await click(
-    Array.from(
-      active().querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ).find((button) => button.textContent === "Commit & Push")!,
+    Array.from(active().querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+      (button) => button.textContent === "Commit & Push",
+    )!,
   );
   expect(gitCommit).toHaveBeenCalledExactlyOnceWith("/home/b", "Draft B", false);
-  expect(keepSessionChanges).toHaveBeenCalledExactlyOnceWith(
-    session,
-    "/home",
-    "b/same.txt",
-  );
+  expect(keepSessionChanges).toHaveBeenCalledExactlyOnceWith(session, "/home", "b/same.txt");
   expect(gitPush).toHaveBeenCalledExactlyOnceWith("/home/b");
   await switchRepo("a");
   expect(active().querySelector("textarea")!.value).toBe("Draft A");
@@ -236,9 +218,7 @@ it("lists the Git index's staged and unstaged files", async () => {
   const sections = [...active().querySelectorAll("li")].map((item) =>
     item.querySelector("[title]")?.getAttribute("title"),
   );
-  expect(sections).toEqual(
-    expect.arrayContaining(["other.txt", "same.txt", "extra.txt"]),
-  );
+  expect(sections).toEqual(expect.arrayContaining(["other.txt", "same.txt", "extra.txt"]));
   expect(active().textContent).toContain("Staged Changes");
   expect(
     active()
@@ -276,29 +256,19 @@ it("lists every project as a tab, the open one selected", async () => {
       '[role="tablist"][aria-label="Projects"] [role="tab"]',
     ),
   ];
-  expect(tabs.map((tab) => tab.getAttribute("data-mono-project"))).toEqual([
-    "/home/a",
-    "/home/b",
-  ]);
-  expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual([
-    "true",
-    "false",
-  ]);
+  expect(tabs.map((tab) => tab.getAttribute("data-mono-project"))).toEqual(["/home/a", "/home/b"]);
+  expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual(["true", "false"]);
   await switchRepo("b");
   expect(tabs[1].getAttribute("aria-selected")).toBe("true");
-  expect(
-    active().querySelector("[data-mono-commit]")!.getAttribute("data-mono-commit"),
-  ).toBe("/home/b");
+  expect(active().querySelector("[data-mono-commit]")!.getAttribute("data-mono-commit")).toBe(
+    "/home/b",
+  );
 });
 
 it("shows repository discovery failures", async () => {
-  vi.mocked(gitLocateFiles).mockRejectedValueOnce(
-    new Error("Discovery failed"),
-  );
+  vi.mocked(gitLocateFiles).mockRejectedValueOnce(new Error("Discovery failed"));
   await render();
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Discovery failed",
-  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Discovery failed");
   expect(gitCommit).not.toHaveBeenCalled();
 });
 
@@ -327,22 +297,15 @@ it("groups a worktree under its project and switches checkouts from the chevron"
       '[role="tablist"][aria-label="Projects"] [role="tab"]',
     ),
   ];
-  expect(tabs.map((tab) => tab.getAttribute("data-mono-project"))).toEqual([
-    "/home/a",
-  ]);
+  expect(tabs.map((tab) => tab.getAttribute("data-mono-project"))).toEqual(["/home/a"]);
   expect(tabs[0].textContent).toContain("3");
   await click(container.querySelector('[role="tablist"] [aria-haspopup="listbox"]'));
-  const options = [
-    ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-  ];
-  expect(options.map((option) => option.title)).toEqual([
-    "/home/a",
-    "/home/a-wt",
-  ]);
+  const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+  expect(options.map((option) => option.title)).toEqual(["/home/a", "/home/a-wt"]);
   await click(options[1]);
-  expect(
-    active().querySelector("[data-mono-commit]")!.getAttribute("data-mono-commit"),
-  ).toBe("/home/a-wt");
+  expect(active().querySelector("[data-mono-commit]")!.getAttribute("data-mono-commit")).toBe(
+    "/home/a-wt",
+  );
 });
 
 it("reopens a session on its cached changes while they refresh", async () => {
@@ -362,19 +325,16 @@ it("reopens a session on its cached changes while they refresh", async () => {
 
 it("offers the Mono's projects before the work changes anything", async () => {
   vi.mocked(sessionCheckpointStatus).mockResolvedValue({ files: [] });
-  locateAs(
-    [],
-    [{ root: "/home/a", relative: ".natsu-probe" }, null],
-  );
+  locateAs([], [{ root: "/home/a", relative: ".natsu-probe" }, null]);
   await render(["/home/a", "/home/not-git"]);
   expect(
     [...container.querySelectorAll('[role="tab"]')].map((tab) =>
       tab.getAttribute("data-mono-project"),
     ),
   ).toEqual(["/home/a"]);
-  expect(
-    active().querySelector("[data-mono-commit]")!.getAttribute("data-mono-commit"),
-  ).toBe("/home/a");
+  expect(active().querySelector("[data-mono-commit]")!.getAttribute("data-mono-commit")).toBe(
+    "/home/a",
+  );
   expect(active().querySelector("textarea")).not.toBeNull();
 });
 
@@ -383,8 +343,6 @@ it("shows an empty state when the Mono has no projects", async () => {
   locateAs([]);
   await render();
   expect(container.querySelector("textarea")).toBeNull();
-  expect(container.textContent).toContain(
-    "Give Mono a project to work on",
-  );
+  expect(container.textContent).toContain("Give Mono a project to work on");
   expect(gitDiffIndex).not.toHaveBeenCalled();
 });

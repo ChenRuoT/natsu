@@ -1,10 +1,4 @@
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useT } from "../i18n/i18n";
 import { ChevronLeft, ChevronRight, Clock } from "./icons";
 
@@ -16,9 +10,7 @@ export function toLocalDateTime(date: Date): string {
 export function parseLocalDateTime(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) && toLocalDateTime(date) === value
-    ? date
-    : null;
+  return Number.isFinite(date.getTime()) && toLocalDateTime(date) === value ? date : null;
 }
 
 type Props = {
@@ -33,11 +25,7 @@ function dateKey(date: Date): string {
 }
 
 function shiftMonth(date: Date, amount: number): Date {
-  const lastDay = new Date(
-    date.getFullYear(),
-    date.getMonth() + amount + 1,
-    0,
-  ).getDate();
+  const lastDay = new Date(date.getFullYear(), date.getMonth() + amount + 1, 0).getDate();
   return new Date(
     date.getFullYear(),
     date.getMonth() + amount,
@@ -46,12 +34,7 @@ function shiftMonth(date: Date, amount: number): Date {
   );
 }
 
-export function DateTimePicker({
-  value,
-  onChange,
-  minDate,
-  autoFocus = false,
-}: Props) {
+export function DateTimePicker({ value, onChange, minDate, autoFocus = false }: Props) {
   const t = useT();
   const today = new Date(Date.now());
   const selected = parseLocalDateTime(`${value.slice(0, 10)}T12:00`) ?? today;
@@ -65,8 +48,7 @@ export function DateTimePicker({
   const shouldFocus = useRef(autoFocus);
   const minimumTime = minimum?.getTime();
   useLayoutEffect(() => {
-    if (minimumTime === undefined || focusedDate.getTime() >= minimumTime)
-      return;
+    if (minimumTime === undefined || focusedDate.getTime() >= minimumTime) return;
     shouldFocus.current = !!gridRef.current?.contains(document.activeElement);
     const next = new Date(minimumTime);
     setFocusedDate(next);
@@ -75,14 +57,11 @@ export function DateTimePicker({
   useLayoutEffect(() => {
     if (!shouldFocus.current) return;
     shouldFocus.current = false;
-    gridRef.current
-      ?.querySelector<HTMLButtonElement>('button[tabindex="0"]')
-      ?.focus();
+    gridRef.current?.querySelector<HTMLButtonElement>('button[tabindex="0"]')?.focus();
   }, [focusedDate, month]);
   const previousDisabled =
     !!minimum &&
-    month.getFullYear() * 12 + month.getMonth() <=
-      minimum.getFullYear() * 12 + minimum.getMonth();
+    month.getFullYear() * 12 + month.getMonth() <= minimum.getFullYear() * 12 + minimum.getMonth();
   const monthLabel = month.toLocaleDateString(undefined, { month: "long" });
   const headingId = useId();
   const timeId = useId();
@@ -99,10 +78,7 @@ export function DateTimePicker({
     setFocusedDate(date);
     onChange(`${dateKey(date)}T${time}`);
   };
-  const onDayKeyDown = (
-    event: KeyboardEvent<HTMLButtonElement>,
-    date: Date,
-  ) => {
+  const onDayKeyDown = (event: KeyboardEvent<HTMLButtonElement>, date: Date) => {
     const dayOffset = (date.getDay() + 6) % 7;
     const offsets: Record<string, number> = {
       ArrowLeft: -1,
@@ -122,32 +98,20 @@ export function DateTimePicker({
     if (event.key === "PageUp" || event.key === "PageDown") {
       next = shiftMonth(date, event.key === "PageUp" ? -1 : 1);
     } else if (event.key in offsets) {
-      next = new Date(
-        date.getFullYear(),
-        date.getMonth(),
-        date.getDate() + offsets[event.key],
-        12,
-      );
+      next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + offsets[event.key], 12);
     } else return;
     event.preventDefault();
     event.stopPropagation();
     navigate(next, true);
   };
   const offset = (month.getDay() + 6) % 7;
-  const count = new Date(
-    month.getFullYear(),
-    month.getMonth() + 1,
-    0,
-  ).getDate();
-  const cells = Array.from(
-    { length: Math.ceil((offset + count) / 7) * 7 },
-    (_, i) => {
-      const number = i - offset + 1;
-      return number > 0 && number <= count
-        ? new Date(month.getFullYear(), month.getMonth(), number, 12)
-        : null;
-    },
-  );
+  const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const cells = Array.from({ length: Math.ceil((offset + count) / 7) * 7 }, (_, i) => {
+    const number = i - offset + 1;
+    return number > 0 && number <= count
+      ? new Date(month.getFullYear(), month.getMonth(), number, 12)
+      : null;
+  });
   const weekdayLabels = [
     t("ui.dateTimePicker.weekdayMon"),
     t("ui.dateTimePicker.weekdayTue"),
@@ -166,9 +130,7 @@ export function DateTimePicker({
           className="flex items-baseline gap-1.5 text-xs font-medium text-content/90"
         >
           {monthLabel}{" "}
-          <span className="font-normal tabular-nums text-content/40">
-            {month.getFullYear()}
-          </span>
+          <span className="font-normal tabular-nums text-content/40">{month.getFullYear()}</span>
         </span>
         <div className="flex gap-0.5">
           <button
@@ -190,9 +152,14 @@ export function DateTimePicker({
           </button>
         </div>
       </div>
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div ref={gridRef} role="grid" aria-labelledby={headingId}>
+        {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
+        {/** biome-ignore lint/a11y/useFocusableInteractive: baseline: pre-existing violation before Biome adoption */}
         <div role="row" className="grid grid-cols-7">
           {weekdayLabels.map((label) => (
+            // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
+            // biome-ignore lint/a11y/useFocusableInteractive: baseline: pre-existing violation before Biome adoption
             <span
               key={label}
               role="columnheader"
@@ -203,10 +170,16 @@ export function DateTimePicker({
           ))}
         </div>
         {Array.from({ length: cells.length / 7 }, (_, week) => (
+          // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
+          // biome-ignore lint/a11y/useFocusableInteractive: baseline: pre-existing violation before Biome adoption
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           <div role="row" key={week} className="grid grid-cols-7 py-0.5">
             {cells.slice(week * 7, week * 7 + 7).map((date, column) => (
+              // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
+              // biome-ignore lint/a11y/useFocusableInteractive: baseline: pre-existing violation before Biome adoption
               <div
                 role="gridcell"
+                // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
                 key={column}
                 className="flex justify-center"
                 aria-selected={date ? dateKey(date) === selectedKey : undefined}
@@ -221,10 +194,8 @@ export function DateTimePicker({
                       dateStyle: "full",
                     })}
                     disabled={!!minimum && date < minimum}
-                    aria-current={
-                      dateKey(date) === dateKey(today) ? "date" : undefined
-                    }
-                className={`relative size-8 rounded text-xs tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:text-content/20 ${dateKey(date) === selectedKey ? "bg-selection-hover font-medium text-content ring-1 ring-inset ring-content/20" : "text-content/70 hover:bg-content/5 hover:text-content"}`}
+                    aria-current={dateKey(date) === dateKey(today) ? "date" : undefined}
+                    className={`relative size-8 rounded text-xs tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:text-content/20 ${dateKey(date) === selectedKey ? "bg-selection-hover font-medium text-content ring-1 ring-inset ring-content/20" : "text-content/70 hover:bg-content/5 hover:text-content"}`}
                     onClick={() => pick(date)}
                   >
                     {date.getDate()}
@@ -243,14 +214,8 @@ export function DateTimePicker({
       </div>
       <div className="mt-3 flex items-center justify-between gap-3 border-t border-stroke px-1 pt-3">
         <div>
-          <label
-            htmlFor={timeId}
-            className="flex items-center gap-1.5 text-xs text-content/70"
-          >
-            <Clock
-              className="size-3 shrink-0 text-content/40"
-              aria-hidden="true"
-            />
+          <label htmlFor={timeId} className="flex items-center gap-1.5 text-xs text-content/70">
+            <Clock className="size-3 shrink-0 text-content/40" aria-hidden="true" />
             {t("ui.dateTimePicker.time")}
           </label>
           <p id={timeHintId} className="mt-0.5 text-[10px] text-content/40">
@@ -266,9 +231,7 @@ export function DateTimePicker({
             spellCheck={false}
             placeholder="HH:mm"
             value={time}
-            onChange={(event) =>
-              onChange(`${dateKey(selected)}T${event.target.value}`)
-            }
+            onChange={(event) => onChange(`${dateKey(selected)}T${event.target.value}`)}
             className="w-full bg-transparent px-2 py-1.5 text-center font-mono text-xs tabular-nums text-content outline-none placeholder:text-content/30"
           />
         </div>

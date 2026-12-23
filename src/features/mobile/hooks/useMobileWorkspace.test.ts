@@ -52,6 +52,7 @@ describe("new mobile session publication", () => {
         params: { text: "Hello" },
       },
     });
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Probe() {
     useMobileWorkspace({ sessions: [], command });
     return null;
@@ -64,12 +65,10 @@ describe("new mobile session publication", () => {
     desktop.invoke.mockImplementation(async (method: string) =>
       method === "mobile_status" ? { enabled: false } : undefined,
     );
-    desktop.listen.mockImplementation(
-      async (event: string, handler: typeof request) => {
-        if (event === "natsu-mobile-request") request = handler;
-        return () => {};
-      },
-    );
+    desktop.listen.mockImplementation(async (event: string, handler: typeof request) => {
+      if (event === "natsu-mobile-request") request = handler;
+      return () => {};
+    });
     root = createRoot(document.createElement("div"));
   });
   afterEach(() => {
@@ -109,9 +108,9 @@ describe("new mobile session publication", () => {
     expect(desktop.invoke).toHaveBeenCalledWith("mobile_publish", {
       catalog: catalog("new"),
     });
-    expect(
-      desktop.invoke.mock.calls.filter(([method]) => method === "mobile_reply"),
-    ).toHaveLength(0);
+    expect(desktop.invoke.mock.calls.filter(([method]) => method === "mobile_reply")).toHaveLength(
+      0,
+    );
 
     published.resolve();
     await flush();
@@ -132,18 +131,16 @@ describe("new mobile session publication", () => {
     send();
     await flush();
     expect(desktop.catalog).toHaveBeenCalledTimes(1);
-    expect(
-      desktop.invoke.mock.calls.filter(([method]) => method === "mobile_reply"),
-    ).toHaveLength(0);
+    expect(desktop.invoke.mock.calls.filter(([method]) => method === "mobile_reply")).toHaveLength(
+      0,
+    );
 
     older.resolve(catalog("old"));
     await flush();
     const publications = desktop.invoke.mock.calls.filter(
       ([method]) => method === "mobile_publish",
     );
-    expect(
-      publications.map(([, params]) => params.catalog.sessions[0].id),
-    ).toEqual(["old", "new"]);
+    expect(publications.map(([, params]) => params.catalog.sessions[0].id)).toEqual(["old", "new"]);
     expect(desktop.invoke).toHaveBeenLastCalledWith("mobile_reply", {
       id: "request",
       response: { ok: true, result: { sessionId: "new" } },
@@ -154,8 +151,7 @@ describe("new mobile session publication", () => {
     let publications = 0;
     desktop.invoke.mockImplementation(async (method: string) => {
       if (method === "mobile_status") return { enabled: false };
-      if (method === "mobile_publish" && ++publications === 1)
-        throw new Error("Publish failed");
+      if (method === "mobile_publish" && ++publications === 1) throw new Error("Publish failed");
     });
     act(() => root.render(createElement(Probe)));
     send("first");

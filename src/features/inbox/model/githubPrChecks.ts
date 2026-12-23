@@ -1,12 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import {
-  t as tNow,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 
-export type GithubPrCheckState =
-  "pass" | "fail" | "pending" | "skipping" | "cancel" | "unknown";
+export type GithubPrCheckState = "pass" | "fail" | "pending" | "skipping" | "cancel" | "unknown";
 
 export type GithubPrCheck = {
   name: string;
@@ -33,23 +28,15 @@ export type GithubCheckDetails = {
   notice: string | null;
 };
 
-export function githubActionsJobId(
-  url: string | null,
-  repo: string,
-): string | null {
+export function githubActionsJobId(url: string | null, repo: string): string | null {
   if (!url) return null;
   try {
     const parsed = new URL(url);
     if (parsed.origin !== "https://github.com") return null;
     const prefix = `/${repo}/`;
-    if (!parsed.pathname.toLowerCase().startsWith(prefix.toLowerCase()))
-      return null;
+    if (!parsed.pathname.toLowerCase().startsWith(prefix.toLowerCase())) return null;
     const path = parsed.pathname.slice(prefix.length);
-    return (
-      /^(?:actions\/runs\/\d+\/job|runs\/\d+\/jobs)\/([1-9]\d*)\/?$/.exec(
-        path,
-      )?.[1] ?? null
-    );
+    return /^(?:actions\/runs\/\d+\/job|runs\/\d+\/jobs)\/([1-9]\d*)\/?$/.exec(path)?.[1] ?? null;
   } catch {
     return null;
   }
@@ -90,19 +77,14 @@ const CHECK_STATE_LABEL_KEYS: Record<GithubPrCheckState, MessageKey> = {
   skipping: "inbox.checkState.skipped",
 };
 
-export function checkStateLabel(
-  state: GithubPrCheckState,
-  t: TFunction = tNow,
-): string {
+export function checkStateLabel(state: GithubPrCheckState, t: TFunction = tNow): string {
   const label = t(CHECK_STATE_LABEL_KEYS[state]);
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 /** Group checks by outcome; the sort is stable so each group keeps its arrival order. */
 export function sortChecks(checks: readonly GithubPrCheck[]): GithubPrCheck[] {
-  return [...checks].sort(
-    (a, b) => CHECK_STATES.indexOf(a.state) - CHECK_STATES.indexOf(b.state),
-  );
+  return [...checks].sort((a, b) => CHECK_STATES.indexOf(a.state) - CHECK_STATES.indexOf(b.state));
 }
 
 export function countChecks(
@@ -171,8 +153,7 @@ export function summarizePrChecks(
   }
   const checks = input.checks ?? [];
   const counts = countChecks(checks);
-  const description =
-    describeCheckCounts(counts, t) ?? t("inbox.checkState.noChecks");
+  const description = describeCheckCounts(counts, t) ?? t("inbox.checkState.noChecks");
   if (counts.fail > 0) {
     return { kind: "fail", failed: counts.fail, description };
   }
@@ -190,10 +171,7 @@ export function summarizePrChecks(
 }
 
 /** Duration only exists when both stamps parse and complete at or after start. */
-export function checkDuration(
-  startedAt: string | null,
-  completedAt: string | null,
-): string | null {
+export function checkDuration(startedAt: string | null, completedAt: string | null): string | null {
   if (!startedAt || !completedAt) return null;
   const start = Date.parse(startedAt);
   const end = Date.parse(completedAt);

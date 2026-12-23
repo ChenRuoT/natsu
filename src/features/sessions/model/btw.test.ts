@@ -87,9 +87,7 @@ describe("consumeBtwPrefix", () => {
   it("commits once whitespace follows the command", () => {
     expect(consumeBtwPrefix("/btw")).toBeNull();
     expect(consumeBtwPrefix("/btw ")).toBe("");
-    expect(consumeBtwPrefix(" /BTW  why is this slow?")).toBe(
-      "why is this slow?",
-    );
+    expect(consumeBtwPrefix(" /BTW  why is this slow?")).toBe("why is this slow?");
   });
 
   it("ignores other commands and mid-text mentions", () => {
@@ -161,18 +159,14 @@ describe("btwTurnHarness", () => {
 
 describe("resolveBtwHarness", () => {
   it("falls back to a stored thread harness after a handoff", () => {
-    expect(resolveBtwHarness("fx", [thread({ harness: "claude" })])).toBe(
-      "claude",
-    );
+    expect(resolveBtwHarness("fx", [thread({ harness: "claude" })])).toBe("claude");
   });
 });
 
 describe("sessionHasBtwThreads", () => {
   it("detects persisted side threads", () => {
     expect(
-      sessionHasBtwThreads([
-        { id: "u1", role: "user", text: "hi", btwThreads: [thread()] },
-      ]),
+      sessionHasBtwThreads([{ id: "u1", role: "user", text: "hi", btwThreads: [thread()] }]),
     ).toBe(true);
   });
 });
@@ -387,11 +381,7 @@ describe("serializeBtwSnapshot", () => {
     const blocks: Block[] = [
       block("old", "user", "old context"),
       ...Array.from({ length: 9 }, (_, index) =>
-        block(
-          `assistant-${index}`,
-          "assistant",
-          "m".repeat(BTW_MAX_BLOCK_CHARS + 100),
-        ),
+        block(`assistant-${index}`, "assistant", "m".repeat(BTW_MAX_BLOCK_CHARS + 100)),
       ),
       block("user-1", "user", "latest context"),
     ];
@@ -428,14 +418,10 @@ describe("buildBtwPrompt", () => {
     });
 
     expect(prompt).toContain("You are answering an isolated, read-only");
-    expect(prompt).toContain(
-      "The main conversation snapshot below is reference context only",
-    );
+    expect(prompt).toContain("The main conversation snapshot below is reference context only");
     expect(prompt).toContain("User: Explain this\n  change.");
     expect(prompt).toContain("Assistant: It changes the parser.");
-    expect(prompt).toContain(
-      "User: What does it affect?\n\nAssistant: The parser.",
-    );
+    expect(prompt).toContain("User: What does it affect?\n\nAssistant: The parser.");
   });
 
   it("uses a placeholder when a thread has no non-empty messages", () => {
@@ -446,9 +432,7 @@ describe("buildBtwPrompt", () => {
       }),
     });
 
-    expect(prompt).toContain(
-      "## By-the-way conversation\n(no side question yet)",
-    );
+    expect(prompt).toContain("## By-the-way conversation\n(no side question yet)");
   });
 });
 

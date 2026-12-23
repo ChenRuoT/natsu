@@ -17,11 +17,7 @@ import {
 } from "../../../../features/sessions/model/attachments";
 import { displayPath } from "../../../../shared/lib/paths";
 import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
-import {
-  composeToolTitle,
-  extractToolPreview,
-  formatAgentType,
-} from "../../core/preview";
+import { composeToolTitle, extractToolPreview, formatAgentType } from "../../core/preview";
 import { formatShellIntent, inferShellIntent } from "../../core/shellIntent";
 import { streamTextDelta } from "../../core/streamText";
 import type { HarnessEvent } from "../../core/types";
@@ -42,12 +38,8 @@ export type CodexThreadConfig = {
  * blocks loopback too. An orchestration lead or a /operator-enabled thread
  * needs the local CLI socket, so its turns enable network access.
  */
-function withNetwork(
-  config: CodexThreadConfig,
-  controlsAgents?: boolean,
-): CodexThreadConfig {
-  if (!controlsAgents || config.sandboxPolicy.type === "dangerFullAccess")
-    return config;
+function withNetwork(config: CodexThreadConfig, controlsAgents?: boolean): CodexThreadConfig {
+  if (!controlsAgents || config.sandboxPolicy.type === "dangerFullAccess") return config;
   return {
     ...config,
     sandboxPolicy: { ...config.sandboxPolicy, networkAccess: true },
@@ -103,10 +95,7 @@ export function buildThreadStartParams(input: {
   model?: string;
   serviceTier?: string;
 }): Record<string, unknown> {
-  const config = runtimeModeToCodexConfig(
-    input.runtimeMode,
-    input.controlsAgents,
-  );
+  const config = runtimeModeToCodexConfig(input.runtimeMode, input.controlsAgents);
   return {
     cwd: input.cwd,
     approvalPolicy: config.approvalPolicy,
@@ -144,10 +133,7 @@ export function buildTurnStartParams(input: {
   serviceTier?: string;
   intent?: TurnIntent;
 }): Record<string, unknown> {
-  const runtimeConfig = runtimeModeToCodexConfig(
-    input.runtimeMode,
-    input.controlsAgents,
-  );
+  const runtimeConfig = runtimeModeToCodexConfig(input.runtimeMode, input.controlsAgents);
   const config: CodexThreadConfig =
     input.intent === "plan"
       ? withNetwork(
@@ -216,9 +202,7 @@ function codexInput(
 }
 
 export function isRecoverableThreadResumeError(error: unknown): boolean {
-  const message = (
-    error instanceof Error ? error.message : String(error)
-  ).toLowerCase();
+  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
   if (!message.includes("thread")) return false;
   return [
     "not found",
@@ -281,9 +265,7 @@ export function codexCommandText(
       .split("/")
       .pop()
       ?.toLowerCase();
-    const posixShell = ["sh", "bash", "zsh", "dash", "ksh"].includes(
-      launcher ?? "",
-    );
+    const posixShell = ["sh", "bash", "zsh", "dash", "ksh"].includes(launcher ?? "");
     const powerShell = ["pwsh", "pwsh.exe", "powershell", "powershell.exe"].includes(
       launcher ?? "",
     );
@@ -294,8 +276,7 @@ export function codexCommandText(
       if (powerShell && /^-(?:file|f)$/i.test(part)) break;
       if (
         (posixShell &&
-          (part.toLowerCase() === "--command" ||
-            /^-[A-Za-z]*c[A-Za-z]*$/.test(part))) ||
+          (part.toLowerCase() === "--command" || /^-[A-Za-z]*c[A-Za-z]*$/.test(part))) ||
         (powerShell && /^-(?:command|c)$/i.test(part)) ||
         (cmd && /^\/c$/i.test(part))
       ) {
@@ -320,18 +301,14 @@ export function codexCommandText(
   return undefined;
 }
 
-function numberField(
-  rec: Record<string, unknown> | null | undefined,
-  key: string,
-): number {
+function numberField(rec: Record<string, unknown> | null | undefined, key: string): number {
   const value = rec?.[key];
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
 export type CodexApprovalKind = "command" | "file-change" | "permissions";
 
-export type CodexApprovalDecisionWire =
-  "accept" | "acceptForSession" | "decline" | "cancel";
+export type CodexApprovalDecisionWire = "accept" | "acceptForSession" | "decline" | "cancel";
 
 export function toCodexApprovalDecision(
   decision: "allow" | "deny",
@@ -363,10 +340,7 @@ export type MappedCodexNotification = {
  * Translate a Codex app-server notification into Natsu HarnessEvents.
  * Unknown methods return empty events (non-fatal).
  */
-export function mapCodexNotification(
-  method: string,
-  params: unknown,
-): MappedCodexNotification {
+export function mapCodexNotification(method: string, params: unknown): MappedCodexNotification {
   const rec = asRecord(params);
   if (!rec) return { events: [] };
 
@@ -477,9 +451,7 @@ export function mapCodexNotification(
   if (method === "error") {
     const errorObj = asRecord(rec.error);
     const message =
-      stringField(errorObj, "message") ??
-      stringField(rec, "message") ??
-      "Codex error";
+      stringField(errorObj, "message") ?? stringField(rec, "message") ?? "Codex error";
     const willRetry = rec.willRetry === true;
     if (willRetry) {
       // Codex owns retrying the request; a status event would persist a row
@@ -499,17 +471,13 @@ export function mapCodexNotification(
 
   if (method === "configWarning" || method === "warning") {
     const message =
-      stringField(rec, "summary") ??
-      stringField(rec, "message") ??
-      stringField(rec, "details");
+      stringField(rec, "summary") ?? stringField(rec, "message") ?? stringField(rec, "details");
     if (!message) return { events: [] };
     // Runtime warnings have no structured code. Match only Codex's known
     // transport fallback notice; configuration and other warnings stay visible.
     if (
       method === "warning" &&
-      /^Falling back from WebSockets to HTTPS transport(?:[.:]|$)/.test(
-        message.trimStart(),
-      )
+      /^Falling back from WebSockets to HTTPS transport(?:[.:]|$)/.test(message.trimStart())
     ) {
       return { events: [], diagnostic: message };
     }
@@ -520,11 +488,7 @@ export function mapCodexNotification(
 }
 
 /** Codex thread items Natsu already renders elsewhere or that are internal metadata. */
-const SILENT_ITEM_TYPES = new Set([
-  "userMessage",
-  "contextCompaction",
-  "enteredReviewMode",
-]);
+const SILENT_ITEM_TYPES = new Set(["userMessage", "contextCompaction", "enteredReviewMode"]);
 
 /**
  * Codex reports both `last` (the most recent request) and `total` (cumulative
@@ -569,10 +533,7 @@ const CODEX_USAGE_KEYS = [
  * with no new request behind it (after compaction, on a usage limit), so `last`
  * is only added when the thread's `total` has moved.
  */
-export function addCodexTurnUsage(
-  spent: CodexTurnUsage,
-  params: unknown,
-): TurnMetrics | null {
+export function addCodexTurnUsage(spent: CodexTurnUsage, params: unknown): TurnMetrics | null {
   const usage = asRecord(asRecord(params)?.tokenUsage);
   const last = asRecord(usage?.last);
   if (!last) return null;
@@ -588,8 +549,7 @@ export function addCodexTurnUsage(
   const cacheReadTokens = numberField(spent.turn, "cachedInputTokens");
   const cacheWriteTokens = numberField(spent.turn, "cacheWriteInputTokens");
   const outputTokens = numberField(spent.turn, "outputTokens");
-  const cacheReported =
-    "cachedInputTokens" in spent.turn || "cacheWriteInputTokens" in spent.turn;
+  const cacheReported = "cachedInputTokens" in spent.turn || "cacheWriteInputTokens" in spent.turn;
   const metrics: TurnMetrics = {
     ...(inputTokens ? { inputTokens } : {}),
     ...(outputTokens ? { outputTokens } : {}),
@@ -597,22 +557,17 @@ export function addCodexTurnUsage(
     ...(cacheWriteTokens ? { cacheWriteTokens } : {}),
     ...(cacheReported && inputTokens > 0
       ? {
-          cacheHitPercent:
-            (cacheReadTokens / (inputTokens + cacheWriteTokens)) * 100,
+          cacheHitPercent: (cacheReadTokens / (inputTokens + cacheWriteTokens)) * 100,
         }
       : {}),
   };
   return Object.keys(metrics).length > 0 ? metrics : null;
 }
 
-function mapTurnTerminal(
-  method: string,
-  rec: Record<string, unknown>,
-): MappedCodexNotification {
+function mapTurnTerminal(method: string, rec: Record<string, unknown>): MappedCodexNotification {
   const turn = asRecord(rec.turn);
   const statusRaw =
-    stringField(turn, "status") ??
-    (method === "turn/aborted" ? "interrupted" : "completed");
+    stringField(turn, "status") ?? (method === "turn/aborted" ? "interrupted" : "completed");
   const errorObj = asRecord(turn?.error);
   const error = stringField(errorObj, "message");
   const status =
@@ -623,10 +578,7 @@ function mapTurnTerminal(
           ? "cancelled"
           : "interrupted"
         : "completed";
-  const events: HarnessEvent[] = [
-    { type: "message.completed" },
-    { type: "reasoning.completed" },
-  ];
+  const events: HarnessEvent[] = [{ type: "message.completed" }, { type: "reasoning.completed" }];
   if (status === "failed" && error) {
     events.push({ type: "session.error", message: error });
   } else if (status === "failed") {
@@ -636,9 +588,7 @@ function mapTurnTerminal(
     events,
     turnCompleted: { status, ...(error ? { error } : {}) },
     activeTurnId: null,
-    ...(status === "failed" && isUsageLimitError(errorObj)
-      ? { usageLimited: true }
-      : {}),
+    ...(status === "failed" && isUsageLimitError(errorObj) ? { usageLimited: true } : {}),
   };
 }
 
@@ -646,10 +596,7 @@ function isUsageLimitError(error: Record<string, unknown> | null): boolean {
   return error?.codexErrorInfo === "usageLimitExceeded";
 }
 
-function mapItemLifecycle(
-  method: string,
-  rec: Record<string, unknown>,
-): MappedCodexNotification {
+function mapItemLifecycle(method: string, rec: Record<string, unknown>): MappedCodexNotification {
   const item = asRecord(rec.item);
   if (!item) return { events: [] };
   const callId = stringField(item, "id") ?? "";
@@ -665,10 +612,7 @@ function mapItemLifecycle(
     const review = stringField(item, "review");
     if (review) {
       return {
-        events: [
-          { type: "message.delta", text: review },
-          { type: "message.completed" },
-        ],
+        events: [{ type: "message.delta", text: review }, { type: "message.completed" }],
       };
     }
     return { events: [] };
@@ -683,10 +627,7 @@ function mapItemLifecycle(
       const text = streamTextDelta(item.text);
       const events: HarnessEvent[] = [];
       if (text) {
-        events.push(
-          { type: "message.delta", text },
-          { type: "message.completed" },
-        );
+        events.push({ type: "message.delta", text }, { type: "message.completed" });
       }
       return { events };
     }
@@ -725,10 +666,7 @@ function mapItemLifecycle(
           .join("\n");
         if (text) {
           return {
-            events: [
-              { type: "reasoning.delta", text },
-              { type: "reasoning.completed" },
-            ],
+            events: [{ type: "reasoning.delta", text }, { type: "reasoning.completed" }],
           };
         }
       }
@@ -769,8 +707,7 @@ function mapToolItem(
   if (itemType === "commandExecution") {
     const command = codexCommandText(item) ?? "Shell";
     const status = mapItemStatus(stringField(item, "status"), completed);
-    const output =
-      stringField(item, "aggregatedOutput") ?? stringField(item, "output");
+    const output = stringField(item, "aggregatedOutput") ?? stringField(item, "output");
     const presentation = codexCommandPresentation(item, command);
     const eventType = completed ? "tool.updated" : "tool.started";
     if (eventType === "tool.started") {
@@ -931,12 +868,7 @@ export function codexCommandPresentation(
     if (title) {
       return {
         title,
-        preview: shellCommandPreview(
-          command,
-          path,
-          inferred.query,
-          inferred.startLine,
-        ),
+        preview: shellCommandPreview(command, path, inferred.query, inferred.startLine),
       };
     }
   }
@@ -1019,9 +951,7 @@ function mapCollabAgentToolCall(
   const tool = stringField(item, "tool") ?? "";
   const rawReceivers = item.receiverThreadIds ?? item.receiver_thread_ids;
   const receivers = Array.isArray(rawReceivers)
-    ? rawReceivers.filter(
-        (value): value is string => typeof value === "string" && !!value,
-      )
+    ? rawReceivers.filter((value): value is string => typeof value === "string" && !!value)
     : [];
   const fallbackTitle =
     tool === "spawnAgent"
@@ -1058,9 +988,7 @@ function mapCollabAgentToolCall(
     callId,
     title,
     kind: spawns ? "agent" : "other",
-    ...(spawns && stringField(item, "model")
-      ? { agentModel: stringField(item, "model") }
-      : {}),
+    ...(spawns && stringField(item, "model") ? { agentModel: stringField(item, "model") } : {}),
     status: settled ? (failed ? "failed" : "completed") : "in_progress",
     ...(detail ? { detail } : {}),
   };
@@ -1121,9 +1049,7 @@ export function codexSubagentStates(
  * notifications can be mirrored back onto it. Codex runs each subagent as a
  * separate thread on the same connection.
  */
-export function codexSubagentThreadIds(
-  item: Record<string, unknown>,
-): string[] {
+export function codexSubagentThreadIds(item: Record<string, unknown>): string[] {
   const ids = new Set<string>();
   for (const key of ["agentThreadId", "agent_thread_id"]) {
     const value = stringField(item, key);
@@ -1155,69 +1081,62 @@ export function mapCodexSubagentSteps(
 ): HarnessEvent[] {
   if (method === "thread/started") {
     const model = stringField(asRecord(asRecord(params)?.thread), "model");
-    return model
-      ? [{ type: "tool.updated", callId, kind: "agent", agentModel: model }]
-      : [];
+    return model ? [{ type: "tool.updated", callId, kind: "agent", agentModel: model }] : [];
   }
   if (method !== "item/started" && method !== "item/completed") return [];
   const rec = asRecord(params);
   const item = asRecord(rec?.item);
   const itemId = stringField(item, "id");
   if (!rec || !itemId) return [];
-  return mapCodexNotification(method, params).events.flatMap(
-    (event): HarnessEvent[] => {
-      if (event.type === "tool.started" || event.type === "tool.updated") {
-        // Only a failure earns detail: a settled result already rides in the
-        // preview, and a long one would weigh the run down for nothing.
-        const detail =
-          event.type === "tool.updated" && event.status === "failed"
-            ? event.detail
-            : undefined;
-        return [
-          {
-            type: "agent.step",
-            callId,
-            stepId: event.callId,
-            kind: "tool",
-            text: event.title ?? "",
-            ...(event.kind ? { toolKind: event.kind } : {}),
-            ...(event.status ? { status: event.status } : {}),
-            ...(detail ? { detail } : {}),
-            ...(event.preview ? { preview: event.preview } : {}),
-          },
-        ];
-      }
-      if (event.type === "message.delta") {
-        return [
-          {
-            type: "agent.step",
-            callId,
-            stepId: `${itemId}:text`,
-            kind: "message",
-            text: event.text,
-          },
-        ];
-      }
-      if (event.type === "reasoning.delta") {
-        return [
-          {
-            type: "agent.step",
-            callId,
-            stepId: `${itemId}:reasoning`,
-            kind: "reasoning",
-            text: event.text,
-          },
-        ];
-      }
-      return [];
-    },
-  );
+  return mapCodexNotification(method, params).events.flatMap((event): HarnessEvent[] => {
+    if (event.type === "tool.started" || event.type === "tool.updated") {
+      // Only a failure earns detail: a settled result already rides in the
+      // preview, and a long one would weigh the run down for nothing.
+      const detail =
+        event.type === "tool.updated" && event.status === "failed" ? event.detail : undefined;
+      return [
+        {
+          type: "agent.step",
+          callId,
+          stepId: event.callId,
+          kind: "tool",
+          text: event.title ?? "",
+          ...(event.kind ? { toolKind: event.kind } : {}),
+          ...(event.status ? { status: event.status } : {}),
+          ...(detail ? { detail } : {}),
+          ...(event.preview ? { preview: event.preview } : {}),
+        },
+      ];
+    }
+    if (event.type === "message.delta") {
+      return [
+        {
+          type: "agent.step",
+          callId,
+          stepId: `${itemId}:text`,
+          kind: "message",
+          text: event.text,
+        },
+      ];
+    }
+    if (event.type === "reasoning.delta") {
+      return [
+        {
+          type: "agent.step",
+          callId,
+          stepId: `${itemId}:reasoning`,
+          kind: "reasoning",
+          text: event.text,
+        },
+      ];
+    }
+    return [];
+  });
 }
 
 /** The first line of a spawn's prompt, short enough to sit on a row. */
 function agentBrief(item: Record<string, unknown>): string | undefined {
-  const path =
-    stringField(item, "agentPath") ?? stringField(item, "agent_path");
+  const path = stringField(item, "agentPath") ?? stringField(item, "agent_path");
   const leaf = path?.split(/[/\\]/).filter(Boolean).pop();
   if (leaf) return `${formatAgentType(leaf)} subagent`;
   const prompt = stringField(item, "prompt");
@@ -1229,26 +1148,18 @@ function agentBrief(item: Record<string, unknown>): string | undefined {
   return line.length <= 160 ? line : `${line.slice(0, 159)}\u2026`;
 }
 
-function collabAgentFailureDetail(
-  item: Record<string, unknown>,
-): string | undefined {
+function collabAgentFailureDetail(item: Record<string, unknown>): string | undefined {
   const states = asRecord(item.agentsStates) ?? asRecord(item.agents_states);
   const errors = Object.values(states ?? {}).flatMap((value) => {
     const state = asRecord(value);
     const status = (stringField(state, "status") ?? "").toLowerCase();
-    if (
-      status !== "errored" &&
-      status !== "notfound" &&
-      status !== "not_found"
-    ) {
+    if (status !== "errored" && status !== "notfound" && status !== "not_found") {
       return [];
     }
     return [stringField(state, "message") ?? "Subagent failed."];
   });
   if (errors.length > 0) return [...new Set(errors)].join("\n");
-  return stringField(item, "status") === "failed"
-    ? "Subagent operation failed."
-    : undefined;
+  return stringField(item, "status") === "failed" ? "Subagent operation failed." : undefined;
 }
 
 function mapFileChangeItem(
@@ -1294,9 +1205,7 @@ function mapFileChangeItem(
   };
 }
 
-function mapFileChangePatch(
-  rec: Record<string, unknown>,
-): MappedCodexNotification {
+function mapFileChangePatch(rec: Record<string, unknown>): MappedCodexNotification {
   const itemId = stringField(rec, "itemId") ?? "";
   if (!itemId) return { events: [] };
   const changes = Array.isArray(rec.changes) ? rec.changes : [];
@@ -1346,9 +1255,7 @@ function buildDiffPreview(
   };
   return (
     extractToolPreview(fake, fake) ??
-    (path
-      ? { kind: "write", path, fileName: path.split(/[/\\]/).pop() }
-      : undefined)
+    (path ? { kind: "write", path, fileName: path.split(/[/\\]/).pop() } : undefined)
   );
 }
 
@@ -1385,8 +1292,7 @@ export function codexApprovalInput(
   const input: Record<string, unknown> = Object.fromEntries(
     Object.entries(rec).filter(([key]) => !APPROVAL_IDS.has(key)),
   );
-  if (Array.isArray(input.command))
-    input.command = codexCommandText(rec) ?? input.command;
+  if (Array.isArray(input.command)) input.command = codexCommandText(rec) ?? input.command;
   if (method !== "item/fileChange/requestApproval") return approvalRequest(input);
   const known = Array.isArray(changes) && changes.length > 0;
   return approvalRequest(known ? { ...input, changes } : input, {
@@ -1418,11 +1324,7 @@ export function mapApprovalRequest(
       event: {
         type: "approval.requested",
         requestId,
-        title: readable
-          ? presentation.title
-          : reason
-            ? `${command} — ${reason}`
-            : command,
+        title: readable ? presentation.title : reason ? `${command} — ${reason}` : command,
         kind: "execute",
         callId,
         preview: presentation.preview,

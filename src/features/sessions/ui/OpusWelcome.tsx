@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { opusStage } from "../model/opusWelcome";
 import "./OpusWelcome.css";
 
@@ -82,9 +75,7 @@ export function OpusWelcome({ onDone }: { onDone: () => void }) {
 
   useLayoutEffect(() => {
     const root = rootRef.current;
-    const composer = root?.parentElement?.querySelector(
-      "[data-session-composer]",
-    );
+    const composer = root?.parentElement?.querySelector("[data-session-composer]");
     if (!root) return;
     const measure = () => {
       const pane = root.getBoundingClientRect();
@@ -140,26 +131,26 @@ export function OpusWelcome({ onDone }: { onDone: () => void }) {
     >
       <div className="opus-welcome-glow" />
       {stage && scene && stage.height > 0 ? (
-        <div
-          className="opus-stage"
-          style={{ top: stage.top, height: stage.height }}
-        >
+        <div className="opus-stage" style={{ top: stage.top, height: stage.height }}>
           {MOTES.map((style, index) => (
             <span
               className={`opus-mote${index % 5 === 0 ? " opus-mote-ring" : ""}`}
               style={style}
+              // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
               key={index}
             />
           ))}
           <div className="opus-staff">
             {scene.lines.map((path, index) => (
               <svg
+                aria-hidden="true"
                 className="opus-staff-line"
                 style={
                   {
                     "--line-delay": `${0.15 + index * 0.09}s`,
                   } as CSSProperties
                 }
+                // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
                 key={index}
               >
                 <path d={path} />
@@ -169,6 +160,7 @@ export function OpusWelcome({ onDone }: { onDone: () => void }) {
               <span
                 className={`opus-note${stemDown ? " opus-note-stem-down" : ""}`}
                 style={style}
+                // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
                 key={index}
               >
                 <span className="opus-note-head" />

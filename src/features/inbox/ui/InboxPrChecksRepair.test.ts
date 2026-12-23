@@ -69,9 +69,7 @@ it("only marks the selected job as repairing when check names repeat", async () 
       () => true,
     ),
   );
-  expect(
-    host.querySelectorAll('[aria-label="Repair progress"] > div'),
-  ).toHaveLength(2);
+  expect(host.querySelectorAll('[aria-label="Repair progress"] > div')).toHaveLength(2);
 });
 
 it("verifies a newer external CI result even when its dashboard URL stays the same", async () => {
@@ -308,13 +306,7 @@ it.each([1, 0.8])(
       .querySelector('[aria-label="Unit tests / Linux details"]')!
       .closest("li")!;
     vi.spyOn(linuxRow, "getBoundingClientRect").mockImplementation(
-      () =>
-        new DOMRect(
-          0,
-          (782 - panel.scrollTop) * scale,
-          480 * scale,
-          80 * scale,
-        ),
+      () => new DOMRect(0, (782 - panel.scrollTop) * scale, 480 * scale, 80 * scale),
     );
     const unboundedScroll = vi.fn();
     Object.defineProperty(linuxRow, "scrollIntoView", {
@@ -332,11 +324,9 @@ it.each([1, 0.8])(
     expect(shell.scrollTop).toBe(0);
     expect(document.documentElement.scrollTop).toBe(0);
     expect(linuxRow.closest("[hidden]")).toBeNull();
-    expect(
-      host
-        .querySelector('[aria-label="All checks: 2"]')
-        ?.getAttribute("aria-pressed"),
-    ).toBe("true");
+    expect(host.querySelector('[aria-label="All checks: 2"]')?.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     expect(document.activeElement).toBe(linuxRow);
     const detailsToggle = host.querySelector<HTMLButtonElement>(
       '[aria-label="Unit tests / Linux details"]',
@@ -403,15 +393,11 @@ it("collapses a batch into one conversation card and keeps results in the check 
     'button[aria-label="Repair details for 10 checks"]',
   )!;
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  expect(
-    host.querySelector('[aria-label="Repair progress"]')?.textContent,
-  ).not.toContain("Test 1");
+  expect(host.querySelector('[aria-label="Repair progress"]')?.textContent).not.toContain("Test 1");
   expect(host.querySelectorAll("[data-repair-status]")).toHaveLength(10);
   act(() => toggle.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  expect(
-    host.querySelector('[aria-label="Repair progress"]')?.textContent,
-  ).toContain("Test 10");
+  expect(host.querySelector('[aria-label="Repair progress"]')?.textContent).toContain("Test 10");
   act(() => buttons()[0].click());
   expect(open).toHaveBeenCalledWith("batch-chat");
   act(() => {
@@ -580,18 +566,14 @@ it("reports fresh checks for a later PR commit without confirming old or stale r
   };
   await render("original");
   expect(host.textContent).toContain("Awaiting new GitHub checks");
-  await render("new-commit", [
-    { ...passed, url: check.url, startedAt: "2000-01-01T00:00:00Z" },
-  ]);
+  await render("new-commit", [{ ...passed, url: check.url, startedAt: "2000-01-01T00:00:00Z" }]);
   expect(host.textContent).toContain("Awaiting new GitHub checks");
   await render("new-commit");
   expect(host.textContent).toContain("CI passed");
   expect(host.textContent).not.toContain("new-com");
   act(() =>
     host
-      .querySelector<HTMLButtonElement>(
-        'button[aria-label="Repair details for 1 check"]',
-      )!
+      .querySelector<HTMLButtonElement>('button[aria-label="Repair details for 1 check"]')!
       .click(),
   );
   expect(host.textContent).toContain("new-com");
@@ -606,7 +588,11 @@ it("reports fresh checks for a later PR commit without confirming old or stale r
   expect(host.textContent).toContain("Awaiting new GitHub checks");
 });
 afterEach(() => {
-  act(() => roots.splice(0).forEach((root) => root.unmount()));
+  act(() =>
+    roots.splice(0).forEach((root) => {
+      root.unmount();
+    }),
+  );
   document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
@@ -634,11 +620,7 @@ it("starts a repair with all failed checks and the selected project chat", async
         view: {
           checks: {
             headOid: "abc123",
-            checks: [
-              check("lint", "fail"),
-              check("tests", "fail"),
-              check("build", "pass"),
-            ],
+            checks: [check("lint", "fail"), check("tests", "fail"), check("build", "pass")],
           },
           loading: false,
           refreshing: false,
@@ -663,30 +645,22 @@ it("starts a repair with all failed checks and the selected project chat", async
     )!;
   expect(button("Fix all failed")).toBeDefined();
   await act(async () => button("Fix all failed").click());
-  const search = document.querySelector<HTMLInputElement>(
-    'input[placeholder="Search chats..."]',
-  );
+  const search = document.querySelector<HTMLInputElement>('input[placeholder="Search chats..."]');
   expect(search).not.toBeNull();
   expect(document.activeElement).toBe(search);
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(search, "Repair");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "Repair",
+    );
     search!.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  expect(
-    document.querySelector('[role="option"][aria-label="Unrelated work"]'),
-  ).toBeNull();
+  expect(document.querySelector('[role="option"][aria-label="Unrelated work"]')).toBeNull();
   await act(async () => {
-    search!.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
-    );
+    search!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
   await act(async () => {
-    search!.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-    );
+    search!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
   await act(async () => button("Start fix").click());
   expect(start).toHaveBeenCalledWith(
@@ -805,9 +779,7 @@ it("prepares several CI jobs concurrently before starting a repair", async () =>
       .click(),
   );
   expect(resolveDetails).toHaveLength(3);
-  await act(async () =>
-    resolveDetails[0]({ steps: [], annotations: [], notice: null }),
-  );
+  await act(async () => resolveDetails[0]({ steps: [], annotations: [], notice: null }));
   expect(resolveDetails).toHaveLength(4);
   await act(async () => {
     for (const resolve of resolveDetails.slice(1)) {
@@ -817,76 +789,60 @@ it("prepares several CI jobs concurrently before starting a repair", async () =>
   expect(start).toHaveBeenCalledTimes(1);
 });
 
-it.each(["results", "pr"])(
-  "closes the repair selection when %s changes",
-  async (change) => {
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    roots.push(root);
-    const failed = {
-      name: "lint",
-      state: "fail" as const,
-      workflow: "CI",
-      url: null,
-      startedAt: null,
-      completedAt: null,
-    };
-    const props = {
-      cwd: "/web",
-      repo: "acme/web",
-      onRefresh() {},
-      repair: { number: 42, sessions: [], onStart: vi.fn() },
-      view: {
-        checks: { headOid: "abc", checks: [failed] },
-        loading: false,
-        refreshing: false,
-        stale: false,
-        error: null,
-        refresh() {},
-      },
-    };
-    await act(async () => root.render(createElement(InboxPrChecks, props)));
-    await act(async () =>
-      host
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Fix lint with AI"]',
-        )!
-        .click(),
-    );
-    expect(
-      document.querySelector(
-        '[role="dialog"][aria-label="Fix checks with AI"]',
-      ),
-    ).not.toBeNull();
-    await act(async () =>
-      root.render(
-        createElement(InboxPrChecks, {
-          ...props,
-          view: {
-            ...props.view,
-            refreshing: change === "refreshing",
-            checks:
-              change === "results"
-                ? { headOid: "abc", checks: [{ ...failed, state: "pass" }] }
-                : props.view.checks,
-          },
-          repair:
-            change === "pr" ? { ...props.repair, number: 43 } : props.repair,
-        }),
-      ),
-    );
-    expect(
-      document.querySelector(
-        '[role="dialog"][aria-label="Fix checks with AI"]',
-      ),
-    ).toBeNull();
-    act(() => root.unmount());
-    host.remove();
-    vi.unstubAllGlobals();
-  },
-);
+it.each(["results", "pr"])("closes the repair selection when %s changes", async (change) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const failed = {
+    name: "lint",
+    state: "fail" as const,
+    workflow: "CI",
+    url: null,
+    startedAt: null,
+    completedAt: null,
+  };
+  const props = {
+    cwd: "/web",
+    repo: "acme/web",
+    onRefresh() {},
+    repair: { number: 42, sessions: [], onStart: vi.fn() },
+    view: {
+      checks: { headOid: "abc", checks: [failed] },
+      loading: false,
+      refreshing: false,
+      stale: false,
+      error: null,
+      refresh() {},
+    },
+  };
+  await act(async () => root.render(createElement(InboxPrChecks, props)));
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="Fix lint with AI"]')!.click(),
+  );
+  expect(document.querySelector('[role="dialog"][aria-label="Fix checks with AI"]')).not.toBeNull();
+  await act(async () =>
+    root.render(
+      createElement(InboxPrChecks, {
+        ...props,
+        view: {
+          ...props.view,
+          refreshing: change === "refreshing",
+          checks:
+            change === "results"
+              ? { headOid: "abc", checks: [{ ...failed, state: "pass" }] }
+              : props.view.checks,
+        },
+        repair: change === "pr" ? { ...props.repair, number: 43 } : props.repair,
+      }),
+    ),
+  );
+  expect(document.querySelector('[role="dialog"][aria-label="Fix checks with AI"]')).toBeNull();
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
 
 it.each(["refreshing", "failed"] as const)(
   "keeps a pending repair through a %s checks refresh",
@@ -952,9 +908,7 @@ it.each(["refreshing", "failed"] as const)(
     expect(
       document.querySelector('[role="dialog"][aria-label="Fix checks with AI"]'),
     ).not.toBeNull();
-    await act(async () =>
-      resolveDetails({ steps: [], annotations: [], notice: null }),
-    );
+    await act(async () => resolveDetails({ steps: [], annotations: [], notice: null }));
     expect(start).toHaveBeenCalledTimes(1);
   },
 );
@@ -1006,7 +960,5 @@ it("keeps the selected failed job when another check changes", async () => {
       }),
     ),
   );
-  expect(
-    document.querySelector('[role="dialog"][aria-label="Fix checks with AI"]'),
-  ).not.toBeNull();
+  expect(document.querySelector('[role="dialog"][aria-label="Fix checks with AI"]')).not.toBeNull();
 });

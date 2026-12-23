@@ -38,11 +38,7 @@ describe("mobile transcript", () => {
       ]),
       { busy: false },
     );
-    expect(turn.items.map((item) => item.type)).toEqual([
-      "user",
-      "header",
-      "text",
-    ]);
+    expect(turn.items.map((item) => item.type)).toEqual(["user", "header", "text"]);
     const header = turn.items[1];
     expect(header).toMatchObject({ live: false, durationMs: 64_000 });
     // Opened, the fold reads as on desktop: the note, then the work after it.
@@ -90,11 +86,7 @@ describe("mobile transcript", () => {
       { busy: false, mono: { name: "Pip" } },
     );
     expect(turn.stampAt).toBe(at);
-    expect(turn.items.map((item) => item.type)).toEqual([
-      "user",
-      "header",
-      "text",
-    ]);
+    expect(turn.items.map((item) => item.type)).toEqual(["user", "header", "text"]);
     expect(turn.items[1]).toMatchObject({ label: "Pip", entries: [] });
   });
 
@@ -103,9 +95,7 @@ describe("mobile transcript", () => {
       session([prompt("u", "thanks!"), reply("a", "<reaction>👍</reaction>")]),
       { busy: false, mono: { name: "Pip" } },
     );
-    expect(turn.items).toEqual([
-      expect.objectContaining({ type: "user", reaction: "👍" }),
-    ]);
+    expect(turn.items).toEqual([expect.objectContaining({ type: "user", reaction: "👍" })]);
     expect(turn.footer).toBeUndefined();
   });
 

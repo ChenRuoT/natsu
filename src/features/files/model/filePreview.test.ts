@@ -62,22 +62,14 @@ describe("video paths", () => {
 
 describe("sniffImageMime", () => {
   it("identifies each supported format by magic number", () => {
-    expect(
-      sniffImageMime(bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)),
-    ).toBe("image/png");
+    expect(sniffImageMime(bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))).toBe("image/png");
     expect(sniffImageMime(bytes(0xff, 0xd8, 0xff, 0xe0))).toBe("image/jpeg");
-    expect(sniffImageMime(bytes(0x47, 0x49, 0x46, 0x38, 0x39, 0x61))).toBe(
-      "image/gif",
+    expect(sniffImageMime(bytes(0x47, 0x49, 0x46, 0x38, 0x39, 0x61))).toBe("image/gif");
+    expect(sniffImageMime(bytes(0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50))).toBe(
+      "image/webp",
     );
     expect(
-      sniffImageMime(
-        bytes(0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50),
-      ),
-    ).toBe("image/webp");
-    expect(
-      sniffImageMime(
-        bytes(0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66),
-      ),
+      sniffImageMime(bytes(0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66)),
     ).toBe("image/avif");
   });
 
@@ -89,9 +81,7 @@ describe("sniffImageMime", () => {
     expect(sniffImageMime(bytes())).toBeNull();
     // An MP4 shares the ftyp box with AVIF but is not an image.
     expect(
-      sniffImageMime(
-        bytes(0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d),
-      ),
+      sniffImageMime(bytes(0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d)),
     ).toBeNull();
   });
 });
@@ -116,9 +106,7 @@ describe("sniffDocumentImageMime", () => {
   });
 
   it("refuses a Git LFS pointer left in place of the image", () => {
-    const pointer = text(
-      "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 1234\n",
-    );
+    const pointer = text("version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 1234\n");
     expect(sniffDocumentImageMime("hero.png", pointer)).toBeNull();
     expect(sniffDocumentImageMime("logo.svg", pointer)).toBeNull();
   });

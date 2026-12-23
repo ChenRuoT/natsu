@@ -68,8 +68,7 @@ function tabHarnessFor(
 ): HarnessId | undefined {
   const user = tab.turn.find((block) => block.role === "user");
   return (
-    tab.thread?.harness ??
-    btwSurfaceHarness(blocks, tab.turn, sessionHarness, user?.btwThreads)
+    tab.thread?.harness ?? btwSurfaceHarness(blocks, tab.turn, sessionHarness, user?.btwThreads)
   );
 }
 
@@ -106,10 +105,7 @@ export function useBtwConversation({
   const draftTextsRef = useRef<Record<string, string>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draftModel, setDraftModel] = useState<string | null>(null);
-  const [draftModelSettings, setDraftModelSettings] = useState<Record<
-    string,
-    string
-  > | null>(null);
+  const [draftModelSettings, setDraftModelSettings] = useState<Record<string, string> | null>(null);
   const [optimistic, setOptimistic] = useState<{
     threadId: string;
     message: BtwMessage;
@@ -118,10 +114,7 @@ export function useBtwConversation({
   const [seed, setSeed] = useState({ key: 0, text: "" });
 
   const turns = useMemo(() => groupTurns(blocks, managed), [blocks, managed]);
-  const entries = useMemo(
-    () => sessionBtwThreads(blocks, managed),
-    [blocks, managed],
-  );
+  const entries = useMemo(() => sessionBtwThreads(blocks, managed), [blocks, managed]);
   const tabs = useMemo(() => {
     const next: BtwTab[] = entries.map(({ thread, turn }) => ({
       id: thread.id,
@@ -138,52 +131,37 @@ export function useBtwConversation({
       return {
         ...tab,
         question:
-          tab.thread?.messages.find((message) => message.role === "user")
-            ?.text ?? pending?.message.text,
+          tab.thread?.messages.find((message) => message.role === "user")?.text ??
+          pending?.message.text,
         status: tab.thread?.status ?? (pending ? "running" : undefined),
       };
     });
   }, [drafts, entries, optimistic, turns]);
-  const active =
-    tabs.find((tab) => tab.id === activeId) ?? tabs[tabs.length - 1];
+  const active = tabs.find((tab) => tab.id === activeId) ?? tabs[tabs.length - 1];
   const activeTabId = active?.id ?? null;
   const persisted = active?.thread;
-  const tabHarness = active
-    ? tabHarnessFor(blocks, active, harness)
-    : undefined;
+  const tabHarness = active ? tabHarnessFor(blocks, active, harness) : undefined;
   const composerHarness = tabHarness ?? harness;
   const baseModelFor = (tab: BtwTab) =>
     tab.turn.find((block) => block.role === "user")?.turnModel?.id ?? model;
 
-  const optimisticForTab =
-    optimistic?.threadId === activeTabId ? optimistic.message : undefined;
+  const optimisticForTab = optimistic?.threadId === activeTabId ? optimistic.message : undefined;
   const persistedMessages = persisted?.messages ?? NO_MESSAGES;
   // Stable while nothing changes, so the transcript is not re-fed each render.
   const messages = useMemo(
     () =>
-      optimisticForTab &&
-      !persistedMessages.some((message) => message.id === optimisticForTab.id)
+      optimisticForTab && !persistedMessages.some((message) => message.id === optimisticForTab.id)
         ? [...persistedMessages, optimisticForTab]
         : persistedMessages,
     [optimisticForTab, persistedMessages],
   );
   const running = persisted?.status === "running" || !!optimisticForTab;
-  const selectedModel =
-    draftModel ?? persisted?.model ?? (active ? baseModelFor(active) : model);
+  const selectedModel = draftModel ?? persisted?.model ?? (active ? baseModelFor(active) : model);
   const selectedModelSettings = useMemo(() => {
     if (draftModelSettings) return draftModelSettings;
     if (persisted?.modelSettings) return persisted.modelSettings;
-    return preferredModelSettings(
-      resolveModel(composerHarness, selectedModel),
-      modelSettings,
-    );
-  }, [
-    composerHarness,
-    draftModelSettings,
-    modelSettings,
-    persisted?.modelSettings,
-    selectedModel,
-  ]);
+    return preferredModelSettings(resolveModel(composerHarness, selectedModel), modelSettings);
+  }, [composerHarness, draftModelSettings, modelSettings, persisted?.modelSettings, selectedModel]);
 
   useEffect(() => {
     if (!available) setRequestedOpen(false);
@@ -195,9 +173,7 @@ export function useBtwConversation({
       entries.some(
         ({ thread }) =>
           thread.id === optimistic.threadId &&
-          thread.messages.some(
-            (message) => message.id === optimistic.message.id,
-          ),
+          thread.messages.some((message) => message.id === optimistic.message.id),
       )
     ) {
       setOptimistic(null);
@@ -251,9 +227,7 @@ export function useBtwConversation({
   // A new tab reads from the latest finished turn at the moment it opens.
   const startDraft = (): BtwTab | null => {
     const turnId = btwOpenTargetTurnId(turns, blocks, harness, managed);
-    const turn = turnId
-      ? turns.find((entry) => entry[0]?.id === turnId)
-      : undefined;
+    const turn = turnId ? turns.find((entry) => entry[0]?.id === turnId) : undefined;
     if (!turnId || !turn) return null;
     const id = crypto.randomUUID();
     setDrafts((current) => [...current, { id, turnId }]);
@@ -301,8 +275,7 @@ export function useBtwConversation({
       if (!available) return false;
       const question = text.trim();
       if (!question && !btwOpenTargetTurnId(turns, blocks, harness, managed)) {
-        const existing =
-          tabs.find((tab) => tab.id === activeTabId) ?? tabs[tabs.length - 1];
+        const existing = tabs.find((tab) => tab.id === activeTabId) ?? tabs[tabs.length - 1];
         if (!existing) return false;
         setActiveId(existing.id);
         setSeed((current) => ({
@@ -328,15 +301,10 @@ export function useBtwConversation({
           tab,
           question,
           tabModel,
-          preferredModelSettings(
-            resolveModel(tabHarness, tabModel),
-            modelSettings,
-          ),
+          preferredModelSettings(resolveModel(tabHarness, tabModel), modelSettings),
         );
         if (!accepted) {
-          setDrafts((current) =>
-            current.filter((entry) => entry.id !== tab.id),
-          );
+          setDrafts((current) => current.filter((entry) => entry.id !== tab.id));
           delete draftTextsRef.current[tab.id];
           setActiveId(previousActiveId);
           return false;
@@ -377,9 +345,7 @@ export function useBtwConversation({
     /** Stop the active tab's streaming answer, keeping what arrived. */
     stop() {
       if (!active) return;
-      setOptimistic((current) =>
-        current?.threadId === active.id ? null : current,
-      );
+      setOptimistic((current) => (current?.threadId === active.id ? null : current));
       if (persisted?.status === "running") onStop?.(active.turn, active.id);
     },
     retry() {
@@ -406,12 +372,8 @@ export function useBtwConversation({
   };
 }
 
-function compactQuestion(
-  text: string | undefined,
-  t: TFunction = tNow,
-): string {
-  const compact =
-    text?.replace(/\s+/g, " ").trim() || t("sessions.btwSheet.newQuestion");
+function compactQuestion(text: string | undefined, t: TFunction = tNow): string {
+  const compact = text?.replace(/\s+/g, " ").trim() || t("sessions.btwSheet.newQuestion");
   return compact.length > 48 ? `${compact.slice(0, 45)}…` : compact;
 }
 
@@ -503,11 +465,8 @@ export function BtwSheet({
   // The session composer stays hidden under an open sheet, past the morph.
   const homeFadeRef = useRef<Animation | null>(null);
   const startRef = useRef<number[]>([]);
-  const [burst, setBurst] = useState<(BurstRect & { key: number }) | null>(
-    null,
-  );
-  const { open, rendered, tabs, activeTabId, messages, persisted, running } =
-    btw;
+  const [burst, setBurst] = useState<(BurstRect & { key: number }) | null>(null);
+  const { open, rendered, tabs, activeTabId, messages, persisted, running } = btw;
   const harness = btw.harness;
   const finishClose = btw.finishClose;
   // The side thread renders through the main transcript, so it anchors,
@@ -522,14 +481,7 @@ export function BtwSheet({
         harness,
         model: btw.model,
       }),
-    [
-      messages,
-      btw.pendingBlocks,
-      running,
-      persisted?.updatedAt,
-      harness,
-      btw.model,
-    ],
+    [messages, btw.pendingBlocks, running, persisted?.updatedAt, harness, btw.model],
   );
 
   // Morph between the composer box and the full sheet. The panel grows out
@@ -540,6 +492,7 @@ export function BtwSheet({
   // from the current frame lets a quick reopen or close reverse mid-flight.
   // Like popovers, the glass layer is never inside an animating ancestor:
   // it and the content each run the same morph.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
     const overlay = overlayRef.current;
@@ -552,7 +505,9 @@ export function BtwSheet({
     const clips = morphClips(sheet, originBox);
     const running = motionRef.current;
     if (!clips || reducedMotion() || typeof sheet.animate !== "function") {
-      running?.forEach((motion) => motion.cancel());
+      running?.forEach((motion) => {
+        motion.cancel();
+      });
       motionRef.current = null;
       if (!open) {
         homeFadeRef.current?.cancel();
@@ -562,12 +517,15 @@ export function BtwSheet({
       return;
     }
     const style = running ? getComputedStyle(layers[0]) : null;
-    const clip =
-      style?.clipPath && style.clipPath !== "none" ? style.clipPath : null;
+    const clip = style?.clipPath && style.clipPath !== "none" ? style.clipPath : null;
     const opacity = style ? Number(style.opacity) : null;
     const frameNow = running && frame ? rectIn(frame, overlay) : null;
-    running?.forEach((motion) => motion.cancel());
-    startRef.current.forEach((id) => cancelAnimationFrame(id));
+    running?.forEach((motion) => {
+      motion.cancel();
+    });
+    startRef.current.forEach((id) => {
+      cancelAnimationFrame(id);
+    });
     startRef.current = [];
     delete overlay.dataset.morph;
     const timing = open ? OPEN_MOTION : CLOSE_MOTION;
@@ -584,12 +542,8 @@ export function BtwSheet({
         ];
     const motions = layers.map((layer) => layer.animate(frames, timing));
 
-    const sheetComposer = contentRef.current?.querySelector<HTMLElement>(
-      ".btw-sheet-composer",
-    );
-    const sheetBox = sheetComposer?.querySelector<HTMLElement>(
-      "[data-composer-box]",
-    );
+    const sheetComposer = contentRef.current?.querySelector<HTMLElement>(".btw-sheet-composer");
+    const sheetBox = sheetComposer?.querySelector<HTMLElement>("[data-composer-box]");
     if (frame && originBox && sheetBox) {
       const home = rectIn(originBox, overlay);
       const away = rectIn(sheetBox, overlay);
@@ -636,7 +590,9 @@ export function BtwSheet({
     // than a frame. Hold everything on its first frame until that paint has
     // landed, so the morph plays from the start instead of mid-way.
     if (open) {
-      motions.forEach((motion) => motion.pause());
+      motions.forEach((motion) => {
+        motion.pause();
+      });
       overlay.dataset.morph = "pending";
       startRef.current = [
         requestAnimationFrame(() => {
@@ -644,7 +600,9 @@ export function BtwSheet({
             requestAnimationFrame(() => {
               startRef.current = [];
               delete overlay.dataset.morph;
-              motions.forEach((motion) => motion.play());
+              motions.forEach((motion) => {
+                motion.play();
+              });
             }),
           ];
         }),
@@ -661,6 +619,7 @@ export function BtwSheet({
 
   // Esc collapses the sheet from anywhere in this pane, and focus follows
   // the sheet in so typing goes to the side question.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const sheet = sheetRef.current;
     if (!open || !visible || !sheet) return;
@@ -704,10 +663,7 @@ export function BtwSheet({
         aria-label={t("sessions.btwSheet.conversations")}
         className="btw-sheet absolute inset-x-0 bottom-0 isolate mx-auto w-full max-w-4xl"
       >
-        <GlassBackdrop
-          ref={glassRef}
-          className="btw-sheet-glass popover-backdrop"
-        />
+        <GlassBackdrop ref={glassRef} className="btw-sheet-glass popover-backdrop" />
         <div
           ref={contentRef}
           className="relative z-[1] flex h-full flex-col font-sans text-sm text-content"
@@ -754,9 +710,7 @@ export function BtwSheet({
                           : t("sessions.btwSheet.discardNew")
                       }
                       title={
-                        tab.thread
-                          ? t("sessions.btwSheet.delete")
-                          : t("sessions.btwSheet.discard")
+                        tab.thread ? t("sessions.btwSheet.delete") : t("sessions.btwSheet.discard")
                       }
                       onClick={() => btw.closeTab(tab)}
                       className={`mr-1 grid size-5 shrink-0 place-items-center rounded text-content/40 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent ${
@@ -872,11 +826,7 @@ export function BtwSheet({
       </section>
       <div ref={frameRef} aria-hidden className="btw-morph-frame" />
       {burst ? (
-        <BtwQuestionBurst
-          key={burst.key}
-          rect={burst}
-          onDone={() => setBurst(null)}
-        />
+        <BtwQuestionBurst key={burst.key} rect={burst} onDone={() => setBurst(null)} />
       ) : null}
     </div>
   );

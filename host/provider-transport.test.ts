@@ -1,12 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  mkdtempSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-  rmSync,
-  realpathSync,
-} from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { HostChildBackend } from "./child-backend";
@@ -120,9 +113,7 @@ describe("existing providers over headless process I/O", () => {
   }
 
   beforeAll(async () => {
-    directory = realpathSync(
-      mkdtempSync(join(tmpdir(), "natsu-provider-test-")),
-    );
+    directory = realpathSync(mkdtempSync(join(tmpdir(), "natsu-provider-test-")));
     fixtureHome.path = directory;
     const configHome = join(directory, ".config");
     vi.stubEnv("XDG_CONFIG_HOME", configHome);
@@ -143,10 +134,7 @@ describe("existing providers over headless process I/O", () => {
     const binary = join(directory, "provider.cjs");
     writeFileSync(join(directory, "calls.log"), "");
     writeFileSync(binary, fixture, { mode: 0o700 });
-    writeFileSync(
-      join(directory, "credentials.toml"),
-      'windsurf_api_key = "fixture-devin-key"\n',
-    );
+    writeFileSync(join(directory, "credentials.toml"), 'windsurf_api_key = "fixture-devin-key"\n');
     backend = new HostChildBackend({
       codex: binary,
       claude: binary,
@@ -176,17 +164,16 @@ describe("existing providers over headless process I/O", () => {
   });
 
   it("discovers host models in parallel without probe process collisions", async () => {
-    const [codexA, codexB, claudeA, claudeB, piA, piB, ompA, ompB] =
-      await Promise.all([
-        discoverCodexModels(directory),
-        discoverCodexModels(directory),
-        discoverClaudeModels(directory),
-        discoverClaudeModels(directory),
-        discoverPiModels(directory),
-        discoverPiModels(directory),
-        discoverOmpModels(directory),
-        discoverOmpModels(directory),
-      ]);
+    const [codexA, codexB, claudeA, claudeB, piA, piB, ompA, ompB] = await Promise.all([
+      discoverCodexModels(directory),
+      discoverCodexModels(directory),
+      discoverClaudeModels(directory),
+      discoverClaudeModels(directory),
+      discoverPiModels(directory),
+      discoverPiModels(directory),
+      discoverOmpModels(directory),
+      discoverOmpModels(directory),
+    ]);
     expect(codexA).toEqual(codexB);
     expect(codexA[0]).toMatchObject({ id: "codex:fixture-model" });
     expect(claudeA).toEqual(claudeB);
@@ -216,14 +203,11 @@ describe("existing providers over headless process I/O", () => {
           sessionId,
           text: "hello",
         });
-        await vi.waitFor(
-          () => expect(store.session(sessionId).status).toBe("idle"),
-          { timeout: 4_000 },
-        );
+        await vi.waitFor(() => expect(store.session(sessionId).status).toBe("idle"), {
+          timeout: 4_000,
+        });
         const state = store.session(sessionId).session;
-        expect(
-          state.blocks.filter((block) => block.role === "assistant"),
-        ).toHaveLength(turn + 1);
+        expect(state.blocks.filter((block) => block.role === "assistant")).toHaveLength(turn + 1);
         expect(state.blocks.at(-1)?.text).toContain("completed");
         expect(state.providerSessionId).toBeTruthy();
       }
@@ -249,14 +233,11 @@ describe("existing providers over headless process I/O", () => {
           sessionId,
           text: "hello",
         });
-        await vi.waitFor(
-          () => expect(store.session(sessionId).status).toBe("idle"),
-          { timeout: 4_000 },
-        );
+        await vi.waitFor(() => expect(store.session(sessionId).status).toBe("idle"), {
+          timeout: 4_000,
+        });
         const state = store.session(sessionId).session;
-        expect(
-          state.blocks.filter((block) => block.role === "assistant"),
-        ).toHaveLength(turn + 1);
+        expect(state.blocks.filter((block) => block.role === "assistant")).toHaveLength(turn + 1);
         expect(state.blocks.at(-1)?.text).toContain("Headless Pi completed");
         expect(state.providerSessionId).toBe("fixture_pi");
       }
@@ -281,10 +262,9 @@ describe("existing providers over headless process I/O", () => {
         sessionId,
         text: "hello",
       });
-      await vi.waitFor(
-        () => expect(store.session(sessionId).status).toBe("idle"),
-        { timeout: 4_000 },
-      );
+      await vi.waitFor(() => expect(store.session(sessionId).status).toBe("idle"), {
+        timeout: 4_000,
+      });
       const state = store.session(sessionId).session;
       expect(state.blocks.at(-1)?.text).toContain("Headless ACP completed");
       expect(state.providerSessionId).toBe("fixture_acp");
@@ -306,9 +286,7 @@ describe("existing providers over headless process I/O", () => {
           .find((call) => call.claudeArgs?.includes("--config"))?.claudeArgs;
         expect(args).toContain("acp");
         const configPath = args[args.indexOf("--config") + 1];
-        expect(dirname(configPath)).toBe(
-          join(directory, ".natsu-host", "devin"),
-        );
+        expect(dirname(configPath)).toBe(join(directory, ".natsu-host", "devin"));
         expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
           agent: { model: "swe-2-high" },
           permissions: {
@@ -334,12 +312,10 @@ describe("existing providers over headless process I/O", () => {
       const generateTitle = hostProviders.claude.generateTitle!;
       let titleTask: ReturnType<typeof generateTitle> | undefined;
       const titleSpy = delayTitle
-        ? vi
-            .spyOn(hostProviders.claude, "generateTitle")
-            .mockImplementation((input) => {
-              titleTask = titleGate.promise.then(() => generateTitle(input));
-              return titleTask;
-            })
+        ? vi.spyOn(hostProviders.claude, "generateTitle").mockImplementation((input) => {
+            titleTask = titleGate.promise.then(() => generateTitle(input));
+            return titleTask;
+          })
         : undefined;
       try {
         const commandPrefix = `effort-${scenario}`;
@@ -387,21 +363,16 @@ describe("existing providers over headless process I/O", () => {
             sessionId,
             text,
           });
-          await vi.waitFor(
-            () => expect(store.session(sessionId).status).toBe("idle"),
-            { timeout: 4_000 },
-          );
+          await vi.waitFor(() => expect(store.session(sessionId).status).toBe("idle"), {
+            timeout: 4_000,
+          });
           const state = store.session(sessionId).session;
-          expect(
-            state.blocks.filter((block) => block.role === "assistant"),
-          ).toHaveLength(turn + 1);
+          expect(state.blocks.filter((block) => block.role === "assistant")).toHaveLength(turn + 1);
           expect(state.blocks.at(-1)?.text).toContain("completed");
           const calls = readCalls().slice(callOffset);
           if (harness === "codex") {
             const foreground = calls.filter((call) =>
-              call.codexInput?.some(
-                (block) => block.type === "text" && block.text === text,
-              ),
+              call.codexInput?.some((block) => block.type === "text" && block.text === text),
             );
             expect(foreground).toHaveLength(1);
             efforts.push(foreground[0].codexEffort ?? null);

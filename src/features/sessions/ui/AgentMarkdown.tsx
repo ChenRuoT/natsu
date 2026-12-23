@@ -1,9 +1,4 @@
-import {
-  useT,
-  t as tNow,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { useT, t as tNow, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -34,10 +29,7 @@ import {
   type Components,
 } from "streamdown";
 import type { Pluggable, PluggableList } from "unified";
-import {
-  ExplorerMenu,
-  type ExplorerMenuItem,
-} from "../../files/ui/ExplorerMenu";
+import { ExplorerMenu, type ExplorerMenuItem } from "../../files/ui/ExplorerMenu";
 import { FileActionError } from "../../files/ui/FileActionError";
 import { FileTypeIcon } from "../../files/ui/FileTypeIcon";
 import { boundedCode } from "../../files/editor/codeHighlightPlugin";
@@ -55,19 +47,13 @@ import { useColorScheme } from "../../../shared/hooks/useColorScheme";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { openPathWithDefaultApp, revealPath } from "../../../platform/tauri/fs";
-import {
-  INBOX_MEDIA_PREFIXES,
-  isInboxMediaUrl,
-} from "../../inbox/model/inboxMedia";
+import { INBOX_MEDIA_PREFIXES, isInboxMediaUrl } from "../../inbox/model/inboxMedia";
 import { isNoteImagePath } from "../../notes";
 import { IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
 import { InboxMedia } from "../../inbox/ui/InboxMedia";
 import { DocumentImage, ImageAltText } from "./DocumentImage";
 import { isLocalMediaPath, LocalMedia } from "./LocalMedia";
-import {
-  rehypeHoldImageSources,
-  rehypeRestoreImageSources,
-} from "./documentImageSources";
+import { rehypeHoldImageSources, rehypeRestoreImageSources } from "./documentImageSources";
 import { rehypeHardBreaks } from "./hardBreaks";
 import {
   pacedRevealPreferred,
@@ -82,10 +68,7 @@ import { parseStreamingMarkdown } from "./streamingMarkdown";
 import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
 import { TranscriptPacing, TranscriptVisibility } from "./transcriptVisibility";
 import { usePacedReveal } from "../../settings/model/displayPrefs";
-import {
-  useStreamPresentation,
-  type StreamMeasurement,
-} from "../model/streamingPerformance";
+import { useStreamPresentation, type StreamMeasurement } from "../model/streamingPerformance";
 
 const MERMAID_BASE_CONFIG = {
   startOnLoad: false,
@@ -146,20 +129,14 @@ const INBOX_MEDIA_REHYPE_PLUGINS: PluggableList = [
 ];
 
 // A reply that streams renders its words as spans that fade in as they land.
-const FADING_MARKDOWN_REHYPE_PLUGINS: PluggableList = [
-  ...MARKDOWN_REHYPE_PLUGINS,
-  rehypeWordFade,
-];
+const FADING_MARKDOWN_REHYPE_PLUGINS: PluggableList = [...MARKDOWN_REHYPE_PLUGINS, rehypeWordFade];
 
 const FADING_INBOX_MEDIA_REHYPE_PLUGINS: PluggableList = [
   ...INBOX_MEDIA_REHYPE_PLUGINS,
   rehypeWordFade,
 ];
 
-const FADING_DOCUMENT_REHYPE_PLUGINS: PluggableList = [
-  ...DOCUMENT_REHYPE_PLUGINS,
-  rehypeWordFade,
-];
+const FADING_DOCUMENT_REHYPE_PLUGINS: PluggableList = [...DOCUMENT_REHYPE_PLUGINS, rehypeWordFade];
 
 type FileLinkMenu = {
   x: number;
@@ -171,11 +148,7 @@ type FileLinkMenu = {
 const FileOpenContext = createContext<{
   cwd?: string;
   onOpenFile?: OpenFileFn;
-  onFileContextMenu?: (
-    event: ReactMouseEvent,
-    path: string,
-    navigation?: EditorNavigation,
-  ) => void;
+  onFileContextMenu?: (event: ReactMouseEvent, path: string, navigation?: EditorNavigation) => void;
   /**
    * The Markdown file a preview shows and the project it may load images
    * from. Unset in chat, where images keep their own rules.
@@ -286,9 +259,7 @@ const LANGUAGE_FILE_NAMES: Record<string, string> = {
 const PLAINTEXT_FENCE_LANGUAGES = new Set(["text", "plaintext", "txt", ""]);
 
 function highlightLanguageFor(language: string): string {
-  return PLAINTEXT_FENCE_LANGUAGES.has(language.toLowerCase())
-    ? "text"
-    : language;
+  return PLAINTEXT_FENCE_LANGUAGES.has(language.toLowerCase()) ? "text" : language;
 }
 
 type MarkdownLinkProps = ComponentProps<"a"> & { node?: unknown };
@@ -357,26 +328,15 @@ function MarkdownLink({
 
 type MarkdownCodeProps = ComponentProps<"code"> & { node?: unknown };
 
-function MarkdownCode({
-  children,
-  className,
-  node,
-  onContextMenu,
-  ...props
-}: MarkdownCodeProps) {
+function MarkdownCode({ children, className, node, onContextMenu, ...props }: MarkdownCodeProps) {
   const incomplete = useIsCodeFenceIncomplete();
+  const { cwd, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
   const block = Object.prototype.hasOwnProperty.call(props, "data-block");
   if (!block) {
     const text = textContent(children);
     const fileName = inlineFileName(text);
-    const { cwd, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
-    const file = fileName
-      ? resolveWorkspaceFileReference(text, cwd)
-      : undefined;
-    const open =
-      file && onOpenFile
-        ? () => onOpenFile(file.path, file.navigation)
-        : undefined;
+    const file = fileName ? resolveWorkspaceFileReference(text, cwd) : undefined;
+    const open = file && onOpenFile ? () => onOpenFile(file.path, file.navigation) : undefined;
     return (
       <code
         {...props}
@@ -416,20 +376,14 @@ function MarkdownCode({
   const meta = codeMeta(node);
   const fence = parseCodeFence(className, meta);
   if (fence.language.toLowerCase() === "mermaid") {
-    return (
-      <MermaidBlock code={textContent(children)} incomplete={incomplete} />
-    );
+    return <MermaidBlock code={textContent(children)} incomplete={incomplete} />;
   }
-  const iconName =
-    fence.fileName ??
-    (fence.language ? fileNameForLanguage(fence.language) : "");
+  const iconName = fence.fileName ?? (fence.language ? fileNameForLanguage(fence.language) : "");
   const lineNumbers = !/\bnoLineNumbers\b/.test(meta);
   const code = textContent(children);
   // Keep the original label when plaintext aliases normalize to "text",
   // including the empty label of an untagged fence.
-  const isPlaintextFallback = PLAINTEXT_FENCE_LANGUAGES.has(
-    fence.language.toLowerCase(),
-  );
+  const isPlaintextFallback = PLAINTEXT_FENCE_LANGUAGES.has(fence.language.toLowerCase());
 
   return (
     <div className="markdown-code-shell" dir="ltr">
@@ -470,15 +424,9 @@ function CodeCopyButton({ code }: { code: string }) {
   return (
     <button
       type="button"
-      title={
-        copied
-          ? t("sessions.agentMarkdown.copied")
-          : t("sessions.agentMarkdown.copyCode")
-      }
+      title={copied ? t("sessions.agentMarkdown.copied") : t("sessions.agentMarkdown.copyCode")}
       aria-label={
-        copied
-          ? t("sessions.agentMarkdown.copied")
-          : t("sessions.agentMarkdown.copyCode")
+        copied ? t("sessions.agentMarkdown.copied") : t("sessions.agentMarkdown.copyCode")
       }
       className={`markdown-code-copy ${copied ? "is-copied" : ""}`}
       onClick={() => {
@@ -497,10 +445,7 @@ function CodeCopyButton({ code }: { code: string }) {
           <path d="M12 4H6a2 2 0 0 0-2 2v6" />
           <rect x="7" y="7" width="9" height="9" rx="1.5" />
         </g>
-        <path
-          className="markdown-code-copy-check"
-          d="M4.5 10.5 8.2 14 15.5 6.5"
-        />
+        <path className="markdown-code-copy-check" d="M4.5 10.5 8.2 14 15.5 6.5" />
       </svg>
     </button>
   );
@@ -544,12 +489,7 @@ function NoteAssetImage({
   );
 }
 
-function MarkdownImage({
-  src,
-  alt,
-  node: _node,
-  ...props
-}: MarkdownImageProps) {
+function MarkdownImage({ src, alt, node: _node, ...props }: MarkdownImageProps) {
   const allowRemoteMedia = useContext(RemoteMediaContext);
   const localMedia = useContext(LocalMediaContext);
   const { cwd, onOpenFile, documentImages } = useContext(FileOpenContext);
@@ -561,11 +501,7 @@ function MarkdownImage({
     return <NoteAssetImage {...props} asset={url} alt={alt} />;
   }
   if (documentImages) {
-    const image = resolveDocumentImage(
-      url,
-      documentImages.documentPath,
-      documentImages.root,
-    );
+    const image = resolveDocumentImage(url, documentImages.documentPath, documentImages.root);
     if (!image) return <ImageAltText alt={alt} title={url || undefined} />;
     return (
       <DocumentImage
@@ -626,9 +562,7 @@ const MARKDOWN_COMPONENTS = {
  * but put it on a real block box; index.css zeroes its margins so spacing still
  * comes from the block inside it.
  */
-const MarkdownCommit = createContext<
-  ((index: number, content: string) => void) | null
->(null);
+const MarkdownCommit = createContext<((index: number, content: string) => void) | null>(null);
 
 function DirectionalBlock({ dir, ...props }: BlockProps) {
   const committed = useContext(MarkdownCommit);
@@ -697,16 +631,12 @@ export const AgentMarkdown = memo(function AgentMarkdown({
       cwd,
       onOpenFile,
       onFileContextMenu,
-      documentImages:
-        documentPath && cwd ? { documentPath, root: cwd } : undefined,
+      documentImages: documentPath && cwd ? { documentPath, root: cwd } : undefined,
     }),
     [cwd, onOpenFile, onFileContextMenu, documentPath],
   );
   const remarkPlugins = useMemo<PluggableList>(
-    () => [
-      ...Object.values(defaultRemarkPlugins),
-      [remarkWorkspaceFileLinks, { cwd }],
-    ],
+    () => [...Object.values(defaultRemarkPlugins), [remarkWorkspaceFileLinks, { cwd }]],
     [cwd],
   );
   const remoteMedia = !!allowRemoteMedia;
@@ -715,18 +645,8 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   const pacingEnabled = usePacedReveal();
   const pacedReveal = pace && pacingEnabled && pacedRevealPreferred();
   // Both hooks keep their identity when the preference changes during a reply.
-  const smooth = usePacedText(
-    text,
-    !!streaming,
-    revealOnMount,
-    visible && pacedReveal,
-  );
-  const immediate = useStreamedText(
-    text,
-    !!streaming,
-    revealOnMount,
-    visible && !pacedReveal,
-  );
+  const smooth = usePacedText(text, !!streaming, revealOnMount, visible && pacedReveal);
+  const immediate = useStreamedText(text, !!streaming, revealOnMount, visible && !pacedReveal);
   const paced = pacedReveal ? smooth : immediate;
   const presented = useStreamPresentation(measurement, text.length, visible);
   // Only instrumentation needs the expected block list outside Streamdown.
@@ -745,8 +665,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
     return (index: number, content: string) => {
       if (measuredBlocks[index] !== content) return;
       committed.add(index);
-      if (committed.size === measuredBlocks.length)
-        presented(paced.text.length);
+      if (committed.size === measuredBlocks.length) presented(paced.text.length);
     };
   }, [measuredBlocks, paced.text.length, presented]);
   const cadence = useCadenceFade(paced.text);
@@ -777,8 +696,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   // Hard breaks go last, so nothing after them undoes them, and after the word
   // fade, whose word spans would otherwise hide the newlines from them.
   const rehypePlugins = useMemo(
-    () =>
-      hardBreaks ? [...baseRehypePlugins, rehypeHardBreaks] : baseRehypePlugins,
+    () => (hardBreaks ? [...baseRehypePlugins, rehypeHardBreaks] : baseRehypePlugins),
     [baseRehypePlugins, hardBreaks],
   );
 
@@ -829,6 +747,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
     <RemoteMediaContext.Provider value={remoteMedia}>
       <LocalMediaContext.Provider value={!!localMedia}>
         <FileOpenContext.Provider value={fileOpen}>
+          {/** biome-ignore lint/complexity/noUselessFragments: baseline: pre-existing violation before Biome adoption */}
           <>
             {/* Streamdown takes no style; a contents box passes the fade timing down. */}
             <div className="contents" style={fadeStyle}>
@@ -895,8 +814,10 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
     <div
       ref={lockOverscroll}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: baseline: pre-existing violation before Biome adoption
       tabIndex={0}
       role="region"
       aria-label={t("sessions.agentMarkdown.markdownPreview")}
@@ -917,17 +838,15 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   );
 });
 
-export const MarkdownSource = memo(function MarkdownSource({
-  text,
-}: {
-  text: string;
-}) {
+export const MarkdownSource = memo(function MarkdownSource({ text }: { text: string }) {
   const t = useT();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
     <div
       ref={lockOverscroll}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: baseline: pre-existing violation before Biome adoption
       tabIndex={0}
       role="region"
       aria-label={t("sessions.agentMarkdown.markdownSource")}
@@ -948,10 +867,12 @@ export function MarkdownSourceHighlight({ text }: { text: string }) {
         part === "\n" ? (
           "\n"
         ) : isAtxHeadingLine(part) ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           <span key={index} className="markdown-source-heading">
             {part}
           </span>
         ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           <span key={index}>{part}</span>
         ),
       )}
@@ -959,13 +880,7 @@ export function MarkdownSourceHighlight({ text }: { text: string }) {
   );
 }
 
-function MermaidBlock({
-  code,
-  incomplete,
-}: {
-  code: string;
-  incomplete: boolean;
-}) {
+function MermaidBlock({ code, incomplete }: { code: string; incomplete: boolean }) {
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const colorScheme = useColorScheme();
@@ -1005,12 +920,7 @@ function MermaidBlock({
           <FileTypeIcon name="diagram.mmd" isDir={false} />
         </span>
         <CodeCopyButton code={code} />
-        <CodeBlock
-          code={code}
-          isIncomplete={incomplete}
-          language="mermaid"
-          lineNumbers={false}
-        />
+        <CodeBlock code={code} isIncomplete={incomplete} language="mermaid" lineNumbers={false} />
       </div>
     );
   }
@@ -1026,6 +936,7 @@ function MermaidBlock({
       className="mermaid-block overflow-x-auto rounded-[10px] border border-content/10 bg-content/6 p-3"
       data-streamdown="mermaid-block"
       dir="ltr"
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: renders sanitized Mermaid SVG markup
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
@@ -1043,19 +954,14 @@ function hashCode(value: string): number {
 function codeMeta(node: unknown): string {
   if (!node || typeof node !== "object" || !("properties" in node)) return "";
   const properties = node.properties;
-  if (
-    !properties ||
-    typeof properties !== "object" ||
-    !("metastring" in properties)
-  ) {
+  if (!properties || typeof properties !== "object" || !("metastring" in properties)) {
     return "";
   }
   return typeof properties.metastring === "string" ? properties.metastring : "";
 }
 
 function textContent(value: ReactNode): string {
-  if (typeof value === "string" || typeof value === "number")
-    return String(value);
+  if (typeof value === "string" || typeof value === "number") return String(value);
   if (Array.isArray(value)) return value.map(textContent).join("");
   if (isValidElement<{ children?: ReactNode }>(value)) {
     return textContent(value.props.children);
@@ -1101,30 +1007,21 @@ function parseCodeFence(
   return { language: raw, startLine: metaStartLine };
 }
 
-function MarkdownCodePath({
-  path,
-  startLine,
-}: {
-  path: string;
-  startLine?: number;
-}) {
+function MarkdownCodePath({ path, startLine }: { path: string; startLine?: number }) {
   const { cwd, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
   const file = resolveWorkspaceFileReference(path, cwd);
   if (!file || !onOpenFile) {
     return <span className="markdown-code-path">{path}</span>;
   }
   const navigation =
-    file.navigation ??
-    (startLine && startLine > 0 ? { line: startLine } : undefined);
+    file.navigation ?? (startLine && startLine > 0 ? { line: startLine } : undefined);
   return (
     <button
       type="button"
       className="markdown-code-path markdown-code-path-link"
       title={file.path}
       onClick={() => onOpenFile(file.path, navigation)}
-      onContextMenu={(event) =>
-        onFileContextMenu?.(event, file.path, navigation)
-      }
+      onContextMenu={(event) => onFileContextMenu?.(event, file.path, navigation)}
     >
       {path}
     </button>
@@ -1135,9 +1032,7 @@ function languageFromFileName(fileName: string): string {
   const lower = fileName.toLowerCase();
   if (lower === "dockerfile") return "dockerfile";
   if (lower === "makefile") return "makefile";
-  const ext = lower.includes(".")
-    ? lower.slice(lower.lastIndexOf(".") + 1)
-    : lower;
+  const ext = lower.includes(".") ? lower.slice(lower.lastIndexOf(".") + 1) : lower;
   return LANGUAGE_FROM_EXT[ext] ?? ext;
 }
 
@@ -1150,10 +1045,7 @@ function inlineFileName(value: string): string | undefined {
   const text = value.trim();
   if (!text || text.length > 240 || /\s/.test(text)) return undefined;
 
-  const withoutLocation = text.replace(
-    /(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)$/,
-    "",
-  );
+  const withoutLocation = text.replace(/(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)$/, "");
   const fileName = withoutLocation.split(/[/\\]/).filter(Boolean).pop();
   if (!fileName || !/^[\w%@+().-]+$/.test(fileName)) return undefined;
 
@@ -1161,10 +1053,6 @@ function inlineFileName(value: string): string | undefined {
     return fileName;
   }
 
-  const extension = fileName.includes(".")
-    ? fileName.split(".").pop()
-    : undefined;
-  return extension && /^[a-z][a-z0-9+-]{0,11}$/i.test(extension)
-    ? fileName
-    : undefined;
+  const extension = fileName.includes(".") ? fileName.split(".").pop() : undefined;
+  return extension && /^[a-z][a-z0-9+-]{0,11}$/i.test(extension) ? fileName : undefined;
 }

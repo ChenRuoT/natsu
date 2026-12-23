@@ -139,18 +139,14 @@ describe("automation schedules", () => {
     const firstRunAt = at("2026-09-19T09:00:00");
 
     expect(
-      overdueTriggerOccurrences(
-        [morning, later],
-        firstRunAt,
-        at("2026-09-19T10:30:00"),
-      ).map((occurrence) => occurrence.scheduledFor),
+      overdueTriggerOccurrences([morning, later], firstRunAt, at("2026-09-19T10:30:00")).map(
+        (occurrence) => occurrence.scheduledFor,
+      ),
     ).toEqual([firstRunAt, at("2026-09-19T10:00:00")]);
   });
 
   it("labels the timezone offset and next run", () => {
-    expect(gmtOffsetLabel(new Date("2026-09-19T12:00:00"))).toMatch(
-      /^GMT[+-]\d/,
-    );
+    expect(gmtOffsetLabel(new Date("2026-09-19T12:00:00"))).toMatch(/^GMT[+-]\d/);
     expect(nextRunPreview(at("2026-09-21T09:00:00"))).toMatch(/^Next run /);
   });
 

@@ -3,16 +3,10 @@ import { realpath, stat } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { renameHostWorktreeBranch, resolveHostWorktree } from "./git-worktrees";
-import {
-  applyHarnessEvent,
-  stopStreaming,
-} from "../src/integrations/harness/core/apply";
+import { applyHarnessEvent, stopStreaming } from "../src/integrations/harness/core/apply";
 import { resolveModel } from "../src/features/sessions/model/models";
 import { isVisionImage } from "../src/features/sessions/model/attachments";
-import type {
-  HarnessEvent,
-  HarnessSessionInput,
-} from "../src/integrations/harness/core/types";
+import type { HarnessEvent, HarnessSessionInput } from "../src/integrations/harness/core/types";
 import {
   HARNESS_LABEL,
   RUNTIME_MODES,
@@ -56,12 +50,7 @@ const BATCHED = new Set<string>([
 ]);
 
 const text = (value: unknown, label: string, max = 128): string => {
-  if (
-    typeof value !== "string" ||
-    !value.trim() ||
-    value.length > max ||
-    value.includes("\0")
-  )
+  if (typeof value !== "string" || !value.trim() || value.length > max || value.includes("\0"))
     throw new Error(`Invalid ${label}`);
   return value;
 };
@@ -91,10 +80,7 @@ export function parseCommand(input: unknown): HostCommand {
   const v = input as Record<string, unknown>;
   const commandId = text(v.commandId, "command ID");
   if (v.type === "create") {
-    if (
-      !isRemoteProvider(v.harness) ||
-      !RUNTIME_MODES.includes(v.runtimeMode as never)
-    )
+    if (!isRemoteProvider(v.harness) || !RUNTIME_MODES.includes(v.runtimeMode as never))
       throw new Error("Invalid provider or permission mode");
     if (
       v.autoWorktreeBranch !== undefined &&
@@ -115,16 +101,13 @@ export function parseCommand(input: unknown): HostCommand {
         : {}),
       harness: v.harness,
       model: text(v.model, "model", 200),
-      ...(v.modelSettings !== undefined
-        ? { modelSettings: modelSettings(v.modelSettings) }
-        : {}),
+      ...(v.modelSettings !== undefined ? { modelSettings: modelSettings(v.modelSettings) } : {}),
       runtimeMode: v.runtimeMode as Session["runtimeMode"],
     };
   }
   const sessionId = text(v.sessionId, "session ID");
   if (v.type === "configure") {
-    if (!RUNTIME_MODES.includes(v.runtimeMode as never))
-      throw new Error("Invalid permission mode");
+    if (!RUNTIME_MODES.includes(v.runtimeMode as never)) throw new Error("Invalid permission mode");
     return {
       type: "configure",
       commandId,
@@ -152,10 +135,7 @@ export function parseCommand(input: unknown): HostCommand {
       !["default", "plan", "build"].includes(String(v.intent))
     )
       throw new Error("Invalid turn intent");
-    if (
-      v.planBlockId !== undefined &&
-      (v.type !== "send" || v.intent !== "build")
-    )
+    if (v.planBlockId !== undefined && (v.type !== "send" || v.intent !== "build"))
       throw new Error("Invalid plan build");
     return {
       type: v.type,
@@ -182,8 +162,7 @@ export function parseCommand(input: unknown): HostCommand {
       draftBlockId: text(v.draftBlockId, "draft block ID"),
     };
   const runId = text(v.runId, "run ID");
-  if (v.type === "cancel")
-    return { type: "cancel", commandId, sessionId, runId };
+  if (v.type === "cancel") return { type: "cancel", commandId, sessionId, runId };
   if (!Number.isSafeInteger(v.requestId) || Number(v.requestId) < 0)
     throw new Error("Invalid request ID");
   const requestId = Number(v.requestId);
@@ -197,8 +176,7 @@ export function parseCommand(input: unknown): HostCommand {
       decision: v.decision,
     };
   if (v.type === "answer") {
-    const reply = v.reply as
-      { kind?: string; answers?: unknown; custom?: unknown } | undefined;
+    const reply = v.reply as { kind?: string; answers?: unknown; custom?: unknown } | undefined;
     if (reply?.kind === "skipped")
       return {
         type: "answer",
@@ -230,9 +208,7 @@ export function parseCommand(input: unknown): HostCommand {
         reply.custom != null &&
         (typeof reply.custom !== "object" ||
           Array.isArray(reply.custom) ||
-          Object.values(reply.custom).some(
-            (x) => typeof x !== "string" || x.length > 10_000,
-          ))
+          Object.values(reply.custom).some((x) => typeof x !== "string" || x.length > 10_000))
       )
         throw new Error("Invalid custom answers");
       return {
@@ -244,9 +220,7 @@ export function parseCommand(input: unknown): HostCommand {
         reply: {
           kind: "answered",
           answers: Object.fromEntries(entries),
-          ...(reply.custom
-            ? { custom: reply.custom as Record<string, string> }
-            : {}),
+          ...(reply.custom ? { custom: reply.custom as Record<string, string> } : {}),
         },
       };
     }
@@ -307,25 +281,15 @@ export class HostEngine {
     if (!isAbsolute(path) || path.includes("\0"))
       throw new Error("Choose an absolute directory path on the host");
     const cwd = await realpath(path);
-    if (!(await stat(cwd)).isDirectory())
-      throw new Error("Project path is not a directory");
+    if (!(await stat(cwd)).isDirectory()) throw new Error("Project path is not a directory");
     return this.store.addProject(cwd, basename(cwd));
   }
 
-  async withIdleProject<T>(
-    projectId: string,
-    action: () => Promise<T>,
-  ): Promise<T> {
+  async withIdleProject<T>(projectId: string, action: () => Promise<T>): Promise<T> {
     if (this.switchingProjects.has(projectId))
       throw new Error("A branch switch is already in progress");
-    if (
-      this.store
-        .summaries(projectId)
-        .some((session) => session.status === "running")
-    )
-      throw new Error(
-        "Wait for running host sessions to finish before changing this repository",
-      );
+    if (this.store.summaries(projectId).some((session) => session.status === "running"))
+      throw new Error("Wait for running host sessions to finish before changing this repository");
     this.switchingProjects.add(projectId);
     try {
       return await action();
@@ -342,10 +306,7 @@ export class HostEngine {
 
   private save(value: HostSession, event: unknown): HostSession {
     return this.store.transaction(() =>
-      this.store.save(
-        { ...value, revision: value.revision + 1, updatedAt: Date.now() },
-        event,
-      ),
+      this.store.save({ ...value, revision: value.revision + 1, updatedAt: Date.now() }, event),
     );
   }
 
@@ -382,11 +343,7 @@ export class HostEngine {
     }
   }
 
-  private retrySettlement(
-    id: string,
-    runId: string,
-    provider: HostProvider,
-  ): void {
+  private retrySettlement(id: string, runId: string, provider: HostProvider): void {
     if (this.closing || this.retryTimers.has(id)) return;
     const timer = setTimeout(() => {
       this.retryTimers.delete(id);
@@ -408,11 +365,7 @@ export class HostEngine {
           this.live.delete(id);
           this.running.delete(id);
           if (latest.session.providerSessionId)
-            provider.bind(
-              id,
-              latest.session.providerSessionId,
-              latest.session.cwd,
-            );
+            provider.bind(id, latest.session.providerSessionId, latest.session.cwd);
         } catch (error) {
           console.error(
             "Retrying session persistence:",
@@ -430,9 +383,7 @@ export class HostEngine {
   command(raw: unknown, origin?: { device: string }): CommandReceipt {
     if (this.closing) throw new Error("Host is stopping");
     const command = parseCommand(raw);
-    const signature = createHash("sha256")
-      .update(JSON.stringify(command))
-      .digest("hex");
+    const signature = createHash("sha256").update(JSON.stringify(command)).digest("hex");
     const previous = this.store.receipt(command.commandId, signature);
     if (previous) return previous;
     // Commands apply to the latest state, including batched stream output.
@@ -478,9 +429,7 @@ export class HostEngine {
         const provider = this.provider(value.session.harness);
         if (command.type === "configure") {
           if (value.status === "running")
-            throw new Error(
-              "Wait for the current turn before changing settings",
-            );
+            throw new Error("Wait for the current turn before changing settings");
           value = {
             ...value,
             session: {
@@ -491,26 +440,16 @@ export class HostEngine {
             },
           };
         } else if (command.type === "draft") {
-          if (
-            value.status === "running" ||
-            value.session.blocks.some((block) => block.draft)
-          )
+          if (value.status === "running" || value.session.blocks.some((block) => block.draft))
             throw new Error("This session cannot save another draft right now");
-          const attachments = resolveAttachments(
-            this.store,
-            command.attachments ?? [],
-          );
+          const attachments = resolveAttachments(this.store, command.attachments ?? []);
           value = {
             ...value,
             session: {
               ...value.session,
               title: value.session.blocks.length
                 ? value.session.title
-                : titleFromPrompt(
-                    command.text,
-                    value.session.harness,
-                    attachments,
-                  ),
+                : titleFromPrompt(command.text, value.session.harness, attachments),
               blocks: [
                 ...value.session.blocks,
                 {
@@ -532,18 +471,13 @@ export class HostEngine {
             ...value,
             session: {
               ...value.session,
-              blocks: value.session.blocks.filter(
-                (block) => block.id !== draft.id,
-              ),
+              blocks: value.session.blocks.filter((block) => block.id !== draft.id),
             },
           };
         } else if (command.type === "send" || command.type === "compact") {
-          if (value.status === "running")
-            throw new Error("This session is already running");
+          if (value.status === "running") throw new Error("This session is already running");
           if (command.type === "compact" && !provider.compact)
-            throw new Error(
-              "Context compaction is unavailable for this provider",
-            );
+            throw new Error("Context compaction is unavailable for this provider");
           const draft =
             command.type === "send" && command.draftBlockId
               ? value.session.blocks.find(
@@ -555,8 +489,7 @@ export class HostEngine {
           const plan =
             command.type === "send" && command.planBlockId
               ? value.session.blocks.find(
-                  (block) =>
-                    block.id === command.planBlockId && block.role === "plan",
+                  (block) => block.id === command.planBlockId && block.role === "plan",
                 )
               : undefined;
           if (
@@ -571,13 +504,11 @@ export class HostEngine {
             throw new Error("Plan is not ready to build");
           const attachments =
             command.type === "send"
-              ? (draft?.attachments ??
-                resolveAttachments(this.store, command.attachments ?? []))
+              ? (draft?.attachments ?? resolveAttachments(this.store, command.attachments ?? []))
               : [];
           const runId = randomUUID();
           const firstTurn =
-            command.type === "send" &&
-            !value.session.blocks.some((block) => !block.draft);
+            command.type === "send" && !value.session.blocks.some((block) => !block.draft);
           const placeholderTitle =
             value.session.title === "New remote session" ||
             canReplaceSessionTitle(
@@ -585,10 +516,7 @@ export class HostEngine {
               value.session.harness,
               HARNESS_LABEL[value.session.harness],
             );
-          const model = resolveModel(
-            value.session.harness,
-            value.session.model,
-          );
+          const model = resolveModel(value.session.harness, value.session.model);
           value = {
             ...value,
             status: "running",
@@ -599,11 +527,7 @@ export class HostEngine {
               pendingQuestion: undefined,
               title:
                 firstTurn && placeholderTitle
-                  ? titleFromPrompt(
-                      command.text,
-                      value.session.harness,
-                      attachments,
-                    )
+                  ? titleFromPrompt(command.text, value.session.harness, attachments)
                   : value.session.title,
               blocks: [
                 ...value.session.blocks
@@ -646,34 +570,23 @@ export class HostEngine {
               attachments,
             );
             if (firstTurn && command.type === "send") {
-              this.generateFirstTurnNames(
-                saved,
-                command.text,
-                placeholderTitle,
-              );
+              this.generateFirstTurnNames(saved, command.text, placeholderTitle);
             }
           };
         } else {
           if (value.runId !== command.runId || value.status !== "running")
-            throw new Error(
-              "This request belongs to a finished or replaced turn",
-            );
+            throw new Error("This request belongs to a finished or replaced turn");
           if (command.type === "cancel") {
             effect = () => {
               const active = this.running.get(command.sessionId);
               if (active) active.cancelled = true;
-              void provider
-                .cancel(command.sessionId)
-                .catch(() => provider.stop(command.sessionId));
+              void provider.cancel(command.sessionId).catch(() => provider.stop(command.sessionId));
             };
           } else if (command.type === "approve") {
             const pending = value.session.blocks.some(
-              (block) =>
-                block.approval?.requestId === command.requestId &&
-                !block.approval.decided,
+              (block) => block.approval?.requestId === command.requestId && !block.approval.decided,
             );
-            if (!pending)
-              throw new Error(settledApproval(value.session, command.requestId));
+            if (!pending) throw new Error(settledApproval(value.session, command.requestId));
             const session = applyHarnessEvent(value.session, {
               type: "approval.resolved",
               requestId: command.requestId,
@@ -686,20 +599,14 @@ export class HostEngine {
                 ? {
                     ...session,
                     blocks: session.blocks.map((block, index) =>
-                      block.approval &&
-                      block.approval !== value.session.blocks[index]?.approval
+                      block.approval && block.approval !== value.session.blocks[index]?.approval
                         ? { ...block, approval: { ...block.approval, by } }
                         : block,
                     ),
                   }
                 : session,
             };
-            effect = () =>
-              provider.approve(
-                command.sessionId,
-                command.requestId,
-                command.decision,
-              );
+            effect = () => provider.approve(command.sessionId, command.requestId, command.decision);
           } else {
             if (value.session.pendingQuestion?.requestId !== command.requestId)
               throw new Error("Question is already resolved");
@@ -707,12 +614,7 @@ export class HostEngine {
               ...value,
               session: { ...value.session, pendingQuestion: undefined },
             };
-            effect = () =>
-              provider.answer(
-                command.sessionId,
-                command.requestId,
-                command.reply,
-              );
+            effect = () => provider.answer(command.sessionId, command.requestId, command.reply);
           }
         }
       }
@@ -772,9 +674,7 @@ export class HostEngine {
           const live = this.live.get(id);
           if (live) live.value = saved;
         })
-        .catch((error) =>
-          console.debug("[natsu] remote session title", error),
-        );
+        .catch((error) => console.debug("[natsu] remote session title", error));
     }
     const temporary = value.autoWorktreeBranch;
     if (temporary && provider.generateBranchName) {
@@ -787,8 +687,13 @@ export class HostEngine {
           const currentBeforeRename = this.store.session(id);
           if (currentBeforeRename.autoWorktreeBranch !== temporary) return;
           const project = this.store.project(value.projectId);
-          await renameHostWorktreeBranch(project.cwd, cwd, temporary, branch,
-            () => this.store.session(id).autoWorktreeBranch === temporary);
+          await renameHostWorktreeBranch(
+            project.cwd,
+            cwd,
+            temporary,
+            branch,
+            () => this.store.session(id).autoWorktreeBranch === temporary,
+          );
           this.flush(id);
           const current = this.store.session(id);
           const saved = this.save(
@@ -802,9 +707,7 @@ export class HostEngine {
           const live = this.live.get(id);
           if (live) live.value = saved;
         })
-        .catch((error) =>
-          console.debug("[natsu] remote worktree branch", error),
-        );
+        .catch((error) => console.debug("[natsu] remote worktree branch", error));
     }
   }
 
@@ -816,7 +719,12 @@ export class HostEngine {
   ): void {
     const { session, runId } = value;
     const provider = this.provider(session.harness);
-    const active = { runId: runId!, done: Promise.resolve(), cancelled: false, persistenceFailed: false };
+    const active = {
+      runId: runId!,
+      done: Promise.resolve(),
+      cancelled: false,
+      persistenceFailed: false,
+    };
     this.running.set(session.id, active);
     this.live.set(session.id, { value, events: [] });
     active.done = Promise.resolve()
@@ -839,9 +747,7 @@ export class HostEngine {
                 ...input,
                 text: prompt,
                 attachments: attachments?.map((file) =>
-                  isVisionImage(file.mimeType) &&
-                  file.path &&
-                  file.size <= 20 * 1024 * 1024
+                  isVisionImage(file.mimeType) && file.path && file.size <= 20 * 1024 * 1024
                     ? {
                         ...file,
                         data: readFileSync(file.path).toString("base64"),
@@ -865,8 +771,8 @@ export class HostEngine {
             : active.persistenceFailed
               ? "Session storage failed during this turn. Inspect its work before continuing."
               : active.cancelled
-              ? "Stopped by you."
-              : error;
+                ? "Stopped by you."
+                : error;
           this.save(
             this.settled(
               latest,
@@ -899,14 +805,12 @@ export class HostEngine {
 
   private event(id: string, runId: string, event: HarnessEvent): void {
     const live = this.live.get(id);
-    if (!live || live.value.runId !== runId || live.value.status !== "running")
-      return;
+    if (!live || live.value.runId !== runId || live.value.status !== "running") return;
     const session = applyHarnessEvent(live.value.session, event);
     if (session === live.value.session) return;
     live.value = { ...live.value, session };
     live.events.push(event);
-    if (!BATCHED.has(event.type))
-      this.scheduledFlush(id, this.provider(session.harness));
+    if (!BATCHED.has(event.type)) this.scheduledFlush(id, this.provider(session.harness));
     else
       live.timer ??= setTimeout(
         () => this.scheduledFlush(id, this.provider(session.harness)),
@@ -929,10 +833,7 @@ export class HostEngine {
               ...block,
               plan: {
                 ...block.plan,
-                status:
-                  status === "idle" && !message
-                    ? ("built" as const)
-                    : ("ready" as const),
+                status: status === "idle" && !message ? ("built" as const) : ("ready" as const),
               },
             }
           : block,

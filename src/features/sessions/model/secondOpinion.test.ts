@@ -94,35 +94,19 @@ describe("turn extracts", () => {
       assistant("a2", "Done."),
     ];
     expect(turnUserRequest(turn)).toBe("fix the footer");
-    expect(turnReport(turn)).toBe(
-      "I'll patch UsageFooter.\n\n## Plan\n\n- edit the chip\n\nDone.",
-    );
-    expect(turnEditedFiles(turn, "/repo")).toEqual([
-      "src/chrome/UsageFooter.tsx",
-    ]);
+    expect(turnReport(turn)).toBe("I'll patch UsageFooter.\n\n## Plan\n\n- edit the chip\n\nDone.");
+    expect(turnEditedFiles(turn, "/repo")).toEqual(["src/chrome/UsageFooter.tsx"]);
   });
 
   it("dedupes edited paths", () => {
-    expect(
-      turnEditedFiles(
-        [edit("a", "src/App.tsx"), edit("b", "src/App.tsx")],
-        "/repo",
-      ),
-    ).toEqual(["src/App.tsx"]);
+    expect(turnEditedFiles([edit("a", "src/App.tsx"), edit("b", "src/App.tsx")], "/repo")).toEqual([
+      "src/App.tsx",
+    ]);
   });
 });
 
 describe("secondOpinionTargets", () => {
-  const all: HarnessId[] = [
-    "claude",
-    "codex",
-    "cursor",
-    "opencode",
-    "pi",
-    "omp",
-    "fx",
-    "grok",
-  ];
+  const all: HarnessId[] = ["claude", "codex", "cursor", "opencode", "pi", "omp", "fx", "grok"];
   const installed = (id: HarnessId) => id === "claude" || id === "codex";
   const visible = (id: HarnessId) => all.includes(id);
 

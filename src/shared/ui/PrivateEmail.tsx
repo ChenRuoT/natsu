@@ -23,9 +23,7 @@ export function PrivateEmail({ email }: { email: string }) {
       </span>
     );
   }
-  const action = revealed
-    ? t("ui.privateEmail.hide")
-    : t("ui.privateEmail.reveal");
+  const action = revealed ? t("ui.privateEmail.hide") : t("ui.privateEmail.reveal");
 
   return (
     <button
@@ -39,10 +37,7 @@ export function PrivateEmail({ email }: { email: string }) {
         setRevealed((value) => !value);
       }}
     >
-      <span
-        aria-hidden={!revealed}
-        className={revealed ? undefined : "select-none blur-[5px]"}
-      >
+      <span aria-hidden={!revealed} className={revealed ? undefined : "select-none blur-[5px]"}>
         {email}
       </span>
     </button>

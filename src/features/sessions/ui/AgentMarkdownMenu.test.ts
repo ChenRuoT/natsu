@@ -41,16 +41,14 @@ function openMenu(element: Element) {
     clientY: 80,
   });
   act(() => element.dispatchEvent(event));
-  return document.querySelector<HTMLElement>(
-    '[role="menu"][aria-label="File link actions"]',
-  );
+  return document.querySelector<HTMLElement>('[role="menu"][aria-label="File link actions"]');
 }
 
 async function pick(label: string, link = container.querySelector("a")!) {
   const menu = openMenu(link)!;
-  const item = Array.from(
-    menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-  ).find((button) => button.textContent === label)!;
+  const item = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+    (button) => button.textContent === label,
+  )!;
   await act(async () => item.click());
 }
 
@@ -167,10 +165,7 @@ describe("AgentMarkdown file link context menu", () => {
       const link = container.querySelector<HTMLAnchorElement>(selector)!;
 
       await pick("Open in Natsu", link);
-      expect(props.onOpenFile).toHaveBeenCalledWith(
-        "/repo/src/main.ts",
-        navigation,
-      );
+      expect(props.onOpenFile).toHaveBeenCalledWith("/repo/src/main.ts", navigation);
       await pick("Copy Path", link);
       expect(actions.copyText).toHaveBeenCalledWith("/repo/src/main.ts");
     },

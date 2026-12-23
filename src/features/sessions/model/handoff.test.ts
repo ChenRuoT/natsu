@@ -20,10 +20,7 @@ import {
 } from "./handoff";
 import { newSession, type Block, type Session } from "./session";
 
-function sessionWith(
-  blocks: Block[],
-  extra?: Partial<Session>,
-): Session {
+function sessionWith(blocks: Block[], extra?: Partial<Session>): Session {
   return {
     ...newSession("cursor", "/tmp/project"),
     blocks,
@@ -40,10 +37,9 @@ describe("planComposerSwitch", () => {
   });
 
   it("arms a handoff for later instead of running it on picker change", () => {
-    const session = sessionWith(
-      [{ id: "u1", role: "user", text: "hey" }],
-      { providerSessionId: "acp-1" },
-    );
+    const session = sessionWith([{ id: "u1", role: "user", text: "hey" }], {
+      providerSessionId: "acp-1",
+    });
     expect(planComposerSwitch(session, "fx")).toEqual({
       kind: "arm",
       pending: {
@@ -198,9 +194,7 @@ describe("deterministic handoff", () => {
   it("prefers a long agent recap over the fallback and drops a Goal heading", () => {
     const agent =
       "## Goal\nadd dark mode\n\n## Session so far\nShipped tokens.\n\n## Files edited in this session\n- src/index.css";
-    const session = sessionWith([
-      { id: "u1", role: "user", text: "fallback packet" },
-    ]);
+    const session = sessionWith([{ id: "u1", role: "user", text: "fallback packet" }]);
     expect(chooseHandoffBrief(agent, session)).toContain("Shipped tokens");
     expect(chooseHandoffBrief(agent, session)).toContain("src/index.css");
     expect(chooseHandoffBrief(agent, session)).not.toMatch(/##\s*Goal/i);
@@ -244,9 +238,7 @@ describe("handoff block lifecycle", () => {
       ],
     };
     expect(pendingHandoff(afterFailedSend)?.from).toBe("cursor");
-    expect(userMessagesAfterHandoff(afterFailedSend)).toEqual([
-      "hey what is this",
-    ]);
+    expect(userMessagesAfterHandoff(afterFailedSend)).toEqual(["hey what is this"]);
   });
 
   it("tracks the outgoing child while a switch is armed or preparing", () => {
@@ -268,10 +260,7 @@ describe("handoff block lifecycle", () => {
       ),
       harness: "claude" as const,
     };
-    expect(sessionChildHarnesses(preparing).sort()).toEqual([
-      "claude",
-      "cursor",
-    ]);
+    expect(sessionChildHarnesses(preparing).sort()).toEqual(["claude", "cursor"]);
   });
 });
 
@@ -289,8 +278,7 @@ describe("sessionThroughTurn", () => {
   it("returns the session when the turn is not in the transcript", () => {
     const session = sessionWith([{ id: "u1", role: "user", text: "go" }]);
     expect(
-      sessionThroughTurn(session, [{ id: "missing", role: "user", text: "go" }])
-        .blocks,
+      sessionThroughTurn(session, [{ id: "missing", role: "user", text: "go" }]).blocks,
     ).toEqual(session.blocks);
   });
 });
@@ -331,17 +319,11 @@ describe("handoff composer card", () => {
 
 describe("wrapHandoffPrompt", () => {
   it("leads with the user request and says this is not a new session", () => {
-    const prompt = wrapHandoffPrompt(
-      "Session so far: hello",
-      "cursor",
-      "do the sidebar",
-    );
+    const prompt = wrapHandoffPrompt("Session so far: hello", "cursor", "do the sidebar");
     expect(prompt).toContain("not a new session");
     expect(prompt).toContain("do the sidebar");
     expect(prompt).toContain("Cursor");
-    expect(prompt.indexOf("do the sidebar")).toBeLessThan(
-      prompt.indexOf("Session so far"),
-    );
+    expect(prompt.indexOf("do the sidebar")).toBeLessThan(prompt.indexOf("Session so far"));
   });
 
   it("does not forward a Goal heading in the recap", () => {
@@ -356,29 +338,20 @@ describe("wrapHandoffPrompt", () => {
   });
 
   it("includes user messages sent after the switch when retrying", () => {
-    const prompt = wrapHandoffPrompt(
-      "## Session so far\nhey what is this",
-      "cursor",
-      "hello",
-      ["hey what is this"],
-    );
+    const prompt = wrapHandoffPrompt("## Session so far\nhey what is this", "cursor", "hello", [
+      "hey what is this",
+    ]);
     expect(prompt).toContain("hello");
     expect(prompt).toContain("hey what is this");
     expect(prompt).toContain("before this message");
   });
 
   it("tells the outgoing agent not to inspect git", () => {
-    expect(buildOutgoingHandoffPrompt("add dark mode")).toContain(
-      "Do not run git",
-    );
-    expect(buildOutgoingHandoffPrompt("add dark mode")).toContain(
-      "add dark mode",
-    );
+    expect(buildOutgoingHandoffPrompt("add dark mode")).toContain("Do not run git");
+    expect(buildOutgoingHandoffPrompt("add dark mode")).toContain("add dark mode");
     expect(buildOutgoingHandoffPrompt("add dark mode")).toContain(
       "Do not paste the whole transcript",
     );
-    expect(buildOutgoingHandoffPrompt("add dark mode")).not.toContain(
-      "Goal (the user request)",
-    );
+    expect(buildOutgoingHandoffPrompt("add dark mode")).not.toContain("Goal (the user request)");
   });
 });

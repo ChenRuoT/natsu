@@ -69,11 +69,7 @@ export function foldUnifiedLines(
     const line = lines[index];
     if (line.kind === "context" && !visible[index]) {
       const start = index;
-      while (
-        index < lines.length &&
-        lines[index].kind === "context" &&
-        !visible[index]
-      ) {
+      while (index < lines.length && lines[index].kind === "context" && !visible[index]) {
         index += 1;
       }
       blocks.push({
@@ -128,9 +124,7 @@ function unifiedLinesFromTexts(original: string, current: string): UnifiedLine[]
   let newPos = 0;
   for (const chunk of chunks) {
     if (newPos < chunk.fromB) {
-      lines.push(
-        ...contextLines(newDoc, oldDoc, newPos, chunk.fromB, oldPos),
-      );
+      lines.push(...contextLines(newDoc, oldDoc, newPos, chunk.fromB, oldPos));
     }
     const deleted = linesInRange(oldDoc, chunk.fromA, chunk.toA);
     const inserted = linesInRange(newDoc, chunk.fromB, chunk.toB);
@@ -179,11 +173,7 @@ function contextLines(
   }));
 }
 
-function linesInRange(
-  doc: Text,
-  from: number,
-  to: number,
-): { text: string; number: number }[] {
+function linesInRange(doc: Text, from: number, to: number): { text: string; number: number }[] {
   if (from >= to || doc.length === 0) return [];
   const end = Math.min(Math.max(from, to - 1), Math.max(0, doc.length - 1));
   const startLine = doc.lineAt(Math.min(from, doc.length));
@@ -196,10 +186,7 @@ function linesInRange(
   return out;
 }
 
-function visibleContext(
-  lines: readonly UnifiedLine[],
-  context: number,
-): boolean[] {
+function visibleContext(lines: readonly UnifiedLine[], context: number): boolean[] {
   const visible = lines.map((line) => line.kind !== "context");
   if (context <= 0) return visible;
   for (let index = 0; index < lines.length; index += 1) {

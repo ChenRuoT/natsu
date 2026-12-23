@@ -85,9 +85,7 @@ async function render(
 }
 function button(label: string) {
   return [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (el) =>
-      el.textContent?.trim() === label ||
-      el.getAttribute("aria-label") === label,
+    (el) => el.textContent?.trim() === label || el.getAttribute("aria-label") === label,
   )!;
 }
 beforeEach(async () => {
@@ -129,9 +127,7 @@ it.each(["workspace", "base"] as const)(
     git.settled = true;
     // Same request: no close/reopen to recover the initially empty cache.
     await act(async () => root.render(createElement(Harness)));
-    await act(async () =>
-      button(kind === "workspace" ? "New worktree" : "origin/develop").click(),
-    );
+    await act(async () => button(kind === "workspace" ? "New worktree" : "origin/develop").click());
     expect(onFinish).toHaveBeenCalledTimes(1);
   },
 );
@@ -170,9 +166,7 @@ it("selects an existing working copy for the upcoming session", async () => {
 it("dismisses with Escape without changing the selection", async () => {
   await render("branch");
   await act(async () =>
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    ),
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
   );
   expect(onFinish).toHaveBeenCalledWith(request.id, undefined);
 });
@@ -181,15 +175,13 @@ it("keeps branch creation inside the popup and finishes only after creating the 
   await render("branch");
   await act(async () => button("New branch").click());
   expect(onFinish).not.toHaveBeenCalled();
-  const input = document.querySelector<HTMLInputElement>(
-    '[aria-label="Branch name"]',
-  )!;
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Branch name"]')!;
   expect(input).not.toBeNull();
   act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(input, "feature/popup");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      input,
+      "feature/popup",
+    );
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => button("Create branch").click());

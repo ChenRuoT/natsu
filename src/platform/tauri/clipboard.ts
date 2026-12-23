@@ -13,12 +13,9 @@ type CopiedFile = { name: string; mimeType: string; data: string };
 const FILES_ATTRIBUTE = 'data-natsu-files="';
 const MAX_CLIPBOARD_METADATA_CHARS = 64 * 1024;
 const MAX_CLIPBOARD_BASE64_CHARS = Math.ceil(MAX_EMBED_BYTES / 3) * 4;
-const MAX_CLIPBOARD_PAYLOAD_CHARS =
-  MAX_CLIPBOARD_BASE64_CHARS * 3 + MAX_CLIPBOARD_METADATA_CHARS;
+const MAX_CLIPBOARD_PAYLOAD_CHARS = MAX_CLIPBOARD_BASE64_CHARS * 3 + MAX_CLIPBOARD_METADATA_CHARS;
 const MAX_CLIPBOARD_HTML_CHARS =
-  MAX_CLIPBOARD_PAYLOAD_CHARS +
-  MAX_CLIPBOARD_BASE64_CHARS +
-  MAX_CLIPBOARD_METADATA_CHARS;
+  MAX_CLIPBOARD_PAYLOAD_CHARS + MAX_CLIPBOARD_BASE64_CHARS + MAX_CLIPBOARD_METADATA_CHARS;
 
 /** Folder paths the plain text does not already list, one per line. */
 function textWithFolderPaths(text: string, paths: string[]): string {
@@ -31,10 +28,7 @@ function textWithFolderPaths(text: string, paths: string[]): string {
 }
 
 /** HTML keeps arbitrary files together with text across Natsu windows. */
-export async function copyMessage(
-  text: string,
-  attachments: Attachment[] = [],
-): Promise<void> {
+export async function copyMessage(text: string, attachments: Attachment[] = []): Promise<void> {
   const files: CopiedFile[] = [];
   const folderPaths: string[] = [];
   for (const attachment of attachments) {
@@ -59,8 +53,7 @@ export async function copyMessage(
           path: attachment.path,
         });
       }
-      if (data === undefined)
-        throw new Error("File content is no longer available.");
+      if (data === undefined) throw new Error("File content is no longer available.");
       files.push({
         name: attachment.name,
         mimeType: attachment.mimeType,
@@ -76,7 +69,7 @@ export async function copyMessage(
     if (!payload) throw new Error("No copyable content is available.");
     return copyText(payload);
   }
-  const escape = (value: string) =>
+  const escapeHtml = (value: string) =>
     value.replace(
       /[&<>"']/g,
       (char) =>
@@ -88,12 +81,12 @@ export async function copyMessage(
           "'": "&#39;",
         })[char]!,
     );
-  const html = `<div data-natsu-files="${encodeURIComponent(JSON.stringify(files))}"><pre>${escape(payload)}</pre>${files
+  const html = `<div data-natsu-files="${encodeURIComponent(JSON.stringify(files))}"><pre>${escapeHtml(payload)}</pre>${files
     .map((file) => {
-      const src = `data:${escape(file.mimeType)};base64,${escape(file.data)}`;
+      const src = `data:${escapeHtml(file.mimeType)};base64,${escapeHtml(file.data)}`;
       return file.mimeType.startsWith("image/")
-        ? `<img src="${src}" alt="${escape(file.name)}">`
-        : `<a href="${src}" download="${escape(file.name)}">${escape(file.name)}</a>`;
+        ? `<img src="${src}" alt="${escapeHtml(file.name)}">`
+        : `<a href="${src}" download="${escapeHtml(file.name)}">${escapeHtml(file.name)}</a>`;
     })
     .join("")}</div>`;
   const formats: Record<string, Blob> = {
@@ -110,9 +103,7 @@ export async function copyMessage(
 }
 
 /** Only embedded bytes are accepted; clipboard HTML cannot request local paths. */
-export function messageFilesFromClipboard(
-  clipboard: Pick<DataTransfer, "getData">,
-): File[] | null {
+export function messageFilesFromClipboard(clipboard: Pick<DataTransfer, "getData">): File[] | null {
   try {
     const html = clipboard.getData("text/html");
     if (!html || html.length > MAX_CLIPBOARD_HTML_CHARS) return null;
@@ -134,19 +125,13 @@ export function messageFilesFromClipboard(
         typeof file?.data !== "string"
       )
         throw new Error("Invalid attachment");
-      const padding = file.data.endsWith("==")
-        ? 2
-        : file.data.endsWith("=")
-          ? 1
-          : 0;
+      const padding = file.data.endsWith("==") ? 2 : file.data.endsWith("=") ? 1 : 0;
       decodedBytes += Math.floor((file.data.length * 3) / 4) - padding;
       if (decodedBytes > MAX_EMBED_BYTES) return null;
     }
 
     return files.map((file) => {
-      const bytes = Uint8Array.from(atob(file.data), (char) =>
-        char.charCodeAt(0),
-      );
+      const bytes = Uint8Array.from(atob(file.data), (char) => char.charCodeAt(0));
       return new File([bytes], file.name, { type: file.mimeType });
     });
   } catch {
@@ -218,9 +203,7 @@ async function attachmentsFromClipboardPaths(paths: string[]) {
  * paths before image bytes; an image is only worth reading when the paste
  * carried no text at all.
  */
-export async function nativeClipboardAttachments(
-  text: string,
-): Promise<NativeClipboardPaste> {
+export async function nativeClipboardAttachments(text: string): Promise<NativeClipboardPaste> {
   const paths = await readClipboardFilePaths();
   if (paths.length) {
     const { files, consumed } = await attachmentsFromClipboardPaths(paths);
@@ -278,7 +261,6 @@ export async function readClipboardImage(): Promise<File> {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(reason || "The clipboard could not be read.");
   }
-  if (!buffer?.byteLength)
-    throw new Error("The clipboard does not contain an image.");
+  if (!buffer?.byteLength) throw new Error("The clipboard does not contain an image.");
   return new File([buffer], "clipboard-image.png", { type: "image/png" });
 }

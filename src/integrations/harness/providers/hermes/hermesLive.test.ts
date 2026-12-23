@@ -29,12 +29,8 @@ vi.mock("../../core/child", () => ({
   },
 }));
 
-const {
-  bindHermesSession,
-  respondHermesApproval,
-  sendHermesTurn,
-  stopHermesSession,
-} = await import("./hermes");
+const { bindHermesSession, respondHermesApproval, sendHermesTurn, stopHermesSession } =
+  await import("./hermes");
 import type { HarnessEvent } from "../../core/types";
 
 const parse = () => sent.map((line) => JSON.parse(line));
@@ -54,19 +50,13 @@ async function waitFor(predicate: () => boolean, label: string) {
 }
 
 async function initialize() {
-  await waitFor(
-    () => parse().some((message) => message.method === "initialize"),
-    "initialize",
-  );
+  await waitFor(() => parse().some((message) => message.method === "initialize"), "initialize");
   const request = parse().find((message) => message.method === "initialize")!;
   reply(request.id, { protocolVersion: 1 });
 }
 
 async function newSession() {
-  await waitFor(
-    () => parse().some((message) => message.method === "session/new"),
-    "session/new",
-  );
+  await waitFor(() => parse().some((message) => message.method === "session/new"), "session/new");
   const request = parse().find((message) => message.method === "session/new")!;
   reply(request.id, {
     sessionId: "hermes-session-1",
@@ -113,9 +103,7 @@ describe("Hermes live ACP sequence", () => {
       () => parse().some((message) => message.method === "session/set_model"),
       "session/set_model",
     );
-    const setModel = parse().find(
-      (message) => message.method === "session/set_model",
-    )!;
+    const setModel = parse().find((message) => message.method === "session/set_model")!;
     expect(setModel.params.modelId).toBe("openrouter:gpt-5");
     reply(setModel.id, {});
 
@@ -123,9 +111,7 @@ describe("Hermes live ACP sequence", () => {
       () => parse().some((message) => message.method === "session/set_mode"),
       "session/set_mode",
     );
-    const setMode = parse().find(
-      (message) => message.method === "session/set_mode",
-    )!;
+    const setMode = parse().find((message) => message.method === "session/set_mode")!;
     expect(setMode.params.modeId).toBe("accept_edits");
     reply(setMode.id, {});
 
@@ -133,9 +119,7 @@ describe("Hermes live ACP sequence", () => {
       () => parse().some((message) => message.method === "session/prompt"),
       "session/prompt",
     );
-    const prompt = parse().find(
-      (message) => message.method === "session/prompt",
-    )!;
+    const prompt = parse().find((message) => message.method === "session/prompt")!;
     expect(prompt.params.prompt).toEqual([
       { type: "text", text: "inspect this" },
       { type: "image", mimeType: "image/png", data: "AAAA" },
@@ -176,26 +160,18 @@ describe("Hermes live ACP sequence", () => {
       () => parse().some((message) => message.method === "session/set_mode"),
       "session/set_mode",
     );
-    const setMode = parse().find(
-      (message) => message.method === "session/set_mode",
-    )!;
+    const setMode = parse().find((message) => message.method === "session/set_mode")!;
     reply(setMode.id, {});
     await waitFor(
       () => parse().some((message) => message.method === "session/prompt"),
       "session/prompt",
     );
-    const prompt = parse().find(
-      (message) => message.method === "session/prompt",
-    )!;
+    const prompt = parse().find((message) => message.method === "session/prompt")!;
     reply(prompt.id, { stopReason: "end_turn" });
 
     await turn;
-    expect(parse().some((message) => message.method === "session/new")).toBe(
-      false,
-    );
-    expect(parse().some((message) => message.method === "session/resume")).toBe(
-      false,
-    );
+    expect(parse().some((message) => message.method === "session/new")).toBe(false);
+    expect(parse().some((message) => message.method === "session/resume")).toBe(false);
     await stopHermesSession("hermes-live-load");
   });
 
@@ -217,17 +193,13 @@ describe("Hermes live ACP sequence", () => {
       () => parse().some((message) => message.method === "session/set_mode"),
       "session/set_mode",
     );
-    const setMode = parse().find(
-      (message) => message.method === "session/set_mode",
-    )!;
+    const setMode = parse().find((message) => message.method === "session/set_mode")!;
     reply(setMode.id, {});
     await waitFor(
       () => parse().some((message) => message.method === "session/prompt"),
       "session/prompt",
     );
-    const prompt = parse().find(
-      (message) => message.method === "session/prompt",
-    )!;
+    const prompt = parse().find((message) => message.method === "session/prompt")!;
 
     onLine!(
       JSON.stringify({
@@ -258,9 +230,7 @@ describe("Hermes live ACP sequence", () => {
       () => parse().some((message) => message.id === 91 && message.result),
       "permission response",
     );
-    const response = parse().find(
-      (message) => message.id === 91 && message.result,
-    )!;
+    const response = parse().find((message) => message.id === 91 && message.result)!;
     expect(response.result.outcome.optionId).toBe("allow_once");
     reply(prompt.id, { stopReason: "end_turn" });
 
@@ -272,10 +242,7 @@ describe("Hermes live ACP sequence", () => {
     const events: HarnessEvent[] = [];
     const transcript = "/tmp/deleg_abcd/task-0.log";
     const manifest = "/tmp/deleg_abcd/manifest.json";
-    textFiles.set(
-      manifest,
-      JSON.stringify({ tasks: [{ index: 0, status: "running" }] }),
-    );
+    textFiles.set(manifest, JSON.stringify({ tasks: [{ index: 0, status: "running" }] }));
     textFiles.set(
       transcript,
       "=== Hermes subagent live transcript ===\n12:00:01 assistant | Found the lifecycle race.\n12:00:02 final | end status=completed",
@@ -301,17 +268,13 @@ describe("Hermes live ACP sequence", () => {
       () => parse().some((message) => message.method === "session/set_mode"),
       "session/set_mode",
     );
-    const setMode = parse().find(
-      (message) => message.method === "session/set_mode",
-    )!;
+    const setMode = parse().find((message) => message.method === "session/set_mode")!;
     reply(setMode.id, {});
     await waitFor(
       () => parse().some((message) => message.method === "session/prompt"),
       "first session/prompt",
     );
-    const firstPrompt = parse().find(
-      (message) => message.method === "session/prompt",
-    )!;
+    const firstPrompt = parse().find((message) => message.method === "session/prompt")!;
 
     onLine!(
       JSON.stringify({
@@ -345,10 +308,7 @@ describe("Hermes live ACP sequence", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(settled).toBe(false);
     expect(
-      events.find(
-        (event) =>
-          event.type === "tool.updated" && event.callId === "delegate-call",
-      ),
+      events.find((event) => event.type === "tool.updated" && event.callId === "delegate-call"),
     ).toMatchObject({ status: "in_progress", kind: "agent" });
 
     textFiles.set(
@@ -359,24 +319,15 @@ describe("Hermes live ACP sequence", () => {
       }),
     );
     await waitFor(
-      () =>
-        parse().filter((message) => message.method === "session/prompt")
-          .length === 2,
+      () => parse().filter((message) => message.method === "session/prompt").length === 2,
       "background continuation prompt",
     );
-    const continuation = parse().filter(
-      (message) => message.method === "session/prompt",
-    )[1]!;
-    expect(continuation.params.prompt[0].text).toContain(
-      "Found the lifecycle race",
-    );
+    const continuation = parse().filter((message) => message.method === "session/prompt")[1]!;
+    expect(continuation.params.prompt[0].text).toContain("Found the lifecycle race");
     expect(continuation.params.prompt[0].text).toContain(transcript);
     expect(
       events
-        .filter(
-          (event) =>
-            event.type === "tool.updated" && event.callId === "delegate-call",
-        )
+        .filter((event) => event.type === "tool.updated" && event.callId === "delegate-call")
         .at(-1),
     ).toMatchObject({ status: "completed", kind: "agent" });
 

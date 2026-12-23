@@ -9,13 +9,7 @@
  */
 import { PROJECT_MASCOTS } from "../../projects/model/projectMascots";
 import { HARNESSES, type HarnessId } from "../../sessions/model/session";
-import type {
-  ArcadeMode,
-  ArcadeSprite,
-  GridArcade,
-  LogoPickup,
-  SpeechBubble,
-} from "./gridArcade";
+import type { ArcadeMode, ArcadeSprite, GridArcade, LogoPickup, SpeechBubble } from "./gridArcade";
 
 const BOOT_FADE_MS = 420;
 
@@ -250,9 +244,7 @@ function buildMaze(tileCols: number, tileRows: number): Maze {
 
   // The wrap-around tunnel, straight across the middle corridor row.
   const tunnel = clamp(
-    Math.floor(rows / 2) % 2 === 1
-      ? Math.floor(rows / 2)
-      : Math.floor(rows / 2) + 1,
+    Math.floor(rows / 2) % 2 === 1 ? Math.floor(rows / 2) : Math.floor(rows / 2) + 1,
     1,
     rows - 2,
   );
@@ -355,21 +347,15 @@ export function createPacmanArcade(): GridArcade {
   const atX = (m: Mover) => m.tx + m.dx * m.progress;
   const atY = (m: Mover) => m.ty + m.dy * m.progress;
 
-  const pacTick = () =>
-    (player ? MODE_TICK[mode] : IDLE_TICK) * (tile / PLAYER_TILE);
+  const pacTick = () => (player ? MODE_TICK[mode] : IDLE_TICK) * (tile / PLAYER_TILE);
 
   const ghostTick = (ghost: Ghost) => {
     const speed =
-      ghost.state === "eyes"
-        ? EYES_SPEED
-        : ghost.state === "fright"
-          ? FRIGHT_SPEED
-          : GHOST_SPEED;
+      ghost.state === "eyes" ? EYES_SPEED : ghost.state === "fright" ? FRIGHT_SPEED : GHOST_SPEED;
     return pacTick() / speed;
   };
 
-  const nextLogoDelay = () =>
-    LOGO_GAP_MIN_MS + Math.random() * (LOGO_GAP_MAX_MS - LOGO_GAP_MIN_MS);
+  const nextLogoDelay = () => LOGO_GAP_MIN_MS + Math.random() * (LOGO_GAP_MAX_MS - LOGO_GAP_MIN_MS);
 
   /** Never the same line twice running, whoever says it. */
   const say = (lines: readonly string[], from: Speaker) => {
@@ -386,10 +372,7 @@ export function createPacmanArcade(): GridArcade {
 
   const speechAlpha = (state: Speech) => {
     const fadeIn = Math.min(1, state.age / SPEECH_FADE_MS);
-    const fadeOut = Math.max(
-      0,
-      1 - (state.age - SPEECH_HOLD_MS) / SPEECH_FADE_MS,
-    );
+    const fadeOut = Math.max(0, 1 - (state.age - SPEECH_HOLD_MS) / SPEECH_FADE_MS);
     return Math.min(fadeIn, fadeOut);
   };
 
@@ -490,10 +473,7 @@ export function createPacmanArcade(): GridArcade {
     originY = -tile - Math.floor((maze.rows * tile - 2 * tile - rows) / 2);
 
     pen = nearestOpen(Math.floor(maze.cols / 2), Math.floor(maze.rows / 2));
-    pacHome = nearestOpen(
-      Math.floor(maze.cols / 2),
-      Math.floor(maze.rows * 0.78),
-    );
+    pacHome = nearestOpen(Math.floor(maze.cols / 2), Math.floor(maze.rows * 0.78));
     fillPellets();
     respawn();
     logo = null;
@@ -589,8 +569,7 @@ export function createPacmanArcade(): GridArcade {
           list.push({ at: y * m.cols + x, weight: EDIBLE_WEIGHT });
         }
       }
-      if (logo)
-        list.push({ at: logo.ty * m.cols + logo.tx, weight: LOGO_WEIGHT });
+      if (logo) list.push({ at: logo.ty * m.cols + logo.tx, weight: LOGO_WEIGHT });
       for (let i = 0; i < pellets.length; i++) {
         const value = pellets[i];
         if (!value) continue;
@@ -717,17 +696,14 @@ export function createPacmanArcade(): GridArcade {
       }
       default:
         // Loses its nerve up close and heads for its corner instead.
-        return tileDistance(ghost.tx, ghost.ty, px, py) > 64
-          ? { x: px, y: py }
-          : ghost.scatter;
+        return tileDistance(ghost.tx, ghost.ty, px, py) > 64 ? { x: px, y: py } : ghost.scatter;
     }
   };
 
   const steerGhost = (ghost: Ghost) => {
     const options = DIRS.filter(
       (dir) =>
-        open(ghost.tx + dir.x, ghost.ty + dir.y) &&
-        !(dir.x === -ghost.dx && dir.y === -ghost.dy),
+        open(ghost.tx + dir.x, ghost.ty + dir.y) && !(dir.x === -ghost.dx && dir.y === -ghost.dy),
     );
     const moves = options.length
       ? options
@@ -749,12 +725,7 @@ export function createPacmanArcade(): GridArcade {
     let best = moves[0]!;
     let bestScore = Infinity;
     for (const dir of moves) {
-      const score = tileDistance(
-        wrapTx(ghost.tx + dir.x),
-        ghost.ty + dir.y,
-        target.x,
-        target.y,
-      );
+      const score = tileDistance(wrapTx(ghost.tx + dir.x), ghost.ty + dir.y, target.x, target.y);
       if (score < bestScore) {
         bestScore = score;
         best = dir;
@@ -1130,8 +1101,7 @@ export function createPacmanArcade(): GridArcade {
           if (!pellet) continue;
           if (pellet === 2) {
             const span = Math.max(2, tile - 1);
-            const pulse =
-              0.72 + 0.28 * Math.sin((blink / BLINK_MS) * Math.PI * 2);
+            const pulse = 0.72 + 0.28 * Math.sin((blink / BLINK_MS) * Math.PI * 2);
             for (let dy = 0; dy < span; dy++) {
               for (let dx = 0; dx < span; dx++) {
                 light(px + dx, py + dy, ENERGIZER_VALUE * pulse * dim);

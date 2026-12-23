@@ -15,9 +15,7 @@ describe("editorDocChanges", () => {
   it("rewrites only the edited span so later matches keep their offsets", () => {
     const from = "const hello = 1;\nconst hello = 2;\n";
     const to = "const hello = 1;\nconst hallo = 2;\n";
-    expect(editorDocChanges(from, to)).toEqual([
-      { from: 24, to: 25, insert: "a" },
-    ]);
+    expect(editorDocChanges(from, to)).toEqual([{ from: 24, to: 25, insert: "a" }]);
   });
 
   it("maps a trailing-newline format as a small tail insert", () => {
@@ -50,9 +48,7 @@ describe("editorDocChanges", () => {
       selection: { anchor: second, head: second + 5 },
     });
     const next = state.update({ changes: editorDocChanges(from, to) }).state;
-    expect(
-      next.sliceDoc(next.selection.main.from, next.selection.main.to),
-    ).toBe("hello");
+    expect(next.sliceDoc(next.selection.main.from, next.selection.main.to)).toBe("hello");
     expect(next.doc.lineAt(next.selection.main.from).number).toBe(2);
   });
 });
@@ -63,10 +59,7 @@ describe("line-ending round trip", () => {
     (raw) => {
       // The FileEditor load/save contract: normalize into the LF document,
       // restore the file's own convention on write.
-      const restored = restoreLineEnding(
-        normalizeLineBreaks(raw),
-        detectLineEnding(raw),
-      );
+      const restored = restoreLineEnding(normalizeLineBreaks(raw), detectLineEnding(raw));
       expect(restored).toBe(raw);
     },
   );

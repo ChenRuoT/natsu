@@ -15,12 +15,7 @@ import {
   mobileProjectSearch,
   mobileFileHighlight,
 } from "../model/mobileWorkspace";
-import {
-  turnsBefore,
-  watchUpdate,
-  watchWindow,
-  type WatchBaseline,
-} from "../model/mobileWatch";
+import { turnsBefore, watchUpdate, watchWindow, type WatchBaseline } from "../model/mobileWatch";
 import type { RuntimeMode, Session } from "../../sessions/model/session";
 import { mobileAccountUsage } from "../model/mobileAccountUsage";
 
@@ -54,11 +49,7 @@ type Options = {
   sessions: readonly Session[];
   /** The permission mode a new desktop tab would start with. */
   defaultRuntimeMode?: RuntimeMode;
-  command: (
-    method: string,
-    params: Record<string, unknown>,
-    commandId: string,
-  ) => Promise<unknown>;
+  command: (method: string, params: Record<string, unknown>, commandId: string) => Promise<unknown>;
 };
 export function useMobileWorkspace(options: Options) {
   const current = useRef(options);
@@ -164,25 +155,22 @@ export function useMobileWorkspace(options: Options) {
     wake.current = schedule;
     savedFor.current = (conversationId) =>
       [...watches.values()].find((watch) => watch.conversationId === conversationId)?.saved;
-    const listening = listen<WatchEvent>(
-      "natsu-mobile-watch",
-      ({ payload }) => {
-        if (payload.action === "start") {
-          watches.set(payload.id, {
-            conversationId: payload.conversationId,
-            incremental: payload.incremental === true,
-            baseline: null,
-            tail: Math.min(MAX_PAGE, Math.max(1, payload.tail ?? DEFAULT_TAIL)),
-            from: payload.from ?? null,
-            saved: new Map(),
-          });
-          // The phone waits for its first frame; send it straight away.
-          clearTimeout(timer);
-          timer = undefined;
-          void push();
-        } else watches.delete(payload.id);
-      },
-    );
+    const listening = listen<WatchEvent>("natsu-mobile-watch", ({ payload }) => {
+      if (payload.action === "start") {
+        watches.set(payload.id, {
+          conversationId: payload.conversationId,
+          incremental: payload.incremental === true,
+          baseline: null,
+          tail: Math.min(MAX_PAGE, Math.max(1, payload.tail ?? DEFAULT_TAIL)),
+          from: payload.from ?? null,
+          saved: new Map(),
+        });
+        // The phone waits for its first frame; send it straight away.
+        clearTimeout(timer);
+        timer = undefined;
+        void push();
+      } else watches.delete(payload.id);
+    });
     return () => {
       disposed = true;
       wake.current = null;
@@ -193,17 +181,11 @@ export function useMobileWorkspace(options: Options) {
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
-    const receipts = new Map<
-      string,
-      { signature: string; result: Promise<unknown> }
-    >();
+    const receipts = new Map<string, { signature: string; result: Promise<unknown> }>();
     // Git actions by command ID. Generating a message or pushing can outlast a
     // phone request, so the job keeps running and the phone asks again with the
     // same ID until it is done; asking again never runs it twice.
-    const gitJobs = new Map<
-      string,
-      { signature: string; result: Promise<unknown> }
-    >();
+    const gitJobs = new Map<string, { signature: string; result: Promise<unknown> }>();
     // Publish in order: an older poll must not overwrite the catalog that makes
     // a newly created session routable before its ID is returned to the phone.
     let publication = Promise.resolve();
@@ -228,179 +210,157 @@ export function useMobileWorkspace(options: Options) {
       }
       if (!disposed) timer = setTimeout(() => void publish(), 3000);
     };
-    const listening = listen<Request>(
-      "natsu-mobile-request",
-      ({ payload }) => {
-        void (async () => {
-          let response: unknown;
-          try {
-            let result: unknown;
-            if (payload.method === "conversation.read") {
-              result = await mobileConversation(
-                String(payload.params.conversationId ?? ""),
-                current.current.sessions,
-              );
-            } else if (payload.method === "conversation.older") {
-              const conversationId = String(payload.params.conversationId ?? "");
-              // A watch on it has the session at hand already.
-              let older = false;
-              const conversation = await mobileConversation(
+    const listening = listen<Request>("natsu-mobile-request", ({ payload }) => {
+      void (async () => {
+        let response: unknown;
+        try {
+          let result: unknown;
+          if (payload.method === "conversation.read") {
+            result = await mobileConversation(
+              String(payload.params.conversationId ?? ""),
+              current.current.sessions,
+            );
+          } else if (payload.method === "conversation.older") {
+            const conversationId = String(payload.params.conversationId ?? "");
+            // A watch on it has the session at hand already.
+            let older = false;
+            const conversation = await mobileConversation(
+              conversationId,
+              current.current.sessions,
+              savedFor.current(conversationId),
+              (turnIds) => {
+                const page = turnsBefore(
+                  turnIds,
+                  String(payload.params.before ?? ""),
+                  Math.min(MAX_PAGE, Math.max(1, Number(payload.params.limit) || DEFAULT_TAIL)),
+                );
+                older = page.older;
+                return [page.start, page.end];
+              },
+            );
+            result = { turns: conversation.turns, older };
+          } else if (payload.method === "models.list") {
+            const conversationId =
+              typeof payload.params.conversationId === "string"
+                ? payload.params.conversationId
+                : undefined;
+            result = await mobileModels(
+              {
+                projectId: String(payload.params.projectId ?? ""),
                 conversationId,
-                current.current.sessions,
-                savedFor.current(conversationId),
-                (turnIds) => {
-                  const page = turnsBefore(
-                    turnIds,
-                    String(payload.params.before ?? ""),
-                    Math.min(MAX_PAGE, Math.max(1, Number(payload.params.limit) || DEFAULT_TAIL)),
-                  );
-                  older = page.older;
-                  return [page.start, page.end];
-                },
-              );
-              result = { turns: conversation.turns, older };
-            } else if (payload.method === "models.list") {
-              const conversationId =
-                typeof payload.params.conversationId === "string"
-                  ? payload.params.conversationId
-                  : undefined;
-              result = await mobileModels(
-                {
-                  projectId: String(payload.params.projectId ?? ""),
-                  conversationId,
-                },
-                current.current.sessions,
-                conversationId ? savedFor.current(conversationId) : undefined,
-                current.current.defaultRuntimeMode,
-              );
-            } else if (payload.method === "accounts.usage") {
-              result = await mobileAccountUsage(
-                payload.params.provider,
-                payload.params.refresh === true,
-              );
-            } else if (payload.method === "project.changes") {
-              result = await mobileProjectChanges(
-                String(payload.params.projectId ?? ""),
-                typeof payload.params.worktreePath === "string"
-                  ? payload.params.worktreePath
-                  : undefined,
-              );
-            } else if (
-              payload.method === "project.files" ||
-              payload.method === "project.file"
-            ) {
-              const read =
-                payload.method === "project.files"
-                  ? mobileProjectFiles
-                  : mobileProjectFile;
-              result = await read(
-                String(payload.params.projectId ?? ""),
-                String(payload.params.path ?? ""),
-                typeof payload.params.worktreePath === "string"
-                  ? payload.params.worktreePath
-                  : undefined,
-              );
-            } else if (payload.method === "project.fileHighlight") {
-              result = mobileFileHighlight(
-                String(payload.params.job ?? ""),
-                Number(payload.params.from) || 0,
-              );
-            } else if (payload.method === "project.search") {
-              result = await mobileProjectSearch(
-                String(payload.params.projectId ?? ""),
-                String(payload.params.query ?? ""),
-                typeof payload.params.worktreePath === "string"
-                  ? payload.params.worktreePath
-                  : undefined,
-              );
-            } else if (payload.method === "project.git") {
-              result = await mobileProjectGit(
-                String(payload.params.projectId ?? ""),
-                typeof payload.params.worktreePath === "string"
-                  ? payload.params.worktreePath
-                  : undefined,
-              );
-            } else if (payload.method === "project.gitAction") {
-              const signature = JSON.stringify(payload.params);
-              let job = gitJobs.get(payload.commandId);
-              if (job && job.signature !== signature)
-                throw new Error(tNow("mobile.useMobileWorkspace.commandIdReused"));
-              if (!job) {
-                if (gitJobs.size >= 100) {
-                  const oldest = gitJobs.keys().next().value;
-                  if (oldest) gitJobs.delete(oldest);
-                }
-                const started = mobileProjectGitAction(
-                  String(payload.params.projectId ?? ""),
-                  typeof payload.params.worktreePath === "string"
-                    ? payload.params.worktreePath
-                    : undefined,
-                  payload.params,
-                );
-                // Settled for the race below; a failure still reaches the phone.
-                started.catch(() => {});
-                job = { signature, result: started };
-                gitJobs.set(payload.commandId, job);
+              },
+              current.current.sessions,
+              conversationId ? savedFor.current(conversationId) : undefined,
+              current.current.defaultRuntimeMode,
+            );
+          } else if (payload.method === "accounts.usage") {
+            result = await mobileAccountUsage(
+              payload.params.provider,
+              payload.params.refresh === true,
+            );
+          } else if (payload.method === "project.changes") {
+            result = await mobileProjectChanges(
+              String(payload.params.projectId ?? ""),
+              typeof payload.params.worktreePath === "string"
+                ? payload.params.worktreePath
+                : undefined,
+            );
+          } else if (payload.method === "project.files" || payload.method === "project.file") {
+            const read =
+              payload.method === "project.files" ? mobileProjectFiles : mobileProjectFile;
+            result = await read(
+              String(payload.params.projectId ?? ""),
+              String(payload.params.path ?? ""),
+              typeof payload.params.worktreePath === "string"
+                ? payload.params.worktreePath
+                : undefined,
+            );
+          } else if (payload.method === "project.fileHighlight") {
+            result = mobileFileHighlight(
+              String(payload.params.job ?? ""),
+              Number(payload.params.from) || 0,
+            );
+          } else if (payload.method === "project.search") {
+            result = await mobileProjectSearch(
+              String(payload.params.projectId ?? ""),
+              String(payload.params.query ?? ""),
+              typeof payload.params.worktreePath === "string"
+                ? payload.params.worktreePath
+                : undefined,
+            );
+          } else if (payload.method === "project.git") {
+            result = await mobileProjectGit(
+              String(payload.params.projectId ?? ""),
+              typeof payload.params.worktreePath === "string"
+                ? payload.params.worktreePath
+                : undefined,
+            );
+          } else if (payload.method === "project.gitAction") {
+            const signature = JSON.stringify(payload.params);
+            let job = gitJobs.get(payload.commandId);
+            if (job && job.signature !== signature)
+              throw new Error(tNow("mobile.useMobileWorkspace.commandIdReused"));
+            if (!job) {
+              if (gitJobs.size >= 100) {
+                const oldest = gitJobs.keys().next().value;
+                if (oldest) gitJobs.delete(oldest);
               }
-              let timer: ReturnType<typeof setTimeout> | undefined;
-              result = await Promise.race([
-                job.result,
-                new Promise((resolve) => {
-                  timer = setTimeout(() => resolve({ pending: true }), GIT_ACTION_WAIT_MS);
-                }),
-              ]).finally(() => clearTimeout(timer));
-            } else if (payload.method === "project.worktrees") {
-              result = await mobileProjectWorktrees(
+              const started = mobileProjectGitAction(
                 String(payload.params.projectId ?? ""),
-              );
-            } else {
-              const signature = JSON.stringify([
-                payload.method,
+                typeof payload.params.worktreePath === "string"
+                  ? payload.params.worktreePath
+                  : undefined,
                 payload.params,
-              ]);
-              const existing = receipts.get(payload.commandId);
-              if (existing && existing.signature !== signature)
-                throw new Error(
-                  tNow("mobile.useMobileWorkspace.commandIdReused"),
-                );
-              if (!existing && receipts.size >= 1000) {
-                const oldest = receipts.keys().next().value;
-                if (oldest) receipts.delete(oldest);
-              }
-              const promise =
-                existing?.result ??
-                current.current.command(
-                  payload.method,
-                  payload.params,
-                  payload.commandId,
-                );
-              if (!existing)
-                receipts.set(payload.commandId, { signature, result: promise });
-              try {
-                result = await promise;
-              } catch (error) {
-                receipts.delete(payload.commandId);
-                throw error;
-              }
+              );
+              // Settled for the race below; a failure still reaches the phone.
+              started.catch(() => {});
+              job = { signature, result: started };
+              gitJobs.set(payload.commandId, job);
             }
-            // Conversation reads and watches are routed through the published
-            // catalog. Make this session visible there before acknowledging it.
-            if (payload.method === "session.start") await publishCatalog();
-            response = { ok: true, result };
-          } catch (error) {
-            response = {
-              ok: false,
-              error: error instanceof Error ? error.message : String(error),
-            };
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            result = await Promise.race([
+              job.result,
+              new Promise((resolve) => {
+                timer = setTimeout(() => resolve({ pending: true }), GIT_ACTION_WAIT_MS);
+              }),
+            ]).finally(() => clearTimeout(timer));
+          } else if (payload.method === "project.worktrees") {
+            result = await mobileProjectWorktrees(String(payload.params.projectId ?? ""));
+          } else {
+            const signature = JSON.stringify([payload.method, payload.params]);
+            const existing = receipts.get(payload.commandId);
+            if (existing && existing.signature !== signature)
+              throw new Error(tNow("mobile.useMobileWorkspace.commandIdReused"));
+            if (!existing && receipts.size >= 1000) {
+              const oldest = receipts.keys().next().value;
+              if (oldest) receipts.delete(oldest);
+            }
+            const promise =
+              existing?.result ??
+              current.current.command(payload.method, payload.params, payload.commandId);
+            if (!existing) receipts.set(payload.commandId, { signature, result: promise });
+            try {
+              result = await promise;
+            } catch (error) {
+              receipts.delete(payload.commandId);
+              throw error;
+            }
           }
-          await invoke("mobile_reply", { id: payload.id, response }).catch(
-            (error) => {
-              if (!disposed) console.error("Mobile reply failed", error);
-            },
-          );
-        })();
-      },
-    );
+          // Conversation reads and watches are routed through the published
+          // catalog. Make this session visible there before acknowledging it.
+          if (payload.method === "session.start") await publishCatalog();
+          response = { ok: true, result };
+        } catch (error) {
+          response = {
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+        await invoke("mobile_reply", { id: payload.id, response }).catch((error) => {
+          if (!disposed) console.error("Mobile reply failed", error);
+        });
+      })();
+    });
     void publish();
     return () => {
       disposed = true;

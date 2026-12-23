@@ -18,16 +18,8 @@ import {
 } from "./codexGit";
 import { refreshCodexCatalog } from "./codexCatalog";
 import { generateCodexSessionTitle } from "./codexTitle";
-import {
-  runCodexTextPrompt,
-  stopCodexTextPrompt,
-  warmupCodexText,
-} from "./codexText";
-import {
-  getHarness,
-  registerHarness,
-  type HarnessAdapter,
-} from "../../core/registry";
+import { runCodexTextPrompt, stopCodexTextPrompt, warmupCodexText } from "./codexText";
+import { getHarness, registerHarness, type HarnessAdapter } from "../../core/registry";
 
 export const codexAdapter: HarnessAdapter = {
   id: "codex",

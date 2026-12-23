@@ -89,11 +89,7 @@ export function AttachmentChip({ attachment, onRemove, photo = false }: Props) {
         ) : null}
       </div>
       {image && previewOpen ? (
-        <ImageLightbox
-          src={preview}
-          alt={attachment.name}
-          onClose={() => setPreviewOpen(false)}
-        />
+        <ImageLightbox src={preview} alt={attachment.name} onClose={() => setPreviewOpen(false)} />
       ) : null}
     </>
   );

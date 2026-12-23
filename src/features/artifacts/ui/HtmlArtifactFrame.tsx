@@ -10,25 +10,15 @@ const THEME_COLORS: Record<string, string> = {
   "--background": "var(--color-background-base)",
   "--foreground": "var(--color-content)",
   // Blend against the page background so these also work as solid text/fill colors.
-  "--muted":
-    "color-mix(in srgb, var(--color-content) 55%, var(--color-background-base))",
-  "--surface":
-    "color-mix(in srgb, var(--color-content) 5%, var(--color-background-base))",
-  "--border":
-    "color-mix(in srgb, var(--color-content) 12%, var(--color-background-base))",
+  "--muted": "color-mix(in srgb, var(--color-content) 55%, var(--color-background-base))",
+  "--surface": "color-mix(in srgb, var(--color-content) 5%, var(--color-background-base))",
+  "--border": "color-mix(in srgb, var(--color-content) 12%, var(--color-background-base))",
   "--accent": "var(--color-accent)",
   "--link": "var(--link-color)",
   "--positive": "var(--color-diff-add)",
   "--negative": "var(--color-diff-del)",
 };
-const CHART_COLORS = [
-  "var(--color-accent)",
-  "#10b981",
-  "#f59e0b",
-  "#f43f5e",
-  "#a78bfa",
-  "#22d3ee",
-];
+const CHART_COLORS = ["var(--color-accent)", "#10b981", "#f59e0b", "#f43f5e", "#a78bfa", "#22d3ee"];
 
 function readTheme(): FrameTheme {
   const root = document.documentElement;
@@ -40,8 +30,7 @@ function readTheme(): FrameTheme {
     return getComputedStyle(probe).color;
   };
   const vars: Record<string, string> = {};
-  for (const [name, value] of Object.entries(THEME_COLORS))
-    vars[name] = resolve(value);
+  for (const [name, value] of Object.entries(THEME_COLORS)) vars[name] = resolve(value);
   CHART_COLORS.forEach((value, index) => {
     vars[`--chart-${index + 1}`] = resolve(value);
   });
@@ -96,10 +85,7 @@ export function HtmlArtifactFrame({
   const [ready, setReady] = useState(false);
   const [contentHeight, setContentHeight] = useState<number | null>(null);
   const postTheme = () =>
-    frameRef.current?.contentWindow?.postMessage(
-      { type: "natsu:theme", ...themeRef.current },
-      "*",
-    );
+    frameRef.current?.contentWindow?.postMessage({ type: "natsu:theme", ...themeRef.current }, "*");
   useEffect(postTheme, [theme]);
   useEffect(() => {
     setReady(false);
@@ -107,6 +93,7 @@ export function HtmlArtifactFrame({
   }, [version]);
   // Listen from the commit that inserts the frame, so a fast page's first
   // messages are not missed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useLayoutEffect(() => {
     const receive = (event: MessageEvent) => {
       const frame = frameRef.current;

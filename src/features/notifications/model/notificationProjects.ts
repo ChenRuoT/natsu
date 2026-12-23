@@ -25,9 +25,7 @@ function localNotificationProject(path: string): NotificationProject {
   };
 }
 
-export function knownNotificationProject(
-  path: string,
-): NotificationProject | undefined {
+export function knownNotificationProject(path: string): NotificationProject | undefined {
   if (!looksLikeProject(path)) return;
   const key = pathKey(path);
   return (
@@ -37,19 +35,16 @@ export function knownNotificationProject(
   );
 }
 
-export function knownNotificationProjectSelection(
-  paths: readonly string[],
-): { projects: NotificationProject[] } {
-  const requested = new Map(
-    paths.filter(looksLikeProject).map((path) => [pathKey(path), path]),
-  );
+export function knownNotificationProjectSelection(paths: readonly string[]): {
+  projects: NotificationProject[];
+} {
+  const requested = new Map(paths.filter(looksLikeProject).map((path) => [pathKey(path), path]));
   const stored = loadNotificationProjects();
   const projects = new Map(
     stored
       .filter(
         (project) =>
-          project.paths.length === 0 ||
-          project.paths.some((path) => requested.has(pathKey(path))),
+          project.paths.length === 0 || project.paths.some((path) => requested.has(pathKey(path))),
       )
       .map((project) => [project.id, project]),
   );
@@ -84,9 +79,7 @@ export function loadNotificationProjects(): NotificationProject[] {
   }
 }
 
-export function rememberNotificationProjects(
-  projects: readonly NotificationProject[],
-) {
+export function rememberNotificationProjects(projects: readonly NotificationProject[]) {
   const current = loadNotificationProjects();
   const byId = new Map(current.map((project) => [project.id, project]));
   for (const project of projects) {
@@ -113,9 +106,7 @@ export function notificationProjectsSnapshot(): string {
   return JSON.stringify(loadNotificationProjects());
 }
 
-export function subscribeNotificationProjects(
-  listener: () => void,
-): () => void {
+export function subscribeNotificationProjects(listener: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === CATALOG_KEY || event.key === null) listener();
   };
@@ -128,16 +119,9 @@ export function subscribeNotificationProjects(
 }
 
 type NotificationWorkItem = Pick<InboxItem, "provider" | "repo" | "url"> &
-  Partial<
-    Pick<
-      InboxItem,
-      "projectPath" | "projectId" | "projectName" | "teamId" | "teamName"
-    >
-  >;
+  Partial<Pick<InboxItem, "projectPath" | "projectId" | "projectName" | "teamId" | "teamName">>;
 
-export function inboxNotificationProject(
-  item: NotificationWorkItem,
-): NotificationProject {
+export function inboxNotificationProject(item: NotificationWorkItem): NotificationProject {
   if (item.provider === "jira") {
     let site = "unknown";
     try {
@@ -183,23 +167,14 @@ export function inboxNotificationProject(
   };
 }
 
-function repositoryProject(
-  remote: string,
-  repo?: string,
-): NotificationProject | undefined {
+function repositoryProject(remote: string, repo?: string): NotificationProject | undefined {
   try {
     const scp = remote.match(/^(?:[^@/]+@)?([^/:]+):(.+)$/);
     const url = new URL(
-      remote.includes("://")
-        ? remote
-        : scp
-          ? `ssh://${scp[1]}/${scp[2]}`
-          : remote,
+      remote.includes("://") ? remote : scp ? `ssh://${scp[1]}/${scp[2]}` : remote,
     );
     if (!["http:", "https:", "ssh:", "git:"].includes(url.protocol)) return;
-    const name = (repo ?? url.pathname)
-      .replace(/^\/+|\/+$/g, "")
-      .replace(/\.git$/, "");
+    const name = (repo ?? url.pathname).replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
     if (!url.hostname || !name.includes("/")) return;
     const host = url.host.toLowerCase();
     return {

@@ -1,9 +1,4 @@
-import {
-  asRecord,
-  rememberBounded,
-  rememberBoundedSet,
-  stringField,
-} from "./opencodeProtocol";
+import { asRecord, rememberBounded, rememberBoundedSet, stringField } from "./opencodeProtocol";
 
 type Event = Record<string, unknown>;
 
@@ -212,8 +207,7 @@ export class OpenCodeV2EventTranslator {
 }
 
 export type OpenCodeV2InboxOutcome =
-  | { kind: "succeeded" | "interrupted" }
-  | { kind: "failed"; error: unknown };
+  { kind: "succeeded" | "interrupted" } | { kind: "failed"; error: unknown };
 
 /**
  * OpenCode 2.x execution events carry only a session id, so a late

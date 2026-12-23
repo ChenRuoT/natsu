@@ -32,9 +32,7 @@ export function matchLocale(tag: string | null | undefined): Locale {
 }
 
 function detectLocale(): Locale {
-  return matchLocale(
-    typeof navigator === "undefined" ? null : navigator.language,
-  );
+  return matchLocale(typeof navigator === "undefined" ? null : navigator.language);
 }
 
 function readStoredLocale(): Locale | null {
@@ -63,9 +61,7 @@ export function setLocale(locale: Locale) {
   unsaved = readStoredLocale() === locale ? null : locale;
   applyDocumentLanguage(locale);
   if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<Locale>(LOCALE_CHANGE_EVENT, { detail: locale }),
-  );
+  window.dispatchEvent(new CustomEvent<Locale>(LOCALE_CHANGE_EVENT, { detail: locale }));
 }
 
 function applyDocumentLanguage(locale: Locale) {
@@ -96,11 +92,7 @@ function subscribe(onStoreChange: () => void) {
   };
 }
 
-export function translate(
-  locale: Locale,
-  key: MessageKey,
-  params?: MessageParams,
-): string {
+export function translate(locale: Locale, key: MessageKey, params?: MessageParams): string {
   const template = CATALOGS[locale][key] ?? en[key];
   if (!params) return template;
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
@@ -119,8 +111,5 @@ export function useLocale(): Locale {
 
 export function useT(): TFunction {
   const locale = useLocale();
-  return useCallback<TFunction>(
-    (key, params) => translate(locale, key, params),
-    [locale],
-  );
+  return useCallback<TFunction>((key, params) => translate(locale, key, params), [locale]);
 }

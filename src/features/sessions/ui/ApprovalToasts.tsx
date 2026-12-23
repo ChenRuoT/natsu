@@ -8,11 +8,7 @@ import { useProjectNotificationPreferences } from "../../notifications/hooks/use
 import type { ApprovalDecision } from "../../../integrations/harness";
 import type { PendingApprovalNotice } from "../../notifications/model/approvalToast";
 import { LAYER } from "../../../shared/lib/layers";
-import {
-  HARNESS_TITLE,
-  sessionDisplayTitle,
-  type Session,
-} from "../model/session";
+import { HARNESS_TITLE, sessionDisplayTitle, type Session } from "../model/session";
 import { HarnessIcon } from "./HarnessIcon";
 
 type Notice = PendingApprovalNotice & { session: Session };
@@ -21,19 +17,10 @@ type Props = {
   notices: Notice[];
   topOffset?: number;
   onFocusSession: (sessionId: string) => void;
-  onApproval: (
-    sessionId: string,
-    requestId: number,
-    decision: ApprovalDecision,
-  ) => void;
+  onApproval: (sessionId: string, requestId: number, decision: ApprovalDecision) => void;
 };
 
-export function ApprovalToasts({
-  notices,
-  onFocusSession,
-  onApproval,
-  topOffset = 12,
-}: Props) {
+export function ApprovalToasts({ notices, onFocusSession, onApproval, topOffset = 12 }: Props) {
   useProjectNotificationPreferences();
   if (notices.length === 0) return null;
 
@@ -119,9 +106,7 @@ function ApprovalToastCard({
             </span>
           </span>
         </span>
-        <span className="line-clamp-3 text-[12px] leading-relaxed text-content/70">
-          {label}
-        </span>
+        <span className="line-clamp-3 text-[12px] leading-relaxed text-content/70">{label}</span>
         <span className="text-[11px] text-content/40">{harness}</span>
       </button>
       {notice.kind === "question" ? null : (

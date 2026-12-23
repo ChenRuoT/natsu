@@ -8,10 +8,7 @@ import {
 } from "../../skills/model/skills";
 import { nativeCommandPrompt } from "../../../integrations/harness/core/nativeCommands";
 
-export async function preparePrompt(
-  text: string,
-  context: SkillCatalogContext,
-): Promise<string> {
+export async function preparePrompt(text: string, context: SkillCatalogContext): Promise<string> {
   warmNativeSkills(context);
   if (isNativeCommandPrompt(text, context.harness))
     return nativeCommandPrompt(context.harness, text);

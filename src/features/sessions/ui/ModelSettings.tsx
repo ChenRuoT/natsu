@@ -27,13 +27,7 @@ type Props = {
 
 const MENU_WIDTH = 220;
 
-export function ModelSettings({
-  harness,
-  model,
-  values,
-  onChange,
-  onClose,
-}: Props) {
+export function ModelSettings({ harness, model, values, onChange, onClose }: Props) {
   const catalog = useSyncCatalog();
   const settings = useMemo(() => {
     void catalog;
@@ -105,8 +99,7 @@ function ToggleSetting({
 }) {
   const t = useT();
   const on = value === "true";
-  const Icon =
-    setting.id === "fast" ? Zap : setting.id === "thinking" ? AiIdea : Gauge;
+  const Icon = setting.id === "fast" ? Zap : setting.id === "thinking" ? AiIdea : Gauge;
   return (
     <button
       type="button"
@@ -149,9 +142,7 @@ function SelectSetting({
   const root = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const current =
-    setting.options.find((option) => option.value === value) ??
-    setting.options[0];
+  const current = setting.options.find((option) => option.value === value) ?? setting.options[0];
   const Icon = setting.id === "context" ? Maximize2 : Gauge;
 
   const dismiss = (restore: boolean) => {
@@ -212,16 +203,12 @@ function SelectSetting({
           setOpen(true);
         }}
         className={`flex h-6.5 max-w-36 items-center gap-1 rounded-md px-1.5 ${
-          open
-            ? "bg-selection text-content"
-            : "bg-selection text-content hover:bg-selection-hover"
+          open ? "bg-selection text-content" : "bg-selection text-content hover:bg-selection-hover"
         }`}
       >
         <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
         <span className="min-w-0 truncate text-[11px]">
-          {current
-            ? settingText(current.label, t)
-            : settingText(setting.label, t)}
+          {current ? settingText(current.label, t) : settingText(setting.label, t)}
         </span>
         <ChevronDown
           className={`size-3 shrink-0 text-content/50 ${open ? "rotate-180" : ""}`}

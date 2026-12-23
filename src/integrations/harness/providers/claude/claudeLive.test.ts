@@ -23,11 +23,7 @@ vi.mock("../../core/child", () => ({
   },
   killChild: async () => undefined,
   unwatchChild: () => undefined,
-  watchChild: (
-    _id: string,
-    line: (l: string) => void,
-    exit: (code?: number | null) => void,
-  ) => {
+  watchChild: (_id: string, line: (l: string) => void, exit: (code?: number | null) => void) => {
     onLine = line;
     onExit = exit;
   },
@@ -61,9 +57,7 @@ const waitFor = async (pred: () => boolean, label: string) => {
     if (pred()) return;
     await new Promise((r) => setTimeout(r, 5));
   }
-  throw new Error(
-    `timed out waiting for ${label}; sent=${JSON.stringify(parse())}`,
-  );
+  throw new Error(`timed out waiting for ${label}; sent=${JSON.stringify(parse())}`);
 };
 
 async function startTurn(
@@ -250,9 +244,7 @@ function emitBashFinished(taskId = "b1") {
 }
 
 function backgroundUpdates(events: HarnessEvent[]): string[][] {
-  return events.flatMap((event) =>
-    event.type === "background.updated" ? [event.tasks] : [],
-  );
+  return events.flatMap((event) => (event.type === "background.updated" ? [event.tasks] : []));
 }
 
 beforeEach(() => {
@@ -319,9 +311,7 @@ describe("claude streamed tool inputs", () => {
       type: "user",
       session_id: "sess_1",
       message: {
-        content: [
-          { type: "tool_result", tool_use_id: "toolu_shell", content: "clean" },
-        ],
+        content: [{ type: "tool_result", tool_use_id: "toolu_shell", content: "clean" }],
       },
     });
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
@@ -335,13 +325,8 @@ describe("claude streamed tool inputs", () => {
         status: "pending",
       }),
     );
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
-    const tool = session.blocks.find(
-      (block) => block.tool?.callId === "toolu_shell",
-    );
+    const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
+    const tool = session.blocks.find((block) => block.tool?.callId === "toolu_shell");
     expect(tool?.text).toBe("git status --short");
     expect(tool?.tool?.status).toBe("completed");
   });
@@ -398,19 +383,14 @@ describe("claude task tools", () => {
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
 
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
+    const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
     const lists = session.blocks.filter((block) => block.role === "tasks");
     expect(lists).toHaveLength(1);
     expect(lists[0].taskList?.items).toEqual([
       { id: "1", text: "Write tests", status: "completed" },
       { id: "2", text: "Ship it", status: "pending" },
     ]);
-    expect(session.blocks.some((block) => block.tool?.kind === "agent")).toBe(
-      false,
-    );
+    expect(session.blocks.some((block) => block.tool?.kind === "agent")).toBe(false);
   });
 
   it("keeps earlier tasks updatable after a restart resumes the conversation", async () => {
@@ -425,9 +405,7 @@ describe("claude task tools", () => {
     await first.turn;
 
     const events: HarnessEvent[] = [...first.events];
-    const userCount = parse().filter(
-      (message) => message.type === "user",
-    ).length;
+    const userCount = parse().filter((message) => message.type === "user").length;
     const second = sendClaudeTurn({
       sessionId: "s1",
       cwd: "/repo",
@@ -442,8 +420,7 @@ describe("claude task tools", () => {
     expect(spawned[1]).toEqual(expect.arrayContaining(["--resume", "sess_1"]));
     emit({ type: "system", subtype: "init", session_id: "sess_1" });
     await waitFor(
-      () =>
-        parse().filter((message) => message.type === "user").length > userCount,
+      () => parse().filter((message) => message.type === "user").length > userCount,
       "follow-up prompt",
     );
     emitTaskTool(
@@ -455,10 +432,7 @@ describe("claude task tools", () => {
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await second;
 
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
+    const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
     const lists = session.blocks.filter((block) => block.role === "tasks");
     expect(lists.at(-1)?.taskList?.items).toEqual([
       { id: "1", text: "Write tests", status: "completed" },
@@ -475,9 +449,7 @@ describe("claude task tools", () => {
     } = {},
   ) {
     const spawnCount = spawned.length;
-    const userCount = parse().filter(
-      (message) => message.type === "user",
-    ).length;
+    const userCount = parse().filter((message) => message.type === "user").length;
     const turn = sendClaudeTurn({
       sessionId: "s1",
       cwd: "/repo",
@@ -490,30 +462,22 @@ describe("claude task tools", () => {
       attachments: [],
       onEvent: (event) => events.push(event),
     });
-    await waitFor(
-      () => spawned.length === spawnCount + 1,
-      "replacement Claude process",
-    );
+    await waitFor(() => spawned.length === spawnCount + 1, "replacement Claude process");
     emit({
       type: "system",
       subtype: "init",
       session_id: options.providerSessionId ?? "sess_1",
     });
     await waitFor(
-      () =>
-        parse().filter((message) => message.type === "user").length > userCount,
+      () => parse().filter((message) => message.type === "user").length > userCount,
       "follow-up prompt",
     );
     return { turn };
   }
 
   function lastTaskItems(events: HarnessEvent[]) {
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
-    return session.blocks.filter((block) => block.role === "tasks").at(-1)
-      ?.taskList?.items;
+    const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
+    return session.blocks.filter((block) => block.role === "tasks").at(-1)?.taskList?.items;
   }
 
   it("shows a TaskUpdate subject rename in the panel", async () => {
@@ -561,9 +525,7 @@ describe("claude task tools", () => {
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await second;
 
-    expect(lastTaskItems(events)).toEqual([
-      { id: "1", text: "Write tests", status: "completed" },
-    ]);
+    expect(lastTaskItems(events)).toEqual([{ id: "1", text: "Write tests", status: "completed" }]);
   });
 
   it("keeps earlier tasks after the Claude child exits", async () => {
@@ -589,9 +551,7 @@ describe("claude task tools", () => {
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await second;
 
-    expect(lastTaskItems(events)).toEqual([
-      { id: "1", text: "Write tests", status: "completed" },
-    ]);
+    expect(lastTaskItems(events)).toEqual([{ id: "1", text: "Write tests", status: "completed" }]);
   });
 
   it("rehydrates tasks from the persisted panel after an app restart", async () => {
@@ -610,10 +570,7 @@ describe("claude task tools", () => {
     );
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await first.turn;
-    const restored = first.events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
+    const restored = first.events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
 
     // App restart: all module state is gone; only the saved transcript remains.
     await stopClaudeSession("s1");
@@ -621,16 +578,12 @@ describe("claude task tools", () => {
     bindClaudeSession("s1", "sess_1", "/repo");
     restoreClaudeTaskLists(
       "s1",
-      restored.blocks.flatMap((block) =>
-        block.taskList ? [block.taskList] : [],
-      ),
+      restored.blocks.flatMap((block) => (block.taskList ? [block.taskList] : [])),
     );
 
     const events: HarnessEvent[] = [...first.events];
     const { turn: second } = await restartedTurn(events);
-    expect(spawned.at(-1)).toEqual(
-      expect.arrayContaining(["--resume", "sess_1"]),
-    );
+    expect(spawned.at(-1)).toEqual(expect.arrayContaining(["--resume", "sess_1"]));
     emitTaskTool(
       "toolu_u1",
       "TaskUpdate",
@@ -670,10 +623,7 @@ describe("claude task tools", () => {
     );
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await first.turn;
-    return first.events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
+    return first.events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
   }
 
   /** Conversation B updates A's #1, then creates its own #1. */
@@ -698,9 +648,7 @@ describe("claude task tools", () => {
   it("rehydrates the bound conversation's panel past a later conversation's panel", async () => {
     const restored = await conversationWithTasks();
     const lists = [
-      ...restored.blocks.flatMap((block) =>
-        block.taskList ? [block.taskList] : [],
-      ),
+      ...restored.blocks.flatMap((block) => (block.taskList ? [block.taskList] : [])),
       {
         key: "claude-tasks",
         providerSessionId: "sess_2",
@@ -733,24 +681,19 @@ describe("claude task tools", () => {
   it("does not carry tasks to another conversation bound to the same thread", async () => {
     const restored = await conversationWithTasks();
     expect(
-      restored.blocks.find((block) => block.role === "tasks")?.taskList
-        ?.providerSessionId,
+      restored.blocks.find((block) => block.role === "tasks")?.taskList?.providerSessionId,
     ).toBe("sess_1");
 
     await stopClaudeSession("s1");
     bindClaudeSession("s1", "sess_2", "/repo");
     restoreClaudeTaskLists(
       "s1",
-      restored.blocks.flatMap((block) =>
-        block.taskList ? [block.taskList] : [],
-      ),
+      restored.blocks.flatMap((block) => (block.taskList ? [block.taskList] : [])),
     );
 
     const events: HarnessEvent[] = [];
     const { turn } = await restartedTurn(events, { providerSessionId: "sess_2" });
-    expect(spawned.at(-1)).toEqual(
-      expect.arrayContaining(["--resume", "sess_2"]),
-    );
+    expect(spawned.at(-1)).toEqual(expect.arrayContaining(["--resume", "sess_2"]));
     emitConversationB();
     await turn;
 
@@ -784,9 +727,7 @@ describe("claude task tools", () => {
     emitConversationB();
     await turn;
 
-    expect(
-      events.filter((event) => event.type === "tasks.updated").at(-1),
-    ).toEqual(
+    expect(events.filter((event) => event.type === "tasks.updated").at(-1)).toEqual(
       expect.objectContaining({
         providerSessionId: "sess_2",
         items: [{ id: "1", text: "Fresh task", status: "pending" }],
@@ -846,14 +787,8 @@ describe("claude assistant message boundaries", () => {
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
 
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
-    expect(session.blocks.map((block) => block.text)).toEqual([
-      progress,
-      update,
-    ]);
+    const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
+    expect(session.blocks.map((block) => block.text)).toEqual([progress, update]);
     expect(events.filter((event) => event.type === "message.delta")).toEqual([
       { type: "message.delta", text: progress },
       { type: "message.delta", text: update },
@@ -869,9 +804,7 @@ describe("claude model switching", () => {
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await first.turn;
 
-    const userCount = parse().filter(
-      (message) => message.type === "user",
-    ).length;
+    const userCount = parse().filter((message) => message.type === "user").length;
     const second = sendClaudeTurn({
       sessionId: "s1",
       cwd: "/repo",
@@ -886,19 +819,13 @@ describe("claude model switching", () => {
 
     await waitFor(() => spawned.length === 2, "replacement Claude process");
     expect(spawned[1]).toEqual(
-      expect.arrayContaining([
-        "--model",
-        "claude-opus-5",
-        "--resume",
-        "sess_1",
-      ]),
+      expect.arrayContaining(["--model", "claude-opus-5", "--resume", "sess_1"]),
     );
     expect(spawned[1]).not.toContain("--session-id");
 
     emit({ type: "system", subtype: "init", session_id: "sess_1" });
     await waitFor(
-      () =>
-        parse().filter((message) => message.type === "user").length > userCount,
+      () => parse().filter((message) => message.type === "user").length > userCount,
       "follow-up prompt",
     );
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
@@ -912,9 +839,7 @@ describe("claude legacy account resume", () => {
     const { turn } = await startTurn("s1", {
       providerAccountId: "default",
     });
-    expect(spawned[0]).toEqual(
-      expect.arrayContaining(["--resume", "legacy-session"]),
-    );
+    expect(spawned[0]).toEqual(expect.arrayContaining(["--resume", "legacy-session"]));
     expect(spawned[0]).not.toContain("--session-id");
     emit({ type: "result", subtype: "success", session_id: "legacy-session" });
     await turn;
@@ -949,33 +874,29 @@ describe("claude subagents", () => {
           input: { file_path: "/home/user/.gitconfig" },
         },
       });
-      const approval = events.find(
-        (event) => event.type === "approval.requested",
-      )!;
+      const approval = events.find((event) => event.type === "approval.requested")!;
       expect(approval).toMatchObject({ callId: "child_read" });
       respondClaudeApproval("s1", approval.requestId, decision);
       await waitFor(
         () =>
           parse().some(
             (message) =>
-              (message.response as Record<string, unknown>)?.request_id ===
-              "child_permission",
+              (message.response as Record<string, unknown>)?.request_id === "child_permission",
           ),
         "child decision",
       );
       expect(
         parse().find(
           (message) =>
-            (message.response as Record<string, unknown>)?.request_id ===
-            "child_permission",
+            (message.response as Record<string, unknown>)?.request_id === "child_permission",
         ),
       ).toMatchObject({
         type: "control_response",
         response: { response: { behavior: decision } },
       });
-      expect(
-        events.filter((event) => event.type === "session.providerBound").at(-1),
-      ).toMatchObject({ providerSessionId: "sess_1" });
+      expect(events.filter((event) => event.type === "session.providerBound").at(-1)).toMatchObject(
+        { providerSessionId: "sess_1" },
+      );
       emit({ type: "result", subtype: "success", session_id: "sess_1" });
       await turn;
     },
@@ -1002,14 +923,9 @@ describe("claude subagents", () => {
         },
       });
     }
-    expect(
-      events.filter((event) => event.type === "question.asked"),
-    ).toHaveLength(1);
+    expect(events.filter((event) => event.type === "question.asked")).toHaveLength(1);
     for (const id of ["child_a", "child_b"]) {
-      const session = events.reduce(
-        applyHarnessEvent,
-        newSession("claude", "/repo"),
-      );
+      const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
       const request = session.pendingQuestion!;
       expect(request.questions[0].prompt).toBe(`Question from ${id}`);
       respondClaudeQuestion(
@@ -1027,16 +943,12 @@ describe("claude subagents", () => {
       await waitFor(
         () =>
           parse().some(
-            (message) =>
-              (message.response as Record<string, unknown>)?.request_id === id,
+            (message) => (message.response as Record<string, unknown>)?.request_id === id,
           ),
         "question response",
       );
       expect(
-        parse().find(
-          (message) =>
-            (message.response as Record<string, unknown>)?.request_id === id,
-        ),
+        parse().find((message) => (message.response as Record<string, unknown>)?.request_id === id),
       ).toMatchObject({
         response: {
           response: { behavior: id === "child_a" ? "allow" : "deny" },
@@ -1044,8 +956,7 @@ describe("claude subagents", () => {
       });
     }
     expect(
-      events.reduce(applyHarnessEvent, newSession("claude", "/repo"))
-        .pendingQuestion,
+      events.reduce(applyHarnessEvent, newSession("claude", "/repo")).pendingQuestion,
     ).toBeUndefined();
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
@@ -1074,10 +985,7 @@ describe("claude subagents", () => {
         () => events.some((event) => event.type === "question.resolved"),
         "cancelled question",
       );
-      const session = events.reduce(
-        applyHarnessEvent,
-        newSession("claude", "/repo"),
-      );
+      const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
       const remaining = cancelled === "child_a" ? "child_b" : "child_a";
       expect(session.pendingQuestion?.questions[0].prompt).toBe(remaining);
       respondClaudeQuestion("s1", session.pendingQuestion!.requestId, {
@@ -1086,17 +994,13 @@ describe("claude subagents", () => {
       await waitFor(
         () =>
           parse().some(
-            (message) =>
-              (message.response as Record<string, unknown>)?.request_id ===
-              remaining,
+            (message) => (message.response as Record<string, unknown>)?.request_id === remaining,
           ),
         "remaining question response",
       );
       expect(
         parse().some(
-          (message) =>
-            (message.response as Record<string, unknown>)?.request_id ===
-            cancelled,
+          (message) => (message.response as Record<string, unknown>)?.request_id === cancelled,
         ),
       ).toBe(false);
       emit({ type: "result", subtype: "success", session_id: "sess_1" });
@@ -1116,9 +1020,7 @@ describe("claude subagents", () => {
         input: { file_path: "/home/user/.gitconfig" },
       },
     });
-    const approval = events.find(
-      (event) => event.type === "approval.requested",
-    )!;
+    const approval = events.find((event) => event.type === "approval.requested")!;
     let outcome: unknown;
     void turn.catch((error) => {
       outcome = error;
@@ -1180,11 +1082,7 @@ describe("claude subagents", () => {
       // Each listed task must claim a different call, even before task_started
       // supplies the authoritative IDs for agents with identical descriptions.
       expect(
-        new Set(
-          events.flatMap((event) =>
-            event.type === "tool.updated" ? [event.callId] : [],
-          ),
-        ),
+        new Set(events.flatMap((event) => (event.type === "tool.updated" ? [event.callId] : []))),
       ).toEqual(new Set(["toolu_a", "toolu_b"]));
       for (const agent of agents) {
         emit({
@@ -1200,16 +1098,12 @@ describe("claude subagents", () => {
 
       await waitFor(
         () =>
-          events.filter(
-            (event) =>
-              event.type === "tool.updated" && event.callId === "toolu_b",
-          ).length > 0,
+          events.filter((event) => event.type === "tool.updated" && event.callId === "toolu_b")
+            .length > 0,
         "second task started",
       );
       const rows = events.flatMap((event) =>
-        event.type === "tool.started" && event.kind === "agent"
-          ? [event.callId]
-          : [],
+        event.type === "tool.started" && event.kind === "agent" ? [event.callId] : [],
       );
       expect(rows).toEqual(["toolu_a", "toolu_b"]);
 
@@ -1221,16 +1115,14 @@ describe("claude subagents", () => {
         status: "completed",
         summary: "First agent finished",
       });
-      const session = events.reduce(
-        applyHarnessEvent,
-        newSession("claude", "/repo"),
-      );
-      expect(
-        session.blocks.find((block) => block.tool?.callId === "toolu_a")?.tool,
-      ).toMatchObject({ status: "completed", detail: "First agent finished" });
-      expect(
-        session.blocks.find((block) => block.tool?.callId === "toolu_b")?.tool,
-      ).toMatchObject({ status: "in_progress" });
+      const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
+      expect(session.blocks.find((block) => block.tool?.callId === "toolu_a")?.tool).toMatchObject({
+        status: "completed",
+        detail: "First agent finished",
+      });
+      expect(session.blocks.find((block) => block.tool?.callId === "toolu_b")?.tool).toMatchObject({
+        status: "in_progress",
+      });
       emit({
         type: "system",
         subtype: "task_notification",
@@ -1267,17 +1159,10 @@ describe("claude subagents", () => {
       description,
       summary: "Reading the auth module",
     });
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
+    const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
+    expect(session.blocks.filter((block) => block.tool?.kind === "agent")).toHaveLength(1);
     expect(
-      session.blocks.filter((block) => block.tool?.kind === "agent"),
-    ).toHaveLength(1);
-    expect(
-      session.blocks.find(
-        (block) => block.tool?.callId === `agent:${description}`,
-      )?.tool,
+      session.blocks.find((block) => block.tool?.callId === `agent:${description}`)?.tool,
     ).toMatchObject({
       status: "in_progress",
       detail: "Reading the auth module",
@@ -1293,17 +1178,10 @@ describe("claude subagents", () => {
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
 
-    const finished = events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
+    const finished = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
+    expect(finished.blocks.filter((block) => block.tool?.kind === "agent")).toHaveLength(1);
     expect(
-      finished.blocks.filter((block) => block.tool?.kind === "agent"),
-    ).toHaveLength(1);
-    expect(
-      finished.blocks.find(
-        (block) => block.tool?.callId === `agent:${description}`,
-      )?.tool,
+      finished.blocks.find((block) => block.tool?.callId === `agent:${description}`)?.tool,
     ).toMatchObject({
       status: "completed",
       detail: "Found the auth entry points",
@@ -1372,9 +1250,7 @@ describe("claude subagents", () => {
           event.title === "Explore the auth module",
       ),
     ).toBe(true);
-    expect(events.some((event) => event.type === "message.completed")).toBe(
-      false,
-    );
+    expect(events.some((event) => event.type === "message.completed")).toBe(false);
 
     emit({
       type: "system",
@@ -1391,9 +1267,7 @@ describe("claude subagents", () => {
     emitFollowUpTurn("The explorer found the tokens.");
     await turn;
     expect(settled).toBe(true);
-    expect(events.some((event) => event.type === "message.completed")).toBe(
-      true,
-    );
+    expect(events.some((event) => event.type === "message.completed")).toBe(true);
   });
 
   it("ignores the empty result a resume emits for a replayed background task", async () => {
@@ -1411,8 +1285,7 @@ describe("claude subagents", () => {
       subtype: "task_notification",
       task_id: "bash_1",
       status: "stopped",
-      summary:
-        "Background shell command didn't finish before the previous session ended",
+      summary: "Background shell command didn't finish before the previous session ended",
       session_id: "sess_1",
     });
     emit({ type: "system", subtype: "init", session_id: "sess_1" });
@@ -1427,9 +1300,7 @@ describe("claude subagents", () => {
 
     await new Promise((r) => setTimeout(r, 30));
     expect(settled).toBe(false);
-    expect(events.some((event) => event.type === "message.completed")).toBe(
-      false,
-    );
+    expect(events.some((event) => event.type === "message.completed")).toBe(false);
 
     emitFollowUpTurn("hello");
     await turn;
@@ -1439,27 +1310,30 @@ describe("claude subagents", () => {
   it.each([
     [undefined, 1],
     ["account-work", 0],
-  ] as const)("routes plan windows from the top-level default CLI only (%s)", async (providerAccountId, count) => {
-    const { turn } = await startTurn("s1", { providerAccountId });
-    const received = vi.fn();
-    const target = new EventTarget();
-    target.addEventListener("natsu:claude-usage-windows", received);
-    vi.stubGlobal("window", target);
-    try {
-      const event = {
-        type: "rate_limit_event",
-        rate_limit_info: { status: "allowed", rateLimitType: "five_hour", utilization: 0 },
-      };
-      emit({ ...event, parent_tool_use_id: "child" });
-      emit(event);
-      expect(received).toHaveBeenCalledTimes(count);
-      if (count) expect(received.mock.calls[0][0].detail.session.usedPercent).toBe(0);
-    } finally {
-      vi.unstubAllGlobals();
-      emitFollowUpTurn("OK");
-      await turn;
-    }
-  });
+  ] as const)(
+    "routes plan windows from the top-level default CLI only (%s)",
+    async (providerAccountId, count) => {
+      const { turn } = await startTurn("s1", { providerAccountId });
+      const received = vi.fn();
+      const target = new EventTarget();
+      target.addEventListener("natsu:claude-usage-windows", received);
+      vi.stubGlobal("window", target);
+      try {
+        const event = {
+          type: "rate_limit_event",
+          rate_limit_info: { status: "allowed", rateLimitType: "five_hour", utilization: 0 },
+        };
+        emit({ ...event, parent_tool_use_id: "child" });
+        emit(event);
+        expect(received).toHaveBeenCalledTimes(count);
+        if (count) expect(received.mock.calls[0][0].detail.session.usedPercent).toBe(0);
+      } finally {
+        vi.unstubAllGlobals();
+        emitFollowUpTurn("OK");
+        await turn;
+      }
+    },
+  );
 
   it("drops a usage limit reported for a replayed background task", async () => {
     const { events, turn } = await startTurn("s1");
@@ -1521,9 +1395,7 @@ describe("claude subagents", () => {
 
     await new Promise((r) => setTimeout(r, 30));
     expect(settled).toBe(false);
-    expect(events.some((event) => event.type === "message.completed")).toBe(
-      false,
-    );
+    expect(events.some((event) => event.type === "message.completed")).toBe(false);
 
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
@@ -1555,9 +1427,7 @@ describe("claude subagents", () => {
     await turn;
     expect(
       events.some(
-        (event) =>
-          event.type === "message.delta" &&
-          event.text.includes("I will grep for tokens"),
+        (event) => event.type === "message.delta" && event.text.includes("I will grep for tokens"),
       ),
     ).toBe(false);
   });
@@ -1618,14 +1488,11 @@ describe("claude subagents", () => {
     expect(
       events
         .reduce(applyHarnessEvent, newSession("claude", "/repo"))
-        .blocks.find((block) => block.tool?.callId === "toolu_agent")?.agentRun
-        ?.model,
+        .blocks.find((block) => block.tool?.callId === "toolu_agent")?.agentRun?.model,
     ).toBe("claude-haiku-4-5");
     const steps = events.filter((event) => event.type === "agent.step");
     expect(steps.every((step) => step.callId === "toolu_agent")).toBe(true);
-    expect(
-      steps.map((step) => [step.stepId, step.kind, step.text, step.status]),
-    ).toEqual([
+    expect(steps.map((step) => [step.stepId, step.kind, step.text, step.status])).toEqual([
       ["msg_sub_1:thinking", "reasoning", "Start with the reducer.", undefined],
       ["msg_sub_1:text", "message", "I will grep for tokens", undefined],
       ["toolu_sub_read", "tool", "Read /repo/src/App.tsx", "in_progress"],
@@ -1680,13 +1547,9 @@ describe("claude subagents", () => {
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
 
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
+    const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
     expect(
-      session.blocks.find((block) => block.tool?.callId === "toolu_agent")
-        ?.agentRun?.steps,
+      session.blocks.find((block) => block.tool?.callId === "toolu_agent")?.agentRun?.steps,
     ).toMatchObject([
       {
         id: "toolu_sub_bash",
@@ -1762,9 +1625,7 @@ describe("claude subagents", () => {
     await first.turn;
 
     const secondEvents: HarnessEvent[] = [];
-    const userMessages = parse().filter(
-      (message) => message.type === "user",
-    ).length;
+    const userMessages = parse().filter((message) => message.type === "user").length;
     const second = sendClaudeTurn({
       sessionId: "s1",
       cwd: "/repo",
@@ -1775,17 +1636,13 @@ describe("claude subagents", () => {
       onEvent: (event) => secondEvents.push(event),
     });
     await waitFor(
-      () =>
-        parse().filter((message) => message.type === "user").length >
-        userMessages,
+      () => parse().filter((message) => message.type === "user").length > userMessages,
       "second user prompt",
     );
 
     onExit?.(1);
     await expect(second).rejects.toThrow("Claude Code exited");
-    expect(first.events.some((event) => event.type === "session.ended")).toBe(
-      false,
-    );
+    expect(first.events.some((event) => event.type === "session.ended")).toBe(false);
     expect(secondEvents).toContainEqual({ type: "session.ended", code: 1 });
     expect(secondEvents).toContainEqual({
       type: "session.error",
@@ -1805,12 +1662,8 @@ describe("claude background tasks", () => {
     emitBackgroundBash();
     await new Promise((r) => setTimeout(r, 30));
     expect(settled).toBe(false);
-    expect(events.some((event) => event.type === "message.completed")).toBe(
-      false,
-    );
-    expect(backgroundUpdates(events)).toEqual([
-      ["Wait 30 seconds then print done"],
-    ]);
+    expect(events.some((event) => event.type === "message.completed")).toBe(false);
+    expect(backgroundUpdates(events)).toEqual([["Wait 30 seconds then print done"]]);
 
     emitBashFinished();
     await new Promise((r) => setTimeout(r, 30));
@@ -1818,23 +1671,16 @@ describe("claude background tasks", () => {
 
     emitFollowUpTurn("It finished and printed done.");
     await turn;
-    expect(backgroundUpdates(events)).toEqual([
-      ["Wait 30 seconds then print done"],
-      [],
-    ]);
+    expect(backgroundUpdates(events)).toEqual([["Wait 30 seconds then print done"], []]);
     // The command waited on sits under the message Claude left off with as
     // a row of its own, and the reply is a new message after it, once.
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
+    const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
     const turn1 = session.blocks.slice(1);
     const background = turn1.find((block) => block.tool?.background);
     expect(background?.tool).toMatchObject({
       callId: "background:b1",
       status: "completed",
-      detail:
-        'Background command "sleep 30 && echo done" completed (exit code 0)',
+      detail: 'Background command "sleep 30 && echo done" completed (exit code 0)',
     });
     expect(background?.text).toContain("sleep 30");
     expect(
@@ -1845,13 +1691,11 @@ describe("claude background tasks", () => {
     const items = groupTurnItems(turn1, { settled: true });
     const fold = foldableWork(items);
     const answer = items.at(-1);
-    expect(answer?.type === "block" && answer.block.text).toBe(
-      "It finished and printed done.",
-    );
+    expect(answer?.type === "block" && answer.block.text).toBe("It finished and printed done.");
     // What Claude yielded with is its answer; the follow-up does not fold it.
-    expect(
-      (fold ? foldedBlocks(items, fold) : []).map((block) => block.text),
-    ).not.toContain("waiting");
+    expect((fold ? foldedBlocks(items, fold) : []).map((block) => block.text)).not.toContain(
+      "waiting",
+    );
   });
 
   it("shows the waited-on command as a live row under Claude's last message", async () => {
@@ -1859,10 +1703,7 @@ describe("claude background tasks", () => {
     emitBackgroundBash();
     await new Promise((r) => setTimeout(r, 10));
 
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("claude", "/repo"),
-    );
+    const session = events.reduce(applyHarnessEvent, newSession("claude", "/repo"));
     const last = session.blocks.at(-1);
     expect(session.blocks.at(-2)?.text).toBe("waiting");
     expect(last?.tool).toMatchObject({
@@ -1909,9 +1750,7 @@ describe("claude background tasks", () => {
     });
     expect(requests).toContainEqual({ subtype: "stop_task", task_id: "b7" });
     expect(requests.at(-1)).toEqual({ subtype: "interrupt" });
-    expect(events.some((event) => event.type === "message.completed")).toBe(
-      true,
-    );
+    expect(events.some((event) => event.type === "message.completed")).toBe(true);
   });
 });
 
@@ -1942,41 +1781,23 @@ describe("claude plan permissions", () => {
     });
 
     await waitFor(
-      () =>
-        parse().filter((message) => message.type === "control_response")
-          .length >= 2,
+      () => parse().filter((message) => message.type === "control_response").length >= 2,
       "plan permission responses",
     );
-    const responses = parse().filter(
-      (message) => message.type === "control_response",
-    );
+    const responses = parse().filter((message) => message.type === "control_response");
     const read = responses.find(
-      (message) =>
-        (message.response as Record<string, unknown>)?.request_id === "read_1",
+      (message) => (message.response as Record<string, unknown>)?.request_id === "read_1",
     );
     const write = responses.find(
-      (message) =>
-        (message.response as Record<string, unknown>)?.request_id === "write_1",
+      (message) => (message.response as Record<string, unknown>)?.request_id === "write_1",
     );
     expect(
-      (
-        (read?.response as Record<string, unknown>)?.response as Record<
-          string,
-          unknown
-        >
-      )?.behavior,
+      ((read?.response as Record<string, unknown>)?.response as Record<string, unknown>)?.behavior,
     ).toBe("allow");
     expect(
-      (
-        (write?.response as Record<string, unknown>)?.response as Record<
-          string,
-          unknown
-        >
-      )?.behavior,
+      ((write?.response as Record<string, unknown>)?.response as Record<string, unknown>)?.behavior,
     ).toBe("deny");
-    expect(events.some((event) => event.type === "approval.requested")).toBe(
-      false,
-    );
+    expect(events.some((event) => event.type === "approval.requested")).toBe(false);
 
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
@@ -2003,9 +1824,7 @@ describe("claude plan permissions", () => {
     await waitFor(
       () =>
         parse().some(
-          (message) =>
-            (message.response as Record<string, unknown>)?.request_id ===
-            "exit_1",
+          (message) => (message.response as Record<string, unknown>)?.request_id === "exit_1",
         ),
       "exit plan mode response",
     );
@@ -2040,10 +1859,7 @@ describe("claude manual compaction", () => {
       runtimeMode: "supervised",
       onEvent: (event) => events.push(event),
     });
-    await waitFor(
-      () => parse().some((message) => message.type === "user"),
-      "compact command",
-    );
+    await waitFor(() => parse().some((message) => message.type === "user"), "compact command");
     expect(parse().find((message) => message.type === "user")).toMatchObject({
       message: { content: [{ type: "text", text: "/compact" }] },
     });

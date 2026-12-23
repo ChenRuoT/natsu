@@ -1,9 +1,17 @@
-import type { Attachment, ComposerTurnOptions, PlanBuildTarget } from "../../sessions/model/session";
+import type {
+  Attachment,
+  ComposerTurnOptions,
+  PlanBuildTarget,
+} from "../../sessions/model/session";
 import type { ApprovalDecision, UserQuestionReply } from "../../../integrations/harness";
 
 type RemoteActions = {
   buildPlan: (blockId: string, target?: PlanBuildTarget) => void;
-  submit: (text: string, attachments: Attachment[], options?: ComposerTurnOptions) => boolean | void;
+  submit: (
+    text: string,
+    attachments: Attachment[],
+    options?: ComposerTurnOptions,
+  ) => boolean | void;
   saveDraft: (text: string, attachments: Attachment[]) => boolean | void;
   stop: () => void;
   compact: () => boolean;

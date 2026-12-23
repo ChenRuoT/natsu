@@ -34,10 +34,7 @@ vi.mock("./piClient", () => ({
     request = mocks.request;
     close = mocks.close;
 
-    constructor(
-      _sessionId: string,
-      onFrame: (record: Record<string, unknown>) => void,
-    ) {
+    constructor(_sessionId: string, onFrame: (record: Record<string, unknown>) => void) {
       mocks.frames.push(onFrame);
     }
   },
@@ -79,11 +76,7 @@ beforeEach(() => {
   mocks.writeChild.mockResolvedValue(undefined);
   mocks.request.mockResolvedValue({ data: { commands: [] } });
   mocks.watchChild.mockImplementation(
-    (
-      _id: string,
-      _onLine: (line: string) => void,
-      onExit: (code: number | null) => void,
-    ) => {
+    (_id: string, _onLine: (line: string) => void, onExit: (code: number | null) => void) => {
       mocks.onExit = onExit;
     },
   );
@@ -118,10 +111,7 @@ describe("OMP native commands", () => {
       undefined,
       "omp",
     );
-    expect(mocks.request).toHaveBeenCalledWith(
-      { type: "get_available_commands" },
-      45_000,
-    );
+    expect(mocks.request).toHaveBeenCalledWith({ type: "get_available_commands" }, 45_000);
     expect(mocks.releaseBridge).toHaveBeenCalledOnce();
   });
 
@@ -203,9 +193,7 @@ describe("OMP native commands", () => {
         description: "Choose reviewer",
         aliases: ["review"],
         inputHint: "<reviewer> [path]",
-        subcommands: [
-          { name: "list", description: "List reviewers", usage: "list --all" },
-        ],
+        subcommands: [{ name: "list", description: "List reviewers", usage: "list --all" }],
       },
       {
         name: "skill:design",
@@ -238,12 +226,9 @@ describe("OMP native commands", () => {
     ]);
   });
 
-  it.each([undefined, {}, { commands: null }])(
-    "rejects malformed inventories: %j",
-    (value) => {
-      expect(() => ompCommandsFromRpcData(value)).toThrow(/commands/);
-    },
-  );
+  it.each([undefined, {}, { commands: null }])("rejects malformed inventories: %j", (value) => {
+    expect(() => ompCommandsFromRpcData(value)).toThrow(/commands/);
+  });
 });
 
 describe("piSkillsFromRpcData", () => {
@@ -312,10 +297,7 @@ describe("discoverPiSkills", () => {
     expect(command).toBe("/bin/pi");
     expect(args).toEqual(["--mode", "rpc", "--no-session"]);
     expect(cwd).toBe("/repo");
-    expect(mocks.request).toHaveBeenCalledWith(
-      { type: "get_commands" },
-      45_000,
-    );
+    expect(mocks.request).toHaveBeenCalledWith({ type: "get_commands" }, 45_000);
     expect(mocks.close).toHaveBeenCalledOnce();
     expect(mocks.unwatchChild).toHaveBeenCalledWith(childId);
     expect(mocks.killChild).toHaveBeenCalledWith(childId);
@@ -364,8 +346,6 @@ describe("discoverPiSkills", () => {
   it("uses a unique child id for each probe", async () => {
     await discoverPiSkills("/repo");
     await discoverPiSkills("/repo");
-    expect(mocks.spawnChild.mock.calls[0]![0]).not.toBe(
-      mocks.spawnChild.mock.calls[1]![0],
-    );
+    expect(mocks.spawnChild.mock.calls[0]![0]).not.toBe(mocks.spawnChild.mock.calls[1]![0]);
   });
 });

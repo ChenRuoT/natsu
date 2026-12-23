@@ -50,14 +50,9 @@ function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 function stringList(value: unknown, label: string, max: number): string[] {
-  if (!Array.isArray(value) || value.length > max)
-    throw new Error(`Invalid ${label}`);
+  if (!Array.isArray(value) || value.length > max) throw new Error(`Invalid ${label}`);
   return [
-    ...new Set(
-      value
-        .filter((item) => item !== "")
-        .map((item) => required(item, label, 512)),
-    ),
+    ...new Set(value.filter((item) => item !== "").map((item) => required(item, label, 512))),
   ];
 }
 
@@ -90,8 +85,7 @@ export function projectRelativeScope(
     throw new Error(
       `Assignment "${assignmentId}" has invalid file scope "${value}". Use project-relative paths, or '.' for the whole project`,
     );
-  const absolute =
-    normalized.startsWith("/") || /^[A-Za-z]:\//.test(normalized);
+  const absolute = normalized.startsWith("/") || /^[A-Za-z]:\//.test(normalized);
   if (!absolute) return normalized;
   if (!cwd || !isEqualOrInside(normalized, scopePath(cwd)))
     throw new Error(
@@ -107,16 +101,11 @@ function stringRecord(value: unknown, label: string): Record<string, string> {
   const entries = Object.entries(input);
   if (entries.length > 32) throw new Error(`Invalid ${label}`);
   return Object.fromEntries(
-    entries.map(([key, entry]) => [
-      required(key, label, 128),
-      required(entry, label, 256),
-    ]),
+    entries.map(([key, entry]) => [required(key, label, 128), required(entry, label, 256)]),
   );
 }
 
-export function validateOrchestrationSettings(
-  value: unknown,
-): OrchestrationSettings {
+export function validateOrchestrationSettings(value: unknown): OrchestrationSettings {
   const input = record(value);
   if (
     !Number.isInteger(input.maxWorkers) ||
@@ -124,11 +113,7 @@ export function validateOrchestrationSettings(
     Number(input.maxWorkers) > 4
   )
     throw new Error("Choose 1 to 4 parallel workers");
-  if (
-    !Array.isArray(input.choices) ||
-    !input.choices.length ||
-    input.choices.length > 4096
-  )
+  if (!Array.isArray(input.choices) || !input.choices.length || input.choices.length > 4096)
     throw new Error(
       "No worker models are available, or the model catalog is too large. Check your connected harnesses.",
     );
@@ -147,8 +132,7 @@ export function validateOrchestrationSettings(
     choices: choices.filter(
       (choice, index) =>
         choices.findIndex(
-          (entry) =>
-            entry.harness === choice.harness && entry.model === choice.model,
+          (entry) => entry.harness === choice.harness && entry.model === choice.model,
         ) === index,
     ),
   };
@@ -176,19 +160,13 @@ export function validateProposedTasks(
       `a harness for ${label}; use an exact harness/model pair from the available catalog`,
       32,
     ) as HarnessId;
-    if (
-      !settings.choices.some(
-        (choice) => choice.harness === harness && choice.model === model,
-      )
-    )
+    if (!settings.choices.some((choice) => choice.harness === harness && choice.model === model))
       throw new Error(
         `The harness/model pair for ${label} is outside the available catalog: ${harness} / ${model}`,
       );
     const id = required(task.id, "an assignment ID", 64);
     if (!/^[A-Za-z0-9_-]+$/.test(id))
-      throw new Error(
-        "Assignment IDs must contain letters, numbers, underscores or hyphens",
-      );
+      throw new Error("Assignment IDs must contain letters, numbers, underscores or hyphens");
     const files = [
       ...new Set(
         stringList(task.files, "file scopes", 64).map((path) =>
@@ -216,22 +194,21 @@ export function validateProposedTasks(
     };
   });
   const ids = new Set(tasks.map((task) => task.id));
-  if (ids.size !== tasks.length)
-    throw new Error("Assignment IDs must be unique");
+  if (ids.size !== tasks.length) throw new Error("Assignment IDs must be unique");
   const visited = new Set<string>();
   const visiting = new Set<string>();
   const visit = (id: string) => {
-    if (!ids.has(id))
-      throw new Error("A dependency references an unknown assignment");
-    if (visiting.has(id))
-      throw new Error("Assignments have a dependency cycle");
+    if (!ids.has(id)) throw new Error("A dependency references an unknown assignment");
+    if (visiting.has(id)) throw new Error("Assignments have a dependency cycle");
     if (visited.has(id)) return;
     visiting.add(id);
     tasks.find((task) => task.id === id)!.dependsOn.forEach(visit);
     visiting.delete(id);
     visited.add(id);
   };
-  tasks.forEach((task) => visit(task.id));
+  tasks.forEach((task) => {
+    visit(task.id);
+  });
   return tasks;
 }
 
@@ -261,9 +238,7 @@ export function completeOrchestrationProposal(
 ): OrchestrationProposal {
   try {
     if (error) throw new Error(error);
-    const tagged = response.match(
-      /<natsu_proposal>\s*([\s\S]*?)\s*<\/natsu_proposal>/,
-    );
+    const tagged = response.match(/<natsu_proposal>\s*([\s\S]*?)\s*<\/natsu_proposal>/);
     const fenced = response.match(/```(?:json)?\s*([\s\S]*?)```/);
     const raw = (tagged?.[1] ?? fenced?.[1] ?? response).trim();
     const input = record(JSON.parse(raw));
@@ -271,11 +246,7 @@ export function completeOrchestrationProposal(
       ...draft,
       title: required(input.title, "a proposal title", 160),
       summary: required(input.summary, "a proposal summary", 2000),
-      tasks: validateProposedTasks(
-        input.tasks,
-        draft.settings,
-        draft.checkoutCwd ?? draft.cwd,
-      ),
+      tasks: validateProposedTasks(input.tasks, draft.settings, draft.checkoutCwd ?? draft.cwd),
       status: "ready",
       error: undefined,
       response: undefined,
@@ -292,9 +263,7 @@ export function completeOrchestrationProposal(
   }
 }
 
-export function orchestrationRepairPrompt(
-  proposal: OrchestrationProposal,
-): string {
+export function orchestrationRepairPrompt(proposal: OrchestrationProposal): string {
   return [
     orchestrationPlanningPrompt(
       proposal.request,
@@ -351,10 +320,7 @@ export function withOrchestrationProposal(
   };
 }
 
-export function proposalBlock(
-  id: string,
-  proposal: OrchestrationProposal,
-): Block {
+export function proposalBlock(id: string, proposal: OrchestrationProposal): Block {
   return {
     id,
     role: "plan",
@@ -365,9 +331,7 @@ export function proposalBlock(
 }
 
 /** A reload must never turn a half-generated card into an executable plan. */
-export function restoreOrchestrationProposal(
-  value: OrchestrationProposal,
-): OrchestrationProposal {
+export function restoreOrchestrationProposal(value: OrchestrationProposal): OrchestrationProposal {
   if (value.status === "planning")
     return {
       ...value,

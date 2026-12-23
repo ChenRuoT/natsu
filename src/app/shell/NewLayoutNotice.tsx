@@ -56,9 +56,7 @@ export function NewLayoutNotice({
     >
       <GlassBackdrop />
       <div className="relative z-[1] px-3 py-3">
-        <p className="text-[13px] font-semibold">
-          {t("shell.newLayoutNotice.title")}
-        </p>
+        <p className="text-[13px] font-semibold">{t("shell.newLayoutNotice.title")}</p>
         <p className="mt-1 text-[12px] leading-relaxed text-content/60">
           {t("shell.newLayoutNotice.body")}
         </p>

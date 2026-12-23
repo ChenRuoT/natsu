@@ -63,26 +63,16 @@ afterEach(async () => {
 
 async function selectProject(path: string) {
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label^="Switch project"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label^="Switch project"]')!.click(),
   );
-  expect(
-    document.querySelector('input[placeholder="Search projects..."]'),
-  ).not.toBeNull();
+  expect(document.querySelector('input[placeholder="Search projects..."]')).not.toBeNull();
   await act(async () =>
-    document
-      .querySelector<HTMLButtonElement>(
-        `[role="dialog"] button[title="${path}"]`,
-      )!
-      .click(),
+    document.querySelector<HTMLButtonElement>(`[role="dialog"] button[title="${path}"]`)!.click(),
   );
 }
 
 it("lists servers and routes sign in through Claude MCP", async () => {
-  await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/repo" })),
-  );
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(container.textContent).toContain("sentry");
   expect(container.textContent).toContain("Needs authentication");
   expect(container.textContent).toContain("Codex");
@@ -98,9 +88,7 @@ it("lists servers and routes sign in through Claude MCP", async () => {
 });
 
 it("filters connections by provider", async () => {
-  await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/repo" })),
-  );
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   const codex = [...container.querySelectorAll("button")].find((button) =>
     button.textContent?.startsWith("Codex"),
   )!;
@@ -128,15 +116,11 @@ it("shows configured rows while Claude health is still pending", async () => {
         })
       : discovery(command, args),
   );
-  await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/repo" })),
-  );
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(container.textContent).toContain("docs");
   expect(container.textContent).toContain("sentry");
   expect(container.textContent).not.toContain("Checking servers…");
-  await act(async () =>
-    resolveHealth("sentry: https://example.com - Needs authentication"),
-  );
+  await act(async () => resolveHealth("sentry: https://example.com - Needs authentication"));
   expect(container.textContent).toContain("Needs authentication");
 });
 
@@ -151,27 +135,24 @@ it("adds a standard mcpServers entry to the selected provider and project", asyn
   );
   await selectProject("/other");
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Add MCP server"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Add MCP server"]')!.click(),
   );
   expect(document.body.textContent).toContain("Add MCP server");
   const provider = document.body.querySelector<HTMLButtonElement>(
     '[aria-label="Provider: Claude Code"]',
   )!;
   await act(async () => provider.click());
-  const cursor = [
-    ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-  ].find((button) => button.textContent === "Cursor")!;
+  const cursor = [...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+    (button) => button.textContent === "Cursor",
+  )!;
   await act(async () => cursor.click());
   const config = document.body.querySelector<HTMLTextAreaElement>("textarea")!;
-  const json =
-    '{"mcpServers":{"new-server":{"command":"npx","args":["example"]}}}';
+  const json = '{"mcpServers":{"new-server":{"command":"npx","args":["example"]}}}';
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!.call(config, json);
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      config,
+      json,
+    );
     config.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () =>
@@ -190,33 +171,21 @@ it("adds a standard mcpServers entry to the selected provider and project", asyn
 });
 
 it("navigates provider choices with arrow keys", async () => {
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/repo" })),
+    container.querySelector<HTMLButtonElement>('[aria-label="Add MCP server"]')!.click(),
   );
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Add MCP server"]')!
-      .click(),
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Provider: Claude Code"]')!.click(),
   );
-  await act(async () =>
-    document.body
-      .querySelector<HTMLButtonElement>('[aria-label="Provider: Claude Code"]')!
-      .click(),
-  );
-  const list = document.body.querySelector<HTMLElement>(
-    '[role="listbox"][aria-label="Provider"]',
-  )!;
+  const list = document.body.querySelector<HTMLElement>('[role="listbox"][aria-label="Provider"]')!;
   const options = list.querySelectorAll<HTMLButtonElement>('[role="option"]');
   await act(async () =>
-    list.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
-    ),
+    list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })),
   );
   expect(document.activeElement).toBe(options[0]);
   await act(async () =>
-    options[0].dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }),
-    ),
+    options[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })),
   );
   expect(document.activeElement).toBe(options[options.length - 1]);
 });
@@ -235,38 +204,24 @@ it("hides Sign in when a server has no known transport", async () => {
         ]
       : "",
   );
-  await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/repo" })),
-  );
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(container.textContent).toContain("unknown");
   expect(
-    [...container.querySelectorAll("button")].some(
-      (button) => button.textContent === "Sign in",
-    ),
+    [...container.querySelectorAll("button")].some((button) => button.textContent === "Sign in"),
   ).toBe(false);
 });
 
 it("shows only configured provider chips until the filter button reveals all", async () => {
-  await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/repo" })),
-  );
-  const chips = container.querySelector(
-    '[aria-label="Filter MCP servers by provider"]',
-  )!;
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
+  const chips = container.querySelector('[aria-label="Filter MCP servers by provider"]')!;
   expect(chips.textContent).toContain("Codex");
   expect(chips.textContent).not.toContain("Cursor");
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Show all providers"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Show all providers"]')!.click(),
   );
   expect(chips.textContent).toContain("Cursor");
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Show available providers"]',
-      )!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Show available providers"]')!.click(),
   );
   expect(chips.textContent).not.toContain("Cursor");
 });
@@ -289,12 +244,8 @@ it("ignores discovery from a previous project after cwd changes", async () => {
       },
     ]);
   });
-  await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/old" })),
-  );
-  await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/new" })),
-  );
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/old" })));
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/new" })));
   expect(container.textContent).toContain("new-project");
   await act(async () =>
     resolveOld([
@@ -312,9 +263,7 @@ it("ignores discovery from a previous project after cwd changes", async () => {
 });
 
 it("reuses the loaded list when returning to the page and reloads on Refresh", async () => {
-  await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/repo" })),
-  );
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(invoke).toHaveBeenCalledTimes(2);
   await act(async () => root.render(null));
   await act(() => root.render(createElement(McpSettings, { cwd: "/repo" })));
@@ -362,12 +311,7 @@ it("shares the first request across StrictMode and navigation while loading", as
           resolveHealth = resolve;
         }),
   );
-  const page = () =>
-    createElement(
-      StrictMode,
-      null,
-      createElement(McpSettings, { cwd: "/repo" }),
-    );
+  const page = () => createElement(StrictMode, null, createElement(McpSettings, { cwd: "/repo" }));
   await act(async () => root.render(page()));
   expect(invoke).toHaveBeenCalledTimes(1);
   await act(async () => root.render(null));
@@ -378,21 +322,15 @@ it("shares the first request across StrictMode and navigation while loading", as
   await act(async () => root.render(null));
   await act(async () => root.render(page()));
   expect(invoke).toHaveBeenCalledTimes(2);
-  await act(async () =>
-    resolveHealth("remote: https://mcp.example.com - Connected"),
-  );
+  await act(async () => resolveHealth("remote: https://mcp.example.com - Connected"));
   expect(container.textContent).toContain("remote");
   expect(container.textContent).toContain("Connected");
   expect(container.textContent).not.toContain("Checking servers…");
 });
 
 it("caches an empty list until manually refreshed", async () => {
-  invoke.mockImplementation(async (command: string) =>
-    command === "mcp_discover" ? [] : "",
-  );
-  await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/repo" })),
-  );
+  invoke.mockImplementation(async (command: string) => (command === "mcp_discover" ? [] : ""));
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   await act(async () => root.render(null));
   await act(() => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(container.textContent).toContain("No MCP servers configured");
@@ -402,9 +340,7 @@ it("caches an empty list until manually refreshed", async () => {
 
 it("caches discovery failures and lets Refresh retry", async () => {
   invoke.mockRejectedValueOnce(new Error("Discovery failed"));
-  await act(async () =>
-    root.render(createElement(McpSettings, { cwd: "/repo" })),
-  );
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   await act(async () => root.render(null));
   await act(() => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(container.textContent).toContain("Discovery failed");

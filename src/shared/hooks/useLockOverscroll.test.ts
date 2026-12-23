@@ -1,10 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import {
-  atScrollEdge,
-  hasScrollRoom,
-  lockOverscroll,
-} from "./useLockOverscroll";
+import { atScrollEdge, hasScrollRoom, lockOverscroll } from "./useLockOverscroll";
 
 const box = (over: Partial<Record<string, number>> = {}) => ({
   scrollTop: 0,
@@ -28,17 +24,11 @@ describe("useLockOverscroll wheel guard", () => {
   it.each(["svg", "path"])(
     "allows scrolling a nested container through an SVG %s target",
     (tag) => {
-      const outer = sized(
-        document.createElement("div"),
-        box({ scrollTop: 400 }),
-      );
+      const outer = sized(document.createElement("div"), box({ scrollTop: 400 }));
       const inner = sized(document.createElement("div"), box());
       inner.style.overflowY = "auto";
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      const path = document.createElementNS(
-        "http://www.w3.org/2000/svg",
-        "path",
-      );
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       svg.append(path);
       inner.append(svg);
       outer.append(inner);
@@ -172,9 +162,7 @@ describe("useLockOverscroll wheel guard", () => {
 
   it("still blocks vertical rubber-band at the top and bottom", () => {
     expect(atScrollEdge(box(), { deltaX: 0, deltaY: -40 })).toBe(true);
-    expect(
-      atScrollEdge(box({ scrollTop: 400 }), { deltaX: 0, deltaY: 40 }),
-    ).toBe(true);
+    expect(atScrollEdge(box({ scrollTop: 400 }), { deltaX: 0, deltaY: 40 })).toBe(true);
   });
 
   it.each([
@@ -217,9 +205,7 @@ describe("useLockOverscroll wheel guard", () => {
   it("reads room in the direction the wheel is pushing", () => {
     expect(hasScrollRoom(box(), { deltaX: 0, deltaY: 40 })).toBe(true);
     expect(hasScrollRoom(box(), { deltaX: 0, deltaY: -40 })).toBe(false);
-    expect(
-      hasScrollRoom(box({ scrollTop: 400 }), { deltaX: 0, deltaY: 40 }),
-    ).toBe(false);
+    expect(hasScrollRoom(box({ scrollTop: 400 }), { deltaX: 0, deltaY: 40 })).toBe(false);
   });
 
   it("leaves the gesture alone when a scroller inside still has room", () => {

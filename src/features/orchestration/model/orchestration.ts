@@ -50,10 +50,7 @@ export type OrchestrationHost = {
   session(id: string): Session | undefined;
   sessions(): Session[];
   choices(): { harness: HarnessId; models: { id: string; name: string }[] }[];
-  createWorker(
-    run: OrchestrationRun,
-    task: OrchestrationTask,
-  ): Promise<WorkerPreparation>;
+  createWorker(run: OrchestrationRun, task: OrchestrationTask): Promise<WorkerPreparation>;
   integrateWorker(
     run: OrchestrationRun,
     task: OrchestrationTask,
@@ -64,20 +61,12 @@ export type OrchestrationHost = {
     task: OrchestrationTask,
     onlyIfUnchanged: boolean,
   ): Promise<boolean>;
-  submit(
-    id: string,
-    text: string,
-    done: (outcome: ControlOutcome) => void,
-  ): void;
+  submit(id: string, text: string, done: (outcome: ControlOutcome) => void): void;
   stop(id: string): Promise<void>;
   /** Redirect a worker mid-turn, without discarding what it has already done. */
   steer(id: string, text: string): Promise<void>;
   /** Answer on a worker's behalf; the lead, not the user, decides. */
-  respondApproval(
-    id: string,
-    requestId: number,
-    decision: ApprovalDecision,
-  ): void;
+  respondApproval(id: string, requestId: number, decision: ApprovalDecision): void;
   answerQuestion(id: string, requestId: number, reply: UserQuestionReply): void;
 };
 type Storage = {
@@ -89,17 +78,12 @@ type Storage = {
   resolvePath(path: string): Promise<string>;
 };
 const storage: Storage = {
-  save: (run) =>
-    invoke("control_save", { leadId: run.leadId, state: JSON.stringify(run) }),
+  save: (run) => invoke("control_save", { leadId: run.leadId, state: JSON.stringify(run) }),
   load: async (id) => {
     const raw = await invoke<string | null>("control_load", { leadId: id });
     if (!raw) return null;
     const run = JSON.parse(raw) as OrchestrationRun;
-    if (
-      (run.version !== 1 && run.version !== 2) ||
-      run.leadId !== id ||
-      !Array.isArray(run.tasks)
-    )
+    if ((run.version !== 1 && run.version !== 2) || run.leadId !== id || !Array.isArray(run.tasks))
       throw new Error("Unsupported orchestration history");
     return normalizeOrchestrationRun(run);
   },
@@ -163,8 +147,7 @@ export async function pathsOutsideScopes(
   const outside: string[] = [];
   for (const path of paths) {
     const key = await resolve(path).then(orchestrationPathKey, () => undefined);
-    if (!key || !keys.some((scope) => scopeContains(scope, key)))
-      outside.push(path);
+    if (!key || !keys.some((scope) => scopeContains(scope, key))) outside.push(path);
   }
   return outside;
 }
@@ -174,9 +157,7 @@ export function scopesOverlap(a: string[], b: string[]): boolean {
     const leftKey = orchestrationPathKey(left);
     return b.some((right) => {
       const rightKey = orchestrationPathKey(right);
-      return (
-        scopeContains(leftKey, rightKey) || scopeContains(rightKey, leftKey)
-      );
+      return scopeContains(leftKey, rightKey) || scopeContains(rightKey, leftKey);
     });
   });
 }
@@ -184,21 +165,15 @@ const activeTask = (task: OrchestrationTask) =>
   task.status === "running" || task.status === "cancelling";
 export const sameCheckout = (a: string, b: string) =>
   pathKey(a.replace(/\\/g, "/")) === pathKey(b.replace(/\\/g, "/"));
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const recoveryTurn = (reason: string) =>
   `Continue the existing assignment from its retained worker checkout. The previous turn was stopped because the orchestration run was interrupted: ${reason}\n\nInspect the current files and prior conversation before acting. Preserve completed work, do not repeat destructive or external operations, remain inside the assigned write scope, run the remaining focused checks, and report what was already done versus what you completed now.`;
 
-const ASSIGNMENT_BLOCK =
-  /(?:\r?\n[ \t]*)*<natsu_assignment\b[^>]*>[\s\S]*?<\/natsu_assignment>/gi;
+const ASSIGNMENT_BLOCK = /(?:\r?\n[ \t]*)*<natsu_assignment\b[^>]*>[\s\S]*?<\/natsu_assignment>/gi;
 
 /** Prompt the worker receives, including the envelope the transcript hides. */
-export function workerTurnPrompt(
-  prompt: string,
-  files: string[],
-  scratchDir?: string,
-): string {
+export function workerTurnPrompt(prompt: string, files: string[], scratchDir?: string): string {
   const scratch = scratchDir
     ? ` Temporary helpers and test output may be written in your private scratch directory: ${JSON.stringify(scratchDir)}. TMPDIR, TMP and TEMP point there. Use this directory for scratch files; do not write elsewhere outside the project. Deliver final changes in your assigned project files.`
     : "";
@@ -223,15 +198,12 @@ export function visibleUserPrompt(text: string): string {
 function text(value: unknown, label: string, max = 30_000): string {
   if (typeof value !== "string" || !value.trim())
     throw new Error(`Invalid ${label}: provide a non-empty string`);
-  if (value.length > max)
-    throw new Error(`Invalid ${label}: keep it under ${max} characters`);
+  if (value.length > max) throw new Error(`Invalid ${label}: keep it under ${max} characters`);
   return value.trim();
 }
 function strings(value: unknown, label: string, max = 64): string[] {
-  if (!Array.isArray(value))
-    throw new Error(`Invalid ${label}: provide an array of strings`);
-  if (value.length > max)
-    throw new Error(`Invalid ${label}: at most ${max} entries`);
+  if (!Array.isArray(value)) throw new Error(`Invalid ${label}: provide an array of strings`);
+  if (value.length > max) throw new Error(`Invalid ${label}: at most ${max} entries`);
   return [...new Set(value.map((item) => text(item, label, 512)))];
 }
 /**
@@ -271,9 +243,7 @@ function checkFields(action: string, input: Record<string, unknown>) {
  */
 export function shellPath(path: string): string {
   if (path.startsWith("/"))
-    return /^[A-Za-z0-9._/:-]+$/.test(path)
-      ? path
-      : `'${path.replace(/'/g, `'\\''`)}'`;
+    return /^[A-Za-z0-9._/:-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`;
   // Forward slashes: a POSIX shell on Windows (Git Bash) eats backslashes.
   const slashed = path.replace(/\\/g, "/");
   return /[\s"]/.test(slashed) ? `"${slashed.replace(/"/g, "")}"` : slashed;
@@ -293,9 +263,7 @@ function questionAnswers(
   questions: { id: string; options: { id: string }[] }[] = [],
 ): Record<string, string[]> {
   if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error(
-      'answers must be an object of questionId -> [optionId], or pass {"skip":true}',
-    );
+    throw new Error('answers must be an object of questionId -> [optionId], or pass {"skip":true}');
   const answers: Record<string, string[]> = {};
   for (const [id, chosen] of Object.entries(value)) {
     const question = questions.find((entry) => entry.id === id);
@@ -304,9 +272,7 @@ function questionAnswers(
         `Unknown question "${id}". Ask for: ${listed(questions.map((entry) => entry.id)) || "none"}.`,
       );
     const ids = strings(chosen, `answers.${id}`, 16);
-    const unknown = ids.filter(
-      (option) => !question.options.some((entry) => entry.id === option),
-    );
+    const unknown = ids.filter((option) => !question.options.some((entry) => entry.id === option));
     if (unknown.length)
       throw new Error(
         `Unknown option${unknown.length > 1 ? "s" : ""} for "${id}": ${listed(unknown)}. Choose from: ${listed(question.options.map((entry) => entry.id))}.`,
@@ -338,10 +304,7 @@ export class Orchestrator {
   private announced = new Map<string, Set<string>>();
   /** Async write checks are isolated per dispatch, including retries. */
   private writeChecks = new Map<string, Set<Promise<void>>>();
-  private inflight = new Map<
-    string,
-    { signature: string; promise: Promise<unknown> }
-  >();
+  private inflight = new Map<string, { signature: string; promise: Promise<unknown> }>();
   private host: OrchestrationHost | null = null;
   constructor(private readonly store: Storage = storage) {}
   bind(host: OrchestrationHost) {
@@ -359,8 +322,7 @@ export class Orchestrator {
   }
   forSession(id: string) {
     return this.runs.find(
-      (run) =>
-        run.leadId === id || run.tasks.some((task) => task.sessionId === id),
+      (run) => run.leadId === id || run.tasks.some((task) => task.sessionId === id),
     );
   }
   resumeBlocker(leadId: string, checkoutCwd?: string): Session | undefined {
@@ -388,10 +350,7 @@ export class Orchestrator {
   }
   private async commit(run: OrchestrationRun) {
     run = normalizeOrchestrationRun(run);
-    this.runs = [
-      ...this.runs.filter((entry) => entry.leadId !== run.leadId),
-      run,
-    ];
+    this.runs = [...this.runs.filter((entry) => entry.leadId !== run.leadId), run];
     this.emit();
     const saved = this.saves
       .catch(() => undefined)
@@ -422,70 +381,59 @@ export class Orchestrator {
       // database is unavailable. Resume sends a recovery turn into the same
       // retained checkout instead of pretending the interrupted turn finished.
       await Promise.allSettled(
-        [run.leadId, ...running.map((task) => task.sessionId)].map(
-          async (id) => {
-            await this.host?.stop(id);
-            const latest = this.run(run.leadId)!;
-            const stoppedTask = latest.tasks.find(
-              (task) => task.sessionId === id && activeTask(task),
-            );
-            this.runs = this.runs.map((entry) =>
-              entry.leadId === run.leadId
-                ? {
-                    ...latest,
-                    tasks: latest.tasks.map((task) =>
-                      task.sessionId === id && activeTask(task)
-                        ? {
-                            ...task,
-                            status: "interrupted",
-                            accepted: false,
-                            delivered: true,
-                            activeDispatchId: undefined,
-                            ...(task.activeDispatchId
-                              ? { lastDispatchId: task.activeDispatchId }
-                              : {}),
-                            error:
-                              "Stopped because run history could not be saved. Resume will continue from the retained worker checkout.",
-                            recoveryPrompt: recoveryTurn(
-                              "run history could not be saved",
-                            ),
-                          }
-                        : task,
-                    ),
-                    dispatches: (latest.dispatches ?? []).map((dispatch) =>
-                      dispatch.id === stoppedTask?.activeDispatchId
-                        ? {
-                            ...dispatch,
-                            state: "interrupted",
-                            stage: "settled",
-                            updatedAt: Date.now(),
-                            error:
-                              "Stopped because run history could not be saved.",
-                          }
-                        : dispatch,
-                    ),
-                  }
-                : entry,
-            );
-            this.emit();
-          },
-        ),
+        [run.leadId, ...running.map((task) => task.sessionId)].map(async (id) => {
+          await this.host?.stop(id);
+          const latest = this.run(run.leadId)!;
+          const stoppedTask = latest.tasks.find(
+            (task) => task.sessionId === id && activeTask(task),
+          );
+          this.runs = this.runs.map((entry) =>
+            entry.leadId === run.leadId
+              ? {
+                  ...latest,
+                  tasks: latest.tasks.map((task) =>
+                    task.sessionId === id && activeTask(task)
+                      ? {
+                          ...task,
+                          status: "interrupted",
+                          accepted: false,
+                          delivered: true,
+                          activeDispatchId: undefined,
+                          ...(task.activeDispatchId
+                            ? { lastDispatchId: task.activeDispatchId }
+                            : {}),
+                          error:
+                            "Stopped because run history could not be saved. Resume will continue from the retained worker checkout.",
+                          recoveryPrompt: recoveryTurn("run history could not be saved"),
+                        }
+                      : task,
+                  ),
+                  dispatches: (latest.dispatches ?? []).map((dispatch) =>
+                    dispatch.id === stoppedTask?.activeDispatchId
+                      ? {
+                          ...dispatch,
+                          state: "interrupted",
+                          stage: "settled",
+                          updatedAt: Date.now(),
+                          error: "Stopped because run history could not be saved.",
+                        }
+                      : dispatch,
+                  ),
+                }
+              : entry,
+          );
+          this.emit();
+        }),
       );
       throw error;
     }
   }
-  private async patchTask(
-    leadId: string,
-    id: string,
-    patch: Partial<OrchestrationTask>,
-  ) {
+  private async patchTask(leadId: string, id: string, patch: Partial<OrchestrationTask>) {
     const run = this.run(leadId);
     if (run)
       await this.commit({
         ...run,
-        tasks: run.tasks.map((task) =>
-          task.id === id ? { ...task, ...patch } : task,
-        ),
+        tasks: run.tasks.map((task) => (task.id === id ? { ...task, ...patch } : task)),
       });
   }
   private async patchDispatch(
@@ -498,20 +446,14 @@ export class Orchestrator {
       await this.commit({
         ...run,
         dispatches: (run.dispatches ?? []).map((dispatch) =>
-          dispatch.id === dispatchId
-            ? { ...dispatch, ...patch, updatedAt: Date.now() }
-            : dispatch,
+          dispatch.id === dispatchId ? { ...dispatch, ...patch, updatedAt: Date.now() } : dispatch,
         ),
       });
   }
-  private async cleanupUnchangedWorker(
-    leadId: string,
-    taskId: string,
-  ): Promise<boolean> {
+  private async cleanupUnchangedWorker(leadId: string, taskId: string): Promise<boolean> {
     const run = this.run(leadId);
     const task = run?.tasks.find((entry) => entry.id === taskId);
-    if (!run || !task || task.workspacePolicy === "shared" || !task.workspace)
-      return true;
+    if (!run || !task || task.workspacePolicy === "shared" || !task.workspace) return true;
     try {
       const cleaned = await this.host?.cleanupWorker(run, task, true);
       if (!cleaned) return false;
@@ -551,10 +493,9 @@ export class Orchestrator {
       const run = normalizeOrchestrationRun(loaded);
       if (run.status === "active" || run.tasks.some(activeTask)) {
         await Promise.all(
-          [
-            id,
-            ...run.tasks.filter(activeTask).map((task) => task.sessionId),
-          ].map((sessionId) => this.host?.stop(sessionId)),
+          [id, ...run.tasks.filter(activeTask).map((task) => task.sessionId)].map((sessionId) =>
+            this.host?.stop(sessionId),
+          ),
         );
         await this.store.disable(id);
       }
@@ -573,15 +514,11 @@ export class Orchestrator {
                 ...task,
                 status: "interrupted",
                 activeDispatchId: undefined,
-                ...(task.activeDispatchId
-                  ? { lastDispatchId: task.activeDispatchId }
-                  : {}),
+                ...(task.activeDispatchId ? { lastDispatchId: task.activeDispatchId } : {}),
                 accepted: false,
                 error:
                   "Interrupted while Natsu was not running. Resume will continue from the retained worker checkout.",
-                recoveryPrompt: recoveryTurn(
-                  "Natsu stopped while the worker was running",
-                ),
+                recoveryPrompt: recoveryTurn("Natsu stopped while the worker was running"),
                 delivered: true,
               }
             : { ...task, delivered: task.accepted || task.status === "queued" },
@@ -621,8 +558,7 @@ export class Orchestrator {
       tasks: OrchestrationTask[];
     },
   ) {
-    if (this.starting.has(leadId))
-      throw new Error("The run is already starting");
+    if (this.starting.has(leadId)) throw new Error("The run is already starting");
     this.starting.add(leadId);
     try {
       await this.startRun(leadId, allowedHarnesses, maxWorkers, approved);
@@ -630,13 +566,8 @@ export class Orchestrator {
       this.starting.delete(leadId);
     }
   }
-  async startApproved(
-    leadId: string,
-    proposalId: string,
-    proposal: OrchestrationProposal,
-  ) {
-    if (proposal.status !== "ready")
-      throw new Error("Review a completed proposal before starting");
+  async startApproved(leadId: string, proposalId: string, proposal: OrchestrationProposal) {
+    if (proposal.status !== "ready") throw new Error("Review a completed proposal before starting");
     const settings = validateOrchestrationSettings(proposal.settings);
     const planned = validateProposedTasks(
       proposal.tasks,
@@ -647,10 +578,7 @@ export class Orchestrator {
     if (
       !lead ||
       !sameCheckout(lead.cwd, proposal.cwd) ||
-      !sameCheckout(
-        lead.worktreeCwd ?? lead.cwd,
-        proposal.checkoutCwd ?? proposal.cwd,
-      )
+      !sameCheckout(lead.worktreeCwd ?? lead.cwd, proposal.checkoutCwd ?? proposal.cwd)
     )
       throw new Error("Return to the proposal's checkout before starting");
     const available = this.host!.choices();
@@ -665,8 +593,7 @@ export class Orchestrator {
       planned.some(
         (task) =>
           !allowedModels.some(
-            (choice) =>
-              choice.harness === task.harness && choice.model === task.model,
+            (choice) => choice.harness === task.harness && choice.model === task.model,
           ),
       )
     )
@@ -680,10 +607,7 @@ export class Orchestrator {
         id: ids.get(task.id)!,
         assignmentId: task.id,
         sessionId: crypto.randomUUID(),
-        scopes: await this.store.scopes(
-          lead.worktreeCwd ?? lead.cwd,
-          task.files,
-        ),
+        scopes: await this.store.scopes(lead.worktreeCwd ?? lead.cwd, task.files),
         dependsOn: task.dependsOn.map((id) => ids.get(id)!),
         status: "queued",
         accepted: false,
@@ -738,24 +662,14 @@ export class Orchestrator {
           ? "Wait for the lead's interrupted turn to finish before resuming orchestration"
           : "Wait for the lead's current turn to finish",
       );
-    const workspace = workspaceIdentity(
-      lead.cwd,
-      lead.worktreeCwd ?? lead.cwd,
-      lead.branch,
-    );
+    const workspace = workspaceIdentity(lead.cwd, lead.worktreeCwd ?? lead.cwd, lead.branch);
     if (!Number.isInteger(maxWorkers) || maxWorkers < 1 || maxWorkers > 4)
       throw new Error("Choose 1 to 4 workers");
     const available = this.host!.choices().map((choice) => choice.harness);
-    if (
-      !allowedHarnesses.length ||
-      allowedHarnesses.some((id) => !available.includes(id))
-    )
+    if (!allowedHarnesses.length || allowedHarnesses.some((id) => !available.includes(id)))
       throw new Error("Choose installed worker harnesses");
     const previous = this.run(leadId);
-    if (
-      previous?.status === "active" ||
-      (approved && previous?.status === "paused")
-    )
+    if (previous?.status === "active" || (approved && previous?.status === "paused"))
       throw new Error("Stop the current run before starting another proposal");
     if (previous?.tasks.some(activeTask))
       throw new Error(
@@ -767,30 +681,20 @@ export class Orchestrator {
       previous?.status === "paused" &&
       !sameCheckout(orchestrationCheckoutCwd(previous), workspace.checkoutCwd)
     )
-      throw new Error(
-        "Return the lead to its original checkout before resuming orchestration",
-      );
+      throw new Error("Return the lead to its original checkout before resuming orchestration");
     const blocker = this.resumeBlocker(leadId, workspace.checkoutCwd);
     if (blocker) {
       const label = blocker.title.trim() || blocker.id;
       throw new Error(
         `"${label}" is still running in this checkout. Stop it before ${
-          previous?.status === "paused"
-            ? "resuming orchestration"
-            : "starting orchestration"
+          previous?.status === "paused" ? "resuming orchestration" : "starting orchestration"
         }.`,
       );
     }
-    const [canonicalRoot] = await this.store.scopes(workspace.checkoutCwd, [
-      ".",
-    ]);
+    const [canonicalRoot] = await this.store.scopes(workspace.checkoutCwd, ["."]);
     const exclusiveLead =
       previous?.tasks.some((task) => task.workspacePolicy === "shared") ?? false;
-    const cli = await this.store.enable(
-      leadId,
-      workspace.checkoutCwd,
-      exclusiveLead,
-    );
+    const cli = await this.store.enable(leadId, workspace.checkoutCwd, exclusiveLead);
     const resumedTasks =
       previous?.status === "paused"
         ? previous.tasks.map((task) =>
@@ -805,9 +709,7 @@ export class Orchestrator {
                   recoveryPrompt:
                     task.recoveryPrompt ??
                     recoveryTurn(
-                      previous.error ??
-                        previous.lastPauseReason ??
-                        "the run was paused",
+                      previous.error ?? previous.lastPauseReason ?? "the run was paused",
                     ),
                 }
               : task,
@@ -828,20 +730,14 @@ export class Orchestrator {
           approved?.allowedModels ??
           (previous?.status === "paused" ? previous.allowedModels : undefined),
         proposalId:
-          approved?.proposalId ??
-          (previous?.status === "paused" ? previous.proposalId : undefined),
+          approved?.proposalId ?? (previous?.status === "paused" ? previous.proposalId : undefined),
         maxWorkers,
-        tasks:
-          approved?.tasks ??
-          (previous?.status === "paused" ? resumedTasks : []),
-        dispatches:
-          previous?.status === "paused" ? (previous.dispatches ?? []) : [],
+        tasks: approved?.tasks ?? (previous?.status === "paused" ? resumedTasks : []),
+        dispatches: previous?.status === "paused" ? (previous.dispatches ?? []) : [],
         continuations: 0,
         requests: previous?.status === "paused" ? previous.requests : {},
         lastPauseReason:
-          previous?.status === "paused"
-            ? (previous.error ?? previous.lastPauseReason)
-            : undefined,
+          previous?.status === "paused" ? (previous.error ?? previous.lastPauseReason) : undefined,
       });
     } catch (error) {
       await this.store.disable(leadId);
@@ -856,17 +752,11 @@ export class Orchestrator {
     if (!session) return null;
     const checkout = session.worktreeCwd ?? session.cwd;
     const own = this.forSession(id);
-    if (
-      own &&
-      own.leadId !== id &&
-      (own.status === "active" || own.tasks.some(activeTask))
-    )
+    if (own && own.leadId !== id && (own.status === "active" || own.tasks.some(activeTask)))
       return "This worker is managed by the orchestrator. Send instructions through its lead or stop the run first.";
     const workerOwner = this.runs.find(
       (run) =>
-        (run.status === "active" ||
-          run.status === "paused" ||
-          run.tasks.some(activeTask)) &&
+        (run.status === "active" || run.status === "paused" || run.tasks.some(activeTask)) &&
         run.tasks.some(
           (task) =>
             task.sessionId !== id &&
@@ -889,10 +779,7 @@ export class Orchestrator {
     }
     if (own?.status === "paused")
       return "Resume or stop orchestration before sending the lead another turn.";
-    if (
-      own?.status === "active" &&
-      !sameCheckout(orchestrationCheckoutCwd(own), checkout)
-    )
+    if (own?.status === "active" && !sameCheckout(orchestrationCheckoutCwd(own), checkout))
       return "Return the lead to its original project or stop orchestration first.";
     return null;
   }
@@ -934,14 +821,10 @@ export class Orchestrator {
       .catch(() => undefined)
       .then(async () => {
         const run = this.run(leadId);
-        if (!run)
-          throw new Error("No orchestration run was found for this lead");
+        if (!run) throw new Error("No orchestration run was found for this lead");
         if (run.status !== "active" && !["list", "get"].includes(action))
           throw new Error(this.inactiveReason(run));
-        if (
-          !["list", "get"].includes(action) &&
-          Object.keys(run.requests).length >= 512
-        )
+        if (!["list", "get"].includes(action) && Object.keys(run.requests).length >= 512)
           throw new Error(
             "Run command limit reached. Stop the run and start another after reviewing the files.",
           );
@@ -999,10 +882,7 @@ export class Orchestrator {
       questions: worker?.pendingQuestion?.questions,
     };
   }
-  waitingFor(
-    run: OrchestrationRun,
-    task: OrchestrationTask,
-  ): string | undefined {
+  waitingFor(run: OrchestrationRun, task: OrchestrationTask): string | undefined {
     if (task.status !== "queued") return undefined;
     const dependency = run.tasks.find(
       (entry) => task.dependsOn.includes(entry.id) && !entry.accepted,
@@ -1029,27 +909,19 @@ export class Orchestrator {
       });
       return result;
     };
-    const changeTask = (
-      id: string,
-      patch: Partial<OrchestrationTask>,
-      result: unknown,
-    ) => {
+    const changeTask = (id: string, patch: Partial<OrchestrationTask>, result: unknown) => {
       const current = this.run(run.leadId)!;
       return record(
         {
           ...current,
-          tasks: current.tasks.map((entry) =>
-            entry.id === id ? { ...entry, ...patch } : entry,
-          ),
+          tasks: current.tasks.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
         },
         result,
       );
     };
     const task = () => {
       const id = text(input.taskId, "taskId", 128);
-      const found = this.run(run.leadId)!.tasks.find(
-        (entry) => entry.id === id,
-      );
+      const found = this.run(run.leadId)!.tasks.find((entry) => entry.id === id);
       if (!found)
         throw new Error(
           "Task does not belong to this run. Use a taskId returned by delegate or list.",
@@ -1068,9 +940,7 @@ export class Orchestrator {
                 (model) =>
                   !run.allowedModels ||
                   run.allowedModels.some(
-                    (allowed) =>
-                      allowed.harness === choice.harness &&
-                      allowed.model === model.id,
+                    (allowed) => allowed.harness === choice.harness && allowed.model === model.id,
                   ),
               ),
             })),
@@ -1081,40 +951,30 @@ export class Orchestrator {
         return {
           ...target,
           runStatus: run.status,
-          recovery:
-            run.status === "active" ? undefined : this.inactiveReason(run),
+          recovery: run.status === "active" ? undefined : this.inactiveReason(run),
           scopes: undefined,
           waitingFor: this.waitingFor(this.run(run.leadId)!, target),
           needsInput: this.pendingInput(target),
         };
       }
       case "delegate": {
-        if (run.tasks.length >= 40)
-          throw new Error("This run has reached its 40-task limit");
+        if (run.tasks.length >= 40) throw new Error("This run has reached its 40-task limit");
         const harness = text(input.harness, "harness") as HarnessId;
-        if (
-          !HARNESSES.includes(harness) ||
-          !run.allowedHarnesses.includes(harness)
-        )
+        if (!HARNESSES.includes(harness) || !run.allowedHarnesses.includes(harness))
           throw new Error(
             `Harness "${harness}" is not allowed in this run. Allowed: ${listed(run.allowedHarnesses)}.`,
           );
-        const choice = this.host!.choices().find(
-          (entry) => entry.harness === harness,
-        );
+        const choice = this.host!.choices().find((entry) => entry.harness === harness);
         if (!choice) throw new Error("Worker harness is unavailable");
         const permittedModels = choice.models.filter(
           (model) =>
             !run.allowedModels ||
             run.allowedModels.some(
-              (allowed) =>
-                allowed.harness === harness && allowed.model === model.id,
+              (allowed) => allowed.harness === harness && allowed.model === model.id,
             ),
         );
         const model =
-          input.model == null
-            ? permittedModels[0]?.id
-            : text(input.model, "model", 256);
+          input.model == null ? permittedModels[0]?.id : text(input.model, "model", 256);
         if (!model || !permittedModels.some((item) => item.id === model))
           throw new Error(
             `Choose a model ID returned by list for ${harness}: ${listed(permittedModels.map((item) => item.id)) || "none available"}.`,
@@ -1128,19 +988,13 @@ export class Orchestrator {
           );
         const dependsOn = strings(input.dependsOn ?? [], "dependsOn", 40);
         const missing = dependsOn.filter(
-          (id) =>
-            !run.tasks.some(
-              (item) => item.id === id && item.status !== "cancelled",
-            ),
+          (id) => !run.tasks.some((item) => item.id === id && item.status !== "cancelled"),
         );
         if (missing.length)
           throw new Error(
             `dependsOn must hold taskIds from this run; unknown or cancelled: ${listed(missing)}.`,
           );
-        const scopes = await this.store.scopes(
-          orchestrationCheckoutCwd(run),
-          files,
-        );
+        const scopes = await this.store.scopes(orchestrationCheckoutCwd(run), files);
         const created: OrchestrationTask = {
           id: crypto.randomUUID(),
           sessionId: crypto.randomUUID(),
@@ -1225,10 +1079,7 @@ export class Orchestrator {
             "Declare at least one corrected project-relative file/directory scope, or '.' for the whole checkout",
           );
         const current = this.run(run.leadId)!;
-        const scopes = await this.store.scopes(
-          orchestrationCheckoutCwd(current),
-          files,
-        );
+        const scopes = await this.store.scopes(orchestrationCheckoutCwd(current), files);
         return changeTask(
           target.id,
           {
@@ -1276,17 +1127,11 @@ export class Orchestrator {
             `${target.title} is not waiting on an approval. Read needsInput from list or wait before responding.`,
           );
         if (input.requestId !== pending.requestId)
-          throw new Error(
-            `Stale requestId. ${target.title} is waiting on ${pending.requestId}.`,
-          );
+          throw new Error(`Stale requestId. ${target.title} is waiting on ${pending.requestId}.`);
         const decision = text(input.decision, "decision", 16);
         if (decision !== "allow" && decision !== "deny")
           throw new Error('decision must be "allow" or "deny"');
-        this.host!.respondApproval(
-          target.sessionId,
-          pending.requestId,
-          decision,
-        );
+        this.host!.respondApproval(target.sessionId, pending.requestId, decision);
         return record(this.run(run.leadId)!, {
           taskId: target.id,
           decision,
@@ -1300,9 +1145,7 @@ export class Orchestrator {
             `${target.title} is not waiting on a question. Read needsInput from list or wait before answering.`,
           );
         if (input.requestId !== pending.requestId)
-          throw new Error(
-            `Stale requestId. ${target.title} is waiting on ${pending.requestId}.`,
-          );
+          throw new Error(`Stale requestId. ${target.title} is waiting on ${pending.requestId}.`);
         const reply: UserQuestionReply =
           input.skip === true
             ? { kind: "skipped" }
@@ -1327,8 +1170,7 @@ export class Orchestrator {
             }`,
           );
         const dispatchId = target.lastDispatchId;
-        if (!dispatchId)
-          throw new Error("This task has no completed dispatch to review");
+        if (!dispatchId) throw new Error("This task has no completed dispatch to review");
         const isolated = target.workspacePolicy !== "shared";
         if (!target.accepted) {
           if (isolated) {
@@ -1364,20 +1206,14 @@ export class Orchestrator {
                 : dispatch,
             ),
           });
-          target = this.run(run.leadId)!.tasks.find(
-            (entry) => entry.id === target.id,
-          )!;
+          target = this.run(run.leadId)!.tasks.find((entry) => entry.id === target.id)!;
         }
 
         let cleaned = !isolated;
         let cleanupError: string | undefined;
         if (isolated) {
           try {
-            cleaned = await this.host!.cleanupWorker(
-              this.run(run.leadId)!,
-              target,
-              false,
-            );
+            cleaned = await this.host!.cleanupWorker(this.run(run.leadId)!, target, false);
           } catch (error) {
             cleanupError = messageOf(error);
           }
@@ -1385,9 +1221,7 @@ export class Orchestrator {
           await this.commit({
             ...current,
             tasks: current.tasks.map((entry) =>
-              entry.id === target.id && cleaned
-                ? { ...entry, workspace: undefined }
-                : entry,
+              entry.id === target.id && cleaned ? { ...entry, workspace: undefined } : entry,
             ),
             dispatches: (current.dispatches ?? []).map((dispatch) =>
               dispatch.id === dispatchId
@@ -1423,10 +1257,7 @@ export class Orchestrator {
           (entry) => entry.workspacePolicy !== "shared" && entry.workspace,
         )) {
           if (!retained.accepted) {
-            const cleaned = await this.cleanupUnchangedWorker(
-              run.leadId,
-              retained.id,
-            );
+            const cleaned = await this.cleanupUnchangedWorker(run.leadId, retained.id);
             if (!cleaned) cleanupPending.push(retained.workspace!.checkoutCwd);
             continue;
           }
@@ -1436,19 +1267,13 @@ export class Orchestrator {
           );
           if (dispatch?.stage === "cleaned") continue;
           try {
-            const cleaned = await this.host!.cleanupWorker(
-              this.run(run.leadId)!,
-              retained,
-              false,
-            );
+            const cleaned = await this.host!.cleanupWorker(this.run(run.leadId)!, retained, false);
             if (cleaned) {
               const current = this.run(run.leadId)!;
               await this.commit({
                 ...current,
                 tasks: current.tasks.map((entry) =>
-                  entry.id === retained.id
-                    ? { ...entry, workspace: undefined }
-                    : entry,
+                  entry.id === retained.id ? { ...entry, workspace: undefined } : entry,
                 ),
                 dispatches: (current.dispatches ?? []).map((entry) =>
                   entry.id === dispatchId
@@ -1488,12 +1313,7 @@ export class Orchestrator {
     const run = this.run(leadId);
     if (!run) throw new Error("No orchestration run was found for this lead");
     const seconds = input.timeoutSeconds ?? 20;
-    if (
-      typeof seconds !== "number" ||
-      !Number.isFinite(seconds) ||
-      seconds < 0 ||
-      seconds > 25
-    )
+    if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0 || seconds > 25)
       throw new Error("timeoutSeconds must be 0 to 25");
     // A worker blocking on the lead changes no run state, so watch for that
     // separately; otherwise the lead sleeps while an agent waits on it.
@@ -1503,8 +1323,7 @@ export class Orchestrator {
     if (
       run.status === "active" &&
       this.blockedKeys(run).length === 0 &&
-      (run.tasks.some(activeTask) ||
-        run.tasks.some((task) => task.status === "queued"))
+      (run.tasks.some(activeTask) || run.tasks.some((task) => task.status === "queued"))
     ) {
       await new Promise<void>((resolve) => {
         const finish = () => {
@@ -1513,8 +1332,7 @@ export class Orchestrator {
           resolve();
         };
         const unsubscribe = this.subscribe(() => {
-          if (this.run(leadId) !== run || this.blocked.get(leadId) !== blocked)
-            finish();
+          if (this.run(leadId) !== run || this.blocked.get(leadId) !== blocked) finish();
         });
         const timer = setTimeout(finish, seconds * 1000);
       });
@@ -1544,16 +1362,11 @@ export class Orchestrator {
           if (
             !task ||
             task.status !== "queued" ||
-            task.dependsOn.some(
-              (id) => !run.tasks.find((entry) => entry.id === id)?.accepted,
-            )
+            task.dependsOn.some((id) => !run.tasks.find((entry) => entry.id === id)?.accepted)
           )
             continue;
           if (
-            run.tasks.some(
-              (entry) =>
-                activeTask(entry) && scopesOverlap(entry.scopes, task.scopes),
-            )
+            run.tasks.some((entry) => activeTask(entry) && scopesOverlap(entry.scopes, task.scopes))
           )
             continue;
           if (!this.host.session(run.leadId)) {
@@ -1602,24 +1415,16 @@ export class Orchestrator {
                 "The assigned harness/model is no longer available. Review this task before retrying.",
               );
             const activeRun = this.run(run.leadId)!;
-            const activeTask = activeRun.tasks.find(
-              (entry) => entry.id === task.id,
-            )!;
-            const prepared = await this.host.createWorker(
-              activeRun,
-              activeTask,
-            );
+            const activeTask = activeRun.tasks.find((entry) => entry.id === task.id)!;
+            const prepared = await this.host.createWorker(activeRun, activeTask);
             if (
               this.run(run.leadId)?.status !== "active" ||
-              this.run(run.leadId)?.tasks.find((entry) => entry.id === task.id)
-                ?.status !== "running"
+              this.run(run.leadId)?.tasks.find((entry) => entry.id === task.id)?.status !==
+                "running"
             )
               continue;
             const preparedRun = this.run(run.leadId)!;
-            const writeScopes = await this.store.scopes(
-              prepared.workspace.checkoutCwd,
-              task.files,
-            );
+            const writeScopes = await this.store.scopes(prepared.workspace.checkoutCwd, task.files);
             await this.commit({
               ...preparedRun,
               tasks: preparedRun.tasks.map((entry) =>
@@ -1645,8 +1450,8 @@ export class Orchestrator {
             });
             if (
               this.run(run.leadId)?.status !== "active" ||
-              this.run(run.leadId)?.tasks.find((entry) => entry.id === task.id)
-                ?.status !== "running"
+              this.run(run.leadId)?.tasks.find((entry) => entry.id === task.id)?.status !==
+                "running"
             )
               continue;
             const prompt = workerTurnPrompt(
@@ -1655,9 +1460,7 @@ export class Orchestrator {
               prepared.scratchDir,
             );
             this.host.submit(task.sessionId, prompt, (outcome) => {
-              void this.settle(run.leadId, task.id, outcome, dispatchId).catch(
-                console.error,
-              );
+              void this.settle(run.leadId, task.id, outcome, dispatchId).catch(console.error);
             });
             if (
               this.run(run.leadId)?.tasks.find((entry) => entry.id === task.id)
@@ -1710,12 +1513,7 @@ export class Orchestrator {
     // A fast final response must not make an unchecked write reviewable.
     await Promise.all(this.writeChecks.get(dispatchId) ?? []);
     task = this.run(leadId)?.tasks.find((entry) => entry.id === taskId);
-    if (
-      !task ||
-      task.status !== "running" ||
-      task.activeDispatchId !== dispatchId
-    )
-      return;
+    if (!task || task.status !== "running" || task.activeDispatchId !== dispatchId) return;
     this.writeChecks.delete(dispatchId);
     const run = this.run(leadId)!;
     await this.commit({
@@ -1748,8 +1546,7 @@ export class Orchestrator {
           : dispatch,
       ),
     });
-    if (outcome.status === "failed")
-      await this.cleanupUnchangedWorker(leadId, taskId);
+    if (outcome.status === "failed") await this.cleanupUnchangedWorker(leadId, taskId);
     void this.pump();
     this.sync();
   }
@@ -1900,9 +1697,7 @@ export class Orchestrator {
     });
     // Serialize state transitions: parallel commits here can resurrect an
     // already-stopped worker from an older snapshot.
-    for (const task of this.run(leadId)!.tasks.filter(
-      (entry) => entry.status === "running",
-    ))
+    for (const task of this.run(leadId)!.tasks.filter((entry) => entry.status === "running"))
       await this.interruptTask(leadId, task.id, error);
   }
   async stopRun(leadId: string) {
@@ -1913,10 +1708,9 @@ export class Orchestrator {
       saveError = error;
     });
     await Promise.all(
-      [
-        leadId,
-        ...run.tasks.filter(activeTask).map((task) => task.sessionId),
-      ].map((id) => this.host?.stop(id)),
+      [leadId, ...run.tasks.filter(activeTask).map((task) => task.sessionId)].map((id) =>
+        this.host?.stop(id),
+      ),
     );
     const latest = this.run(leadId)!;
     const stopped: OrchestrationRun = {
@@ -1930,16 +1724,12 @@ export class Orchestrator {
               accepted: false,
               delivered: true,
               activeDispatchId: undefined,
-              ...(task.activeDispatchId
-                ? { lastDispatchId: task.activeDispatchId }
-                : {}),
+              ...(task.activeDispatchId ? { lastDispatchId: task.activeDispatchId } : {}),
             }
           : task,
       ),
       dispatches: (latest.dispatches ?? []).map((dispatch) =>
-        latest.tasks.some(
-          (task) => task.activeDispatchId === dispatch.id && activeTask(task),
-        )
+        latest.tasks.some((task) => task.activeDispatchId === dispatch.id && activeTask(task))
           ? {
               ...dispatch,
               state: "cancelled",
@@ -1975,12 +1765,7 @@ export class Orchestrator {
   }
   stopForSession(id: string): Promise<void> | null {
     const run = this.forSession(id);
-    if (
-      !run ||
-      (run.status !== "active" &&
-        run.status !== "paused" &&
-        !run.tasks.some(activeTask))
-    )
+    if (!run || (run.status !== "active" && run.status !== "paused" && !run.tasks.some(activeTask)))
       return null;
     if (run.leadId === id) return this.stopRun(id);
     const task = run.tasks.find((entry) => entry.sessionId === id)!;
@@ -1994,9 +1779,7 @@ export class Orchestrator {
         const run = this.forSession(id);
         if (
           run &&
-          (run.status === "active" ||
-            run.status === "paused" ||
-            run.tasks.some(activeTask))
+          (run.status === "active" || run.status === "paused" || run.tasks.some(activeTask))
         ) {
           await this.stopRun(run.leadId);
         }
@@ -2012,10 +1795,7 @@ export class Orchestrator {
         if (run.leadId !== id) {
           // Read the transaction's pruned graph; never save the pre-delete snapshot.
           const updated = await this.store.load(run.leadId).catch((error) => {
-            console.error(
-              "Could not reload orchestration after deletion",
-              error,
-            );
+            console.error("Could not reload orchestration after deletion", error);
             this.loaded.delete(run.leadId);
             return null;
           });
@@ -2053,9 +1833,7 @@ export class Orchestrator {
       if (!lead || lead.busy || lead.queuedMessages?.length) continue;
       const announced = this.announced.get(run.leadId) ?? new Set<string>();
       const results = run.tasks.filter((task) => !task.delivered);
-      const blocked = this.blockedKeys(run).filter(
-        (key) => !announced.has(key),
-      );
+      const blocked = this.blockedKeys(run).filter((key) => !announced.has(key));
       if (!results.length && !blocked.length) continue;
       this.waking.add(run.leadId);
       // Let session state settle before checking idle; never interrupt user input.
@@ -2073,10 +1851,7 @@ export class Orchestrator {
             )
               return;
             const results = current.tasks.filter(
-              (task) =>
-                !task.delivered &&
-                !activeTask(task) &&
-                task.status !== "queued",
+              (task) => !task.delivered && !activeTask(task) && task.status !== "queued",
             );
             const seen = this.announced.get(run.leadId) ?? new Set<string>();
             const waiting = current.tasks.flatMap((task) => {
@@ -2097,9 +1872,7 @@ export class Orchestrator {
               continuations: current.continuations + 1,
               lastPauseReason: undefined,
               tasks: current.tasks.map((task) =>
-                results.some((item) => item.id === task.id)
-                  ? { ...task, delivered: true }
-                  : task,
+                results.some((item) => item.id === task.id) ? { ...task, delivered: true } : task,
               ),
             });
             this.announced.set(
@@ -2116,9 +1889,7 @@ export class Orchestrator {
               .map(
                 ({ task, pending }) =>
                   `${task.id} — ${task.title} needs ${pending.kind === "approval" ? "an approval" : "an answer"} (requestId ${pending.requestId}): ${pending.label}\n${pending.detail?.slice(0, 2000) ?? ""}${
-                    pending.questions
-                      ? `\n${JSON.stringify(pending.questions)}`
-                      : ""
+                    pending.questions ? `\n${JSON.stringify(pending.questions)}` : ""
                   }`,
               )
               .join("\n\n");
@@ -2164,9 +1935,7 @@ export class Orchestrator {
   observe(id: string, event: HarnessEvent) {
     if (event.type !== "tool.started" && event.type !== "tool.updated") return;
     const run = this.forSession(id);
-    const task = run?.tasks.find(
-      (entry) => entry.sessionId === id && entry.status === "running",
-    );
+    const task = run?.tasks.find((entry) => entry.sessionId === id && entry.status === "running");
     if (
       !run ||
       run.status !== "active" ||
@@ -2175,8 +1944,7 @@ export class Orchestrator {
       ["failed", "error", "cancelled"].includes(event.status ?? "")
     )
       return;
-    const paths =
-      event.paths ?? (event.preview.path ? [event.preview.path] : []);
+    const paths = event.paths ?? (event.preview.path ? [event.preview.path] : []);
     const dispatchId = task.activeDispatchId;
     if (!dispatchId) return;
     const stillRunning = () =>
@@ -2211,9 +1979,7 @@ export class Orchestrator {
           [
             ...(task.writeScopes ?? task.scopes),
             ...(task.scratchDir ? [task.scratchDir] : []),
-          ].some((scope) =>
-            scopeContains(orchestrationPathKey(scope), normalized),
-          )
+          ].some((scope) => scopeContains(orchestrationPathKey(scope), normalized))
         )
           continue;
         await this.blockTask(

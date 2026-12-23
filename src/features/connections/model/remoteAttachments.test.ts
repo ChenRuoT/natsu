@@ -7,8 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 it("uploads local bytes before returning host attachment references", async () => {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   vi.mocked(invoke).mockImplementation(async (command, input) => {
-    if (command === "read_file_base64")
-      return Buffer.from("sample").toString("base64");
+    if (command === "read_file_base64") return Buffer.from("sample").toString("base64");
     if (command === "remote_request") {
       const { method, params } = input as {
         method: string;

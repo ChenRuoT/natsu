@@ -72,14 +72,8 @@ beforeEach(() => {
   mockLocalStorage();
   localStorage.setItem("natsu.tabAnimationsEnabled", "1");
   vi.useFakeTimers();
-  document.documentElement.style.setProperty(
-    "--motion-tab-close-duration",
-    "180ms",
-  );
-  document.documentElement.style.setProperty(
-    "--motion-ease-out",
-    "cubic-bezier(0.22, 1, 0.36, 1)",
-  );
+  document.documentElement.style.setProperty("--motion-tab-close-duration", "180ms");
+  document.documentElement.style.setProperty("--motion-ease-out", "cubic-bezier(0.22, 1, 0.36, 1)");
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 140, 32),
   );
@@ -97,12 +91,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function closeTab(
-  kind: "workspace" | "file",
-  id: string,
-  ids: string[],
-  pointer = false,
-) {
+function closeTab(kind: "workspace" | "file", id: string, ids: string[], pointer = false) {
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Tabs() {
     const [current, setCurrent] = useState(ids);
     const close = (tabId: string) =>
@@ -146,9 +136,7 @@ function closeTab(
         }),
       );
     }
-    closeButton.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, cancelable: true }),
-    );
+    closeButton.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   });
 }
 
@@ -159,12 +147,8 @@ describe.each(["workspace", "file"] as const)("%s tab close motion", (kind) => {
     expect(ghost).toBeInstanceOf(HTMLElement);
     expect(ghost!.style.getPropertyValue("--tab-slot-width")).toBe("140px");
     expect(ghost!.hasAttribute("data-collapsed")).toBe(false);
-    expect(
-      container.querySelector('[aria-label="Close first"]'),
-    ).not.toBeNull();
-    expect(
-      container.querySelector('[aria-label="Close third"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Close first"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Close third"]')).not.toBeNull();
 
     flushPaint();
     expect(ghost!.hasAttribute("data-collapsed")).toBe(true);
@@ -172,9 +156,8 @@ describe.each(["workspace", "file"] as const)("%s tab close motion", (kind) => {
     act(() => vi.advanceTimersByTime(180));
     expect(container.querySelector("[data-closing-tab]")).toBeNull();
     expect(
-      Array.from(
-        container.querySelectorAll('button[aria-label^="Close "]'),
-        (button) => button.getAttribute("aria-label"),
+      Array.from(container.querySelectorAll('button[aria-label^="Close "]'), (button) =>
+        button.getAttribute("aria-label"),
       ),
     ).toEqual(["Close first", "Close third"]);
   });
@@ -188,17 +171,14 @@ describe.each(["workspace", "file"] as const)("%s tab close motion", (kind) => {
     expect(ghost!.hasAttribute("data-collapsed")).toBe(true);
     act(() => vi.advanceTimersByTime(180));
     expect(
-      Array.from(
-        container.querySelectorAll('button[aria-label^="Close "]'),
-        (button) => button.getAttribute("aria-label"),
+      Array.from(container.querySelectorAll('button[aria-label^="Close "]'), (button) =>
+        button.getAttribute("aria-label"),
       ),
     ).toEqual(["Close first", "Close second"]);
   });
 
   it("still collapses when the tab's last width was not measured", () => {
-    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
-      new DOMRect(0, 0, 0, 0),
-    );
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 0, 0));
     closeTab(kind, "second", ["first", "second", "third"]);
     const ghost = container.querySelector<HTMLElement>("[data-closing-tab]");
     expect(ghost).toBeInstanceOf(HTMLElement);
@@ -234,26 +214,20 @@ describe.each(["workspace", "file"] as const)("%s tab close motion", (kind) => {
     closeTab(kind, "second", ["first", "second", "third"], true);
 
     expect(container.querySelector("[data-tab-close-mode]")).toBeNull();
-    const liveSlots = Array.from(
-      container.querySelectorAll<HTMLElement>("[data-tab-slot-id]"),
-    );
-    expect(liveSlots.map((slot) => slot.dataset.tabSlotId)).toEqual([
-      "first",
-      "third",
-    ]);
+    const liveSlots = Array.from(container.querySelectorAll<HTMLElement>("[data-tab-slot-id]"));
+    expect(liveSlots.map((slot) => slot.dataset.tabSlotId)).toEqual(["first", "third"]);
     expect(liveSlots.every((slot) => slot.style.width === "")).toBe(true);
     expect(liveSlots.every((slot) => slot.style.flexShrink === "")).toBe(true);
     flushPaint();
-    expect(
-      container
-        .querySelector("[data-closing-tab]")
-        ?.hasAttribute("data-collapsed"),
-    ).toBe(true);
+    expect(container.querySelector("[data-closing-tab]")?.hasAttribute("data-collapsed")).toBe(
+      true,
+    );
   });
 });
 
 function addThird(kind: "workspace" | "file") {
   let add = () => {};
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Tabs() {
     const [ids, setIds] = useState(["first", "second"]);
     add = () => setIds(["first", "second", "third"]);
@@ -291,9 +265,7 @@ describe.each(["workspace", "file"] as const)("%s tab open motion", (kind) => {
     const incoming = container.querySelector<HTMLElement>("[data-opening-tab]");
     expect(incoming).toBeInstanceOf(HTMLElement);
     expect(incoming!.hasAttribute("data-collapsed")).toBe(true);
-    expect(
-      container.querySelector('[aria-label="Close third"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Close third"]')).not.toBeNull();
 
     flushPaint();
     expect(incoming!.hasAttribute("data-collapsed")).toBe(false);
@@ -301,9 +273,8 @@ describe.each(["workspace", "file"] as const)("%s tab open motion", (kind) => {
     act(() => vi.advanceTimersByTime(180));
     expect(container.querySelector("[data-opening-tab]")).toBeNull();
     expect(
-      Array.from(
-        container.querySelectorAll('button[aria-label^="Close "]'),
-        (button) => button.getAttribute("aria-label"),
+      Array.from(container.querySelectorAll('button[aria-label^="Close "]'), (button) =>
+        button.getAttribute("aria-label"),
       ),
     ).toEqual(["Close first", "Close second", "Close third"]);
   });
@@ -321,17 +292,13 @@ describe.each(["workspace", "file"] as const)("%s tab open motion", (kind) => {
     }));
     addThird(kind);
     expect(container.querySelector("[data-opening-tab]")).toBeNull();
-    expect(
-      container.querySelector('[aria-label="Close third"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Close third"]')).not.toBeNull();
   });
 
   it("skips the expand when tab animations are disabled", () => {
     localStorage.setItem("natsu.tabAnimationsEnabled", "0");
     addThird(kind);
     expect(container.querySelector("[data-opening-tab]")).toBeNull();
-    expect(
-      container.querySelector('[aria-label="Close third"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Close third"]')).not.toBeNull();
   });
 });

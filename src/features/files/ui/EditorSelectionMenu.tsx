@@ -1,10 +1,7 @@
 import { useEffect, useRef } from "react";
 import { MessageSquarePlus } from "../../../shared/ui/icons";
 import { Popover } from "../../../shared/ui/Popover";
-import {
-  formatEditorSelectionReference,
-  type EditorCodeSelection,
-} from "../model/editorSelection";
+import { formatEditorSelectionReference, type EditorCodeSelection } from "../model/editorSelection";
 import { requestAddToChat } from "../../sessions/model/quoteDraft";
 import { useT } from "../../../shared/i18n/i18n";
 
@@ -58,11 +55,7 @@ export function EditorSelectionMenu({
         }}
         className="flex h-7 items-center gap-1.5 rounded-lg px-2 font-sans text-[13px] leading-none text-content outline-none ring-accent/40 hover:bg-content/5 focus-visible:ring-2"
       >
-        <MessageSquarePlus
-          aria-hidden="true"
-          className="size-3.5"
-          strokeWidth={1.75}
-        />
+        <MessageSquarePlus aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
         {t("files.editorSelection.addToChat")}
       </button>
     </Popover>

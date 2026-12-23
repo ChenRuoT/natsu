@@ -40,7 +40,12 @@ let tokenUpdatedAt = 0;
 if (typeof window !== "undefined") {
   window.addEventListener(CLAUDE_USAGE_WINDOWS_EVENT, (event) => {
     const current = getCachedRateLimits("claude");
-    if (current.status !== "idle" && current.status !== "fetching" && current.claudeAuthMethod !== "oauth_token") return;
+    if (
+      current.status !== "idle" &&
+      current.status !== "fetching" &&
+      current.claudeAuthMethod !== "oauth_token"
+    )
+      return;
     tokenWindows = { ...tokenWindows, ...(event as CustomEvent<ClaudeUsageWindows>).detail };
     tokenUpdatedAt = Date.now();
     if (current.claudeAuthMethod === "oauth_token") {
@@ -54,7 +59,13 @@ function withTokenWindows(result: ProviderRateLimits): ProviderRateLimits {
     const reset = tokenWindows[key]?.resetsAt;
     if (reset != null && reset <= Date.now()) delete tokenWindows[key];
   }
-  return { ...result, session: null, weekly: null, ...tokenWindows, updatedAt: tokenUpdatedAt || result.updatedAt };
+  return {
+    ...result,
+    session: null,
+    weekly: null,
+    ...tokenWindows,
+    updatedAt: tokenUpdatedAt || result.updatedAt,
+  };
 }
 
 export function subscribeRateLimits(listener: () => void): () => void {
@@ -161,10 +172,7 @@ export function loadRateLimits(
 }
 
 /** Also used when an account is removed and by tests that need a clean cache. */
-export function clearCachedRateLimits(
-  provider?: RateLimitProvider,
-  accountId?: string,
-): void {
+export function clearCachedRateLimits(provider?: RateLimitProvider, accountId?: string): void {
   if (!provider || !accountId || (provider === "claude" && accountId === "default")) {
     tokenWindows = {};
     tokenUpdatedAt = 0;

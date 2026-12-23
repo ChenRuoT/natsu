@@ -5,8 +5,7 @@ const transport = vi.hoisted(() => ({
 }));
 
 vi.mock("./child", () => ({
-  writeChild: (sessionId: string, line: string) =>
-    transport.onWrite(sessionId, line),
+  writeChild: (sessionId: string, line: string) => transport.onWrite(sessionId, line),
 }));
 
 import { JsonRpcClient } from "./jsonRpc";
@@ -72,9 +71,7 @@ describe("JsonRpcClient", () => {
       // Traffic every 40s for 5 minutes: far past 60s in total, never 60s quiet.
       for (let i = 0; i < 7; i++) {
         await vi.advanceTimersByTimeAsync(40_000);
-        client.pushLine(
-          JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: {} }),
-        );
+        client.pushLine(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: {} }));
       }
       client.pushLine(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: 1 } }));
       await expect(outcome).resolves.toBe("resolved");
@@ -92,9 +89,7 @@ describe("JsonRpcClient", () => {
         (e: Error) => e.message,
       );
       await vi.advanceTimersByTimeAsync(40_000);
-      client.pushLine(
-        JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: {} }),
-      );
+      client.pushLine(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: {} }));
       // 59s after the last message: still alive.
       await vi.advanceTimersByTimeAsync(59_000);
       client.pushLine(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
@@ -121,9 +116,7 @@ describe("JsonRpcClient", () => {
       );
       for (let i = 0; i < 3; i++) {
         await vi.advanceTimersByTimeAsync(25_000);
-        client.pushLine(
-          JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: {} }),
-        );
+        client.pushLine(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: {} }));
       }
       await expect(outcome).resolves.toMatch(/timed out/);
     } finally {

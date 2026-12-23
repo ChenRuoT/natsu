@@ -27,13 +27,7 @@ type Props = {
   onOpenSettings?: () => void;
   onClose: () => void;
 };
-export function InboxNotificationMenu({
-  x,
-  y,
-  projectPaths,
-  onOpenSettings,
-  onClose,
-}: Props) {
+export function InboxNotificationMenu({ x, y, projectPaths, onOpenSettings, onClose }: Props) {
   const t = useT();
   const notificationProjects = useNotificationProjects(projectPaths);
   const [saveError, setError] = useState<string | null>(null);
@@ -49,9 +43,7 @@ export function InboxNotificationMenu({
   const hasUnread = inboxHasUnseenItems(entries);
 
   const allIds = notificationProjects.projects.map((project) => project.id);
-  const mutedIds = allIds.filter((id) =>
-    isProjectMuted(preferences[id] ?? { disabled: [] }),
-  );
+  const mutedIds = allIds.filter((id) => isProjectMuted(preferences[id] ?? { disabled: [] }));
   const items: ExplorerMenuItem[] = [
     {
       kind: "item",
@@ -115,9 +107,7 @@ export function InboxNotificationMenu({
       onClose={onClose}
       header={
         <div className="space-y-1 px-2 py-1.5">
-          <p className="text-xs font-medium text-content">
-            {t("inbox.notificationMenu.title")}
-          </p>
+          <p className="text-xs font-medium text-content">{t("inbox.notificationMenu.title")}</p>
           <p role="status" className="text-xs text-content/50">
             {allIds.length === 1
               ? t("inbox.notificationMenu.summary.one", {

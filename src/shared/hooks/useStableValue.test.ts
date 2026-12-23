@@ -10,9 +10,7 @@ import { plainEqual, useStableValue } from "./useStableValue";
 
 describe("plainEqual", () => {
   it("compares plain data structurally", () => {
-    expect(plainEqual({ a: [1, { b: "x" }] }, { a: [1, { b: "x" }] })).toBe(
-      true,
-    );
+    expect(plainEqual({ a: [1, { b: "x" }] }, { a: [1, { b: "x" }] })).toBe(true);
     expect(plainEqual({ a: 1 }, { a: 1, b: undefined })).toBe(false);
     expect(plainEqual([1, 2], [2, 1])).toBe(false);
     expect(plainEqual([], {})).toBe(false);
@@ -20,12 +18,8 @@ describe("plainEqual", () => {
   });
 
   it("compares Maps by entry and Sets by member", () => {
-    expect(
-      plainEqual(new Map([["a", { s: 1 }]]), new Map([["a", { s: 1 }]])),
-    ).toBe(true);
-    expect(
-      plainEqual(new Map([["a", { s: 1 }]]), new Map([["a", { s: 2 }]])),
-    ).toBe(false);
+    expect(plainEqual(new Map([["a", { s: 1 }]]), new Map([["a", { s: 1 }]]))).toBe(true);
+    expect(plainEqual(new Map([["a", { s: 1 }]]), new Map([["a", { s: 2 }]]))).toBe(false);
     expect(plainEqual(new Set(["a", "b"]), new Set(["b", "a"]))).toBe(true);
     expect(plainEqual(new Set(["a"]), new Set(["b"]))).toBe(false);
   });
@@ -34,6 +28,7 @@ describe("plainEqual", () => {
 describe("useStableValue", () => {
   it("keeps the first identity until the content changes", () => {
     const seen: string[][] = [];
+    // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
     function Probe({ value }: { value: string[] }) {
       seen.push(useStableValue(value));
       return null;

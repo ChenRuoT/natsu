@@ -3,10 +3,7 @@ import { subscribeDirsChanged } from "./fileTree";
 import { scorePath, type FuzzyHit } from "../../../shared/lib/fuzzy";
 import { resolveWorkspacePath, slash } from "../../../shared/lib/paths";
 import { looksLikeProject } from "../../projects/model/recents";
-import {
-  normalizeEditorPath,
-  type FileOpenOptions,
-} from "../../search/model/search";
+import { normalizeEditorPath, type FileOpenOptions } from "../../search/model/search";
 
 const MAX_RECENTS = 30;
 const MAX_RESULTS = 80;
@@ -101,10 +98,7 @@ export function rememberOpenedFile(cwd: string, path: string) {
   if (!path) return;
   const key = normCwd(cwd);
   const prev = recentsByCwd.get(key) ?? [];
-  recentsByCwd.set(
-    key,
-    [path, ...prev.filter((item) => item !== path)].slice(0, MAX_RECENTS),
-  );
+  recentsByCwd.set(key, [path, ...prev.filter((item) => item !== path)].slice(0, MAX_RECENTS));
 }
 
 export function recentOpenedFiles(cwd: string): string[] {
@@ -116,10 +110,7 @@ export function prefetchProjectFiles(cwd: string) {
   void loadProjectFiles(cwd);
 }
 
-export function loadProjectFiles(
-  cwd: string,
-  refresh = false,
-): Promise<ProjectFile[]> {
+export function loadProjectFiles(cwd: string, refresh = false): Promise<ProjectFile[]> {
   if (!looksLikeProject(cwd)) return Promise.resolve([]);
   lastCwd = cwd;
   const cached = cache.get(cwd);
@@ -137,12 +128,10 @@ export function loadProjectFiles(
       // A refresh or invalidation supersedes only this checkout's scan.
       if (inflight.get(cwd) !== promise) return scanned;
       const previous = listings.get(cwd);
-      const files =
-        previous && sameListing(previous, scanned) ? previous : scanned;
+      const files = previous && sameListing(previous, scanned) ? previous : scanned;
       listings.delete(cwd);
       listings.set(cwd, files);
-      if (listings.size > CACHE_LIMIT * 2)
-        listings.delete(listings.keys().next().value!);
+      if (listings.size > CACHE_LIMIT * 2) listings.delete(listings.keys().next().value!);
       cache.delete(cwd);
       cache.set(cwd, files);
       if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
@@ -159,8 +148,7 @@ export function loadProjectFiles(
 function sameListing(a: ProjectFile[], b: ProjectFile[]): boolean {
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) {
-    if (a[index].path !== b[index].path || a[index].isDir !== b[index].isDir)
-      return false;
+    if (a[index].path !== b[index].path || a[index].isDir !== b[index].isDir) return false;
   }
   return true;
 }
@@ -195,8 +183,7 @@ export function rankProjectFiles(
     const hit = scorePath(query, file.relative, file.name);
     if (!hit) continue;
     const recency = recentRank.get(file.path);
-    const score =
-      hit.score + (recency == null ? 0 : (MAX_RECENTS - recency) * 8);
+    const score = hit.score + (recency == null ? 0 : (MAX_RECENTS - recency) * 8);
     scored.push({ ...file, score, positions: hit.positions });
   }
 
@@ -211,10 +198,7 @@ export function rankProjectFiles(
 }
 
 /** Resolve a transcript or markdown file link to an existing project file. */
-export async function resolveOpenablePath(
-  cwd: string,
-  href: string,
-): Promise<string | undefined> {
+export async function resolveOpenablePath(cwd: string, href: string): Promise<string | undefined> {
   const direct = resolveWorkspacePath(href, cwd);
   if (!direct) return undefined;
 
@@ -228,18 +212,14 @@ export async function resolveOpenablePath(
   }
   if (files.length === 0) return direct;
 
-  const byPath = new Map(
-    files.map((file) => [normalizeEditorPath(file.path), file]),
-  );
+  const byPath = new Map(files.map((file) => [normalizeEditorPath(file.path), file]));
   const normalizedDirect = normalizeEditorPath(direct);
   const exact = byPath.get(normalizedDirect);
   if (exact) return exact.path;
 
   const relHint = relativePathHint(href, cwd, direct);
   const exactRelative = files.find(
-    (file) =>
-      file.relative === relHint ||
-      normalizeEditorPath(file.relative) === relHint,
+    (file) => file.relative === relHint || normalizeEditorPath(file.relative) === relHint,
   );
   if (exactRelative) return exactRelative.path;
 
@@ -290,28 +270,19 @@ function relativePathHint(href: string, cwd: string, direct: string): string {
   return value;
 }
 
-function pickOpenableFile(
-  candidates: ProjectFile[],
-  cwd: string,
-  relHint: string,
-): ProjectFile {
+function pickOpenableFile(candidates: ProjectFile[], cwd: string, relHint: string): ProjectFile {
   const recents = recentOpenedFiles(cwd);
   for (const recent of recents) {
     const normalizedRecent = normalizeEditorPath(recent);
-    const hit = candidates.find(
-      (file) => normalizeEditorPath(file.path) === normalizedRecent,
-    );
+    const hit = candidates.find((file) => normalizeEditorPath(file.path) === normalizedRecent);
     if (hit) return hit;
   }
 
   const suffixMatches = candidates.filter(
-    (file) =>
-      file.relative === relHint || file.relative.endsWith(`/${relHint}`),
+    (file) => file.relative === relHint || file.relative.endsWith(`/${relHint}`),
   );
   if (suffixMatches.length > 0) {
-    return suffixMatches.sort(
-      (a, b) => a.relative.length - b.relative.length,
-    )[0];
+    return suffixMatches.sort((a, b) => a.relative.length - b.relative.length)[0];
   }
 
   return candidates.sort((a, b) => a.relative.length - b.relative.length)[0];

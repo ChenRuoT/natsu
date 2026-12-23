@@ -21,9 +21,6 @@ export function commandDescription(
   command: { kind?: string; invocation: string; description: string },
   t: TFunction,
 ): string {
-  const key =
-    command.kind === "builtin"
-      ? BUILTIN_DESCRIPTION_KEYS[command.invocation]
-      : undefined;
+  const key = command.kind === "builtin" ? BUILTIN_DESCRIPTION_KEYS[command.invocation] : undefined;
   return key ? t(key) : command.description;
 }

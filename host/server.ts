@@ -1,8 +1,4 @@
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-} from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { hostname, homedir } from "node:os";
 import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
@@ -20,16 +16,8 @@ import type { LinkedWorkItem } from "../src/features/sessions/model/session";
 import { parseGithubWorkItemUrl } from "../src/features/sessions/model/sessionWorkItem";
 import { SyncTransfers } from "./sync-transfer";
 import { browseHostDirectories } from "./browse";
-import {
-  createHostBranch,
-  hostBranches,
-  switchHostBranch,
-} from "./git-branches";
-import {
-  createHostWorktree,
-  hostWorktrees,
-  resolveHostWorktreeAsync,
-} from "./git-worktrees";
+import { createHostBranch, hostBranches, switchHostBranch } from "./git-branches";
+import { createHostWorktree, hostWorktrees, resolveHostWorktreeAsync } from "./git-worktrees";
 import {
   createHostPath,
   hostFileDiff,
@@ -48,7 +36,10 @@ import { discoverClaudeModels } from "../src/integrations/harness/providers/clau
 import { discoverCursorModels } from "../src/integrations/harness/providers/cursor/cursorCatalog";
 import { discoverGrokModels } from "../src/integrations/harness/providers/grok/grokCatalog";
 import { discoverOpenCodeModels } from "../src/integrations/harness/providers/opencode/opencodeCatalog";
-import { discoverPiModels, discoverOmpModels } from "../src/integrations/harness/providers/pi/piCatalog";
+import {
+  discoverPiModels,
+  discoverOmpModels,
+} from "../src/integrations/harness/providers/pi/piCatalog";
 import { discoverFxModels } from "../src/integrations/harness/providers/fx/fxCatalog";
 import { discoverHermesModels } from "../src/integrations/harness/providers/hermes/hermesCatalog";
 import { discoverAntigravityModels } from "../src/integrations/harness/providers/antigravity/antigravityCatalog";
@@ -105,9 +96,7 @@ const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<AgentModel
   dsh: discoverDshModels,
 };
 
-async function body(
-  request: IncomingMessage,
-): Promise<Record<string, unknown>> {
+async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of request) {
@@ -149,20 +138,15 @@ export function createHostServer(
     { binaries: string; probed: number; catalog: Promise<HostModelCatalog> }
   >();
   const transfers = new SyncTransfers();
-  const workspace = new WorkspaceCommands(
-    engine.store,
-    (projectId, action) => engine.withIdleProject(projectId, action),
+  const workspace = new WorkspaceCommands(engine.store, (projectId, action) =>
+    engine.withIdleProject(projectId, action),
   );
   const models = async (projectId?: unknown) => {
-    const cwd =
-      typeof projectId === "string"
-        ? engine.store.project(projectId).cwd
-        : homedir();
+    const cwd = typeof projectId === "string" ? engine.store.project(projectId).cwd : homedir();
     const binaries = await providerBinaries(providers);
     const cached = catalogs.get(cwd);
     let catalog =
-      cached?.binaries === binaries &&
-      Date.now() - cached.probed < CATALOG_MAX_AGE_MS
+      cached?.binaries === binaries && Date.now() - cached.probed < CATALOG_MAX_AGE_MS
         ? cached.catalog
         : undefined;
     if (!catalog) {
@@ -175,18 +159,14 @@ export function createHostServer(
               result.models[provider] = discovered;
               if (discovered.length) setHarnessModels(provider, discovered);
             } catch (error) {
-              result.errors[provider] =
-                error instanceof Error ? error.message : String(error);
+              result.errors[provider] = error instanceof Error ? error.message : String(error);
             }
           }),
         );
         return result;
       })().then(
         (result) => {
-          if (
-            Object.keys(result.errors).length &&
-            catalogs.get(cwd)?.catalog === catalog
-          )
+          if (Object.keys(result.errors).length && catalogs.get(cwd)?.catalog === catalog)
             catalogs.delete(cwd);
           return result;
         },
@@ -217,21 +197,13 @@ export function createHostServer(
       try {
         // Desktop native HTTP supplies credentials. This endpoint intentionally
         // accepts no browser origin and provides no permissive CORS escape hatch.
-        if (
-          request.headers.origin ||
-          request.method !== "POST" ||
-          request.url !== "/rpc"
-        ) {
+        if (request.headers.origin || request.method !== "POST" || request.url !== "/rpc") {
           response
             .writeHead(403)
-            .end(
-              JSON.stringify({ error: "Unsupported request origin or route" }),
-            );
+            .end(JSON.stringify({ error: "Unsupported request origin or route" }));
           return;
         }
-        const token = request.headers.authorization?.match(
-          /^Bearer ([A-Za-z0-9_-]{43})$/,
-        )?.[1];
+        const token = request.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
         if (!token || !engine.store.authenticated(token)) {
           response.writeHead(401).end(
             JSON.stringify({
@@ -244,9 +216,11 @@ export function createHostServer(
         // Reading a request body yields: a device may have been revoked since
         // the headers arrived. Reject it before dispatching any operation.
         if (!engine.store.authenticated(token)) {
-          response.writeHead(401).end(JSON.stringify({
-            error: "Device credential is invalid or revoked",
-          }));
+          response.writeHead(401).end(
+            JSON.stringify({
+              error: "Device credential is invalid or revoked",
+            }),
+          );
           return;
         }
         if (input.version !== HOST_PROTOCOL_VERSION)
@@ -255,13 +229,9 @@ export function createHostServer(
           input.method !== "environment.describe" &&
           input.environmentId !== engine.store.environmentId
         )
-          throw new Error(
-            "Host identity changed; reconnect this machine explicitly",
-          );
+          throw new Error("Host identity changed; reconnect this machine explicitly");
         const params =
-          input.params &&
-          typeof input.params === "object" &&
-          !Array.isArray(input.params)
+          input.params && typeof input.params === "object" && !Array.isArray(input.params)
             ? (input.params as Record<string, unknown>)
             : {};
         let result: unknown;
@@ -276,7 +246,7 @@ export function createHostServer(
               providers: providers.filter((provider) =>
                 Array.isArray(params.supportedProviders)
                   ? params.supportedProviders.includes(provider)
-                  : provider === "codex" || provider === "claude"
+                  : provider === "codex" || provider === "claude",
               ),
               capabilities: [
                 "sessions",
@@ -327,18 +297,24 @@ export function createHostServer(
             const project = engine.store.project(projectId);
             const summaries = engine.store.summaries(projectId);
             const paths = [...new Set(summaries.map((session) => session.cwd ?? project.cwd))];
-            const branches = new Map(await Promise.all(paths.map(async (cwd) => {
-              const branch = await exec("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], {
-                cwd, timeout: 2_000,
-              }).then(({ stdout }) => stdout.trim()).catch(() => "");
-              return [cwd, branch] as const;
-            })));
+            const branches = new Map(
+              await Promise.all(
+                paths.map(async (cwd) => {
+                  const branch = await exec("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], {
+                    cwd,
+                    timeout: 2_000,
+                  })
+                    .then(({ stdout }) => stdout.trim())
+                    .catch(() => "");
+                  return [cwd, branch] as const;
+                }),
+              ),
+            );
             result = summaries.map((session) => ({
               ...session,
               repo: project.name,
               branch: branches.get(session.cwd ?? project.cwd) || undefined,
-              worktreeCwd: session.cwd && session.cwd !== project.cwd
-                ? session.cwd : undefined,
+              worktreeCwd: session.cwd && session.cwd !== project.cwd ? session.cwd : undefined,
             }));
             break;
           }
@@ -347,7 +323,12 @@ export function createHostServer(
             const current = engine.store.session(sessionId);
             if (current.projectId !== params.projectId)
               throw new Error("Session does not belong to this project");
-            const patch: { title?: string; archived?: boolean; pinned?: boolean; linkedWorkItem?: LinkedWorkItem | null } = {};
+            const patch: {
+              title?: string;
+              archived?: boolean;
+              pinned?: boolean;
+              linkedWorkItem?: LinkedWorkItem | null;
+            } = {};
             if (params.title !== undefined) {
               if (typeof params.title !== "string") throw new Error("Invalid session title");
               patch.title = params.title;
@@ -362,17 +343,21 @@ export function createHostServer(
             }
             if (params.linkedWorkItem !== undefined) {
               const item = params.linkedWorkItem;
-              const parsed = item && typeof item === "object" && !Array.isArray(item)
-                ? parseGithubWorkItemUrl(String((item as LinkedWorkItem).url ?? ""))
-                : null;
-              if (item !== null && (
-                typeof item !== "object" || Array.isArray(item) ||
-                !parsed ||
-                parsed.kind !== (item as LinkedWorkItem).kind ||
-                parsed.repo !== (item as LinkedWorkItem).repo ||
-                parsed.number !== (item as LinkedWorkItem).number ||
-                parsed.url !== (item as LinkedWorkItem).url
-              )) throw new Error("Invalid linked work item");
+              const parsed =
+                item && typeof item === "object" && !Array.isArray(item)
+                  ? parseGithubWorkItemUrl(String((item as LinkedWorkItem).url ?? ""))
+                  : null;
+              if (
+                item !== null &&
+                (typeof item !== "object" ||
+                  Array.isArray(item) ||
+                  !parsed ||
+                  parsed.kind !== (item as LinkedWorkItem).kind ||
+                  parsed.repo !== (item as LinkedWorkItem).repo ||
+                  parsed.number !== (item as LinkedWorkItem).number ||
+                  parsed.url !== (item as LinkedWorkItem).url)
+              )
+                throw new Error("Invalid linked work item");
               patch.linkedWorkItem = item as LinkedWorkItem | null;
             }
             if (Object.keys(patch).length === 0) throw new Error("No session changes supplied");
@@ -394,9 +379,7 @@ export function createHostServer(
               sessionId,
               engine.store.sync(
                 sessionId,
-                Number.isSafeInteger(params.revision)
-                  ? Number(params.revision)
-                  : undefined,
+                Number.isSafeInteger(params.revision) ? Number(params.revision) : undefined,
               ),
             );
             break;
@@ -416,10 +399,7 @@ export function createHostServer(
           case "events.read": {
             if (!Number.isSafeInteger(params.after) || Number(params.after) < 0)
               throw new Error("Invalid event cursor");
-            result = engine.store.events(
-              String(params.sessionId ?? ""),
-              Number(params.after),
-            );
+            result = engine.store.events(String(params.sessionId ?? ""), Number(params.after));
             break;
           }
           case "commands.dispatch":
@@ -439,20 +419,10 @@ export function createHostServer(
             result = { revoked: engine.store.revokeToken(token) };
             break;
           case "git.diff": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             const diff = await exec(
               "git",
-              [
-                "-c",
-                "core.pager=cat",
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                "HEAD",
-                "--",
-              ],
+              ["-c", "core.pager=cat", "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--"],
               {
                 cwd: await resolveHostWorktreeAsync(project.cwd, params.cwd),
                 timeout: 10_000,
@@ -463,18 +433,12 @@ export function createHostServer(
             break;
           }
           case "git.branches": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
-            result = await hostBranches(
-              await resolveHostWorktreeAsync(project.cwd, params.cwd),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
+            result = await hostBranches(await resolveHostWorktreeAsync(project.cwd, params.cwd));
             break;
           }
           case "git.switch": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             const cwd = await resolveHostWorktreeAsync(project.cwd, params.cwd);
             result = await engine.withIdleProject(project.id, () =>
               switchHostBranch(cwd, params.branch, params.remote),
@@ -482,9 +446,7 @@ export function createHostServer(
             break;
           }
           case "git.createBranch": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             const cwd = await resolveHostWorktreeAsync(project.cwd, params.cwd);
             result = await engine.withIdleProject(project.id, () =>
               createHostBranch(cwd, params.branch),
@@ -492,33 +454,21 @@ export function createHostServer(
             break;
           }
           case "git.worktrees": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             result = await hostWorktrees(project.cwd);
             break;
           }
           case "git.worktreeCreate": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             const cwd = await resolveHostWorktreeAsync(project.cwd, params.cwd);
             result = await engine.withIdleProject(project.id, () =>
-              createHostWorktree(
-                project.cwd,
-                params.branch,
-                params.base,
-                params.existing,
-                cwd,
-              ),
+              createHostWorktree(project.cwd, params.branch, params.base, params.existing, cwd),
             );
             workspace.invalidateRoots();
             break;
           }
           case "files.read": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             result = await readHostFile(
               await resolveHostWorktreeAsync(project.cwd, params.cwd),
               params.path,
@@ -526,9 +476,7 @@ export function createHostServer(
             break;
           }
           case "files.list": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             result = await listHostFiles(
               await resolveHostWorktreeAsync(project.cwd, params.cwd),
               params.path,
@@ -536,21 +484,15 @@ export function createHostServer(
             break;
           }
           case "files.index": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
-            result = await indexHostFiles(
-              await resolveHostWorktreeAsync(project.cwd, params.cwd),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
+            result = await indexHostFiles(await resolveHostWorktreeAsync(project.cwd, params.cwd));
             break;
           }
           case "workspace.run":
             result = (await workspace.run(params.command, params.args)) ?? null;
             break;
           case "files.search": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             result = await searchHostFiles(
               await resolveHostWorktreeAsync(project.cwd, params.cwd),
               params.query,
@@ -558,9 +500,7 @@ export function createHostServer(
             break;
           }
           case "files.searchContent": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             result = await searchHostContent(
               await resolveHostWorktreeAsync(project.cwd, params.cwd),
               params,
@@ -568,9 +508,7 @@ export function createHostServer(
             break;
           }
           case "files.create": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             result = await createHostPath(
               await resolveHostWorktreeAsync(project.cwd, params.cwd),
               params.parent,
@@ -580,9 +518,7 @@ export function createHostServer(
             break;
           }
           case "files.write": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             result =
               (await writeHostFile(
                 await resolveHostWorktreeAsync(project.cwd, params.cwd),
@@ -593,18 +529,12 @@ export function createHostServer(
             break;
           }
           case "git.index": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
-            result = await hostGitIndex(
-              await resolveHostWorktreeAsync(project.cwd, params.cwd),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
+            result = await hostGitIndex(await resolveHostWorktreeAsync(project.cwd, params.cwd));
             break;
           }
           case "git.fileDiff": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             result = await hostFileDiff(
               await resolveHostWorktreeAsync(project.cwd, params.cwd),
               params.path,
@@ -613,19 +543,11 @@ export function createHostServer(
             break;
           }
           case "git.action": {
-            const project = engine.store.project(
-              String(params.projectId ?? ""),
-            );
+            const project = engine.store.project(String(params.projectId ?? ""));
             const cwd = await resolveHostWorktreeAsync(project.cwd, params.cwd);
             result =
               (await engine.withIdleProject(project.id, () =>
-                hostGitAction(
-                  cwd,
-                  params.action,
-                  params.path,
-                  params.message,
-                  params.content,
-                ),
+                hostGitAction(cwd, params.action, params.path, params.message, params.content),
               )) ?? null;
             break;
           }
@@ -646,8 +568,7 @@ export function createHostServer(
         if (!response.destroyed)
           response.writeHead(400).end(
             JSON.stringify({
-              error:
-                error instanceof Error ? error.message : "Host request failed",
+              error: error instanceof Error ? error.message : "Host request failed",
             }),
           );
       }
@@ -691,9 +612,8 @@ async function mobileRoute(
       watchId?: unknown;
       waitMs?: unknown;
     };
-    const peer = typeof input.peer === "string" && /^[0-9a-f]{64}$/.test(input.peer)
-      ? input.peer
-      : undefined;
+    const peer =
+      typeof input.peer === "string" && /^[0-9a-f]{64}$/.test(input.peer) ? input.peer : undefined;
     let result: unknown;
     switch (input.op) {
       case "gate":
@@ -708,7 +628,10 @@ async function mobileRoute(
         result = { watchId: mobile.host.watch(peer, input.request) };
         break;
       case "next":
-        result = await mobile.host.next(String(input.watchId ?? ""), Number(input.waitMs) || 10_000);
+        result = await mobile.host.next(
+          String(input.watchId ?? ""),
+          Number(input.waitMs) || 10_000,
+        );
         break;
       case "close":
         mobile.host.closeWatch(String(input.watchId ?? ""));
@@ -720,8 +643,10 @@ async function mobileRoute(
     response.end(JSON.stringify({ result }));
   } catch (error) {
     if (!response.destroyed)
-      response.writeHead(400).end(
-        JSON.stringify({ error: error instanceof Error ? error.message : "Host request failed" }),
-      );
+      response
+        .writeHead(400)
+        .end(
+          JSON.stringify({ error: error instanceof Error ? error.message : "Host request failed" }),
+        );
   }
 }

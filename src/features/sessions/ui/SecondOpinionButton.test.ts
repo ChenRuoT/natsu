@@ -84,33 +84,23 @@ describe("secondary model target picker", () => {
       ),
     );
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Second opinion"]')!
-        .click(),
-    );
-    const provider = [...document.querySelectorAll('[role="menuitem"]')].find(
-      (row) => row.textContent?.includes("Grok Build"),
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Second opinion"]')!.click());
+    const provider = [...document.querySelectorAll('[role="menuitem"]')].find((row) =>
+      row.textContent?.includes("Grok Build"),
     )!;
     hover(provider);
 
-    const modelMenu = document.querySelector(
-      '[role="menu"][aria-label="Grok Build models"]',
-    )!;
-    const model = [...modelMenu.querySelectorAll('[role="menuitem"]')].find(
-      (row) => row.textContent?.includes("Review Model"),
+    const modelMenu = document.querySelector('[role="menu"][aria-label="Grok Build models"]')!;
+    const model = [...modelMenu.querySelectorAll('[role="menuitem"]')].find((row) =>
+      row.textContent?.includes("Review Model"),
     )!;
     hover(model);
 
     expect(onPick).not.toHaveBeenCalled();
-    const effortMenu = document.querySelector(
-      '[role="menu"][aria-label="Review Model effort"]',
-    )!;
+    const effortMenu = document.querySelector('[role="menu"][aria-label="Review Model effort"]')!;
     expect(effortMenu).toBeTruthy();
     const extraHigh = [
-      ...effortMenu.querySelectorAll<HTMLButtonElement>(
-        '[role="menuitemradio"]',
-      ),
+      ...effortMenu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'),
     ].find((option) => option.textContent === "Extra High")!;
     act(() => extraHigh.click());
 
@@ -132,13 +122,9 @@ describe("secondary model target picker", () => {
       ),
     );
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Second opinion"]')!
-        .click(),
-    );
-    const provider = [...document.querySelectorAll('[role="menuitem"]')].find(
-      (row) => row.textContent?.includes("Grok Build"),
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Second opinion"]')!.click());
+    const provider = [...document.querySelectorAll('[role="menuitem"]')].find((row) =>
+      row.textContent?.includes("Grok Build"),
     )!;
     hover(provider);
     const quick = [
@@ -169,13 +155,9 @@ describe("secondary model target picker", () => {
       ),
     );
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Second opinion"]')!
-        .click(),
-    );
-    const provider = [...document.querySelectorAll('[role="menuitem"]')].find(
-      (row) => row.textContent?.includes("Grok Build"),
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Second opinion"]')!.click());
+    const provider = [...document.querySelectorAll('[role="menuitem"]')].find((row) =>
+      row.textContent?.includes("Grok Build"),
     )!;
     hover(provider);
 
@@ -184,18 +166,12 @@ describe("secondary model target picker", () => {
         '[role="menu"][aria-label="Grok Build models"] [role="menuitem"]',
       ),
     ].map((row) => row.textContent);
-    expect(modelLabels.some((text) => text?.includes("Review Model"))).toBe(
-      false,
-    );
-    expect(modelLabels.some((text) => text?.includes("Quick Model"))).toBe(
-      true,
-    );
+    expect(modelLabels.some((text) => text?.includes("Review Model"))).toBe(false);
+    expect(modelLabels.some((text) => text?.includes("Quick Model"))).toBe(true);
   });
 
   it("disables the second-opinion button once the current model is the only one left", () => {
-    setHarnessModels("grok", [
-      { id: "grok:review", harness: "grok", name: "Review Model" },
-    ]);
+    setHarnessModels("grok", [{ id: "grok:review", harness: "grok", name: "Review Model" }]);
     const onPick = vi.fn();
     act(() =>
       root.render(
@@ -222,9 +198,7 @@ describe("secondary model target picker", () => {
     // installed provider, the button must stay enabled so the menu can
     // open and refreshHarnessCatalogs can populate it - not get disabled
     // first because the (not yet loaded) list looks empty.
-    vi.mocked(isHarnessAvailable).mockImplementation(
-      (harness: string) => harness === "codex",
-    );
+    vi.mocked(isHarnessAvailable).mockImplementation((harness: string) => harness === "codex");
     const onPick = vi.fn();
     act(() =>
       root.render(
@@ -238,9 +212,7 @@ describe("secondary model target picker", () => {
       ),
     );
 
-    const button = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Second opinion"]',
-    );
+    const button = container.querySelector<HTMLButtonElement>('[aria-label="Second opinion"]');
     expect(button).toBeTruthy();
     expect(button?.disabled).toBe(false);
   });

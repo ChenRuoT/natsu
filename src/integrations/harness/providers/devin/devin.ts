@@ -131,9 +131,7 @@ export async function sendDevinTurn(input: SendTurnInput): Promise<void> {
 }
 
 /** Devin advertises `/compact`; run it as an ordinary command turn. */
-export async function compactDevinContext(
-  input: CompactContextInput,
-): Promise<void> {
+export async function compactDevinContext(input: CompactContextInput): Promise<void> {
   await runTurn(input, (live) => prompt(live, devinPromptBlocks("/compact")));
 }
 
@@ -194,9 +192,7 @@ export async function cancelDevinTurn(sessionId: string): Promise<void> {
   live.muteUpdates = true;
   resolveApprovals(live);
   live.rpc.rejectPending(new Error("cancelled"));
-  await live.rpc
-    .notify("session/cancel", { sessionId: live.acpSessionId })
-    .catch(() => undefined);
+  await live.rpc.notify("session/cancel", { sessionId: live.acpSessionId }).catch(() => undefined);
 }
 
 export async function stopDevinSession(sessionId: string): Promise<void> {
@@ -225,11 +221,7 @@ export async function forgetDevinSession(sessionId: string): Promise<void> {
   await stopDevinSession(sessionId);
 }
 
-export function bindDevinSession(
-  threadId: string,
-  acpSessionId: string,
-  cwd: string,
-): void {
+export function bindDevinSession(threadId: string, acpSessionId: string, cwd: string): void {
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
   resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
@@ -259,7 +251,10 @@ export function waitForDevinSessionTitle(
 ): Promise<string | null> {
   return new Promise((resolve) => {
     let waiters = titleWaiters.get(threadId);
-    if (!waiters) titleWaiters.set(threadId, (waiters = new Set()));
+    if (!waiters) {
+      waiters = new Set();
+      titleWaiters.set(threadId, waiters);
+    }
     const done = (title: string | null) => {
       clearTimeout(timer);
       waiters.delete(onTitle);
@@ -333,11 +328,7 @@ export async function startDevinAcp(
 async function ensureLive(input: HarnessSessionInput): Promise<Live | null> {
   const existing = liveByThread.get(input.sessionId);
   const sameCwd = existing?.cwd === input.cwd;
-  if (
-    existing &&
-    sameCwd &&
-    existing.asksBeforeEdits === devinAsksBeforeEdits(input.runtimeMode)
-  ) {
+  if (existing && sameCwd && existing.asksBeforeEdits === devinAsksBeforeEdits(input.runtimeMode)) {
     existing.onEvent = input.onEvent;
     existing.runtimeMode = input.runtimeMode;
     existing.planning = input.intent === "plan";
@@ -370,22 +361,26 @@ async function startLive(input: HarnessSessionInput, startup: Startup): Promise<
 
   const liveRef: { current: Live | null } = { current: null };
   const muteGate = { current: false };
-  const rpc = new JsonRpcClient(input.sessionId, {
-    onNotification: (method, params) => {
-      if (method !== "session/update") return;
-      handleUpdate(input.sessionId, liveRef.current, params, muteGate.current);
+  const rpc = new JsonRpcClient(
+    input.sessionId,
+    {
+      onNotification: (method, params) => {
+        if (method !== "session/update") return;
+        handleUpdate(input.sessionId, liveRef.current, params, muteGate.current);
+      },
+      onRequest: (id, method, params) => {
+        const live = liveRef.current;
+        if (live && method === "session/request_permission") {
+          void handlePermission(live, id, params).catch(() => undefined);
+          return;
+        }
+        void rpc
+          .respondError(id, { code: -32601, message: `Method not found: ${method}` })
+          .catch(() => undefined);
+      },
     },
-    onRequest: (id, method, params) => {
-      const live = liveRef.current;
-      if (live && method === "session/request_permission") {
-        void handlePermission(live, id, params).catch(() => undefined);
-        return;
-      }
-      void rpc
-        .respondError(id, { code: -32601, message: `Method not found: ${method}` })
-        .catch(() => undefined);
-    },
-  }, { includeJsonrpc: true, label: "devin" });
+    { includeJsonrpc: true, label: "devin" },
+  );
   startup.rpc = rpc;
 
   const emit = (event: HarnessEvent) => {
@@ -401,8 +396,7 @@ async function startLive(input: HarnessSessionInput, startup: Startup): Promise<
         resolveApprovals(live);
       }
       rpc.close(new Error("Devin exited"));
-      if (liveByThread.get(input.sessionId) === live)
-        liveByThread.delete(input.sessionId);
+      if (liveByThread.get(input.sessionId) === live) liveByThread.delete(input.sessionId);
       emit({ type: "session.ended", code });
     },
     (line) => {
@@ -496,8 +490,7 @@ async function startLive(input: HarnessSessionInput, startup: Startup): Promise<
     rpc.close(error instanceof Error ? error : new Error(String(error)));
     // Children are keyed by thread: once stopped, a newer start may own the id.
     const superseded =
-      startup.stopped &&
-      (startups.has(input.sessionId) || liveByThread.has(input.sessionId));
+      startup.stopped && (startups.has(input.sessionId) || liveByThread.has(input.sessionId));
     if (!superseded) {
       unwatchChild(input.sessionId);
       await killChild(input.sessionId).catch(() => undefined);
@@ -506,20 +499,11 @@ async function startLive(input: HarnessSessionInput, startup: Startup): Promise<
   }
 }
 
-async function applyModelSelection(
-  live: Live,
-  input: HarnessSessionInput,
-): Promise<void> {
+async function applyModelSelection(live: Live, input: HarnessSessionInput): Promise<void> {
   const nativeId = nativeModelId(input.model).trim();
-  const modelId = devinModelValue(
-    live.modelFamilies,
-    nativeId,
-    input.modelSettings,
-  );
+  const modelId = devinModelValue(live.modelFamilies, nativeId, input.modelSettings);
   const family = live.modelFamilies.find(
-    (item) =>
-      item.key === nativeId ||
-      item.variants.some((variant) => variant.value === modelId),
+    (item) => item.key === nativeId || item.variants.some((variant) => variant.value === modelId),
   );
   const offered = live.modelFamilies.some((item) =>
     item.variants.some((variant) => variant.value === modelId),
@@ -547,8 +531,7 @@ async function applyModelSelection(
       const spent =
         !!family &&
         (family.variants.some((variant) => variant.fusion) ||
-          (family.variants.length > 1 &&
-            family.variants.some((variant) => variant.effort)));
+          (family.variants.length > 1 && family.variants.some((variant) => variant.effort)));
       if (spent) continue;
     }
     const configId = resolveSettingConfigId(live.configOptions, settingId);
@@ -567,11 +550,7 @@ async function applyModelSelection(
   }
 }
 
-async function setConfigOption(
-  live: Live,
-  configId: string,
-  value: string,
-): Promise<void> {
+async function setConfigOption(live: Live, configId: string, value: string): Promise<void> {
   const current = live.configOptions.find((option) => option.id === configId);
   // Only options the session advertised are valid targets.
   if (!current || String(current.currentValue ?? "") === value) return;
@@ -600,10 +579,7 @@ async function applyRuntimeMode(
   live.modeId = modeId;
 }
 
-async function prompt(
-  live: Live,
-  blocks: ReturnType<typeof devinPromptBlocks>,
-): Promise<void> {
+async function prompt(live: Live, blocks: ReturnType<typeof devinPromptBlocks>): Promise<void> {
   if (blocks.length === 0) return;
   live.promptInFlight = true;
   try {
@@ -634,12 +610,7 @@ async function prompt(
   }
 }
 
-function handleUpdate(
-  threadId: string,
-  live: Live | null,
-  params: unknown,
-  muted: boolean,
-): void {
+function handleUpdate(threadId: string, live: Live | null, params: unknown, muted: boolean): void {
   const commands = devinCommandsFromUpdate(params);
   if (commands) {
     commandsByThread.set(threadId, commands);
@@ -654,10 +625,7 @@ function handleUpdate(
   if (!live) return;
   const update = asRecord(asRecord(params)?.update);
   // Config state stays fresh while muted so set_config_option is not resent.
-  if (
-    update?.sessionUpdate === "config_option_update" &&
-    Array.isArray(update.configOptions)
-  ) {
+  if (update?.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
     live.configOptions = readConfigOptions(update.configOptions);
     const choices = devinModelChoices(update.configOptions);
     if (choices.length > 0) live.modelFamilies = devinModelFamilies(choices);
@@ -685,11 +653,7 @@ function handleUpdate(
   }
 }
 
-async function handlePermission(
-  live: Live,
-  id: JsonRpcId,
-  params: unknown,
-): Promise<void> {
+async function handlePermission(live: Live, id: JsonRpcId, params: unknown): Promise<void> {
   const request = permissionRequestFromAcp(params);
   // Devin's request names only the call id; the row was described earlier.
   const known = request.callId ? live.tools.get(request.callId) : undefined;
@@ -698,7 +662,7 @@ async function handlePermission(
   const title =
     request.title !== "Permission"
       ? request.title
-      : known?.title ?? (command ? `Run ${command}` : "Permission");
+      : (known?.title ?? (command ? `Run ${command}` : "Permission"));
   const preview = request.preview ?? known?.preview;
 
   let optionId: string | null;
@@ -729,10 +693,7 @@ async function handlePermission(
       kind,
       callId: request.callId,
       preview,
-      request: acpApprovalRequest(
-        params,
-        command ? { command } : known?.input,
-      ),
+      request: acpApprovalRequest(params, command ? { command } : known?.input),
     });
     const decision = await pending;
     live.approvals.delete(requestId);

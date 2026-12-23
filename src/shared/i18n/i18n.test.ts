@@ -1,13 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  LOCALE_STORAGE_KEY,
-  getLocale,
-  matchLocale,
-  setLocale,
-  t,
-  translate,
-} from "./i18n";
+import { LOCALE_STORAGE_KEY, getLocale, matchLocale, setLocale, t, translate } from "./i18n";
 import { en, enAreas } from "./messages/en";
 import { zhCN, zhCNAreas } from "./messages/zh-CN";
 
@@ -71,19 +64,14 @@ describe("i18n", () => {
     const original = en[key];
     (en as Record<string, string>)[key] = "Hello {name} {missing}";
     try {
-      expect(translate("en", key, { name: "Natsu" })).toBe(
-        "Hello Natsu {missing}",
-      );
+      expect(translate("en", key, { name: "Natsu" })).toBe("Hello Natsu {missing}");
     } finally {
       (en as Record<string, string>)[key] = original;
     }
   });
 
   it("defines each key in exactly one area", () => {
-    const total = Object.values(enAreas).reduce(
-      (sum, area) => sum + Object.keys(area).length,
-      0,
-    );
+    const total = Object.values(enAreas).reduce((sum, area) => sum + Object.keys(area).length, 0);
     expect(Object.keys(en)).toHaveLength(total);
     expect(Object.keys(zhCNAreas)).toHaveLength(Object.keys(enAreas).length);
   });

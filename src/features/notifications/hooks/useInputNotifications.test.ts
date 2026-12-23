@@ -39,10 +39,7 @@ function approval(requestId: number, text: string): Session["blocks"][number] {
   };
 }
 
-function question(
-  requestId: number,
-  title: string,
-): Session["pendingQuestion"] {
+function question(requestId: number, title: string): Session["pendingQuestion"] {
   return { requestId, title, questions: [] };
 }
 
@@ -167,9 +164,7 @@ describe("input notification delivery", () => {
     await render(sessions, "other");
     expect(banners()).toHaveLength(1);
     await render([{ ...session, blocks: [] }]);
-    await render([
-      { ...session, blocks: [approval(1, "Read another source")] },
-    ]);
+    await render([{ ...session, blocks: [approval(1, "Read another source")] }]);
     expect(banners()).toEqual([
       { sessionId: "first", body: "Approve: Read source" },
       { sessionId: "first", body: "Approve: Read another source" },
@@ -187,14 +182,9 @@ describe("input notification delivery", () => {
       pendingQuestion: question(2, "Hidden session question"),
     };
     await render([session], "other");
-    expect(banners()).toEqual([
-      { sessionId: "first", body: "Hidden session question" },
-    ]);
+    expect(banners()).toEqual([{ sessionId: "first", body: "Hidden session question" }]);
     saveNotificationsEnabled(false);
-    await render(
-      [{ ...session, blocks: [approval(3, "Disabled request")] }],
-      "other",
-    );
+    await render([{ ...session, blocks: [approval(3, "Disabled request")] }], "other");
     expect(banners()).toHaveLength(1);
     expect(play).toHaveBeenCalledTimes(2);
   });

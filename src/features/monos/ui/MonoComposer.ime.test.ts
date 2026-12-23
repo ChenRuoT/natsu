@@ -39,10 +39,7 @@ it("doesn't send on the Enter that picks an IME candidate", async () => {
     const field = container.querySelector<HTMLTextAreaElement>(
       'textarea[aria-label="Message Mono"]',
     )!;
-    const setValue = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     act(() => {
       setValue.call(field, "你好");
       field.dispatchEvent(new Event("input", { bubbles: true }));

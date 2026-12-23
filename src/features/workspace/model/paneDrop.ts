@@ -29,11 +29,7 @@ function getNullDrop(): PaneDrop | null {
 }
 
 export function setExternalPaneDrop(next: PaneDrop | null) {
-  if (
-    drop?.fromId === next?.fromId &&
-    drop?.overId === next?.overId &&
-    drop?.edge === next?.edge
-  ) {
+  if (drop?.fromId === next?.fromId && drop?.overId === next?.overId && drop?.edge === next?.edge) {
     return;
   }
   if (drop == null && next == null) return;
@@ -97,10 +93,7 @@ function getNullTitleTabDrop(): TitleTabDrop | null {
   return null;
 }
 
-export function paneDropFromPoint(
-  x: number,
-  y: number,
-): { id: string; edge: PaneEdge } | null {
+export function paneDropFromPoint(x: number, y: number): { id: string; edge: PaneEdge } | null {
   const el = document.elementFromPoint(x, y);
   const pane = el?.closest("[data-pane-id]") as HTMLElement | null;
   const id = pane?.dataset.paneId;
@@ -117,9 +110,7 @@ export function titleTabDropFromPoint(
   const strip = el?.closest("[data-title-tab-strip]") as HTMLElement | null;
   if (!strip) return null;
 
-  const tabs = Array.from(
-    strip.querySelectorAll<HTMLElement>("[data-title-tab-id]"),
-  );
+  const tabs = Array.from(strip.querySelectorAll<HTMLElement>("[data-title-tab-id]"));
   if (tabs.length === 0) return null;
 
   const direct = el?.closest("[data-title-tab-id]") as HTMLElement | null;
@@ -127,17 +118,10 @@ export function titleTabDropFromPoint(
     direct && strip.contains(direct)
       ? direct
       : tabs.reduce((nearest, tab) => {
-          const center =
-            (tab.getBoundingClientRect().left +
-              tab.getBoundingClientRect().right) /
-            2;
+          const center = (tab.getBoundingClientRect().left + tab.getBoundingClientRect().right) / 2;
           const nearestCenter =
-            (nearest.getBoundingClientRect().left +
-              nearest.getBoundingClientRect().right) /
-            2;
-          return Math.abs(x - center) < Math.abs(x - nearestCenter)
-            ? tab
-            : nearest;
+            (nearest.getBoundingClientRect().left + nearest.getBoundingClientRect().right) / 2;
+          return Math.abs(x - center) < Math.abs(x - nearestCenter) ? tab : nearest;
         });
   const targetTabId = target.dataset.titleTabId;
   if (!targetTabId) return null;

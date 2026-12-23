@@ -12,16 +12,10 @@ describe("host directory browser", () => {
       writeFileSync(join(root, "secret.txt"), "private data");
       const result = await browseHostDirectories(root);
       expect(result.path).toBe(root);
-      expect(result.entries).toEqual([
-        { name: "repo", path: join(root, "repo") },
-      ]);
+      expect(result.entries).toEqual([{ name: "repo", path: join(root, "repo") }]);
       expect(result.parent).not.toBeNull();
-      await expect(browseHostDirectories("relative/path")).rejects.toThrow(
-        "absolute",
-      );
-      await expect(browseHostDirectories("bad\0path")).rejects.toThrow(
-        "Invalid",
-      );
+      await expect(browseHostDirectories("relative/path")).rejects.toThrow("absolute");
+      await expect(browseHostDirectories("bad\0path")).rejects.toThrow("Invalid");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

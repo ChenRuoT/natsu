@@ -23,8 +23,7 @@ const LIFT_AFTER_MS = 350;
 const LIFT_SPREAD_MS = 220;
 const FLIGHT_MS = 800;
 // The longest burst: the last cell's lift-off plus its flight out of the bubble.
-const CELEBRATE_MS =
-  WAVE_END_MS + SYNC_AFTER_MS + LIFT_AFTER_MS + LIFT_SPREAD_MS + FLIGHT_MS + 30;
+const CELEBRATE_MS = WAVE_END_MS + SYNC_AFTER_MS + LIFT_AFTER_MS + LIFT_SPREAD_MS + FLIGHT_MS + 30;
 // A waking cell stirs the ring of cells around it, then the ring beyond,
 // each fainter than the last.
 const RIPPLE_STEP_MS = 120;
@@ -106,12 +105,7 @@ function hexPath(radius: number): string {
 }
 
 function hexDistance(a: Hex, b: Hex): number {
-  return (
-    (Math.abs(a.q - b.q) +
-      Math.abs(a.r - b.r) +
-      Math.abs(a.q + a.r - b.q - b.r)) /
-    2
-  );
+  return (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
 }
 
 /** The cells exactly `radius` steps from `center`. */
@@ -135,11 +129,7 @@ function hexRing(center: Hex, radius: number): Hex[] {
  * every cell is awake, and at least one pair answers each other. Each cell
  * that wakes sends a ripple through the cells around it.
  */
-export function makeComb(
-  width: number,
-  height: number,
-  random: () => number = Math.random,
-): Comb {
+export function makeComb(width: number, height: number, random: () => number = Math.random): Comb {
   const halfWidth = (RADIUS * Math.sqrt(3)) / 2 + EDGE;
   const halfHeight = RADIUS + EDGE;
   const middle = height / 2;
@@ -173,11 +163,7 @@ export function makeComb(
 
   const count = Math.max(
     1,
-    Math.min(
-      clamp(Math.round(width / 80), 3, 7),
-      Math.floor(width / PITCH),
-      seats.length,
-    ),
+    Math.min(clamp(Math.round(width / 80), 3, 7), Math.floor(width / PITCH), seats.length),
   );
   const column = width / count;
   const jitter = Math.max(0, Math.min(column * 0.25, (column - PITCH) / 2));
@@ -187,16 +173,14 @@ export function makeComb(
   const taken: Hex[] = [];
   for (let i = 0; i < count; i++) {
     const x = (i + 0.5) * column + (random() * 2 - 1) * jitter;
-    const y =
-      middle + (i % 2 ? -first : first) * sway * (0.75 + random() * 0.25);
+    const y = middle + (i % 2 ? -first : first) * sway * (0.75 + random() * 0.25);
     let best: Hex | undefined;
     let bestCost = Infinity;
     for (const seat of seats) {
       const near = Math.min(...taken.map((other) => hexDistance(other, seat)));
       if (near === 0) continue;
       const point = place(seat);
-      const cost =
-        (point.x - x) ** 2 + (point.y - y) ** 2 + (near === 1 ? CROWDED : 0);
+      const cost = (point.x - x) ** 2 + (point.y - y) ** 2 + (near === 1 ? CROWDED : 0);
       if (cost < bestCost) {
         best = seat;
         bestCost = cost;
@@ -216,11 +200,7 @@ export function makeComb(
 
   const posts: CombPost[] = [];
   const travel = (a: number, b: number) =>
-    clamp(
-      110 + Math.hypot(cells[a].x - cells[b].x, cells[a].y - cells[b].y) * 1.3,
-      170,
-      280,
-    );
+    clamp(110 + Math.hypot(cells[a].x - cells[b].x, cells[a].y - cells[b].y) * 1.3, 170, 280);
   /** Posts that cross each other keep to their own side of the gap. */
   const send = (from: number, to: number, depart: number, lane = 0) => {
     const a = cells[from];
@@ -262,18 +242,14 @@ export function makeComb(
     const half = Math.floor(cells.length / 2);
     // Two voices from different halves, never next to each other.
     let low = Math.floor(random() * half);
-    let high = Math.max(
-      low + 2,
-      Math.ceil(cells.length / 2) + Math.floor(random() * half),
-    );
+    let high = Math.max(low + 2, Math.ceil(cells.length / 2) + Math.floor(random() * half));
     const lowFirst = random() < 0.5;
     cells[low].wake = FIRST_POST_MS + (lowFirst ? 0 : SECOND_VOICE_MS);
     cells[high].wake = FIRST_POST_MS + (lowFirst ? SECOND_VOICE_MS : 0);
     relay(low, 0);
     relay(high, last);
     // The two voices work toward each other, the earlier one moving first.
-    const reach = (from: number, to: number) =>
-      cells[from].wake + PAUSE_MS + travel(from, to);
+    const reach = (from: number, to: number) => cells[from].wake + PAUSE_MS + travel(from, to);
     while (high - low > 3) {
       if (reach(low, low + 1) <= reach(high, high - 1)) {
         relay(low, low + 1);
@@ -313,28 +289,17 @@ export function makeComb(
           ? [skip, (skip + 1 + Math.floor(random() * (pairs - 1))) % pairs]
           : [skip];
       starts.forEach((start, index) => {
-        const [from, to] =
-          random() < 0.5 ? [start, start + 2] : [start + 2, start];
-        send(
-          from,
-          to,
-          Math.max(cells[from].wake, cells[to].wake) +
-            PAUSE_MS +
-            80 * (index + 1),
-        );
+        const [from, to] = random() < 0.5 ? [start, start + 2] : [start + 2, start];
+        send(from, to, Math.max(cells[from].wake, cells[to].wake) + PAUSE_MS + 80 * (index + 1));
       });
     }
   }
 
   // However many hops it took, the last post lands in time for the lift-off.
-  let end = Math.max(
-    FIRST_POST_MS,
-    ...posts.map((post) => post.depart + post.travel),
-  );
+  let end = Math.max(FIRST_POST_MS, ...posts.map((post) => post.depart + post.travel));
   if (end > WAVE_END_MS) {
     const scale = (WAVE_END_MS - FIRST_POST_MS) / (end - FIRST_POST_MS);
-    const fit = (time: number) =>
-      FIRST_POST_MS + (time - FIRST_POST_MS) * scale;
+    const fit = (time: number) => FIRST_POST_MS + (time - FIRST_POST_MS) * scale;
     for (const cell of cells) cell.wake = fit(cell.wake);
     for (const post of posts) {
       post.depart = fit(post.depart);
@@ -367,9 +332,9 @@ export function makeComb(
     }
   };
   cells.forEach((cell, index) => {
-    WAKE_RIPPLE.forEach((strength, ring) =>
-      stir(index, ring + 1, cell.wake + RIPPLE_STEP_MS * ring, strength),
-    );
+    WAKE_RIPPLE.forEach((strength, ring) => {
+      stir(index, ring + 1, cell.wake + RIPPLE_STEP_MS * ring, strength);
+    });
     for (const post of posts) {
       const landed = post.depart + post.travel;
       if (post.to === index && landed > cell.wake + RIPPLE_STEP_MS)
@@ -389,13 +354,8 @@ export function makeComb(
 
 function Hex({ className, turn = 0 }: { className: string; turn?: number }) {
   return (
-    <svg viewBox="-9 -9 18 18" className="swarm-cell-hex">
-      <path
-        className={className}
-        d={HEX_PATH}
-        pathLength={1}
-        transform={`rotate(${turn * 60})`}
-      />
+    <svg aria-hidden="true" viewBox="-9 -9 18 18" className="swarm-cell-hex">
+      <path className={className} d={HEX_PATH} pathLength={1} transform={`rotate(${turn * 60})`} />
     </svg>
   );
 }
@@ -407,20 +367,11 @@ function Hex({ className, turn = 0 }: { className: string; turn?: number }) {
  * it, and once all are awake they lift off past the bubble's top edge, each
  * on its own.
  */
-export function SwarmComb({
-  blockId,
-  startedAt,
-}: {
-  blockId: string;
-  startedAt?: number;
-}) {
+export function SwarmComb({ blockId, startedAt }: { blockId: string; startedAt?: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const active = useTurnCelebration(blockId, startedAt, CELEBRATE_MS);
   const box = useCelebrationBox(ref, active);
-  const comb = useMemo(
-    () => (box ? makeComb(box.width, box.height) : null),
-    [box],
-  );
+  const comb = useMemo(() => (box ? makeComb(box.width, box.height) : null), [box]);
 
   if (!active) return null;
   return (
@@ -428,6 +379,7 @@ export function SwarmComb({
       {box && comb ? (
         <>
           <svg
+            aria-hidden="true"
             className="swarm-field"
             width={box.width}
             height={box.height}
@@ -435,6 +387,7 @@ export function SwarmComb({
           >
             {comb.ripples.map((ripple, index) => (
               // The group places the cell, so it grows from its own center.
+              // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
               <g key={index} transform={`translate(${ripple.x} ${ripple.y})`}>
                 <path
                   className="swarm-ripple"
@@ -450,10 +403,7 @@ export function SwarmComb({
               </g>
             ))}
             {comb.posts.map((post, index) => {
-              const length = Math.hypot(
-                post.end.x - post.start.x,
-                post.end.y - post.start.y,
-              );
+              const length = Math.hypot(post.end.x - post.start.x, post.end.y - post.start.y);
               const line = {
                 x1: post.start.x,
                 y1: post.start.y,
@@ -468,6 +418,7 @@ export function SwarmComb({
                 } as CSSProperties,
               };
               return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
                 <g key={index}>
                   <line className="swarm-post-tail" {...line} />
                   <line className="swarm-post-head" {...line} />
@@ -477,6 +428,7 @@ export function SwarmComb({
           </svg>
           {comb.cells.map((cell, index) => (
             <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
               key={index}
               className="swarm-cell"
               style={

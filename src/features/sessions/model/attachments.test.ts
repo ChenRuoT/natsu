@@ -18,9 +18,7 @@ function item(next: File): {
   };
 }
 
-function attachment(
-  partial: Partial<Attachment> & Pick<Attachment, "id" | "name">,
-): Attachment {
+function attachment(partial: Partial<Attachment> & Pick<Attachment, "id" | "name">): Attachment {
   return {
     mimeType: "image/png",
     kind: "image",
@@ -33,10 +31,7 @@ describe("mergeAttachments", () => {
   it("keeps previously attached images when adding more", () => {
     const first = attachment({ id: "a", name: "one.png" });
     const second = attachment({ id: "b", name: "two.png" });
-    expect(mergeAttachments([first], [second]).map((file) => file.id)).toEqual([
-      "a",
-      "b",
-    ]);
+    expect(mergeAttachments([first], [second]).map((file) => file.id)).toEqual(["a", "b"]);
   });
 
   it("skips the same path twice", () => {

@@ -1,12 +1,5 @@
 import { NativePopupHost } from "../../../shared/ui/NativePopupHost";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useProjectBranchesState } from "../../source-control/hooks/useProjectBranches";
 import { useProjectWorktrees } from "../../source-control/hooks/useProjectWorktrees";
 import type { Worktree } from "../../source-control/model/worktrees";
@@ -34,8 +27,7 @@ import {
 import { useT } from "../../../shared/i18n/i18n";
 
 export const WORKSPACE_MODE_SHORTCUT = `${MOD}${SHIFT}G`;
-const WORKSPACE_SURFACES =
-  "[data-workspace-picker],[data-existing-worktrees-submenu]";
+const WORKSPACE_SURFACES = "[data-workspace-picker],[data-existing-worktrees-submenu]";
 const SUBMENU_GAP = 4;
 const HOVER_CLOSE_MS = 100;
 
@@ -92,10 +84,7 @@ export function WorkspacePicker({
     onOpenChange?.(modeOpen || baseOpen);
   }, [modeOpen, baseOpen, onOpenChange]);
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
-  const { branches, settled } = useProjectBranchesState(
-    cwd,
-    enabled && !!cwd && cwd !== "~",
-  );
+  const { branches, settled } = useProjectBranchesState(cwd, enabled && !!cwd && cwd !== "~");
   const resolvedBase = base || branches?.current || undefined;
   const effectiveBase = resolvedBase || "HEAD";
 
@@ -106,9 +95,7 @@ export function WorkspacePicker({
         cwd={cwd}
         mode={mode}
         enabled={enabled && !!resolvedBase}
-        onChange={(next) =>
-          onModeChange(next, next === "worktree" ? effectiveBase : undefined)
-        }
+        onChange={(next) => onModeChange(next, next === "worktree" ? effectiveBase : undefined)}
         onSelectWorktree={onSelectWorktree}
         onOpenSettings={onOpenSettings}
         onClose={onClose}
@@ -140,6 +127,7 @@ export function WorkspaceIdentity({ worktree }: { worktree: boolean }) {
     ? t("workspace.workspacePicker.worktreeName")
     : t("workspace.workspacePicker.currentCheckout");
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <div
       title={t("workspace.workspacePicker.identityTitle", { label })}
       aria-label={t("workspace.workspacePicker.identityAria", { label })}
@@ -191,8 +179,7 @@ function WorkspaceModePicker({
     cwd,
     enabled && open && worktreeMenu && !!onSelectWorktree,
   );
-  const worktrees =
-    data?.worktrees.filter((tree) => !tree.isMain && !tree.missing) ?? [];
+  const worktrees = data?.worktrees.filter((tree) => !tree.isMain && !tree.missing) ?? [];
 
   useEffect(() => {
     if (enabled) return;
@@ -262,10 +249,7 @@ function WorkspaceModePicker({
     mode === "worktree"
       ? t("workspace.workspacePicker.newWorktree")
       : t("workspace.workspacePicker.currentCheckout");
-  const shortcut = keybindingShortcutLabel(
-    "Composer: Toggle Workspace",
-    WORKSPACE_MODE_SHORTCUT,
-  );
+  const shortcut = keybindingShortcutLabel("Composer: Toggle Workspace", WORKSPACE_MODE_SHORTCUT);
   const shortcutTokens = keybindingShortcutTokens(
     "Composer: Toggle Workspace",
     "Meta+Shift+G Control+Shift+G",
@@ -320,9 +304,7 @@ function WorkspaceModePicker({
           <div className="flex items-center justify-between gap-3 px-2 py-1 text-[11px] font-medium text-content/45">
             <span>{t("workspace.workspacePicker.heading")}</span>
             {shortcut ? (
-              <kbd className="font-sans text-[10px] font-normal text-content/35">
-                {shortcut}
-              </kbd>
+              <kbd className="font-sans text-[10px] font-normal text-content/35">{shortcut}</kbd>
             ) : null}
           </div>
           {(
@@ -376,9 +358,7 @@ function WorkspaceModePicker({
               }`}
             >
               <FolderTree className="size-4 shrink-0 text-content/55" />
-              <span className="flex-1">
-                {t("workspace.workspacePicker.existingWorktree")}
-              </span>
+              <span className="flex-1">{t("workspace.workspacePicker.existingWorktree")}</span>
               <ChevronRight className="size-3.5 shrink-0 text-content/45" />
             </button>
           ) : null}
@@ -387,9 +367,7 @@ function WorkspaceModePicker({
               <button
                 type="button"
                 title={t("workspace.workspacePicker.worktreeSettingsTitle")}
-                aria-label={t(
-                  "workspace.workspacePicker.worktreeSettingsTitle",
-                )}
+                aria-label={t("workspace.workspacePicker.worktreeSettingsTitle")}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={closeWorktreeMenu}
                 onClick={() => {
@@ -398,13 +376,8 @@ function WorkspaceModePicker({
                 }}
                 className="flex h-full w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] text-content/65 hover:bg-content/8 hover:text-content active:scale-[0.98]"
               >
-                <Settings
-                  className="size-4 shrink-0 text-content/45"
-                  strokeWidth={1.75}
-                />
-                <span className="flex-1">
-                  {t("workspace.workspacePicker.worktreeSettings")}
-                </span>
+                <Settings className="size-4 shrink-0 text-content/45" strokeWidth={1.75} />
+                <span className="flex-1">{t("workspace.workspacePicker.worktreeSettings")}</span>
               </button>
             </div>
           ) : null}
@@ -475,10 +448,7 @@ function WorkspaceModePicker({
             ) : null}
           </div>
           {pickError || loadError ? (
-            <p
-              role="alert"
-              className="border-t border-stroke px-2 py-2 text-[11px] text-red-400"
-            >
+            <p role="alert" className="border-t border-stroke px-2 py-2 text-[11px] text-red-400">
               {pickError || loadError}
             </p>
           ) : null}
@@ -597,10 +567,7 @@ export function WorktreeBasePicker({
                   setActive((index) =>
                     Math.max(
                       0,
-                      Math.min(
-                        rows.length - 1,
-                        index + (event.key === "ArrowDown" ? 1 : -1),
-                      ),
+                      Math.min(rows.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)),
                     ),
                   );
                 }
@@ -635,9 +602,7 @@ export function WorktreeBasePicker({
                     dismiss();
                   }}
                   className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-content/8 ${
-                    highlighted || selectedRow
-                      ? "bg-selection text-content"
-                      : "text-content/80"
+                    highlighted || selectedRow ? "bg-selection text-content" : "text-content/80"
                   }`}
                 >
                   {selectedRow ? (
@@ -645,9 +610,7 @@ export function WorktreeBasePicker({
                   ) : (
                     <GitBranch className="size-3.5 shrink-0 text-content/45" />
                   )}
-                  <span
-                    className={`min-w-0 flex-1 truncate ${selectedRow ? "font-medium" : ""}`}
-                  >
+                  <span className={`min-w-0 flex-1 truncate ${selectedRow ? "font-medium" : ""}`}>
                     {ref}
                   </span>
                 </button>

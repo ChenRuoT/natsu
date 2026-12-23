@@ -40,11 +40,7 @@ export function RailAction({
       onKeyDown={
         onOpenContextMenu
           ? (event) => {
-              if (
-                event.key !== "ContextMenu" &&
-                !(event.shiftKey && event.key === "F10")
-              )
-                return;
+              if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
               event.preventDefault();
               event.stopPropagation();
               event.currentTarget.focus();
@@ -73,9 +69,7 @@ export function RailAction({
         className={`size-4 shrink-0 opacity-70 ${badge != null ? "ml-4" : ""}`}
         strokeWidth={1.75}
       />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
-        {label}
-      </span>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">{label}</span>
       {dot ? (
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-accent" />
       ) : shortcut ? (
@@ -115,9 +109,7 @@ export function RailSearch({
       } disabled:cursor-default disabled:opacity-40`}
     >
       <Icon className="size-4 shrink-0 opacity-70" strokeWidth={1.75} />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
-        {label}
-      </span>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">{label}</span>
       {shortcut ? (
         <span aria-hidden className="shrink-0 text-[11px] text-content/40">
           {shortcut}

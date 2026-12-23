@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { UNIFIED_OVERSCAN_PX } from "../model/unifiedDiffWindow";
 
 export type DiffViewport = { top: number; bottom: number };
@@ -40,8 +34,7 @@ export function useDiffViewport(
     // offset avoids walking layout just to subtract two identical origins.
     const top = fill
       ? surface.scrollTop
-      : (root.current?.getBoundingClientRect().top ?? 0) -
-        body.getBoundingClientRect().top;
+      : (root.current?.getBoundingClientRect().top ?? 0) - body.getBoundingClientRect().top;
     const viewHeight = fill
       ? height.current || surface.clientHeight || window.innerHeight || 768
       : root.current?.clientHeight || window.innerHeight || 768;
@@ -54,10 +47,7 @@ export function useDiffViewport(
     if (previous.top === next.top && previous.bottom === next.bottom) return;
     current.current = next;
     const shown = rendered.current;
-    if (
-      shown.top === next.top &&
-      Math.abs(shown.bottom - next.bottom) < DIFF_VIEWPORT_SLACK_PX
-    )
+    if (shown.top === next.top && Math.abs(shown.bottom - next.bottom) < DIFF_VIEWPORT_SLACK_PX)
       return;
     rendered.current = next;
     setViewport(next);
@@ -86,9 +76,7 @@ export function useDiffViewport(
       // Width-only drags are handled entirely by CSS. ResizeObserver already
       // supplies the height after layout; do not queue a geometry read in the
       // following frame, where it could flush the next width write.
-      const resized = entries.find(
-        (entry) => entry.target === scroller.current,
-      );
+      const resized = entries.find((entry) => entry.target === scroller.current);
       if (!resized) return;
       const nextHeight = Math.round(resized.contentRect.height);
       if (nextHeight <= 0 || height.current === nextHeight) return;
@@ -98,8 +86,7 @@ export function useDiffViewport(
     observer.observe(scroller.current);
     if (!fill) {
       observer.observe(content.current);
-      if (root.current && root.current !== scroller.current)
-        observer.observe(root.current);
+      if (root.current && root.current !== scroller.current) observer.observe(root.current);
     }
     return () => {
       target.removeEventListener("scroll", schedule);
@@ -113,13 +100,10 @@ export function useDiffViewport(
     (top: number) => {
       const body = content.current;
       if (!body) return;
-      if (fill && scroller.current)
-        scroller.current.scrollTop = Math.max(0, top);
+      if (fill && scroller.current) scroller.current.scrollTop = Math.max(0, top);
       else if (root.current)
         root.current.scrollTop +=
-          body.getBoundingClientRect().top -
-          root.current.getBoundingClientRect().top +
-          top;
+          body.getBoundingClientRect().top - root.current.getBoundingClientRect().top + top;
       else window.scrollBy({ top: body.getBoundingClientRect().top + top });
       measure();
     },
@@ -131,8 +115,7 @@ export function useDiffViewport(
 function verticalScrollParent(element: HTMLElement): HTMLElement | null {
   let parent = element.parentElement;
   while (parent) {
-    if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY))
-      return parent;
+    if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) return parent;
     parent = parent.parentElement;
   }
   return null;

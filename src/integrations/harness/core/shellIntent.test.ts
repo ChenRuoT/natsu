@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatShellIntent,
-  inferShellIntent,
-  unwrapShellCommand,
-} from "./shellIntent";
+import { formatShellIntent, inferShellIntent, unwrapShellCommand } from "./shellIntent";
 
 describe("inferShellIntent", () => {
   it("reads a file from cat / head / sed -n", () => {
@@ -25,17 +21,13 @@ describe("inferShellIntent", () => {
       path: "src/lib/harness/preview.ts",
       startLine: 1,
     });
-    expect(
-      inferShellIntent("sed -n '713,1200p' src/surfaces/AgentTranscript.tsx"),
-    ).toEqual({
+    expect(inferShellIntent("sed -n '713,1200p' src/surfaces/AgentTranscript.tsx")).toEqual({
       verb: "Read",
       path: "src/surfaces/AgentTranscript.tsx",
       startLine: 713,
     });
     expect(
-      inferShellIntent(
-        `/bin/zsh -lc "nl -ba src/lib/orchestration.ts | sed -n '1,260p'"`,
-      ),
+      inferShellIntent(`/bin/zsh -lc "nl -ba src/lib/orchestration.ts | sed -n '1,260p'"`),
     ).toEqual({
       verb: "Read",
       path: "src/lib/orchestration.ts",
@@ -55,9 +47,7 @@ sed -n '960,1060p' src/index.css"`,
 
   it("treats grep / rg as Find", () => {
     expect(
-      inferShellIntent(
-        'grep -n "^function \\|^const .* = memo" src/surfaces/AgentTranscript.tsx',
-      ),
+      inferShellIntent('grep -n "^function \\|^const .* = memo" src/surfaces/AgentTranscript.tsx'),
     ).toEqual({
       verb: "Find",
       query: "^function |^const .* = memo",
@@ -68,11 +58,7 @@ sed -n '960,1060p' src/index.css"`,
       query: "isReadTool",
       path: "src/lib/harness",
     });
-    expect(
-      inferShellIntent(
-        `/bin/bash -lc "rg -n 'submissionError|hydrate' src/lib"`,
-      ),
-    ).toEqual({
+    expect(inferShellIntent(`/bin/bash -lc "rg -n 'submissionError|hydrate' src/lib"`)).toEqual({
       verb: "Find",
       query: "submissionError|hydrate",
       path: "src/lib",
@@ -115,7 +101,9 @@ sed -n '560,640p' src/lib/harness/codexProtocol.test.ts"`,
     expect(inferShellIntent("cat file && python script.py")).toBeUndefined();
     expect(inferShellIntent("cat $(echo foo)")).toBeUndefined();
     expect(inferShellIntent("python3 - <<'PY'")).toBeUndefined();
-    expect(inferShellIntent("rm src/hooks/useActivityTicker.ts && python3 - <<'PY'")).toBeUndefined();
+    expect(
+      inferShellIntent("rm src/hooks/useActivityTicker.ts && python3 - <<'PY'"),
+    ).toBeUndefined();
   });
 
   it("treats file-mutating bash as Edit / Write", () => {
@@ -131,9 +119,7 @@ sed -n '560,640p' src/lib/harness/codexProtocol.test.ts"`,
       verb: "Edit",
       path: "src/surfaces/AgentTranscript.tsx",
     });
-    expect(
-      inferShellIntent("cat >> src/surfaces/transcriptActivity.ts <<'TS'"),
-    ).toEqual({
+    expect(inferShellIntent("cat >> src/surfaces/transcriptActivity.ts <<'TS'")).toEqual({
       verb: "Edit",
       path: "src/surfaces/transcriptActivity.ts",
     });
@@ -174,10 +160,7 @@ sed -n '560,640p' src/lib/harness/codexProtocol.test.ts"`,
 describe("formatShellIntent", () => {
   it("prefers a display path passed in from the transcript", () => {
     expect(
-      formatShellIntent(
-        { verb: "Read", path: "/Users/me/proj/src/app.ts" },
-        "src/app.ts",
-      ),
+      formatShellIntent({ verb: "Read", path: "/Users/me/proj/src/app.ts" }, "src/app.ts"),
     ).toBe("Read src/app.ts");
   });
 });
@@ -203,18 +186,14 @@ describe("unwrapShellCommand", () => {
         "powershell.exe -ExecutionPolicy Bypass -Command Get-Content package.json",
       ),
     ).toBe("Get-Content package.json");
-    expect(unwrapShellCommand("pwsh -c Get-Content package.json")).toBe(
+    expect(unwrapShellCommand("pwsh -c Get-Content package.json")).toBe("Get-Content package.json");
+    expect(unwrapShellCommand(`pwsh "-Command" "Get-Content package.json"`)).toBe(
       "Get-Content package.json",
     );
-    expect(
-      unwrapShellCommand(`pwsh "-Command" "Get-Content package.json"`),
-    ).toBe("Get-Content package.json");
-    expect(unwrapShellCommand(`pwsh -Command "Get-Content".ps1`)).toBe(
-      `"Get-Content".ps1`,
+    expect(unwrapShellCommand(`pwsh -Command "Get-Content".ps1`)).toBe(`"Get-Content".ps1`);
+    expect(unwrapShellCommand(`pwsh -Command 'Get-Date' '-Format' 'yyyy-MM-dd'`)).toBe(
+      `'Get-Date' '-Format' 'yyyy-MM-dd'`,
     );
-    expect(
-      unwrapShellCommand(`pwsh -Command 'Get-Date' '-Format' 'yyyy-MM-dd'`),
-    ).toBe(`'Get-Date' '-Format' 'yyyy-MM-dd'`);
   });
 
   it("unwraps cmd command remainders", () => {
@@ -228,15 +207,13 @@ describe("unwrapShellCommand", () => {
     expect(unwrapShellCommand(`pwsh -f script.ps1 -Mode -c build`)).toBe(
       `pwsh -f script.ps1 -Mode -c build`,
     );
-    expect(
-      unwrapShellCommand(`pwsh "-File" script.ps1 "-Command" build`),
-    ).toBe(`pwsh "-File" script.ps1 "-Command" build`);
+    expect(unwrapShellCommand(`pwsh "-File" script.ps1 "-Command" build`)).toBe(
+      `pwsh "-File" script.ps1 "-Command" build`,
+    );
   });
 
   it("leaves ordinary and incomplete commands unchanged", () => {
     expect(unwrapShellCommand("git status --short")).toBe("git status --short");
-    expect(unwrapShellCommand(`pwsh -Command 'npm test`)).toBe(
-      `pwsh -Command 'npm test`,
-    );
+    expect(unwrapShellCommand(`pwsh -Command 'npm test`)).toBe(`pwsh -Command 'npm test`);
   });
 });

@@ -48,8 +48,7 @@ export function SearchableSelect({
 }) {
   const t = useT();
   const placeholder = placeholderProp ?? t("ui.searchableSelect.placeholder");
-  const searchPlaceholder =
-    searchPlaceholderProp ?? t("ui.searchableSelect.searchPlaceholder");
+  const searchPlaceholder = searchPlaceholderProp ?? t("ui.searchableSelect.searchPlaceholder");
   const emptyLabel = emptyLabelProp ?? t("ui.searchableSelect.emptyLabel");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -74,13 +73,9 @@ export function SearchableSelect({
         : [...options],
     [normalizedQuery, options],
   );
-  const activeId =
-    filtered[active] != null ? `${listId}-option-${active}` : undefined;
+  const activeId = filtered[active] != null ? `${listId}-option-${active}` : undefined;
   const popoverLayer =
-    layer ??
-    (root.current?.closest('[role="dialog"]')
-      ? LAYER.dialogPopover
-      : LAYER.popover);
+    layer ?? (root.current?.closest('[role="dialog"]') ? LAYER.dialogPopover : LAYER.popover);
 
   const close = (restoreFocus = false) => {
     setOpen(false);
@@ -116,9 +111,7 @@ export function SearchableSelect({
 
   useEffect(() => {
     if (!open) return;
-    setActive((index) =>
-      filtered.length === 0 ? 0 : Math.min(index, filtered.length - 1),
-    );
+    setActive((index) => (filtered.length === 0 ? 0 : Math.min(index, filtered.length - 1)));
   }, [filtered.length, open]);
 
   useLayoutEffect(() => {
@@ -202,8 +195,7 @@ export function SearchableSelect({
         aria-haspopup="dialog"
         onClick={() => (open ? close() : openMenu())}
         onKeyDown={(event) => {
-          if (open || (event.key !== "ArrowDown" && event.key !== "ArrowUp"))
-            return;
+          if (open || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
           event.preventDefault();
           openMenu();
         }}
@@ -305,20 +297,14 @@ export function SearchableSelect({
                     }`}
                   >
                     <span className="grid size-3.5 shrink-0 place-items-center">
-                      {isSelected ? (
-                        <Check className="size-3" strokeWidth={2} />
-                      ) : null}
+                      {isSelected ? <Check className="size-3" strokeWidth={2} /> : null}
                     </span>
-                    <span className="min-w-0 flex-1 truncate">
-                      {option.label}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
                   </button>
                 );
               })
             ) : (
-              <p className="px-2 py-3 text-center text-[12px] text-content/45">
-                {emptyLabel}
-              </p>
+              <p className="px-2 py-3 text-center text-[12px] text-content/45">{emptyLabel}</p>
             )}
           </div>
         </Popover>

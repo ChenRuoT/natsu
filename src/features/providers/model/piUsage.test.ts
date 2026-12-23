@@ -79,9 +79,7 @@ it("rejects malformed IPC values instead of displaying fabricated quota data", a
 });
 
 it("does not expose transport errors in the UI", async () => {
-  vi.mocked(invoke).mockRejectedValue(
-    new Error("secret-like transport detail"),
-  );
+  vi.mocked(invoke).mockRejectedValue(new Error("secret-like transport detail"));
   const result = await fetchPiUsage("anthropic");
   expect(result.status).toBe("error");
   expect(JSON.stringify(result)).not.toContain("secret-like");

@@ -44,12 +44,7 @@ import { SkillPromptField } from "../../skills/ui/SkillPromptField";
 import { OverlayNav } from "../../../app/shell/TitleBar";
 import { WindowControls } from "../../../app/shell/WindowControls";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import {
-  t as tNow,
-  useT,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, useT, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
 import {
   AUTOMATION_WEEKDAY_KEYS,
@@ -87,25 +82,25 @@ import {
   type AutomationTemplateCategoryId,
   type AutomationTemplateIcon,
 } from "../model/automationTemplates";
-import {
-  AZUREDEVOPS_CHANGE_EVENT,
-  azureDevOpsConnected,
-} from "../../inbox/model/azureDevOps";
+import { AZUREDEVOPS_CHANGE_EVENT, azureDevOpsConnected } from "../../inbox/model/azureDevOps";
 import { gitBranches } from "../../../platform/tauri/fs";
 import { formatRelativeTime, githubStatus } from "../../inbox/model/githubTasks";
 import { GITLAB_CHANGE_EVENT, gitlabConnected } from "../../inbox/model/gitlab";
 import { LAYER } from "../../../shared/lib/layers";
 import { LINEAR_CHANGE_EVENT, linearConnected } from "../../inbox/model/linear";
 import { JIRA_CHANGE_EVENT, jiraConnected } from "../../inbox/model/jira";
-import { defaultSessionChoice, firstEnabledHarness, modelsFor, preferredModelId, resolveModel } from "../../sessions/model/models";
+import {
+  defaultSessionChoice,
+  firstEnabledHarness,
+  modelsFor,
+  preferredModelId,
+  resolveModel,
+} from "../../sessions/model/models";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
 import { inProjectScope } from "../../projects/model/projectScope";
-import {
-  loadSessionFolders,
-  subscribeSessionFolders,
-} from "../../sessions/model/sessionFolders";
+import { loadSessionFolders, subscribeSessionFolders } from "../../sessions/model/sessionFolders";
 import { loadModelControls, subscribeModelControls } from "../../settings/model/settings";
 import {
   loadTabGroupColors,
@@ -128,10 +123,7 @@ type Props = {
   recents: RecentProject[];
   onClose: () => void;
   onToggleSidebar?: () => void;
-  onLaunch: (
-    automation: Automation,
-    run: AutomationRun,
-  ) => void | Promise<void>;
+  onLaunch: (automation: Automation, run: AutomationRun) => void | Promise<void>;
   onOpenSession: (sessionId: string) => void | Promise<void>;
 };
 
@@ -156,6 +148,7 @@ export function AutomationsView({
 }: Props) {
   const t = useT();
   return (
+    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
     <div
       role="region"
       aria-label={t("automations.view.title")}
@@ -170,17 +163,10 @@ export function AutomationsView({
         >
           {IS_MAC && compactRail ? <div className="w-4 shrink-0" /> : null}
           {IS_MAC && !besideRail ? <div className="w-[78px] shrink-0" /> : null}
-          {besideRail ? null : (
-            <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
-          )}
+          {besideRail ? null : <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />}
           <div className="flex min-w-0 flex-1 items-center gap-2 px-3 text-[13px]">
-            <Zap
-              className="size-3.5 shrink-0 text-content/45"
-              strokeWidth={1.75}
-            />
-            <span className="min-w-0 truncate text-content">
-              {t("automations.view.title")}
-            </span>
+            <Zap className="size-3.5 shrink-0 text-content/45" strokeWidth={1.75} />
+            <span className="min-w-0 truncate text-content">{t("automations.view.title")}</span>
           </div>
           {IS_MAC ? null : <WindowControls />}
         </div>
@@ -202,17 +188,10 @@ function AutomationsContent({
   recents,
   onLaunch,
   onOpenSession,
-}: Pick<
-  Props,
-  "cwd" | "scopeProject" | "recents" | "onLaunch" | "onOpenSession"
->) {
-  const [automations, setAutomations] = useState<Automation[]>(
-    () => peekAutomations() ?? [],
-  );
+}: Pick<Props, "cwd" | "scopeProject" | "recents" | "onLaunch" | "onOpenSession">) {
+  const [automations, setAutomations] = useState<Automation[]>(() => peekAutomations() ?? []);
   const [runs, setRuns] = useState<AutomationRun[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    rememberedAutomationId,
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(rememberedAutomationId);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(() => peekAutomations() === null);
   const [error, setError] = useState<string | null>(null);
@@ -253,9 +232,7 @@ function AutomationsContent({
   const scoped = useMemo(
     () =>
       scopeProject
-        ? automations.filter((automation) =>
-            inProjectScope(automation.cwd, scopeProject),
-          )
+        ? automations.filter((automation) => inProjectScope(automation.cwd, scopeProject))
         : automations,
     [automations, scopeProject],
   );
@@ -305,13 +282,9 @@ function AutomationsContent({
   const selected = automations.find((entry) => entry.id === shownId) ?? null;
 
   const defaultDraftTarget = () => {
-    const project =
-      cwd && looksLikeProject(cwd) ? cwd : (recents[0]?.path ?? "~");
+    const project = cwd && looksLikeProject(cwd) ? cwd : (recents[0]?.path ?? "~");
     const preferred = defaultSessionChoice(project);
-    const harness = firstEnabledHarness(
-      project,
-      selected?.harness ?? preferred.harness,
-    );
+    const harness = firstEnabledHarness(project, selected?.harness ?? preferred.harness);
     const model =
       (selected?.harness === harness ? selected.model : undefined) ??
       (preferred.harness === harness ? preferred.model : undefined) ??
@@ -368,12 +341,7 @@ function AutomationsContent({
   };
 
   const onDelete = async (automation: Automation) => {
-    if (
-      !window.confirm(
-        tNow("automations.view.deleteConfirm", { name: automation.name }),
-      )
-    )
-      return;
+    if (!window.confirm(tNow("automations.view.deleteConfirm", { name: automation.name }))) return;
     try {
       await deleteAutomation(automation.id);
       setSelectedId(null);
@@ -423,10 +391,7 @@ function AutomationsContent({
             <Plus className="size-3.5" strokeWidth={1.75} />
           </button>
         </div>
-        <div
-          ref={listLock}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1.5"
-        >
+        <div ref={listLock} className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1.5">
           {loading ? (
             <div className="grid place-items-center py-12 text-content/35">
               <LoaderCircle className="size-4 animate-spin" />
@@ -459,9 +424,7 @@ function AutomationsContent({
             </ul>
           ) : (
             <p className="px-3 py-8 text-center text-[12px] text-content/45">
-              {query.trim()
-                ? t("automations.view.noMatches")
-                : t("automations.view.empty")}
+              {query.trim() ? t("automations.view.noMatches") : t("automations.view.empty")}
             </p>
           )}
         </div>
@@ -493,23 +456,13 @@ function AutomationsContent({
               if (!editorDraft.id) setPickerOpen(true);
             }}
             onSubmit={(event) => onSave(event, editorDraft)}
-            onRun={
-              selected && editorDraft.id
-                ? () => void onRun(selected)
-                : undefined
-            }
-            onDelete={
-              selected && editorDraft.id
-                ? () => void onDelete(selected)
-                : undefined
-            }
+            onRun={selected && editorDraft.id ? () => void onRun(selected) : undefined}
+            onDelete={selected && editorDraft.id ? () => void onDelete(selected) : undefined}
             onOpenSession={async (sessionId) => {
               try {
                 await onOpenSession(sessionId);
               } catch (reason: unknown) {
-                setError(
-                  reason instanceof Error ? reason.message : String(reason),
-                );
+                setError(reason instanceof Error ? reason.message : String(reason));
               }
             }}
           />
@@ -556,9 +509,7 @@ function AutomationCard({
   return (
     <div
       className={`group relative rounded-md border ${
-        active
-          ? "border-transparent bg-selection"
-          : "border-transparent hover:bg-content/5"
+        active ? "border-transparent bg-selection" : "border-transparent hover:bg-content/5"
       }`}
     >
       <button
@@ -570,9 +521,7 @@ function AutomationCard({
       >
         <span className="flex min-w-0 items-center gap-1.5 pr-8 text-[10px] text-content/45">
           <TriggerMark
-            kind={
-              automationTriggers(automation)[0]?.kind ?? automation.triggerKind
-            }
+            kind={automationTriggers(automation)[0]?.kind ?? automation.triggerKind}
             className="size-3"
           />
           <span className="min-w-0 truncate">{triggerLabel(automation, t)}</span>
@@ -606,10 +555,7 @@ function AutomationCard({
             title={model.name}
             className="ml-auto flex min-w-0 max-w-28 items-center gap-1 text-content/50"
           >
-            <HarnessIcon
-              harness={automation.harness}
-              className="size-3.5 shrink-0"
-            />
+            <HarnessIcon harness={automation.harness} className="size-3.5 shrink-0" />
             <span className="min-w-0 truncate">{model.name}</span>
           </span>
         </span>
@@ -637,24 +583,18 @@ function AutomationPicker({
   onBlank: () => void;
   onPick: (template: AutomationTemplate) => void;
 }) {
-  const [category, setCategory] =
-    useState<AutomationTemplateCategoryId>("popular");
+  const [category, setCategory] = useState<AutomationTemplateCategoryId>("popular");
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const t = useT();
   const templates = templatesForCategory(category);
 
   return (
-    <div
-      ref={lockOverscroll}
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
-    >
+    <div ref={lockOverscroll} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none">
       <div className="mx-auto w-full max-w-5xl px-8 pt-5 pb-10">
         <h1 className="text-[20px] font-semibold leading-tight text-content">
           {t("automations.picker.title")}
         </h1>
-        <p className="mt-1.5 text-[13px] text-content/50">
-          {t("automations.picker.subtitle")}
-        </p>
+        <p className="mt-1.5 text-[13px] text-content/50">{t("automations.picker.subtitle")}</p>
         <div className="mt-4 flex flex-wrap gap-1.5">
           {AUTOMATION_TEMPLATE_CATEGORIES.map((option) => {
             const selected = option.id === category;
@@ -718,10 +658,7 @@ function AutomationPicker({
                   </span>
                 </div>
                 <span className="mt-auto flex min-w-0 items-center gap-1.5 pt-3 text-[11px] text-content/45">
-                  <TriggerMark
-                    kind={template.trigger.kind}
-                    className="size-3"
-                  />
+                  <TriggerMark kind={template.trigger.kind} className="size-3" />
                   <span className="min-w-0 truncate">
                     {copy ? t(copy.triggerLabel) : template.triggerLabel}
                   </span>
@@ -735,8 +672,7 @@ function AutomationPicker({
   );
 }
 
-const RUN_GRID =
-  "grid grid-cols-[minmax(0,1.4fr)_9.5rem_6.75rem_3.5rem] items-center gap-4 px-4";
+const RUN_GRID = "grid grid-cols-[minmax(0,1.4fr)_9.5rem_6.75rem_3.5rem] items-center gap-4 px-4";
 
 function RunRow({
   run,
@@ -769,10 +705,7 @@ function RunRow({
         }`}
       >
         <span className="flex min-w-0 items-center gap-2 text-content">
-          <TriggerMark
-            kind={trigger.kind}
-            className="size-3.5 shrink-0 text-content/40"
-          />
+          <TriggerMark kind={trigger.kind} className="size-3.5 shrink-0 text-content/40" />
           <span className="min-w-0 truncate">{trigger.label}</span>
         </span>
         <span className="truncate text-content/70">
@@ -796,9 +729,7 @@ function RunStatusPill({ status }: { status: AutomationRun["status"] }) {
     <span
       className={`inline-flex h-5 max-w-full items-center gap-1 rounded-full px-2 text-[11px] font-medium ${runStatusTone(status)}`}
     >
-      {running ? (
-        <LoaderCircle className="size-2.5 shrink-0 animate-spin" />
-      ) : null}
+      {running ? <LoaderCircle className="size-2.5 shrink-0 animate-spin" /> : null}
       {runStatusLabel(status, t)}
     </span>
   );
@@ -891,13 +822,12 @@ function AutomationEditor({
   const [menuOpen, setMenuOpen] = useState(false);
   const [triggerOpen, setTriggerOpen] = useState(false);
   const [triggerQuery, setTriggerQuery] = useState("");
-  const [triggerCategory, setTriggerCategory] =
-    useState<AutomationTriggerKind | null>(null);
+  const [triggerCategory, setTriggerCategory] = useState<AutomationTriggerKind | null>(null);
   const triggerButton = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
-  const triggerCategoryAnchors = useRef<
-    Partial<Record<AutomationTriggerKind, HTMLButtonElement>>
-  >({});
+  const triggerCategoryAnchors = useRef<Partial<Record<AutomationTriggerKind, HTMLButtonElement>>>(
+    {},
+  );
   const [providerConnected, setProviderConnected] = useState({
     github: false,
     linear: false,
@@ -906,8 +836,7 @@ function AutomationEditor({
     azuredevops: false,
   });
   const controlsBeside =
-    useSyncExternalStore(subscribeModelControls, loadModelControls) ===
-    "beside";
+    useSyncExternalStore(subscribeModelControls, loadModelControls) === "beside";
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   useEffect(() => {
     let cancelled = false;
@@ -956,9 +885,7 @@ function AutomationEditor({
     draft.prompt.trim().length > 0 &&
     looksLikeProject(draft.cwd) &&
     draft.model.length > 0;
-  const [sessionFolders, setSessionFolders] = useState(() =>
-    loadSessionFolders(draft.cwd),
-  );
+  const [sessionFolders, setSessionFolders] = useState(() => loadSessionFolders(draft.cwd));
   useEffect(() => {
     setSessionFolders(loadSessionFolders(draft.cwd));
     return subscribeSessionFolders(draft.cwd, () => {
@@ -986,48 +913,33 @@ function AutomationEditor({
     }
     return options;
   }, [draft.sessionFolderId, sessionFolders, t]);
-  const update = <K extends keyof AutomationDraft>(
-    key: K,
-    value: AutomationDraft[K],
-  ) => onChange({ ...draft, [key]: value });
+  const update = <K extends keyof AutomationDraft>(key: K, value: AutomationDraft[K]) =>
+    onChange({ ...draft, [key]: value });
   const triggerCategories = useMemo(
     () =>
       TRIGGER_CATEGORIES.filter((option) =>
-        t(option.labelKey)
-          .toLocaleLowerCase()
-          .includes(triggerQuery.toLocaleLowerCase()),
+        t(option.labelKey).toLocaleLowerCase().includes(triggerQuery.toLocaleLowerCase()),
       ),
     [triggerQuery, t],
   );
   useEffect(() => {
-    if (
-      triggerCategory &&
-      !triggerCategories.some((option) => option.value === triggerCategory)
-    ) {
+    if (triggerCategory && !triggerCategories.some((option) => option.value === triggerCategory)) {
       setTriggerCategory(null);
     }
   }, [triggerCategories, triggerCategory]);
-  const setTriggers = (triggers: AutomationTrigger[]) =>
-    onChange(applyTriggers(draft, triggers));
+  const setTriggers = (triggers: AutomationTrigger[]) => onChange(applyTriggers(draft, triggers));
   const selectTrigger = (kind: AutomationTriggerKind, event: TriggerEvent) => {
     if (draft.triggers.length >= 20 || !triggerReady(kind)) {
       setTriggerCategory(null);
       setTriggerOpen(false);
       return;
     }
-    setTriggers([
-      ...draft.triggers,
-      createAutomationTrigger(kind, event.value),
-    ]);
+    setTriggers([...draft.triggers, createAutomationTrigger(kind, event.value)]);
     setTriggerCategory(null);
     setTriggerOpen(false);
   };
   const updateTrigger = (next: AutomationTrigger) =>
-    setTriggers(
-      draft.triggers.map((trigger) =>
-        trigger.id === next.id ? next : trigger,
-      ),
-    );
+    setTriggers(draft.triggers.map((trigger) => (trigger.id === next.id ? next : trigger)));
 
   const historyAvailable = Boolean(draft.id);
   const showingHistory = historyAvailable && tab === "history";
@@ -1039,6 +951,7 @@ function AutomationEditor({
           <header className="flex flex-col gap-2.5">
             <div className="flex items-start gap-6">
               <input
+                // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
                 autoFocus
                 aria-label={t("automations.editor.nameLabel")}
                 value={draft.name}
@@ -1048,14 +961,8 @@ function AutomationEditor({
               />
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                 {!draft.id || dirty ? (
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className={ACTION_OUTLINE}
-                  >
-                    {draft.id
-                      ? t("automations.editor.reset")
-                      : t("automations.editor.cancel")}
+                  <button type="button" onClick={onClose} className={ACTION_OUTLINE}>
+                    {draft.id ? t("automations.editor.reset") : t("automations.editor.cancel")}
                   </button>
                 ) : null}
                 {onRun ? (
@@ -1078,12 +985,8 @@ function AutomationEditor({
                   disabled={!valid || saving || (!!draft.id && !dirty)}
                   className={ACTION_FILLED}
                 >
-                  {saving ? (
-                    <LoaderCircle className="size-3.5 animate-spin" />
-                  ) : null}
-                  {draft.id
-                    ? t("automations.editor.save")
-                    : t("automations.editor.create")}
+                  {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : null}
+                  {draft.id ? t("automations.editor.save") : t("automations.editor.create")}
                 </button>
               </div>
             </div>
@@ -1099,27 +1002,17 @@ function AutomationEditor({
                 compact
               />
               <span className="shrink-0">
-                {draft.enabled
-                  ? t("automations.editor.active")
-                  : t("automations.editor.inactive")}
+                {draft.enabled ? t("automations.editor.active") : t("automations.editor.inactive")}
               </span>
-              <span
-                aria-hidden
-                className="h-3 ml-2 w-px shrink-0 bg-content/15"
-              />
+              <span aria-hidden className="h-3 ml-2 w-px shrink-0 bg-content/15" />
               <SearchableProjectPicker
                 cwd={draft.cwd}
                 recents={recents}
-                onSelectProject={(cwd) =>
-                  onChange({ ...draft, cwd, sessionFolderId: "" })
-                }
+                onSelectProject={(cwd) => onChange({ ...draft, cwd, sessionFolderId: "" })}
               />
               {onDelete ? (
                 <>
-                  <span
-                    aria-hidden
-                    className="h-3 w-px shrink-0 bg-content/15"
-                  />
+                  <span aria-hidden className="h-3 w-px shrink-0 bg-content/15" />
                   <button
                     ref={menuButton}
                     type="button"
@@ -1194,16 +1087,13 @@ function AutomationEditor({
         </div>
       </div>
 
+      {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
       <div
         ref={lockOverscroll}
         id={historyAvailable ? tabPanelId : undefined}
         role={historyAvailable ? "tabpanel" : undefined}
         aria-labelledby={
-          historyAvailable
-            ? showingHistory
-              ? historyTabId
-              : settingsTabId
-            : undefined
+          historyAvailable ? (showingHistory ? historyTabId : settingsTabId) : undefined
         }
         className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
       >
@@ -1221,20 +1111,14 @@ function AutomationEditor({
                           cwd={draft.cwd}
                           onChange={updateTrigger}
                           onRemove={() =>
-                            setTriggers(
-                              draft.triggers.filter(
-                                (entry) => entry.id !== trigger.id,
-                              ),
-                            )
+                            setTriggers(draft.triggers.filter((entry) => entry.id !== trigger.id))
                           }
                         />
                       </li>
                     ))}
                   </ul>
                 ) : null}
-                {draft.triggers.length > 0 ? (
-                  <div className="border-t border-content/8" />
-                ) : null}
+                {draft.triggers.length > 0 ? <div className="border-t border-content/8" /> : null}
                 <button
                   ref={triggerButton}
                   type="button"
@@ -1273,10 +1157,9 @@ function AutomationEditor({
                 >
                   <label className="flex h-11 items-center gap-2.5 border-b border-stroke px-3 text-content/45 focus-within:text-content/70">
                     <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
-                    <span className="sr-only">
-                      {t("automations.editor.searchTriggers")}
-                    </span>
+                    <span className="sr-only">{t("automations.editor.searchTriggers")}</span>
                     <input
+                      // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
                       autoFocus
                       value={triggerQuery}
                       onChange={(event) => setTriggerQuery(event.target.value)}
@@ -1291,13 +1174,8 @@ function AutomationEditor({
                         <button
                           key={option.value}
                           ref={(node) => {
-                            if (node)
-                              triggerCategoryAnchors.current[option.value] =
-                                node;
-                            else
-                              delete triggerCategoryAnchors.current[
-                                option.value
-                              ];
+                            if (node) triggerCategoryAnchors.current[option.value] = node;
+                            else delete triggerCategoryAnchors.current[option.value];
                           }}
                           type="button"
                           role="menuitem"
@@ -1311,12 +1189,8 @@ function AutomationEditor({
                                   provider: t(option.labelKey),
                                 })
                           }
-                          onMouseEnter={() =>
-                            setTriggerCategory(ready ? option.value : null)
-                          }
-                          onFocus={() =>
-                            setTriggerCategory(ready ? option.value : null)
-                          }
+                          onMouseEnter={() => setTriggerCategory(ready ? option.value : null)}
+                          onFocus={() => setTriggerCategory(ready ? option.value : null)}
                           onClick={() => {
                             if (!ready) return;
                             setTriggerCategory(option.value);
@@ -1329,13 +1203,8 @@ function AutomationEditor({
                                 : "text-content/70 hover:bg-content/5 hover:text-content"
                           }`}
                         >
-                          <TriggerMark
-                            kind={option.value}
-                            className="size-3.5 shrink-0"
-                          />
-                          <span className="min-w-0 flex-1 truncate">
-                            {t(option.labelKey)}
-                          </span>
+                          <TriggerMark kind={option.value} className="size-3.5 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">{t(option.labelKey)}</span>
                           {ready ? (
                             <ChevronRight className="size-3.5 text-content/45" />
                           ) : (
@@ -1356,14 +1225,10 @@ function AutomationEditor({
               ) : null}
               {triggerOpen &&
               triggerCategory &&
-              triggerCategories.some(
-                (option) => option.value === triggerCategory,
-              ) &&
+              triggerCategories.some((option) => option.value === triggerCategory) &&
               triggerReady(triggerCategory) ? (
                 <Popover
-                  anchor={
-                    triggerCategoryAnchors.current[triggerCategory] ?? null
-                  }
+                  anchor={triggerCategoryAnchors.current[triggerCategory] ?? null}
                   side="right"
                   align="start"
                   gap={4}
@@ -1413,12 +1278,8 @@ function AutomationEditor({
                         values={draft.modelSettings}
                         project={draft.cwd}
                         hideSettings={controlsBeside}
-                        onChange={(harness, model) =>
-                          onChange({ ...draft, harness, model })
-                        }
-                        onSettingsChange={(modelSettings) =>
-                          update("modelSettings", modelSettings)
-                        }
+                        onChange={(harness, model) => onChange({ ...draft, harness, model })}
+                        onSettingsChange={(modelSettings) => update("modelSettings", modelSettings)}
                       />
                       {controlsBeside ? (
                         <ModelControlPills
@@ -1433,9 +1294,7 @@ function AutomationEditor({
                       {draft.harness !== "fx" ? (
                         <AccessPicker
                           value={draft.runtimeMode}
-                          onChange={(runtimeMode) =>
-                            update("runtimeMode", runtimeMode)
-                          }
+                          onChange={(runtimeMode) => update("runtimeMode", runtimeMode)}
                         />
                       ) : null}
                     </div>
@@ -1456,11 +1315,7 @@ function AutomationEditor({
                 >
                   <SettingsSelect
                     label={t("automations.editor.workingCopy")}
-                    value={
-                      draft.workspaceMode === "worktree"
-                        ? "worktree"
-                        : "current"
-                    }
+                    value={draft.workspaceMode === "worktree" ? "worktree" : "current"}
                     options={localizeOptions(WORKSPACE_OPTIONS, t)}
                     onChange={(value) =>
                       onChange({
@@ -1481,9 +1336,7 @@ function AutomationEditor({
                     value={draft.reuseSession ? "reuse" : "fresh"}
                     disabled={draft.workspaceMode === "worktree"}
                     options={localizeOptions(CONVERSATION_OPTIONS, t)}
-                    onChange={(value) =>
-                      update("reuseSession", value === "reuse")
-                    }
+                    onChange={(value) => update("reuseSession", value === "reuse")}
                   />
                 </SettingsRow>
                 <SettingsRow
@@ -1524,9 +1377,7 @@ function AutomationEditor({
                     label={t("automations.editor.missedRunGrace")}
                     value={String(draft.missedRunGraceMinutes)}
                     options={localizeOptions(GRACE_OPTIONS, t)}
-                    onChange={(value) =>
-                      update("missedRunGraceMinutes", Number(value))
-                    }
+                    onChange={(value) => update("missedRunGraceMinutes", Number(value))}
                   />
                 </SettingsRow>
               </div>
@@ -1541,18 +1392,11 @@ function AutomationEditor({
                   <span>{t("automations.runs.trigger")}</span>
                   <span>{t("automations.runs.triggered")}</span>
                   <span>{t("automations.runs.status")}</span>
-                  <span className="text-right">
-                    {t("automations.runs.duration")}
-                  </span>
+                  <span className="text-right">{t("automations.runs.duration")}</span>
                 </div>
                 <ul className="divide-y divide-content/8 border-t border-content/8">
                   {runs.slice(0, 100).map((run) => (
-                    <RunRow
-                      key={run.id}
-                      run={run}
-                      draft={draft}
-                      onOpenSession={onOpenSession}
-                    />
+                    <RunRow key={run.id} run={run} draft={draft} onOpenSession={onOpenSession} />
                   ))}
                 </ul>
               </div>
@@ -1579,20 +1423,11 @@ function PromptField({
   cwd: string;
   onChange: (value: string) => void;
 }) {
-  return (
-    <SkillPromptField
-      value={value}
-      harness={harness}
-      cwd={cwd}
-      onChange={onChange}
-    />
-  );
+  return <SkillPromptField value={value} harness={harness} cwd={cwd} onChange={onChange} />;
 }
 
 function SectionTitle({ children }: { children: ReactNode }) {
-  return (
-    <h2 className="px-1 text-[12px] font-medium text-content/50">{children}</h2>
-  );
+  return <h2 className="px-1 text-[12px] font-medium text-content/50">{children}</h2>;
 }
 
 function SettingsRow({
@@ -1609,9 +1444,7 @@ function SettingsRow({
       <span className="min-w-0">
         <span className="block text-[12px] text-content/75">{label}</span>
         {hint ? (
-          <span className="mt-0.5 block text-[11px] leading-snug text-content/40">
-            {hint}
-          </span>
+          <span className="mt-0.5 block text-[11px] leading-snug text-content/40">{hint}</span>
         ) : null}
       </span>
       <span className="shrink-0">{children}</span>
@@ -1672,9 +1505,7 @@ function PageTab({
       }`}
     >
       {label}
-      {selected ? (
-        <span className="absolute inset-x-0 bottom-0 h-0.5 bg-content" />
-      ) : null}
+      {selected ? <span className="absolute inset-x-0 bottom-0 h-0.5 bg-content" /> : null}
     </button>
   );
 }
@@ -1786,12 +1617,8 @@ const TRIGGER_EVENTS: Record<AutomationTriggerKind, readonly TriggerEvent[]> = {
     },
     { value: "issue_opened", labelKey: "automations.trigger.issueOpened" },
   ],
-  linear: [
-    { value: "issue_created", labelKey: "automations.trigger.issueCreated" },
-  ],
-  jira: [
-    { value: "issue_created", labelKey: "automations.trigger.issueAppeared" },
-  ],
+  linear: [{ value: "issue_created", labelKey: "automations.trigger.issueCreated" }],
+  jira: [{ value: "issue_created", labelKey: "automations.trigger.issueAppeared" }],
   gitlab: [
     {
       value: "merge_request_opened",
@@ -1811,13 +1638,7 @@ const TRIGGER_EVENTS: Record<AutomationTriggerKind, readonly TriggerEvent[]> = {
   ],
 };
 
-function TriggerMark({
-  kind,
-  className,
-}: {
-  kind: AutomationTriggerKind;
-  className?: string;
-}) {
+function TriggerMark({ kind, className }: { kind: AutomationTriggerKind; className?: string }) {
   if (kind === "time") {
     return <Clock className={className} strokeWidth={1.75} />;
   }
@@ -1829,10 +1650,7 @@ function triggerName(kind: AutomationTriggerKind, t: TFunction): string {
   return category ? t(category.labelKey) : kind;
 }
 
-function findTriggerEvent(
-  kind: AutomationTriggerKind,
-  value: string,
-): TriggerEvent | undefined {
+function findTriggerEvent(kind: AutomationTriggerKind, value: string): TriggerEvent | undefined {
   return TRIGGER_EVENTS[kind].find((event) => event.value === value);
 }
 
@@ -1840,8 +1658,7 @@ function triggerLabel(automation: Automation, t: TFunction): string {
   const triggers = automationTriggers(automation);
   if (triggers.length === 0) return t("automations.card.noTrigger");
   const first = triggers[0]!;
-  const event =
-    first.kind === "time" ? undefined : findTriggerEvent(first.kind, first.event);
+  const event = first.kind === "time" ? undefined : findTriggerEvent(first.kind, first.event);
   const label =
     first.kind === "time"
       ? automationScheduleLabel(first, t)
@@ -1885,27 +1702,17 @@ function TriggerRow({
     };
   }, [projectPath, push]);
   const branchOptions = branches.map((name) => ({ value: name, label: name }));
-  if (
-    trigger.branch &&
-    !branchOptions.some((option) => option.value === trigger.branch)
-  ) {
+  if (trigger.branch && !branchOptions.some((option) => option.value === trigger.branch)) {
     branchOptions.unshift({ value: trigger.branch, label: trigger.branch });
   }
   const nextAt = trigger.kind === "time" ? nextAutomationRunAt(trigger) : 0;
 
   return (
     <div className="group flex min-h-10 items-center gap-2.5 py-1">
-      <TriggerMark
-        kind={trigger.kind}
-        className="size-3.5 shrink-0 text-content/45"
-      />
+      <TriggerMark kind={trigger.kind} className="size-3.5 shrink-0 text-content/45" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-content/70">
         {trigger.kind === "time" ? (
-          <TimeTriggerSentence
-            trigger={trigger}
-            nextAt={nextAt}
-            onChange={onChange}
-          />
+          <TimeTriggerSentence trigger={trigger} nextAt={nextAt} onChange={onChange} />
         ) : (
           <EventTriggerSentence
             trigger={trigger}
@@ -1962,9 +1769,7 @@ function TimeTriggerSentence({
             label={t("automations.trigger.dayPill")}
             value={String(trigger.dayOfWeek)}
             options={dayOptions}
-            onChange={(value) =>
-              onChange({ ...trigger, dayOfWeek: Number(value) })
-            }
+            onChange={(value) => onChange({ ...trigger, dayOfWeek: Number(value) })}
           />
           <span>{t("automations.trigger.at")}</span>
         </>
@@ -1985,9 +1790,7 @@ function TimeTriggerSentence({
         />
       )}
       <span className="text-content/45">{gmtOffsetLabel()}</span>
-      <span className="ml-1 text-content/35">
-        {nextRunPreview(nextAt, t)}
-      </span>
+      <span className="ml-1 text-content/35">{nextRunPreview(nextAt, t)}</span>
     </>
   );
 }

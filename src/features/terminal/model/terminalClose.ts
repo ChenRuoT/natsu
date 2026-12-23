@@ -30,10 +30,10 @@ export async function confirmCloseTerminal(file: FilePaneTab): Promise<boolean> 
   if (running.length === 0) return true;
   const { process } = running[0];
   const label = terminalTabLabel(file);
-  return ask(
-    tNow("terminal.close.runningOne", { process, label }),
-    { title: "Natsu", kind: "warning" },
-  );
+  return ask(tNow("terminal.close.runningOne", { process, label }), {
+    title: "Natsu",
+    kind: "warning",
+  });
 }
 
 /** Confirm closing terminals that still have a foreground process. */

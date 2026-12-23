@@ -41,9 +41,7 @@ beforeEach(() => {
     if (command === "mobile_invite")
       return { url: "natsu://pair?i=x", expires: Date.now() / 1000 + 900 };
     if (command === "mobile_revoke") {
-      devices = devices.filter(
-        (device) => device.id !== (args as { deviceId: string }).deviceId,
-      );
+      devices = devices.filter((device) => device.id !== (args as { deviceId: string }).deviceId);
       return;
     }
     if (command === "mobile_cancel_invite") return;
@@ -95,9 +93,7 @@ it("asks before removing a paired phone", async () => {
   await settle();
 
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Remove Pixel"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Remove Pixel"]')!.click(),
   );
   expect(invoke).not.toHaveBeenCalledWith("mobile_revoke", expect.anything());
   await act(async () => button("Remove phone").click());

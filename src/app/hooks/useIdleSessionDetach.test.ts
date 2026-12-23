@@ -1,11 +1,5 @@
 // @vitest-environment happy-dom
-import {
-  act,
-  createElement,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { act, createElement, useState, type Dispatch, type SetStateAction } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrchestrationRun } from "../../features/orchestration/model/orchestration";
@@ -17,19 +11,10 @@ import {
 } from "../../features/sessions/data/sessionStore";
 import { useUnseenFinishedSessions } from "../../features/sessions/hooks/useUnseenFinishedSessions";
 import { liveAgentsFromSessions } from "../../features/sessions/model/liveAgents";
-import {
-  newSession,
-  type Session,
-} from "../../features/sessions/model/session";
-import {
-  newTab,
-  type WorkspaceTab,
-} from "../../features/workspace/model/layout";
+import { newSession, type Session } from "../../features/sessions/model/session";
+import { newTab, type WorkspaceTab } from "../../features/workspace/model/layout";
 import { useIdleSessionDetach } from "./useIdleSessionDetach";
-import {
-  createMono,
-  saveMonoSessionId,
-} from "../../features/monos/model/mono";
+import { createMono, saveMonoSessionId } from "../../features/monos/model/mono";
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -154,6 +139,7 @@ function mountWorkspace(initial: Partial<WorkspaceState> = {}) {
     setSessions: Dispatch<SetStateAction<Session[]>>;
   };
 
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Workspace(state: WorkspaceState) {
     const [sessions, setSessions] = useState(state.sessions);
     sessionsRef.current = sessions;
@@ -230,10 +216,7 @@ it("keeps the resident conversation mounted independently of ordinary tabs", asy
     activeSessionId: "other",
   });
   await advance();
-  expect(workspace.snapshot().sessions.map((session) => session.id)).toEqual([
-    "resident",
-    "other",
-  ]);
+  expect(workspace.snapshot().sessions.map((session) => session.id)).toEqual(["resident", "other"]);
   expect(workspace.persistSession).not.toHaveBeenCalled();
   expect(mocks.forgetHarnessSession).not.toHaveBeenCalled();
 });
@@ -244,9 +227,7 @@ describe("orchestration worker detachment", () => {
     await advance();
     workspace.finish();
     await advance();
-    expect(
-      workspace.snapshot().sessions.map((session) => session.id),
-    ).toContain("worker");
+    expect(workspace.snapshot().sessions.map((session) => session.id)).toContain("worker");
     expect(workspace.persistSession).not.toHaveBeenCalled();
     expect(mocks.forgetHarnessSession).not.toHaveBeenCalled();
 
@@ -255,27 +236,16 @@ describe("orchestration worker detachment", () => {
     expect(mocks.forgetHarnessSession).not.toHaveBeenCalled();
     await advance(1);
 
-    expect(workspace.snapshot().sessions.map((session) => session.id)).toEqual([
-      "lead",
-      "other",
-    ]);
+    expect(workspace.snapshot().sessions.map((session) => session.id)).toEqual(["lead", "other"]);
     expect(workspace.snapshot().unseenFinishedIds).toEqual(new Set(["lead"]));
     expect(
-      liveAgentsFromSessions(
-        workspace.snapshot().sessions,
-        workspace.snapshot().unseenFinishedIds,
-      ),
+      liveAgentsFromSessions(workspace.snapshot().sessions, workspace.snapshot().unseenFinishedIds),
     ).toMatchObject([{ id: "lead", done: true }]);
     expect(workspace.persistSession).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ id: "worker", busy: false }),
     );
-    expect(mocks.forgetHarnessSession).toHaveBeenCalledExactlyOnceWith(
-      "claude",
-      "worker",
-    );
-    expect(stored.get("worker")?.blocks.at(-1)?.text).toBe(
-      "The assignment is complete.",
-    );
+    expect(mocks.forgetHarnessSession).toHaveBeenCalledExactlyOnceWith("claude", "worker");
+    expect(stored.get("worker")?.blocks.at(-1)?.text).toBe("The assignment is complete.");
   });
 
   it.each(["active", "paused"] as const)(
@@ -285,21 +255,14 @@ describe("orchestration worker detachment", () => {
       workspace.finish(status);
       workspace.update({ tabs: [newTab("other")] });
       await advance();
-      expect(
-        workspace.snapshot().sessions.map((session) => session.id),
-      ).toContain("worker");
+      expect(workspace.snapshot().sessions.map((session) => session.id)).toContain("worker");
       expect(workspace.persistSession).not.toHaveBeenCalled();
       expect(mocks.forgetHarnessSession).not.toHaveBeenCalled();
 
       workspace.update({ orchestrationRuns: [run("finished")] });
       await advance();
-      expect(
-        workspace.snapshot().sessions.map((session) => session.id),
-      ).not.toContain("worker");
-      expect(mocks.forgetHarnessSession).toHaveBeenCalledExactlyOnceWith(
-        "claude",
-        "worker",
-      );
+      expect(workspace.snapshot().sessions.map((session) => session.id)).not.toContain("worker");
+      expect(mocks.forgetHarnessSession).toHaveBeenCalledExactlyOnceWith("claude", "worker");
     },
   );
 
@@ -311,13 +274,8 @@ describe("orchestration worker detachment", () => {
       workspace.finish(status);
       workspace.update({ tabs: [newTab("other")] });
       await advance(150);
-      expect(
-        workspace.snapshot().sessions.map((session) => session.id),
-      ).not.toContain("worker");
-      expect(mocks.forgetHarnessSession).toHaveBeenCalledExactlyOnceWith(
-        "claude",
-        "worker",
-      );
+      expect(workspace.snapshot().sessions.map((session) => session.id)).not.toContain("worker");
+      expect(mocks.forgetHarnessSession).toHaveBeenCalledExactlyOnceWith("claude", "worker");
     },
   );
 
@@ -337,12 +295,9 @@ describe("orchestration worker detachment", () => {
         busySessionIds: new Set(reason === "busy" ? ["lead", "worker"] : []),
       });
       if (reason === "opening") workspace.openingSessionIds.add("worker");
-      if (reason === "transferring")
-        workspace.skipForgetSessionIds.add("worker");
+      if (reason === "transferring") workspace.skipForgetSessionIds.add("worker");
       await advance();
-      expect(
-        workspace.snapshot().sessions.map((session) => session.id),
-      ).toContain("worker");
+      expect(workspace.snapshot().sessions.map((session) => session.id)).toContain("worker");
       expect(workspace.persistSession).not.toHaveBeenCalled();
       expect(mocks.forgetHarnessSession).not.toHaveBeenCalled();
     },
@@ -357,9 +312,7 @@ describe("orchestration worker detachment", () => {
     });
     workspace.finish();
     await advance();
-    expect(workspace.snapshot().unseenFinishedIds).toEqual(
-      new Set(["ordinary"]),
-    );
+    expect(workspace.snapshot().unseenFinishedIds).toEqual(new Set(["ordinary"]));
     expect(mocks.forgetHarnessSession).not.toHaveBeenCalled();
 
     workspace.update({
@@ -368,19 +321,11 @@ describe("orchestration worker detachment", () => {
     });
     await advance();
     expect(workspace.snapshot().unseenFinishedIds.size).toBe(0);
-    expect(mocks.forgetHarnessSession).not.toHaveBeenCalledWith(
-      "claude",
-      "ordinary",
-    );
+    expect(mocks.forgetHarnessSession).not.toHaveBeenCalledWith("claude", "ordinary");
     workspace.update({ tabs: [], activeSessionId: "other" });
     await advance();
-    expect(
-      workspace.snapshot().sessions.map((session) => session.id),
-    ).not.toContain("ordinary");
-    expect(mocks.forgetHarnessSession).toHaveBeenCalledWith(
-      "claude",
-      "ordinary",
-    );
+    expect(workspace.snapshot().sessions.map((session) => session.id)).not.toContain("ordinary");
+    expect(mocks.forgetHarnessSession).toHaveBeenCalledWith("claude", "ordinary");
   });
 
   it("does not retain unseen finished chats when Live Agents is disabled", async () => {
@@ -394,21 +339,24 @@ describe("orchestration worker detachment", () => {
     await advance();
     workspace.update({ liveAgentsEnabled: false });
     await advance();
-    expect(workspace.snapshot().sessions.map((session) => session.id)).toEqual([
-      "other",
-    ]);
-    expect(mocks.forgetHarnessSession).toHaveBeenCalledExactlyOnceWith(
-      "claude",
-      "ordinary",
-    );
+    expect(workspace.snapshot().sessions.map((session) => session.id)).toEqual(["other"]);
+    expect(mocks.forgetHarnessSession).toHaveBeenCalledExactlyOnceWith("claude", "ordinary");
   });
 
   it("keeps inbox discussions mounted without marking them unseen", async () => {
     const workspace = mountWorkspace({
-      sessions: [chat("inbox", {
-          inboxAsk: { key: "github:example.test:/o/r/issues/1", title: "Issue", url: "https://example.test/o/r/issues/1", provider: "github" },
+      sessions: [
+        chat("inbox", {
+          inboxAsk: {
+            key: "github:example.test:/o/r/issues/1",
+            title: "Issue",
+            url: "https://example.test/o/r/issues/1",
+            provider: "github",
+          },
           busy: true,
-        }), chat("other")],
+        }),
+        chat("other"),
+      ],
       tabs: [newTab("other")],
       orchestrationRuns: [],
       busySessionIds: new Set(["inbox"]),
@@ -416,9 +364,7 @@ describe("orchestration worker detachment", () => {
     workspace.finish();
     await advance();
     expect(workspace.snapshot().unseenFinishedIds.size).toBe(0);
-    expect(
-      workspace.snapshot().sessions.map((session) => session.id),
-    ).toContain("inbox");
+    expect(workspace.snapshot().sessions.map((session) => session.id)).toContain("inbox");
     expect(workspace.persistSession).not.toHaveBeenCalled();
     expect(mocks.forgetHarnessSession).not.toHaveBeenCalled();
   });
@@ -432,9 +378,7 @@ describe("orchestration worker detachment", () => {
       .sessions.find((session) => session.id === "worker")!;
     workspace.update({ tabs: [newTab("other")], activeSessionId: "other" });
     await advance();
-    expect(workspace.snapshot().sessions.map((session) => session.id)).toEqual([
-      "other",
-    ]);
+    expect(workspace.snapshot().sessions.map((session) => session.id)).toEqual(["other"]);
     expect(mocks.forgetHarnessSession).toHaveBeenCalledWith("claude", "worker");
     workspace.cache.clear();
 
@@ -458,8 +402,7 @@ describe("orchestration worker detachment", () => {
             });
           return worker;
         },
-        hasSession: (id) =>
-          workspace.snapshot().sessions.some((session) => session.id === id),
+        hasSession: (id) => workspace.snapshot().sessions.some((session) => session.id === id),
       },
     );
     expect(details).toEqual({
@@ -469,9 +412,7 @@ describe("orchestration worker detachment", () => {
     expect(mocks.invoke).toHaveBeenCalledWith("session_get", {
       sessionId: "worker",
     });
-    expect(
-      workspace.snapshot().sessions.find((session) => session.id === "worker"),
-    ).toMatchObject({
+    expect(workspace.snapshot().sessions.find((session) => session.id === "worker")).toMatchObject({
       busy: false,
       orchestrationLeadId: "lead",
       providerSessionId: finishedWorker.providerSessionId,
@@ -480,9 +421,7 @@ describe("orchestration worker detachment", () => {
     });
     mocks.forgetHarnessSession.mockClear();
     await advance();
-    expect(
-      workspace.snapshot().sessions.map((session) => session.id),
-    ).toContain("worker");
+    expect(workspace.snapshot().sessions.map((session) => session.id)).toContain("worker");
     expect(mocks.forgetHarnessSession).not.toHaveBeenCalled();
   });
 

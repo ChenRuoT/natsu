@@ -51,8 +51,7 @@ beforeEach(() => {
             parent: "/home",
             entries: [{ name: "code", path: "/home/me/code" }],
           };
-    if (method === "projects.open")
-      return { id: "host-project", cwd: params.cwd, name: "app" };
+    if (method === "projects.open") return { id: "host-project", cwd: params.cwd, name: "app" };
     throw new Error(`Unexpected ${method}`);
   });
   container = document.createElement("div");
@@ -125,7 +124,9 @@ it("ignores a project that finishes opening after cancellation", async () => {
   let finish!: (value: unknown) => void;
   vi.mocked(invoke).mockImplementation((command, input) => {
     if ((input as { method?: string } | undefined)?.method === "projects.open")
-      return new Promise((resolve) => { finish = resolve; });
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
     return original(command, input);
   });
   await render();

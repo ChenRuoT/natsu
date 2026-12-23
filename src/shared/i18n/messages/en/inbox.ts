@@ -15,8 +15,7 @@ export const inbox = {
   "settings.inbox.github.installationGuide": "Installation guide",
   "settings.inbox.github.checkAgain": "Check again",
 
-  "settings.inbox.gitlab.description":
-    "Merge requests from GitLab.com or a self-managed instance.",
+  "settings.inbox.gitlab.description": "Merge requests from GitLab.com or a self-managed instance.",
   "settings.inbox.gitlab.connection": "Connection",
   "settings.inbox.gitlab.connectionHelp":
     "Connect GitLab.com or a self-managed GitLab instance. Use a personal access token with API access; the token is stored locally and Disconnect deletes it.",
@@ -37,8 +36,7 @@ export const inbox = {
   "settings.inbox.azure.saving": "Saving",
   "settings.inbox.azure.connect": "Connect",
 
-  "settings.inbox.jira.description":
-    "Jira Cloud issues from the projects you pick.",
+  "settings.inbox.jira.description": "Jira Cloud issues from the projects you pick.",
   "settings.inbox.jira.checking": "Checking Jira connection…",
   "settings.inbox.jira.connectHelp":
     "Connect your Jira Cloud site using your Atlassian email and an API token without scopes. Disconnect deletes the saved credentials.",
@@ -53,11 +51,9 @@ export const inbox = {
   "settings.inbox.jira.connect": "Connect",
   "settings.inbox.jira.projects": "Projects",
   "settings.inbox.jira.refreshProjects": "Refresh projects",
-  "settings.inbox.jira.projectsHelp":
-    "Unchecked projects stay out of the inbox.",
+  "settings.inbox.jira.projectsHelp": "Unchecked projects stay out of the inbox.",
 
-  "settings.inbox.linear.description":
-    "Issues assigned to you, from the teams you pick.",
+  "settings.inbox.linear.description": "Issues assigned to you, from the teams you pick.",
   "settings.inbox.linear.apiKey": "API key",
   "settings.inbox.linear.apiKeyHelp":
     "Create a personal API key in Linear → Settings → Security & Access. Disconnect deletes it.",

@@ -9,11 +9,7 @@ export function GradientBlurBackground({
   style?: CSSProperties;
 }) {
   return (
-    <div
-      aria-hidden
-      className={`gradient-blur-background ${className}`}
-      style={style}
-    >
+    <div aria-hidden className={`gradient-blur-background ${className}`} style={style}>
       <span className="gradient-blur-background-soft" />
       <span className="gradient-blur-background-strong" />
     </div>

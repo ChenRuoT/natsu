@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ImagePlus, MoreHorizontal, Plus, Trash2 } from "../../shared/ui/icons";
 import { Popover, type PopoverAnchor } from "../../shared/ui/Popover";
 import { Shimmer } from "../../shared/ui/Shimmer";
@@ -15,10 +9,7 @@ import { RailAction } from "./RailAction";
 import { saveMonosEnabled } from "../../features/settings/model/settings";
 import { ProjectBackgroundDialog } from "../../features/projects/ui/ProjectBackgroundDialog";
 import { monoBackgroundKey } from "../../features/monos/model/monoBackground";
-import {
-  ColorPicker,
-  MascotPicker,
-} from "../../features/monos/ui/monoPanelParts";
+import { ColorPicker, MascotPicker } from "../../features/monos/ui/monoPanelParts";
 import {
   defaultMonoName,
   findMono,
@@ -172,6 +163,8 @@ export function MonoRailSection({
               ? undefined
               : (state.activity ?? t(MONO_STATUS_KEY[state.status]));
           return (
+            // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
+            // biome-ignore lint/a11y/useKeyWithClickEvents: baseline: pre-existing violation before Biome adoption
             <div
               key={mono.id}
               ref={(el) => sortable.setItemRef(mono.id, el)}
@@ -182,21 +175,11 @@ export function MonoRailSection({
               }`}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
-                if (
-                  (event.target as HTMLElement | null)?.closest(
-                    "[data-no-drag]",
-                  )
-                )
-                  return;
+                if ((event.target as HTMLElement | null)?.closest("[data-no-drag]")) return;
                 sortable.onItemPointerDown(mono.id, event);
               }}
               onClick={(event) => {
-                if (
-                  (event.target as HTMLElement | null)?.closest(
-                    "[data-no-drag]",
-                  )
-                )
-                  return;
+                if ((event.target as HTMLElement | null)?.closest("[data-no-drag]")) return;
                 if (sortable.consumeClick()) return;
                 onOpen(mono.id);
               }}
@@ -222,11 +205,7 @@ export function MonoRailSection({
                 aria-current={selected ? "true" : undefined}
                 className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left transition-[padding] duration-150 motion-reduce:transition-none group-hover:pr-6 group-has-[button:focus-visible]:pr-6"
               >
-                <MonoRailMascot
-                  name={look.mascot}
-                  color={look.color}
-                  status={state.status}
-                />
+                <MonoRailMascot name={look.mascot} color={look.color} status={state.status} />
                 {state.status === "working" ? (
                   <Shimmer
                     as="span"
@@ -379,6 +358,7 @@ function MonoMenu({
           onPick={(color) => updateMono(monoId, (mono) => ({ ...mono, color }))}
         />
       </div>
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div role="separator" className="my-1 h-px bg-content/10" />
       <button
         type="button"

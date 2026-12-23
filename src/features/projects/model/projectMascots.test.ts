@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  MASCOT_GRID,
-  PROJECT_MASCOTS,
-  mascotPath,
-  projectMascot,
-} from "./projectMascots";
+import { MASCOT_GRID, PROJECT_MASCOTS, mascotPath, projectMascot } from "./projectMascots";
 
 describe("projectMascots", () => {
   it("keeps every sprite on the shared grid", () => {
@@ -28,16 +23,12 @@ describe("projectMascots", () => {
   });
 
   it("picks the same mascot for the same project", () => {
-    expect(projectMascot("~/code/natsu")).toBe(
-      projectMascot("~/code/natsu"),
-    );
+    expect(projectMascot("~/code/natsu")).toBe(projectMascot("~/code/natsu"));
   });
 
   it("honors an explicit pick and ignores unknown names", () => {
     expect(projectMascot("alpha", "ghost").name).toBe("ghost");
-    expect(projectMascot("alpha", "nope").name).toBe(
-      projectMascot("alpha").name,
-    );
+    expect(projectMascot("alpha", "nope").name).toBe(projectMascot("alpha").name);
     expect(projectMascot("alpha", null).name).toBe(projectMascot("alpha").name);
   });
 

@@ -30,9 +30,7 @@ export function emitHarnessAvailability() {
   for (const listener of listeners) listener();
 }
 
-export function subscribeHarnessAvailability(
-  onStoreChange: () => void,
-): () => void {
+export function subscribeHarnessAvailability(onStoreChange: () => void): () => void {
   listeners.add(onStoreChange);
   return () => {
     listeners.delete(onStoreChange);

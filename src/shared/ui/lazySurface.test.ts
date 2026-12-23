@@ -41,6 +41,7 @@ function deferredSurface(label: string) {
 
 it("keeps the workspace visible during the first navigation and switches directly to the page", async () => {
   const inbox = deferredSurface("Inbox content");
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Workspace() {
     const [open, setOpen] = useState(false);
     return createElement(
@@ -48,9 +49,7 @@ it("keeps the workspace visible during the first navigation and switches directl
       null,
       createElement(
         "button",
-        {
-          onClick: () => startTransition(() => setOpen(true)),
-        },
+        { type: "button", onClick: () => startTransition(() => setOpen(true)) },
         "Inbox",
       ),
       createElement("main", { hidden: open }, "Workspace content"),
@@ -59,11 +58,7 @@ it("keeps the workspace visible during the first navigation and switches directl
   }
   await act(async () =>
     root.render(
-      createElement(
-        Suspense,
-        { fallback: "Blank loading frame" },
-        createElement(Workspace),
-      ),
+      createElement(Suspense, { fallback: "Blank loading frame" }, createElement(Workspace)),
     ),
   );
   await act(async () => container.querySelector("button")!.click());
@@ -80,6 +75,7 @@ it("keeps the workspace visible during the first navigation and switches directl
 it("uses the most recent destination when another page is clicked before the first finishes", async () => {
   const inbox = deferredSurface("Inbox content");
   const notes = deferredSurface("Notes content");
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Workspace() {
     const [page, setPage] = useState("workspace");
     return createElement(
@@ -89,28 +85,21 @@ it("uses the most recent destination when another page is clicked before the fir
         createElement(
           "button",
           {
+            type: "button",
             key: destination,
             onClick: () => startTransition(() => setPage(destination)),
           },
           destination,
         ),
       ),
-      createElement(
-        "main",
-        { hidden: page !== "workspace" },
-        "Workspace content",
-      ),
+      createElement("main", { hidden: page !== "workspace" }, "Workspace content"),
       page === "inbox" ? createElement(inbox.Surface) : null,
       page === "notes" ? createElement(notes.Surface) : null,
     );
   }
   await act(async () =>
     root.render(
-      createElement(
-        Suspense,
-        { fallback: "Blank loading frame" },
-        createElement(Workspace),
-      ),
+      createElement(Suspense, { fallback: "Blank loading frame" }, createElement(Workspace)),
     ),
   );
   const buttons = container.querySelectorAll("button");
@@ -135,9 +124,7 @@ it("shares one import between warmup and the first render", async () => {
   inbox.finish();
   await first;
   await act(async () =>
-    root.render(
-      createElement(Suspense, { fallback: null }, createElement(inbox.Surface)),
-    ),
+    root.render(createElement(Suspense, { fallback: null }, createElement(inbox.Surface))),
   );
   expect(inbox.load).toHaveBeenCalledOnce();
   expect(container.textContent).toBe("Inbox content");
@@ -166,26 +153,25 @@ it("renders a prefetched surface synchronously on its first mount", async () => 
 });
 
 it("retains a cold surface's state after loading and parent updates", async () => {
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Counter({ label }: { label: string }) {
     const [count, setCount] = useState(0);
     return createElement(
       "button",
-      { onClick: () => setCount((current) => current + 1) },
+      { type: "button", onClick: () => setCount((current) => current + 1) },
       `${label}: ${count}`,
     );
   }
   const Surface = lazySurface(async () => ({ default: Counter }));
-  await act(async () =>
-    root.render(createElement(Surface, { label: "First" })),
-  );
+  await act(async () => root.render(createElement(Surface, { label: "First" })));
   act(() => container.querySelector("button")!.click());
   act(() => root.render(createElement(Surface, { label: "Second" })));
   expect(container.textContent).toBe("Second: 1");
 });
 
 it("shares a cold import and publishes readiness to every mounted surface", async () => {
-  const Component = ({ label }: { label: string }) =>
-    createElement("main", null, label);
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
+  const Component = ({ label }: { label: string }) => createElement("main", null, label);
   let finish!: (module: { default: typeof Component }) => void;
   const pending = new Promise<{ default: typeof Component }>((resolve) => {
     finish = resolve;
@@ -210,10 +196,8 @@ it("shares a cold import and publishes readiness to every mounted surface", asyn
 });
 
 it("reports a cold import failure to the surrounding error boundary", async () => {
-  class Boundary extends Component<
-    { children?: ReactNode },
-    { failed: boolean }
-  > {
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
+  class Boundary extends Component<{ children?: ReactNode }, { failed: boolean }> {
     state = { failed: false };
     static getDerivedStateFromError() {
       return { failed: true };
@@ -227,9 +211,7 @@ it("reports a cold import failure to the surrounding error boundary", async () =
     throw new Error("Cold import failed");
   });
   try {
-    await act(async () =>
-      root.render(createElement(Boundary, null, createElement(Surface))),
-    );
+    await act(async () => root.render(createElement(Boundary, null, createElement(Surface))));
     expect(container.textContent).toBe("Load failed");
   } finally {
     logged.mockRestore();

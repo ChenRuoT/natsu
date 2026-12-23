@@ -33,10 +33,7 @@ export function UsageLimitAccountPicker({
   const t = useT();
   const snapshot = useSyncExternalStore(
     subscribeProviderAccounts,
-    () =>
-      supportsProviderAccounts(harness)
-        ? JSON.stringify(providerAccounts(harness))
-        : "[]",
+    () => (supportsProviderAccounts(harness) ? JSON.stringify(providerAccounts(harness)) : "[]"),
     () => "[]",
   );
   const accounts = (JSON.parse(snapshot) as ProviderAccount[]).filter(
@@ -59,9 +56,7 @@ export function UsageLimitAccountPicker({
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const direction = event.key === "ArrowDown" ? 1 : -1;
-      setActive(
-        (index) => (index + direction + accounts.length) % accounts.length,
-      );
+      setActive((index) => (index + direction + accounts.length) % accounts.length);
     } else if (event.key === "Home" || event.key === "End") {
       event.preventDefault();
       setActive(event.key === "Home" ? 0 : accounts.length - 1);
@@ -139,10 +134,7 @@ export function UsageLimitAccountPicker({
               onClick={() => pick(account)}
               className={`flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] ${index === active ? "bg-selection" : "hover:bg-content/5"}`}
             >
-              <HarnessIcon
-                harness={harness}
-                className="size-3.5 shrink-0 text-content/55"
-              />
+              <HarnessIcon harness={harness} className="size-3.5 shrink-0 text-content/55" />
               <span className="min-w-0 flex-1 truncate">{account.label}</span>
             </button>
           ))}

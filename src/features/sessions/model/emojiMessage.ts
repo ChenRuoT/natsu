@@ -3,10 +3,7 @@ const MAX_EMOJI = 3;
 const PICTURE = String.raw`\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?`;
 /** One emoji: a flag, a keycap, or pictures joined into one (a family). */
 const EMOJI = String.raw`\p{Regional_Indicator}{2}|[#*0-9]️?⃣|${PICTURE}(?:‍${PICTURE})*`;
-const EMOJI_ONLY = new RegExp(
-  String.raw`^\s*(?:(?:${EMOJI})\s*){1,${MAX_EMOJI}}$`,
-  "u",
-);
+const EMOJI_ONLY = new RegExp(String.raw`^\s*(?:(?:${EMOJI})\s*){1,${MAX_EMOJI}}$`, "u");
 const ONE_EMOJI = new RegExp(String.raw`^\s*(?:${EMOJI})\s*$`, "u");
 
 /** True when a message is just a few emoji, which read as a reaction. */

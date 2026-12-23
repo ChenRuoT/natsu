@@ -25,8 +25,7 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "workspace.surfaceTabs.terminalTooltip": "{name} — {cwd}",
   "workspace.surfaceTabs.problems.one": "{title} — {count} 个问题",
   "workspace.surfaceTabs.problems.other": "{title} — {count} 个问题",
-  "workspace.surfaceTabs.openDefaultFailed":
-    "无法用默认应用打开此文件：{error}",
+  "workspace.surfaceTabs.openDefaultFailed": "无法用默认应用打开此文件：{error}",
   "workspace.surfaceTabs.fileActionFailed": "无法完成文件操作：{error}",
   "workspace.surfaceTabs.dragReorder": "拖动以调整窗格顺序",
   "workspace.surfaceTabs.unsavedChanges": "未保存的更改",
@@ -53,8 +52,7 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "workspace.workspacePicker.identityTitle": "工作区：{label}",
   "workspace.workspacePicker.identityAria": "工作区 {label}",
   "workspace.workspacePicker.newWorktree": "新建工作树",
-  "workspace.workspacePicker.buttonTitleShortcut":
-    "工作区：{label}（{shortcut}）",
+  "workspace.workspacePicker.buttonTitleShortcut": "工作区：{label}（{shortcut}）",
   "workspace.workspacePicker.heading": "工作区",
   "workspace.workspacePicker.existingWorktree": "已有工作树…",
   "workspace.workspacePicker.worktreeSettingsTitle": "打开工作树设置",
@@ -83,12 +81,10 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "quickComposer.composer.projectTitle": "项目（⌘P）",
   "quickComposer.composer.noProject": "没有项目",
   "quickComposer.composer.attachments": "附件",
-  "quickComposer.composer.promptPlaceholder":
-    "在 {project} 中开始 {harness} 会话…",
+  "quickComposer.composer.promptPlaceholder": "在 {project} 中开始 {harness} 会话…",
   "quickComposer.composer.openProjectFirst": "请先在 Natsu 中打开项目",
   "quickComposer.composer.promptLabel": "提示词",
-  "quickComposer.composer.attachmentsUnsupported":
-    "请选择支持附件的提供方，或移除已添加的文件。",
+  "quickComposer.composer.attachmentsUnsupported": "请选择支持附件的提供方，或移除已添加的文件。",
   "quickComposer.composer.addAttachment": "添加附件",
   "quickComposer.composer.attachTitle": "添加文件或截取屏幕截图",
   "quickComposer.composer.attachUnsupportedTitle": "此提供方不支持附件",
@@ -118,8 +114,7 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "quickComposer.permissions.supervisedLabel": "逐项确认",
   "quickComposer.permissions.supervisedHint": "执行命令和修改文件前先询问。",
   "quickComposer.permissions.autoAcceptEditsLabel": "自动接受编辑",
-  "quickComposer.permissions.autoAcceptEditsHint":
-    "自动批准编辑，执行其他操作前先询问。",
+  "quickComposer.permissions.autoAcceptEditsHint": "自动批准编辑，执行其他操作前先询问。",
   "quickComposer.permissions.autoLabel": "自动",
   "quickComposer.permissions.autoHint": "由 AI 审查员批准或拒绝操作。",
   "quickComposer.permissions.fullAccessLabel": "完全访问",
@@ -147,13 +142,11 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "quickComposer.gitPopup.close": "关闭",
   "quickComposer.attachments.couldNotAttach": "无法添加 {name}。",
   "quickComposer.attachments.maxFiles": "最多可添加 {count} 个文件。",
-  "quickComposer.workspace.worktreeGone":
-    "此工作树已不可用，请选择其他工作副本。",
+  "quickComposer.workspace.worktreeGone": "此工作树已不可用，请选择其他工作副本。",
   "notes.notesView.filter": "筛选笔记",
   "notes.notesView.newNote": "新建笔记",
   "notes.notesView.noMatching": "没有匹配的笔记",
-  "notes.notesView.empty":
-    "还没有笔记。可以从对话记录中保存一轮回复，或在此处新建。",
+  "notes.notesView.empty": "还没有笔记。可以从对话记录中保存一轮回复，或在此处新建。",
   "notes.notesView.resizeList": "调整笔记列表宽度",
   "notes.notesView.notesLabel": "笔记",
   "notes.notesView.selectNote": "选择一条笔记",
@@ -180,8 +173,7 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "notes.miniCard.note": "笔记",
   "notes.miniCard.remove": "移除",
   "notes.miniCard.removeNote": "移除笔记 {title}",
-  "notes.noteImages.unsupportedImage":
-    "请拖入 PNG、JPG、GIF、WebP 或 SVG 图片。",
+  "notes.noteImages.unsupportedImage": "请拖入 PNG、JPG、GIF、WebP 或 SVG 图片。",
   "notes.noteImages.noneAdded": "拖入的图片均无法添加到笔记中。",
   "search.searchView.scopeAll": "全部",
   "search.searchView.scopeConversations": "会话",
@@ -194,11 +186,9 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "search.searchView.emptyHint": "查找文件、会话、消息和项目。",
   "search.searchView.resultsLabel": "搜索结果",
   "terminal.gridGames.pacmanLabel": "吃豆人",
-  "terminal.gridGames.pacmanPlayLabel":
-    "吃豆人。方向键或 WASD 移动，按 Esc 释放控制。",
+  "terminal.gridGames.pacmanPlayLabel": "吃豆人。方向键或 WASD 移动，按 Esc 释放控制。",
   "terminal.gridGames.snakeLabel": "贪吃蛇",
-  "terminal.gridGames.snakePlayLabel":
-    "贪吃蛇。方向键或 WASD 移动，按 Esc 释放控制。",
+  "terminal.gridGames.snakePlayLabel": "贪吃蛇。方向键或 WASD 移动，按 Esc 释放控制。",
   "terminal.gridBackground.score": "得分 {score}",
   "terminal.gridBackground.gameOver": "游戏结束",
   "terminal.gridBackground.release": "释放",
@@ -206,10 +196,8 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "terminal.gridBackground.modeLow": "低",
   "terminal.gridBackground.modeMid": "中",
   "terminal.gridBackground.modeHard": "高",
-  "terminal.close.runningOne":
-    "“{process}” 仍在 {label} 中运行。仍要关闭此终端吗？",
-  "terminal.close.runningMany":
-    "以下终端仍在运行：\n{lines}\n\n仍要关闭它们吗？",
+  "terminal.close.runningOne": "“{process}” 仍在 {label} 中运行。仍要关闭此终端吗？",
+  "terminal.close.runningMany": "以下终端仍在运行：\n{lines}\n\n仍要关闭它们吗？",
   "terminal.dock.sideBottom": "停靠在底部",
   "terminal.dock.sideTop": "停靠在顶部",
   "terminal.dock.sideLeft": "停靠在左侧",

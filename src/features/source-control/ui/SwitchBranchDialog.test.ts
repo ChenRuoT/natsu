@@ -42,27 +42,19 @@ it("lets the switch dialog cancel generation and ignores its late result", async
     );
 
     await act(async () => {
-      document
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Generate commit message"]',
-        )!
-        .click();
+      document.querySelector<HTMLButtonElement>('[aria-label="Generate commit message"]')!.click();
     });
     const signal = vi.mocked(generateCommitMessage).mock.calls[0]?.[2];
     expect(signal?.aborted).toBe(false);
 
     await act(async () => {
       document
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Cancel commit message generation"]',
-        )!
+        .querySelector<HTMLButtonElement>('[aria-label="Cancel commit message generation"]')!
         .click();
     });
     expect(signal?.aborted).toBe(true);
     expect(
-      document.querySelector<HTMLButtonElement>(
-        '[aria-label="Generate commit message"]',
-      )?.disabled,
+      document.querySelector<HTMLButtonElement>('[aria-label="Generate commit message"]')?.disabled,
     ).toBe(false);
 
     await act(async () => resolveGeneration("Late message"));

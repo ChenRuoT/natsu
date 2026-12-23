@@ -75,12 +75,12 @@ describe("mentionTokenAt", () => {
 
 describe("replaceMentionToken", () => {
   it("inserts @label and a trailing space", () => {
-    expect(
-      replaceMentionToken("@Comp", { start: 0, end: 5, query: "Comp" }, "Composer.tsx"),
-    ).toBe("@Composer.tsx ");
-    expect(
-      replaceMentionToken("x @a y", { start: 2, end: 4, query: "a" }, "App.tsx"),
-    ).toBe("x @App.tsx y");
+    expect(replaceMentionToken("@Comp", { start: 0, end: 5, query: "Comp" }, "Composer.tsx")).toBe(
+      "@Composer.tsx ",
+    );
+    expect(replaceMentionToken("x @a y", { start: 2, end: 4, query: "a" }, "App.tsx")).toBe(
+      "x @App.tsx y",
+    );
   });
 });
 
@@ -188,9 +188,7 @@ describe("buildMentionIndex", () => {
       relative: "My Photos/cat.png",
     };
     const photos = buildMentionIndex([cat]);
-    const folder = [...photos.labels.values()].find(
-      (file) => file.relative === "My Photos",
-    );
+    const folder = [...photos.labels.values()].find((file) => file.relative === "My Photos");
     expect(folder).toMatchObject({ isDir: true, relative: "My Photos" });
     expect(mentionLabel(folder!, photos)).toBe("My-Photos");
     expect(mentionLabel(cat, photos)).toBe("cat.png");
@@ -225,10 +223,7 @@ describe("fileMentionParts", () => {
 
   it("includes an editor line location in the highlighted mention", () => {
     expect(
-      fileMentionParts(
-        "@apps/web/src/App.tsx (lines 115-123)\n\nwhat is this?",
-        index.labels,
-      ),
+      fileMentionParts("@apps/web/src/App.tsx (lines 115-123)\n\nwhat is this?", index.labels),
     ).toEqual([
       {
         text: "@apps/web/src/App.tsx (lines 115-123)",
@@ -236,9 +231,7 @@ describe("fileMentionParts", () => {
       },
       { text: "\n\nwhat is this?" },
     ]);
-    expect(
-      fileMentionParts("check @Composer.tsx (line 7)", index.labels),
-    ).toEqual([
+    expect(fileMentionParts("check @Composer.tsx (line 7)", index.labels)).toEqual([
       { text: "check " },
       { text: "@Composer.tsx (line 7)", file: files[2] },
     ]);
@@ -261,12 +254,10 @@ describe("fileMentionParts", () => {
   it("ignores file mentions inside Markdown blockquotes", () => {
     const text = "@Composer.tsx\n> @apps/web/src/App.tsx";
     expect(mentionTokenAt(text, text.indexOf("@apps/web") + 4)).toBeNull();
-    expect(
-      fileMentionsInText(text, index.labels).map((hit) => hit.label),
-    ).toEqual(["Composer.tsx"]);
-    expect(
-      fileMentionParts(text, index.labels).filter((part) => part.file),
-    ).toHaveLength(1);
+    expect(fileMentionsInText(text, index.labels).map((hit) => hit.label)).toEqual([
+      "Composer.tsx",
+    ]);
+    expect(fileMentionParts(text, index.labels).filter((part) => part.file)).toHaveLength(1);
   });
 });
 
@@ -284,10 +275,7 @@ describe("fileMentionsInText", () => {
       "@Composer.tsx and @apps/web/src/App.tsx and @Composer.tsx",
       index.labels,
     );
-    expect(hits.map((hit) => hit.label)).toEqual([
-      "Composer.tsx",
-      "apps/web/src/App.tsx",
-    ]);
+    expect(hits.map((hit) => hit.label)).toEqual(["Composer.tsx", "apps/web/src/App.tsx"]);
   });
 });
 
@@ -377,9 +365,7 @@ describe("withMentionDirectories", () => {
         relative: "My Photos/cat.png",
       },
     ]);
-    expect(entries.some((file) => file.relative === "My Photos" && file.isDir)).toBe(
-      true,
-    );
+    expect(entries.some((file) => file.relative === "My Photos" && file.isDir)).toBe(true);
   });
 
   it("rebuilds folder paths on Windows separators", () => {
@@ -411,10 +397,7 @@ describe("applyFileMentionsToTurn", () => {
   });
 
   it("does not invent a path from a token that is not in the index", async () => {
-    const out = await applyFileMentionsToTurn(
-      "look at @notes/read-me.md~2",
-      "/p",
-    );
+    const out = await applyFileMentionsToTurn("look at @notes/read-me.md~2", "/p");
     expect(out).toBe("look at @notes/read-me.md~2");
   });
 });

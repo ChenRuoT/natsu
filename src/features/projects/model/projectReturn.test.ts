@@ -86,9 +86,7 @@ describe("project return memory", () => {
       ["/beta", "b2"],
     ]);
     state.sessions[1].cwd = "/gamma";
-    expect([...reconcileProjectReturn({ ...state, memory })]).toEqual([
-      ["/beta", "b2"],
-    ]);
+    expect([...reconcileProjectReturn({ ...state, memory })]).toEqual([["/beta", "b2"]]);
     expect(memory.size).toBe(3);
   });
 
@@ -106,9 +104,11 @@ describe("project return memory", () => {
       tabs,
       activeTabId: tab.id,
     });
-    expect(
-      planProjectReturn({ ...state, tabs, memory, projectPath: "/gamma" }),
-    ).toEqual({ action: "activate", tabId: tab.id, paneId: "editor" });
+    expect(planProjectReturn({ ...state, tabs, memory, projectPath: "/gamma" })).toEqual({
+      action: "activate",
+      tabId: tab.id,
+      paneId: "editor",
+    });
     expect(tab.focusedId).toBe("editor");
   });
 
@@ -117,12 +117,14 @@ describe("project return memory", () => {
     state.sessions[1].cwd = "C:/Work/Alpha/";
     const memory = reconcileProjectReturn({ ...state, activeTabId: "tab-a2" });
     expect(memory.get("c:/work/alpha")).toBe("a2");
-    expect(
-      planProjectReturn({ ...state, memory, projectPath: "c:\\work\\ALPHA" }),
-    ).toEqual({ action: "activate", tabId: "tab-a2", paneId: "a2" });
-    expect(
-      planProjectReturn({ ...state, memory, projectPath: "/elsewhere/Alpha" }),
-    ).toEqual({ action: "create" });
+    expect(planProjectReturn({ ...state, memory, projectPath: "c:\\work\\ALPHA" })).toEqual({
+      action: "activate",
+      tabId: "tab-a2",
+      paneId: "a2",
+    });
+    expect(planProjectReturn({ ...state, memory, projectPath: "/elsewhere/Alpha" })).toEqual({
+      action: "create",
+    });
   });
 
   it("validates the result of actual session removal and preserves close replacement", () => {
@@ -138,9 +140,11 @@ describe("project return memory", () => {
       createReplacement: (seed) => chat("replacement", seed?.cwd ?? "/alpha"),
     });
     const next = reconcileProjectReturn({ ...removed, memory });
-    expect(
-      planProjectReturn({ ...removed, memory: next, projectPath: "/alpha" }),
-    ).toEqual({ action: "activate", tabId: "tab-a1", paneId: "a1" });
+    expect(planProjectReturn({ ...removed, memory: next, projectPath: "/alpha" })).toEqual({
+      action: "activate",
+      tabId: "tab-a1",
+      paneId: "a1",
+    });
     const activeRemoved = removeSessionFromWorkspace({
       ...state,
       activeTabId: "tab-a2",
@@ -148,9 +152,7 @@ describe("project return memory", () => {
       scope: "project",
       createReplacement: (seed) => chat("replacement", seed?.cwd ?? "/alpha"),
     });
-    expect(
-      reconcileProjectReturn({ ...activeRemoved, memory }).get("/alpha"),
-    ).toBe("a1");
+    expect(reconcileProjectReturn({ ...activeRemoved, memory }).get("/alpha")).toBe("a1");
   });
 
   it("returns to the focused session after actual pane placement", () => {
@@ -183,9 +185,7 @@ describe("project return memory", () => {
       projectPath: "/alpha",
     });
     expect(decision).toEqual({ action: "activate", tabId: "tab-a1", paneId: "a2" });
-    expect(placed.tabs.find((tab) => tab.id === "tab-a1")?.focusedId).toBe(
-      "a2",
-    );
+    expect(placed.tabs.find((tab) => tab.id === "tab-a1")?.focusedId).toBe("a2");
   });
 
   it("drops a removed project's choice rather than reopening it", () => {
@@ -197,16 +197,14 @@ describe("project return memory", () => {
     };
     const next = reconcileProjectReturn({ ...remaining, memory });
     expect(next.has("/alpha")).toBe(false);
-    expect(
-      planProjectReturn({ ...remaining, memory: next, projectPath: "/alpha" }),
-    ).toEqual({ action: "create" });
+    expect(planProjectReturn({ ...remaining, memory: next, projectPath: "/alpha" })).toEqual({
+      action: "create",
+    });
   });
 
   it("does not record a missing active tab or a projectless tab", () => {
     const state = workspace();
-    expect(reconcileProjectReturn({ ...state, activeTabId: "missing" })).toBe(
-      state.memory,
-    );
+    expect(reconcileProjectReturn({ ...state, activeTabId: "missing" })).toBe(state.memory);
     state.sessions[3].cwd = "~";
     expect(reconcileProjectReturn(state)).toBe(state.memory);
   });
@@ -224,15 +222,17 @@ describe("project selection", () => {
   });
 
   it("keeps the focused project", () => {
-    expect(
-      planProjectReturn({ ...workspace(), projectPath: "/beta/" }),
-    ).toEqual({ action: "keep" });
+    expect(planProjectReturn({ ...workspace(), projectPath: "/beta/" })).toEqual({
+      action: "keep",
+    });
   });
 
   it("selects the first destination tab without a remembered choice", () => {
-    expect(
-      planProjectReturn({ ...workspace(), projectPath: "/alpha" }),
-    ).toEqual({ action: "activate", tabId: "tab-a1", paneId: "a1" });
+    expect(planProjectReturn({ ...workspace(), projectPath: "/alpha" })).toEqual({
+      action: "activate",
+      tabId: "tab-a1",
+      paneId: "a1",
+    });
   });
 
   it("prefers an existing destination over a blank source", () => {
@@ -291,9 +291,9 @@ describe("project selection", () => {
   });
 
   it("creates a session when no destination exists and the current chat is not blank", () => {
-    expect(
-      planProjectReturn({ ...workspace(), projectPath: "/gamma" }),
-    ).toEqual({ action: "create" });
+    expect(planProjectReturn({ ...workspace(), projectPath: "/gamma" })).toEqual({
+      action: "create",
+    });
   });
 
   it("keeps a focused Beta session in an Alpha-first split", () => {

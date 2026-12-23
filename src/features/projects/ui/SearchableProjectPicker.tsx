@@ -1,17 +1,8 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTabGroupLogos } from "../hooks/useTabGroupLogos";
 import { useProjectAppearance } from "../hooks/useProjectAppearance";
 import { basename } from "../../../platform/tauri/fs";
-import {
-  prettyParent,
-  projectKey,
-  projectName,
-} from "../../../shared/lib/paths";
+import { prettyParent, projectKey, projectName } from "../../../shared/lib/paths";
 import {
   looksLikeProject,
   projectRailItems,
@@ -65,12 +56,7 @@ type Props = {
   onSelectProject: (path: string) => void;
   onOpenProject?: () => void;
   /** Opens the project's context menu; the search input receives focus back. */
-  onProjectContextMenu?: (
-    path: string,
-    x: number,
-    y: number,
-    trigger: HTMLElement | null,
-  ) => void;
+  onProjectContextMenu?: (path: string, x: number, y: number, trigger: HTMLElement | null) => void;
   /** Keeps the dropdown open while the project's context menu or its dialogs show. */
   projectMenuActive?: boolean;
   /** Lists Monos first, for the compact rail where they have no row of their own. */
@@ -96,8 +82,7 @@ export function SearchableProjectPicker({
   const t = useT();
   const [open, setOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
-  const { groupLabels, groupColors, groupCustomColors, groupMascots } =
-    useProjectAppearance();
+  const { groupLabels, groupColors, groupCustomColors, groupMascots } = useProjectAppearance();
   const groupLogos = useTabGroupLogos();
   const inProject = looksLikeProject(cwd);
   const seed = projectName(cwd);
@@ -120,9 +105,7 @@ export function SearchableProjectPicker({
   return (
     <div
       ref={pickerRef}
-      className={`relative flex h-full min-w-0 items-center${
-        className ? ` ${className}` : ""
-      }`}
+      className={`relative flex h-full min-w-0 items-center${className ? ` ${className}` : ""}`}
     >
       <button
         type="button"
@@ -136,15 +119,9 @@ export function SearchableProjectPicker({
                 : undefined
         }
         // The compact rail draws its own instant tooltip from these.
-        data-rail-tip={
-          compact
-            ? (activeMono?.name ?? (inProject ? label : action))
-            : undefined
-        }
+        data-rail-tip={compact ? (activeMono?.name ?? (inProject ? label : action)) : undefined}
         data-rail-tip-detail={
-          compact && activeMono
-            ? t(MONO_STATUS_LABEL_KEY[activeMono.status ?? "idle"])
-            : undefined
+          compact && activeMono ? t(MONO_STATUS_LABEL_KEY[activeMono.status ?? "idle"]) : undefined
         }
         aria-label={
           activeMono
@@ -238,8 +215,7 @@ export function pickerProjects(
 ): RecentProject[] {
   const railProjects = projectRailItems(recents, railCwd ?? cwd);
   const projects =
-    looksLikeProject(cwd) &&
-    !railProjects.some((item) => sameProjectPath(item.path, cwd))
+    looksLikeProject(cwd) && !railProjects.some((item) => sameProjectPath(item.path, cwd))
       ? [{ path: cwd, openedAt: 0 }, ...railProjects]
       : railProjects;
   return [
@@ -250,11 +226,7 @@ export function pickerProjects(
 
 type ProjectPickerPopoverProps = Pick<
   Props,
-  | "onSelectProject"
-  | "onOpenProject"
-  | "onProjectContextMenu"
-  | "projectMenuActive"
-  | "monos"
+  "onSelectProject" | "onOpenProject" | "onProjectContextMenu" | "projectMenuActive" | "monos"
 > & {
   anchor: PopoverAnchor;
   projects: readonly RecentProject[];
@@ -284,21 +256,17 @@ export function ProjectPickerPopover({
 }: ProjectPickerPopoverProps) {
   const t = useT();
   const label = labelProp ?? t("projects.projectPicker.label");
-  const emptyMessage =
-    emptyMessageProp ?? t("projects.projectPicker.noProjectsFound");
+  const emptyMessage = emptyMessageProp ?? t("projects.projectPicker.noProjectsFound");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const { groupLabels, groupColors, groupCustomColors, groupMascots } =
-    useProjectAppearance();
+  const { groupLabels, groupColors, groupCustomColors, groupMascots } = useProjectAppearance();
   const groupLogos = useTabGroupLogos();
   const activeMono = monos?.items.find((mono) => mono.id === monos.activeId);
   // With a Mono open, no project is current: each one is a way back.
   const isCurrent = (path: string) =>
-    !activeMono &&
-    currentProject != null &&
-    sameProjectPath(path, currentProject);
+    !activeMono && currentProject != null && sameProjectPath(path, currentProject);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filteredMonos = (monos?.items ?? []).filter((mono) =>
     mono.name.toLocaleLowerCase().includes(normalizedQuery),
@@ -311,9 +279,7 @@ export function ProjectPickerPopover({
           groupLabels,
           basename(item.path) || projectName(item.path),
         );
-        return `${itemLabel}\n${item.path}`
-          .toLocaleLowerCase()
-          .includes(normalizedQuery);
+        return `${itemLabel}\n${item.path}`.toLocaleLowerCase().includes(normalizedQuery);
       })
     : projects;
 
@@ -355,20 +321,13 @@ export function ProjectPickerPopover({
     ) {
       // A Tab-focused row opens its own menu; the search input opens the highlighted one.
       const index =
-        target instanceof HTMLInputElement
-          ? active
-          : Array.prototype.indexOf.call(rows, target);
+        target instanceof HTMLInputElement ? active : Array.prototype.indexOf.call(rows, target);
       const project = filteredProjects[index - filteredMonos.length];
       const row = rows[index];
       if (!project || !row) return;
       event.preventDefault();
       const rect = row.getBoundingClientRect();
-      onProjectContextMenu(
-        project.path,
-        rect.left,
-        rect.bottom,
-        searchRef.current,
-      );
+      onProjectContextMenu(project.path, rect.left, rect.bottom, searchRef.current);
       return;
     }
     if (!(target instanceof HTMLInputElement)) return;
@@ -408,9 +367,7 @@ export function ProjectPickerPopover({
     >
       <label className="flex h-11 shrink-0 items-center gap-2.5 border-b border-stroke px-3 text-content/45 focus-within:text-content/70">
         <Search className="size-4 shrink-0" strokeWidth={1.75} />
-        <span className="sr-only">
-          {t("projects.projectPicker.searchProjectsSrLabel")}
-        </span>
+        <span className="sr-only">{t("projects.projectPicker.searchProjectsSrLabel")}</span>
         <input
           ref={searchRef}
           value={query}
@@ -426,10 +383,7 @@ export function ProjectPickerPopover({
           className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35"
         />
       </label>
-      <div
-        ref={listRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1.5"
-      >
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1.5">
         {filteredMonos.map((mono, index) => (
           <button
             key={`mono:${mono.id}`}
@@ -448,17 +402,10 @@ export function ProjectPickerPopover({
               {mono.id === monos?.activeId ? (
                 <Check className="size-3.5" strokeWidth={2} />
               ) : (
-                <PixelMascot
-                  name={mono.mascot}
-                  color={mono.color}
-                  still
-                  className="size-4"
-                />
+                <PixelMascot name={mono.mascot} color={mono.color} still className="size-4" />
               )}
             </span>
-            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
-              {mono.name}
-            </span>
+            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{mono.name}</span>
             <span className="shrink-0 text-[11px] text-content/40">
               {t("projects.projectPicker.monoBadge")}
             </span>
@@ -537,9 +484,7 @@ export function ProjectPickerPopover({
             );
           })
         ) : filteredMonos.length ? null : (
-          <p className="px-2.5 py-5 text-center text-[12px] text-content/45">
-            {emptyMessage}
-          </p>
+          <p className="px-2.5 py-5 text-center text-[12px] text-content/45">{emptyMessage}</p>
         )}
       </div>
       {onOpenProject || monos?.onCreate ? (

@@ -58,6 +58,7 @@ function Rects({ rects }: { rects: readonly PixelRect[] }) {
   return (
     <>
       {rects.map(({ x, y, w, h, fill }, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
         <rect key={i} x={x} y={y} width={w} height={h} fill={fill} />
       ))}
     </>
@@ -108,11 +109,7 @@ function PixelArt({
 
   return (
     <>
-      <g
-        className={
-          working ? "pixel-hop" : still || waiting ? undefined : "pixel-bob"
-        }
-      >
+      <g className={working ? "pixel-hop" : still || waiting ? undefined : "pixel-bob"}>
         {talk ? (
           <>
             <g className="pixel-frame-a">

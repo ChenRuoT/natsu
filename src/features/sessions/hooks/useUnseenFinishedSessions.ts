@@ -11,19 +11,14 @@ export function useUnseenFinishedSessions(
   const busyForDoneRef = useRef(busySessionIds);
   const focusedForDoneRef = useRef(activeSessionId);
   const unseenFinishedRef = useRef<Set<string>>(new Set());
-  if (
-    busyForDoneRef.current !== busySessionIds ||
-    focusedForDoneRef.current !== activeSessionId
-  ) {
+  if (busyForDoneRef.current !== busySessionIds || focusedForDoneRef.current !== activeSessionId) {
     unseenFinishedRef.current = nextUnseenFinishedSessions({
       previousBusyIds: busyForDoneRef.current,
       busyIds: busySessionIds,
       previousUnseenIds: unseenFinishedRef.current,
       focusedSessionId: activeSessionId,
       untrackedIds: new Set(
-        sessions
-          .filter((session) => !isLiveAgentSession(session))
-          .map((session) => session.id),
+        sessions.filter((session) => !isLiveAgentSession(session)).map((session) => session.id),
       ),
     });
     busyForDoneRef.current = busySessionIds;

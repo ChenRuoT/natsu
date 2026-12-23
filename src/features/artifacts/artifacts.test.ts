@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newSession } from "../sessions/model/session";
-import {
-  artifactCards,
-  recordArtifactCard,
-  removeArtifactCard,
-} from "./artifacts";
+import { artifactCards, recordArtifactCard, removeArtifactCard } from "./artifacts";
 
 describe("document references", () => {
   it("deduplicates retries and revisions within the original turn", () => {
@@ -23,9 +19,7 @@ describe("document references", () => {
       ...card,
       summary: "Revised",
     });
-    expect(artifactCards(retry.blocks)).toEqual([
-      { ...card, summary: "Revised" },
-    ]);
+    expect(artifactCards(retry.blocks)).toEqual([{ ...card, summary: "Revised" }]);
     expect(retry.blocks[1].artifactCards).toBeUndefined();
     expect(session.blocks[0].artifactCards).toBeUndefined();
     const other = recordArtifactCard(retry, "other", { ...card, id: "keep" });

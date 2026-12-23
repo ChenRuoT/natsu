@@ -65,27 +65,19 @@ export function unwrapShellCommand(command: string): string {
     const tokens = tokenize(current);
     if (!tokens || tokens.length < 3) break;
     const executableToken = tokens[0];
-    const rawExecutable = current.slice(
-      executableToken.start,
-      executableToken.end,
-    );
+    const rawExecutable = current.slice(executableToken.start, executableToken.end);
     const executableQuote = current[executableToken.start];
     const executable =
       (executableQuote === '"' || executableQuote === "'") &&
       rawExecutable[0] === rawExecutable[rawExecutable.length - 1]
         ? rawExecutable.slice(1, -1)
         : rawExecutable;
-    const wrapper = SHELL_WRAPPERS.find(({ executables }) =>
-      executables.has(binName(executable)),
-    );
+    const wrapper = SHELL_WRAPPERS.find(({ executables }) => executables.has(binName(executable)));
     if (!wrapper) break;
     let flagIndex = -1;
     for (let index = 1; index < tokens.length; index += 1) {
       const token = tokens[index];
-      if (
-        "optionBoundary" in wrapper &&
-        wrapper.optionBoundary.test(token.value)
-      ) {
+      if ("optionBoundary" in wrapper && wrapper.optionBoundary.test(token.value)) {
         break;
       }
       if (wrapper.commandFlag.test(token.value)) {
@@ -103,9 +95,7 @@ export function unwrapShellCommand(command: string): string {
       current[commandToken.end - 1] === commandQuote &&
       tokens.length === flagIndex + 2;
     const script =
-      wrapper.consumeRemainder && !commandIsSoleQuotedToken
-        ? remainder
-        : commandToken.value.trim();
+      wrapper.consumeRemainder && !commandIsSoleQuotedToken ? remainder : commandToken.value.trim();
     if (!script || script === current) break;
     current = script;
   }
@@ -153,8 +143,7 @@ export function rewriteReadableTitle(
 ): string | undefined {
   const match = title.match(/^(Read|Find|List|Edit|Write)\s+(.+)$/i);
   if (!match) return undefined;
-  const verb =
-    match[1].slice(0, 1).toUpperCase() + match[1].slice(1).toLowerCase();
+  const verb = match[1].slice(0, 1).toUpperCase() + match[1].slice(1).toLowerCase();
   if (verb === "Find") return `Find ${query || match[2]}`;
   return `${verb} ${path || match[2]}`;
 }
@@ -194,25 +183,9 @@ const NOISE_BINS = new Set([
   "wait",
 ]);
 
-const READ_BINS = new Set([
-  "cat",
-  "bat",
-  "batcat",
-  "nl",
-  "less",
-  "more",
-  "tac",
-]);
+const READ_BINS = new Set(["cat", "bat", "batcat", "nl", "less", "more", "tac"]);
 
-const SEARCH_BINS = new Set([
-  "grep",
-  "egrep",
-  "fgrep",
-  "rgrep",
-  "rg",
-  "ag",
-  "ack",
-]);
+const SEARCH_BINS = new Set(["grep", "egrep", "fgrep", "rgrep", "rg", "ag", "ack"]);
 
 const GREP_VALUE_FLAGS = new Set([
   "-e",
@@ -470,7 +443,9 @@ function binName(token: string): string {
 }
 
 function isSedInPlace(arg: string): boolean {
-  return arg === "--in-place" || arg === "-i" || arg.startsWith("-i") || arg.startsWith("--in-place=");
+  return (
+    arg === "--in-place" || arg === "-i" || arg.startsWith("-i") || arg.startsWith("--in-place=")
+  );
 }
 
 function sedStartLine(script: string | undefined): number | undefined {
@@ -508,9 +483,7 @@ function looksUnsafe(command: string): boolean {
   return quote != null;
 }
 
-function extractWriteRedirect(
-  command: string,
-): { path: string; append: boolean } | undefined {
+function extractWriteRedirect(command: string): { path: string; append: boolean } | undefined {
   let quote: "'" | '"' | null = null;
   let found: { path: string; append: boolean } | undefined;
   for (let i = 0; i < command.length; i += 1) {
@@ -568,10 +541,7 @@ function pipeSep(text: string, i: number): number {
   return 0;
 }
 
-function splitTopLevel(
-  command: string,
-  sepAt: (text: string, i: number) => number,
-): string[] {
+function splitTopLevel(command: string, sepAt: (text: string, i: number) => number): string[] {
   const parts: string[] = [];
   let start = 0;
   let quote: "'" | '"' | null = null;

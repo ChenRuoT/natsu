@@ -1,13 +1,11 @@
 import type { inbox } from "../en/inbox";
 
 export const inboxZh: Record<keyof typeof inbox, string> = {
-  "settings.inbox.github.description":
-    "通过 GitHub CLI 读取拉取请求、评审和议题。",
+  "settings.inbox.github.description": "通过 GitHub CLI 读取拉取请求、评审和议题。",
   "settings.inbox.github.connection": "连接",
   "settings.inbox.github.connectedHelp":
     "GitHub CLI 已安装并完成身份验证。Natsu 会用它获取 GitHub 收件箱项目。",
-  "settings.inbox.github.signInHelp":
-    "在终端中运行 gh auth login，完成登录流程后再次检查。",
+  "settings.inbox.github.signInHelp": "在终端中运行 gh auth login，完成登录流程后再次检查。",
   "settings.inbox.github.installHelp":
     "从 cli.github.com 安装 GitHub CLI，在终端中运行 gh auth login，然后再次检查。",
   "settings.inbox.github.checking": "检查中",
@@ -17,8 +15,7 @@ export const inboxZh: Record<keyof typeof inbox, string> = {
   "settings.inbox.github.installationGuide": "安装指南",
   "settings.inbox.github.checkAgain": "再次检查",
 
-  "settings.inbox.gitlab.description":
-    "来自 GitLab.com 或自托管实例的合并请求。",
+  "settings.inbox.gitlab.description": "来自 GitLab.com 或自托管实例的合并请求。",
   "settings.inbox.gitlab.connection": "连接",
   "settings.inbox.gitlab.connectionHelp":
     "连接 GitLab.com 或自托管的 GitLab 实例。请使用具有 API 访问权限的个人访问 tokens；tokens 会保存在本地，点击“断开连接”将删除它。",
@@ -28,8 +25,7 @@ export const inboxZh: Record<keyof typeof inbox, string> = {
   "settings.inbox.gitlab.saving": "保存中",
   "settings.inbox.gitlab.connect": "连接",
 
-  "settings.inbox.azure.description":
-    "来自你的 ADO 组织的拉取请求和 Boards 工作项。",
+  "settings.inbox.azure.description": "来自你的 ADO 组织的拉取请求和 Boards 工作项。",
   "settings.inbox.azure.connection": "连接",
   "settings.inbox.azure.connectionHelp":
     "使用个人访问 tokens 连接你的 ADO 组织（评论需要 Boards 和 Repos 的读写权限）。tokens 会保存在本地，点击“断开连接”将删除它。",

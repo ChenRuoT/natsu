@@ -74,9 +74,7 @@ afterEach(async () => {
 
 async function render(focusPath = "/repo/a.ts", visible = true) {
   await act(async () =>
-    root.render(
-      createElement(WorkingTreeDiff, { cwd: "/repo", focusPath, visible }),
-    ),
+    root.render(createElement(WorkingTreeDiff, { cwd: "/repo", focusPath, visible })),
   );
 }
 async function refresh() {

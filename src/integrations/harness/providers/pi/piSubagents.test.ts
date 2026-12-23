@@ -115,9 +115,7 @@ describe("Pi subagent snapshots", () => {
       },
     };
     const session = apply(piSubagentEvents("spawn", {}, result, true));
-    expect(
-      session.blocks[0].agentRun?.steps.map((step) => [step.kind, step.text]),
-    ).toEqual([
+    expect(session.blocks[0].agentRun?.steps.map((step) => [step.kind, step.text])).toEqual([
       ["tool", "Read README.md"],
       ["tool", "Read index.ts"],
       ["message", "Both files read."],
@@ -148,12 +146,8 @@ describe("Pi subagent snapshots", () => {
         })),
       },
     };
-    const session = apply(
-      piSubagentEvents("batch", { tasks: [{}, {}] }, result, true, true),
-    );
-    const agents = session.blocks.filter(
-      (block) => block.tool?.kind === "agent",
-    );
+    const session = apply(piSubagentEvents("batch", { tasks: [{}, {}] }, result, true, true));
+    const agents = session.blocks.filter((block) => block.tool?.kind === "agent");
     expect(agents).toHaveLength(2);
     expect(agents.map((block) => block.text)).toEqual(["first", "second"]);
     expect(agents[0].agentRun?.steps[0].text).toBe("Read first.ts");
@@ -164,9 +158,7 @@ describe("Pi subagent snapshots", () => {
   });
 
   it("leaves unknown extension detail formats alone", () => {
-    expect(
-      piSubagentEvents("call", {}, { details: { arbitrary: [] } }, false),
-    ).toEqual([]);
+    expect(piSubagentEvents("call", {}, { details: { arbitrary: [] } }, false)).toEqual([]);
   });
 });
 
@@ -222,9 +214,9 @@ describe("omp task progress", () => {
     expect(row.agentRun?.steps.filter((step) => step.kind === "tool")).toEqual([
       expect.objectContaining({ status: "completed", text: "read auth.ts" }),
     ]);
-    expect(
-      row.agentRun?.steps.find((step) => step.kind === "message")?.text,
-    ).toBe("First line\nSecond line");
+    expect(row.agentRun?.steps.find((step) => step.kind === "message")?.text).toBe(
+      "First line\nSecond line",
+    );
   });
 
   it("keeps background runs active after their launch tool returns", () => {

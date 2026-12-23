@@ -37,14 +37,13 @@ describe("SkillPromptField", () => {
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(
-      () => undefined,
-    );
+    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
     onChange = vi.fn();
 
+    // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
     function Field() {
       const [value, setValue] = useState("");
       return createElement(SkillPromptField, {
@@ -70,10 +69,7 @@ describe("SkillPromptField", () => {
 
   function type(text: string) {
     const field = container.querySelector<HTMLTextAreaElement>("textarea")!;
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     act(() => {
       setter.call(field, text);
       field.setSelectionRange(text.length, text.length);
@@ -91,13 +87,9 @@ describe("SkillPromptField", () => {
     expect(frame?.style.position).toBe("fixed");
     expect(frame?.style.width).toBe("300px");
     expect(document.body.textContent).toContain("/review");
-    expect(document.body.textContent).not.toContain(
-      "Review the current changes",
-    );
+    expect(document.body.textContent).not.toContain("Review the current changes");
     expect(document.body.textContent).not.toContain("New skill");
-    expect(container.querySelector("[data-skill-anchor]")?.textContent).toBe(
-      "/",
-    );
+    expect(container.querySelector("[data-skill-anchor]")?.textContent).toBe("/");
 
     act(() => {
       field.dispatchEvent(
@@ -116,9 +108,9 @@ describe("SkillPromptField", () => {
 
   it("inserts a clicked skill and returns focus to the instructions", () => {
     const field = type("Run /de");
-    const deploy = [
-      ...document.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.includes("/deploy"));
+    const deploy = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes("/deploy"),
+    );
 
     expect(deploy).toBeDefined();
     act(() => deploy!.click());
@@ -139,9 +131,7 @@ describe("SkillPromptField", () => {
           cancelable: true,
         }),
       );
-      field.dispatchEvent(
-        new KeyboardEvent("keyup", { key: "Escape", bubbles: true }),
-      );
+      field.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
     });
 
     expect(document.querySelector("[data-skill-picker]")).toBeNull();

@@ -87,9 +87,7 @@ describe("native file attachment formats", () => {
       { type: "text", text: folderText },
     ]);
     // OpenCode joins the prompt and the path into one text part.
-    expect(toOpenCodePromptParts("look", [folder])).toEqual([
-      { type: "text", text: folderText },
-    ]);
+    expect(toOpenCodePromptParts("look", [folder])).toEqual([{ type: "text", text: folderText }]);
   });
 
   it("keeps OpenCode's native file parts for supported text and images", () => {
@@ -99,9 +97,7 @@ describe("native file attachment formats", () => {
       mimeType: "text/markdown",
       path: "/tmp/notes.md",
     };
-    expect(
-      toOpenCodePromptParts("", [text, { ...image, path: undefined }]),
-    ).toEqual([
+    expect(toOpenCodePromptParts("", [text, { ...image, path: undefined }])).toEqual([
       { type: "text", text: ATTACHMENT_ONLY_PROMPT },
       {
         type: "file",
@@ -185,25 +181,22 @@ describe("file paths in native harness prompts", () => {
     ["server.log", "text/plain", "file"],
     ["recording.wav", "audio/wav", "audio"],
     ["archive.zip", "application/zip", "file"],
-  ] as const)(
-    "delivers %s in Claude and Pi/omp prompts and steering",
-    (name, mimeType, kind) => {
-      const file = { ...document, name, mimeType, kind, path: `/tmp/${name}` };
-      const expected = `Attached file (read from disk): ${JSON.stringify(file.path)}`;
-      expect(claudeContent("", [file])).toEqual([
-        { type: "text", text: ATTACHMENT_ONLY_PROMPT },
-        { type: "text", text: expected },
-      ]);
-      for (const build of [buildPiPrompt, buildPiSteer]) {
-        expect(build({ text: "", attachments: [file] })).toMatchObject({
-          message: `${ATTACHMENT_ONLY_PROMPT}\n\n${expected}`,
-        });
-        expect(build({ text: "Review", attachments: [file] })).toMatchObject({
-          message: `Review\n\n${expected}`,
-        });
-      }
-    },
-  );
+  ] as const)("delivers %s in Claude and Pi/omp prompts and steering", (name, mimeType, kind) => {
+    const file = { ...document, name, mimeType, kind, path: `/tmp/${name}` };
+    const expected = `Attached file (read from disk): ${JSON.stringify(file.path)}`;
+    expect(claudeContent("", [file])).toEqual([
+      { type: "text", text: ATTACHMENT_ONLY_PROMPT },
+      { type: "text", text: expected },
+    ]);
+    for (const build of [buildPiPrompt, buildPiSteer]) {
+      expect(build({ text: "", attachments: [file] })).toMatchObject({
+        message: `${ATTACHMENT_ONLY_PROMPT}\n\n${expected}`,
+      });
+      expect(build({ text: "Review", attachments: [file] })).toMatchObject({
+        message: `Review\n\n${expected}`,
+      });
+    }
+  });
 
   it("preserves native images alongside documents without duplicate path inputs", () => {
     expect(claudeContent("Review", [image, document])).toEqual([
@@ -218,9 +211,7 @@ describe("file paths in native harness prompts", () => {
       },
     ]);
     for (const build of [buildPiPrompt, buildPiSteer]) {
-      expect(
-        build({ text: "Review", attachments: [image, document] }),
-      ).toMatchObject({
+      expect(build({ text: "Review", attachments: [image, document] })).toMatchObject({
         message: 'Review\n\nAttached file (read from disk): "/tmp/report.pdf"',
         images: [{ type: "image", mimeType: "image/png", data: "YWJj" }],
       });
@@ -265,7 +256,6 @@ describe("file paths in native harness prompts", () => {
       () => promptBlocks("Review", files),
       () => toOpenCodePromptParts("Review", files),
     ];
-    for (const build of builders)
-      expect(build).toThrow(/report\.pdf.*no local file path/);
+    for (const build of builders) expect(build).toThrow(/report\.pdf.*no local file path/);
   });
 });

@@ -7,11 +7,7 @@ import {
   dequeueQueuedMessage,
   queuedMessageForSubmit,
 } from "../../sessions/model/messageQueue";
-import {
-  newSession,
-  type QueuedMessage,
-  type Session,
-} from "../../sessions/model/session";
+import { newSession, type QueuedMessage, type Session } from "../../sessions/model/session";
 import {
   dismissQueuedMonoSessionCompletion,
   enqueueMonoSessionCompletion,
@@ -63,9 +59,7 @@ describe("Mono session completion notifications", () => {
       ...newSession("codex", "/code/project"),
       busy: true,
       turnReady: true,
-      queuedMessages: [
-        { id: "chat", text: "Also explain the design", attachments: [] },
-      ],
+      queuedMessages: [{ id: "chat", text: "Also explain the design", attachments: [] }],
     };
     let settle!: (outcome: ControlOutcome) => void;
     await expect(
@@ -153,10 +147,7 @@ describe("Mono session completion notifications", () => {
   it("deduplicates both pending and consumed receipts and preserves a paused queue", () => {
     const mono = newSession("codex", options.project);
     const message = monoSessionCompletionMessage(options);
-    const next = enqueueMonoSessionCompletion(
-      { ...mono, queueStatus: "paused" },
-      message,
-    );
+    const next = enqueueMonoSessionCompletion({ ...mono, queueStatus: "paused" }, message);
     expect(next.queueStatus).toBe("paused");
     expect(enqueueMonoSessionCompletion(next, message)).toBe(next);
     const delivered = {
@@ -205,9 +196,7 @@ describe("Mono session completion notifications", () => {
 
   it("removes reports from a saved batch and updates its identity, count and aggregate status", () => {
     // A save/load keeps the JSON text and metadata; it has no in-memory watches.
-    const message = JSON.parse(
-      JSON.stringify(groupedMessage()),
-    ) as QueuedMessage;
+    const message = JSON.parse(JSON.stringify(groupedMessage())) as QueuedMessage;
     const mono: Session = {
       ...newSession("codex", options.project),
       queuedMessages: [message],
@@ -234,12 +223,8 @@ describe("Mono session completion notifications", () => {
       title: "Agent session",
       status: "completed",
     });
-    expect(
-      JSON.parse(last.queuedMessages![0].text.split("\n\n")[1]).sessionId,
-    ).toBe("completed");
-    expect(
-      dismissQueuedMonoSessionCompletion(last, "completed").queuedMessages,
-    ).toEqual([]);
+    expect(JSON.parse(last.queuedMessages![0].text.split("\n\n")[1]).sessionId).toBe("completed");
+    expect(dismissQueuedMonoSessionCompletion(last, "completed").queuedMessages).toEqual([]);
   });
 
   it("leaves unrelated or unrecognized saved batches untouched", () => {
@@ -253,9 +238,7 @@ describe("Mono session completion notifications", () => {
       ...mono,
       queuedMessages: [{ ...message, text: "Incomplete saved report" }],
     };
-    expect(dismissQueuedMonoSessionCompletion(malformed, "stopped")).toBe(
-      malformed,
-    );
+    expect(dismissQueuedMonoSessionCompletion(malformed, "stopped")).toBe(malformed);
   });
 
   it("bounds long results and points the Mono to the source conversation", () => {

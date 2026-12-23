@@ -29,8 +29,7 @@ type LoadedFiles = Omit<MonoFiles, "soul"> & { soul: string | null };
 export type MonoFile = "soul" | "memory";
 
 /** An agent file by its path in the agent's folder. */
-export type AgentFilePath =
-  "SOUL.md" | "MEMORY.md" | "habits.json" | `memory/${string}.md`;
+export type AgentFilePath = "SOUL.md" | "MEMORY.md" | "habits.json" | `memory/${string}.md`;
 
 const FILE_PATH: Record<MonoFile, AgentFilePath> = {
   soul: "SOUL.md",
@@ -91,8 +90,7 @@ const loading = new Map<string, Promise<MonoFiles>>();
 async function readMonoFiles(monoId: string): Promise<MonoFiles> {
   const loaded = await invoke<LoadedFiles>("mono_load", folder(monoId));
   // Once read, its old project folder is its own.
-  if (findMono(monoId)?.legacyProject)
-    updateMono(monoId, ({ legacyProject: _, ...mono }) => mono);
+  if (findMono(monoId)?.legacyProject) updateMono(monoId, ({ legacyProject: _, ...mono }) => mono);
   if (loaded.soul != null) return { ...loaded, soul: loaded.soul };
   const soul = defaultSoul(findMono(monoId)?.instructions);
   try {
@@ -200,8 +198,7 @@ export function memoryWithinBudget(memory: string): MemoryBudget {
   let bytes = 0;
   for (const line of lines) {
     const size = encoder.encode(line).length + 1;
-    if (kept.length >= MEMORY_MAX_LINES || bytes + size > MEMORY_MAX_BYTES)
-      break;
+    if (kept.length >= MEMORY_MAX_LINES || bytes + size > MEMORY_MAX_BYTES) break;
     kept.push(line);
     bytes += size;
   }
@@ -319,22 +316,14 @@ export function monoTurn(message: string, context: readonly string[]): string {
 export function monoProjectsBrief(look: Pick<MonoLook, "projects">): string {
   if (!look.projects.length)
     return "The user has not given you any projects yet; they add them from your details panel. Until then, help with whatever they bring, and say so if something needs a project.";
-  const list = look.projects
-    .map((project) => `- ${project.name}: ${project.path}`)
-    .join("\n");
+  const list = look.projects.map((project) => `- ${project.name}: ${project.path}`).join("\n");
   return `You work on ${
-    look.projects.length === 1
-      ? "this project"
-      : `these ${look.projects.length} projects`
+    look.projects.length === 1 ? "this project" : `these ${look.projects.length} projects`
   } (${monoProjectsPhrase(look.projects)}) with your full tools, in their folders:\n${list}\nWork in the folder the task is about, using its full path; only these are yours to change.`;
 }
 
 /** The blocks this turn adds to the user's message. */
-export function monoContext(
-  look: MonoLook,
-  files: MonoFiles,
-  plan: AgentContextPlan,
-): string {
+export function monoContext(look: MonoLook, files: MonoFiles, plan: AgentContextPlan): string {
   const parts: string[] = [];
   if (plan.soul) {
     parts.push(

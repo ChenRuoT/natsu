@@ -61,16 +61,10 @@ function pickTextModel(requested?: string): string {
   return luna?.nativeId ?? TEXT_MODEL;
 }
 
-function pickTextEffort(
-  modelId: string,
-  modelSettings?: Record<string, string>,
-): string {
-  const requested =
-    modelSettings?.reasoningEffort?.trim() || modelSettings?.effort?.trim();
+function pickTextEffort(modelId: string, modelSettings?: Record<string, string>): string {
+  const requested = modelSettings?.reasoningEffort?.trim() || modelSettings?.effort?.trim();
   const model = modelsFor("codex").find((entry) => entry.nativeId === modelId);
-  const setting = model?.settings?.find(
-    (entry) => entry.id === "reasoningEffort",
-  );
+  const setting = model?.settings?.find((entry) => entry.id === "reasoningEffort");
   const options = setting?.options?.map((option) => option.value) ?? [];
   if (requested && (options.length === 0 || options.includes(requested))) {
     return requested;
@@ -81,9 +75,7 @@ function pickTextEffort(
   return TEXT_EFFORT;
 }
 
-function pickTextServiceTier(
-  modelSettings?: Record<string, string>,
-): string | undefined {
+function pickTextServiceTier(modelSettings?: Record<string, string>): string | undefined {
   const value = modelSettings?.serviceTier?.trim();
   return value || undefined;
 }
@@ -108,9 +100,7 @@ export function warmupCodexText(cwd: string): Promise<void> {
 }
 
 /** Codex app-server turn that reuses a warm process, like Cursor text generation. */
-export async function runCodexTextPrompt(
-  input: TextPromptInput,
-): Promise<string> {
+export async function runCodexTextPrompt(input: TextPromptInput): Promise<string> {
   if (input.model !== undefined && !input.model.trim()) {
     throw new Error("The selected Codex model is unavailable.");
   }
@@ -168,10 +158,7 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
     await Promise.race([
       turnPromise,
       new Promise<void>((_, reject) => {
-        setTimeout(
-          () => reject(new Error("Codex text generation timed out")),
-          timeoutMs,
-        );
+        setTimeout(() => reject(new Error("Codex text generation timed out")), timeoutMs);
       }),
       ...(abortPromise ? [abortPromise] : []),
     ]);
@@ -209,9 +196,7 @@ async function ensureLive(input: {
   // Titles, commit messages, branch names, and PR content must never become
   // saved Codex conversations. Only resumable side questions opt into storage.
   const ephemeral = input.ephemeral ?? true;
-  const requestedThreadId = ephemeral
-    ? undefined
-    : input.threadId?.trim() || undefined;
+  const requestedThreadId = ephemeral ? undefined : input.threadId?.trim() || undefined;
   if (live && !live.closed) {
     if (
       live.cwd === input.cwd &&
@@ -399,10 +384,7 @@ async function openThread(
     session.storeConfig = store.config;
     hasSavedContext = store.hasThread;
     if (requestedThreadId && hasSavedContext)
-      await restoreMonoCodexAgentState(
-        session.providerAccountId,
-        requestedThreadId,
-      );
+      await restoreMonoCodexAgentState(session.providerAccountId, requestedThreadId);
   }
   const params = buildThreadStartParams({
     cwd,
@@ -459,11 +441,7 @@ async function dropLive(): Promise<void> {
   await killChild(TEXT_CHILD_ID).catch(() => undefined);
 }
 
-function handleNotification(
-  session: LiveText | null,
-  method: string,
-  params: unknown,
-): void {
+function handleNotification(session: LiveText | null, method: string, params: unknown): void {
   if (!session || !session.collecting) {
     if (session && method === "turn/completed") {
       session.turnDone?.();
@@ -488,8 +466,7 @@ function handleNotification(
     const turn = asRecord(asRecord(params)?.turn);
     const status = stringField(turn, "status") ?? "completed";
     if (status === "failed") {
-      const message =
-        stringField(asRecord(turn?.error), "message") ?? "Codex turn failed";
+      const message = stringField(asRecord(turn?.error), "message") ?? "Codex turn failed";
       session.turnFailed?.(new Error(message));
     } else {
       session.turnDone?.();

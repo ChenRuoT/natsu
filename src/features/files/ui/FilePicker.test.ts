@@ -11,11 +11,13 @@ const { projectFiles, remoteFiles, loadProjectFiles, rankProjectFiles } = vi.hoi
       name: "App.tsx",
     },
   ];
-  const remoteFiles = [{
-    path: "remote://env/home/me/repo/src/App.tsx",
-    relative: "src/App.tsx",
-    name: "App.tsx",
-  }];
+  const remoteFiles = [
+    {
+      path: "remote://env/home/me/repo/src/App.tsx",
+      relative: "src/App.tsx",
+      name: "App.tsx",
+    },
+  ];
   return {
     projectFiles,
     remoteFiles,
@@ -36,7 +38,7 @@ const { projectFiles, remoteFiles, loadProjectFiles, rankProjectFiles } = vi.hoi
 
 vi.mock("../model/fileIndex", () => ({
   loadProjectFiles,
-  peekProjectFiles: vi.fn((cwd: string) => cwd.startsWith("remote://") ? null : projectFiles),
+  peekProjectFiles: vi.fn((cwd: string) => (cwd.startsWith("remote://") ? null : projectFiles)),
   rankProjectFiles,
   recentOpenedFiles: vi.fn(() => []),
   rememberOpenedFile: vi.fn(),
@@ -85,10 +87,7 @@ function renderPicker(initialQuery = "") {
 }
 
 function inputText(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
-    "value",
-  )!.set!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   act(() => {
     setter.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -97,9 +96,7 @@ function inputText(input: HTMLInputElement, value: string) {
 
 function press(input: HTMLInputElement, key: string) {
   act(() => {
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-    );
+    input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
 }
 
@@ -116,9 +113,7 @@ describe("file picker command mode", () => {
     expect(dialog.getAttribute("aria-label")).toBe("Command Palette");
     expect(input.value).toBe(">");
     expect(input.placeholder).toContain("type > for commands");
-    expect(
-      dialog.querySelector('[role="listbox"][aria-label="Commands"]'),
-    ).not.toBeNull();
+    expect(dialog.querySelector('[role="listbox"][aria-label="Commands"]')).not.toBeNull();
     expect(dialog.textContent).toContain("Reload Natsu");
     expect(dialog.textContent).toContain(reloadActionHint());
     expect(rankProjectFiles).not.toHaveBeenCalled();
@@ -131,9 +126,7 @@ describe("file picker command mode", () => {
 
     inputText(input, "App>");
     expect(dialog.getAttribute("aria-label")).toBe("Go to File");
-    expect(
-      dialog.querySelector('[role="listbox"][aria-label="Files"]'),
-    ).not.toBeNull();
+    expect(dialog.querySelector('[role="listbox"][aria-label="Files"]')).not.toBeNull();
 
     rankProjectFiles.mockClear();
     inputText(input, ">");
@@ -143,9 +136,7 @@ describe("file picker command mode", () => {
 
     inputText(input, "App");
     expect(dialog.getAttribute("aria-label")).toBe("Go to File");
-    expect(
-      dialog.querySelector('[role="listbox"][aria-label="Files"]'),
-    ).not.toBeNull();
+    expect(dialog.querySelector('[role="listbox"][aria-label="Files"]')).not.toBeNull();
     expect(rankProjectFiles).toHaveBeenCalled();
   });
 
@@ -155,9 +146,9 @@ describe("file picker command mode", () => {
     const input = dialog.querySelector<HTMLInputElement>("input")!;
 
     inputText(input, "> rnt");
-    const reload = [
-      ...dialog.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.includes("Reload Natsu"))!;
+    const reload = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes("Reload Natsu"),
+    )!;
     expect(reload).not.toBeUndefined();
     expect(reload.querySelectorAll(".text-accent")).toHaveLength(3);
 
@@ -166,24 +157,21 @@ describe("file picker command mode", () => {
     expect(dialog.textContent).not.toContain("No matching files");
   });
 
-  it.each(["click", "Enter"] as const)(
-    "runs the selected command and closes on %s",
-    (method) => {
-      const callbacks = renderPicker(">");
-      const dialog = document.querySelector<HTMLElement>("[data-file-picker]")!;
-      const input = dialog.querySelector<HTMLInputElement>("input")!;
-      const reload = dialog.querySelector<HTMLButtonElement>(
-        '[role="option"][aria-selected="true"]',
-      )!;
+  it.each(["click", "Enter"] as const)("runs the selected command and closes on %s", (method) => {
+    const callbacks = renderPicker(">");
+    const dialog = document.querySelector<HTMLElement>("[data-file-picker]")!;
+    const input = dialog.querySelector<HTMLInputElement>("input")!;
+    const reload = dialog.querySelector<HTMLButtonElement>(
+      '[role="option"][aria-selected="true"]',
+    )!;
 
-      if (method === "click") act(() => reload.click());
-      else press(input, "Enter");
+    if (method === "click") act(() => reload.click());
+    else press(input, "Enter");
 
-      expect(callbacks.onRunAction).toHaveBeenCalledExactlyOnceWith("reload");
-      expect(callbacks.onClose).toHaveBeenCalledOnce();
-      expect(callbacks.onOpenFile).not.toHaveBeenCalled();
-    },
-  );
+    expect(callbacks.onRunAction).toHaveBeenCalledExactlyOnceWith("reload");
+    expect(callbacks.onClose).toHaveBeenCalledOnce();
+    expect(callbacks.onOpenFile).not.toHaveBeenCalled();
+  });
 });
 
 describe("file picker on a remote project", () => {
@@ -209,7 +197,9 @@ describe("file picker on a remote project", () => {
     expect(dialog.textContent).toContain("App.tsx");
 
     press(dialog.querySelector<HTMLInputElement>("input")!, "Enter");
-    expect(onOpenFile).toHaveBeenCalledExactlyOnceWith(remoteFiles[0].path, undefined, { exact: true });
+    expect(onOpenFile).toHaveBeenCalledExactlyOnceWith(remoteFiles[0].path, undefined, {
+      exact: true,
+    });
     expect(onClose).toHaveBeenCalledOnce();
   });
 

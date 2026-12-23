@@ -28,18 +28,12 @@ describe("optimistic Mono messages", () => {
       role: "user",
       text: "legacy",
     });
-    expect(monoPendingTranscriptBlocks(session, session.blocks)[0]).toBe(
-      preview[0],
-    );
+    expect(monoPendingTranscriptBlocks(session, session.blocks)[0]).toBe(preview[0]);
     expect(session.blocks).toHaveLength(0);
-    const accepted = acknowledgeMonoMessage(
-      session,
-      session.queuedMessages[0],
-      { mode: "new-turn" },
-    );
-    expect(monoPendingTranscriptBlocks(accepted, accepted.blocks)).toBe(
-      accepted.blocks,
-    );
+    const accepted = acknowledgeMonoMessage(session, session.queuedMessages[0], {
+      mode: "new-turn",
+    });
+    expect(monoPendingTranscriptBlocks(accepted, accepted.blocks)).toBe(accepted.blocks);
     expect(accepted.blocks[0].id).toBe(preview[0].id);
 
     const image = {
@@ -54,12 +48,8 @@ describe("optimistic Mono messages", () => {
       ...message("image"),
       attachments: [image],
     });
-    const saved = [
-      { ...pending.blocks[0], attachments: [{ ...image, data: undefined }] },
-    ];
-    expect(
-      monoPendingTranscriptBlocks(pending, saved)[0].attachments?.[0].data,
-    ).toBe("bytes");
+    const saved = [{ ...pending.blocks[0], attachments: [{ ...image, data: undefined }] }];
+    expect(monoPendingTranscriptBlocks(pending, saved)[0].attachments?.[0].data).toBe("bytes");
     expect(saved[0].attachments[0].data).toBeUndefined();
   });
   it("shows rapid follow-ups immediately, in order, while keeping the current turn and stream active", () => {
@@ -91,10 +81,7 @@ describe("optimistic Mono messages", () => {
     expect(session.blocks[1].streaming).toBe(true);
     expect(session.busy).toBe(true);
     expect(session.turnReady).toBe(true);
-    expect(session.queuedMessages?.map((message) => message.blockId)).toEqual([
-      "second",
-      "third",
-    ]);
+    expect(session.queuedMessages?.map((message) => message.blockId)).toEqual(["second", "third"]);
   });
 
   it("acknowledges a follow-up without duplicating or moving its bubble", () => {
@@ -104,20 +91,14 @@ describe("optimistic Mono messages", () => {
     );
     session = enqueueMonoMessage(session, message("third"));
     const ids = session.blocks.map((block) => block.id);
-    const accepted = acknowledgeMonoMessage(
-      session,
-      session.queuedMessages![0],
-      { mode: "follow-up" },
-    );
+    const accepted = acknowledgeMonoMessage(session, session.queuedMessages![0], {
+      mode: "follow-up",
+    });
     expect(accepted.blocks.map((block) => block.id)).toEqual(ids);
     expect(accepted.blocks[1].sentAt).toBe(session.blocks[1].sentAt);
-    expect(accepted.queuedMessages?.map((message) => message.id)).toEqual([
-      "third",
-    ]);
+    expect(accepted.queuedMessages?.map((message) => message.id)).toEqual(["third"]);
     expect(monoMessageDeliveries(accepted).has("second")).toBe(false);
-    expect(monoMessageDeliveries(accepted).get("third")?.status).toBe(
-      "pending",
-    );
+    expect(monoMessageDeliveries(accepted).get("third")?.status).toBe("pending");
   });
 
   it("promotes the existing bubble when a provider needs a new turn", () => {
@@ -126,11 +107,9 @@ describe("optimistic Mono messages", () => {
       message("second"),
     );
     expect(session.busy).toBe(false);
-    const accepted = acknowledgeMonoMessage(
-      session,
-      session.queuedMessages![0],
-      { mode: "new-turn" },
-    );
+    const accepted = acknowledgeMonoMessage(session, session.queuedMessages![0], {
+      mode: "new-turn",
+    });
     expect(accepted.blocks.map((block) => block.id)).toEqual(
       session.blocks.map((block) => block.id),
     );
@@ -146,15 +125,11 @@ describe("optimistic Mono messages", () => {
       appendUser(newSession("codex", "/tmp"), "First"),
       message("second"),
     );
-    const accepted = acknowledgeMonoMessage(
-      stopStreaming(session),
-      session.queuedMessages![0],
-      { mode: "follow-up" },
-    );
+    const accepted = acknowledgeMonoMessage(stopStreaming(session), session.queuedMessages![0], {
+      mode: "follow-up",
+    });
     expect(accepted.busy).toBe(false);
-    expect(
-      accepted.blocks.filter((block) => block.id === "second"),
-    ).toHaveLength(1);
+    expect(accepted.blocks.filter((block) => block.id === "second")).toHaveLength(1);
   });
 
   it("keeps provider turn identity on the accepted message while newer bubbles are still pending", () => {
@@ -175,9 +150,7 @@ describe("optimistic Mono messages", () => {
       {
         ...newSession("codex", "/tmp"),
         queueStatus: "paused",
-        queuedMessages: [
-          { ...message("failed"), blockId: "failed", error: "Offline" },
-        ],
+        queuedMessages: [{ ...message("failed"), blockId: "failed", error: "Offline" }],
       },
       message("next"),
     );

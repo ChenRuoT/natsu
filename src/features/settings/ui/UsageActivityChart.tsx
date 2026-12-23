@@ -8,12 +8,7 @@ import {
   type UsageMetric,
   type UsageRange,
 } from "../model/usageStatistics";
-import {
-  ChartTooltip,
-  Segmented,
-  TooltipRow,
-  useWidth,
-} from "./usageChartParts";
+import { ChartTooltip, Segmented, TooltipRow, useWidth } from "./usageChartParts";
 
 const tones = [
   "bg-content/[0.06]",
@@ -63,9 +58,7 @@ export function useMetricFormat(metric: UsageMetric) {
     metric === "cache"
       ? percent.format(value) + "%"
       : metric === "cost"
-        ? (axis ? round : value >= 1 || value === 0 ? cents : fine).format(
-            value,
-          )
+        ? (axis ? round : value >= 1 || value === 0 ? cents : fine).format(value)
         : compact.format(value);
 }
 
@@ -124,8 +117,7 @@ function Trend({
   const labels = samples
     .map((sample, i) => ({ i, text: tick(sample.at, i) }))
     .filter((entry) => entry.text !== null);
-  const spacing =
-    labels.length > 1 ? (labels[1].i - labels[0].i) * band : right - left;
+  const spacing = labels.length > 1 ? (labels[1].i - labels[0].i) * band : right - left;
   const every = Math.max(1, Math.ceil(58 / spacing));
   const drawn = emphasis
     ? samples.map((sample) => sample.part)
@@ -133,9 +125,7 @@ function Trend({
   const blank = samples.every((sample) => !sample.value);
   const isolated = (i: number) => drawn[i - 1] == null && drawn[i + 1] == null;
   const line = drawn
-    .map((v, i) =>
-      v == null ? "" : `${drawn[i - 1] == null ? "M" : "L"}${x(i)},${y(v)}`,
-    )
+    .map((v, i) => (v == null ? "" : `${drawn[i - 1] == null ? "M" : "L"}${x(i)},${y(v)}`))
     .join("");
   const active = hover === null ? null : samples[hover];
   // A rate has no parts, so an emphasised model replaces the overall figure.
@@ -147,9 +137,7 @@ function Trend({
         0,
         Math.min(
           samples.length - 1,
-          Math.floor(
-            ((event.clientX - bounds.left) / bounds.width) * samples.length,
-          ),
+          Math.floor(((event.clientX - bounds.left) / bounds.width) * samples.length),
         ),
       ),
     );
@@ -160,16 +148,15 @@ function Trend({
     if (!by) return;
     event.preventDefault();
     setHover((current) =>
-      Math.max(
-        0,
-        Math.min(samples.length - 1, (current ?? samples.length - 1) + by),
-      ),
+      Math.max(0, Math.min(samples.length - 1, (current ?? samples.length - 1) + by)),
     );
   };
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       ref={frame}
       data-chart-plot
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: baseline: pre-existing violation before Biome adoption
       tabIndex={0}
       className="relative rounded-md outline-none focus-visible:ring-1 focus-visible:ring-content/25"
       onKeyDown={step}
@@ -191,9 +178,7 @@ function Trend({
               x2={right}
               y1={y(v)}
               y2={y(v)}
-              className={
-                v === scale.min ? "stroke-content/15" : "stroke-stroke"
-              }
+              className={v === scale.min ? "stroke-content/15" : "stroke-stroke"}
             />
             <text
               x={left - 8}
@@ -222,11 +207,7 @@ function Trend({
                 <path d={column(i, sample.value)} className="fill-content/15" />
               ) : null}
               {drawn[i] ? (
-                <path
-                  d={column(i, drawn[i]!)}
-                  data-mark
-                  fill="var(--usage-accent)"
-                />
+                <path d={column(i, drawn[i]!)} data-mark fill="var(--usage-accent)" />
               ) : null}
             </g>
           ))
@@ -265,13 +246,7 @@ function Trend({
                 key={i}
                 x={x(i)}
                 y={height - 6}
-                textAnchor={
-                  x(i) < left + 16
-                    ? "start"
-                    : x(i) > right - 16
-                      ? "end"
-                      : "middle"
-                }
+                textAnchor={x(i) < left + 16 ? "start" : x(i) > right - 16 ? "end" : "middle"}
                 className="fill-content/45 text-[10px] tabular-nums"
               >
                 {text}
@@ -309,9 +284,7 @@ function Trend({
               mark={
                 <i
                   className={`h-0.5 w-2.5 shrink-0 rounded-full ${
-                    model.key === emphasis
-                      ? "bg-[var(--usage-accent)]"
-                      : "bg-content/25"
+                    model.key === emphasis ? "bg-[var(--usage-accent)]" : "bg-content/25"
                   }`}
                 />
               }
@@ -374,9 +347,7 @@ function Calendar({
   const title = (sample: Sample) =>
     sample.time +
     " · " +
-    (sample.value === null
-      ? t("settings.statistics.missing")
-      : format(sample.value));
+    (sample.value === null ? t("settings.statistics.missing") : format(sample.value));
   const labels = [];
   const axis = (row: number, col: number, text: string) => (
     <span
@@ -401,21 +372,13 @@ function Calendar({
     const day = date.getDay();
     const row = year ? day : month ? week : 0;
     const col = year ? week : month ? day : i;
-    if (
-      year &&
-      (date.getDate() === 1 || (i === 0 && date.getDate() <= 7)) &&
-      week < cols - 1
-    ) {
+    if (year && (date.getDate() === 1 || (i === 0 && date.getDate() <= 7)) && week < cols - 1) {
       labels.push(axis(1, col + 2, monthName.format(at)));
-    } else if (month && (i === 0 || day === 0))
-      labels.push(axis(row + 2, 1, shortDate.format(at)));
+    } else if (month && (i === 0 || day === 0)) labels.push(axis(row + 2, 1, shortDate.format(at)));
     else if (range === "7d") labels.push(axis(1, col + 2, weekday.format(at)));
-    else if (hourly && i % 4 === 0)
-      labels.push(axis(1, col + 2, clock.format(at)));
+    else if (hourly && i % 4 === 0) labels.push(axis(1, col + 2, clock.format(at)));
     const intensity =
-      metric === "cache"
-        ? (value ?? 0) / 100
-        : Math.log1p(value ?? 0) / Math.log1p(peak || 1);
+      metric === "cache" ? (value ?? 0) / 100 : Math.log1p(value ?? 0) / Math.log1p(peak || 1);
     const level = Math.min(4, Math.max(0, Math.ceil(4 * intensity)));
     return (
       <div
@@ -425,9 +388,7 @@ function Calendar({
         aria-label={title(sample)}
         onPointerEnter={(event) => {
           const cell = event.currentTarget.getBoundingClientRect();
-          const bounds = event.currentTarget
-            .closest("[data-chart-plot]")!
-            .getBoundingClientRect();
+          const bounds = event.currentTarget.closest("[data-chart-plot]")!.getBoundingClientRect();
           setHover({
             index: i,
             x: cell.left + cell.width / 2 - bounds.left,
@@ -537,10 +498,7 @@ export function UsageActivityChart({
       time:
         date.format(at) +
         (hourly
-          ? " · " +
-            clock.format(at) +
-            " – " +
-            clock.format(buckets[i + 1] ?? end.getTime())
+          ? " · " + clock.format(at) + " – " + clock.format(buckets[i + 1] ?? end.getTime())
           : ""),
       value: bucketValue(activity.get(at), metric),
       part: emphasis ? bucketValue(focus?.get(at), metric) : null,
@@ -554,8 +512,7 @@ export function UsageActivityChart({
       : linearScale(0, peak || 1, 3);
   const tick = (at: number, index: number) => {
     if (hourly) return index % 6 === 0 ? clock.format(at) : null;
-    if (range === "365d")
-      return new Date(at).getDate() === 1 ? monthName.format(at) : null;
+    if (range === "365d") return new Date(at).getDate() === 1 ? monthName.format(at) : null;
     return day.format(at);
   };
   return (
@@ -564,12 +521,9 @@ export function UsageActivityChart({
         <p className="text-[12px] text-content/45">
           {date.format(start)} – {date.format(end)}
           <span className="px-1.5">·</span>
-          {t(
-            hourly
-              ? "settings.statistics.activeHours"
-              : "settings.statistics.activeDays",
-            { count: activity.size },
-          )}
+          {t(hourly ? "settings.statistics.activeHours" : "settings.statistics.activeDays", {
+            count: activity.size,
+          })}
           {emphasis && (
             <>
               <span className="px-1.5">·</span>
@@ -591,9 +545,7 @@ export function UsageActivityChart({
         <Calendar
           key={range}
           samples={
-            emphasis
-              ? samples.map((sample) => ({ ...sample, value: sample.part }))
-              : samples
+            emphasis ? samples.map((sample) => ({ ...sample, value: sample.part })) : samples
           }
           range={range}
           locale={locale}

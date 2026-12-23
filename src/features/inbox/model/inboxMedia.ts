@@ -45,21 +45,14 @@ export function isInboxMediaUrl(value: string): boolean {
   if (host === "uploads.linear.app" || host.endsWith(".uploads.linear.app")) {
     return true;
   }
-  if (
-    host === "githubusercontent.com" ||
-    host.endsWith(".githubusercontent.com")
-  ) {
+  if (host === "githubusercontent.com" || host.endsWith(".githubusercontent.com")) {
     return true;
   }
   if (host !== "github.com" && host !== "www.github.com") return false;
   const path = url.pathname.toLowerCase();
   if (path.startsWith("/user-attachments/")) return true;
   const parts = path.split("/").filter(Boolean);
-  return (
-    parts.length >= 4 &&
-    parts[2] === "assets" &&
-    /^[0-9]+$/.test(parts[3] ?? "")
-  );
+  return parts.length >= 4 && parts[2] === "assets" && /^[0-9]+$/.test(parts[3] ?? "");
 }
 
 export function sniffInboxMedia(bytes: Uint8Array): InboxMediaType | null {
@@ -78,13 +71,11 @@ export function fetchInboxMedia(url: string): Promise<Uint8Array> {
   }
   const inFlight = mediaRequests.get(key);
   if (inFlight) return inFlight;
-  const pending = invoke<ArrayBuffer>("fetch_inbox_media", { url: key }).then(
-    (buffer) => {
-      const bytes = new Uint8Array(buffer);
-      rememberMedia(key, bytes);
-      return bytes;
-    },
-  );
+  const pending = invoke<ArrayBuffer>("fetch_inbox_media", { url: key }).then((buffer) => {
+    const bytes = new Uint8Array(buffer);
+    rememberMedia(key, bytes);
+    return bytes;
+  });
   mediaRequests.set(key, pending);
   const settle = () => {
     mediaRequests.delete(key);
@@ -110,10 +101,7 @@ function rememberMedia(key: string, bytes: Uint8Array) {
 }
 
 function sniffVideoType(bytes: Uint8Array): InboxMediaType | null {
-  if (
-    bytes.length >= 12 &&
-    startsWith(bytes.subarray(4), [0x66, 0x74, 0x79, 0x70])
-  ) {
+  if (bytes.length >= 12 && startsWith(bytes.subarray(4), [0x66, 0x74, 0x79, 0x70])) {
     const brand = String.fromCharCode(...bytes.subarray(8, 12));
     if (brand === "avif" || brand === "avis") return null;
     return {
@@ -130,12 +118,7 @@ function sniffVideoType(bytes: Uint8Array): InboxMediaType | null {
 function pathHasDotDot(path: string): boolean {
   return path.split("/").some((segment) => {
     const lower = segment.toLowerCase();
-    return (
-      lower === ".." ||
-      lower === "%2e%2e" ||
-      lower === "%2e." ||
-      lower === ".%2e"
-    );
+    return lower === ".." || lower === "%2e%2e" || lower === "%2e." || lower === ".%2e";
   });
 }
 

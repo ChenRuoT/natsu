@@ -99,22 +99,21 @@ export function OrchestratorConstellation({
       {box && constellation ? (
         <span className="orchestrator-network">
           <svg
+            aria-hidden="true"
             className="orchestrator-edges"
             width={box.width}
             height={box.height}
             viewBox={`0 0 ${box.width} ${box.height}`}
           >
             {constellation.nodes.map((node, index) => {
-              const length = Math.hypot(
-                node.x - node.from.x,
-                node.y - node.from.y,
-              );
+              const length = Math.hypot(node.x - node.from.x, node.y - node.from.y);
               const style = {
                 "--length": length,
                 "--delay": `${node.delay}ms`,
                 "--draw": `${node.draw}ms`,
               } as CSSProperties;
               return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
                 <g key={index}>
                   <line
                     className="orchestrator-edge"
@@ -147,6 +146,7 @@ export function OrchestratorConstellation({
           />
           {constellation.nodes.map((node, index) => (
             <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
               key={index}
               className="orchestrator-node"
               data-child={node.child ? "true" : undefined}

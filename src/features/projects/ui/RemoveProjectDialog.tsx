@@ -48,10 +48,8 @@ export function RemoveProjectDialog({ name, path, onCancel, onConfirm }: Props) 
 
   return createPortal(
     <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
-      <div
-        className="dialog-scrim absolute inset-0 z-0 bg-black/30"
-        onMouseDown={onCancel}
-      />
+      {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
+      <div className="dialog-scrim absolute inset-0 z-0 bg-black/30" onMouseDown={onCancel} />
       <div
         role="dialog"
         aria-modal="true"
@@ -75,9 +73,7 @@ export function RemoveProjectDialog({ name, path, onCancel, onConfirm }: Props) 
                   })}
             </p>
           ) : null}
-          <p className="truncate text-[11px] leading-tight text-content/40">
-            {prettyCwd(path)}
-          </p>
+          <p className="truncate text-[11px] leading-tight text-content/40">{prettyCwd(path)}</p>
         </div>
 
         <div className="flex justify-end gap-2">

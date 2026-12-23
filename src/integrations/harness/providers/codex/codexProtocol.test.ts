@@ -26,13 +26,11 @@ describe("runtimeModeToCodexConfig", () => {
   it("opens loopback for a lead, since every sandbox denies network by default", () => {
     // Without this an orchestration lead cannot reach its own control CLI.
     for (const mode of ["supervised", "auto-accept-edits", "auto"] as const)
-      expect(
-        runtimeModeToCodexConfig(mode, true).sandboxPolicy,
-      ).toMatchObject({ networkAccess: true });
+      expect(runtimeModeToCodexConfig(mode, true).sandboxPolicy).toMatchObject({
+        networkAccess: true,
+      });
     // Ordinary sessions keep the default, and full access needs no flag.
-    expect(runtimeModeToCodexConfig("auto").sandboxPolicy).not.toHaveProperty(
-      "networkAccess",
-    );
+    expect(runtimeModeToCodexConfig("auto").sandboxPolicy).not.toHaveProperty("networkAccess");
     expect(runtimeModeToCodexConfig("full-access", true).sandboxPolicy).toEqual({
       type: "dangerFullAccess",
     });
@@ -59,9 +57,7 @@ describe("runtimeModeToCodexConfig", () => {
     // Both sandboxed policies default networkAccess to false, which denies
     // loopback too, so the control CLI cannot reach Natsu without this.
     for (const mode of ["supervised", "auto-accept-edits", "auto"] as const) {
-      expect(runtimeModeToCodexConfig(mode).sandboxPolicy).not.toHaveProperty(
-        "networkAccess",
-      );
+      expect(runtimeModeToCodexConfig(mode).sandboxPolicy).not.toHaveProperty("networkAccess");
       expect(runtimeModeToCodexConfig(mode, true).sandboxPolicy).toMatchObject({
         networkAccess: true,
       });
@@ -89,8 +85,7 @@ describe("runtimeModeToCodexConfig", () => {
       }).sandboxPolicy,
     ).toMatchObject({ type: "readOnly", networkAccess: true });
     expect(
-      buildTurnStartParams({ threadId: "t", runtimeMode: "auto" })
-        .sandboxPolicy,
+      buildTurnStartParams({ threadId: "t", runtimeMode: "auto" }).sandboxPolicy,
     ).not.toHaveProperty("networkAccess");
   });
 
@@ -232,21 +227,13 @@ describe("buildThreadStartParams / buildTurnStartParams", () => {
 
 describe("isRecoverableThreadResumeError", () => {
   it("detects missing-thread errors", () => {
-    expect(
-      isRecoverableThreadResumeError(new Error("Thread thr_x not found")),
-    ).toBe(true);
-    expect(isRecoverableThreadResumeError(new Error("unknown thread id"))).toBe(
-      true,
-    );
+    expect(isRecoverableThreadResumeError(new Error("Thread thr_x not found"))).toBe(true);
+    expect(isRecoverableThreadResumeError(new Error("unknown thread id"))).toBe(true);
   });
 
   it("rejects unrelated errors", () => {
-    expect(isRecoverableThreadResumeError(new Error("rate limited"))).toBe(
-      false,
-    );
-    expect(isRecoverableThreadResumeError(new Error("network down"))).toBe(
-      false,
-    );
+    expect(isRecoverableThreadResumeError(new Error("rate limited"))).toBe(false);
+    expect(isRecoverableThreadResumeError(new Error("network down"))).toBe(false);
   });
 });
 
@@ -311,12 +298,8 @@ describe("mapCodexNotification", () => {
       savedPath: "/tmp/image_1.png",
     };
 
-    expect(
-      mapCodexNotification("item/started", { item }).events,
-    ).toEqual([]);
-    expect(
-      mapCodexNotification("item/completed", { item }).events,
-    ).toEqual([
+    expect(mapCodexNotification("item/started", { item }).events).toEqual([]);
+    expect(mapCodexNotification("item/completed", { item }).events).toEqual([
       {
         type: "image.generated",
         itemId: "image_1",
@@ -343,9 +326,7 @@ describe("mapCodexNotification", () => {
     const mapped = mapCodexNotification("item/reasoning/summaryTextDelta", {
       delta: "thinking…",
     });
-    expect(mapped.events).toEqual([
-      { type: "reasoning.delta", text: "thinking…" },
-    ]);
+    expect(mapped.events).toEqual([{ type: "reasoning.delta", text: "thinking…" }]);
   });
 
   it("ignores userMessage items echoed by Codex", () => {
@@ -429,21 +410,15 @@ describe("mapCodexNotification", () => {
         status: "inProgress",
       },
     });
-    expect(
-      (mapped.events[0] as { preview?: { title?: string } }).preview?.title,
-    ).toBe("Get-Content package.json");
+    expect((mapped.events[0] as { preview?: { title?: string } }).preview?.title).toBe(
+      "Get-Content package.json",
+    );
   });
 
   it("matches command flags for the launcher, not unrelated options", () => {
     expect(
       codexCommandText({
-        command: [
-          "pwsh.exe",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-Command",
-          "Get-Content package.json",
-        ],
+        command: ["pwsh.exe", "-ExecutionPolicy", "Bypass", "-Command", "Get-Content package.json"],
       }),
     ).toBe("Get-Content package.json");
     expect(
@@ -451,28 +426,16 @@ describe("mapCodexNotification", () => {
         command: ["pwsh.exe", "-File", "build.ps1", "-Command", "ignored"],
       }),
     ).toBe("pwsh.exe -File build.ps1 -Command ignored");
-    expect(
-      codexCommandText({ command: ["git", "-c", "core.editor=vim", "status"] }),
-    ).toBe("git -c core.editor=vim status");
-    expect(
-      codexCommandText({ command: ["cmd.exe", "/c", "dir /b"] }),
-    ).toBe("dir /b");
-    expect(
-      codexCommandText({ command: ["bash", "-aEc", "echo x"] }),
-    ).toBe("echo x");
-    expect(
-      codexCommandText({ command: ["bash", "--command", "echo x"] }),
-    ).toBe("echo x");
-    expect(
-      codexCommandText({ command: ["bash", "-C", "script.sh"] }),
-    ).toBe("bash -C script.sh");
+    expect(codexCommandText({ command: ["git", "-c", "core.editor=vim", "status"] })).toBe(
+      "git -c core.editor=vim status",
+    );
+    expect(codexCommandText({ command: ["cmd.exe", "/c", "dir /b"] })).toBe("dir /b");
+    expect(codexCommandText({ command: ["bash", "-aEc", "echo x"] })).toBe("echo x");
+    expect(codexCommandText({ command: ["bash", "--command", "echo x"] })).toBe("echo x");
+    expect(codexCommandText({ command: ["bash", "-C", "script.sh"] })).toBe("bash -C script.sh");
     expect(
       codexCommandText({
-        command: [
-          '"C:\\Program Files\\PowerShell\\7\\pwsh.exe"',
-          "-Command",
-          "Get-Date",
-        ],
+        command: ['"C:\\Program Files\\PowerShell\\7\\pwsh.exe"', "-Command", "Get-Date"],
       }),
     ).toBe("Get-Date");
   });
@@ -490,9 +453,9 @@ describe("mapCodexNotification", () => {
   });
 
   it("falls back to the older snake_case spelling of the parsed actions", () => {
-    expect(
-      codexCommandText({ parsed_cmd: [{ type: "unknown", cmd: "gh auth status" }] }),
-    ).toBe("gh auth status");
+    expect(codexCommandText({ parsed_cmd: [{ type: "unknown", cmd: "gh auth status" }] })).toBe(
+      "gh auth status",
+    );
   });
 
   // The reported "Shell" row: Codex labels `rg --files` a path-less
@@ -506,9 +469,7 @@ describe("mapCodexNotification", () => {
         command: `/usr/bin/zsh -lc "rg --files -g AGENTS.md"`,
         cwd: "/home/me/proj",
         status: "inProgress",
-        commandActions: [
-          { type: "listFiles", command: "rg --files -g AGENTS.md", path: null },
-        ],
+        commandActions: [{ type: "listFiles", command: "rg --files -g AGENTS.md", path: null }],
       },
     });
     expect((mapped.events[0] as { title: string }).title).toBe("Find files");
@@ -712,10 +673,7 @@ describe("mapCodexNotification", () => {
     expect(mapped.turnCompleted?.status).toBe("completed");
     expect(mapped.activeTurnId).toBeNull();
     expect(mapped.events).toEqual(
-      expect.arrayContaining([
-        { type: "message.completed" },
-        { type: "reasoning.completed" },
-      ]),
+      expect.arrayContaining([{ type: "message.completed" }, { type: "reasoning.completed" }]),
     );
   });
 
@@ -746,9 +704,9 @@ describe("mapCodexNotification", () => {
         "Unauthorized",
         "quota exceeded",
       ]) {
-        expect(
-          mapCodexNotification("error", { error: { message }, willRetry }),
-        ).toEqual({ events: [{ type: "session.error", message }] });
+        expect(mapCodexNotification("error", { error: { message }, willRetry })).toEqual({
+          events: [{ type: "session.error", message }],
+        });
       }
     },
   );
@@ -757,15 +715,12 @@ describe("mapCodexNotification", () => {
     "Falling back from WebSockets to HTTPS transport",
     "Falling back from WebSockets to HTTPS transport. unexpected status 404 Not Found",
     "Falling back from WebSockets to HTTPS transport: connection closed",
-  ])(
-    "keeps the known runtime fallback warning diagnostic-only: %s",
-    (message) => {
-      expect(mapCodexNotification("warning", { message })).toEqual({
-        events: [],
-        diagnostic: message,
-      });
-    },
-  );
+  ])("keeps the known runtime fallback warning diagnostic-only: %s", (message) => {
+    expect(mapCodexNotification("warning", { message })).toEqual({
+      events: [],
+      diagnostic: message,
+    });
+  });
 
   it.each([
     "Reconnecting to the MCP server failed",
@@ -782,9 +737,9 @@ describe("mapCodexNotification", () => {
     "preserves configuration warnings from %s even with fallback wording",
     (field) => {
       const message = "Falling back from WebSockets to HTTPS transport.";
-      expect(
-        mapCodexNotification("configWarning", { [field]: message }),
-      ).toEqual({ events: [{ type: "status", text: message }] });
+      expect(mapCodexNotification("configWarning", { [field]: message })).toEqual({
+        events: [{ type: "status", text: message }],
+      });
     },
   );
 
@@ -832,9 +787,10 @@ describe("mapCodexNotification", () => {
       primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_900 },
       secondary: null,
     };
-    expect(
-      mapCodexNotification("account/rateLimits/updated", { rateLimits }),
-    ).toEqual({ events: [], rateLimits });
+    expect(mapCodexNotification("account/rateLimits/updated", { rateLimits })).toEqual({
+      events: [],
+      rateLimits,
+    });
   });
 
   it("does not silently complete a failed turn with no error payload", () => {
@@ -942,9 +898,7 @@ describe("mapCodexNotification thread/tokenUsage/updated", () => {
         modelContextWindow: 272_000,
       },
     });
-    expect(mapped.events).toEqual([
-      { type: "context", used: 42_000, window: 272_000 },
-    ]);
+    expect(mapped.events).toEqual([{ type: "context", used: 42_000, window: 272_000 }]);
   });
 
   it("never uses `total`, which keeps climbing past the window", () => {
@@ -955,9 +909,7 @@ describe("mapCodexNotification thread/tokenUsage/updated", () => {
         modelContextWindow: 272_000,
       },
     });
-    expect(mapped.events).toEqual([
-      { type: "context", used: 10_000, window: 272_000 },
-    ]);
+    expect(mapped.events).toEqual([{ type: "context", used: 10_000, window: 272_000 }]);
   });
 
   it("omits the window when the app-server does not know it", () => {
@@ -981,10 +933,7 @@ describe("mapCodexNotification thread/tokenUsage/updated", () => {
 });
 
 describe("addCodexTurnUsage", () => {
-  const reading = (
-    last: Record<string, number>,
-    total: Record<string, number>,
-  ) => ({
+  const reading = (last: Record<string, number>, total: Record<string, number>) => ({
     threadId: "t1",
     turnId: "turn1",
     tokenUsage: { last, total, modelContextWindow: 272_000 },
@@ -1006,21 +955,15 @@ describe("addCodexTurnUsage", () => {
       cacheWriteInputTokens: 0,
       outputTokens: 2_000,
     };
-    expect(
-      addCodexTurnUsage(spent, reading(first, { totalTokens: 141_000 })),
-    ).toEqual({
+    expect(addCodexTurnUsage(spent, reading(first, { totalTokens: 141_000 }))).toEqual({
       inputTokens: 40_000,
       outputTokens: 1_000,
       cacheReadTokens: 30_000,
       cacheHitPercent: 75,
     });
     // Codex re-sends an unchanged reading after compaction or a usage limit.
-    expect(
-      addCodexTurnUsage(spent, reading(first, { totalTokens: 141_000 })),
-    ).toBeNull();
-    expect(
-      addCodexTurnUsage(spent, reading(second, { totalTokens: 193_000 })),
-    ).toEqual({
+    expect(addCodexTurnUsage(spent, reading(first, { totalTokens: 141_000 }))).toBeNull();
+    expect(addCodexTurnUsage(spent, reading(second, { totalTokens: 193_000 }))).toEqual({
       inputTokens: 90_000,
       outputTokens: 3_000,
       cacheReadTokens: 30_000,

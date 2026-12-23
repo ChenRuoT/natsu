@@ -38,15 +38,13 @@ export const files = {
   "projects.removeProjectDialog.title": "Delete “{name}”?",
   "projects.removeProjectDialog.body":
     "All conversations for this project will be deleted. It also leaves the sidebar. The folder on disk stays put, and opening it again brings the project back empty.",
-  "projects.removeProjectDialog.savedConversations.one":
-    "1 saved conversation will be removed.",
+  "projects.removeProjectDialog.savedConversations.one": "1 saved conversation will be removed.",
   "projects.removeProjectDialog.savedConversations.other":
     "{count} saved conversations will be removed.",
   "projects.removeProjectDialog.cancel": "Cancel",
   "projects.removeProjectDialog.delete": "Delete",
   "projects.backgroundDialog.title": "Background Image",
-  "projects.backgroundDialog.description":
-    "Choose a background image for {name}",
+  "projects.backgroundDialog.description": "Choose a background image for {name}",
   "projects.backgroundDialog.empty": "No background selected",
   "projects.backgroundDialog.changeImage": "Change image",
   "projects.backgroundDialog.chooseImage": "Choose image",
@@ -63,11 +61,9 @@ export const files = {
   "projects.backgroundDialog.scopeEmpty": "Empty only",
   "projects.backgroundDialog.scopeAll": "All sessions",
   "projects.backgroundDialog.emptyVisibility": "Empty chat visibility",
-  "projects.backgroundDialog.emptyVisibilityLabel":
-    "Project background visibility in empty chats",
+  "projects.backgroundDialog.emptyVisibilityLabel": "Project background visibility in empty chats",
   "projects.backgroundDialog.sessionVisibility": "Session visibility",
-  "projects.backgroundDialog.sessionVisibilityLabel":
-    "Project background visibility in sessions",
+  "projects.backgroundDialog.sessionVisibilityLabel": "Project background visibility in sessions",
   "projects.backgroundDialog.removeImage": "Remove background image",
   "projects.cwdPicker.projectLabel": "Project {label}",
   "projects.cwdPicker.pickerLabel": "Project picker",
@@ -90,27 +86,21 @@ export const files = {
   "projects.projectSearch.searching": "Searching…",
   "projects.projectSearch.noResults": "No results",
   "projects.projectSearch.summary.resultFile": "{count} result in {files} file",
-  "projects.projectSearch.summary.resultFiles":
-    "{count} result in {files} files",
-  "projects.projectSearch.summary.resultsFile":
-    "{count} results in {files} file",
-  "projects.projectSearch.summary.resultsFiles":
-    "{count} results in {files} files",
+  "projects.projectSearch.summary.resultFiles": "{count} result in {files} files",
+  "projects.projectSearch.summary.resultsFile": "{count} results in {files} file",
+  "projects.projectSearch.summary.resultsFiles": "{count} results in {files} files",
   "projects.projectSearch.limited": " (limited)",
   "projects.projectSearch.emptyHint": "Type to search across the project",
   "projects.projectPicker.chooseProject": "Choose project",
   "projects.projectPicker.moveNoteToProject": "Move note to project",
   "projects.projectPicker.switchProject": "Switch project",
-  "projects.projectPicker.monoAriaLabel":
-    "{action}, current mono {name}, {status}",
-  "projects.projectPicker.projectAriaLabel":
-    "{action}, current project {label}",
+  "projects.projectPicker.monoAriaLabel": "{action}, current mono {name}, {status}",
+  "projects.projectPicker.projectAriaLabel": "{action}, current project {label}",
   "projects.projectPicker.chooseProjectForNote": "Choose project for note",
   "projects.projectPicker.label": "Project picker",
   "projects.projectPicker.noProjectsFound": "No projects found",
   "projects.projectPicker.searchProjectsSrLabel": "Search projects",
-  "projects.projectPicker.searchMonosAndProjects":
-    "Search monos and projects...",
+  "projects.projectPicker.searchMonosAndProjects": "Search monos and projects...",
   "projects.projectPicker.searchProjects": "Search projects...",
   "projects.projectPicker.monoBadge": "Mono",
   "projects.projectPicker.newMono": "New mono",
@@ -152,8 +142,7 @@ export const files = {
   "files.fileTree.menu.revealInFinder": "Reveal in Finder",
   "files.fileTree.menu.revealInExplorer": "Reveal in File Explorer",
   "files.fileTree.menu.openContainingFolder": "Open Containing Folder",
-  "files.fileTree.confirmDeleteFolder":
-    "Delete folder “{name}” and everything inside it?",
+  "files.fileTree.confirmDeleteFolder": "Delete folder “{name}” and everything inside it?",
   "files.fileTree.confirmDelete": "Delete “{name}”?",
   "files.fileTree.pasteIntoItself": "Cannot paste a folder into itself.",
   "files.fileTree.explorerLabel": "Explorer",
@@ -162,11 +151,9 @@ export const files = {
   "files.fileTree.collapseAll": "Collapse All",
   "files.fileTree.searchInFiles": "Search in files ({shortcut})",
   "files.fileTree.treeLabel": "{name} files",
-  "files.fileTree.nameInputLabel":
-    "Type file name. Press Enter to confirm or Escape to cancel.",
+  "files.fileTree.nameInputLabel": "Type file name. Press Enter to confirm or Escape to cancel.",
   "files.fileTree.nameIssue.empty": "A file or folder name must be provided.",
-  "files.fileTree.nameIssue.slash":
-    "A file or folder name cannot start with a slash.",
+  "files.fileTree.nameIssue.slash": "A file or folder name cannot start with a slash.",
   "files.fileTree.nameIssue.exists":
     "A file or folder <strong>{name}</strong> already exists at this location. Please choose a different name.",
   "files.fileTree.nameIssue.invalid":
@@ -184,10 +171,8 @@ export const files = {
   "files.filePreviewSearch.findInPreview": "Find in preview",
   "files.filePreviewSearch.find": "Find",
   "files.filePreviewSearch.matchCaseTitle": "Match Case ({shortcut})",
-  "files.filePreviewSearch.matchWholeWordTitle":
-    "Match Whole Word ({shortcut})",
-  "files.filePreviewSearch.useRegexTitle":
-    "Use Regular Expression ({shortcut})",
+  "files.filePreviewSearch.matchWholeWordTitle": "Match Whole Word ({shortcut})",
+  "files.filePreviewSearch.useRegexTitle": "Use Regular Expression ({shortcut})",
   "files.filePreviewSearch.previousMatch": "Previous Match",
   "files.filePreviewSearch.previousMatchTitle": "Previous Match ({shortcut})",
   "files.filePreviewSearch.nextMatch": "Next Match",

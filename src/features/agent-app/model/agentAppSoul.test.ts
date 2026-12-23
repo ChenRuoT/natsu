@@ -1,10 +1,7 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
 import { newSession } from "../../sessions/model/session";
-import {
-  MonoFileConflict,
-  type AgentFilePath,
-} from "../../monos/model/monoFiles";
+import { MonoFileConflict, type AgentFilePath } from "../../monos/model/monoFiles";
 import { handleAgentApp, type AgentAppHost } from "./agentApp";
 
 function fixture(kind: "mono" | "habit" | "session" = "mono") {
@@ -24,12 +21,7 @@ function fixture(kind: "mono" | "habit" | "session" = "mono") {
     topics: [],
   }));
   const write = vi.fn(
-    async (
-      _monoId: string,
-      _path: AgentFilePath,
-      text: string,
-      expected: string,
-    ) => {
+    async (_monoId: string, _path: AgentFilePath, text: string, expected: string) => {
       if (expected !== hash()) throw new MonoFileConflict();
       soul = text;
       version++;
@@ -38,8 +30,7 @@ function fixture(kind: "mono" | "habit" | "session" = "mono") {
   );
   const host = {
     isMono: (id: string) => kind === "mono" && id === source.id,
-    monoOf: () =>
-      kind === "session" ? undefined : { id: "mono-1", projects: [] },
+    monoOf: () => (kind === "session" ? undefined : { id: "mono-1", projects: [] }),
     agentFiles,
     writeAgentFile: write,
   } as unknown as AgentAppHost;
@@ -67,9 +58,7 @@ it("reads and updates its own soul without needing an assigned project", async (
   });
   expect(agentFiles).toHaveBeenCalledWith("mono-1");
   const text = current.text.replace("Be brief.", "Use British English.");
-  expect(
-    await run("soul.update", { text, expectedHash: current.hash }),
-  ).toEqual({
+  expect(await run("soul.update", { text, expectedHash: current.hash })).toEqual({
     file: "SOUL.md",
     updated: true,
     hash: "soul@1",
@@ -102,23 +91,18 @@ it("protects a settings edit and requires rereading before reapplying the reques
   expect(soul()).toContain("Run the tests.");
 });
 
-it.each(["habit", "session"] as const)(
-  "refuses soul access from a %s",
-  async (kind) => {
-    const { run, write, agentFiles } = fixture(kind);
-    await expect(run("soul.read")).rejects.toThrow(
-      "Only a Mono's own conversation",
-    );
-    await expect(
-      run("soul.update", {
-        text: "# Soul\n",
-        expectedHash: "soul@0",
-      }),
-    ).rejects.toThrow("Only a Mono's own conversation");
-    expect(agentFiles).not.toHaveBeenCalled();
-    expect(write).not.toHaveBeenCalled();
-  },
-);
+it.each(["habit", "session"] as const)("refuses soul access from a %s", async (kind) => {
+  const { run, write, agentFiles } = fixture(kind);
+  await expect(run("soul.read")).rejects.toThrow("Only a Mono's own conversation");
+  await expect(
+    run("soul.update", {
+      text: "# Soul\n",
+      expectedHash: "soul@0",
+    }),
+  ).rejects.toThrow("Only a Mono's own conversation");
+  expect(agentFiles).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
 
 it.each([
   [{ text: "# Soul" }, "expectedHash"],
@@ -127,14 +111,8 @@ it.each([
   [{ expectedHash: "soul@0" }, "text"],
   [{ text: null, expectedHash: "soul@0" }, "text"],
   [{ text: "x".repeat(240_001), expectedHash: "soul@0" }, "text"],
-  [
-    { text: "# Soul", expectedHash: "soul@0", monoId: "other" },
-    "Unknown soul.update fields",
-  ],
-  [
-    { text: "# Soul", expectedHash: "soul@0", path: "MEMORY.md" },
-    "Unknown soul.update fields",
-  ],
+  [{ text: "# Soul", expectedHash: "soul@0", monoId: "other" }, "Unknown soul.update fields"],
+  [{ text: "# Soul", expectedHash: "soul@0", path: "MEMORY.md" }, "Unknown soul.update fields"],
 ])("rejects invalid soul update input (%#)", async (input, message) => {
   const { run, write } = fixture();
   await expect(run("soul.update", input)).rejects.toThrow(message);

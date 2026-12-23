@@ -59,10 +59,7 @@ export type InboxSource = InboxProvider;
 export type ConnectableInboxSource = InboxSource;
 
 /** `null` means the status check has not resolved yet. */
-export type InboxSourceConnections = Record<
-  ConnectableInboxSource,
-  boolean | null
->;
+export type InboxSourceConnections = Record<ConnectableInboxSource, boolean | null>;
 
 export const INBOX_SOURCE_LABELS: Record<InboxSource, string> = {
   github: "GitHub",
@@ -72,9 +69,7 @@ export const INBOX_SOURCE_LABELS: Record<InboxSource, string> = {
   azuredevops: "ADO",
 };
 
-export function visibleInboxSources(
-  connections: InboxSourceConnections,
-): InboxSource[] {
+export function visibleInboxSources(connections: InboxSourceConnections): InboxSource[] {
   const sources: InboxSource[] = [];
   if (connections.github !== false) sources.push("github");
   if (connections.linear !== false) sources.push("linear");
@@ -124,10 +119,7 @@ const UNKNOWN_CONNECTIONS: InboxSourceConnections = {
 export function loadInboxSource(): InboxSource {
   try {
     const raw = localStorage.getItem(SOURCE_KEY);
-    return raw === "linear" ||
-      raw === "jira" ||
-      raw === "gitlab" ||
-      raw === "azuredevops"
+    return raw === "linear" || raw === "jira" || raw === "gitlab" || raw === "azuredevops"
       ? raw
       : "github";
   } catch {
@@ -186,8 +178,7 @@ export function loadInboxFilters(): InboxFilters {
       assignedToMe: parsed.assignedToMe === true,
       hiddenProjects: Array.isArray(parsed.hiddenProjects)
         ? parsed.hiddenProjects.filter(
-            (path): path is string =>
-              typeof path === "string" && path.length > 0,
+            (path): path is string => typeof path === "string" && path.length > 0,
           )
         : [],
       hiddenLinearProjects: Array.isArray(parsed.hiddenLinearProjects)
@@ -223,9 +214,7 @@ export function pruneInboxFilters(
   filters: InboxFilters,
   projectPaths: Iterable<string>,
 ): InboxFilters {
-  const known = new Set(
-    [...projectPaths].map((path) => normalizeProjectPath(path)),
-  );
+  const known = new Set([...projectPaths].map((path) => normalizeProjectPath(path)));
   const hiddenProjects = filters.hiddenProjects.filter((path) =>
     known.has(normalizeProjectPath(path)),
   );
@@ -243,10 +232,7 @@ export function hasActiveInboxFilters(
 ): boolean {
   const statusActive = isTrackerSource(source)
     ? filters.status.open || filters.status.closed
-    : filters.status.open ||
-      filters.status.draft ||
-      filters.status.closed ||
-      filters.status.merged;
+    : filters.status.open || filters.status.draft || filters.status.closed || filters.status.merged;
   return (
     filters.assignedToMe ||
     (source === "linear" && hiddenLinearTeamIds.length > 0) ||
@@ -271,9 +257,7 @@ export function filterInboxByProject(
   items: readonly InboxItem[],
   hiddenProjects: Iterable<string>,
 ): InboxItem[] {
-  const hidden = new Set(
-    [...hiddenProjects].map((path) => normalizeProjectPath(path)),
-  );
+  const hidden = new Set([...hiddenProjects].map((path) => normalizeProjectPath(path)));
   if (hidden.size === 0) return [...items];
   return items.filter((item) => {
     const path = normalizeProjectPath(item.projectPath);
@@ -287,9 +271,7 @@ export function filterInboxByProject(
  * "No project" row when any issue sits outside a project. Derived from the
  * fetched issues because Linear projects are not fetched separately.
  */
-export function linearProjectOptions(
-  items: readonly InboxItem[],
-): LinearProjectOption[] {
+export function linearProjectOptions(items: readonly InboxItem[]): LinearProjectOption[] {
   const byId = new Map<string, string>();
   let unassigned = false;
   for (const item of items) {
@@ -417,7 +399,5 @@ function isGithubInboxKind(value: unknown): value is InboxKind {
 }
 
 function isTimeFilter(value: unknown): value is InboxTimeFilter {
-  return (
-    value === "all" || value === "today" || value === "7d" || value === "30d"
-  );
+  return value === "all" || value === "today" || value === "7d" || value === "30d";
 }

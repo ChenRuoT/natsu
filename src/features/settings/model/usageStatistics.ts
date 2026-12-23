@@ -49,12 +49,7 @@ function totals() {
 }
 export type UsageTotals = ReturnType<typeof totals>;
 
-export function summarize(
-  rows: UsageTurn[],
-  end: Date,
-  range: UsageRange,
-  rates: Rates,
-) {
+export function summarize(rows: UsageTurn[], end: Date, range: UsageRange, rates: Rates) {
   const since = rangeStart(end, range).getTime();
   const activity = new Map<number, UsageTotals>();
   const models = new Map<string, UsageTotals>();
@@ -63,17 +58,13 @@ export function summarize(
   const speeds = new Map<string, number[]>();
   const total = totals();
   // Forked transcripts retain the original user block and submission time.
-  const unique = new Map(
-    rows.map((row) => [JSON.stringify([row.id, row.at]), row]),
-  );
+  const unique = new Map(rows.map((row) => [JSON.stringify([row.id, row.at]), row]));
   for (const row of unique.values()) {
     if (row.at < since || row.at > end.getTime()) continue;
     const m = row.metrics;
     const reads = m.cacheReadTokens ?? 0;
     const input =
-      (m.inputTokens ?? 0) +
-      (m.cacheWriteTokens ?? 0) +
-      (row.provider === "codex" ? 0 : reads);
+      (m.inputTokens ?? 0) + (m.cacheWriteTokens ?? 0) + (row.provider === "codex" ? 0 : reads);
     const output = m.outputTokens ?? 0;
     const key = JSON.stringify([row.provider, row.model]);
     const rate = rates[key];
@@ -81,11 +72,7 @@ export function summarize(
       rate &&
       row.model &&
       [rate.input, rate.output].every(
-        (v) =>
-          typeof v === "string" &&
-          v.trim() &&
-          Number.isFinite(Number(v)) &&
-          Number(v) >= 0,
+        (v) => typeof v === "string" && v.trim() && Number.isFinite(Number(v)) && Number(v) >= 0,
       )
         ? (input * Number(rate.input) + output * Number(rate.output)) / 1e6
         : null;
@@ -127,15 +114,10 @@ export function summarize(
 }
 
 export type UsageMetric = "input" | "output" | "cache" | "cost";
-export function bucketValue(
-  bucket: UsageTotals | undefined,
-  metric: UsageMetric,
-) {
-  if (metric === "cache")
-    return bucket?.eligible ? (100 * bucket.reads) / bucket.eligible : null;
+export function bucketValue(bucket: UsageTotals | undefined, metric: UsageMetric) {
+  if (metric === "cache") return bucket?.eligible ? (100 * bucket.reads) / bucket.eligible : null;
   if (!bucket) return 0;
-  if (metric === "cost")
-    return bucket.priced ? bucket.reported + bucket.estimated : null;
+  if (metric === "cost") return bucket.priced ? bucket.reported + bucket.estimated : null;
   return bucket[metric];
 }
 export type UsageActivity = Map<number, UsageTotals>;
@@ -217,19 +199,14 @@ export type FrontierPoint = ModelEfficiency & {
  * Faster is better and a lower expense is better. Sorted by expense, so the
  * `frontier` points trace the staircase from lean and slow to costly and fast.
  */
-export function efficiencyFrontier(
-  points: ModelEfficiency[],
-  expense: Expense,
-): FrontierPoint[] {
+export function efficiencyFrontier(points: ModelEfficiency[], expense: Expense): FrontierPoint[] {
   const placed = points
     .map((point) => ({ point, expense: point[expense] }))
     .filter(
       (entry): entry is { point: ModelEfficiency; expense: number } =>
         entry.expense != null && entry.expense > 0,
     );
-  const ranked = placed.filter(
-    ({ point }) => point.turns >= FRONTIER_MIN_TURNS,
-  );
+  const ranked = placed.filter(({ point }) => point.turns >= FRONTIER_MIN_TURNS);
   return placed
     .map(({ point, expense: own }): FrontierPoint => {
       if (point.turns < FRONTIER_MIN_TURNS)
@@ -244,10 +221,7 @@ export function efficiencyFrontier(
           (other.expense === own && other.point.speed === point.speed)
         )
           continue;
-        const by = Math.max(
-          other.point.speed / point.speed,
-          own / other.expense,
-        );
+        const by = Math.max(other.point.speed / point.speed, own / other.expense);
         if (by > lead) {
           lead = by;
           rival = other.point;
@@ -256,11 +230,7 @@ export function efficiencyFrontier(
       return {
         ...point,
         expense: own,
-        status: !rival
-          ? "frontier"
-          : lead >= FRONTIER_MARGIN
-            ? "beaten"
-            : "near",
+        status: !rival ? "frontier" : lead >= FRONTIER_MARGIN ? "beaten" : "near",
         rival,
       };
     })

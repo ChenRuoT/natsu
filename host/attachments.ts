@@ -1,11 +1,4 @@
-import {
-  mkdirSync,
-  openSync,
-  closeSync,
-  readSync,
-  writeSync,
-  statSync,
-} from "node:fs";
+import { mkdirSync, openSync, closeSync, readSync, writeSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Attachment } from "../src/features/sessions/model/session";
 import type { RemoteAttachment } from "../src/features/connections/model/protocol";
@@ -13,8 +6,7 @@ import type { HostStore } from "./store";
 
 export const MAX_REMOTE_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const MAX_CHUNK_BYTES = 512 * 1024;
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function attachmentPath(store: HostStore, id: string): string {
   if (!UUID.test(id)) throw new Error("Invalid attachment ID");
@@ -38,15 +30,11 @@ export function writeAttachmentChunk(
     Number(size) > MAX_REMOTE_ATTACHMENT_BYTES ||
     typeof encoded !== "string" ||
     encoded.length > Math.ceil(MAX_CHUNK_BYTES / 3) * 4 ||
-    (encoded.length > 0 &&
-      (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length % 4))
+    (encoded.length > 0 && (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length % 4))
   )
     throw new Error("Invalid attachment chunk");
   const bytes = Buffer.from(encoded, "base64");
-  if (
-    bytes.length > MAX_CHUNK_BYTES ||
-    Number(offset) + bytes.length > Number(size)
-  )
+  if (bytes.length > MAX_CHUNK_BYTES || Number(offset) + bytes.length > Number(size))
     throw new Error("Invalid attachment chunk size");
   mkdirSync(store.attachmentDir, { recursive: true, mode: 0o700 });
   const fd = openSync(path, Number(offset) === 0 ? "a+" : "r+", 0o600);
@@ -70,8 +58,7 @@ export function writeAttachmentChunk(
 
 export function parseRemoteAttachments(value: unknown): RemoteAttachment[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 20)
-    throw new Error("Invalid attachments");
+  if (!Array.isArray(value) || value.length > 20) throw new Error("Invalid attachments");
   return value.map((entry) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry))
       throw new Error("Invalid attachment");
@@ -100,14 +87,10 @@ export function parseRemoteAttachments(value: unknown): RemoteAttachment[] {
   });
 }
 
-export function resolveAttachments(
-  store: HostStore,
-  refs: RemoteAttachment[],
-): Attachment[] {
+export function resolveAttachments(store: HostStore, refs: RemoteAttachment[]): Attachment[] {
   return refs.map((ref) => {
     const path = attachmentPath(store, ref.id);
-    if (statSync(path).size !== ref.size)
-      throw new Error(`Attachment ${ref.name} is incomplete`);
+    if (statSync(path).size !== ref.size) throw new Error(`Attachment ${ref.name} is incomplete`);
     return { ...ref, path };
   });
 }
@@ -116,7 +99,8 @@ export function resolveAttachments(
  * by the client are never used, and each response stays below the RPC cap. */
 export function readAttachmentChunk(store: HostStore, input: Record<string, unknown>) {
   const session = store.session(String(input.sessionId ?? ""));
-  const attachment = session.session.blocks.flatMap((block) => block.attachments ?? [])
+  const attachment = session.session.blocks
+    .flatMap((block) => block.attachments ?? [])
     .find((file) => file.id === input.id);
   if (!attachment || attachment.kind !== "image") throw new Error("Image attachment not found");
   const offset = input.offset;
@@ -125,10 +109,18 @@ export function readAttachmentChunk(store: HostStore, input: Record<string, unkn
   const path = attachmentPath(store, attachment.id);
   if (statSync(path).size !== attachment.size) throw new Error("Attachment is incomplete");
   // Non-final chunks are divisible by three, so the client can join base64.
-  const bytes = Buffer.alloc(Math.min(3 * Math.floor(MAX_CHUNK_BYTES / 3), attachment.size - Number(offset)));
+  const bytes = Buffer.alloc(
+    Math.min(3 * Math.floor(MAX_CHUNK_BYTES / 3), attachment.size - Number(offset)),
+  );
   const fd = openSync(path, "r");
   try {
     const read = readSync(fd, bytes, 0, bytes.length, Number(offset));
-    return { data: bytes.subarray(0, read).toString("base64"), offset: Number(offset) + read, size: attachment.size };
-  } finally { closeSync(fd); }
+    return {
+      data: bytes.subarray(0, read).toString("base64"),
+      offset: Number(offset) + read,
+      size: attachment.size,
+    };
+  } finally {
+    closeSync(fd);
+  }
 }

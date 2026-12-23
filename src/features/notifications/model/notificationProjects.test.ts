@@ -12,16 +12,30 @@ beforeEach(() => localStorage.clear());
 
 it("groups Jira notification preferences by site and stable project ID", () => {
   const item = {
-    provider: "jira" as const, repo: "ENG", teamId: "10000",
-    teamName: "Engineering", url: "https://acme.atlassian.net/browse/ENG-42",
+    provider: "jira" as const,
+    repo: "ENG",
+    teamId: "10000",
+    teamName: "Engineering",
+    url: "https://acme.atlassian.net/browse/ENG-42",
   };
   const project = inboxNotificationProject(item);
   expect(project).toEqual({
-    id: "jira:acme.atlassian.net:project:10000", name: "Engineering",
-    detail: "Jira · acme.atlassian.net", kind: "jira", paths: [],
+    id: "jira:acme.atlassian.net:project:10000",
+    name: "Engineering",
+    detail: "Jira · acme.atlassian.net",
+    kind: "jira",
+    paths: [],
   });
-  expect(inboxNotificationProject({ ...item, repo: "RENAMED", url: "https://acme.atlassian.net/browse/RENAMED-1" }).id).toBe(project.id);
-  expect(inboxNotificationProject({ ...item, url: "https://other.atlassian.net/browse/ENG-42" }).id).not.toBe(project.id);
+  expect(
+    inboxNotificationProject({
+      ...item,
+      repo: "RENAMED",
+      url: "https://acme.atlassian.net/browse/RENAMED-1",
+    }).id,
+  ).toBe(project.id);
+  expect(
+    inboxNotificationProject({ ...item, url: "https://other.atlassian.net/browse/ENG-42" }).id,
+  ).not.toBe(project.id);
   rememberNotificationProjects([project]);
   expect(loadNotificationProjects()).toContainEqual(project);
 });
@@ -34,16 +48,11 @@ it("derives local notification identity immediately from the normalized path", (
     kind: "local",
     paths: ["C:/Work/App"],
   });
-  expect(knownNotificationProject("c:\\work\\app")?.id).toBe(
-    "local:c:/work/app",
-  );
+  expect(knownNotificationProject("c:\\work\\app")?.id).toBe("local:c:/work/app");
 });
 
 it("keeps separate checkout and worktree paths as separate projects", () => {
-  const selection = knownNotificationProjectSelection([
-    "/work/app",
-    "/work/app-review",
-  ]);
+  const selection = knownNotificationProjectSelection(["/work/app", "/work/app-review"]);
   expect(selection.projects.map((project) => project.id)).toEqual([
     "local:/work/app",
     "local:/work/app-review",
@@ -68,9 +77,7 @@ it("includes requested paths and provider-only catalog projects", () => {
     },
   ]);
   expect(
-    knownNotificationProjectSelection(["/work/app"]).projects.map(
-      (project) => project.id,
-    ),
+    knownNotificationProjectSelection(["/work/app"]).projects.map((project) => project.id),
   ).toEqual(["linear:project:roadmap", "local:/work/app"]);
 });
 

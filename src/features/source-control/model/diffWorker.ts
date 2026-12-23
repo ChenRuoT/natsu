@@ -52,8 +52,7 @@ function pump() {
       };
       const currentWorker = worker;
       worker.onerror = () => {
-        if (worker === currentWorker)
-          fail(new Error(tNow("scm.diffWorker.prepareFailed")));
+        if (worker === currentWorker) fail(new Error(tNow("scm.diffWorker.prepareFailed")));
       };
     }
     const { id, original, current } = active;

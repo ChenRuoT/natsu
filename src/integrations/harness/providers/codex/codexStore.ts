@@ -19,8 +19,7 @@ export function codexConfigOverrides(
   home: string,
 ): Record<string, unknown> {
   const withoutUnset = (value: unknown): unknown => {
-    if (Array.isArray(value))
-      return value.filter((item) => item !== null).map(withoutUnset);
+    if (Array.isArray(value)) return value.filter((item) => item !== null).map(withoutUnset);
     if (value !== null && typeof value === "object") {
       return Object.fromEntries(
         Object.entries(value)
@@ -53,10 +52,7 @@ export function prepareCodexMonoContext(input: {
   const key = `${input.providerAccountId ?? "default"}:${input.sessionId}`;
   const pending = inFlight.get(key);
   if (pending) {
-    if (
-      pending.threadId === input.threadId &&
-      pending.migrationOnly === input.migrationOnly
-    )
+    if (pending.threadId === input.threadId && pending.migrationOnly === input.migrationOnly)
       return pending.task;
     return pending.task.then(() => prepareCodexMonoContext(input));
   }
@@ -74,12 +70,8 @@ export function prepareCodexMonoContext(input: {
 async function prepare(
   input: Parameters<typeof prepareCodexMonoContext>[0],
 ): Promise<PreparedContext> {
-  const store = await prepareMonoCodexStore(
-    input.providerAccountId,
-    input.threadId,
-  );
-  if (input.migrationOnly && store.hasThread)
-    return { config: {}, hasThread: true };
+  const store = await prepareMonoCodexStore(input.providerAccountId, input.threadId);
+  if (input.migrationOnly && store.hasThread) return { config: {}, hasThread: true };
   const release = await acquireHarnessBridge();
   const id = `${input.sessionId}:codex-store:${input.providerAccountId ?? "default"}`;
   const rpc: JsonRpcClient = new JsonRpcClient(
@@ -122,10 +114,9 @@ async function prepare(
     await rpc.notify("initialized", undefined);
     // Codex resolves relative configuration paths against the original home.
     // Passing these resolved values preserves profiles, agents and MCP paths.
-    const settings = await request<{ config: Record<string, unknown> }>(
-      "config/read",
-      { cwd: input.cwd },
-    );
+    const settings = await request<{ config: Record<string, unknown> }>("config/read", {
+      cwd: input.cwd,
+    });
     const config = codexConfigOverrides(settings.config, store.home);
 
     if (input.threadId && !store.hasThread) {
@@ -139,12 +130,10 @@ async function prepare(
         ).thread;
       } catch (error) {
         // Match normal Codex recovery for a thread that was already deleted.
-        if (isRecoverableThreadResumeError(error))
-          return { config, hasThread: false };
+        if (isRecoverableThreadResumeError(error)) return { config, hasThread: false };
         throw error;
       }
-      if (!root.path)
-        throw new Error("Codex did not return the saved Mono context");
+      if (!root.path) throw new Error("Codex did not return the saved Mono context");
       const descendants = new Map<string, Thread>();
       for (const archived of [false, true]) {
         let cursor: string | undefined;
@@ -154,14 +143,7 @@ async function prepare(
             nextCursor?: string | null;
           }>("thread/list", {
             ancestorThreadId: root.id,
-            sourceKinds: [
-              "cli",
-              "vscode",
-              "exec",
-              "appServer",
-              "subAgent",
-              "unknown",
-            ],
+            sourceKinds: ["cli", "vscode", "exec", "appServer", "subAgent", "unknown"],
             modelProviders: [],
             archived,
             limit: 100,
@@ -171,9 +153,7 @@ async function prepare(
           cursor = page.nextCursor ?? undefined;
         } while (cursor);
       }
-      if (
-        !root.path.replace(/\\/g, "/").split("/").includes("archived_sessions")
-      ) {
+      if (!root.path.replace(/\\/g, "/").split("/").includes("archived_sessions")) {
         await request("thread/archive", { threadId: root.id });
         archivedByUs = true;
       }
@@ -185,17 +165,14 @@ async function prepare(
           threadId: thread.id,
           includeTurns: false,
         });
-        if (!retained.thread.path)
-          throw new Error("Codex did not retain a Mono thread file");
+        if (!retained.thread.path) throw new Error("Codex did not retain a Mono thread file");
         paths.push(retained.thread.path);
       }
       await copyMonoCodexThreads(
         input.providerAccountId,
         root.id,
         paths,
-        typeof settings.config.sqlite_home === "string"
-          ? settings.config.sqlite_home
-          : undefined,
+        typeof settings.config.sqlite_home === "string" ? settings.config.sqlite_home : undefined,
       );
       return { config, hasThread: true };
     }
@@ -203,9 +180,7 @@ async function prepare(
   } catch (error) {
     if (archivedByUs && input.threadId) {
       // A failed copy leaves the original intact and restores its visibility.
-      await request("thread/unarchive", { threadId: input.threadId }).catch(
-        () => undefined,
-      );
+      await request("thread/unarchive", { threadId: input.threadId }).catch(() => undefined);
     }
     throw error;
   } finally {

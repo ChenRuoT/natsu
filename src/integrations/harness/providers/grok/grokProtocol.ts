@@ -1,11 +1,28 @@
-import { promptBlocks, type PromptContentBlock } from "../../../../features/sessions/model/attachments";
-import type { AgentModel, ModelSetting, ModelSettingChoice } from "../../../../features/sessions/model/models";
-import type { Attachment, RuntimeMode, ToolPreview } from "../../../../features/sessions/model/session";
+import {
+  promptBlocks,
+  type PromptContentBlock,
+} from "../../../../features/sessions/model/attachments";
+import type {
+  AgentModel,
+  ModelSetting,
+  ModelSettingChoice,
+} from "../../../../features/sessions/model/models";
+import type {
+  Attachment,
+  RuntimeMode,
+  ToolPreview,
+} from "../../../../features/sessions/model/session";
 import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
 import { acpAgentInfo } from "../../core/acpSubagents";
 import type { ApprovalDecision, HarnessEvent } from "../../core/types";
-import type { UserQuestion, UserQuestionReply } from "../../../../features/sessions/model/userQuestion";
-import { questionsFromUnknown, selectedAnswerLabels } from "../../../../features/sessions/model/userQuestion";
+import type {
+  UserQuestion,
+  UserQuestionReply,
+} from "../../../../features/sessions/model/userQuestion";
+import {
+  questionsFromUnknown,
+  selectedAnswerLabels,
+} from "../../../../features/sessions/model/userQuestion";
 import {
   composeToolTitle,
   extractSearchQuery,
@@ -71,9 +88,7 @@ export function askQuestionResponse(
   for (const question of questions) {
     const labels = selectedAnswerLabels(question, reply);
     if (labels.length === 0) continue;
-    answers[question.prompt] = question.multiSelect
-      ? labels
-      : (labels[0] ?? "");
+    answers[question.prompt] = question.multiSelect ? labels : (labels[0] ?? "");
   }
   return { outcome: "accepted", answers };
 }
@@ -132,9 +147,7 @@ export function grokSessionNewParams(
   return params;
 }
 
-export function grokEffort(
-  settings?: Record<string, string>,
-): string | undefined {
+export function grokEffort(settings?: Record<string, string>): string | undefined {
   const value = settings?.effort?.trim() || settings?.reasoning?.trim();
   return value || undefined;
 }
@@ -150,15 +163,10 @@ export function grokAuthMethodId(init: unknown): string | null {
   const ids = new Set(
     methods.flatMap((item) => {
       const id = asRecord(item)?.id;
-      return typeof id === "string" && id.trim() && id !== "grok.com"
-        ? [id.trim()]
-        : [];
+      return typeof id === "string" && id.trim() && id !== "grok.com" ? [id.trim()] : [];
     }),
   );
-  const defaultId = stringField(
-    asRecord(rec?._meta) ?? {},
-    "defaultAuthMethodId",
-  );
+  const defaultId = stringField(asRecord(rec?._meta) ?? {}, "defaultAuthMethodId");
   if (ids.has("xai.api_key")) return "xai.api_key";
   if (defaultId && ids.has(defaultId)) return defaultId;
   if (ids.has("cached_token")) return "cached_token";
@@ -209,10 +217,7 @@ export function pickAutoOption(
   ]);
 }
 
-export function permissionOptionId(
-  decision: ApprovalDecision,
-  optionIds: string[],
-): string {
+export function permissionOptionId(decision: ApprovalDecision, optionIds: string[]): string {
   if (decision === "allow") {
     return (
       pickOption(optionIds, [
@@ -236,9 +241,7 @@ export function permissionOptionId(
   );
 }
 
-export function permissionRequestFromAcp(
-  params: unknown,
-): GrokPermissionRequest {
+export function permissionRequestFromAcp(params: unknown): GrokPermissionRequest {
   const rec = asRecord(params);
   const subject = asRecord(rec?.subject);
   const tool =
@@ -249,10 +252,7 @@ export function permissionRequestFromAcp(
     rec ??
     {};
   const grok = grokToolFields(tool, tool);
-  const kind =
-    grok.kind ??
-    stringField(tool, "kind") ??
-    stringField(subject ?? {}, "kind");
+  const kind = grok.kind ?? stringField(tool, "kind") ?? stringField(subject ?? {}, "kind");
   const preview = extractToolPreview(tool, tool);
   const command = grok.command ?? extractShellCommand(tool);
   const title =
@@ -289,12 +289,7 @@ export function permissionRequestFromAcp(
 export function planFromExitPlan(params: unknown): string {
   const rec = asRecord(params);
   const nested = asRecord(rec?.input);
-  const text =
-    rec?.planContent ??
-    rec?.plan ??
-    rec?.content ??
-    nested?.plan ??
-    nested?.planContent;
+  const text = rec?.planContent ?? rec?.plan ?? rec?.content ?? nested?.plan ?? nested?.planContent;
   return typeof text === "string" ? text.trim() : "";
 }
 
@@ -302,9 +297,7 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
   const rec = asRecord(params);
   const update = asRecord(rec?.update) ?? rec;
   if (!update) return [];
-  const kind = String(
-    update.sessionUpdate ?? update.session_update ?? update.type ?? "",
-  );
+  const kind = String(update.sessionUpdate ?? update.session_update ?? update.type ?? "");
 
   if (kind === "agent_message_chunk" || kind === "agent_message") {
     const text = textFromContent(
@@ -323,10 +316,7 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
   }
 
   if (kind === "tool_call_delta_chunk") {
-    const callId =
-      stringField(update, "toolCallId") ??
-      stringField(update, "tool_call_id") ??
-      "";
+    const callId = stringField(update, "toolCallId") ?? stringField(update, "tool_call_id") ?? "";
     if (!callId) return [];
     const name = stringField(update, "name") ?? stringField(update, "title");
     return [
@@ -340,33 +330,18 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
     ];
   }
 
-  if (
-    kind === "tool_call" ||
-    kind === "tool_call_update" ||
-    kind === "tool_call_content_chunk"
-  ) {
-    const tool =
-      asRecord(update.toolCall) ?? asRecord(update.tool_call) ?? update;
+  if (kind === "tool_call" || kind === "tool_call_update" || kind === "tool_call_content_chunk") {
+    const tool = asRecord(update.toolCall) ?? asRecord(update.tool_call) ?? update;
     const grok = grokToolFields(update, tool);
     const callId =
       grok.callId ??
       String(
-        tool.toolCallId ??
-          tool.tool_call_id ??
-          update.toolCallId ??
-          update.tool_call_id ??
-          "",
+        tool.toolCallId ?? tool.tool_call_id ?? update.toolCallId ?? update.tool_call_id ?? "",
       );
     if (!callId) return [];
-    const toolKind =
-      grok.kind ?? stringField(update, "kind") ?? stringField(tool, "kind");
+    const toolKind = grok.kind ?? stringField(update, "kind") ?? stringField(tool, "kind");
     const status = stringField(update, "status") ?? stringField(tool, "status");
-    const preview = mergePreview(
-      extractToolPreview(update, tool),
-      grok.path,
-      grok.query,
-      toolKind,
-    );
+    const preview = mergePreview(extractToolPreview(update, tool), grok.path, grok.query, toolKind);
     const title =
       composeToolTitle({
         kind: toolKind,
@@ -430,10 +405,7 @@ export function sessionIdFromResult(result: unknown): string | undefined {
 }
 
 export function contextWindowFromSetup(result: unknown): number | undefined {
-  const models = [
-    ...modelsFromSessionNew(result),
-    ...modelsFromInitialize(result),
-  ];
+  const models = [...modelsFromSessionNew(result), ...modelsFromInitialize(result)];
   const current = currentModelId(result);
   const match = models.find((model) => model.nativeId === current) ?? models[0];
   return match?.contextWindow;
@@ -461,14 +433,13 @@ export function modelsFromInitialize(result: unknown): AgentModel[] {
 export function modelsFromSessionNew(result: unknown): AgentModel[] {
   const rec = asRecord(result);
   const models = asRecord(rec?.models);
-  return modelsFromAvailable(
-    models?.availableModels ?? asRecord(rec?._meta)?.availableModels,
-  );
+  return modelsFromAvailable(models?.availableModels ?? asRecord(rec?._meta)?.availableModels);
 }
 
 export function modelsFromGrokModelsOutput(stdout: string): AgentModel[] {
   const models: AgentModel[] = [];
   for (const raw of stdout.split(/\r?\n/)) {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally matches control/ANSI characters
     const line = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").trim();
     const match = /^[*+\-]\s+(\S+)/.exec(line);
     if (!match) continue;
@@ -507,9 +478,7 @@ function modelsFromAvailable(raw: unknown): AgentModel[] {
   for (const item of raw) {
     const rec = asRecord(item);
     if (!rec) continue;
-    const nativeId = String(
-      rec.modelId ?? rec.model_id ?? rec.id ?? rec.value ?? "",
-    ).trim();
+    const nativeId = String(rec.modelId ?? rec.model_id ?? rec.id ?? rec.value ?? "").trim();
     if (!nativeId) continue;
     const name = String(rec.name ?? rec.displayName ?? nativeId).trim();
     const meta = asRecord(rec._meta) ?? rec;
@@ -560,18 +529,13 @@ function modelFromNative(
   };
 }
 
-function effortSetting(
-  options: ModelSettingChoice[],
-  value?: string,
-): ModelSetting {
+function effortSetting(options: ModelSettingChoice[], value?: string): ModelSetting {
   return {
     id: "effort",
     label: "Reasoning",
     kind: "select",
     value:
-      value && options.some((item) => item.value === value)
-        ? value
-        : (options[0]?.value ?? "high"),
+      value && options.some((item) => item.value === value) ? value : (options[0]?.value ?? "high"),
     options: options.map((item) => ({
       value: item.value,
       label: EFFORT_LABELS[item.value] ?? item.label,
@@ -650,10 +614,7 @@ function grokToolFields(
   };
 }
 
-function nestedMeta(
-  rec: Record<string, unknown>,
-  key: string,
-): Record<string, unknown> | null {
+function nestedMeta(rec: Record<string, unknown>, key: string): Record<string, unknown> | null {
   const meta = asRecord(rec._meta);
   return meta ? asRecord(meta[key]) : null;
 }
@@ -699,12 +660,7 @@ function usageFromUpdate(update: Record<string, unknown>): HarnessEvent[] {
     numberField(usage, "used") ??
     numberField(usage, "usedTokens") ??
     numberField(usage, "used_tokens") ??
-    sumNumbers(usage, [
-      "inputTokens",
-      "outputTokens",
-      "input_tokens",
-      "output_tokens",
-    ]);
+    sumNumbers(usage, ["inputTokens", "outputTokens", "input_tokens", "output_tokens"]);
   const window =
     numberField(usage, "window") ??
     numberField(usage, "size") ??
@@ -720,16 +676,12 @@ function usageFromUpdate(update: Record<string, unknown>): HarnessEvent[] {
       ...(window != null ? { window } : {}),
     });
   }
-  const inputTokens =
-    numberField(usage, "inputTokens") ?? numberField(usage, "input_tokens");
-  const outputTokens =
-    numberField(usage, "outputTokens") ?? numberField(usage, "output_tokens");
+  const inputTokens = numberField(usage, "inputTokens") ?? numberField(usage, "input_tokens");
+  const outputTokens = numberField(usage, "outputTokens") ?? numberField(usage, "output_tokens");
   const cacheReadTokens =
-    numberField(usage, "cacheReadTokens") ??
-    numberField(usage, "cache_read_input_tokens");
+    numberField(usage, "cacheReadTokens") ?? numberField(usage, "cache_read_input_tokens");
   const cacheWriteTokens =
-    numberField(usage, "cacheWriteTokens") ??
-    numberField(usage, "cache_creation_input_tokens");
+    numberField(usage, "cacheWriteTokens") ?? numberField(usage, "cache_creation_input_tokens");
   const cacheReported = cacheReadTokens != null || cacheWriteTokens != null;
   if (
     inputTokens != null ||
@@ -737,8 +689,7 @@ function usageFromUpdate(update: Record<string, unknown>): HarnessEvent[] {
     cacheReadTokens != null ||
     cacheWriteTokens != null
   ) {
-    const cacheableInput =
-      (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+    const cacheableInput = (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
     events.push({
       type: "turn.metrics",
       ...(inputTokens != null ? { inputTokens } : {}),
@@ -808,9 +759,7 @@ function toolDetail(
   update: Record<string, unknown>,
   tool: Record<string, unknown>,
 ): string | undefined {
-  const content =
-    textFromContent(update.content, "\n") ||
-    textFromContent(tool.content, "\n");
+  const content = textFromContent(update.content, "\n") || textFromContent(tool.content, "\n");
   if (content.trim()) return cap(content);
   const output = update.rawOutput ?? tool.rawOutput;
   if (typeof output === "string" && output.trim()) return cap(output);
@@ -843,9 +792,7 @@ function uniqueGrokModels(models: AgentModel[]): AgentModel[] {
 }
 
 function displayName(nativeId: string): string {
-  return nativeId
-    .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return nativeId.replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
 function nativeId(model: string): string {
@@ -868,10 +815,7 @@ function pickOption(optionIds: string[], preferred: string[]): string | null {
   return null;
 }
 
-function humanField(
-  rec: Record<string, unknown>,
-  key: string,
-): string | undefined {
+function humanField(rec: Record<string, unknown>, key: string): string | undefined {
   const value = stringField(rec, key);
   if (!value || looksLikeCallId(value)) return undefined;
   return value;
@@ -889,8 +833,7 @@ function textFromContent(content: unknown, separator = ""): string {
   if (typeof content === "string") return content;
   const rec = asRecord(content);
   if (rec && typeof rec.text === "string") return rec.text;
-  if (rec && rec.content != null)
-    return textFromContent(rec.content, separator);
+  if (rec && rec.content != null) return textFromContent(rec.content, separator);
   if (Array.isArray(content)) {
     return content
       .map((item) => textFromContent(item, separator))
@@ -912,28 +855,17 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
   return null;
 }
 
-export function stringField(
-  rec: Record<string, unknown>,
-  key: string,
-): string | undefined {
+export function stringField(rec: Record<string, unknown>, key: string): string | undefined {
   const value = rec[key];
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-function numberField(
-  rec: Record<string, unknown>,
-  key: string,
-): number | undefined {
+function numberField(rec: Record<string, unknown>, key: string): number | undefined {
   const value = rec[key];
-  return typeof value === "number" && Number.isFinite(value)
-    ? value
-    : undefined;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function sumNumbers(
-  rec: Record<string, unknown>,
-  keys: string[],
-): number | undefined {
+function sumNumbers(rec: Record<string, unknown>, keys: string[]): number | undefined {
   let total = 0;
   let found = false;
   for (const key of keys) {

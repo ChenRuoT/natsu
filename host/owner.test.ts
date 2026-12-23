@@ -12,10 +12,7 @@ it("rejects simultaneous owners and recovers a stale modern PID lock", async () 
     await expect(acquireHostOwner(directory)).rejects.toThrow("already owns");
     release();
     release = undefined;
-    writeFileSync(
-      join(directory, "owner.lock"),
-      JSON.stringify({ version: 2, pid: process.pid }),
-    );
+    writeFileSync(join(directory, "owner.lock"), JSON.stringify({ version: 2, pid: process.pid }));
     release = await acquireHostOwner(directory);
   } finally {
     release?.();

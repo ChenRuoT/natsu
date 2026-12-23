@@ -42,15 +42,12 @@ describe("installed update marker", () => {
     expect(consumeInstalledUpdate(memoryStore())).toBeNull();
   });
 
-  it.each(["getItem", "setItem", "removeItem"] as const)(
-    "contains %s storage errors",
-    (method) => {
-      const store = memoryStore();
-      store[method] = () => {
-        throw new Error("storage unavailable");
-      };
-      expect(() => rememberInstalledUpdate("0.1.23", store)).not.toThrow();
-      expect(() => consumeInstalledUpdate(store)).not.toThrow();
-    },
-  );
+  it.each(["getItem", "setItem", "removeItem"] as const)("contains %s storage errors", (method) => {
+    const store = memoryStore();
+    store[method] = () => {
+      throw new Error("storage unavailable");
+    };
+    expect(() => rememberInstalledUpdate("0.1.23", store)).not.toThrow();
+    expect(() => consumeInstalledUpdate(store)).not.toThrow();
+  });
 });

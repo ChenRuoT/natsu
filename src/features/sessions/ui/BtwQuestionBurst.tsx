@@ -44,15 +44,10 @@ function makeMarks(): Mark[] {
  * of the composer into the panel as it opens, while the composer box glows
  * and a sheen crosses it. The /operator sparkles' cousin, in the accent color.
  */
-export function BtwQuestionBurst({
-  rect,
-  onDone,
-}: {
-  rect: BurstRect;
-  onDone: () => void;
-}) {
+export function BtwQuestionBurst({ rect, onDone }: { rect: BurstRect; onDone: () => void }) {
   const [marks] = useState(makeMarks);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const timer = setTimeout(onDone, BURST_MS);
     return () => clearTimeout(timer);
@@ -74,6 +69,7 @@ export function BtwQuestionBurst({
       <span className="btw-burst-sheen" />
       {marks.map((mark, index) => (
         <span
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           key={index}
           className="btw-burst-mark"
           style={

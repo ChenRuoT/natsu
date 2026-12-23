@@ -17,11 +17,7 @@ type Props = {
 };
 
 /** Custom timing is a complete step, separate from the duration presets. */
-export function NotificationMuteDatePicker({
-  projectIds,
-  onChanged,
-  onCancel,
-}: Props) {
+export function NotificationMuteDatePicker({ projectIds, onChanged, onCancel }: Props) {
   const t = useT();
   const [value, setValue] = useState(() => {
     const until =
@@ -29,9 +25,7 @@ export function NotificationMuteDatePicker({
         ? loadNotificationPreferences()[projectIds[0]]?.mutedUntil
         : undefined;
     const initial =
-      typeof until === "number" && until > Date.now()
-        ? until
-        : Date.now() + 3_600_000;
+      typeof until === "number" && until > Date.now() ? until : Date.now() + 3_600_000;
     return toLocalDateTime(new Date(Math.ceil(initial / 60_000) * 60_000));
   });
   const [error, setError] = useState<string | null>(null);

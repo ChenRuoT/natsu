@@ -53,11 +53,10 @@ export function ConnectionsSettings() {
     return () => {
       alive.current = false;
       if (currentJob.current)
-        void invoke("remote_ssh_cancel", { jobId: currentJob.current }).catch(
-          () => {},
-        );
+        void invoke("remote_ssh_cancel", { jobId: currentJob.current }).catch(() => {});
     };
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!jobId) return;
     let disposed = false;
@@ -115,6 +114,7 @@ export function ConnectionsSettings() {
       clearTimeout(timer);
     };
   }, [jobId, updatingMachine]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     setAnswer("");
     setAnswering(false);
@@ -133,15 +133,12 @@ export function ConnectionsSettings() {
           machines.map(async (machine) => {
             let label: MessageKey = "settings.connections.status.connected";
             try {
-              const host = await remoteRequest<HostDescriptor>(
-                machine.id,
-                "environment.describe",
-                { supportedProviders: REMOTE_PROVIDERS },
-              );
+              const host = await remoteRequest<HostDescriptor>(machine.id, "environment.describe", {
+                supportedProviders: REMOTE_PROVIDERS,
+              });
               if (host.environmentId !== machine.environmentId)
                 throw new Error("Host identity changed");
-              if (!host.providers.length)
-                label = "settings.connections.status.noProvider";
+              if (!host.providers.length) label = "settings.connections.status.noProvider";
               const update =
                 !host.capabilities?.includes("workspace.run") ||
                 !host.capabilities?.includes("git.worktreeCreate");
@@ -154,8 +151,7 @@ export function ConnectionsSettings() {
             } catch {
               label = "settings.connections.status.offline";
             }
-            if (!disposed)
-              setStatus((current) => ({ ...current, [machine.id]: label }));
+            if (!disposed) setStatus((current) => ({ ...current, [machine.id]: label }));
           }),
         );
       if (!disposed) timer = setTimeout(() => void check(), 10_000);
@@ -258,6 +254,7 @@ export function ConnectionsSettings() {
         </div>
         {!adding && (
           <button
+            type="button"
             className={`${button} flex shrink-0 items-center gap-2`}
             disabled={busy}
             onClick={() => {
@@ -277,9 +274,7 @@ export function ConnectionsSettings() {
               <div className="flex items-center gap-3 px-4 py-4">
                 <Internet className="size-5 shrink-0 text-content/45" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-medium">
-                    {machine.name}
-                  </div>
+                  <div className="truncate text-[13px] font-medium">{machine.name}</div>
                   <div className="mt-1 truncate text-[12px] text-content/45">
                     {machine.ssh
                       ? machine.ssh.port
@@ -293,10 +288,7 @@ export function ConnectionsSettings() {
                       : machine.endpoint}
                   </div>
                   <div className="mt-1 text-[12px] text-content/50">
-                    {t(
-                      status[machine.id] ??
-                        "settings.connections.status.checking",
-                    )}
+                    {t(status[machine.id] ?? "settings.connections.status.checking")}
                   </div>
                   {machine.ssh && needsUpdate[machine.id] ? (
                     <div className="mt-1 text-[11px] text-content/45">
@@ -308,6 +300,7 @@ export function ConnectionsSettings() {
                   <div className="flex shrink-0 items-center gap-2">
                     {needsUpdate[machine.id] ? (
                       <button
+                        type="button"
                         className={button}
                         disabled={busy}
                         title={t("settings.connections.updateHostTitle")}
@@ -317,6 +310,7 @@ export function ConnectionsSettings() {
                       </button>
                     ) : null}
                     <button
+                      type="button"
                       className={button}
                       disabled={busy}
                       onClick={() => void begin(machine)}
@@ -326,6 +320,7 @@ export function ConnectionsSettings() {
                   </div>
                 )}
                 <button
+                  type="button"
                   disabled={busy || revoking}
                   className="rounded p-2 text-content/40 hover:bg-selection hover:text-content disabled:opacity-40"
                   aria-label={t("settings.connections.removeLabel", {
@@ -341,6 +336,7 @@ export function ConnectionsSettings() {
                 </button>
               </div>
               {removing === machine.id && (
+                // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
                 <div
                   role="group"
                   aria-label={t("settings.connections.removeConfirmLabel", {
@@ -357,15 +353,12 @@ export function ConnectionsSettings() {
                   <p>{t("settings.connections.removeCredential")}</p>
                   <p>
                     {richText(t("settings.connections.removeService"), {
-                      code: (chunk) => (
-                        <code className="rounded bg-content/10 px-1">
-                          {chunk}
-                        </code>
-                      ),
+                      code: (chunk) => <code className="rounded bg-content/10 px-1">{chunk}</code>,
                     })}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
+                      type="button"
                       className={button}
                       disabled={revoking}
                       onClick={() => void remove(machine, true)}
@@ -373,6 +366,7 @@ export function ConnectionsSettings() {
                       {t("settings.connections.revokeAndRemove")}
                     </button>
                     <button
+                      type="button"
                       className={button}
                       disabled={revoking}
                       onClick={() => void remove(machine, false)}
@@ -380,6 +374,7 @@ export function ConnectionsSettings() {
                       {t("settings.connections.removeLocalOnly")}
                     </button>
                     <button
+                      type="button"
                       className="px-3 py-2 text-[13px] text-content/50"
                       disabled={revoking}
                       onClick={() => setRemoving(undefined)}
@@ -406,16 +401,13 @@ export function ConnectionsSettings() {
           }}
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-[14px] font-medium">
-              {t("settings.connections.sshTitle")}
-            </h3>
-            <span className="rounded bg-selection px-2 py-1 text-[11px] text-content/60">
-              SSH
-            </span>
+            <h3 className="text-[14px] font-medium">{t("settings.connections.sshTitle")}</h3>
+            <span className="rounded bg-selection px-2 py-1 text-[11px] text-content/60">SSH</span>
           </div>
           <label className="flex flex-col gap-1.5 text-[12px] text-content/65">
             {t("settings.connections.sshAddress")}
             <input
+              // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
               autoFocus
               required
               disabled={busy}
@@ -429,9 +421,7 @@ export function ConnectionsSettings() {
           </label>
           <label className="flex flex-col gap-1.5 text-[12px] text-content/65">
             {t("settings.connections.nameLabel")}{" "}
-            <span className="sr-only">
-              {t("settings.connections.optional")}
-            </span>
+            <span className="sr-only">{t("settings.connections.optional")}</span>
             <input
               disabled={busy}
               className={input}
@@ -445,9 +435,7 @@ export function ConnectionsSettings() {
             />
           </label>
           <details className="text-[12px] text-content/50">
-            <summary className="cursor-pointer">
-              {t("settings.connections.advanced")}
-            </summary>
+            <summary className="cursor-pointer">{t("settings.connections.advanced")}</summary>
             <label className="mt-3 flex max-w-40 flex-col gap-1.5">
               {t("settings.connections.sshPort")}
               <input
@@ -467,9 +455,7 @@ export function ConnectionsSettings() {
           </p>
           <p className="text-[12px] leading-relaxed text-content/45">
             {richText(t("settings.connections.linuxNote"), {
-              code: (chunk) => (
-                <code className="rounded bg-content/10 px-1">{chunk}</code>
-              ),
+              code: (chunk) => <code className="rounded bg-content/10 px-1">{chunk}</code>,
             })}
           </p>
           <div className="flex justify-end gap-2">
@@ -481,10 +467,8 @@ export function ConnectionsSettings() {
             >
               {t("settings.connections.cancel")}
             </button>
-            <button className={button} disabled={busy || !target.trim()}>
-              {busy
-                ? t("settings.connections.connecting")
-                : t("settings.connections.connect")}
+            <button type="submit" className={button} disabled={busy || !target.trim()}>
+              {busy ? t("settings.connections.connecting") : t("settings.connections.connect")}
             </button>
           </div>
         </form>
@@ -497,9 +481,7 @@ export function ConnectionsSettings() {
         >
           <div className="flex items-center gap-2 text-[13px]">
             <Loader className="size-4 animate-spin" />
-            {job
-              ? setupMessage(job.message, t)
-              : t("settings.connections.startingConnection")}
+            {job ? setupMessage(job.message, t) : t("settings.connections.startingConnection")}
           </div>
           {job?.prompt && (
             <form
@@ -515,6 +497,7 @@ export function ConnectionsSettings() {
               {!job.prompt.confirm && (
                 <input
                   key={job.prompt.id}
+                  // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
                   autoFocus
                   type="password"
                   aria-label={t("settings.connections.passwordLabel")}
@@ -526,7 +509,7 @@ export function ConnectionsSettings() {
                 />
               )}
               <div className="flex gap-2">
-                <button className={button} disabled={answering}>
+                <button type="submit" className={button} disabled={answering}>
                   {job.prompt.confirm
                     ? t("settings.connections.trustAndContinue")
                     : t("settings.connections.continue")}
@@ -572,9 +555,7 @@ export function ConnectionsSettings() {
         </p>
       )}
       <details className="text-[12px] text-content/45">
-        <summary className="cursor-pointer">
-          {t("settings.connections.byUrlSummary")}
-        </summary>
+        <summary className="cursor-pointer">{t("settings.connections.byUrlSummary")}</summary>
         <form
           className="mt-4 flex flex-col gap-3"
           onSubmit={(event) => {
@@ -617,7 +598,7 @@ export function ConnectionsSettings() {
               onChange={(event) => setToken(event.target.value)}
             />
           </label>
-          <button className={`${button} self-start`} disabled={busy}>
+          <button type="submit" className={`${button} self-start`} disabled={busy}>
             {t("settings.connections.connectByUrl")}
           </button>
         </form>

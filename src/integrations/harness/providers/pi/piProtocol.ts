@@ -1,8 +1,9 @@
-import type { Attachment, ToolPreview, TurnMetrics } from "../../../../features/sessions/model/session";
-import {
-  attachmentPathText,
-  promptText,
-} from "../../../../features/sessions/model/attachments";
+import type {
+  Attachment,
+  ToolPreview,
+  TurnMetrics,
+} from "../../../../features/sessions/model/session";
+import { attachmentPathText, promptText } from "../../../../features/sessions/model/attachments";
 import type { AgentModel, ModelSetting } from "../../../../features/sessions/model/models";
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
 import type { PiFlavor } from "./piFlavor";
@@ -61,8 +62,7 @@ export type PiExtensionUiRequest =
     }
   | {
       id: string;
-      method:
-        "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
+      method: "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
       title?: string;
       statusKey?: string;
     };
@@ -94,12 +94,7 @@ export function stringField(
 function toolArgsFromEvent(
   rec: Record<string, unknown> | null | undefined,
 ): Record<string, unknown> {
-  return (
-    parseArgBag(rec?.args) ??
-    parseArgBag(rec?.arguments) ??
-    parseArgBag(rec?.input) ??
-    {}
-  );
+  return parseArgBag(rec?.args) ?? parseArgBag(rec?.arguments) ?? parseArgBag(rec?.input) ?? {};
 }
 
 function parseArgBag(value: unknown): Record<string, unknown> | null {
@@ -163,9 +158,7 @@ export function buildPiSpawnArgs(
   return args;
 }
 
-export function parsePiModelRef(
-  nativeId: string | undefined,
-): PiModelRef | null {
+export function parsePiModelRef(nativeId: string | undefined): PiModelRef | null {
   if (!nativeId) return null;
   const trimmed = nativeId.trim();
   if (!trimmed) return null;
@@ -244,9 +237,7 @@ export function buildPiSteer(input: {
   };
 }
 
-export function parseRpcResponse(
-  rec: Record<string, unknown>,
-): PiRpcResponse | null {
+export function parseRpcResponse(rec: Record<string, unknown>): PiRpcResponse | null {
   if (stringField(rec, "type") !== "response") return null;
   const command = stringField(rec, "command") ?? "unknown";
   const id = stringField(rec, "id");
@@ -261,9 +252,7 @@ export function parseRpcResponse(
   };
 }
 
-export function parseExtensionUiRequest(
-  rec: Record<string, unknown>,
-): PiExtensionUiRequest | null {
+export function parseExtensionUiRequest(rec: Record<string, unknown>): PiExtensionUiRequest | null {
   if (stringField(rec, "type") !== "extension_ui_request") return null;
   const id = stringField(rec, "id");
   const method = stringField(rec, "method");
@@ -297,8 +286,7 @@ export function parseExtensionUiRequest(
     method === "setTitle" ||
     method === "set_editor_text"
   ) {
-    const statusKey =
-      method === "setStatus" ? stringField(rec, "statusKey") : undefined;
+    const statusKey = method === "setStatus" ? stringField(rec, "statusKey") : undefined;
     return {
       id,
       method,
@@ -338,12 +326,13 @@ export function extensionUiTitle(request: PiExtensionUiRequest): string {
   // Pi's theme helpers emit ANSI even in RPC mode (e.g. Ponytail setStatus).
   // These labels use native UI styling. Strip CSI and OSC sequences only at
   // the display boundary: select replies must retain the original option.
-  return text
-    .replace(
-      /(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g,
-      "",
-    )
-    .replace(/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "");
+  return (
+    text
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally matches control/ANSI characters
+      .replace(/(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g, "")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally matches control/ANSI characters
+      .replace(/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "")
+  );
 }
 
 export function needsExtensionUiReply(request: PiExtensionUiRequest): boolean {
@@ -404,9 +393,7 @@ export function contextFromUsage(
   return window && window > 0 ? { used, window } : { used };
 }
 
-export function turnMetricsFromUsage(
-  rec: Record<string, unknown>,
-): TurnMetrics | null {
+export function turnMetricsFromUsage(rec: Record<string, unknown>): TurnMetrics | null {
   const usage = frameUsage(rec);
   if (!usage) return null;
   const inputTokens = numberField(usage, "input") ?? 0;
@@ -461,10 +448,7 @@ export function addPiTurnUsage(
   return turnMetricsFromUsage({ usage: sumUsage(spent.done, spent.open) });
 }
 
-function sumUsage(
-  a: Record<string, number>,
-  b: Record<string, number>,
-): Record<string, number> {
+function sumUsage(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
   const sum = { ...a };
   for (const [key, value] of Object.entries(b)) {
     sum[key] = (sum[key] ?? 0) + value;
@@ -537,9 +521,7 @@ export function toolCallEndFromEvent(
   const call = asRecord(event?.toolCall) ?? event;
   const id = stringField(call, "id") ?? stringField(event, "id");
   const name =
-    stringField(call, "name") ??
-    stringField(call, "toolName") ??
-    stringField(event, "toolName");
+    stringField(call, "name") ?? stringField(call, "toolName") ?? stringField(event, "toolName");
   if (!id || !name) return null;
   const input =
     parseArgBag(call?.arguments) ??
@@ -600,9 +582,7 @@ export function toolExecutionEndFromEvent(rec: Record<string, unknown>): {
  * frame: `stopReason: "error"` with the reason in `errorMessage`. Empty string
  * means "failed, no reason".
  */
-export function turnErrorFromEvent(
-  rec: Record<string, unknown>,
-): string | null {
+export function turnErrorFromEvent(rec: Record<string, unknown>): string | null {
   if (stringField(rec, "type") !== "message_end") return null;
   const message = asRecord(rec.message);
   if (stringField(message, "role") !== "assistant") return null;
@@ -614,9 +594,7 @@ export function isAgentSettled(rec: Record<string, unknown>): boolean {
   return stringField(rec, "type") === "agent_settled";
 }
 
-export function agentEndWillRetry(
-  rec: Record<string, unknown>,
-): boolean | null {
+export function agentEndWillRetry(rec: Record<string, unknown>): boolean | null {
   if (stringField(rec, "type") !== "agent_end") return null;
   return rec.willRetry === true;
 }
@@ -636,9 +614,7 @@ export function statusFromPiEvent(rec: Record<string, unknown>): string | null {
   return null;
 }
 
-export function tryParseJsonRecord(
-  partial: string,
-): Record<string, unknown> | null {
+export function tryParseJsonRecord(partial: string): Record<string, unknown> | null {
   try {
     return asRecord(JSON.parse(partial));
   } catch {
@@ -691,20 +667,13 @@ export function toolKindFromName(toolName: string): string {
     return "search";
   }
   if (normalized === "skill" || normalized === "skills") return "skill";
-  if (
-    normalized === "agent" ||
-    normalized === "task" ||
-    normalized === "subagent"
-  ) {
+  if (normalized === "agent" || normalized === "task" || normalized === "subagent") {
     return "agent";
   }
   return toolName;
 }
 
-export function toolTitle(
-  name: string,
-  input: Record<string, unknown>,
-): string {
+export function toolTitle(name: string, input: Record<string, unknown>): string {
   return titleFromToolInput(name, toolKindFromName(name), input);
 }
 
@@ -732,16 +701,11 @@ export function previewFromTool(
   );
 }
 
-export function summarizeToolRequest(
-  toolName: string,
-  input: Record<string, unknown>,
-): string {
+export function summarizeToolRequest(toolName: string, input: Record<string, unknown>): string {
   const command = stringField(input, "command") ?? stringField(input, "cmd");
   if (command) return `${toolName}: ${command.slice(0, 400)}`;
   const path =
-    stringField(input, "path") ??
-    stringField(input, "file_path") ??
-    stringField(input, "filePath");
+    stringField(input, "path") ?? stringField(input, "file_path") ?? stringField(input, "filePath");
   if (path) return `${toolName}: ${path}`;
   try {
     const serialized = JSON.stringify(input);
@@ -769,22 +733,14 @@ const COPILOT_HIDDEN_MODELS = [
 
 export function isHiddenCopilotModel(provider: string, modelId: string) {
   return (
-    provider === "github-copilot" &&
-    COPILOT_HIDDEN_MODELS.some((pattern) => pattern.test(modelId))
+    provider === "github-copilot" && COPILOT_HIDDEN_MODELS.some((pattern) => pattern.test(modelId))
   );
 }
 
 /** Build the Pi/omp picker catalog with provider labels, sorted by model name. */
-export function modelsFromRpcData(
-  flavor: PiFlavor,
-  data: unknown,
-): AgentModel[] {
+export function modelsFromRpcData(flavor: PiFlavor, data: unknown): AgentModel[] {
   const rec = asRecord(data);
-  const list = Array.isArray(rec?.models)
-    ? rec.models
-    : Array.isArray(data)
-      ? data
-      : [];
+  const list = Array.isArray(rec?.models) ? rec.models : Array.isArray(data) ? data : [];
   const models: AgentModel[] = [];
   const seen = new Set<string>();
   for (const item of list) {
@@ -844,9 +800,7 @@ export function fastModeSetting(): ModelSetting {
   };
 }
 
-export function isPiThinkingLevel(
-  value: string | undefined,
-): value is PiThinkingLevel {
+export function isPiThinkingLevel(value: string | undefined): value is PiThinkingLevel {
   return !!value && (PI_THINKING_LEVELS as readonly string[]).includes(value);
 }
 
@@ -856,9 +810,7 @@ function thinkingLabel(level: PiThinkingLevel): string {
   return level.slice(0, 1).toUpperCase() + level.slice(1);
 }
 
-function frameUsage(
-  rec: Record<string, unknown>,
-): Record<string, unknown> | null {
+function frameUsage(rec: Record<string, unknown>): Record<string, unknown> | null {
   return (
     asRecord(rec.usage) ??
     assistantMessageUsage(rec) ??
@@ -866,9 +818,7 @@ function frameUsage(
   );
 }
 
-function assistantMessageUsage(
-  rec: Record<string, unknown>,
-): Record<string, unknown> | null {
+function assistantMessageUsage(rec: Record<string, unknown>): Record<string, unknown> | null {
   const message = asRecord(rec.message);
   if (stringField(message, "role") !== "assistant") return null;
   return asRecord(message?.usage);
@@ -879,7 +829,5 @@ function numberField(
   key: string,
 ): number | undefined {
   const value = rec?.[key];
-  return typeof value === "number" && Number.isFinite(value)
-    ? value
-    : undefined;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }

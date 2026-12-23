@@ -48,14 +48,9 @@ describe("Codex MCP confirmations", () => {
       properties: { approved: { type: "boolean" }, name: { type: "string" } },
     },
     { ...confirmation.requestedSchema, allOf: [{ required: ["missing"] }] },
-  ])(
-    "does not invent answers for unsupported schemas: %j",
-    (requestedSchema) => {
-      expect(
-        codexMcpConfirmation({ ...confirmation, requestedSchema }),
-      ).toBeNull();
-    },
-  );
+  ])("does not invent answers for unsupported schemas: %j", (requestedSchema) => {
+    expect(codexMcpConfirmation({ ...confirmation, requestedSchema })).toBeNull();
+  });
 
   it("does not treat browser authorization as a confirmation", () => {
     expect(codexMcpConfirmation({ ...confirmation, mode: "url" })).toBeNull();

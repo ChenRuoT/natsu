@@ -19,16 +19,14 @@ const animations: Array<{
   cancel: ReturnType<typeof vi.fn>;
   onfinish: (() => void) | null;
 }> = [];
-const animate = vi.fn(
-  (_frames: Keyframe[], _options: KeyframeAnimationOptions) => {
-    const animation = {
-      cancel: vi.fn(),
-      onfinish: null as (() => void) | null,
-    };
-    animations.push(animation);
-    return animation;
-  },
-);
+const animate = vi.fn((_frames: Keyframe[], _options: KeyframeAnimationOptions) => {
+  const animation = {
+    cancel: vi.fn(),
+    onfinish: null as (() => void) | null,
+  };
+  animations.push(animation);
+  return animation;
+});
 
 function Harness({ picker }: { picker: Picker }) {
   const frame = useRef<HTMLDivElement>(null);
@@ -37,9 +35,7 @@ function Harness({ picker }: { picker: Picker }) {
   return createElement(
     "div",
     { ref: frame, "data-frame": "", "data-picker": picker ?? "" },
-    picker
-      ? createElement("div", { ref: panel, key: picker, "data-picker": picker })
-      : null,
+    picker ? createElement("div", { ref: panel, key: picker, "data-picker": picker }) : null,
   );
 }
 function render(picker: Picker) {
@@ -60,27 +56,23 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      const panelHeight =
-        this.dataset.picker === "model"
-          ? 400
-          : this.dataset.picker === "project"
-            ? 180
-            : this.dataset.picker === "commands"
-              ? 60
-              : 0;
-      return {
-        height: this.hasAttribute("data-frame")
-          ? (sampledHeight ?? 100 + panelHeight)
-          : panelHeight,
-      } as DOMRect;
-    },
-  );
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const panelHeight =
+      this.dataset.picker === "model"
+        ? 400
+        : this.dataset.picker === "project"
+          ? 180
+          : this.dataset.picker === "commands"
+            ? 60
+            : 0;
+    return {
+      height: this.hasAttribute("data-frame") ? (sampledHeight ?? 100 + panelHeight) : panelHeight,
+    } as DOMRect;
+  });
   vi.stubGlobal("Animation", class {});
-  vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(
-    animate as never,
-  );
+  vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(animate as never);
   reduced = false;
   sampledHeight = null;
   animations.length = 0;
@@ -106,8 +98,7 @@ it.each(["model", "project", "commands"] as const)(
     expect(animate.mock.calls[0][0]).toEqual([
       { height: "100px" },
       {
-        height:
-          picker === "model" ? "500px" : picker === "project" ? "280px" : "160px",
+        height: picker === "model" ? "500px" : picker === "project" ? "280px" : "160px",
       },
     ]);
     expect(animate.mock.calls[1][0]).toEqual([{ opacity: 0 }, { opacity: 1 }]);
@@ -117,9 +108,7 @@ it.each(["model", "project", "commands"] as const)(
       height: 220,
     });
     act(() => animations[0].onfinish?.());
-    expect(
-      container.querySelector<HTMLElement>("[data-frame] > div")?.style.height,
-    ).toBe("");
+    expect(container.querySelector<HTMLElement>("[data-frame] > div")?.style.height).toBe("");
   },
 );
 
@@ -132,10 +121,7 @@ it("cancels an interrupted expansion and starts from its current height", () => 
   render("project");
   expect(animations[0].cancel).toHaveBeenCalled();
   expect(animations[1].cancel).toHaveBeenCalled();
-  expect(animate.mock.calls[2][0]).toEqual([
-    { height: "320px" },
-    { height: "280px" },
-  ]);
+  expect(animate.mock.calls[2][0]).toEqual([{ height: "320px" }, { height: "280px" }]);
 });
 
 it("fits immediately without animation when reduced motion is enabled", () => {

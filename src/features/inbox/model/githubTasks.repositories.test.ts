@@ -38,14 +38,8 @@ describe("GitHub fork repositories", () => {
   it("caches the local repository and parent metadata", async () => {
     vi.mocked(invoke).mockResolvedValue(["maya/web", "acme/web"] as never);
 
-    await expect(githubRepositories("/tmp/web")).resolves.toEqual([
-      "maya/web",
-      "acme/web",
-    ]);
-    await expect(githubRepositories("/tmp/web/")).resolves.toEqual([
-      "maya/web",
-      "acme/web",
-    ]);
+    await expect(githubRepositories("/tmp/web")).resolves.toEqual(["maya/web", "acme/web"]);
+    await expect(githubRepositories("/tmp/web/")).resolves.toEqual(["maya/web", "acme/web"]);
 
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith("git_github_repositories", {
@@ -58,18 +52,14 @@ describe("GitHub fork repositories", () => {
       const input = args as Record<string, unknown> | undefined;
       if (command === "git_github_repositories") {
         return (
-          input?.cwd === "/tmp/fork-a"
-            ? ["maya/web", "acme/web"]
-            : ["lin/web", "ACME/web"]
+          input?.cwd === "/tmp/fork-a" ? ["maya/web", "acme/web"] : ["lin/web", "ACME/web"]
         ) as never;
       }
       if (command === "git_github_work_items") {
         const repo = String(input?.repo ?? "");
         const kind = input?.kind as "issue" | "pr";
         return (
-          repo.toLowerCase() === "acme/web" && kind === "issue"
-            ? [workItem("acme/web", kind)]
-            : []
+          repo.toLowerCase() === "acme/web" && kind === "issue" ? [workItem("acme/web", kind)] : []
         ) as never;
       }
       if (
@@ -83,10 +73,11 @@ describe("GitHub fork repositories", () => {
       throw new Error(`Unexpected command: ${command}`);
     });
 
-    const result = await listInboxItems(
-      [{ path: "/tmp/fork-a" }, { path: "/tmp/fork-b" }],
-      { assignedToMe: false, state: "open", search: "" },
-    );
+    const result = await listInboxItems([{ path: "/tmp/fork-a" }, { path: "/tmp/fork-b" }], {
+      assignedToMe: false,
+      state: "open",
+      search: "",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0]).toMatchObject({
@@ -99,9 +90,7 @@ describe("GitHub fork repositories", () => {
     expect(listCalls).toHaveLength(6);
     expect(
       listCalls.filter(
-        ([, args]) =>
-          String((args as Record<string, unknown>).repo).toLowerCase() ===
-          "acme/web",
+        ([, args]) => String((args as Record<string, unknown>).repo).toLowerCase() === "acme/web",
       ),
     ).toHaveLength(2);
   });
@@ -141,8 +130,7 @@ describe("GitHub fork repositories", () => {
     vi.mocked(invoke).mockImplementation(async (command, args) => {
       if (command === "git_github_repositories") return ["acme/web"];
       if (command === "git_github_work_items") {
-        if (limited)
-          throw new Error("GraphQL: API rate limit already exceeded");
+        if (limited) throw new Error("GraphQL: API rate limit already exceeded");
         return [workItem("acme/web", (args as { kind: "issue" | "pr" }).kind)];
       }
       return { connected: false };
@@ -193,22 +181,12 @@ describe("repository-qualified GitHub item operations", () => {
 
     await githubWorkItemDetails("/tmp/web", "maya/web", "issue", 10);
     await githubWorkItemDetails("/tmp/web", "acme/web", "issue", 10);
-    expect(peekGithubWorkItemDetails("maya/web", "issue", 10)?.body).toBe(
-      "maya/web",
-    );
-    expect(peekGithubWorkItemDetails("acme/web", "issue", 10)?.body).toBe(
-      "acme/web",
-    );
+    expect(peekGithubWorkItemDetails("maya/web", "issue", 10)?.body).toBe("maya/web");
+    expect(peekGithubWorkItemDetails("acme/web", "issue", 10)?.body).toBe("acme/web");
 
     await githubWorkItemThread("/tmp/web", "acme/web", "pr", 10);
     await githubPrDiff("/tmp/web", "acme/web", 10);
-    await githubWorkItemComment(
-      "/tmp/web",
-      "acme/web",
-      "issue",
-      10,
-      "Looks good",
-    );
+    await githubWorkItemComment("/tmp/web", "acme/web", "issue", 10, "Looks good");
 
     expect(invoke).toHaveBeenCalledWith("git_github_work_item_thread", {
       cwd: "/tmp/web",

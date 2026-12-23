@@ -22,16 +22,13 @@ let cachedMachines: RemoteMachine[] = [];
 let machinesLoaded = false;
 export const OPEN_CONNECTIONS_EVENT = "natsu:open-connections";
 export const OPEN_REMOTE_PROJECT_EVENT = "natsu:open-remote-project";
-export const refreshRemoteMachines = () =>
-  window.dispatchEvent(new Event(CHANGE));
+export const refreshRemoteMachines = () => window.dispatchEvent(new Event(CHANGE));
 const TAB_KEY = "natsu.remote-tabs.v2";
 const WORKTREE_KEY = "natsu.remote-pending-worktrees.v1";
 
 export function remotePendingWorktree(shellId: string): string | undefined {
   try {
-    const value = JSON.parse(localStorage.getItem(WORKTREE_KEY) ?? "{}")[
-      shellId
-    ];
+    const value = JSON.parse(localStorage.getItem(WORKTREE_KEY) ?? "{}")[shellId];
     return typeof value === "string" ? value : undefined;
   } catch {
     return undefined;
@@ -133,22 +130,21 @@ export const savePendingRemoteCommand = (
   try {
     localStorage.setItem(
       `${pendingPrefix(project, environment)}${command.commandId}`,
-      JSON.stringify({ command, shellId,
+      JSON.stringify({
+        command,
+        shellId,
         followup: followup ?? pendingRemoteFollowup(project, environment, command.commandId),
       } satisfies PendingEntry),
     );
   } catch {
-    throw new Error(
-      "Cannot save your request locally. Free up app storage before sending.",
-    );
+    throw new Error("Cannot save your request locally. Free up app storage before sending.");
   }
 };
 export const clearPendingRemoteCommand = (
   project: string,
   environment: string,
   commandId: string,
-) =>
-  localStorage.removeItem(`${pendingPrefix(project, environment)}${commandId}`);
+) => localStorage.removeItem(`${pendingPrefix(project, environment)}${commandId}`);
 
 export function remoteRequest<T>(
   machineId: string,
@@ -164,26 +160,24 @@ async function syncRemoteSession(
   sessionId: string,
   revision?: number,
 ): Promise<SessionSync> {
-  const response = await remoteRequest<SessionSyncResponse>(
-    machineId,
-    "sessions.sync",
-    { sessionId, revision },
-  );
+  const response = await remoteRequest<SessionSyncResponse>(machineId, "sessions.sync", {
+    sessionId,
+    revision,
+  });
   if (response.kind !== "chunked") return response;
   const pieces: string[] = [];
   let offset = 0;
   while (offset < response.length) {
-    const { data } = await remoteRequest<SessionSyncChunk>(
-      machineId,
-      "sessions.syncChunk",
-      { sessionId, transfer: response.transfer, offset },
-    );
+    const { data } = await remoteRequest<SessionSyncChunk>(machineId, "sessions.syncChunk", {
+      sessionId,
+      transfer: response.transfer,
+      offset,
+    });
     if (!data) throw new Error("Session transfer ended early");
     pieces.push(data);
     offset += data.length;
   }
-  if (offset !== response.length)
-    throw new Error("Session transfer has an unexpected length");
+  if (offset !== response.length) throw new Error("Session transfer has an unexpected length");
   return JSON.parse(pieces.join("")) as SessionSync;
 }
 
@@ -193,8 +187,7 @@ export async function loadRemoteSession(
   sessionId: string,
   known?: HostSession,
 ): Promise<HostSession> {
-  const sync = (revision?: number) =>
-    syncRemoteSession(machineId, sessionId, revision);
+  const sync = (revision?: number) => syncRemoteSession(machineId, sessionId, revision);
   const update = await sync(known?.revision);
   let snapshot: HostSession;
   try {
@@ -202,21 +195,18 @@ export async function loadRemoteSession(
   } catch {
     snapshot = applySessionSync(undefined, await sync());
   }
-  return withRemoteAttachmentPreviews(machineId, snapshot, known,
-    (params) => remoteRequest(machineId, "attachments.read", params));
+  return withRemoteAttachmentPreviews(machineId, snapshot, known, (params) =>
+    remoteRequest(machineId, "attachments.read", params),
+  );
 }
 
 /** The connected machine for an environment, from the last machine list read. */
-export function knownRemoteMachine(
-  environmentId: string,
-): RemoteMachine | undefined {
+export function knownRemoteMachine(environmentId: string): RemoteMachine | undefined {
   return cachedMachines.find((entry) => entry.environmentId === environmentId);
 }
 
 /** The connected machine for an environment, reading the list when needed. */
-export async function remoteMachineFor(
-  environmentId: string,
-): Promise<RemoteMachine | undefined> {
+export async function remoteMachineFor(environmentId: string): Promise<RemoteMachine | undefined> {
   const known = knownRemoteMachine(environmentId);
   if (known || machinesLoaded) return known;
   const value = await invoke<RemoteMachine[]>("remote_machines");
@@ -235,10 +225,7 @@ export async function connectMachine(
     url,
     token,
   });
-  cachedMachines = [
-    ...cachedMachines.filter((entry) => entry.id !== machine.id),
-    machine,
-  ];
+  cachedMachines = [...cachedMachines.filter((entry) => entry.id !== machine.id), machine];
   machinesLoaded = true;
   window.dispatchEvent(new Event(CHANGE));
   return machine;
@@ -291,10 +278,7 @@ export function useRemoteMachines(enabled = true): {
 
 const STATUS = "natsu:remote-machine-status";
 const machineOnline = new Map<string, boolean>();
-const statusWatchers = new Map<
-  string,
-  { count: number; timer?: ReturnType<typeof setTimeout> }
->();
+const statusWatchers = new Map<string, { count: number; timer?: ReturnType<typeof setTimeout> }>();
 
 /** Records whether a machine answered its latest request, for every view
  * that shows its connection state. */
@@ -309,8 +293,7 @@ function watchMachineStatus(machineId: string): () => void {
   if (existing) {
     existing.count++;
   } else {
-    const watcher: { count: number; timer?: ReturnType<typeof setTimeout> } =
-      { count: 1 };
+    const watcher: { count: number; timer?: ReturnType<typeof setTimeout> } = { count: 1 };
     statusWatchers.set(machineId, watcher);
     let failures = 0;
     const poll = async () => {
@@ -364,9 +347,7 @@ const historyKey = (project: string) => `natsu.remote-history.v2:${project}`;
 
 function cachedSessions(project: string): HostSessionSummary[] {
   try {
-    const value: unknown = JSON.parse(
-      localStorage.getItem(historyKey(project)) ?? "[]",
-    );
+    const value: unknown = JSON.parse(localStorage.getItem(historyKey(project)) ?? "[]");
     return Array.isArray(value) ? (value as HostSessionSummary[]) : [];
   } catch {
     return [];
@@ -385,10 +366,7 @@ export type RemoteProjectSessions = {
 
 /** Lists a remote project's host sessions, keeping the last list visible
  * while the machine is unreachable. */
-export function useRemoteProjectSessions(
-  project: string,
-  enabled = true,
-): RemoteProjectSessions {
+export function useRemoteProjectSessions(project: string, enabled = true): RemoteProjectSessions {
   const remote = enabled ? remoteProjectFor(project) : undefined;
   const { machines } = useRemoteMachines(!!remote);
   const machine = remote
@@ -399,12 +377,14 @@ export function useRemoteProjectSessions(
   );
   const [loaded, setLoaded] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!remote) return;
     const changed = () => setRefresh((value) => value + 1);
     window.addEventListener(REMOTE_HISTORY_CHANGE, changed);
     return () => window.removeEventListener(REMOTE_HISTORY_CHANGE, changed);
   }, [!!remote]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     setSessions(remote ? cachedSessions(project) : []);
     setLoaded(false);
@@ -414,11 +394,9 @@ export function useRemoteProjectSessions(
     let failures = 0;
     const poll = async () => {
       try {
-        const next = await remoteRequest<HostSessionSummary[]>(
-          machine.id,
-          "sessions.list",
-          { projectId: remote.projectId },
-        );
+        const next = await remoteRequest<HostSessionSummary[]>(machine.id, "sessions.list", {
+          projectId: remote.projectId,
+        });
         if (disposed) return;
         failures = 0;
         setSessions(next);

@@ -15,14 +15,9 @@ export type CapturedDraft = {
 };
 
 /** The field a paste landed in, with its value and selection, or null. */
-export function captureDraft(
-  target: EventTarget | null,
-): CapturedDraft | null {
+export function captureDraft(target: EventTarget | null): CapturedDraft | null {
   const field =
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLInputElement
-      ? target
-      : null;
+    target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement ? target : null;
   if (!field) return null;
   return {
     field,
@@ -34,11 +29,7 @@ export function captureDraft(
 
 /** What the draft would be if `text` were pasted at the captured range. */
 function valueWithPaste(captured: CapturedDraft, text: string): string {
-  return (
-    captured.value.slice(0, captured.start) +
-    text +
-    captured.value.slice(captured.end)
-  );
+  return captured.value.slice(0, captured.start) + text + captured.value.slice(captured.end);
 }
 
 /**
@@ -77,9 +68,7 @@ export function insertRestoredText(captured: CapturedDraft, text: string) {
   // The webview already landed this paste. Putting it in again would double it.
   if (text && field.value.startsWith(valueWithPaste(captured, text))) return;
   const unchanged = field.value === captured.value;
-  const start = unchanged
-    ? captured.start
-    : (field.selectionStart ?? field.value.length);
+  const start = unchanged ? captured.start : (field.selectionStart ?? field.value.length);
   const end = unchanged ? captured.end : start;
   field.setRangeText(text, start, end, "end");
   // A raw `input` event is what React listens for.

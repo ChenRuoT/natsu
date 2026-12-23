@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
 import { AgentMarkdown } from "../../sessions/ui/AgentMarkdown";
 import { HtmlArtifactFrame } from "./HtmlArtifactFrame";
-import {
-  ARTIFACTS_CHANGED_EVENT,
-  getArtifact,
-  type Artifact,
-} from "../artifacts";
+import { ARTIFACTS_CHANGED_EVENT, getArtifact, type Artifact } from "../artifacts";
 import { t as tNow } from "../../../shared/i18n/i18n";
 
 /** Load an artifact and follow later saves, for every reader frame. */
@@ -67,11 +63,7 @@ export function ArtifactContent({
       );
     case "html":
       return (
-        <HtmlArtifactFrame
-          id={artifact.id}
-          title={artifact.title}
-          version={artifact.updatedAt}
-        />
+        <HtmlArtifactFrame id={artifact.id} title={artifact.title} version={artifact.updatedAt} />
       );
   }
 }

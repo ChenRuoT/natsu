@@ -96,23 +96,18 @@ export const HABIT_WEEKDAY_KEYS = [
  * The schedule as UI text. It mirrors `habitScheduleLabel`, which stays
  * English because agents read it; only the screens use this one.
  */
-export function habitScheduleText(
-  schedule: HabitSchedule,
-  t: TFunction,
-): string {
+export function habitScheduleText(schedule: HabitSchedule, t: TFunction): string {
   const [hour, minute] = schedule.time.split(":").map(Number);
-  const time = new Date(2000, 0, 1, hour, minute).toLocaleTimeString(
-    undefined,
-    { hour: "numeric", minute: "2-digit" },
-  );
+  const time = new Date(2000, 0, 1, hour, minute).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
   if (schedule.scheduleKind === "hourly")
     return t("mono.schedule.hourly", {
       minute: String(schedule.minute).padStart(2, "0"),
     });
-  if (schedule.scheduleKind === "daily")
-    return t("mono.schedule.daily", { time });
-  if (schedule.scheduleKind === "weekdays")
-    return t("mono.schedule.weekdays", { time });
+  if (schedule.scheduleKind === "daily") return t("mono.schedule.daily", { time });
+  if (schedule.scheduleKind === "weekdays") return t("mono.schedule.weekdays", { time });
   const day = HABIT_WEEKDAY_KEYS[schedule.dayOfWeek];
   return day
     ? t("mono.schedule.onDay", { day: t(day), time })
@@ -131,8 +126,7 @@ function field<T>(
   return check(value[key]) ? value[key] : undefined;
 }
 const isString = (v: unknown): v is string => typeof v === "string";
-const isNumber = (v: unknown): v is number =>
-  typeof v === "number" && Number.isFinite(v);
+const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** habits.json as written by the app; anything malformed is left out. */
 export function parseHabits(text: string | null | undefined): Habit[] {
@@ -188,10 +182,7 @@ function parseRuns(value: unknown[]): HabitRun[] {
     if (!raw || typeof raw !== "object") continue;
     const run = raw as Record<string, unknown>;
     const outcome = run.outcome;
-    if (
-      !isNumber(run.at) ||
-      (outcome !== "posted" && outcome !== "quiet" && outcome !== "failed")
-    )
+    if (!isNumber(run.at) || (outcome !== "posted" && outcome !== "quiet" && outcome !== "failed"))
       continue;
     runs.push({
       at: run.at,
@@ -211,9 +202,7 @@ export function serializeHabits(habits: Habit[]): string {
 /** Validates a schedule from the CLI; times are local. */
 export function habitSchedule(value: unknown): HabitSchedule {
   if (!value || typeof value !== "object")
-    throw new Error(
-      'schedule must be an object like {"kind":"weekdays","time":"09:00"}',
-    );
+    throw new Error('schedule must be an object like {"kind":"weekdays","time":"09:00"}');
   const input = value as Record<string, unknown>;
   const kind = input.kind;
   if (typeof kind !== "string" || !isScheduleKind(kind))
@@ -222,24 +211,15 @@ export function habitSchedule(value: unknown): HabitSchedule {
   if (typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
     throw new Error('schedule.time must be 24-hour "HH:MM"');
   const minute = input.minute ?? 0;
-  if (
-    !Number.isInteger(minute) ||
-    (minute as number) < 0 ||
-    (minute as number) > 59
-  )
+  if (!Number.isInteger(minute) || (minute as number) < 0 || (minute as number) > 59)
     throw new Error("schedule.minute must be 0-59");
   const dayOfWeek = input.dayOfWeek ?? 1;
-  if (
-    !Number.isInteger(dayOfWeek) ||
-    (dayOfWeek as number) < 0 ||
-    (dayOfWeek as number) > 6
-  )
+  if (!Number.isInteger(dayOfWeek) || (dayOfWeek as number) < 0 || (dayOfWeek as number) > 6)
     throw new Error("schedule.dayOfWeek must be 0 (Sunday) to 6");
   const unknown = Object.keys(input).filter(
     (key) => !["kind", "time", "minute", "dayOfWeek"].includes(key),
   );
-  if (unknown.length)
-    throw new Error(`Unknown schedule fields: ${unknown.join(", ")}`);
+  if (unknown.length) throw new Error(`Unknown schedule fields: ${unknown.join(", ")}`);
   return {
     scheduleKind: kind,
     time,
@@ -265,8 +245,7 @@ export function newHabit(draft: HabitDraft, now: number): Habit {
 /** Adds a habit to the Mono's list, up to HABITS_MAX. */
 export function addHabit(monoId: string, draft: HabitDraft): Promise<Habit> {
   return updateHabits(monoId, (list) => {
-    if (list.length >= HABITS_MAX)
-      throw new Error(`A Mono can have at most ${HABITS_MAX} habits`);
+    if (list.length >= HABITS_MAX) throw new Error(`A Mono can have at most ${HABITS_MAX} habits`);
     const created = newHabit(draft, Date.now());
     return { habits: [...list, created], result: created };
   });
@@ -277,10 +256,7 @@ export function addHabit(monoId: string, draft: HabitDraft): Promise<Habit> {
  * computer asleep runs once if it is recent; older ones just move on to
  * their next time, so waking the laptop does not set off a burst.
  */
-export function dueHabits(
-  habits: Habit[],
-  now: number,
-): { run: Habit[]; skipped: Habit[] } {
+export function dueHabits(habits: Habit[], now: number): { run: Habit[]; skipped: Habit[] } {
   const run: Habit[] = [];
   const skipped: Habit[] = [];
   for (const habit of habits) {
@@ -312,9 +288,7 @@ export function afterRun(
     ...scheduled,
     // A requested run leaves the schedule where it was.
     nextRunAt:
-      runRequested && habit.nextRunAt > now
-        ? habit.nextRunAt
-        : nextHabitRunAt(habit.schedule, now),
+      runRequested && habit.nextRunAt > now ? habit.nextRunAt : nextHabitRunAt(habit.schedule, now),
   };
   if (!outcome) return next;
   const { lastError: _previous, ...rest } = next;
@@ -322,9 +296,7 @@ export function afterRun(
     at: outcome.startedAt ?? now,
     durationMs: Math.max(0, now - (outcome.startedAt ?? now)),
     outcome: outcome.kind,
-    ...(outcome.report
-      ? { report: outcome.report.slice(0, REPORT_KEPT_CHARS) }
-      : {}),
+    ...(outcome.report ? { report: outcome.report.slice(0, REPORT_KEPT_CHARS) } : {}),
     ...(outcome.error ? { error: outcome.error } : {}),
   };
   return {
@@ -426,9 +398,9 @@ export function habitPostsContext(posts: readonly Block[]): string {
   if (!posts.length) return "";
   const lines = posts.map((post) => {
     const text = post.text.replace(/\s+/g, " ").trim();
-    return `- ${new Date(post.monoHabit!.at).toLocaleString()} · ${post.monoHabit!.name}: ${
-      text.length > 600 ? `${text.slice(0, 599)}…` : text
-    }`;
+    return `- ${new Date(post.monoHabit!.at).toLocaleString()} · ${
+      post.monoHabit!.name
+    }: ${text.length > 600 ? `${text.slice(0, 599)}…` : text}`;
   });
   return `<while_you_were_away>\nYour habits posted these to this chat on their own since the user's last message. The user has seen them; build on them rather than repeating them.\n${lines.join("\n")}\n</while_you_were_away>`;
 }
@@ -452,9 +424,7 @@ export function claimHabit(
     const claimed = run[0];
     return {
       habits: claimed
-        ? habits.map((habit) =>
-            habit.id === habitId ? afterRun(habit, now) : habit,
-          )
+        ? habits.map((habit) => (habit.id === habitId ? afterRun(habit, now) : habit))
         : habits,
       result: claimed,
     };
@@ -473,12 +443,7 @@ export async function updateHabits<T>(
     const file = await readAgentFile(monoId, "habits.json");
     const { habits, result } = change(parseHabits(file.text));
     try {
-      await writeAgentFile(
-        monoId,
-        "habits.json",
-        serializeHabits(habits),
-        file.hash,
-      );
+      await writeAgentFile(monoId, "habits.json", serializeHabits(habits), file.hash);
       return result;
     } catch (error) {
       if (!(error instanceof MonoFileConflict) || attempt >= 2) throw error;
@@ -516,10 +481,7 @@ export function clearHabitRun(sessionId: string): void {
   launches.delete(sessionId);
 }
 
-export function noteHabitRunLaunch(
-  sessionId: string,
-  launched: MonoSpawnedSession,
-): void {
+export function noteHabitRunLaunch(sessionId: string, launched: MonoSpawnedSession): void {
   if (!runs.has(sessionId)) return;
   const known = launches.get(sessionId) ?? [];
   if (known.some((entry) => entry.sessionId === launched.sessionId)) return;
@@ -552,10 +514,7 @@ export function relayApproval(relay: ApprovalRelay): number {
 }
 
 /** The relay behind a request in the Mono's chat, removed once answered. */
-export function takeRelayedApproval(
-  monoId: string,
-  requestId: number,
-): ApprovalRelay | undefined {
+export function takeRelayedApproval(monoId: string, requestId: number): ApprovalRelay | undefined {
   const relay = relays.get(requestId);
   if (!relay || relay.monoId !== monoId) return undefined;
   relays.delete(requestId);
@@ -615,11 +574,7 @@ export function habitsToday(
       items.push({ habit, state: "starting", at: now });
       continue;
     }
-    if (
-      habit.enabled &&
-      habit.nextRunAt > now &&
-      sameDay(habit.nextRunAt, now)
-    ) {
+    if (habit.enabled && habit.nextRunAt > now && sameDay(habit.nextRunAt, now)) {
       items.push({ habit, state: "upcoming", at: habit.nextRunAt });
       continue;
     }

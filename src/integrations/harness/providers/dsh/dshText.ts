@@ -118,18 +118,12 @@ async function promptOnce(input: DshTextInput): Promise<string> {
 
   let sessionId: string | undefined;
   const abort = abortTextPromptRace(input.signal, () =>
-    sessionId
-      ? acp.notify("session/cancel", { sessionId }).catch(() => undefined)
-      : undefined,
+    sessionId ? acp.notify("session/cancel", { sessionId }).catch(() => undefined) : undefined,
   );
   try {
     const run = async () => {
       await startDshAcp(childId, cwd, acp);
-      const created = await acp.request(
-        "session/new",
-        { cwd, mcpServers: [] },
-        REQUEST_TIMEOUT_MS,
-      );
+      const created = await acp.request("session/new", { cwd, mcpServers: [] }, REQUEST_TIMEOUT_MS);
       sessionId = sessionIdFromResult(created);
       if (!sessionId) throw new Error("DeepSeek Harness did not return a session id");
       const options = readConfigOptions(asRecord(created)?.configOptions);
@@ -172,9 +166,7 @@ async function promptOnce(input: DshTextInput): Promise<string> {
   } finally {
     collecting = false;
     if (sessionId && !closed && !input.signal?.aborted && activeClients.has(childId)) {
-      await acp
-        .request("session/close", { sessionId }, CLOSE_TIMEOUT_MS)
-        .catch(() => undefined);
+      await acp.request("session/close", { sessionId }, CLOSE_TIMEOUT_MS).catch(() => undefined);
     }
     abort.detach();
     activeClients.delete(childId);

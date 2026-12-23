@@ -47,9 +47,7 @@ export function refreshCodexCatalog(): Promise<void> {
   return inflight;
 }
 
-export async function discoverCodexModels(
-  workingDirectory?: string,
-): Promise<AgentModel[]> {
+export async function discoverCodexModels(workingDirectory?: string): Promise<AgentModel[]> {
   const { path } = await resolveCodexBinary();
   const cwd = workingDirectory ?? (await homeDir());
   const probeId = `${PROBE_ID}-${crypto.randomUUID()}`;
@@ -102,9 +100,7 @@ export async function discoverCodexModels(
           .catch(() => null);
 
         if (account && !account.account && account.requiresOpenaiAuth) {
-          throw new Error(
-            "Codex CLI is not authenticated. Run `codex login` and try again.",
-          );
+          throw new Error("Codex CLI is not authenticated. Run `codex login` and try again.");
         }
 
         return await listAllModels(rpc);
@@ -143,10 +139,7 @@ function parseModel(raw: unknown): AgentModel | null {
   const rec = asRecord(raw);
   if (!rec) return null;
   if (rec.hidden === true) return null;
-  const nativeId =
-    stringField(rec, "model") ??
-    stringField(rec, "slug") ??
-    stringField(rec, "id");
+  const nativeId = stringField(rec, "model") ?? stringField(rec, "slug") ?? stringField(rec, "id");
   if (!nativeId) return null;
   const name = formatDisplayName(
     stringField(rec, "displayName") ?? stringField(rec, "name") ?? nativeId,
@@ -163,9 +156,7 @@ function parseModel(raw: unknown): AgentModel | null {
 
 function parseModelSettings(rec: Record<string, unknown>): ModelSetting[] {
   const settings: ModelSetting[] = [];
-  const efforts = Array.isArray(rec.supportedReasoningEfforts)
-    ? rec.supportedReasoningEfforts
-    : [];
+  const efforts = Array.isArray(rec.supportedReasoningEfforts) ? rec.supportedReasoningEfforts : [];
   const effortOptions: ModelSettingChoice[] = [];
   let defaultEffort: string | undefined;
   for (const entry of efforts) {
@@ -202,9 +193,7 @@ function parseModelSettings(rec: Record<string, unknown>): ModelSetting[] {
       : Array.isArray(rec.additionalSpeedTiers)
         ? rec.additionalSpeedTiers
         : []) ?? [];
-  const tierOptions: ModelSettingChoice[] = [
-    { value: "default", label: "Standard" },
-  ];
+  const tierOptions: ModelSettingChoice[] = [{ value: "default", label: "Standard" }];
   for (const entry of tiersRaw) {
     if (typeof entry === "string") {
       if (entry === "default") continue;
@@ -228,9 +217,7 @@ function parseModelSettings(rec: Record<string, unknown>): ModelSetting[] {
       id: "serviceTier",
       label: "Service Tier",
       kind: "select",
-      value: tierOptions.some((o) => o.value === defaultTier)
-        ? defaultTier
-        : "default",
+      value: tierOptions.some((o) => o.value === defaultTier) ? defaultTier : "default",
       options: tierOptions,
     });
   }
@@ -239,19 +226,12 @@ function parseModelSettings(rec: Record<string, unknown>): ModelSetting[] {
 }
 
 function formatDisplayName(name: string): string {
-  return name
-    .replace(/^gpt/i, "GPT")
-    .replace(/-([a-z])/g, (_, c: string) => `-${c.toUpperCase()}`);
+  return name.replace(/^gpt/i, "GPT").replace(/-([a-z])/g, (_, c: string) => `-${c.toUpperCase()}`);
 }
 
-function orderDefaultFirst(
-  models: AgentModel[],
-  rows: unknown[] = [],
-): AgentModel[] {
+function orderDefaultFirst(models: AgentModel[], rows: unknown[] = []): AgentModel[] {
   if (models.length <= 1) return models;
-  const defaultNative = rows
-    .map((row) => asRecord(row))
-    .find((rec) => rec?.isDefault === true);
+  const defaultNative = rows.map((row) => asRecord(row)).find((rec) => rec?.isDefault === true);
   const nativeId =
     stringField(defaultNative, "model") ??
     stringField(defaultNative, "slug") ??

@@ -12,11 +12,7 @@ import {
 } from "../../workspace/model/tabGroups";
 import { ProjectMascot } from "../../projects/ui/ProjectMascot";
 import { ProjectPickerPopover } from "../../projects/ui/SearchableProjectPicker";
-import {
-  addMonoProject,
-  removeMonoProject,
-  type MonoProject,
-} from "../model/mono";
+import { addMonoProject, removeMonoProject, type MonoProject } from "../model/mono";
 
 /** A project as the rail shows it: its mascot in its color, then its name. */
 function ProjectFace({ path }: { path: string }) {
@@ -25,12 +21,7 @@ function ProjectFace({ path }: { path: string }) {
   return (
     <ProjectMascot
       project={seed}
-      color={resolveTabGroupColor(
-        key,
-        loadTabGroupColors(),
-        loadTabGroupCustomColors(),
-        seed,
-      )}
+      color={resolveTabGroupColor(key, loadTabGroupColors(), loadTabGroupCustomColors(), seed)}
       name={resolveTabGroupMascot(key, loadTabGroupMascots())}
       className="size-4 shrink-0"
     />
@@ -53,15 +44,10 @@ export function MonoProjects({
   const [adding, setAdding] = useState(false);
   const taken = new Set(projects.map((project) => projectKey(project.path)));
   const choices = adding
-    ? projectRailItems(loadRecents(), "").filter(
-        (item) => !taken.has(projectKey(item.path)),
-      )
+    ? projectRailItems(loadRecents(), "").filter((item) => !taken.has(projectKey(item.path)))
     : [];
   return (
-    <div
-      className="flex min-w-0 flex-col divide-y divide-stroke"
-      data-mono-projects
-    >
+    <div className="flex min-w-0 flex-col divide-y divide-stroke" data-mono-projects>
       {projects.map((project) => (
         <div
           key={project.path}
@@ -71,13 +57,8 @@ export function MonoProjects({
             <ProjectFace path={project.path} />
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[13px] leading-5 text-content/90">
-              {project.name}
-            </span>
-            <span
-              className="truncate text-[11px] leading-4 text-content/40"
-              title={project.path}
-            >
+            <span className="truncate text-[13px] leading-5 text-content/90">{project.name}</span>
+            <span className="truncate text-[11px] leading-4 text-content/40" title={project.path}>
               {prettyCwd(project.path)}
             </span>
           </span>
@@ -112,9 +93,7 @@ export function MonoProjects({
           onDismiss={() => setAdding(false)}
           onSelectProject={(path) => addMonoProject(monoId, path)}
           label={t("mono.projects.pickerLabel")}
-          emptyMessage={
-            choices.length === 0 ? t("mono.projects.allTaken") : undefined
-          }
+          emptyMessage={choices.length === 0 ? t("mono.projects.allTaken") : undefined}
         />
       ) : null}
     </div>

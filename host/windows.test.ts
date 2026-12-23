@@ -1,11 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import {
-  mkdtempSync,
-  mkdirSync,
-  writeFileSync,
-  rmSync,
-  readFileSync,
-} from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -23,8 +17,7 @@ import {
 
 const directories: string[] = [];
 afterEach(() => {
-  for (const dir of directories.splice(0))
-    rmSync(dir, { recursive: true, force: true });
+  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const temporary = () => {
   const dir = mkdtempSync(join(tmpdir(), "natsu-win-test-"));
@@ -48,18 +41,12 @@ it("runs npm provider entry points directly with literal arguments and bundled N
     'a"b',
     "line\nbreak",
   ];
-  const launch = await providerLaunch(
-    join(directory, "codex.cmd"),
-    args,
-    "win32",
-  );
+  const launch = await providerLaunch(join(directory, "codex.cmd"), args, "win32");
   expect(launch.command).toBe(process.execPath);
-  expect(
-    JSON.parse(execFileSync(launch.command, launch.args, { encoding: "utf8" })),
-  ).toEqual(args);
-  await expect(
-    providerLaunch(join(directory, "unknown.cmd"), args, "win32"),
-  ).rejects.toThrow("Unsupported");
+  expect(JSON.parse(execFileSync(launch.command, launch.args, { encoding: "utf8" }))).toEqual(args);
+  await expect(providerLaunch(join(directory, "unknown.cmd"), args, "win32")).rejects.toThrow(
+    "Unsupported",
+  );
 });
 
 it("uses an unlimited, unelevated per-user task and preserves literal paths", () => {
@@ -73,15 +60,11 @@ it("uses an unlimited, unelevated per-user task and preserves literal paths", ()
   expect(script).toContain("-LogonType Interactive -RunLevel Limited");
   expect(script).toContain("-ExecutionTimeLimit ([TimeSpan]::Zero)");
   expect(script).toContain("-MultipleInstances IgnoreNew");
-  expect(script).not.toMatch(
-    /Stop-ScheduledTask|Unregister-ScheduledTask|S4U|RunLevel Highest/,
-  );
+  expect(script).not.toMatch(/Stop-ScheduledTask|Unregister-ScheduledTask|S4U|RunLevel Highest/);
   expect(psQuote("Nick's $PC")).toBe("'Nick''s $PC'");
-  expect(
-    Buffer.from(powershellArgs("$x = '日本語'").at(-1)!, "base64").toString(
-      "utf16le",
-    ),
-  ).toBe("$x = '日本語'");
+  expect(Buffer.from(powershellArgs("$x = '日本語'").at(-1)!, "base64").toString("utf16le")).toBe(
+    "$x = '日本語'",
+  );
 });
 
 it("keeps only the text of a PowerShell error written as CLIXML", () => {

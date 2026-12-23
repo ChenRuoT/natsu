@@ -6,11 +6,7 @@ import {
   formatResetDuration,
   type ProviderRateLimits,
 } from "./rateLimits";
-import {
-  getAllRateLimits,
-  loadRateLimits,
-  subscribeRateLimits,
-} from "./rateLimitsCache";
+import { getAllRateLimits, loadRateLimits, subscribeRateLimits } from "./rateLimitsCache";
 import {
   PROVIDER_ACCOUNT_PROVIDERS,
   providerAccounts,
@@ -27,8 +23,7 @@ export const LOW_HEADROOM_PERCENT = 20;
 /** Same `provider:id` key the identity cache uses. */
 export const accountUsageKey = identityKey;
 
-export type AccountStatusTone =
-  "ready" | "low" | "exhausted" | "checking" | "unknown";
+export type AccountStatusTone = "ready" | "low" | "exhausted" | "checking" | "unknown";
 
 export type AccountStatus = {
   tone: AccountStatusTone;
@@ -108,11 +103,7 @@ export function accountStatus(
 }
 
 /** "back in 31m" for the used-up window that stays blocked longest. */
-function backIn(
-  limits: ProviderRateLimits,
-  now: number,
-  t: TFunction,
-): string | null {
+function backIn(limits: ProviderRateLimits, now: number, t: TFunction): string | null {
   const resetAt = exhaustedWindowResetAt(limits);
   if (resetAt == null || resetAt <= now) return null;
   return t("providers.accountUsage.backIn", {
@@ -157,16 +148,9 @@ export type AccountUsage = {
  */
 export function useProviderAccountUsage(
   accountsVersion: unknown,
-  {
-    provider,
-    enabled = true,
-  }: { provider?: ProviderAccountProvider; enabled?: boolean } = {},
+  { provider, enabled = true }: { provider?: ProviderAccountProvider; enabled?: boolean } = {},
 ): AccountUsage {
-  const usage = useSyncExternalStore(
-    subscribeRateLimits,
-    getAllRateLimits,
-    getAllRateLimits,
-  );
+  const usage = useSyncExternalStore(subscribeRateLimits, getAllRateLimits, getAllRateLimits);
   const [inflight, setInflight] = useState(0);
   const [now, setNow] = useState(() => Date.now());
 
@@ -175,39 +159,27 @@ export function useProviderAccountUsage(
     return () => window.clearInterval(timer);
   }, []);
 
-  const load = useCallback(
-    async (targets: ProviderAccount[], force = false) => {
-      if (targets.length === 0) return;
-      setInflight((count) => count + 1);
-      try {
-        await Promise.allSettled(
-          targets.map((account) =>
-            loadRateLimits(account.provider, account.id, force),
-          ),
-        );
-      } finally {
-        setInflight((count) => count - 1);
-        setNow(Date.now());
-      }
-    },
-    [],
-  );
+  const load = useCallback(async (targets: ProviderAccount[], force = false) => {
+    if (targets.length === 0) return;
+    setInflight((count) => count + 1);
+    try {
+      await Promise.allSettled(
+        targets.map((account) => loadRateLimits(account.provider, account.id, force)),
+      );
+    } finally {
+      setInflight((count) => count - 1);
+      setNow(Date.now());
+    }
+  }, []);
 
   // Renames also bump the version; the shared cache prevents repeat probes.
   useEffect(() => {
     if (!enabled) return;
     const cached = getAllRateLimits();
-    void load(
-      accountsFor(provider).filter(
-        (account) => !cached[accountUsageKey(account)],
-      ),
-    );
+    void load(accountsFor(provider).filter((account) => !cached[accountUsageKey(account)]));
   }, [accountsVersion, enabled, load, provider]);
 
-  const refresh = useCallback(
-    () => void load(accountsFor(provider), true),
-    [load, provider],
-  );
+  const refresh = useCallback(() => void load(accountsFor(provider), true), [load, provider]);
 
   return { usage, now, refreshing: inflight > 0, refresh };
 }

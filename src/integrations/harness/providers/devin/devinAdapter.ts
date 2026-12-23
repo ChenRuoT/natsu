@@ -22,9 +22,7 @@ export const devinCommandProvider: NativeCommandProvider = {
     return context.sessionId ? (devinSessionCommands(context.sessionId) ?? []) : [];
   },
   subscribe(context, onCommands) {
-    const current = context.sessionId
-      ? devinSessionCommands(context.sessionId)
-      : undefined;
+    const current = context.sessionId ? devinSessionCommands(context.sessionId) : undefined;
     if (current) onCommands(current);
     return subscribeDevinCommands((threadId, commands) => {
       if (threadId === context.sessionId) onCommands(commands);

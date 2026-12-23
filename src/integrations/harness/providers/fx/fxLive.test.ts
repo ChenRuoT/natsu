@@ -9,11 +9,7 @@ vi.mock("../../core/child", () => ({
   spawnChild: async () => undefined,
   killChild: async () => undefined,
   unwatchChild: () => undefined,
-  watchChild: (
-    _id: string,
-    line: (l: string) => void,
-    exit: (c: number | null) => void,
-  ) => {
+  watchChild: (_id: string, line: (l: string) => void, exit: (c: number | null) => void) => {
     onLine = line;
     onExit = exit;
   },
@@ -67,17 +63,11 @@ describe("fx live turn sequence", () => {
     };
 
     const turn1 = sendFxTurn(input as never);
-    await waitFor(
-      () => parse().some((m) => m.method === "initialize"),
-      "initialize",
-    );
+    await waitFor(() => parse().some((m) => m.method === "initialize"), "initialize");
     reply(parse().find((m) => m.method === "initialize")!.id, {
       protocolVersion: 1,
     });
-    await waitFor(
-      () => parse().some((m) => m.method === "session/new"),
-      "session/new",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/new"), "session/new");
     reply(parse().find((m) => m.method === "session/new")!.id, {
       sessionId: "S1",
       configOptions: [
@@ -87,15 +77,9 @@ describe("fx live turn sequence", () => {
       ],
     });
     // model already matches -> set_config_option is skipped; set_mode then prompt
-    await waitFor(
-      () => parse().some((m) => m.method === "session/set_mode"),
-      "set_mode t1",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/set_mode"), "set_mode t1");
     reply(parse().find((m) => m.method === "session/set_mode")!.id, {});
-    await waitFor(
-      () => parse().some((m) => m.method === "session/prompt"),
-      "prompt t1",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/prompt"), "prompt t1");
     reply(parse().find((m) => m.method === "session/prompt")!.id, {
       stopReason: "end_turn",
     });
@@ -108,15 +92,9 @@ describe("fx live turn sequence", () => {
     // ---- turn 2 ----
     sent.length = 0;
     const turn2 = sendFxTurn({ ...input, text: "check the repo" } as never);
-    await waitFor(
-      () => parse().some((m) => m.method === "session/set_mode"),
-      "set_mode t2",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/set_mode"), "set_mode t2");
     reply(parse().find((m) => m.method === "session/set_mode")!.id, {});
-    await waitFor(
-      () => parse().some((m) => m.method === "session/prompt"),
-      "prompt t2",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/prompt"), "prompt t2");
     const promptId = parse().find((m) => m.method === "session/prompt")!.id;
     console.log(
       "turn2 outbound ids:",
@@ -163,15 +141,9 @@ describe("fx live turn sequence", () => {
       }),
     );
 
-    await waitFor(
-      () => parse().some((m) => m.id === 1 && m.result),
-      "auto permission response",
-    );
+    await waitFor(() => parse().some((m) => m.id === 1 && m.result), "auto permission response");
     const response = parse().find((m) => m.id === 1 && m.result);
-    console.log(
-      "auto-approved without any UI round trip:",
-      JSON.stringify(response),
-    );
+    console.log("auto-approved without any UI round trip:", JSON.stringify(response));
     expect(response.result.outcome.optionId).toBe("allow_always");
     expect(
       events.some((e) => e.type === "approval.requested"),
@@ -200,32 +172,18 @@ describe("fx live turn sequence", () => {
       text: "hey",
       onEvent: (e: HarnessEvent) => turn1Events.push(e),
     } as never);
-    await waitFor(
-      () => parse().some((m) => m.method === "initialize"),
-      "initialize",
-    );
+    await waitFor(() => parse().some((m) => m.method === "initialize"), "initialize");
     reply(parse().find((m) => m.method === "initialize")!.id, {
       protocolVersion: 1,
     });
-    await waitFor(
-      () => parse().some((m) => m.method === "session/new"),
-      "session/new",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/new"), "session/new");
     reply(parse().find((m) => m.method === "session/new")!.id, {
       sessionId: "S2",
-      configOptions: [
-        { id: "model", category: "model", currentValue: "zai/glm-5.2" },
-      ],
+      configOptions: [{ id: "model", category: "model", currentValue: "zai/glm-5.2" }],
     });
-    await waitFor(
-      () => parse().some((m) => m.method === "session/set_mode"),
-      "set_mode t1",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/set_mode"), "set_mode t1");
     reply(parse().find((m) => m.method === "session/set_mode")!.id, {});
-    await waitFor(
-      () => parse().some((m) => m.method === "session/prompt"),
-      "prompt t1",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/prompt"), "prompt t1");
     reply(parse().find((m) => m.method === "session/prompt")!.id, {
       stopReason: "end_turn",
     });
@@ -238,15 +196,9 @@ describe("fx live turn sequence", () => {
       text: "again",
       onEvent: (e: HarnessEvent) => turn2Events.push(e),
     } as never);
-    await waitFor(
-      () => parse().some((m) => m.method === "session/set_mode"),
-      "set_mode t2",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/set_mode"), "set_mode t2");
     reply(parse().find((m) => m.method === "session/set_mode")!.id, {});
-    await waitFor(
-      () => parse().some((m) => m.method === "session/prompt"),
-      "prompt t2",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/prompt"), "prompt t2");
     onExit!(1);
     await turn2.catch(() => undefined);
 

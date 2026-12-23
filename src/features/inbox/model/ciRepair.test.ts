@@ -47,9 +47,7 @@ it("keeps failure evidence for the agent without passing successful steps and ti
   expect(request.prompt).toContain("Run tests");
   expect(request.prompt).toContain("src/app.test.ts");
   expect(request.prompt).toContain("Expected 2, received 1");
-  expect(request.prompt).toContain(
-    "https://github.com/acme/web/actions/runs/1/job/2",
-  );
+  expect(request.prompt).toContain("https://github.com/acme/web/actions/runs/1/job/2");
   expect(request.prompt).toContain("Full logs are available on GitHub.");
   expect(request.prompt).not.toContain("Install dependencies");
   expect(request.prompt).not.toContain("startedAt");

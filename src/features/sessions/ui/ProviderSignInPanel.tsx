@@ -47,6 +47,7 @@ export function ProviderSignInPanel({
       </p>
       <button
         type="button"
+        // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
         autoFocus={autoFocus}
         className="mt-4 inline-flex h-8 items-center  gap-1.5 rounded-lg bg-content px-3.5 text-[12px] font-medium text-background-base transition-transform duration-150 ease-out hover:bg-content/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:scale-[0.98] disabled:cursor-default disabled:opacity-55 text-center"
         disabled={state === "running" || (complete && !onComplete)}
@@ -60,17 +61,13 @@ export function ProviderSignInPanel({
         {state === "running"
           ? t("sessions.providerSignInPanel.waitingBrowser")
           : complete
-            ? (completeActionLabel ??
-              t("sessions.providerSignInPanel.signedIn"))
+            ? (completeActionLabel ?? t("sessions.providerSignInPanel.signedIn"))
             : t("sessions.providerSignInPanel.signInButton", {
                 provider: title,
               })}
       </button>
       {state === "error" && error ? (
-        <p
-          className="mt-2.5 max-w-60 text-[10px] leading-4 text-red-500"
-          role="status"
-        >
+        <p className="mt-2.5 max-w-60 text-[10px] leading-4 text-red-500" role="status">
           {error}
         </p>
       ) : null}

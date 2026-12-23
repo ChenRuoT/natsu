@@ -7,8 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mcpInvoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", async (importOriginal) => {
-  const original =
-    await importOriginal<typeof import("@tauri-apps/api/core")>();
+  const original = await importOriginal<typeof import("@tauri-apps/api/core")>();
   return {
     ...original,
     invoke: (command: string, args?: InvokeArgs) =>
@@ -36,23 +35,12 @@ vi.mock("../../source-control/hooks/useProjectBranches", () => ({
 }));
 
 import { Composer, ComposerAction } from "./Composer";
-import {
-  clearMcpSettingsCache,
-  loadMcpSettings,
-} from "../../settings/model/mcpSettingsCache";
+import { clearMcpSettingsCache, loadMcpSettings } from "../../settings/model/mcpSettingsCache";
 import type { ComposerTurnOptions, Attachment } from "../model/session";
-import {
-  clearComposerDraft,
-  getComposerDraft,
-  setComposerDraft,
-} from "../model/draftCache";
+import { clearComposerDraft, getComposerDraft, setComposerDraft } from "../model/draftCache";
 import type { UserQuestionPrompt } from "../model/userQuestion";
 
-function renderAction(
-  busy: boolean,
-  hasValue: boolean,
-  allowBusySubmit = true,
-) {
+function renderAction(busy: boolean, hasValue: boolean, allowBusySubmit = true) {
   return renderToStaticMarkup(
     createElement(ComposerAction, {
       busy,
@@ -144,10 +132,7 @@ describe("Composer question focus", () => {
     busy = false,
     focusToken = 0,
     initialDraft?: string,
-    onBtwCommand?: (
-      text: string,
-      options?: { draft?: boolean },
-    ) => boolean | void,
+    onBtwCommand?: (text: string, options?: { draft?: boolean }) => boolean | void,
     onSubmit: (text: string, attachments: Attachment[]) => void = () => {},
     sessionId?: string,
     harness: "claude" | "codex" = "claude",
@@ -164,9 +149,7 @@ describe("Composer question focus", () => {
           executionCwd: "/repo",
           initialDraft,
           sessionId,
-          onDraftChange: sessionId
-            ? (text) => setComposerDraft(sessionId, text)
-            : undefined,
+          onDraftChange: sessionId ? (text) => setComposerDraft(sessionId, text) : undefined,
           hideProjectPicker: true,
           hideBranchPicker: true,
           onFocus: () => {},
@@ -189,15 +172,7 @@ describe("Composer question focus", () => {
   ])("routes %s to BTW instead of the main submit", async (draft, text) => {
     const onBtwCommand = vi.fn(() => true);
     const onSubmit = vi.fn();
-    await renderComposer(
-      undefined,
-      vi.fn(),
-      false,
-      0,
-      draft,
-      onBtwCommand,
-      onSubmit,
-    );
+    await renderComposer(undefined, vi.fn(), false, 0, draft, onBtwCommand, onSubmit);
     const textarea = container.querySelector("textarea")!;
     await act(async () =>
       textarea.dispatchEvent(
@@ -245,15 +220,7 @@ describe("Composer question focus", () => {
     const onOpen = vi.fn();
     window.addEventListener("natsu:open-mcp-settings", onOpen);
     try {
-      await renderComposer(
-        undefined,
-        vi.fn(),
-        false,
-        0,
-        "/mcp",
-        undefined,
-        onSubmit,
-      );
+      await renderComposer(undefined, vi.fn(), false, 0, "/mcp", undefined, onSubmit);
       const textarea = container.querySelector("textarea")!;
       await act(async () =>
         textarea.dispatchEvent(
@@ -268,37 +235,27 @@ describe("Composer question focus", () => {
       expect(container.textContent).toContain("docs");
       expect(container.textContent).toContain("other");
       const unavailable = [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          '[data-mcp-picker] [role="option"]',
-        ),
+        ...container.querySelectorAll<HTMLButtonElement>('[data-mcp-picker] [role="option"]'),
       ].find((button) => button.textContent?.includes("other"))!;
       expect(unavailable.disabled).toBe(true);
       const search = container.querySelector<HTMLInputElement>(
         '[aria-label="Search MCP servers"]',
       )!;
       await act(async () => {
-        Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          "value",
-        )!.set!.call(search, "docs");
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          search,
+          "docs",
+        );
         search.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      expect(
-        container.querySelector("[data-mcp-picker]")?.textContent,
-      ).not.toContain("other");
+      expect(container.querySelector("[data-mcp-picker]")?.textContent).not.toContain("other");
       const available = [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          '[data-mcp-picker] [role="option"]',
-        ),
+        ...container.querySelectorAll<HTMLButtonElement>('[data-mcp-picker] [role="option"]'),
       ].find((button) => button.textContent?.includes("docs"))!;
       await act(async () => available.click());
       expect(textarea.value).toBe("@mcp/docs ");
-      expect(
-        container.querySelector('[data-mcp-tag="@mcp/docs"]'),
-      ).not.toBeNull();
-      expect(
-        container.querySelector('[aria-label="Selected MCP context"]'),
-      ).toBeNull();
+      expect(container.querySelector('[data-mcp-tag="@mcp/docs"]')).not.toBeNull();
+      expect(container.querySelector('[aria-label="Selected MCP context"]')).toBeNull();
       await typeInto(textarea, `${textarea.value}Find the docs`);
       await act(async () =>
         textarea.dispatchEvent(
@@ -338,9 +295,7 @@ describe("Composer question focus", () => {
     await act(async () =>
       container
         .querySelector('[aria-label="Search MCP servers"]')!
-        .dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        ),
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
     );
     await typeInto(textarea, "/mcp");
     await act(async () => enter());
@@ -364,9 +319,7 @@ describe("Composer question focus", () => {
     await act(async () => {
       await loadMcpSettings("/repo", true);
     });
-    const docs = container.querySelector<HTMLButtonElement>(
-      '[data-mcp-picker] [role="option"]',
-    )!;
+    const docs = container.querySelector<HTMLButtonElement>('[data-mcp-picker] [role="option"]')!;
     expect(docs.disabled).toBe(true);
     expect(docs.textContent).toContain("Disabled in provider configuration");
     expect(mcpInvoke).toHaveBeenCalledTimes(4);
@@ -399,17 +352,11 @@ describe("Composer question focus", () => {
     };
     await openPicker();
 
-    const list = container.querySelector<HTMLElement>(
-      '[data-mcp-picker] [role="listbox"]',
-    )!;
+    const list = container.querySelector<HTMLElement>('[data-mcp-picker] [role="listbox"]')!;
     expect(list.querySelectorAll('[role="option"]')).toHaveLength(6);
     expect(list.classList.contains("max-h-[min(184px,45vh)]")).toBe(true);
-    expect(
-      list.querySelector('[role="option"]')?.classList.contains("h-11"),
-    ).toBe(true);
-    expect(container.querySelector("[data-mcp-picker]")?.className).toContain(
-      "bg-content/5",
-    );
+    expect(list.querySelector('[role="option"]')?.classList.contains("h-11")).toBe(true);
+    expect(container.querySelector("[data-mcp-picker]")?.className).toContain("bg-content/5");
     const searchInput = container.querySelector<HTMLInputElement>(
       '[aria-label="Search MCP servers"]',
     )!;
@@ -417,9 +364,7 @@ describe("Composer question focus", () => {
     expect(searchInput.getAttribute("aria-controls")).toBe(list.id);
     await act(async () => options[1].focus());
     expect(options[1].getAttribute("aria-selected")).toBe("true");
-    expect(searchInput.getAttribute("aria-activedescendant")).toBe(
-      options[1].id,
-    );
+    expect(searchInput.getAttribute("aria-activedescendant")).toBe(options[1].id);
     await act(async () => {
       searchInput.focus();
       for (const key of ["ArrowDown", "Enter", "Escape"]) {
@@ -447,22 +392,16 @@ describe("Composer question focus", () => {
 
     await typeInto(textarea, "/mcp");
     await openPicker();
-    const search = container.querySelector<HTMLInputElement>(
-      '[aria-label="Search MCP servers"]',
-    )!;
+    const search = container.querySelector<HTMLInputElement>('[aria-label="Search MCP servers"]')!;
     await act(async () =>
-      search.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      ),
+      search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
     );
     expect(container.querySelector("[data-mcp-picker]")).toBeNull();
     expect(document.activeElement).toBe(textarea);
 
     await typeInto(textarea, "/mcp");
     await openPicker();
-    const close = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Close MCP picker"]',
-    )!;
+    const close = container.querySelector<HTMLButtonElement>('[aria-label="Close MCP picker"]')!;
     expect(close.title).toContain("Esc");
     await act(async () => close.click());
     expect(container.querySelector("[data-mcp-picker]")).toBeNull();
@@ -470,15 +409,7 @@ describe("Composer question focus", () => {
 
   it("removes MCP context when its inline tag is deleted", async () => {
     const onSubmit = vi.fn();
-    await renderComposer(
-      undefined,
-      vi.fn(),
-      false,
-      0,
-      "/mcp",
-      undefined,
-      onSubmit,
-    );
+    await renderComposer(undefined, vi.fn(), false, 0, "/mcp", undefined, onSubmit);
     const textarea = container.querySelector("textarea")!;
     await act(async () =>
       textarea.dispatchEvent(
@@ -490,9 +421,7 @@ describe("Composer question focus", () => {
       ),
     );
     const docs = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-mcp-picker] [role="option"]',
-      ),
+      ...container.querySelectorAll<HTMLButtonElement>('[data-mcp-picker] [role="option"]'),
     ].find((button) => button.textContent?.includes("docs"))!;
     await act(async () => docs.click());
     expect(textarea.value).toContain("@mcp/docs");
@@ -507,11 +436,7 @@ describe("Composer question focus", () => {
         }),
       ),
     );
-    expect(onSubmit).toHaveBeenCalledWith(
-      "Find the docs",
-      expect.any(Array),
-      expect.any(Object),
-    );
+    expect(onSubmit).toHaveBeenCalledWith("Find the docs", expect.any(Array), expect.any(Object));
   });
 
   it("inserts an MCP tag beside existing composer text", async () => {
@@ -519,22 +444,16 @@ describe("Composer question focus", () => {
     const textarea = container.querySelector("textarea")!;
     await typeInto(textarea, "sad /mcp");
     const command = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-skill-picker] [role="option"]',
-      ),
+      ...container.querySelectorAll<HTMLButtonElement>('[data-skill-picker] [role="option"]'),
     ].find((button) => button.textContent?.includes("/mcp"))!;
     expect(command).toBeDefined();
     await act(async () => command.click());
     const docs = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-mcp-picker] [role="option"]',
-      ),
+      ...container.querySelectorAll<HTMLButtonElement>('[data-mcp-picker] [role="option"]'),
     ].find((button) => button.textContent?.includes("docs"))!;
     await act(async () => docs.click());
     expect(textarea.value).toBe("sad @mcp/docs ");
-    expect(
-      container.querySelector('[data-mcp-tag="@mcp/docs"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[data-mcp-tag="@mcp/docs"]')).not.toBeNull();
   });
 
   it("restores a Codex MCP tag and its context after switching sessions", async () => {
@@ -574,13 +493,8 @@ describe("Composer question focus", () => {
           }),
         ),
       );
-      const docs = container.querySelector<HTMLButtonElement>(
-        '[data-mcp-picker] [role="option"]',
-      )!;
-      expect(mcpInvoke).not.toHaveBeenCalledWith(
-        "claude_mcp_list",
-        expect.anything(),
-      );
+      const docs = container.querySelector<HTMLButtonElement>('[data-mcp-picker] [role="option"]')!;
+      expect(mcpInvoke).not.toHaveBeenCalledWith("claude_mcp_list", expect.anything());
       await act(async () => docs.click());
       expect(textarea.value).toContain("@mcp/docs");
       expect(container.querySelector("[data-mcp-tag] svg")).toBeNull();
@@ -611,9 +525,7 @@ describe("Composer question focus", () => {
       );
       textarea = container.querySelector("textarea")!;
       expect(textarea.value).toContain("@mcp/docs");
-      expect(
-        container.querySelector('[data-mcp-tag="@mcp/docs"]'),
-      ).not.toBeNull();
+      expect(container.querySelector('[data-mcp-tag="@mcp/docs"]')).not.toBeNull();
       await typeInto(textarea, `${textarea.value}Use docs`);
       await act(async () =>
         textarea.dispatchEvent(
@@ -638,15 +550,7 @@ describe("Composer question focus", () => {
   it("keeps the draft when onBtwCommand rejects the command", async () => {
     const onBtwCommand = vi.fn(() => false);
     const onSubmit = vi.fn();
-    await renderComposer(
-      undefined,
-      vi.fn(),
-      false,
-      0,
-      "/btw",
-      onBtwCommand,
-      onSubmit,
-    );
+    await renderComposer(undefined, vi.fn(), false, 0, "/btw", onBtwCommand, onSubmit);
     const textarea = container.querySelector("textarea")!;
     await act(async () =>
       textarea.dispatchEvent(
@@ -682,13 +586,9 @@ describe("Composer question focus", () => {
       onSubmit: vi.fn(),
     };
     await act(async () => root.render(createElement(Composer, props)));
-    expect(container.querySelector("textarea")?.value).toBe(
-      "something here...",
-    );
+    expect(container.querySelector("textarea")?.value).toBe("something here...");
 
-    await act(async () =>
-      root.render(createElement(Composer, { ...props, draftResetToken: 2 })),
-    );
+    await act(async () => root.render(createElement(Composer, { ...props, draftResetToken: 2 })));
     expect(container.querySelector("textarea")?.value).toBe("");
     expect(onDraftChange).toHaveBeenLastCalledWith("");
   });
@@ -714,9 +614,7 @@ describe("Composer question focus", () => {
       root.render(createElement(Composer, { ...props, worktreeRemoved: true })),
     );
     const textarea = container.querySelector("textarea")!;
-    const send = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Send"]',
-    )!;
+    const send = container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
     expect(send.disabled).toBe(true);
     expect(textarea.placeholder).toContain("Select a branch or worktree");
     await act(async () =>
@@ -731,9 +629,7 @@ describe("Composer question focus", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(textarea.value).toBe("Continue this feature");
     await act(async () =>
-      root.render(
-        createElement(Composer, { ...props, worktreeRemoved: false }),
-      ),
+      root.render(createElement(Composer, { ...props, worktreeRemoved: false })),
     );
     expect(send.disabled).toBe(false);
     await act(async () => send.click());
@@ -774,26 +670,20 @@ describe("Composer question focus", () => {
       ),
     );
     const textarea = container.querySelector("textarea")!;
-    await act(async () =>
-      textarea.dispatchEvent(new Event("input", { bubbles: true })),
-    );
+    await act(async () => textarea.dispatchEvent(new Event("input", { bubbles: true })));
     const command = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[role="option"]'),
     ).find((button) => button.textContent?.includes("/operator"));
     expect(command).toBeDefined();
     await act(async () => command!.click());
     expect(textarea.value).toBe("/operator ");
-    expect(
-      container.querySelector('[aria-label="Turn off Operator"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Turn off Operator"]')).not.toBeNull();
     await act(async () => {
       textarea.value += "list my notes";
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
     );
     expect(onSubmit).toHaveBeenCalledWith("/operator list my notes", [], {
       intent: "default",
@@ -822,25 +712,19 @@ describe("Composer question focus", () => {
       ),
     );
     const textarea = container.querySelector("textarea")!;
-    await act(async () =>
-      textarea.dispatchEvent(new Event("input", { bubbles: true })),
-    );
+    await act(async () => textarea.dispatchEvent(new Event("input", { bubbles: true })));
     const command = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[role="option"]'),
     ).find((button) => button.textContent?.includes("/plan"));
     await act(async () => command!.click());
     expect(textarea.value).toBe("/plan ");
-    expect(
-      container.querySelector('[aria-label="Turn off Plan mode"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Turn off Plan mode"]')).not.toBeNull();
     await act(async () => {
       textarea.value += "sketch the refactor";
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
     );
     expect(onSubmit).toHaveBeenLastCalledWith("sketch the refactor", [], {
       intent: "plan",
@@ -869,26 +753,20 @@ describe("Composer question focus", () => {
       ),
     );
     const textarea = container.querySelector("textarea")!;
-    await act(async () =>
-      textarea.dispatchEvent(new Event("input", { bubbles: true })),
-    );
+    await act(async () => textarea.dispatchEvent(new Event("input", { bubbles: true })));
     const command = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[role="option"]'),
     ).find((button) => button.textContent?.includes("/plan"));
     expect(command).toBeDefined();
     await act(async () => command!.click());
     expect(textarea.value).toBe("/plan ");
-    expect(
-      container.querySelector('[aria-label="Turn off Plan mode"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Turn off Plan mode"]')).not.toBeNull();
     await act(async () => {
       textarea.value += "sketch the refactor";
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
     );
     expect(onSubmit).toHaveBeenLastCalledWith("sketch the refactor", [], {
       intent: "plan",
@@ -917,25 +795,19 @@ describe("Composer question focus", () => {
       ),
     );
     const textarea = container.querySelector("textarea")!;
-    await act(async () =>
-      textarea.dispatchEvent(new Event("input", { bubbles: true })),
-    );
+    await act(async () => textarea.dispatchEvent(new Event("input", { bubbles: true })));
     const command = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[role="option"]'),
     ).find((button) => button.textContent?.includes("/orchestrator"));
     expect(command).toBeDefined();
     await act(async () => command!.click());
     expect(textarea.value).toBe("/orchestrator ");
-    expect(
-      container.querySelector('[aria-label="Turn off Orchestrator mode"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Turn off Orchestrator mode"]')).not.toBeNull();
     await act(async () => {
       textarea.value += "ship the release";
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const send = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Send"]',
-    )!;
+    const send = container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
     await act(async () => send.click());
     expect(onSubmit).toHaveBeenLastCalledWith("ship the release", [], {
       intent: "orchestrate",
@@ -953,17 +825,32 @@ describe("Composer question focus", () => {
 
   it("submits /swarm through the local Swarm planning entry", async () => {
     const onSubmit = vi.fn().mockReturnValue(true);
-    await act(async () => root.render(createElement(Composer, {
-      focused: true, executionCwd: "/repo", harness: "claude", model: "claude-sonnet", runtimeMode: "supervised",
-      hideProjectPicker: true, hideBranchPicker: true, onFocus: vi.fn(), onCwdChange: vi.fn(),
-      onModelChange: vi.fn(), onRuntimeModeChange: vi.fn(), onSubmit,
-    })));
+    await act(async () =>
+      root.render(
+        createElement(Composer, {
+          focused: true,
+          executionCwd: "/repo",
+          harness: "claude",
+          model: "claude-sonnet",
+          runtimeMode: "supervised",
+          hideProjectPicker: true,
+          hideBranchPicker: true,
+          onFocus: vi.fn(),
+          onCwdChange: vi.fn(),
+          onModelChange: vi.fn(),
+          onRuntimeModeChange: vi.fn(),
+          onSubmit,
+        }),
+      ),
+    );
     const textarea = container.querySelector("textarea")!;
     await act(async () => {
       textarea.value = "/swarm investigate changes";
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+    );
     expect(onSubmit).toHaveBeenCalledWith("investigate changes", [], { intent: "swarm" });
   });
 
@@ -990,43 +877,29 @@ describe("Composer question focus", () => {
     );
     await act(async () =>
       container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Add files or choose a mode"]',
-        )!
+        .querySelector<HTMLButtonElement>('[aria-label="Add files or choose a mode"]')!
         .click(),
     );
     const options = Array.from(
-      document.querySelectorAll<HTMLButtonElement>(
-        "[data-composer-plus] button",
-      ),
+      document.querySelectorAll<HTMLButtonElement>("[data-composer-plus] button"),
     );
-    const operator = options.find((button) =>
-      button.textContent?.includes("Operator"),
-    )!;
+    const operator = options.find((button) => button.textContent?.includes("Operator"))!;
     expect(operator).toBeDefined();
     expect(options.indexOf(operator)).toBeLessThan(
-      options.findIndex((button) =>
-        button.textContent?.includes("Orchestrator"),
-      ),
+      options.findIndex((button) => button.textContent?.includes("Orchestrator")),
     );
     await act(async () => operator.click());
     const textarea = container.querySelector("textarea")!;
     expect(textarea.value).toBe("List my notes");
-    expect(
-      container.querySelector('[aria-label="Turn off Operator"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Turn off Operator"]')).not.toBeNull();
 
-    const send = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Send"]',
-    )!;
+    const send = container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
     await act(async () => send.click());
     expect(onSubmit).toHaveBeenLastCalledWith("/operator List my notes", [], {
       intent: "default",
     });
     expect(textarea.value).toBe("List my notes");
-    expect(
-      container.querySelector('[aria-label="Turn off Operator"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Turn off Operator"]')).not.toBeNull();
 
     await act(async () => {
       textarea.value = "/operator List my notes";
@@ -1038,9 +911,7 @@ describe("Composer question focus", () => {
       intent: "default",
     });
     expect(textarea.value).toBe("");
-    expect(
-      container.querySelector('[aria-label="Turn off Operator"]'),
-    ).toBeNull();
+    expect(container.querySelector('[aria-label="Turn off Operator"]')).toBeNull();
   });
 
   it("clears the parent draft before submit so a remounting composer stays empty", async () => {
@@ -1077,17 +948,13 @@ describe("Composer question focus", () => {
       return true;
     });
     await act(async () =>
-      root.render(
-        createElement(Composer, { ...baseProps, key: "empty", onSubmit }),
-      ),
+      root.render(createElement(Composer, { ...baseProps, key: "empty", onSubmit })),
     );
 
     const textarea = container.querySelector("textarea")!;
     expect(textarea.value).toBe("Ship the empty-state fix");
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
     );
 
     expect(onSubmit).toHaveBeenCalledWith("Ship the empty-state fix", [], {
@@ -1126,9 +993,7 @@ describe("Composer question focus", () => {
 
     const textarea = container.querySelector("textarea")!;
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
     );
 
     expect(textarea.value).toBe("Blocked while orchestration is paused");
@@ -1138,12 +1003,10 @@ describe("Composer question focus", () => {
   it("does not restore a failed resend over newer composer text", async () => {
     let recallLastTurn: (() => void) | undefined;
     let rejectResend: ComposerTurnOptions["onResendRejected"];
-    const onSubmit = vi.fn(
-      (_text: string, _files: Attachment[], options?: ComposerTurnOptions) => {
-        rejectResend = options?.onResendRejected;
-        return true;
-      },
-    );
+    const onSubmit = vi.fn((_text: string, _files: Attachment[], options?: ComposerTurnOptions) => {
+      rejectResend = options?.onResendRejected;
+      return true;
+    });
 
     await act(async () =>
       root.render(
@@ -1174,9 +1037,7 @@ describe("Composer question focus", () => {
     expect(textarea.value).toBe("Original prompt");
 
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
     );
     await act(async () => {
       textarea.value = "New prompt";
@@ -1190,12 +1051,10 @@ describe("Composer question focus", () => {
   it("retries an already rewound prompt as a normal submission", async () => {
     let recallLastTurn: (() => void) | undefined;
     let rejectResend: ComposerTurnOptions["onResendRejected"];
-    const onSubmit = vi.fn(
-      (_text: string, _files: Attachment[], options?: ComposerTurnOptions) => {
-        rejectResend = options?.onResendRejected;
-        return true;
-      },
-    );
+    const onSubmit = vi.fn((_text: string, _files: Attachment[], options?: ComposerTurnOptions) => {
+      rejectResend = options?.onResendRejected;
+      return true;
+    });
 
     await act(async () =>
       root.render(
@@ -1223,18 +1082,14 @@ describe("Composer question focus", () => {
 
     await act(async () => recallLastTurn?.());
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
     );
     await act(async () => rejectResend?.({ providerRewound: true }));
 
     const textarea = container.querySelector("textarea")!;
     expect(textarea.value).toBe("Edited prompt");
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
     );
 
     expect(onSubmit).toHaveBeenCalledTimes(2);
@@ -1255,12 +1110,10 @@ describe("Composer question focus", () => {
       size: 3,
       previewUrl: "blob:borrowed",
     };
-    const onSubmit = vi.fn(
-      (_text: string, _files: Attachment[], options?: ComposerTurnOptions) => {
-        rejectResend = options?.onResendRejected;
-        return true;
-      },
-    );
+    const onSubmit = vi.fn((_text: string, _files: Attachment[], options?: ComposerTurnOptions) => {
+      rejectResend = options?.onResendRejected;
+      return true;
+    });
 
     await act(async () =>
       root.render(
@@ -1311,20 +1164,14 @@ describe("Composer question focus", () => {
     });
 
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
     );
     await act(async () => rejectResend?.({ providerRewound: false }));
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Remove owned.png"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Remove owned.png"]')!.click(),
     );
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Remove borrowed.png"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Remove borrowed.png"]')!.click(),
     );
 
     expect(createObjectURL).toHaveBeenCalledOnce();
@@ -1358,14 +1205,12 @@ describe("Composer question focus", () => {
 
     await act(async () =>
       container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Add files or choose a mode"]',
-        )!
+        .querySelector<HTMLButtonElement>('[aria-label="Add files or choose a mode"]')!
         .click(),
     );
-    const draftMode = [
-      ...document.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.includes("Save this message"));
+    const draftMode = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes("Save this message"),
+    );
     expect(draftMode).toBeDefined();
     await act(async () => draftMode!.click());
 
@@ -1374,16 +1219,11 @@ describe("Composer question focus", () => {
       textarea.value = "Explore a quieter empty state";
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const save = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Save draft"]',
-    );
+    const save = container.querySelector<HTMLButtonElement>('[aria-label="Save draft"]');
     expect(save?.disabled).toBe(false);
     await act(async () => save!.click());
 
-    expect(onSaveDraft).toHaveBeenCalledWith(
-      "Explore a quieter empty state",
-      [],
-    );
+    expect(onSaveDraft).toHaveBeenCalledWith("Explore a quieter empty state", []);
     expect(onSubmit).not.toHaveBeenCalled();
     expect(textarea.value).toBe("");
   });
@@ -1413,32 +1253,23 @@ describe("Composer question focus", () => {
       ),
     );
     const textarea = container.querySelector("textarea")!;
-    await act(async () =>
-      textarea.dispatchEvent(new Event("input", { bubbles: true })),
-    );
+    await act(async () => textarea.dispatchEvent(new Event("input", { bubbles: true })));
     const command = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[role="option"]'),
     ).find((button) => button.textContent?.includes("/draft"));
     expect(command).toBeDefined();
     await act(async () => command!.click());
     expect(textarea.value).toBe("/draft ");
-    expect(
-      container.querySelector('[title="Turn off Draft mode"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[title="Turn off Draft mode"]')).not.toBeNull();
     await act(async () => {
       textarea.value += "Explore a quieter empty state";
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const save = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Save draft"]',
-    );
+    const save = container.querySelector<HTMLButtonElement>('[aria-label="Save draft"]');
     expect(save).not.toBeNull();
     await act(async () => save!.click());
 
-    expect(onSaveDraft).toHaveBeenCalledWith(
-      "Explore a quieter empty state",
-      [],
-    );
+    expect(onSaveDraft).toHaveBeenCalledWith("Explore a quieter empty state", []);
     expect(onSubmit).not.toHaveBeenCalled();
     expect(textarea.value).toBe("");
   });
@@ -1464,16 +1295,10 @@ describe("Composer question focus", () => {
       ),
     );
 
-    const workspace = container.querySelector(
-      '[aria-label="Workspace Worktree"]',
-    );
+    const workspace = container.querySelector('[aria-label="Workspace Worktree"]');
     expect(workspace?.tagName).toBe("DIV");
-    expect(
-      container.querySelector('[aria-label="Choose working copy"]'),
-    ).toBeNull();
-    expect(
-      container.querySelector('[aria-label="Branch mc/greeting"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Choose working copy"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Branch mc/greeting"]')).not.toBeNull();
   });
 
   it("toggles a draft between the current checkout and a new worktree", async () => {
@@ -1500,22 +1325,16 @@ describe("Composer question focus", () => {
       onSubmit: vi.fn(),
     };
     await act(async () =>
-      root.render(
-        createElement(Composer, { ...props, workspaceMode: "current" }),
-      ),
+      root.render(createElement(Composer, { ...props, workspaceMode: "current" })),
     );
     const textarea = container.querySelector("textarea")!;
     const workspace = container.querySelector<HTMLButtonElement>(
       '[aria-label="Workspace Current checkout"]',
     )!;
-    expect(
-      container.querySelector('[aria-label="Branch main"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Branch main"]')).not.toBeNull();
     await act(async () => workspace.click());
     expect(document.body.textContent).toContain("Existing worktree…");
-    expect(
-      container.querySelector('[aria-label="Branch main"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Branch main"]')).not.toBeNull();
     await act(async () => workspace.click());
 
     await act(async () =>
@@ -1532,9 +1351,7 @@ describe("Composer question focus", () => {
     expect(onWorkspaceModeChange).toHaveBeenLastCalledWith("worktree", "main");
 
     await act(async () =>
-      root.render(
-        createElement(Composer, { ...props, workspaceMode: "worktree" }),
-      ),
+      root.render(createElement(Composer, { ...props, workspaceMode: "worktree" })),
     );
     await act(async () =>
       textarea.dispatchEvent(
@@ -1547,10 +1364,7 @@ describe("Composer question focus", () => {
         }),
       ),
     );
-    expect(onWorkspaceModeChange).toHaveBeenLastCalledWith(
-      "current",
-      undefined,
-    );
+    expect(onWorkspaceModeChange).toHaveBeenLastCalledWith("current", undefined);
 
     await act(async () =>
       root.render(
@@ -1572,10 +1386,7 @@ describe("Composer question focus", () => {
         }),
       ),
     );
-    expect(onWorkspaceModeChange).toHaveBeenLastCalledWith(
-      "worktree",
-      "mc/greeting",
-    );
+    expect(onWorkspaceModeChange).toHaveBeenLastCalledWith("worktree", "mc/greeting");
 
     await act(async () =>
       root.render(
@@ -1595,14 +1406,10 @@ describe("Composer question focus", () => {
     await renderComposer(question, onQuestionReply);
 
     await act(async () =>
-      (
-        container.querySelector("button[aria-pressed]") as HTMLButtonElement
-      ).click(),
+      (container.querySelector("button[aria-pressed]") as HTMLButtonElement).click(),
     );
     await act(async () =>
-      (
-        container.querySelector('button[type="submit"]') as HTMLButtonElement
-      ).click(),
+      (container.querySelector('button[type="submit"]') as HTMLButtonElement).click(),
     );
     expect(onQuestionReply).toHaveBeenCalledWith(1, {
       kind: "answered",
@@ -1732,14 +1539,12 @@ describe("Composer question focus", () => {
       );
       await act(async () =>
         container
-          .querySelector<HTMLButtonElement>(
-            '[aria-label="Add files or choose a mode"]',
-          )!
+          .querySelector<HTMLButtonElement>('[aria-label="Add files or choose a mode"]')!
           .click(),
       );
-      const draftMode = [
-        ...document.querySelectorAll<HTMLButtonElement>("button"),
-      ].find((button) => button.textContent?.includes("Save this message"))!;
+      const draftMode = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+        button.textContent?.includes("Save this message"),
+      )!;
       await act(async () => draftMode.click());
       const textarea = container.querySelector("textarea")!;
       await act(async () => {
@@ -1757,9 +1562,9 @@ describe("Composer question focus", () => {
       );
       expect(container.querySelector("[data-mcp-picker]")).not.toBeNull();
       expect(onSaveDraft).not.toHaveBeenCalled();
-      const manage = [
-        ...container.querySelectorAll<HTMLButtonElement>("button"),
-      ].find((button) => button.textContent?.includes("Manage MCP Servers"))!;
+      const manage = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+        button.textContent?.includes("Manage MCP Servers"),
+      )!;
       await act(async () => manage.click());
       expect(onOpen).toHaveBeenCalledOnce();
     } finally {

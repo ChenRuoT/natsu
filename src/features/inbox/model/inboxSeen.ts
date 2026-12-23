@@ -42,8 +42,8 @@ export function rememberInboxItems(entries: readonly (InboxSeenEntry & { project
 
 export function knownInboxEntries(projectPaths: readonly string[]): InboxSeenEntry[] {
   return [...knownItems.values()].filter((entry) =>
-    entry.projectPaths.some((knownPath) =>
-      !knownPath || projectPaths.some((path) => sameProjectPath(path, knownPath)),
+    entry.projectPaths.some(
+      (knownPath) => !knownPath || projectPaths.some((path) => sameProjectPath(path, knownPath)),
     ),
   );
 }
@@ -64,9 +64,7 @@ function notifyInboxSeen() {
 
 function isSeenMap(value: unknown): value is SeenMap {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  return Object.values(value).every(
-    (entry) => typeof entry === "number" && Number.isFinite(entry),
-  );
+  return Object.values(value).every((entry) => typeof entry === "number" && Number.isFinite(entry));
 }
 
 function loadInboxSeenStore(): SeenStore {
@@ -92,10 +90,7 @@ function loadInboxSeenStore(): SeenStore {
 
 function saveInboxSeenStore(store: SeenStore): boolean {
   try {
-    localStorage.setItem(
-      KEY,
-      JSON.stringify({ seeded: store.seeded, items: store.items }),
-    );
+    localStorage.setItem(KEY, JSON.stringify({ seeded: store.seeded, items: store.items }));
   } catch {
     return false;
   }

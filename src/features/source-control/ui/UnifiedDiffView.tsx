@@ -19,17 +19,11 @@ import {
   type CSSProperties,
 } from "react";
 import { FileTypeIcon } from "../../files/ui/FileTypeIcon";
-import {
-  lockOverscroll,
-  useLockOverscroll,
-} from "../../../shared/hooks/useLockOverscroll";
+import { lockOverscroll, useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { formatInteger } from "../../../shared/lib/numbers";
 import { basename } from "../../../platform/tauri/fs";
 import type { SyntaxToken } from "../../files/editor/syntaxTokens";
-import {
-  DiffCommentComposer,
-  type DiffCommentComposerTarget,
-} from "./DiffCommentComposer";
+import { DiffCommentComposer, type DiffCommentComposerTarget } from "./DiffCommentComposer";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import type { UnifiedLine } from "../model/unifiedDiff";
 import { windowRows } from "../model/unifiedDiffWindow";
@@ -40,10 +34,7 @@ import {
   type ReviewRow,
   type UnifiedDiffFileModel,
 } from "../model/unifiedDiffDocument";
-import {
-  cachedDiffHighlight,
-  highlightDiffInBackground,
-} from "../model/diffHighlight";
+import { cachedDiffHighlight, highlightDiffInBackground } from "../model/diffHighlight";
 import { reuseUnchangedById } from "../model/stableDiff";
 import { useDiffViewport } from "../hooks/useDiffViewport";
 import { useT } from "../../../shared/i18n/i18n";
@@ -99,17 +90,9 @@ export function UnifiedDiffView({
     previousFiles.current = stable;
     return stable;
   }, [files]);
-  const byId = useMemo(
-    () => new Map(stableFiles.map((file) => [file.id, file])),
-    [stableFiles],
-  );
-  const fileKey = useMemo(
-    () => stableFiles.map((file) => file.id).join("\n"),
-    [stableFiles],
-  );
-  const [open, setOpen] = useState(() =>
-    initialOpen(stableFiles, initialExpansion),
-  );
+  const byId = useMemo(() => new Map(stableFiles.map((file) => [file.id, file])), [stableFiles]);
+  const fileKey = useMemo(() => stableFiles.map((file) => file.id).join("\n"), [stableFiles]);
+  const [open, setOpen] = useState(() => initialOpen(stableFiles, initialExpansion));
   const known = useRef({
     ids: new Set(stableFiles.map((file) => file.id)),
     mode: initialExpansion,
@@ -119,13 +102,7 @@ export function UnifiedDiffView({
   if (!builder.current) builder.current = new ReviewDocumentBuilder();
   const document = useMemo(
     () =>
-      builder.current!.build(
-        stableFiles,
-        open,
-        Boolean(onStageHunk),
-        fileLayout === "cards",
-        t,
-      ),
+      builder.current!.build(stableFiles, open, Boolean(onStageHunk), fileLayout === "cards", t),
     [stableFiles, open, onStageHunk, fileLayout, t],
   );
   const indices = useMemo(
@@ -187,29 +164,16 @@ export function UnifiedDiffView({
     current: currentViewport,
     scrollTo,
     measure,
-  } = useDiffViewport(
-    content,
-    scroller,
-    fill,
-    isVisible && stableFiles.length > 0,
-  );
+  } = useDiffViewport(content, scroller, fill, isVisible && stableFiles.length > 0);
   const range = isVisible
-    ? windowRows(
-        document.rows,
-        viewport.top,
-        viewport.bottom,
-        undefined,
-        document,
-      )
+    ? windowRows(document.rows, viewport.top, viewport.bottom, undefined, document)
     : { start: 0, end: 0, padTop: 0, padBottom: document.totalHeight };
   const visible = document.rows.slice(range.start, range.end);
   const sections = fileSections.filter(
     (section) => section.end > range.start && section.start < range.end,
   );
   const visibleFiles = [
-    ...new Set(
-      visible.filter((row) => row.type === "line").map((row) => row.fileId),
-    ),
+    ...new Set(visible.filter((row) => row.type === "line").map((row) => row.fileId)),
   ].join("\n");
   useVisibleHighlights(stableFiles, visibleFiles);
   const [pending, setPending] = useState<PendingJump | null>(null);
@@ -233,27 +197,21 @@ export function UnifiedDiffView({
       stage: (id) => latest.current.onStageFile?.(id),
       discard: (id) => latest.current.onDiscardFile?.(id),
       stageHunk: (id, pos) => latest.current.onStageHunk?.(id, pos),
-      comment: (path, line, anchor) =>
-        setComment({ path, target: { line, anchor } }),
+      comment: (path, line, anchor) => setComment({ path, target: { line, anchor } }),
     }),
     [],
   );
 
   // Preserve deliberate folds when a file is staged, removed, or added.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useLayoutEffect(() => {
     const previous = known.current;
     const ids = new Set(stableFiles.map((file) => file.id));
     setOpen((current) => {
-      if (previous.mode !== initialExpansion)
-        return initialOpen(stableFiles, initialExpansion);
+      if (previous.mode !== initialExpansion) return initialOpen(stableFiles, initialExpansion);
       const next = new Set([...current].filter((id) => ids.has(id)));
-      if (initialExpansion === "all")
-        for (const id of ids) if (!previous.ids.has(id)) next.add(id);
-      if (
-        initialExpansion === "first" &&
-        previous.ids.size === 0 &&
-        stableFiles[0]
-      )
+      if (initialExpansion === "all") for (const id of ids) if (!previous.ids.has(id)) next.add(id);
+      if (initialExpansion === "first" && previous.ids.size === 0 && stableFiles[0])
         next.add(stableFiles[0].id);
       return sameSet(current, next) ? current : next;
     });
@@ -261,15 +219,11 @@ export function UnifiedDiffView({
   }, [fileKey, initialExpansion]);
 
   const resolvedFocus =
-    focusId ??
-    stableFiles.find((file) => file.path === focusPath || file.id === focusPath)
-      ?.id;
+    focusId ?? stableFiles.find((file) => file.path === focusPath || file.id === focusPath)?.id;
   useLayoutEffect(() => {
     if (!resolvedFocus) return;
     setOpen((current) =>
-      current.has(resolvedFocus)
-        ? current
-        : new Set(current).add(resolvedFocus),
+      current.has(resolvedFocus) ? current : new Set(current).add(resolvedFocus),
     );
     setPending({ kind: "file", key: resolvedFocus });
   }, [resolvedFocus]);
@@ -281,15 +235,12 @@ export function UnifiedDiffView({
     previousDocument.current = document;
     if (pending) {
       const target =
-        pending.kind === "file"
-          ? document.fileRows.get(pending.key)
-          : indices.get(pending.key);
+        pending.kind === "file" ? document.fileRows.get(pending.key) : indices.get(pending.key);
       if (target != null) {
         scrollTo(
           Math.max(
             0,
-            document.offsets[target] -
-              (pending.kind === "hunk" ? DIFF_FILE_HEADER_PX + 8 : 0),
+            document.offsets[target] - (pending.kind === "hunk" ? DIFF_FILE_HEADER_PX + 8 : 0),
           ),
         );
         const fileId = document.rows[target]?.fileId;
@@ -306,46 +257,27 @@ export function UnifiedDiffView({
       if (row) {
         const next = indices.get(row.key) ?? document.fileRows.get(row.fileId);
         if (next != null) {
-          const delta = indices.has(row.key)
-            ? top - previous.offsets[anchor]
-            : 0;
+          const delta = indices.has(row.key) ? top - previous.offsets[anchor] : 0;
           const nextTop = document.offsets[next] + delta;
           if (Math.abs(nextTop - top) > 0.5) scrollTo(nextTop);
         }
       }
     }
     measure();
-  }, [
-    document,
-    pending,
-    byId,
-    indices,
-    scrollTo,
-    measure,
-    currentViewport,
-    isVisible,
-  ]);
+  }, [document, pending, byId, indices, scrollTo, measure, currentViewport, isVisible]);
 
-  const currentHunk = currentHunkIndex(
-    document,
-    viewport.top + DIFF_FILE_HEADER_PX + 8,
-  );
+  const currentHunk = currentHunkIndex(document, viewport.top + DIFF_FILE_HEADER_PX + 8);
   const navigate = useCallback(
     (direction: number) => {
       const current = currentHunkIndex(
         document,
         currentViewport.current.top + DIFF_FILE_HEADER_PX + 8,
       );
-      const index = Math.max(
-        0,
-        Math.min(document.hunks.length - 1, current + direction),
-      );
+      const index = Math.max(0, Math.min(document.hunks.length - 1, current + direction));
       const target = document.hunks[index];
       if (!target) return;
       setOpen((current) =>
-        current.has(target.fileId)
-          ? current
-          : new Set(current).add(target.fileId),
+        current.has(target.fileId) ? current : new Set(current).add(target.fileId),
       );
       setPending({ kind: "hunk", key: target.key });
     },
@@ -355,12 +287,8 @@ export function UnifiedDiffView({
     if (pendingRef.current) setPending(null);
   };
   const count = fileCount ?? stableFiles.length;
-  const additions =
-    totals?.additions ??
-    stableFiles.reduce((sum, file) => sum + file.additions, 0);
-  const deletions =
-    totals?.deletions ??
-    stableFiles.reduce((sum, file) => sum + file.deletions, 0);
+  const additions = totals?.additions ?? stableFiles.reduce((sum, file) => sum + file.additions, 0);
+  const deletions = totals?.deletions ?? stableFiles.reduce((sum, file) => sum + file.deletions, 0);
   const gutterWidth = document.numberWidth * 2 + 24 + 3;
   const surfaceStyle = {
     "--diff-number-width": `${document.numberWidth}px`,
@@ -383,11 +311,7 @@ export function UnifiedDiffView({
         stageable={Boolean(onStageFile)}
         discardable={Boolean(onDiscardFile)}
         stickyHeader={fill && fileLayout === "stacked"}
-        tokens={
-          row.type === "line"
-            ? cachedDiffHighlight(file)?.get(row.line)
-            : undefined
-        }
+        tokens={row.type === "line" ? cachedDiffHighlight(file)?.get(row.line) : undefined}
       />
     );
   };
@@ -399,6 +323,7 @@ export function UnifiedDiffView({
     );
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       tabIndex={-1}
       className={
@@ -411,11 +336,7 @@ export function UnifiedDiffView({
       onTouchStartCapture={stopJump}
       onPointerDownCapture={(event) => {
         stopJump();
-        if (
-          !(event.target as HTMLElement).closest(
-            "input, textarea, [contenteditable=true]",
-          )
-        )
+        if (!(event.target as HTMLElement).closest("input, textarea, [contenteditable=true]"))
           event.currentTarget.focus({ preventScroll: true });
       }}
       onKeyDown={(event) => {
@@ -425,9 +346,7 @@ export function UnifiedDiffView({
           !event.ctrlKey &&
           !event.shiftKey &&
           (event.key === "ArrowDown" || event.key === "ArrowUp") &&
-          !(event.target as HTMLElement).closest(
-            "input, textarea, [contenteditable=true]",
-          )
+          !(event.target as HTMLElement).closest("input, textarea, [contenteditable=true]")
         ) {
           event.preventDefault();
           event.stopPropagation();
@@ -435,11 +354,7 @@ export function UnifiedDiffView({
         }
       }}
     >
-      <PaneHeader
-        compact
-        role="toolbar"
-        aria-label={t("scm.unifiedDiffView.diffTools")}
-      >
+      <PaneHeader compact role="toolbar" aria-label={t("scm.unifiedDiffView.diffTools")}>
         <span className="shrink-0 text-content/65">
           {count === 1
             ? t("scm.unifiedDiffView.fileCount.one", { count })
@@ -455,21 +370,17 @@ export function UnifiedDiffView({
           >
             <ChevronUp className="size-3.5" />
           </IconButton>
+          {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
           <span
             className="min-w-9 select-none text-center text-[10px] font-normal tabular-nums text-content/40"
             aria-label={t("scm.unifiedDiffView.hunkPosition")}
           >
-            {document.hunks.length
-              ? `${currentHunk + 1}/${document.hunks.length}`
-              : "0/0"}
+            {document.hunks.length ? `${currentHunk + 1}/${document.hunks.length}` : "0/0"}
           </span>
           <IconButton
             title={t("scm.unifiedDiffView.nextHunk")}
             hint={t("scm.unifiedDiffView.nextHunkHint")}
-            disabled={
-              document.hunks.length === 0 ||
-              currentHunk >= document.hunks.length - 1
-            }
+            disabled={document.hunks.length === 0 || currentHunk >= document.hunks.length - 1}
             onClick={() => navigate(1)}
           >
             <ChevronDown className="size-3.5" />
@@ -496,10 +407,12 @@ export function UnifiedDiffView({
         </p>
       ) : null}
       <div className={fill ? "relative min-h-0 flex-1" : "relative"}>
+        {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
         <div
           ref={bindScroller}
           role="region"
           aria-label={t("scm.unifiedDiffView.unifiedDiff")}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: baseline: pre-existing violation before Biome adoption
           tabIndex={0}
           className={`unified-diff diff-review-scroll outline-none ${fill ? "h-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-none" : "overflow-x-clip"}`}
         >
@@ -512,12 +425,9 @@ export function UnifiedDiffView({
           >
             <div
               style={{
-                paddingTop: sections.length
-                  ? document.offsets[sections[0].start]
-                  : range.padTop,
+                paddingTop: sections.length ? document.offsets[sections[0].start] : range.padTop,
                 paddingBottom: sections.length
-                  ? document.totalHeight -
-                    document.offsets[sections[sections.length - 1].end]
+                  ? document.totalHeight - document.offsets[sections[sections.length - 1].end]
                   : range.padBottom,
               }}
             >
@@ -532,9 +442,9 @@ export function UnifiedDiffView({
                     <div
                       className="diff-review-file-body"
                       onPointerOver={(event) => {
-                        const row = (
-                          event.target as Element
-                        ).closest<HTMLElement>("[data-diff-row]");
+                        const row = (event.target as Element).closest<HTMLElement>(
+                          "[data-diff-row]",
+                        );
                         const key = row?.dataset.diffRow;
                         const gutter = key
                           ? event.currentTarget.querySelector<HTMLElement>(
@@ -551,39 +461,26 @@ export function UnifiedDiffView({
                       <div
                         className="diff-review-gutter-lane select-none"
                         style={{
-                          paddingTop:
-                            document.offsets[start] -
-                            document.offsets[section.start + 1],
-                          paddingBottom:
-                            document.offsets[section.end] -
-                            document.offsets[end],
+                          paddingTop: document.offsets[start] - document.offsets[section.start + 1],
+                          paddingBottom: document.offsets[section.end] - document.offsets[end],
                         }}
                       >
-                        {document.rows
-                          .slice(start, end)
-                          .map((row) => renderRow(row, "gutter"))}
+                        {document.rows.slice(start, end).map((row) => renderRow(row, "gutter"))}
                       </div>
                       <div
                         ref={bindCodeScroller}
                         className="diff-review-code-scroll"
-                        onScroll={(event) =>
-                          syncHorizontal(event.currentTarget)
-                        }
+                        onScroll={(event) => syncHorizontal(event.currentTarget)}
                       >
                         <div
                           className="diff-review-code-lane"
                           style={{
                             paddingTop:
-                              document.offsets[start] -
-                              document.offsets[section.start + 1],
-                            paddingBottom:
-                              document.offsets[section.end] -
-                              document.offsets[end],
+                              document.offsets[start] - document.offsets[section.start + 1],
+                            paddingBottom: document.offsets[section.end] - document.offsets[end],
                           }}
                         >
-                          {document.rows
-                            .slice(start, end)
-                            .map((row) => renderRow(row, "code"))}
+                          {document.rows.slice(start, end).map((row) => renderRow(row, "code"))}
                         </div>
                       </div>
                     </div>
@@ -594,18 +491,19 @@ export function UnifiedDiffView({
           </div>
         </div>
       </div>
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div
         ref={bindHorizontalBar}
         className="diff-review-horizontal-scroll font-mono"
         role="region"
         aria-label={t("scm.unifiedDiffView.scrollHorizontally")}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: baseline: pre-existing violation before Biome adoption
         tabIndex={0}
         onScroll={(event) => syncHorizontal(event.currentTarget)}
       >
         <div
           style={{
-            minWidth:
-              "calc(var(--diff-code-min-width) + var(--diff-gutter-width))",
+            minWidth: "calc(var(--diff-code-min-width) + var(--diff-gutter-width))",
             height: 1,
           }}
         />
@@ -650,8 +548,7 @@ const ReviewRowView = memo(function ReviewRowView({
 }) {
   const t = useT();
   const style = { height: row.height };
-  if (row.type === "gap")
-    return <div className="diff-review-card-gap" style={style} />;
+  if (row.type === "gap") return <div className="diff-review-card-gap" style={style} />;
   if (row.type === "file")
     return (
       <div
@@ -746,9 +643,7 @@ const FileHeader = memo(function FileHeader({
       <button
         type="button"
         aria-label={t(
-          expanded
-            ? "scm.unifiedDiffView.collapseFile"
-            : "scm.unifiedDiffView.expandFile",
+          expanded ? "scm.unifiedDiffView.collapseFile" : "scm.unifiedDiffView.expandFile",
           { label: file.label },
         )}
         aria-expanded={expanded}
@@ -823,20 +718,13 @@ const CodeLine = memo(function CodeLine({
       {lane === "gutter" ? (
         <div className="diff-review-gutter select-none">
           <span className="diff-review-accent" aria-hidden="true" />
-          <span
-            className="diff-review-number diff-review-number-old"
-            aria-hidden="true"
-          >
+          <span className="diff-review-number diff-review-number-old" aria-hidden="true">
             {line.oldNumber ?? ""}
           </span>
           <span className="diff-review-number" aria-hidden="true">
             {line.newNumber ?? ""}
           </span>
-          <span
-            data-diff-marker
-            className="diff-review-marker"
-            aria-hidden="true"
-          >
+          <span data-diff-marker className="diff-review-marker" aria-hidden="true">
             {added ? "+" : removed ? "−" : ""}
           </span>
           <div className="diff-review-line-actions">
@@ -849,11 +737,7 @@ const CodeLine = memo(function CodeLine({
                 line: number ?? "",
               })}
               onClick={(event) =>
-                actions.comment(
-                  file.path,
-                  line,
-                  event.currentTarget.getBoundingClientRect(),
-                )
+                actions.comment(file.path, line, event.currentTarget.getBoundingClientRect())
               }
               className="diff-review-line-action"
             >
@@ -894,27 +778,18 @@ const CodeLine = memo(function CodeLine({
 function renderCode(text: string, tokens?: SyntaxToken[]) {
   if (!tokens?.length || (tokens.length === 1 && !tokens[0].color)) return text;
   return tokens.map((piece, index) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
     <span key={index} style={piece.color ? { color: piece.color } : undefined}>
       {piece.text}
     </span>
   ));
 }
-function DiffCounts({
-  additions,
-  deletions,
-}: {
-  additions: number;
-  deletions: number;
-}) {
+function DiffCounts({ additions, deletions }: { additions: number; deletions: number }) {
   if (!additions && !deletions) return null;
   return (
     <span className="flex shrink-0 items-center gap-1.5 font-sans text-[11px] font-medium tabular-nums">
-      {additions > 0 ? (
-        <span className="text-diff-add-fg">+{formatInteger(additions)}</span>
-      ) : null}
-      {deletions > 0 ? (
-        <span className="text-diff-del-fg">−{formatInteger(deletions)}</span>
-      ) : null}
+      {additions > 0 ? <span className="text-diff-add-fg">+{formatInteger(additions)}</span> : null}
+      {deletions > 0 ? <span className="text-diff-del-fg">−{formatInteger(deletions)}</span> : null}
     </span>
   );
 }
@@ -944,10 +819,7 @@ function IconButton({
     </button>
   );
 }
-function initialOpen(
-  files: readonly UnifiedDiffFileModel[],
-  mode: InitialExpansion,
-) {
+function initialOpen(files: readonly UnifiedDiffFileModel[], mode: InitialExpansion) {
   return new Set(
     mode === "all"
       ? files.map((file) => file.id)
@@ -971,10 +843,7 @@ function currentHunkIndex(document: ReviewDocument, top: number) {
   }
   return found === -1 ? first : found;
 }
-function useVisibleHighlights(
-  files: UnifiedDiffFileModel[],
-  visibleKey: string,
-) {
+function useVisibleHighlights(files: UnifiedDiffFileModel[], visibleKey: string) {
   const requests = useRef(
     new Map<
       string,
@@ -995,11 +864,7 @@ function useVisibleHighlights(
       }
     }
     for (const file of files) {
-      if (
-        !visible.has(file.id) ||
-        requests.current.has(file.id) ||
-        cachedDiffHighlight(file)
-      )
+      if (!visible.has(file.id) || requests.current.has(file.id) || cachedDiffHighlight(file))
         continue;
       const controller = new AbortController();
       requests.current.set(file.id, {
@@ -1015,8 +880,7 @@ function useVisibleHighlights(
   }, [files, visibleKey]);
   useEffect(
     () => () => {
-      for (const request of requests.current.values())
-        request.controller.abort();
+      for (const request of requests.current.values()) request.controller.abort();
       requests.current.clear();
     },
     [],

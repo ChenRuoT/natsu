@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  modelsForClaudeVersion,
-  modelsFromClaudeListModels,
-} from "./claudeCatalog";
+import { modelsForClaudeVersion, modelsFromClaudeListModels } from "./claudeCatalog";
 import {
   applyClaudePromptEffortPrefix,
   applyClaudeTaskTool,
@@ -56,20 +53,14 @@ describe("runtimeModeToPermission", () => {
       permissionMode: runtimeModeToPermission("supervised"),
       sessionId: "sess-supervised",
     });
-    expect(args).toEqual(
-      expect.arrayContaining(["--permission-mode", "default"]),
-    );
+    expect(args).toEqual(expect.arrayContaining(["--permission-mode", "default"]));
   });
 });
 
 describe("normalizeClaudeCliEffort", () => {
   it("drops ultrathink and maps ultracode to xhigh", () => {
-    expect(
-      normalizeClaudeCliEffort("ultrathink", "claude-sonnet-5"),
-    ).toBeUndefined();
-    expect(normalizeClaudeCliEffort("ultracode", "claude-opus-5")).toBe(
-      "xhigh",
-    );
+    expect(normalizeClaudeCliEffort("ultrathink", "claude-sonnet-5")).toBeUndefined();
+    expect(normalizeClaudeCliEffort("ultracode", "claude-opus-5")).toBe("xhigh");
   });
 
   it("maps xhigh to max on older models", () => {
@@ -85,21 +76,17 @@ describe("normalizeClaudeCliEffort", () => {
 
 describe("applyClaudePromptEffortPrefix", () => {
   it("prefixes ultrathink on the prompt", () => {
-    expect(
-      applyClaudePromptEffortPrefix("Investigate the edge cases", "ultrathink"),
-    ).toBe("Ultrathink:\nInvestigate the edge cases");
+    expect(applyClaudePromptEffortPrefix("Investigate the edge cases", "ultrathink")).toBe(
+      "Ultrathink:\nInvestigate the edge cases",
+    );
     expect(applyClaudePromptEffortPrefix("hello", "high")).toBe("hello");
   });
 });
 
 describe("resolveClaudeApiModelId", () => {
   it("appends [1m] for the 1M context window", () => {
-    expect(resolveClaudeApiModelId("claude-opus-5", "1m")).toBe(
-      "claude-opus-5[1m]",
-    );
-    expect(resolveClaudeApiModelId("claude-sonnet-5", "200k")).toBe(
-      "claude-sonnet-5",
-    );
+    expect(resolveClaudeApiModelId("claude-opus-5", "1m")).toBe("claude-opus-5[1m]");
+    expect(resolveClaudeApiModelId("claude-sonnet-5", "200k")).toBe("claude-sonnet-5");
   });
 });
 
@@ -119,16 +106,9 @@ describe("buildClaudeSpawnArgs", () => {
     expect(args).toContain("--include-partial-messages");
     expect(args).toContain("--setting-sources=user,project,local");
     expect(args).toEqual(
-      expect.arrayContaining([
-        "--model",
-        "claude-sonnet-5",
-        "--effort",
-        "high",
-      ]),
+      expect.arrayContaining(["--model", "claude-sonnet-5", "--effort", "high"]),
     );
-    expect(args).toEqual(
-      expect.arrayContaining(["--permission-mode", "acceptEdits"]),
-    );
+    expect(args).toEqual(expect.arrayContaining(["--permission-mode", "acceptEdits"]));
     expect(args).toEqual(expect.arrayContaining(["--session-id", "sess-1"]));
     const settings = args[args.indexOf("--settings") + 1];
     expect(JSON.parse(settings).disableAllHooks).toBeUndefined();
@@ -161,9 +141,7 @@ describe("buildClaudeSpawnArgs", () => {
       maxTurns: 1,
       model: "claude-haiku-4-5",
     });
-    expect(args).toEqual(
-      expect.arrayContaining(["--permission-mode", "plan", "--max-turns", "1"]),
-    );
+    expect(args).toEqual(expect.arrayContaining(["--permission-mode", "plan", "--max-turns", "1"]));
   });
 
   it("adds bypass flag for full-access", () => {
@@ -352,24 +330,18 @@ describe("turnStatusFromResult", () => {
         errors: ["interrupt"],
       }).status,
     ).toBe("interrupted");
-    expect(
-      turnStatusFromResult({ type: "result", subtype: "success" }).status,
-    ).toBe("completed");
+    expect(turnStatusFromResult({ type: "result", subtype: "success" }).status).toBe("completed");
   });
 });
 
 describe("modelsForClaudeVersion", () => {
   it("hides Opus 5 until 2.1.219", () => {
-    const old = modelsForClaudeVersion("2.1.100").map(
-      (model) => model.nativeId,
-    );
+    const old = modelsForClaudeVersion("2.1.100").map((model) => model.nativeId);
     expect(old).not.toContain("claude-opus-5");
     expect(old).not.toContain("claude-opus-4-8");
     expect(old).toContain("claude-sonnet-4-6");
 
-    const next = modelsForClaudeVersion("2.1.233").map(
-      (model) => model.nativeId,
-    );
+    const next = modelsForClaudeVersion("2.1.233").map((model) => model.nativeId);
     expect(next).toContain("claude-opus-5");
     expect(next).toContain("claude-fable-5");
     expect(next).toContain("claude-sonnet-5");
@@ -377,15 +349,11 @@ describe("modelsForClaudeVersion", () => {
   });
 
   it("hides Opus 5.5 until 2.1.280, and rejects a missing version", () => {
-    const beforeMinimum = modelsForClaudeVersion("2.1.279").map(
-      (model) => model.nativeId,
-    );
+    const beforeMinimum = modelsForClaudeVersion("2.1.279").map((model) => model.nativeId);
     expect(beforeMinimum).not.toContain("claude-opus-5-5");
     expect(beforeMinimum).toContain("claude-opus-5");
 
-    const atMinimum = modelsForClaudeVersion("2.1.280").map(
-      (model) => model.nativeId,
-    );
+    const atMinimum = modelsForClaudeVersion("2.1.280").map((model) => model.nativeId);
     expect(atMinimum).toContain("claude-opus-5-5");
     expect(atMinimum).toContain("claude-opus-5");
 
@@ -394,14 +362,10 @@ describe("modelsForClaudeVersion", () => {
   });
 
   it("hides Sonnet 5 until 2.1.197, and rejects a missing version", () => {
-    const beforeMinimum = modelsForClaudeVersion("2.1.196").map(
-      (model) => model.nativeId,
-    );
+    const beforeMinimum = modelsForClaudeVersion("2.1.196").map((model) => model.nativeId);
     expect(beforeMinimum).not.toContain("claude-sonnet-5");
 
-    const atMinimum = modelsForClaudeVersion("2.1.197").map(
-      (model) => model.nativeId,
-    );
+    const atMinimum = modelsForClaudeVersion("2.1.197").map((model) => model.nativeId);
     expect(atMinimum).toContain("claude-sonnet-5");
 
     const missing = modelsForClaudeVersion(null).map((model) => model.nativeId);
@@ -488,9 +452,7 @@ describe("list_models catalog", () => {
   });
 
   it("maps the picker catalog and drops default/disabled rows", () => {
-    const models = modelsFromClaudeListModels(
-      listModelsFromControlResponse(listed, "list_1"),
-    );
+    const models = modelsFromClaudeListModels(listModelsFromControlResponse(listed, "list_1"));
     expect(models.map((model) => model.nativeId)).toEqual([
       "sonnet",
       "claude-fable-5",
@@ -515,23 +477,11 @@ describe("list_models catalog", () => {
       sonnet?.settings
         ?.find((setting) => setting.id === "effort")
         ?.options.map((option) => option.value),
-    ).toEqual([
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max",
-      "ultracode",
-      "ultrathink",
-    ]);
-    expect(sonnet?.settings?.some((setting) => setting.id === "fast")).toBe(
-      false,
-    );
+    ).toEqual(["low", "medium", "high", "xhigh", "max", "ultracode", "ultrathink"]);
+    expect(sonnet?.settings?.some((setting) => setting.id === "fast")).toBe(false);
 
     const fable = models[1];
-    expect(
-      fable?.settings?.find((setting) => setting.id === "context"),
-    ).toMatchObject({
+    expect(fable?.settings?.find((setting) => setting.id === "context")).toMatchObject({
       value: "1m",
     });
 
@@ -552,10 +502,7 @@ describe("list_models catalog", () => {
       },
     ]);
 
-    expect(models.map((model) => model.aliasTarget)).toEqual([
-      "claude-opus-5-5",
-      undefined,
-    ]);
+    expect(models.map((model) => model.aliasTarget)).toEqual(["claude-opus-5-5", undefined]);
   });
 
   it("adds resolved versions to generic live-catalog alias labels", () => {
@@ -596,9 +543,7 @@ describe("list_models catalog", () => {
       id: "claude:opus",
       nativeId: "opus",
     });
-    expect(
-      models[0]?.settings?.find((setting) => setting.id === "context")?.value,
-    ).toBe("1m");
+    expect(models[0]?.settings?.find((setting) => setting.id === "context")?.value).toBe("1m");
   });
 
   it("launches a versioned short value with the claude- prefix", () => {
@@ -615,10 +560,7 @@ describe("list_models catalog", () => {
       },
     ]);
 
-    expect(models.map((model) => model.nativeId)).toEqual([
-      "claude-opus-5-5",
-      "opus",
-    ]);
+    expect(models.map((model) => model.nativeId)).toEqual(["claude-opus-5-5", "opus"]);
     expect(models[0]).toMatchObject({
       id: "claude:opus-5-5",
       nativeId: "claude-opus-5-5",
@@ -656,9 +598,7 @@ describe("list_models catalog", () => {
       error: "nope",
     });
     expect(isClaudeInitMessage({ type: "system", subtype: "init" })).toBe(true);
-    expect(isClaudeInitMessage({ type: "assistant", subtype: "init" })).toBe(
-      false,
-    );
+    expect(isClaudeInitMessage({ type: "assistant", subtype: "init" })).toBe(false);
   });
 });
 
@@ -675,13 +615,9 @@ describe("helpers", () => {
     expect(toolTitle("Agent", { description: "Explore the auth module" })).toBe(
       "Explore the auth module",
     );
-    expect(toolTitle("Task", { subagent_type: "explore" })).toBe(
-      "Explore subagent",
-    );
+    expect(toolTitle("Task", { subagent_type: "explore" })).toBe("Explore subagent");
     expect(toolTitle("Bash", { command: "ls -la src" })).toBe("List src");
-    expect(toolTitle("Skill", { skill: "code-review" })).toBe(
-      "Skill /code-review",
-    );
+    expect(toolTitle("Skill", { skill: "code-review" })).toBe("Skill /code-review");
     expect(isTodoTool("TodoWrite")).toBe(true);
     expect(toolKindFromName("TodoWrite")).toBe("tasks");
     expect(toolKindFromName("TaskCreate")).toBe("tasks");
@@ -735,9 +671,7 @@ describe("helpers", () => {
         message: "Responding",
       }),
     ).toBeUndefined();
-    expect(
-      statusTextFromSystem({ type: "system", subtype: "status" }),
-    ).toBeUndefined();
+    expect(statusTextFromSystem({ type: "system", subtype: "status" })).toBeUndefined();
   });
 
   it("keeps status messages that carry real prose", () => {
@@ -775,9 +709,7 @@ describe("helpers", () => {
         message: "ready",
       }),
     ).toBeUndefined();
-    expect(
-      statusTextFromSystem({ type: "assistant", message: "hello" }),
-    ).toBeUndefined();
+    expect(statusTextFromSystem({ type: "assistant", message: "hello" })).toBeUndefined();
   });
 });
 
@@ -799,9 +731,7 @@ describe("contextUsedFromAssistant", () => {
   });
 
   it("ignores a message with no usage", () => {
-    expect(
-      contextUsedFromAssistant({ type: "assistant", message: {} }),
-    ).toBeUndefined();
+    expect(contextUsedFromAssistant({ type: "assistant", message: {} })).toBeUndefined();
   });
 });
 
@@ -1001,9 +931,7 @@ describe("applyClaudeTaskTool", () => {
         "Task #7 created successfully: One",
       ),
     ).toBe(true);
-    expect([...tasks.values()]).toEqual([
-      { id: "7", text: "One", status: "pending" },
-    ]);
+    expect([...tasks.values()]).toEqual([{ id: "7", text: "One", status: "pending" }]);
     applyClaudeTaskTool(tasks, "TaskUpdate", { taskId: 7, status: "in_progress" }, "");
     applyClaudeTaskTool(tasks, "TaskUpdate", { taskId: "7", subject: "Uno" }, "");
     expect(tasks.get("7")).toEqual({ id: "7", text: "Uno", status: "in_progress" });
@@ -1014,7 +942,9 @@ describe("applyClaudeTaskTool", () => {
   it("ignores unknown ids, missing result ids and other tools", () => {
     const tasks = new Map();
     expect(applyClaudeTaskTool(tasks, "TaskCreate", { subject: "One" }, "error")).toBe(false);
-    expect(applyClaudeTaskTool(tasks, "TaskUpdate", { taskId: "9", status: "completed" }, "")).toBe(false);
+    expect(applyClaudeTaskTool(tasks, "TaskUpdate", { taskId: "9", status: "completed" }, "")).toBe(
+      false,
+    );
     expect(applyClaudeTaskTool(tasks, "TaskList", {}, "#1 [pending] One")).toBe(false);
     expect(tasks.size).toBe(0);
   });
@@ -1023,14 +953,8 @@ describe("applyClaudeTaskTool", () => {
 describe("isReplayedTaskNotificationResult", () => {
   it("matches only a zero-turn result woken by a task notification", () => {
     const origin = { kind: "task-notification" };
-    expect(
-      isReplayedTaskNotificationResult({ type: "result", num_turns: 0, origin }),
-    ).toBe(true);
-    expect(
-      isReplayedTaskNotificationResult({ type: "result", num_turns: 1, origin }),
-    ).toBe(false);
-    expect(
-      isReplayedTaskNotificationResult({ type: "result", num_turns: 0 }),
-    ).toBe(false);
+    expect(isReplayedTaskNotificationResult({ type: "result", num_turns: 0, origin })).toBe(true);
+    expect(isReplayedTaskNotificationResult({ type: "result", num_turns: 1, origin })).toBe(false);
+    expect(isReplayedTaskNotificationResult({ type: "result", num_turns: 0 })).toBe(false);
   });
 });

@@ -1,21 +1,14 @@
 import { createElement, type PointerEvent as ReactPointerEvent } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  useAnimatedReorder,
-  type ReorderExternalDrop,
-} from "./useAnimatedReorder";
+import { useAnimatedReorder, type ReorderExternalDrop } from "./useAnimatedReorder";
 
 const ids = ["sessions", "changes", "explorer"];
 
 type Row = { top: number; height: number; marginBottom?: number };
 
 /** Creates a stubbed item whose rect and margins are fixed for layout tests. */
-function tabAt(
-  left: number,
-  { top, height, marginBottom = 0 }: Row,
-  parentElement: HTMLElement,
-) {
+function tabAt(left: number, { top, height, marginBottom = 0 }: Row, parentElement: HTMLElement) {
   const captured = new Set<number>();
   return {
     parentElement,
@@ -50,9 +43,7 @@ function tabAt(
 let browser: EventTarget;
 
 function pointer(type: string, clientX: number, pointerId = 1) {
-  browser.dispatchEvent(
-    Object.assign(new Event(type), { clientX, clientY: clientX, pointerId }),
-  );
+  browser.dispatchEvent(Object.assign(new Event(type), { clientX, clientY: clientX, pointerId }));
 }
 
 const equalRows: Row[] = [0, 33, 66].map((top) => ({ top, height: 32 }));
@@ -69,6 +60,7 @@ function setup(
   let reorder!: ReturnType<typeof useAnimatedReorder<string>>;
   // Render the real hook to obtain its gesture interface without mocking React.
   // Mount/unmount effects and native click targeting need a browser check.
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Probe() {
     reorder = useAnimatedReorder(itemIds, onReorder, axis, externalDrop);
     return null;
@@ -78,9 +70,9 @@ function setup(
   const tabs = rows.map((row, index) =>
     tabAt(index * 100, row, scroller as unknown as HTMLElement),
   );
-  tabs.forEach((tab, index) =>
-    reorder.setItemRef(itemIds[index], tab as unknown as HTMLElement),
-  );
+  tabs.forEach((tab, index) => {
+    reorder.setItemRef(itemIds[index], tab as unknown as HTMLElement);
+  });
   const press = (index = 0, pointerId = 1) =>
     reorder.onItemPointerDown(itemIds[index], {
       button: 0,
@@ -97,9 +89,7 @@ beforeEach(() => {
     getComputedStyle: (element?: { computedStyle?: object }) => ({
       ...element?.computedStyle,
       getPropertyValue: (name: string) =>
-        name === "--motion-reorder-duration"
-          ? "160ms"
-          : "cubic-bezier(0.22, 1, 0.36, 1)",
+        name === "--motion-reorder-duration" ? "160ms" : "cubic-bezier(0.22, 1, 0.36, 1)",
     }),
     getSelection: () => null,
     clearTimeout,
@@ -268,10 +258,7 @@ describe("workspace tab gestures", () => {
     pointer("pointerup", 400);
     expect(tabs[0].style.transform).toBe("translate3d(0, 33px, 0)");
     vi.runAllTimers();
-    expect(onReorder).toHaveBeenCalledExactlyOnceWith(
-      ["changes", "sessions"],
-      "sessions",
-    );
+    expect(onReorder).toHaveBeenCalledExactlyOnceWith(["changes", "sessions"], "sessions");
   });
 
   it("moves a tall last item before a short first item", () => {
@@ -287,10 +274,7 @@ describe("workspace tab gestures", () => {
     pointer("pointerup", -400);
     expect(tabs[1].style.transform).toBe("translate3d(0, -33px, 0)");
     vi.runAllTimers();
-    expect(onReorder).toHaveBeenCalledExactlyOnceWith(
-      ["changes", "sessions"],
-      "changes",
-    );
+    expect(onReorder).toHaveBeenCalledExactlyOnceWith(["changes", "sessions"], "changes");
   });
 
   it("keeps each item's own trailing margin when the last item moves earlier", () => {
@@ -304,11 +288,11 @@ describe("workspace tab gestures", () => {
     const committedTops = { sessions: 33, changes: 0 };
     const { press, tabs, onReorder } = setup(false, "y", undefined, rows);
     const expectCommittedLayout = () =>
-      (["sessions", "changes"] as const).forEach((id, index) =>
+      (["sessions", "changes"] as const).forEach((id, index) => {
         expect(tabs[index].style.transform).toBe(
           `translate3d(0, ${committedTops[id] - rows[index].top}px, 0)`,
-        ),
-      );
+        );
+      });
     press(1);
     pointer("pointermove", -400);
     vi.advanceTimersByTime(16);
@@ -319,10 +303,7 @@ describe("workspace tab gestures", () => {
     pointer("pointerup", -400);
     expectCommittedLayout();
     vi.runAllTimers();
-    expect(onReorder).toHaveBeenCalledExactlyOnceWith(
-      ["changes", "sessions"],
-      "changes",
-    );
+    expect(onReorder).toHaveBeenCalledExactlyOnceWith(["changes", "sessions"], "changes");
   });
 
   it("preserves button clicks below the drag threshold", () => {
@@ -399,29 +380,26 @@ describe("workspace tab gestures", () => {
     );
   });
 
-  it.each(["Escape", "pointercancel", "blur"])(
-    "cancels a drag on %s",
-    (reason) => {
-      const { press, tabs, onReorder } = setup();
-      press();
-      pointer("pointermove", 250);
-      vi.advanceTimersByTime(16);
-      const event =
-        reason === "Escape"
-          ? Object.assign(new Event("keydown", { cancelable: true }), {
-              key: "Escape",
-            })
-          : new Event(reason);
-      browser.dispatchEvent(event);
-      pointer("pointerup", 250);
-      vi.runAllTimers();
-      expect(onReorder).not.toHaveBeenCalled();
-      expect(tabs.every((tab) => tab.style.transform === "")).toBe(true);
-      expect(tabs[0].hasPointerCapture(1)).toBe(false);
-      expect(document.body.style.cursor).toBe("");
-      if (reason === "Escape") expect(event.defaultPrevented).toBe(true);
-    },
-  );
+  it.each(["Escape", "pointercancel", "blur"])("cancels a drag on %s", (reason) => {
+    const { press, tabs, onReorder } = setup();
+    press();
+    pointer("pointermove", 250);
+    vi.advanceTimersByTime(16);
+    const event =
+      reason === "Escape"
+        ? Object.assign(new Event("keydown", { cancelable: true }), {
+            key: "Escape",
+          })
+        : new Event(reason);
+    browser.dispatchEvent(event);
+    pointer("pointerup", 250);
+    vi.runAllTimers();
+    expect(onReorder).not.toHaveBeenCalled();
+    expect(tabs.every((tab) => tab.style.transform === "")).toBe(true);
+    expect(tabs[0].hasPointerCapture(1)).toBe(false);
+    expect(document.body.style.cursor).toBe("");
+    if (reason === "Escape") expect(event.defaultPrevented).toBe(true);
+  });
 
   it("commits a fast drop without waiting for animation in reduced motion", () => {
     const { press, tabs, onReorder } = setup(true);

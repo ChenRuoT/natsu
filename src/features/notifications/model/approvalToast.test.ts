@@ -12,9 +12,7 @@ function block(role: Block["role"], approval?: Block["approval"]): Block {
     id: crypto.randomUUID(),
     role,
     text: role === "tool" ? "Run command" : "Approve?",
-    ...(role === "tool"
-      ? { tool: { title: "Run command", kind: "execute" } }
-      : {}),
+    ...(role === "tool" ? { tool: { title: "Run command", kind: "execute" } } : {}),
     ...(approval ? { approval } : {}),
   };
 }
@@ -34,9 +32,7 @@ describe("pendingApprovalForSession", () => {
       expect(hiddenApprovalNotices([worker], active.id, tabs, true)).toEqual([]);
     // The same approval on an ordinary session still reaches the user.
     const solo = { ...worker, orchestrationLeadId: undefined };
-    expect(
-      hiddenApprovalNotices([solo], otherTab.id, tabs, true)[0].sessionId,
-    ).toBe("worker");
+    expect(hiddenApprovalNotices([solo], otherTab.id, tabs, true)[0].sessionId).toBe("worker");
   });
   it("returns the latest undecided approval", () => {
     const session = newSession();
@@ -77,15 +73,9 @@ describe("isSessionConversationFocused", () => {
   it("is true only when the session pane is focused on the active tab", () => {
     const session = newSession();
     const tab = newTab(session.id);
-    expect(isSessionConversationFocused(session.id, tab.id, [tab], true)).toBe(
-      true,
-    );
-    expect(isSessionConversationFocused(session.id, tab.id, [tab], false)).toBe(
-      false,
-    );
-    expect(isSessionConversationFocused("other", tab.id, [tab], true)).toBe(
-      false,
-    );
+    expect(isSessionConversationFocused(session.id, tab.id, [tab], true)).toBe(true);
+    expect(isSessionConversationFocused(session.id, tab.id, [tab], false)).toBe(false);
+    expect(isSessionConversationFocused("other", tab.id, [tab], true)).toBe(false);
   });
 });
 
@@ -100,12 +90,9 @@ describe("hiddenApprovalNotices", () => {
     const hiddenTab = newTab(hidden.id);
 
     expect(
-      hiddenApprovalNotices(
-        [visible, hidden],
-        visibleTab.id,
-        [visibleTab, hiddenTab],
-        true,
-      ).map((notice) => notice.sessionId),
+      hiddenApprovalNotices([visible, hidden], visibleTab.id, [visibleTab, hiddenTab], true).map(
+        (notice) => notice.sessionId,
+      ),
     ).toEqual([hidden.id]);
   });
 
@@ -120,9 +107,7 @@ describe("hiddenApprovalNotices", () => {
     };
 
     expect(
-      hiddenApprovalNotices([left, right], tab.id, [tab], true).map(
-        (notice) => notice.sessionId,
-      ),
+      hiddenApprovalNotices([left, right], tab.id, [tab], true).map((notice) => notice.sessionId),
     ).toEqual([left.id]);
   });
 });

@@ -17,11 +17,7 @@ import {
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { suppressTextSelection } from "../../../shared/lib/drag";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
-import {
-  gitHistory,
-  subscribeGitChanged,
-  type GitHistoryCommit,
-} from "../../../platform/tauri/fs";
+import { gitHistory, subscribeGitChanged, type GitHistoryCommit } from "../../../platform/tauri/fs";
 import {
   GRAPH_ROW_PX,
   SWIMLANE_WIDTH,
@@ -64,16 +60,11 @@ export function GitHistoryGraph({
   const t = useT();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const standalone = !onToggleExpanded;
-  const { commits, loading, error, refresh } = useGitHistory(
-    cwd,
-    enabled && expanded,
-  );
+  const { commits, loading, error, refresh } = useGitHistory(cwd, enabled && expanded);
   const rows = useMemo(() => layoutGitGraph(commits), [commits]);
   const [search, setSearch] = useState({ cwd, query: "" });
   useEffect(() => {
-    setSearch((current) =>
-      current.cwd === cwd ? current : { cwd, query: "" },
-    );
+    setSearch((current) => (current.cwd === cwd ? current : { cwd, query: "" }));
   }, [cwd]);
   const query = standalone && search.cwd === cwd ? search.query : "";
   const searchText = query.trim().toLocaleLowerCase();
@@ -84,12 +75,9 @@ export function GitHistoryGraph({
         if (!row) return [];
         if (
           searchText &&
-          ![
-            commit.subject,
-            commit.author,
-            commit.sha,
-            ...commit.refs.map((ref) => ref.name),
-          ].some((value) => value.toLocaleLowerCase().includes(searchText))
+          ![commit.subject, commit.author, commit.sha, ...commit.refs.map((ref) => ref.name)].some(
+            (value) => value.toLocaleLowerCase().includes(searchText),
+          )
         )
           return [];
         return [{ commit, row }];
@@ -105,9 +93,7 @@ export function GitHistoryGraph({
           onClick={onToggleExpanded}
           aria-expanded={expanded}
           aria-label={
-            expanded
-              ? t("scm.gitHistoryGraph.collapseGraph")
-              : t("scm.gitHistoryGraph.expandGraph")
+            expanded ? t("scm.gitHistoryGraph.collapseGraph") : t("scm.gitHistoryGraph.expandGraph")
           }
           className={`flex w-full shrink-0 items-center gap-1 px-3 text-left leading-none hover:bg-content/5 ${
             expanded ? "h-7" : "h-full"
@@ -117,10 +103,7 @@ export function GitHistoryGraph({
             {t("scm.gitHistoryGraph.graph")}
           </span>
           {expanded ? (
-            <ChevronDown
-              className="ml-auto size-3.5 shrink-0 text-content/50"
-              strokeWidth={1.75}
-            />
+            <ChevronDown className="ml-auto size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
           ) : (
             <ChevronRight
               className="ml-auto size-3.5 shrink-0 text-content/50"
@@ -221,11 +204,7 @@ function HistoryToolbar({
     "flex size-6 shrink-0 items-center justify-center rounded-md text-content/50 hover:bg-content/5 hover:text-content disabled:pointer-events-none disabled:opacity-40";
   return (
     <div className="shrink-0">
-      <PaneHeader
-        compact
-        role="toolbar"
-        aria-label={t("scm.gitHistoryGraph.history")}
-      >
+      <PaneHeader compact role="toolbar" aria-label={t("scm.gitHistoryGraph.history")}>
         {searchOpen ? (
           <>
             <Search aria-hidden className="size-3.5 shrink-0 text-content/45" />
@@ -263,13 +242,10 @@ function HistoryToolbar({
                 className="truncate"
                 title={
                   branch ??
-                  (head
-                    ? t("scm.gitHistoryGraph.detachedHead")
-                    : t("scm.gitHistoryGraph.history"))
+                  (head ? t("scm.gitHistoryGraph.detachedHead") : t("scm.gitHistoryGraph.history"))
                 }
               >
-                {branch ??
-                  (head ? head.shortSha : t("scm.gitHistoryGraph.history"))}
+                {branch ?? (head ? head.shortSha : t("scm.gitHistoryGraph.history"))}
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-0.5">
@@ -291,9 +267,7 @@ function HistoryToolbar({
                 className={actionClass}
                 onClick={() => void onRefresh()}
               >
-                <RefreshCw
-                  className={`size-3.5 ${loading ? "animate-spin" : ""}`}
-                />
+                <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
               </button>
             </div>
           </>
@@ -342,11 +316,7 @@ function HistoryRow({
         style={{ height }}
         className={`git-history-item flex min-w-0 w-full items-stretch overflow-visible rounded-none text-left ${detailed ? "pr-3 pl-1" : "pr-2"} ${
           row.kind === "HEAD" ? "is-head" : ""
-        } ${
-          active
-            ? "is-selected bg-selection text-content"
-            : "text-content hover:bg-content/5"
-        }`}
+        } ${active ? "is-selected bg-selection text-content" : "text-content hover:bg-content/5"}`}
       >
         <svg
           aria-hidden
@@ -358,13 +328,12 @@ function HistoryRow({
           {!filtered &&
             graph.paths.map((path, pathIndex) => (
               <path
+                // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
                 key={pathIndex}
                 d={path.d}
                 fill="none"
                 stroke={detailed ? softHistoryColor(path.color) : path.color}
-                strokeOpacity={
-                  detailed ? "var(--git-history-line-opacity, 0.8)" : undefined
-                }
+                strokeOpacity={detailed ? "var(--git-history-line-opacity, 0.8)" : undefined}
                 strokeWidth={
                   detailed
                     ? `var(--git-history-line-width, ${path.strokeWidth}px)`
@@ -375,17 +344,12 @@ function HistoryRow({
             ))}
           {graph.circles.map((circle, circleIndex) => (
             <circle
+              // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
               key={circleIndex}
               cx={filtered ? SWIMLANE_WIDTH : circle.cx}
               cy={circle.cy}
               r={circle.r}
-              fill={
-                circle.fill
-                  ? detailed
-                    ? softHistoryColor(circle.fill)
-                    : circle.fill
-                  : "none"
-              }
+              fill={circle.fill ? (detailed ? softHistoryColor(circle.fill) : circle.fill) : "none"}
               strokeWidth={circle.strokeWidth}
             />
           ))}
@@ -407,9 +371,7 @@ function HistoryRow({
                   {shortDate.format(date)}
                 </time>
               ) : null}
-              <span className="shrink-0 font-mono text-content/30">
-                {commit.shortSha}
-              </span>
+              <span className="shrink-0 font-mono text-content/30">{commit.shortSha}</span>
             </span>
           </span>
         ) : (
@@ -452,18 +414,14 @@ function RefPill({ refInfo }: { refInfo: GraphRef }) {
           : undefined
       }
     >
-      {local ? (
-        <GitBranch className="size-2.5 shrink-0" strokeWidth={2} />
-      ) : null}
+      {local ? <GitBranch className="size-2.5 shrink-0" strokeWidth={2} /> : null}
       <span className="min-w-0 truncate">{refInfo.name}</span>
     </span>
   );
 }
 
 function useGitHistory(cwd: string, enabled: boolean) {
-  const [commits, setCommits] = useState<GitHistoryCommit[]>(
-    () => historyByCwd.get(cwd) ?? [],
-  );
+  const [commits, setCommits] = useState<GitHistoryCommit[]>(() => historyByCwd.get(cwd) ?? []);
   const commitsRef = useRef(commits);
   commitsRef.current = commits;
   const request = useRef(0);
@@ -523,10 +481,7 @@ function useGitHistory(cwd: string, enabled: boolean) {
   return { commits, loading, error, refresh: load };
 }
 
-function sameHistory(
-  prev: GitHistoryCommit[],
-  next: GitHistoryCommit[],
-): boolean {
+function sameHistory(prev: GitHistoryCommit[], next: GitHistoryCommit[]): boolean {
   if (prev.length !== next.length) return false;
   return prev.every((commit, i) => {
     const other = next[i];
@@ -539,8 +494,7 @@ function sameHistory(
       commit.head === other.head &&
       commit.refs.length === other.refs.length &&
       commit.refs.every(
-        (ref, j) =>
-          other.refs[j]?.name === ref.name && other.refs[j]?.kind === ref.kind,
+        (ref, j) => other.refs[j]?.name === ref.name && other.refs[j]?.kind === ref.kind,
       )
     );
   });
@@ -634,6 +588,7 @@ export function GraphResizeSash({
   };
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
     <div
       role="separator"
       aria-orientation="horizontal"

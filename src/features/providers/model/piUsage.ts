@@ -12,34 +12,21 @@ import {
 
 export type PiUsageProvider = "anthropic" | "openai-codex";
 
-export function piUsageProvider(
-  model: string | undefined,
-): PiUsageProvider | null {
+export function piUsageProvider(model: string | undefined): PiUsageProvider | null {
   if (!model?.startsWith("pi:")) return null;
   const provider = parsePiModelRef(model.slice(3))?.provider;
-  return provider === "anthropic" || provider === "openai-codex"
-    ? provider
-    : null;
+  return provider === "anthropic" || provider === "openai-codex" ? provider : null;
 }
 
-export function piBillingProvider(
-  provider: PiUsageProvider,
-): "claude" | "codex" {
+export function piBillingProvider(provider: PiUsageProvider): "claude" | "codex" {
   return provider === "anthropic" ? "claude" : "codex";
 }
 
-export async function fetchPiUsage(
-  provider: PiUsageProvider,
-): Promise<ProviderRateLimits> {
+export async function fetchPiUsage(provider: PiUsageProvider): Promise<ProviderRateLimits> {
   const billingProvider = piBillingProvider(provider);
   try {
-    const result = asRecord(
-      await invoke<unknown>("fetch_pi_usage", { provider }),
-    );
-    if (
-      result?.status === "unavailable" &&
-      typeof result.message === "string"
-    ) {
+    const result = asRecord(await invoke<unknown>("fetch_pi_usage", { provider }));
+    if (result?.status === "unavailable" && typeof result.message === "string") {
       return unavailableRateLimits(billingProvider, result.message);
     }
     if (result?.status === "error" && typeof result.message === "string") {
@@ -54,10 +41,7 @@ export async function fetchPiUsage(
       weekly === undefined ||
       (!session && !weekly)
     ) {
-      return errorRateLimits(
-        billingProvider,
-        tNow("providers.piUsage.unexpected"),
-      );
+      return errorRateLimits(billingProvider, tNow("providers.piUsage.unexpected"));
     }
     return {
       ...idleRateLimits(billingProvider),
@@ -67,10 +51,7 @@ export async function fetchPiUsage(
       updatedAt: Date.now(),
     };
   } catch {
-    return errorRateLimits(
-      billingProvider,
-      tNow("providers.piUsage.fetchFailed"),
-    );
+    return errorRateLimits(billingProvider, tNow("providers.piUsage.fetchFailed"));
   }
 }
 
@@ -88,9 +69,7 @@ function parseWindow(value: unknown): RateLimitWindow | null | undefined {
     !Number.isSafeInteger(windowMinutes) ||
     windowMinutes <= 0 ||
     (resetsAt !== null &&
-      (typeof resetsAt !== "number" ||
-        !Number.isSafeInteger(resetsAt) ||
-        resetsAt < 0))
+      (typeof resetsAt !== "number" || !Number.isSafeInteger(resetsAt) || resetsAt < 0))
   )
     return undefined;
   return { usedPercent, windowMinutes, resetsAt };

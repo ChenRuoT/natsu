@@ -69,9 +69,9 @@ it.each(providers)(
   "keeps the chosen files through the public generator and %s adapter",
   async (id) => {
     const signal = new AbortController().signal;
-    expect(
-      await generateCommitMessage("/repo", id, signal, ["chosen.txt"]),
-    ).toBe("Update selected files");
+    expect(await generateCommitMessage("/repo", id, signal, ["chosen.txt"])).toBe(
+      "Update selected files",
+    );
     expect(context).toHaveBeenCalledExactlyOnceWith("/repo", ["chosen.txt"]);
     expect(runPrompt).toHaveBeenCalledOnce();
     const request = runPrompt.mock.calls[0][0];

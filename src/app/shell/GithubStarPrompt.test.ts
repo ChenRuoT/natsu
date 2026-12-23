@@ -2,10 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  GithubStarPrompt,
-  resetGithubStarPromptCacheForTest,
-} from "./GithubStarPrompt";
+import { GithubStarPrompt, resetGithubStarPromptCacheForTest } from "./GithubStarPrompt";
 
 const mocks = vi.hoisted(() => ({
   openUrl: vi.fn(),
@@ -64,9 +61,7 @@ async function renderPrompt(status: "starred" | "notStarred" | "unavailable") {
 it("stars Natsu directly when the active account has not starred it", async () => {
   await renderPrompt("notStarred");
 
-  const button = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Star Natsu on GitHub"]',
-  );
+  const button = container.querySelector<HTMLButtonElement>('[aria-label="Star Natsu on GitHub"]');
   expect(button?.textContent).toContain("Star on GitHub");
 
   await act(async () => button?.click());
@@ -80,16 +75,10 @@ it("falls back to GitHub when the authenticated API action fails", async () => {
   await renderPrompt("notStarred");
 
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Star Natsu on GitHub"]',
-      )
-      ?.click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Star Natsu on GitHub"]')?.click(),
   );
 
-  expect(mocks.openUrl).toHaveBeenCalledWith(
-    "https://github.com/ChenRuoT/natsu",
-  );
+  expect(mocks.openUrl).toHaveBeenCalledWith("https://github.com/ChenRuoT/natsu");
   expect(container.querySelector("[data-github-star-prompt]")).not.toBeNull();
 });
 
@@ -102,9 +91,7 @@ it("shows progress and ignores duplicate clicks while the star is pending", asyn
       }),
   );
   await renderPrompt("notStarred");
-  const button = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Star Natsu on GitHub"]',
-  )!;
+  const button = container.querySelector<HTMLButtonElement>('[aria-label="Star Natsu on GitHub"]')!;
 
   act(() => {
     button.click();
@@ -136,15 +123,11 @@ it("stays dismissed across remounts without checking GitHub again", async () => 
 
   act(() => {
     container
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Dismiss GitHub star prompt"]',
-      )
+      .querySelector<HTMLButtonElement>('[aria-label="Dismiss GitHub star prompt"]')
       ?.click();
   });
 
-  expect(localStorage.getItem("natsu.githubStarPrompt.dismissed.v1")).toBe(
-    "1",
-  );
+  expect(localStorage.getItem("natsu.githubStarPrompt.dismissed.v1")).toBe("1");
   expect(container.querySelector("[data-github-star-prompt]")).toBeNull();
 
   act(() => root.unmount());

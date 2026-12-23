@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  activePromptId,
-  barLift,
-  previewLines,
-  promptPreview,
-} from "./promptOutline";
+import { activePromptId, barLift, previewLines, promptPreview } from "./promptOutline";
 import type { Block } from "./session";
 
 const viewport = { top: 100, bottom: 500 };
@@ -39,11 +34,7 @@ describe("activePromptId", () => {
   });
 
   it("falls back to the last prompt above the viewport", () => {
-    const anchors = [
-      anchor("a", 0, 20),
-      anchor("b", 40, 60),
-      anchor("c", 600, 640),
-    ];
+    const anchors = [anchor("a", 0, 20), anchor("b", 40, 60), anchor("c", 600, 640)];
     expect(activePromptId(viewport, anchors)).toBe("b");
   });
 
@@ -58,11 +49,7 @@ describe("activePromptId", () => {
   });
 
   it("marks the last prompt at the end of the transcript", () => {
-    const anchors = [
-      anchor("a", 120, 160),
-      anchor("b", 260, 300),
-      anchor("c", 400, 440),
-    ];
+    const anchors = [anchor("a", 120, 160), anchor("b", 260, 300), anchor("c", 400, 440)];
     expect(activePromptId(viewport, anchors, 0)).toBe("c");
     expect(activePromptId(viewport, anchors, 16)).toBe("c");
   });

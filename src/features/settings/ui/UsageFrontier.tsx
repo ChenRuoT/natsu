@@ -38,8 +38,7 @@ function placeLabels(
     .sort((a, b) => Number(points[b].first) - Number(points[a].first));
   for (const i of order) {
     const p = points[i];
-    const w =
-      20 + [...p.text].reduce((n, c) => n + (c > "\u2e7f" ? 11 : 6.3), 0);
+    const w = 20 + [...p.text].reduce((n, c) => n + (c > "\u2e7f" ? 11 : 6.3), 0);
     const h = 16;
     const box = [
       { x: p.x + 10, y: p.y - h / 2 },
@@ -107,8 +106,7 @@ export function UsageFrontier({
     bottom = 238,
     height = 276;
   // An empty plot still needs a finite domain to build its scales from.
-  const each = (pick: (p: FrontierPoint) => number) =>
-    points.length ? points.map(pick) : [1];
+  const each = (pick: (p: FrontierPoint) => number) => (points.length ? points.map(pick) : [1]);
   const lows = each((p) => p.speedLow),
     highs = each((p) => p.speedHigh);
   const ys = linearScale(...domain(Math.min(...lows), Math.max(...highs)));
@@ -117,9 +115,7 @@ export function UsageFrontier({
   const x = (value: number) => left + xs.at(value) * (right - left);
   const y = (value: number) => bottom - ys.at(value) * (bottom - top);
   // Everything below and to the right of the staircase is beaten by a point on it.
-  const stairs = edge
-    .map((p, i) => `V${y(p.speed)}H${x(edge[i + 1]?.expense ?? xs.max)}`)
-    .join("");
+  const stairs = edge.map((p, i) => `V${y(p.speed)}H${x(edge[i + 1]?.expense ?? xs.max)}`).join("");
   const labels = placeLabels(
     points.map((p) => ({
       x: x(p.expense),
@@ -152,13 +148,9 @@ export function UsageFrontier({
       })),
     ],
   );
-  const xEvery = Math.max(
-    1,
-    Math.ceil(52 / ((right - left) / Math.max(1, xs.ticks.length - 1))),
-  );
+  const xEvery = Math.max(1, Math.ceil(52 / ((right - left) / Math.max(1, xs.ticks.length - 1))));
   const shown = points.find((p) => p.key === active);
-  const name = (p: ModelEfficiency) =>
-    providerTitle(p.provider) + " / " + p.model;
+  const name = (p: ModelEfficiency) => providerTitle(p.provider) + " / " + p.model;
   const verdict = (p: FrontierPoint) =>
     p.status === "sparse"
       ? t("settings.statistics.frontierSparse")
@@ -175,12 +167,9 @@ export function UsageFrontier({
     [
       name(p),
       t("settings.statistics.speedValue", { value: number.format(p.speed) }),
-      t(
-        expense === "cost"
-          ? "settings.statistics.costValue"
-          : "settings.statistics.loadValue",
-        { value: expenseText(p.expense) },
-      ),
+      t(expense === "cost" ? "settings.statistics.costValue" : "settings.statistics.loadValue", {
+        value: expenseText(p.expense),
+      }),
       verdict(p),
     ].join(" · ");
   const missing = modelCount - points.length;
@@ -232,9 +221,7 @@ export function UsageFrontier({
                 <i className="h-3 w-0.5 rounded-full bg-content/25" />
                 {t("settings.statistics.speedRangeLegend")}
               </span>
-              <span className="ml-auto text-content/45">
-                {t("settings.statistics.better")}
-              </span>
+              <span className="ml-auto text-content/45">{t("settings.statistics.better")}</span>
             </div>
             <div
               ref={frame}
@@ -242,6 +229,7 @@ export function UsageFrontier({
               className="relative"
               onPointerLeave={() => setActive(null)}
             >
+              {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
               <svg
                 role="group"
                 aria-label={t("settings.statistics.axes")}
@@ -271,9 +259,7 @@ export function UsageFrontier({
                       x2={right}
                       y1={y(v)}
                       y2={y(v)}
-                      className={
-                        v === ys.min ? "stroke-content/15" : "stroke-stroke"
-                      }
+                      className={v === ys.min ? "stroke-content/15" : "stroke-stroke"}
                     />
                     <text
                       x={left - 8}
@@ -293,11 +279,7 @@ export function UsageFrontier({
                         x={x(v)}
                         y={bottom + 15}
                         textAnchor={
-                          i === 0
-                            ? "start"
-                            : i === xs.ticks.length - 1
-                              ? "end"
-                              : "middle"
+                          i === 0 ? "start" : i === xs.ticks.length - 1 ? "end" : "middle"
                         }
                         className="fill-content/45 text-[10px] tabular-nums"
                       >
@@ -337,6 +319,7 @@ export function UsageFrontier({
                   />
                 ))}
                 {points.map((p) => (
+                  // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: baseline: pre-existing violation before Biome adoption
                   <g
                     key={p.key}
                     data-frontier-point={p.status}
@@ -349,12 +332,7 @@ export function UsageFrontier({
                     onPointerEnter={() => setActive(p.key)}
                     onPointerDown={() => setActive(p.key)}
                   >
-                    <circle
-                      cx={x(p.expense)}
-                      cy={y(p.speed)}
-                      r={14}
-                      fill="transparent"
-                    />
+                    <circle cx={x(p.expense)} cy={y(p.speed)} r={14} fill="transparent" />
                     <circle
                       cx={x(p.expense)}
                       cy={y(p.speed)}
@@ -407,11 +385,7 @@ export function UsageFrontier({
                   />
                   <TooltipRow
                     name={t("settings.statistics.speedRange")}
-                    value={
-                      number.format(shown.speedLow) +
-                      " – " +
-                      number.format(shown.speedHigh)
-                    }
+                    value={number.format(shown.speedLow) + " – " + number.format(shown.speedHigh)}
                   />
                   <TooltipRow
                     name={t(
@@ -421,10 +395,7 @@ export function UsageFrontier({
                     )}
                     value={expenseText(shown.expense)}
                   />
-                  <TooltipRow
-                    name={t("settings.statistics.timedTurns")}
-                    value={shown.turns}
-                  />
+                  <TooltipRow name={t("settings.statistics.timedTurns")} value={shown.turns} />
                   <p className="mt-1.5 border-t border-content/10 pt-1.5 text-content/60">
                     {verdict(shown)}
                   </p>

@@ -165,17 +165,13 @@ describe("Devin subagents", () => {
       status: "in_progress",
     });
     expect(list.tool?.preview).toBeUndefined();
-    expect(list.agentRun?.steps.map((step) => step.text)).toEqual([
-      "Find *",
-    ]);
+    expect(list.agentRun?.steps.map((step) => step.text)).toEqual(["Find *"]);
     expect(pkg.tool).toMatchObject({
       kind: "agent",
       title: "Read package name",
       status: "completed",
     });
-    expect(
-      pkg.agentRun?.steps.map((step) => [step.kind, step.text, step.status]),
-    ).toEqual([
+    expect(pkg.agentRun?.steps.map((step) => [step.kind, step.text, step.status])).toEqual([
       ["reasoning", "Looking for package.json", undefined],
       ["tool", expect.stringContaining("package.json"), "completed"],
       ["message", "The name is probe-pkg.", undefined],
@@ -232,7 +228,11 @@ describe("Devin subagents", () => {
     const h = harness();
     h.push(run("call_top", "Plan", "Plan it."));
     h.push(started("top", "Plan", "Plan it."));
-    h.push(run("call_inner", "Dig", "Dig in.", { "cognition.ai/subagent_context": { parentAgentId: "top" } }));
+    h.push(
+      run("call_inner", "Dig", "Dig in.", {
+        "cognition.ai/subagent_context": { parentAgentId: "top" },
+      }),
+    );
     h.push(started("inner", "Dig", "Dig in.", 2));
     h.push(
       child("inner", {
@@ -263,9 +263,7 @@ describe("Devin subagents", () => {
     });
     expect(devinAgentMessageText(reply())).toBe("hi");
     expect(
-      devinAgentMessageText(
-        reply({ "cognition.ai/subagent_context": { parentAgentId: "a" } }),
-      ),
+      devinAgentMessageText(reply({ "cognition.ai/subagent_context": { parentAgentId: "a" } })),
     ).toBe("");
   });
 });

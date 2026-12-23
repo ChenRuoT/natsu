@@ -31,9 +31,7 @@ function paneProjects(
   tabs: readonly WorkspaceTab[],
   sessions: readonly Pick<Session, "id" | "cwd">[],
 ): PaneProject {
-  const cwdBySession = new Map(
-    sessions.map((session) => [session.id, session.cwd]),
-  );
+  const cwdBySession = new Map(sessions.map((session) => [session.id, session.cwd]));
   const result = new Map<string, string>();
 
   for (const tab of tabs) {
@@ -66,11 +64,7 @@ function tabFocusedPaneById(tabs: readonly WorkspaceTab[]): Map<string, string> 
   return new Map(tabs.map((tab) => [tab.id, tab.focusedId]));
 }
 
-function paneBelongsToProject(
-  paneId: string,
-  target: string,
-  paneById: PaneProject,
-): boolean {
+function paneBelongsToProject(paneId: string, target: string, paneById: PaneProject): boolean {
   const project = paneById.get(paneId);
   return !!project && sameProjectPath(project, target);
 }
@@ -131,10 +125,7 @@ export function reconcileProjectReturn({
   const activeProject = activePaneId ? byPane.get(activePaneId) : undefined;
   if (activeProject && activePaneId) next.set(activeProject, activePaneId);
 
-  if (
-    next.size === memory.size &&
-    [...next].every(([project, id]) => memory.get(project) === id)
-  )
+  if (next.size === memory.size && [...next].every(([project, id]) => memory.get(project) === id))
     return memory;
   return next;
 }
@@ -157,10 +148,7 @@ export function planProjectReturn({
   const remembered = memory.get(target);
   if (remembered) {
     const rememberedTab = tabs.find((tab) => tabContainsPane(tab, remembered));
-    if (
-      rememberedTab &&
-      paneBelongsToProject(remembered, target, byPane)
-    ) {
+    if (rememberedTab && paneBelongsToProject(remembered, target, byPane)) {
       return {
         action: "activate",
         tabId: rememberedTab.id,
@@ -175,9 +163,7 @@ export function planProjectReturn({
     return { action: "activate", tabId: tab.id, paneId };
   }
 
-  const current =
-    active?.focusedId &&
-    sessions.find((session) => session.id === active.focusedId);
+  const current = active?.focusedId && sessions.find((session) => session.id === active.focusedId);
   return current && isBlankSession(current)
     ? { action: "reuse-blank", sessionId: current.id }
     : { action: "create" };

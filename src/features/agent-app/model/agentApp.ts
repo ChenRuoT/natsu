@@ -23,12 +23,7 @@ import {
   saveSessionFolders,
   setFolderCustomColor,
 } from "../../sessions/model/sessionFolders";
-import {
-  normalizeNoteTags,
-  noteTitle,
-  type Note,
-  type NoteUpsert,
-} from "../../notes";
+import { normalizeNoteTags, noteTitle, type Note, type NoteUpsert } from "../../notes";
 import {
   ARTIFACT_KINDS,
   type Artifact,
@@ -42,11 +37,7 @@ import { pathKey, projectName } from "../../../shared/lib/paths";
 import type { SplitDir } from "../../workspace/model/layout";
 import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
 import { sessionConversationPage, type SessionReadOptions } from "./sessionConversation";
-import {
-  CARD_FIELDS,
-  parseCard,
-  type MonoCard,
-} from "../../monos/model/monoCards";
+import { CARD_FIELDS, parseCard, type MonoCard } from "../../monos/model/monoCards";
 import {
   HABITS_MAX,
   checkHabitsNow,
@@ -100,7 +91,10 @@ export type AgentAppHost = {
   ): Promise<void>;
   sessions(cwd: string): Promise<AppSessionListing[]>;
   session(id: string): Promise<Session | null>;
-  readConversation?(session: Session, options: SessionReadOptions): Promise<ReturnType<typeof sessionConversationPage>>;
+  readConversation?(
+    session: Session,
+    options: SessionReadOptions,
+  ): Promise<ReturnType<typeof sessionConversationPage>>;
   send(
     id: string,
     prompt: string,
@@ -115,12 +109,7 @@ export type AgentAppHost = {
   stop(id: string): Promise<void>;
   remove(id: string, mode: "archive" | "delete"): Promise<void>;
   worktrees(cwd: string): Promise<Worktrees>;
-  createWorktree(
-    cwd: string,
-    branch: string,
-    base: string,
-    existing: boolean,
-  ): Promise<Worktree>;
+  createWorktree(cwd: string, branch: string, base: string, existing: boolean): Promise<Worktree>;
   notes(): Promise<Note[]>;
   note(id: string): Promise<Note | null>;
   saveNote(note: NoteUpsert): Promise<Note>;
@@ -134,13 +123,15 @@ export type AgentAppHost = {
    * The Mono a session works for: its own conversation or one of its habit
    * runs. Its projects are the ones it may name with "project".
    */
-  monoOf?(sessionId: string): {
-    id: string;
-    projects: readonly string[];
-    showStartedSessionsInSidebar?: boolean;
-    /** Files the sessions it starts into a folder named after it. */
-    folder?: { name: string; color: string };
-  } | undefined;
+  monoOf?(sessionId: string):
+    | {
+        id: string;
+        projects: readonly string[];
+        showStartedSessionsInSidebar?: boolean;
+        /** Files the sessions it starts into a folder named after it. */
+        folder?: { name: string; color: string };
+      }
+    | undefined;
   /** A hidden run of one of a Mono's habits: it may remember, not schedule. */
   isHabitRun?(sessionId: string): boolean;
   /** Puts a card in the Mono's chat, or holds it for a habit run's report. */
@@ -158,12 +149,7 @@ export type AgentAppHost = {
     path: AgentFilePath,
   ): Promise<{ text: string | null; hash: string }>;
   /** Throws `MonoFileConflict` when the file moved past `hash`. */
-  writeAgentFile(
-    monoId: string,
-    path: AgentFilePath,
-    text: string,
-    hash: string,
-  ): Promise<string>;
+  writeAgentFile(monoId: string, path: AgentFilePath, text: string, hash: string): Promise<string>;
   /** The clock entries are dated by; tests pin it. */
   now?(): Date;
 };
@@ -226,15 +212,12 @@ function fields(action: string, input: Record<string, unknown>) {
   const allowed = FIELDS.get(action);
   if (!allowed) throw new Error(`Unknown app action: ${action}`);
   const unknown = Object.keys(input).filter((key) => !allowed.includes(key));
-  if (unknown.length)
-    throw new Error(`Unknown ${action} fields: ${unknown.join(", ")}`);
+  if (unknown.length) throw new Error(`Unknown ${action} fields: ${unknown.join(", ")}`);
 }
 
 function requiredString(value: unknown, name: string, max = 30_000): string {
   if (typeof value !== "string" || !value.trim() || value.length > max)
-    throw new Error(
-      `${name} must be a non-empty string under ${max} characters`,
-    );
+    throw new Error(`${name} must be a non-empty string under ${max} characters`);
   return value.trim();
 }
 
@@ -255,22 +238,14 @@ function completionRecipient(
   if (requested !== undefined && typeof requested !== "boolean")
     throw new Error("notifyOnComplete must be a boolean");
   const isMono = host.isMono(source.id);
-  if (!(requested ?? (defaultForMono && isMono && !input.draft)))
-    return undefined;
-  if (!isMono)
-    throw new Error(
-      "Completion notifications are only available in a Mono's chat",
-    );
+  if (!(requested ?? (defaultForMono && isMono && !input.draft))) return undefined;
+  if (!isMono) throw new Error("Completion notifications are only available in a Mono's chat");
   if (input.draft === true)
     throw new Error("An unsent draft cannot send a completion notification");
   return source.id;
 }
 
-function optionalString(
-  value: unknown,
-  name: string,
-  max = 512,
-): string | undefined {
+function optionalString(value: unknown, name: string, max = 512): string | undefined {
   return value === undefined ? undefined : requiredString(value, name, max);
 }
 
@@ -286,9 +261,7 @@ function noteTags(value: unknown): string[] {
     value.length > 20 ||
     value.some((tag) => typeof tag !== "string" || tag.length > 48)
   )
-    throw new Error(
-      "tags must be an array of at most 20 strings under 48 characters each",
-    );
+    throw new Error("tags must be an array of at most 20 strings under 48 characters each");
   return normalizeNoteTags(value as string[]);
 }
 
@@ -315,19 +288,13 @@ function requireProject(
       ? mono.projects.map((path) => `${projectName(path)} (${path})`).join(", ")
       : "none yet; the user adds them from your details panel";
   if (named) {
-    const byPath = mono.projects.find(
-      (path) => pathKey(path) === pathKey(named),
-    );
-    const byName = mono.projects.filter(
-      (path) => projectName(path) === named,
-    );
+    const byPath = mono.projects.find((path) => pathKey(path) === pathKey(named));
+    const byName = mono.projects.filter((path) => projectName(path) === named);
     const match = byPath ?? (byName.length === 1 ? byName[0] : undefined);
     if (!match) throw new Error(`Not one of your projects. Yours: ${choices()}`);
     return match;
   }
-  const own = mono.projects.find(
-    (path) => pathKey(path) === pathKey(source.cwd),
-  );
+  const own = mono.projects.find((path) => pathKey(path) === pathKey(source.cwd));
   if (own) return own;
   if (mono.projects.length === 1) return mono.projects[0];
   throw new Error(`Pass "project" to choose one. Yours: ${choices()}`);
@@ -339,9 +306,7 @@ export function canAccessAgentAppProject(
   cwd: string,
   monoProjects?: readonly string[],
 ): boolean {
-  return (monoProjects ?? [source.cwd]).some(
-    (project) => pathKey(project) === pathKey(cwd),
-  );
+  return (monoProjects ?? [source.cwd]).some((project) => pathKey(project) === pathKey(cwd));
 }
 
 async function projectSession(
@@ -387,10 +352,7 @@ function fileInMonoFolder(
     return;
   }
   const created = createFolderWithSessions(folders, [sessionId], folder.name);
-  saveSessionFolders(
-    cwd,
-    setFolderCustomColor(created.folders, created.id, folder.color),
-  );
+  saveSessionFolders(cwd, setFolderCustomColor(created.folders, created.id, folder.color));
 }
 
 function startLaunch(
@@ -413,29 +375,22 @@ function startLaunch(
     ? modelsFor(chosenHarness).find((entry) => entry.id === requestedModel)
     : resolveModel(
         chosenHarness,
-        chosenHarness === source.harness
-          ? source.model
-          : preferredModelId(chosenHarness),
+        chosenHarness === source.harness ? source.model : preferredModelId(chosenHarness),
       );
   if (!model || model.harness !== chosenHarness)
     throw new Error("Unknown model; run models.list for exact model IDs");
   const rawSettings = input.modelSettings;
   if (
     rawSettings !== undefined &&
-    (!rawSettings ||
-      typeof rawSettings !== "object" ||
-      Array.isArray(rawSettings))
+    (!rawSettings || typeof rawSettings !== "object" || Array.isArray(rawSettings))
   )
-    throw new Error(
-      "modelSettings must be an object of setting IDs and values",
-    );
+    throw new Error("modelSettings must be an object of setting IDs and values");
   const requestedSettings = {
     ...((rawSettings ?? {}) as Record<string, unknown>),
   };
   if (input.effort !== undefined) {
     const effort = modelEffortSetting(model);
-    if (!effort)
-      throw new Error(`${model.id} does not expose an effort setting`);
+    if (!effort) throw new Error(`${model.id} does not expose an effort setting`);
     requestedSettings[effort.id] = requiredString(input.effort, "effort", 128);
   }
   for (const [key, value] of Object.entries(requestedSettings)) {
@@ -445,9 +400,7 @@ function startLaunch(
       typeof value !== "string" ||
       !setting.options.some((option) => option.value === value)
     )
-      throw new Error(
-        `Invalid model setting ${key}; run models.list for allowed values`,
-      );
+      throw new Error(`Invalid model setting ${key}; run models.list for allowed values`);
   }
   const runtimeMode = input.runtimeMode ?? source.runtimeMode;
   if (!RUNTIME_MODES.includes(runtimeMode as Session["runtimeMode"]))
@@ -465,8 +418,7 @@ function startLaunch(
     throw new Error("worktreeCwd requires workspaceMode current");
   const startingMono = host.monoOf?.(source.id);
   const currentWorktree =
-    worktreeCwd ||
-    (pathKey(cwd) === pathKey(source.cwd) ? source.worktreeCwd : undefined);
+    worktreeCwd || (pathKey(cwd) === pathKey(source.cwd) ? source.worktreeCwd : undefined);
   return {
     cwd,
     prompt,
@@ -488,9 +440,7 @@ function startLaunch(
     // A Mono delegates work without navigating the user out of their chat.
     reveal: host.isMono(source.id) ? false : reveal,
     workspaceMode,
-    ...(workspaceMode === "current" && currentWorktree
-      ? { worktreeCwd: currentWorktree }
-      : {}),
+    ...(workspaceMode === "current" && currentWorktree ? { worktreeCwd: currentWorktree } : {}),
     ...(worktreeBase ? { worktreeBase } : {}),
   };
 }
@@ -507,11 +457,8 @@ async function handleSoul(
   input: Record<string, unknown>,
   host: AgentAppHost,
 ): Promise<unknown> {
-  const monoId = host.isMono(source.id)
-    ? host.monoOf?.(source.id)?.id
-    : undefined;
-  if (!monoId)
-    throw new Error("Only a Mono's own conversation can manage its soul");
+  const monoId = host.isMono(source.id) ? host.monoOf?.(source.id)?.id : undefined;
+  if (!monoId) throw new Error("Only a Mono's own conversation can manage its soul");
   if (action === "soul.read") {
     const files = await host.agentFiles(monoId);
     return { file: "SOUL.md", text: files.soul, hash: files.soulHash };
@@ -520,12 +467,7 @@ async function handleSoul(
     throw new Error("text must be a string under 240000 characters");
   const expectedHash = requiredString(input.expectedHash, "expectedHash", 128);
   try {
-    const hash = await host.writeAgentFile(
-      monoId,
-      "SOUL.md",
-      input.text,
-      expectedHash,
-    );
+    const hash = await host.writeAgentFile(monoId, "SOUL.md", input.text, expectedHash);
     return { file: "SOUL.md", updated: true, hash };
   } catch (error) {
     if (error instanceof MonoFileConflict)
@@ -558,8 +500,7 @@ async function editAgentFile<T>(
         await host.writeAgentFile(monoId, path, next.text, current.hash);
       return next.result;
     } catch (error) {
-      if (!(error instanceof MonoFileConflict) || attempt >= 2)
-        throw error;
+      if (!(error instanceof MonoFileConflict) || attempt >= 2) throw error;
     }
   }
 }
@@ -604,30 +545,20 @@ async function handleMemory(
   const until = optionalString(input.until, "until", 10);
   const report = async (result: Record<string, unknown>, keep?: string) => {
     const moved =
-      path === "MEMORY.md" && keep
-        ? await keepMemoryInBudget(host, monoId, keep, date)
-        : [];
+      path === "MEMORY.md" && keep ? await keepMemoryInBudget(host, monoId, keep, date) : [];
     return {
       file: path,
       ...result,
-      ...(moved.length
-        ? { movedToArchive: moved.length, moved: moved.slice(0, 5) }
-        : {}),
+      ...(moved.length ? { movedToArchive: moved.length, moved: moved.slice(0, 5) } : {}),
     };
   };
   switch (action) {
     case "memory.search": {
-      const query =
-        input.query === undefined
-          ? ""
-          : requiredString(input.query, "query", 500);
+      const query = input.query === undefined ? "" : requiredString(input.query, "query", 500);
       const since =
         input.since === undefined
           ? undefined
-          : sinceDate(
-              requiredString(input.since, "since", 20),
-              host.now?.() ?? new Date(),
-            );
+          : sinceDate(requiredString(input.since, "since", 20), host.now?.() ?? new Date());
       const files = await host.agentFiles(monoId);
       const paths: AgentFilePath[] = [
         "MEMORY.md",
@@ -670,9 +601,7 @@ async function handleMemory(
         const next = addMemoryEntry(text, entry);
         return { text: next.text, result: next.added };
       });
-      return added
-        ? report({ added: entry }, entry)
-        : { file: path, alreadyRemembered: true };
+      return added ? report({ added: entry }, entry) : { file: path, alreadyRemembered: true };
     }
     case "memory.replace": {
       const find = requiredString(input.find, "find", 2000);
@@ -722,11 +651,8 @@ async function handleHabits(
 ): Promise<unknown> {
   const habits = host.habits;
   // A habit's own run cannot schedule more runs.
-  const monoId = host.isMono(source.id)
-    ? host.monoOf?.(source.id)?.id
-    : undefined;
-  if (!habits || !monoId)
-    throw new Error("Only a Mono's own conversation can manage its habits");
+  const monoId = host.isMono(source.id) ? host.monoOf?.(source.id)?.id : undefined;
+  if (!habits || !monoId) throw new Error("Only a Mono's own conversation can manage its habits");
   const now = host.now?.() ?? new Date();
   const find = (list: Habit[]) => {
     const id = requiredString(input.id, "id", 128);
@@ -744,31 +670,20 @@ async function handleHabits(
       const habit = await habits.update(monoId, (list) => {
         if (list.length >= HABITS_MAX)
           throw new Error(`A Mono can have at most ${HABITS_MAX} habits`);
-        const created = newHabit(
-          { name, instructions, schedule },
-          now.getTime(),
-        );
+        const created = newHabit({ name, instructions, schedule }, now.getTime());
         return { habits: [...list, created], result: created };
       });
       return { habit: habitView(habit) };
     }
     case "habits.update": {
       const patch = {
-        ...(input.name === undefined
-          ? {}
-          : { name: requiredString(input.name, "name", 80) }),
+        ...(input.name === undefined ? {} : { name: requiredString(input.name, "name", 80) }),
         ...(input.instructions === undefined
           ? {}
           : {
-              instructions: requiredString(
-                input.instructions,
-                "instructions",
-                4_000,
-              ),
+              instructions: requiredString(input.instructions, "instructions", 4_000),
             }),
-        ...(input.schedule === undefined
-          ? {}
-          : { schedule: habitSchedule(input.schedule) }),
+        ...(input.schedule === undefined ? {} : { schedule: habitSchedule(input.schedule) }),
       };
       if (input.enabled !== undefined && typeof input.enabled !== "boolean")
         throw new Error("enabled must be true or false");
@@ -777,9 +692,7 @@ async function handleHabits(
         const next: Habit = {
           ...current,
           ...patch,
-          ...(input.enabled === undefined
-            ? {}
-            : { enabled: input.enabled as boolean }),
+          ...(input.enabled === undefined ? {} : { enabled: input.enabled as boolean }),
         };
         // A new schedule, or turning it back on, counts from now.
         if (patch.schedule || (next.enabled && !current.enabled))
@@ -826,8 +739,7 @@ async function handleHabits(
 
 function artifactKind(value: unknown): ArtifactKind {
   if (value === undefined) return "document";
-  if (ARTIFACT_KINDS.includes(value as ArtifactKind))
-    return value as ArtifactKind;
+  if (ARTIFACT_KINDS.includes(value as ArtifactKind)) return value as ArtifactKind;
   throw new Error('Unsupported artifact kind; use "document" or "html"');
 }
 
@@ -843,15 +755,10 @@ async function handleArtifacts(
   if (!host.artifact) throw new Error("Artifacts are unavailable");
   if (action === "artifacts.list") {
     if (!host.artifacts) throw new Error("Artifacts are unavailable");
-    const kind =
-      input.kind === undefined ? undefined : artifactKind(input.kind);
+    const kind = input.kind === undefined ? undefined : artifactKind(input.kind);
     const limit = input.limit ?? 30;
     const offset = input.offset ?? 0;
-    if (
-      !Number.isInteger(limit) ||
-      (limit as number) < 1 ||
-      (limit as number) > 100
-    )
+    if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > 100)
       throw new Error("limit must be an integer from 1 to 100");
     if (!Number.isInteger(offset) || (offset as number) < 0)
       throw new Error("offset must be a non-negative integer");
@@ -876,29 +783,21 @@ async function handleArtifacts(
     if (!artifact) throw new Error("Artifact was not found");
     return artifact;
   }
-  if (!host.saveArtifact || !host.postArtifact)
-    throw new Error("Artifacts are unavailable");
+  if (!host.saveArtifact || !host.postArtifact) throw new Error("Artifacts are unavailable");
   const kind = artifactKind(input.kind);
   const id = optionalString(input.id, "id", 256);
-  if (id && !/^[A-Za-z0-9_-]+$/.test(id))
-    throw new Error("Invalid artifact ID");
-  const title =
-    input.title === undefined
-      ? undefined
-      : requiredString(input.title, "title", 200);
+  if (id && !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Invalid artifact ID");
+  const title = input.title === undefined ? undefined : requiredString(input.title, "title", 200);
   const body = input.body === undefined ? undefined : noteBody(input.body);
   const summary =
-    input.summary === undefined
-      ? undefined
-      : requiredString(input.summary, "summary", 280);
+    input.summary === undefined ? undefined : requiredString(input.summary, "summary", 280);
   let artifact: Artifact;
   if (id) {
     if (title === undefined && body === undefined)
       throw new Error("Supply title or body to update an artifact");
     const current = await host.artifact(id);
     if (!current) throw new Error("Artifact was not found");
-    if (current.kind !== kind)
-      throw new Error("An artifact's kind cannot be changed");
+    if (current.kind !== kind) throw new Error("An artifact's kind cannot be changed");
     artifact = await host.saveArtifact({
       id,
       kind,
@@ -906,10 +805,8 @@ async function handleArtifacts(
       body: body ?? current.body,
     });
   } else {
-    if (body === undefined)
-      throw new Error("body is required to create an artifact");
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
-      throw new Error("Invalid request ID");
+    if (body === undefined) throw new Error("body is required to create an artifact");
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) throw new Error("Invalid request ID");
     const createdId = `artifact-${source.id}-${requestId}`;
     const existing = await host.artifact(createdId);
     if (
@@ -950,17 +847,11 @@ export async function handleAgentApp(
   fields(action, input);
   if (action.startsWith("artifacts."))
     return handleArtifacts(source, requestId, action, input, host);
-  if (action.startsWith("soul."))
-    return handleSoul(source, action, input, host);
-  if (action.startsWith("memory."))
-    return handleMemory(source, action, input, host);
-  if (action.startsWith("habits."))
-    return handleHabits(source, action, input, host);
+  if (action.startsWith("soul.")) return handleSoul(source, action, input, host);
+  if (action.startsWith("memory.")) return handleMemory(source, action, input, host);
+  if (action.startsWith("habits.")) return handleHabits(source, action, input, host);
   if (action === "chat.card") {
-    if (
-      !host.postCard ||
-      !(host.isMono(source.id) || host.isHabitRun?.(source.id))
-    )
+    if (!host.postCard || !(host.isMono(source.id) || host.isHabitRun?.(source.id)))
       throw new Error("Only a Mono can put cards in its chat");
     const card = parseCard(input);
     host.postCard(source.id, card);
@@ -995,25 +886,26 @@ export async function handleAgentApp(
     }
     case "sessions.read": {
       const id = requiredString(input.sessionId, "sessionId", 256);
-      const target = id === source.id && host.isMono?.(id)
-        ? source : await projectSession(source, id, input, host);
+      const target =
+        id === source.id && host.isMono?.(id)
+          ? source
+          : await projectSession(source, id, input, host);
       const options = {
         before: optionalString(input.before, "before", 256),
         limit: input.limit as number | undefined,
         maxChars: input.maxChars as number | undefined,
       };
-      return host.readConversation ? host.readConversation(target, options) : sessionConversationPage(target, options);
+      return host.readConversation
+        ? host.readConversation(target, options)
+        : sessionConversationPage(target, options);
     }
     case "sessions.send": {
       const id = requiredString(input.sessionId, "sessionId", 256);
       const prompt = agentPrompt(input.prompt);
       const notifyMonoId = completionRecipient(source, input, host);
       if (id === source.id)
-        throw new Error(
-          "Use the current conversation to continue this session",
-        );
-      if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
-        throw new Error("Invalid request ID");
+        throw new Error("Use the current conversation to continue this session");
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) throw new Error("Invalid request ID");
       await projectSession(source, id, input, host);
       const result = await host.send(
         id,
@@ -1031,32 +923,20 @@ export async function handleAgentApp(
     case "sessions.draft": {
       const id = requiredString(input.sessionId, "sessionId", 256);
       const prompt = agentPrompt(input.prompt);
-      if (id === source.id)
-        throw new Error("Use the composer to save a draft in this session");
-      if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
-        throw new Error("Invalid request ID");
+      if (id === source.id) throw new Error("Use the composer to save a draft in this session");
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) throw new Error("Invalid request ID");
       await projectSession(source, id, input, host);
-      const result = await host.draft(
-        id,
-        prompt,
-        `app-${source.id}-${requestId}`,
-      );
+      const result = await host.draft(id, prompt, `app-${source.id}-${requestId}`);
       return { sessionId: id, saved: true, ...result };
     }
     case "sessions.stop":
     case "sessions.archive":
     case "sessions.delete": {
       const id = requiredString(input.sessionId, "sessionId", 256);
-      if (id === source.id)
-        throw new Error("Cannot stop, archive or delete the calling session");
-      if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
-        throw new Error("Invalid request ID");
+      if (id === source.id) throw new Error("Cannot stop, archive or delete the calling session");
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) throw new Error("Invalid request ID");
       const target = await projectSession(source, id, input, host);
-      if (
-        target.orchestrationLeadId ||
-        host.isMono(id) ||
-        host.isHabitRun?.(id)
-      )
+      if (target.orchestrationLeadId || host.isMono(id) || host.isHabitRun?.(id))
         throw new Error("Only regular project sessions can be managed here");
       if (action === "sessions.stop") {
         await host.stop(id);
@@ -1071,25 +951,15 @@ export async function handleAgentApp(
     }
     case "sessions.start": {
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
-        throw new Error(
-          "request ID must use letters, digits, underscores or hyphens",
-        );
+        throw new Error("request ID must use letters, digits, underscores or hyphens");
       const launch = startLaunch(source, input, host);
       const notifyMonoId = completionRecipient(source, input, host, true);
       if (input.worktreeCwd !== undefined) {
         const chosen = (await host.worktrees(launch.cwd)).worktrees.find(
-          (tree) =>
-            !tree.missing &&
-            pathKey(tree.path) === pathKey(launch.worktreeCwd!),
+          (tree) => !tree.missing && pathKey(tree.path) === pathKey(launch.worktreeCwd!),
         );
-        if (!chosen)
-          throw new Error(
-            "Worktree is unavailable in this project; run worktrees.list",
-          );
-        launch.worktreeCwd =
-          pathKey(chosen.path) === pathKey(launch.cwd)
-            ? undefined
-            : chosen.path;
+        if (!chosen) throw new Error("Worktree is unavailable in this project; run worktrees.list");
+        launch.worktreeCwd = pathKey(chosen.path) === pathKey(launch.cwd) ? undefined : chosen.path;
       }
       const placement = input.placement ?? "tab";
       if (placement !== "tab" && placement !== "right" && placement !== "down")
@@ -1099,8 +969,7 @@ export async function handleAgentApp(
       const besideSessionId =
         placement === "tab"
           ? undefined
-          : (optionalString(input.besideSessionId, "besideSessionId", 256) ??
-            source.id);
+          : (optionalString(input.besideSessionId, "besideSessionId", 256) ?? source.id);
       const id = `app-${source.id}-${requestId}`;
       if (besideSessionId)
         await host.start(
@@ -1112,8 +981,7 @@ export async function handleAgentApp(
       else if (notifyMonoId) await host.start(launch, id, undefined, notifyMonoId);
       else await host.start(launch, id);
       const folder = host.monoOf?.(source.id)?.folder;
-      if (folder && !launch.sidebarHidden)
-        fileInMonoFolder(launch.cwd, id, folder);
+      if (folder && !launch.sidebarHidden) fileInMonoFolder(launch.cwd, id, folder);
       return {
         id,
         cwd: launch.cwd,
@@ -1130,11 +998,9 @@ export async function handleAgentApp(
       const cwd = requireProject(source, input, host);
       const branch = requiredString(input.branch, "branch", 400);
       const existing = input.existing ?? false;
-      if (typeof existing !== "boolean")
-        throw new Error("existing must be a boolean");
+      if (typeof existing !== "boolean") throw new Error("existing must be a boolean");
       const base = optionalString(input.base, "base", 400);
-      if (existing && base)
-        throw new Error("base cannot be set for an existing branch");
+      if (existing && base) throw new Error("base cannot be set for an existing branch");
       return host.createWorktree(cwd, branch, base ?? "HEAD", existing);
     }
     case "folders.list": {
@@ -1152,16 +1018,10 @@ export async function handleAgentApp(
       const cwd = requireProject(source, input, host);
       const sessionId = requiredString(input.sessionId, "sessionId", 256);
       const folderId = optionalString(input.folderId, "folderId", 256);
-      const newFolderName = optionalString(
-        input.newFolderName,
-        "newFolderName",
-        100,
-      );
+      const newFolderName = optionalString(input.newFolderName, "newFolderName", 100);
       if (!!folderId === !!newFolderName)
         throw new Error("Supply exactly one of folderId or newFolderName");
-      if (
-        !(await host.sessions(cwd)).some((session) => session.id === sessionId)
-      )
+      if (!(await host.sessions(cwd)).some((session) => session.id === sessionId))
         throw new Error("Session was not found in this project");
       const folders = loadSessionFolders(cwd);
       if (folderId && !folders.some((folder) => folder.id === folderId))
@@ -1169,9 +1029,7 @@ export async function handleAgentApp(
       const next = placeSessionInFolder(
         folders,
         sessionId,
-        folderId
-          ? { kind: "existing", folderId }
-          : { kind: "new", name: newFolderName! },
+        folderId ? { kind: "existing", folderId } : { kind: "new", name: newFolderName! },
       );
       saveSessionFolders(cwd, next);
       const folder = next.find((entry) => entry.sessionIds.includes(sessionId));
@@ -1180,11 +1038,7 @@ export async function handleAgentApp(
     case "notes.list": {
       const limit = input.limit ?? 30;
       const offset = input.offset ?? 0;
-      if (
-        !Number.isInteger(limit) ||
-        (limit as number) < 1 ||
-        (limit as number) > 100
-      )
+      if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > 100)
         throw new Error("limit must be an integer from 1 to 100");
       if (!Number.isInteger(offset) || (offset as number) < 0)
         throw new Error("offset must be a non-negative integer");
@@ -1211,12 +1065,9 @@ export async function handleAgentApp(
     }
     case "notes.write": {
       const id = optionalString(input.id, "id", 256);
-      if (id && !/^[A-Za-z0-9_-]+$/.test(id))
-        throw new Error("Invalid note ID");
+      if (id && !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Invalid note ID");
       const title =
-        input.title === undefined
-          ? undefined
-          : requiredString(input.title, "title", 200);
+        input.title === undefined ? undefined : requiredString(input.title, "title", 200);
       const body = input.body === undefined ? undefined : noteBody(input.body);
       const tags = input.tags === undefined ? undefined : noteTags(input.tags);
       if (id) {
@@ -1231,10 +1082,8 @@ export async function handleAgentApp(
           tags: tags ?? current.tags,
         });
       }
-      if (body === undefined)
-        throw new Error("body is required to create a note");
-      if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
-        throw new Error("Invalid request ID");
+      if (body === undefined) throw new Error("body is required to create a note");
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) throw new Error("Invalid request ID");
       const createdId = `app-${source.id}-${requestId}`;
       const existing = await host.note(createdId);
       if (existing) {

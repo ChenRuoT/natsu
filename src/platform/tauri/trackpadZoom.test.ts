@@ -39,7 +39,9 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  releases.splice(0).forEach((release) => release());
+  releases.splice(0).forEach((release) => {
+    release();
+  });
   await flushEvents();
   vi.restoreAllMocks();
 });
@@ -66,14 +68,8 @@ describe("claimTrackpadMagnify", () => {
     const releaseSecond = claim(second);
     await flushEvents();
 
-    expect(listen).toHaveBeenCalledExactlyOnceWith(
-      "trackpad_magnify",
-      expect.any(Function),
-    );
-    expect(invoke).toHaveBeenCalledExactlyOnceWith(
-      "set_trackpad_zoom_enabled",
-      { enabled: true },
-    );
+    expect(listen).toHaveBeenCalledExactlyOnceWith("trackpad_magnify", expect.any(Function));
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("set_trackpad_zoom_enabled", { enabled: true });
     magnify(0, 0.25);
     expect(second).toHaveBeenCalledExactlyOnceWith(0.25);
     expect(first).not.toHaveBeenCalled();
@@ -164,25 +160,22 @@ describe("claimTrackpadMagnify", () => {
     },
   );
 
-  it.each(["throw", "reject"])(
-    "handles cleanup failures that %s",
-    async (kind) => {
-      const error = new Error("Cleanup failed");
-      const stop = vi.fn(() => {
-        if (kind === "throw") throw error;
-        return Promise.reject(error);
-      });
-      vi.mocked(listen).mockResolvedValueOnce(stop);
-      const release = claim();
-      await flushEvents();
-      release();
-      release();
-      await flushEvents();
+  it.each(["throw", "reject"])("handles cleanup failures that %s", async (kind) => {
+    const error = new Error("Cleanup failed");
+    const stop = vi.fn(() => {
+      if (kind === "throw") throw error;
+      return Promise.reject(error);
+    });
+    vi.mocked(listen).mockResolvedValueOnce(stop);
+    const release = claim();
+    await flushEvents();
+    release();
+    release();
+    await flushEvents();
 
-      expect(stop).toHaveBeenCalledOnce();
-      expect(console.error).toHaveBeenCalledExactlyOnceWith(error);
-    },
-  );
+    expect(stop).toHaveBeenCalledOnce();
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(error);
+  });
 
   it("handles native enable and disable failures", async () => {
     const error = new Error("Native command failed");

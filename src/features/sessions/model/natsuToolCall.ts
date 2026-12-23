@@ -1,9 +1,5 @@
 import type { Block } from "./session";
-import {
-  t as tNow,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 
 export type NatsuToolCall = {
   action: string;
@@ -93,16 +89,13 @@ export function natsuToolCall(block: Block): NatsuToolCall | undefined {
   // A shell preview retains the original command when the display title was
   // simplified. Never accept a shorter title in place of that command.
   const candidate =
-    (block.tool?.preview?.kind === "shell"
-      ? block.tool.preview.title
-      : undefined) ??
+    (block.tool?.preview?.kind === "shell" ? block.tool.preview.title : undefined) ??
     block.tool?.title ??
     block.text;
   const command = candidate?.trim().replace(/^Run(?:ning)?\s+command:\s*/i, "");
   if (!command) return undefined;
   const words = shellWords(command);
-  if (!words || !/(?:^|[/\\])natsu(?:\.exe)?$/i.test(words[0] ?? ""))
-    return undefined;
+  if (!words || !/(?:^|[/\\])natsu(?:\.exe)?$/i.test(words[0] ?? "")) return undefined;
   if (words[1] !== "app") return undefined;
   const action = words[2] ?? "--help";
   if (action === "--help" || action === "help" || action === "-h") {
@@ -114,13 +107,9 @@ export function natsuToolCall(block: Block): NatsuToolCall | undefined {
           command,
         };
   }
-  if (!Object.prototype.hasOwnProperty.call(ACTION_LABELS, action))
-    return undefined;
+  if (!Object.prototype.hasOwnProperty.call(ACTION_LABELS, action)) return undefined;
   for (let index = 3; index < words.length; index += 2) {
-    if (
-      !["--json", "--input", "--request-id"].includes(words[index]) ||
-      !words[index + 1]
-    )
+    if (!["--json", "--input", "--request-id"].includes(words[index]) || !words[index + 1])
       return undefined;
   }
   return { action, label: tNow(ACTION_LABELS[action]), command };
@@ -135,13 +124,9 @@ export function natsuWorkSummary(
   if (steps.some((block) => block.interjection || block.role === "system")) {
     return undefined;
   }
-  const calls = steps.filter(
-    (block) => block.role === "tool" || block.role === "approval",
-  );
+  const calls = steps.filter((block) => block.role === "tool" || block.role === "approval");
   if (calls.length === 0 || calls.some((block) => !natsuToolCall(block))) {
     return undefined;
   }
-  return live
-    ? t("sessions.natsuToolCall.using")
-    : t("sessions.natsuToolCall.used");
+  return live ? t("sessions.natsuToolCall.using") : t("sessions.natsuToolCall.used");
 }

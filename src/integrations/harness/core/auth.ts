@@ -29,9 +29,7 @@ function loginChildId(harness: HarnessId, accountId?: string): string {
   return `${legacyId}-${safeAccount}`;
 }
 
-const LOGIN_RESOLVERS: Partial<
-  Record<HarnessId, () => Promise<{ path: string }>>
-> = {
+const LOGIN_RESOLVERS: Partial<Record<HarnessId, () => Promise<{ path: string }>>> = {
   // Resolve through the module at click time. Some isolated harness tests mock
   // only their own binary resolver, and merely rendering a transcript must not
   // require every other CLI resolver to exist in that mock.
@@ -50,10 +48,7 @@ const inflight = new Map<string, Promise<void>>();
  * credential storage; Natsu only supervises its exit status. Duplicate
  * clicks share one run so two OAuth flows cannot race each other.
  */
-export function loginHarness(
-  harness: HarnessId,
-  accountId?: string,
-): Promise<void> {
+export function loginHarness(harness: HarnessId, accountId?: string): Promise<void> {
   const key = `${harness}:${accountId ?? "default"}`;
   const current = inflight.get(key);
   if (current) return current;
@@ -65,16 +60,11 @@ export function loginHarness(
   return run;
 }
 
-async function runHarnessLogin(
-  harness: HarnessId,
-  accountId?: string,
-): Promise<void> {
+async function runHarnessLogin(harness: HarnessId, accountId?: string): Promise<void> {
   const args = harnessLoginArgs(harness);
   const resolve = LOGIN_RESOLVERS[harness];
   if (!args || !resolve) {
-    throw new Error(
-      `${HARNESS_TITLE[harness]} does not offer a single browser sign-in flow.`,
-    );
+    throw new Error(`${HARNESS_TITLE[harness]} does not offer a single browser sign-in flow.`);
   }
 
   const [{ path }, cwd] = await Promise.all([resolve(), homeDir()]);
@@ -124,11 +114,7 @@ async function runHarnessLogin(
         .killChild(childId)
         .catch(() => undefined)
         .finally(() => {
-          finish(
-            new Error(
-              `${HARNESS_TITLE[harness]} sign-in timed out. Please try again.`,
-            ),
-          );
+          finish(new Error(`${HARNESS_TITLE[harness]} sign-in timed out. Please try again.`));
         });
     }, LOGIN_TIMEOUT_MS);
 
@@ -141,11 +127,7 @@ async function runHarnessLogin(
       : child.spawnChild(childId, path, [...args], cwd, undefined, harness);
     void spawn.catch((error) => {
       const message = error instanceof Error ? error.message : String(error);
-      finish(
-        new Error(
-          `Could not start ${HARNESS_TITLE[harness]} sign-in: ${message}`,
-        ),
-      );
+      finish(new Error(`Could not start ${HARNESS_TITLE[harness]} sign-in: ${message}`));
     });
   });
 }

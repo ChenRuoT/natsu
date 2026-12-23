@@ -23,9 +23,7 @@ export function codexAsyncQuestions(item: unknown): UserQuestion[] {
         !questionRec.title.trim() ||
         (questionRec.options != null &&
           (!Array.isArray(questionRec.options) ||
-            questionRec.options.some(
-              (option) => typeof option !== "string" || !option.trim(),
-            )))
+            questionRec.options.some((option) => typeof option !== "string" || !option.trim())))
       ) {
         throw new Error("Codex sent an unsupported async user-input question.");
       }
@@ -48,9 +46,7 @@ export function codexAsyncQuestionResponse(
   return questions
     .flatMap((question) => {
       const answers = selectedAnswerLabels(question, reply);
-      return answers.length
-        ? [`${question.prompt}\n${answers.join("\n")}`]
-        : [];
+      return answers.length ? [`${question.prompt}\n${answers.join("\n")}`] : [];
     })
     .join("\n\n");
 }
@@ -63,9 +59,7 @@ export function codexQuestions(params: unknown): UserQuestion[] {
   // The shared question UI stores answers in the transcript and is not a
   // secure credential-entry surface. Never send secret questions to it.
   if (raw.some((question) => asRecord(question)?.isSecret === true)) {
-    throw new Error(
-      "Codex requested secret input. Natsu cannot collect secret answers securely.",
-    );
+    throw new Error("Codex requested secret input. Natsu cannot collect secret answers securely.");
   }
   const questions = questionsFromUnknown({
     questions: raw.map((question) => {

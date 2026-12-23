@@ -91,11 +91,7 @@ function start(entry: Entry) {
     void load(entry, true);
   }
   entry.onResume = () => {
-    if (
-      !document.hidden &&
-      !entry.inFlight &&
-      Date.now() - entry.loadedAt >= RESUME_TTL_MS
-    ) {
+    if (!document.hidden && !entry.inFlight && Date.now() - entry.loadedAt >= RESUME_TTL_MS) {
       void load(entry, true);
     }
   };
@@ -116,10 +112,7 @@ function stop(entry: Entry) {
   entry.unsubscribeGit = null;
 }
 
-export function useProjectDiffStats(
-  cwd: string,
-  enabled: boolean,
-): GitDiffStats | null {
+export function useProjectDiffStats(cwd: string, enabled: boolean): GitDiffStats | null {
   const active = enabled && Boolean(cwd) && cwd !== "~";
   const subscribe = useCallback(
     (listener: () => void) => {

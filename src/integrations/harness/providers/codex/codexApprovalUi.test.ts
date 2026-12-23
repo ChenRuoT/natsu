@@ -7,10 +7,7 @@ import { ApprovalToasts } from "../../../../features/sessions/ui/ApprovalToasts"
 import { AgentTranscript } from "../../../../features/sessions/ui/AgentTranscript";
 import { hiddenApprovalNotices } from "../../../../features/notifications/model/approvalToast";
 import { useInputNotifications } from "../../../../features/notifications/hooks/useInputNotifications";
-import {
-  newSession,
-  type Session,
-} from "../../../../features/sessions/model/session";
+import { newSession, type Session } from "../../../../features/sessions/model/session";
 import {
   probeNotificationPermission,
   saveNotificationsEnabled,
@@ -68,16 +65,13 @@ describe("Codex requests reach the chat and notifications", () => {
         createElement(AgentTranscript, {
           blocks: session.blocks,
           busy: true,
-          onApproval: (id, decision) =>
-            codexAdapter.respondApproval(session.id, id, decision),
+          onApproval: (id, decision) => codexAdapter.respondApproval(session.id, id, decision),
         }),
         session.pendingQuestion
           ? createElement(QuestionForm, {
               prompt: session.pendingQuestion,
-              onReply: (id, reply) =>
-                codexAdapter.respondQuestion!(session.id, id, reply),
-              onInteraction: (id) =>
-                codexAdapter.keepQuestionOpen!(session.id, id),
+              onReply: (id, reply) => codexAdapter.respondQuestion!(session.id, id, reply),
+              onInteraction: (id) => codexAdapter.keepQuestionOpen!(session.id, id),
             })
           : null,
         createElement(ApprovalToasts, {
@@ -125,9 +119,7 @@ describe("Codex requests reach the chat and notifications", () => {
         ["thread/start", { thread: { id: "thr_ui" } }],
         ["turn/start", { turn: { id: "turn_ui" } }],
       ] as const) {
-        await vi.waitFor(() =>
-          expect(sent.some((m) => m.method === method)).toBe(true),
-        );
+        await vi.waitFor(() => expect(sent.some((m) => m.method === method)).toBe(true));
         onLine(
           JSON.stringify({
             id: sent.find((m) => m.method === method)!.id,
@@ -163,8 +155,7 @@ describe("Codex requests reach the chat and notifications", () => {
   it.each(["choice", "custom", "skip"])(
     "handles an async question %s in the real form",
     async (action) => {
-      const title =
-        "Does the glass strip appear when making the window larger?";
+      const title = "Does the glass strip appear when making the window larger?";
       await act(async () =>
         onLine(
           JSON.stringify({
@@ -195,12 +186,8 @@ describe("Codex requests reach the chat and notifications", () => {
       expect(form()?.textContent).toContain(title);
       expect(form()?.textContent).toContain("Other");
       expect(form()?.textContent).toContain("Optional question");
-      expect(document.querySelector(".approval-toast")?.textContent).toContain(
-        title,
-      );
-      expect(sent.some((message) => message.method === "turn/steer")).toBe(
-        false,
-      );
+      expect(document.querySelector(".approval-toast")?.textContent).toContain(title);
+      expect(sent.some((message) => message.method === "turn/steer")).toBe(false);
       const button = (label: string) =>
         Array.from(form()!.querySelectorAll("button")).find(
           (candidate) => candidate.textContent?.trim() === label,
@@ -210,25 +197,21 @@ describe("Codex requests reach the chat and notifications", () => {
         await act(async () => button("Skip").click());
         expect(form()).toBeNull();
         expect(document.querySelector(".approval-toast")).toBeNull();
-        expect(sent.some((message) => message.method === "turn/steer")).toBe(
-          false,
-        );
+        expect(sent.some((message) => message.method === "turn/steer")).toBe(false);
         return;
       }
       const answer =
         action === "custom"
           ? "Only when dragging quickly"
           : "It also happens when making it smaller";
-      await act(async () =>
-        button(action === "custom" ? "Other" : answer).click(),
-      );
+      await act(async () => button(action === "custom" ? "Other" : answer).click());
       if (action === "custom") {
         await act(async () => {
           const input = form()!.querySelector("input")!;
-          Object.getOwnPropertyDescriptor(
-            HTMLInputElement.prototype,
-            "value",
-          )!.set!.call(input, answer);
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+            input,
+            answer,
+          );
           input.dispatchEvent(new Event("input", { bubbles: true }));
         });
       }
@@ -241,9 +224,7 @@ describe("Codex requests reach the chat and notifications", () => {
         input: [{ type: "text", text: `${title}\n${answer}` }],
       });
       expect(form()).not.toBeNull();
-      await act(async () =>
-        onLine(JSON.stringify({ id: steer.id, result: {} })),
-      );
+      await act(async () => onLine(JSON.stringify({ id: steer.id, result: {} })));
       expect(form()).toBeNull();
       expect(document.querySelector(".approval-toast")).toBeNull();
     },
@@ -271,12 +252,10 @@ describe("Codex requests reach the chat and notifications", () => {
         }),
       ),
     );
-    expect(
-      document.querySelector("[data-question-form]")?.textContent,
-    ).toContain("Read the external source?");
-    expect(document.querySelector(".approval-toast")?.textContent).toContain(
-      "Source",
+    expect(document.querySelector("[data-question-form]")?.textContent).toContain(
+      "Read the external source?",
     );
+    expect(document.querySelector(".approval-toast")?.textContent).toContain("Source");
     expect(sent.some((m) => m.id === 91)).toBe(false);
     expect(invoke).toHaveBeenCalledWith(
       "show_notification",
@@ -403,9 +382,7 @@ describe("Codex requests reach the chat and notifications", () => {
       );
       expect(container.textContent).toContain("Optional question");
       await act(async () => vi.advanceTimersByTimeAsync(60_000));
-      expect(container.textContent).toContain(
-        "Continues without an answer in 60s",
-      );
+      expect(container.textContent).toContain("Continues without an answer in 60s");
       if (action !== "timeout") {
         const option = Array.from(container.querySelectorAll("button")).find(
           (b) => b.textContent?.trim() === "Local",
@@ -421,9 +398,7 @@ describe("Codex requests reach the chat and notifications", () => {
           );
         });
         expect(session.pendingQuestion?.autoResolveAt).toBeUndefined();
-        expect(container.textContent).not.toContain(
-          "Continues without an answer",
-        );
+        expect(container.textContent).not.toContain("Continues without an answer");
       }
       await act(async () => vi.advanceTimersByTimeAsync(120_000));
       if (action === "timeout") {
@@ -444,11 +419,9 @@ describe("Codex requests reach the chat and notifications", () => {
           });
         }
       }
-      expect(
-        invoke.mock.calls.filter(
-          ([command]) => command === "show_notification",
-        ),
-      ).toHaveLength(1);
+      expect(invoke.mock.calls.filter(([command]) => command === "show_notification")).toHaveLength(
+        1,
+      );
     },
   );
 });

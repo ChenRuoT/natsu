@@ -20,9 +20,7 @@ const CROWD_STEP = 17;
 
 /** The rest of the mascots, each in its own color, to line up behind the mono. */
 export function monoIntroCrowd(look: Look) {
-  const colors = TAB_GROUP_COLORS.slice(1).filter(
-    (color) => color !== look.color,
-  );
+  const colors = TAB_GROUP_COLORS.slice(1).filter((color) => color !== look.color);
   return PROJECT_MASCOTS.map((mascot) => mascot.name)
     .filter((name) => name !== look.mascot)
     .map((name, i) => ({ name, color: colors[i % colors.length] }));
@@ -63,16 +61,11 @@ export function MonoIntroCard({ look, onCreate, onHide }: Props) {
         </button>
       </div>
 
-      <div
-        aria-hidden
-        data-mono-intro-stage
-        className="mono-intro relative h-12 overflow-hidden"
-      >
+      <div aria-hidden data-mono-intro-stage className="mono-intro relative h-12 overflow-hidden">
         {crowd.map((mascot, i) => {
           const offset = (i - middle) * CROWD_STEP;
           // Fill in from the outside, alternating sides.
-          const order =
-            Math.min(i, crowd.length - 1 - i) * 2 + (i < middle ? 0 : 1);
+          const order = Math.min(i, crowd.length - 1 - i) * 2 + (i < middle ? 0 : 1);
           return (
             <div
               key={mascot.name}
@@ -86,11 +79,7 @@ export function MonoIntroCard({ look, onCreate, onHide }: Props) {
               }
             >
               <div className="mono-intro-hop">
-                <PixelMascot
-                  name={mascot.name}
-                  color={mascot.color}
-                  className="size-3.5"
-                />
+                <PixelMascot name={mascot.name} color={mascot.color} className="size-3.5" />
               </div>
             </div>
           );
@@ -100,11 +89,7 @@ export function MonoIntroCard({ look, onCreate, onHide }: Props) {
 
         {/* The user's mono drops in front once the rest are in. */}
         <div className="mono-intro-drop absolute bottom-1 left-1/2 -ml-4">
-          <PixelMascot
-            name={look.mascot}
-            color={look.color}
-            className="size-8"
-          />
+          <PixelMascot name={look.mascot} color={look.color} className="size-8" />
         </div>
       </div>
 

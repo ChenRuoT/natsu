@@ -54,9 +54,7 @@ describe("Mono transcript pages", () => {
   it("renders ten Mono turns while ordinary sessions progressively retain twenty", async () => {
     vi.useFakeTimers();
     const blocks = messages(0, 30);
-    act(() =>
-      root.render(createElement(AgentTranscript, { key: "normal", blocks })),
-    );
+    act(() => root.render(createElement(AgentTranscript, { key: "normal", blocks })));
     expect(container.querySelectorAll(".transcript-turn")).toHaveLength(3);
     for (let index = 0; index < 20; index++)
       await act(async () => {
@@ -79,11 +77,8 @@ describe("Mono transcript pages", () => {
     expect(container.querySelectorAll(".transcript-turn")).toHaveLength(10);
     expect(container.textContent).not.toContain("Message 19");
     expect(container.textContent).not.toContain("Load earlier messages");
-    const scroller =
-      container.querySelector<HTMLDivElement>(".agent-transcript")!;
-    act(() =>
-      scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })),
-    );
+    const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
+    act(() => scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })));
     expect(container.querySelectorAll(".transcript-turn")).toHaveLength(20);
   });
 
@@ -112,8 +107,7 @@ describe("Mono transcript pages", () => {
       render();
     });
     act(render);
-    const scroller =
-      container.querySelector<HTMLDivElement>(".agent-transcript")!;
+    const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
     let top = 600;
     let streamedHeight = 0;
     Object.defineProperties(scroller, {
@@ -126,16 +120,9 @@ describe("Mono transcript pages", () => {
         },
       },
     });
-    for (const turn of scroller.querySelectorAll<HTMLElement>(
-      ".transcript-turn",
-    )) {
+    for (const turn of scroller.querySelectorAll<HTMLElement>(".transcript-turn")) {
       turn.getBoundingClientRect = () => {
-        const y =
-          blocks.findIndex(
-            (block) => block.id === turn.dataset.transcriptTurn,
-          ) *
-            100 -
-          top;
+        const y = blocks.findIndex((block) => block.id === turn.dataset.transcriptTurn) * 100 - top;
         return { top: y, bottom: y + 100 } as DOMRect;
       };
     }
@@ -148,9 +135,7 @@ describe("Mono transcript pages", () => {
       scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
     });
     expect(load).toHaveBeenCalledOnce();
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Loading earlier",
-    );
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("Loading earlier");
     // While the database request is pending, the reader keeps scrolling and
     // the live reply grows below them. Neither belongs to the prepend shift.
     top = 40;
@@ -183,17 +168,10 @@ describe("Mono transcript pages", () => {
         }),
       ),
     );
-    const scroller =
-      container.querySelector<HTMLDivElement>(".agent-transcript")!;
-    await act(async () =>
-      scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })),
-    );
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Scroll up to retry",
-    );
-    await act(async () =>
-      scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })),
-    );
+    const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
+    await act(async () => scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })));
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("Scroll up to retry");
+    await act(async () => scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })));
     expect(load).toHaveBeenCalledTimes(2);
     expect(container.querySelector('[role="status"]')).toBeNull();
   });
@@ -235,16 +213,13 @@ describe("subagent scrolling", () => {
         },
       },
     ];
-    act(() =>
-      root.render(createElement(AgentTranscript, { blocks, busy: true })),
-    );
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
     const button = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Show Auth review\'s work"]',
     );
     expect(button).not.toBeNull();
     act(() => button!.click());
-    const scroller =
-      container.querySelector<HTMLDivElement>(".zen-phase-live")!;
+    const scroller = container.querySelector<HTMLDivElement>(".zen-phase-live")!;
     expect(scroller).not.toBeNull();
     expect(scroller.parentElement?.closest(".zen-phase-live")).toBeNull();
     let height = 600;
@@ -259,9 +234,7 @@ describe("subagent scrolling", () => {
         },
       },
     });
-    const observer = observers.find((item) =>
-      item.targets.includes(scroller.firstElementChild!),
-    )!;
+    const observer = observers.find((item) => item.targets.includes(scroller.firstElementChild!))!;
     expect(observer).toBeDefined();
     act(() => observer.resize());
     expect(top).toBe(320);
@@ -297,9 +270,7 @@ describe("subagent scrolling", () => {
     expect(top).toBe(696);
 
     // Reading older work must pause automatic following.
-    act(() =>
-      scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })),
-    );
+    act(() => scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })));
     top = 300;
     height = 1100;
     act(() => observer.resize());
@@ -341,11 +312,8 @@ describe("transcript scrolling", () => {
       { id: "user", role: "user", text: "Explain auth" },
       { id: "reply", role: "assistant", text: "One", streaming: true },
     ];
-    act(() =>
-      root.render(createElement(AgentTranscript, { blocks, busy: true })),
-    );
-    const scroller =
-      container.querySelector<HTMLDivElement>(".agent-transcript")!;
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
+    const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
     const geometry = { height: 1000, viewport: 400, top: 0 };
     Object.defineProperties(scroller, {
       scrollHeight: { get: () => geometry.height },
@@ -353,10 +321,7 @@ describe("transcript scrolling", () => {
       scrollTop: {
         get: () => geometry.top,
         set: (value: number) => {
-          geometry.top = Math.max(
-            0,
-            Math.min(value, geometry.height - geometry.viewport),
-          );
+          geometry.top = Math.max(0, Math.min(value, geometry.height - geometry.viewport));
         },
       },
     });
@@ -494,22 +459,14 @@ describe("transcript scrolling", () => {
       scrollTop: { value: 400, writable: true },
     });
     scroller.append(code);
-    act(() =>
-      code.dispatchEvent(
-        new WheelEvent("wheel", { deltaY: -100, bubbles: true }),
-      ),
-    );
+    act(() => code.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true })));
     geometry.height = 1100;
     act(() => observer.resize());
     expect(geometry.top).toBe(700);
 
     // At the code's top the gesture reaches the transcript instead.
     code.scrollTop = 0;
-    act(() =>
-      code.dispatchEvent(
-        new WheelEvent("wheel", { deltaY: -100, bubbles: true }),
-      ),
-    );
+    act(() => code.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true })));
     geometry.height = 1200;
     act(() => observer.resize());
     expect(geometry.top).toBe(700);
@@ -520,19 +477,21 @@ describe("transcript scrolling", () => {
     act(() =>
       root.render(
         createElement(AgentTranscript, {
-          blocks: Array.from({ length: 10 }, (_, i): Block => ({
-            id: `u${i}`,
-            role: "user",
-            text: `Question ${i}`,
-          })),
+          blocks: Array.from(
+            { length: 10 },
+            (_, i): Block => ({
+              id: `u${i}`,
+              role: "user",
+              text: `Question ${i}`,
+            }),
+          ),
           initialTurns: 10,
           bottomAligned: true,
           onJumpToBottomChange: showJump,
         }),
       ),
     );
-    const scroller =
-      container.querySelector<HTMLDivElement>(".agent-transcript")!;
+    const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
     let height = 1000;
     let top = 0;
     Object.defineProperties(scroller, {
@@ -558,10 +517,9 @@ describe("transcript scrolling", () => {
     resize();
     expect(top).toBe(640);
     expect(showJump).toHaveBeenLastCalledWith(false);
-    expect(
-      scroller.querySelector<HTMLElement>("[data-transcript-content]")!.style
-        .transform,
-    ).toBe("");
+    expect(scroller.querySelector<HTMLElement>("[data-transcript-content]")!.style.transform).toBe(
+      "",
+    );
   });
 
   it.each([false, true])(
@@ -592,11 +550,8 @@ describe("transcript scrolling", () => {
           ),
         );
       render();
-      const scroller =
-        container.querySelector<HTMLDivElement>(".agent-transcript")!;
-      const content = scroller.querySelector<HTMLElement>(
-        "[data-transcript-content]",
-      )!;
+      const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
+      const content = scroller.querySelector<HTMLElement>("[data-transcript-content]")!;
       const turn = content.lastElementChild!;
       let height = 1000;
       let top = 0;
@@ -665,13 +620,8 @@ describe("transcript scrolling", () => {
       { id: "user", role: "user", text: "Explain auth" },
       { id: "reply", role: "assistant", text },
     ];
-    act(() =>
-      root.render(
-        createElement(AgentTranscript, { blocks: blocks("One"), busy: true }),
-      ),
-    );
-    const scroller =
-      container.querySelector<HTMLDivElement>(".agent-transcript")!;
+    act(() => root.render(createElement(AgentTranscript, { blocks: blocks("One"), busy: true })));
+    const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
     let height = 1000;
     let top = 0;
     Object.defineProperties(scroller, {
@@ -722,8 +672,7 @@ describe("transcript scrolling", () => {
       { id: `reply-${index}`, role: "assistant" as const, text: "Answer" },
     ]).flat();
     act(() => root.render(createElement(AgentTranscript, { blocks })));
-    const scroller =
-      container.querySelector<HTMLDivElement>(".agent-transcript")!;
+    const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
     let height = 3000;
     let top = 0;
     Object.defineProperties(scroller, {
@@ -770,8 +719,7 @@ describe("transcript scrolling", () => {
       { id: `reply-${index}`, role: "assistant" as const, text: "Answer" },
     ]).flat();
     act(() => root.render(createElement(AgentTranscript, { blocks })));
-    const scroller =
-      container.querySelector<HTMLDivElement>(".agent-transcript")!;
+    const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
     let top = 1000;
     Object.defineProperties(scroller, {
       scrollHeight: { get: () => 4000 },

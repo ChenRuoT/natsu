@@ -44,15 +44,13 @@ const files = {
 };
 
 it("shows memory as facts and forgets one without touching the rest", async () => {
-  act(() =>
-    root.render(
-      createElement(MemoryPage, { monoId: "mono-1", files, onBack: () => {} }),
-    ),
-  );
+  act(() => root.render(createElement(MemoryPage, { monoId: "mono-1", files, onBack: () => {} })));
   const facts = [...container.querySelectorAll("[data-memory-line]")].map((row) => row.textContent);
   expect(facts[0]).toBe("i am a cool pirate");
   expect(facts[1]).toContain("The user's name is Nick");
-  await act(async () => (container.querySelector('[aria-label="Forget: i am a cool pirate"]') as HTMLElement).click());
+  await act(async () =>
+    (container.querySelector('[aria-label="Forget: i am a cool pirate"]') as HTMLElement).click(),
+  );
   expect(saveMonoFile).toHaveBeenCalledWith(
     "mono-1",
     "memory",
@@ -63,11 +61,7 @@ it("shows memory as facts and forgets one without touching the rest", async () =
 
 it("adds a fact typed in the Memory page as a dated entry", async () => {
   saveMonoFile.mockClear();
-  act(() =>
-    root.render(
-      createElement(MemoryPage, { monoId: "mono-1", files, onBack: () => {} }),
-    ),
-  );
+  act(() => root.render(createElement(MemoryPage, { monoId: "mono-1", files, onBack: () => {} })));
   const add = container.querySelector('[aria-label="Add memory"]') as HTMLElement;
   act(() => add.click());
   const input = container.querySelector('[aria-label="New memory"]') as HTMLTextAreaElement;

@@ -2,7 +2,13 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { invalidateNotes, loadNotes, NOTES_CHANGED_EVENT, type Note, type NoteUpsert } from "../notes";
+import {
+  invalidateNotes,
+  loadNotes,
+  NOTES_CHANGED_EVENT,
+  type Note,
+  type NoteUpsert,
+} from "../notes";
 import { NotesView } from "./NotesView";
 import { savePinnedProjects, saveProjectRailOrder } from "../../projects/model/recents";
 
@@ -52,16 +58,14 @@ beforeEach(() => {
     updatedAt: 1,
   };
   invoke.mockReset();
-  invoke.mockImplementation(
-    async (command: string, args?: { note: NoteUpsert }) => {
-      if (command === "notes_list") return [{ ...stored }];
-      if (command === "notes_upsert") {
-        stored = { ...stored, ...args!.note, updatedAt: stored.updatedAt + 1 };
-        return { ...stored };
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    },
-  );
+  invoke.mockImplementation(async (command: string, args?: { note: NoteUpsert }) => {
+    if (command === "notes_list") return [{ ...stored }];
+    if (command === "notes_upsert") {
+      stored = { ...stored, ...args!.note, updatedAt: stored.updatedAt + 1 };
+      return { ...stored };
+    }
+    throw new Error(`Unexpected command: ${command}`);
+  });
   onClose = vi.fn();
   container = document.createElement("div");
   document.body.append(container);
@@ -88,9 +92,8 @@ async function render(projects = recents, cwd = "/work/Edefyn") {
 }
 
 function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  const prototype = field instanceof HTMLInputElement
-    ? HTMLInputElement.prototype
-    : HTMLTextAreaElement.prototype;
+  const prototype =
+    field instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
   Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(field, value);
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
@@ -142,14 +145,17 @@ it.each(["refocus", "unmount"] as const)(
     vi.useFakeTimers();
     stored = { ...stored, id: `note-title-body-save-${action}` };
     await render();
-    const source = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
-      .find((button) => button.textContent === "Source")!;
+    const source = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (button) => button.textContent === "Source",
+    )!;
     await act(async () => source.click());
     const body = container.querySelector<HTMLTextAreaElement>("textarea.markdown-source-field")!;
     const title = container.querySelector<HTMLInputElement>('[aria-label="Note title"]')!;
     const save = invoke.getMockImplementation()!;
     let finishSave!: () => void;
-    const saving = new Promise<void>((resolve) => { finishSave = resolve; });
+    const saving = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
     let holdSave = true;
     invoke.mockImplementation(async (command, args) => {
       if (command === "notes_upsert" && holdSave) {
@@ -208,26 +214,31 @@ it("commits a cleared title when its focused editor unmounts", async () => {
 it("shows a preloaded note immediately while refreshing in the background", async () => {
   await loadNotes();
   let finish!: (notes: Note[]) => void;
-  const refresh = new Promise<Note[]>((resolve) => { finish = resolve; });
+  const refresh = new Promise<Note[]>((resolve) => {
+    finish = resolve;
+  });
   invoke.mockReturnValue(refresh);
   await render();
-  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value)
-    .toBe("Plan");
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
+    "Plan",
+  );
   expect(container.textContent).toContain("Keep this text.");
   expect(container.textContent).not.toContain("Select a note");
   expect(container.querySelector(".animate-spin")).toBeNull();
 
   await act(async () => finish([{ ...stored, title: "Updated plan" }]));
-  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value)
-    .toBe("Updated plan");
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
+    "Updated plan",
+  );
 });
 
 it("refreshes an open note after an Operator write", async () => {
   await render();
   stored = { ...stored, title: "Updated by Operator", body: "New text", updatedAt: 2 };
   await act(async () => window.dispatchEvent(new Event(NOTES_CHANGED_EVENT)));
-  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value)
-    .toBe("Updated by Operator");
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
+    "Updated by Operator",
+  );
   expect(container.textContent).toContain("New text");
 });
 
@@ -237,9 +248,7 @@ it("keeps a note's consecutive lines on their own lines", async () => {
   await render();
 
   const preview = container.querySelector<HTMLElement>('[data-streamdown="blockquote"]')!;
-  expect(preview.querySelector("p")?.innerHTML).toBe(
-    "first line<br>second line<br>third line",
-  );
+  expect(preview.querySelector("p")?.innerHTML).toBe("first line<br>second line<br>third line");
 });
 
 it("uses the searchable rail project picker when moving a note", async () => {
@@ -276,21 +285,17 @@ it("uses the searchable rail project picker when moving a note", async () => {
     "/work/Sixth",
     "/work/Active",
   ]);
-  const search = menu.querySelector<HTMLInputElement>(
-    'input[placeholder="Search projects..."]',
-  );
+  const search = menu.querySelector<HTMLInputElement>('input[placeholder="Search projects..."]');
   expect(search).not.toBeNull();
   expect(document.activeElement).toBe(search);
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(search, "active");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "active",
+    );
     search!.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const filteredItems = [
-    ...menu.querySelectorAll<HTMLButtonElement>("button[title]"),
-  ];
+  const filteredItems = [...menu.querySelectorAll<HTMLButtonElement>("button[title]")];
   expect(filteredItems.map((item) => item.title)).toEqual(["/work/Active"]);
   await act(async () => filteredItems[0]!.click());
   expect(stored.sourceCwd).toBe("/work/Active");
@@ -304,15 +309,10 @@ function projectButton() {
 
 async function chooseProject() {
   const button = projectButton();
-  expect(
-    button,
-    "The note header should offer a project picker",
-  ).not.toBeNull();
+  expect(button, "The note header should offer a project picker").not.toBeNull();
   await act(async () => button!.click());
   const item = [
-    ...document.querySelectorAll<HTMLButtonElement>(
-      '[aria-label="Project picker"] button[title]',
-    ),
+    ...document.querySelectorAll<HTMLButtonElement>('[aria-label="Project picker"] button[title]'),
   ].find((element) => element.title === "/work/portognjeeen");
   expect(item).toBeDefined();
   await act(async () => item!.click());
@@ -332,9 +332,9 @@ it("moves the existing note and keeps its content when reopened", async () => {
     createdAt: 1,
   });
   expect(projectButton()?.textContent).toContain("portognjeeen");
-  expect(
-    container.querySelector('li [aria-current="true"]')?.textContent,
-  ).toContain("portognjeeen");
+  expect(container.querySelector('li [aria-current="true"]')?.textContent).toContain(
+    "portognjeeen",
+  );
   expect(onClose).not.toHaveBeenCalled();
   await act(async () => root.unmount());
   root = createRoot(container);
@@ -345,9 +345,7 @@ it("moves the existing note and keeps its content when reopened", async () => {
 it("closes the project menu with Escape without leaving Notes", async () => {
   await render();
   await act(async () => projectButton()!.click());
-  expect(
-    document.querySelector('[aria-label="Project picker"]'),
-  ).not.toBeNull();
+  expect(document.querySelector('[aria-label="Project picker"]')).not.toBeNull();
   await act(async () =>
     projectButton()!.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -380,15 +378,13 @@ it("serializes title edits behind an in-flight project change", async () => {
     return result;
   });
   await chooseProject();
-  const title = container.querySelector<HTMLInputElement>(
-    '[aria-label="Note title"]',
-  )!;
+  const title = container.querySelector<HTMLInputElement>('[aria-label="Note title"]')!;
   act(() => title.focus());
   act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(title, "Updated plan");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      title,
+      "Updated plan",
+    );
     title.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => title.blur());
@@ -423,9 +419,9 @@ it("keeps newer edits after reopening a note during a project move", async () =>
     return result;
   });
   const selectNote = async (title: string) => {
-    const button = [
-      ...container.querySelectorAll<HTMLButtonElement>("li button"),
-    ].find((item) => item.textContent?.includes(title));
+    const button = [...container.querySelectorAll<HTMLButtonElement>("li button")].find((item) =>
+      item.textContent?.includes(title),
+    );
     expect(button).toBeDefined();
     await act(async () => button!.click());
   };
@@ -434,15 +430,13 @@ it("keeps newer edits after reopening a note during a project move", async () =>
   await chooseProject();
   await selectNote("Second");
   await selectNote("Plan");
-  const title = container.querySelector<HTMLInputElement>(
-    '[aria-label="Note title"]',
-  )!;
+  const title = container.querySelector<HTMLInputElement>('[aria-label="Note title"]')!;
   act(() => title.focus());
   act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(title, "Updated after reopening");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      title,
+      "Updated after reopening",
+    );
     title.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => title.blur());
@@ -453,10 +447,9 @@ it("keeps newer edits after reopening a note during a project move", async () =>
   expect(maximumInFlight).toBe(1);
   await selectNote("Second");
   await selectNote("Updated after reopening");
-  expect(
-    container.querySelector<HTMLInputElement>('[aria-label="Note title"]')
-      ?.value,
-  ).toBe("Updated after reopening");
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
+    "Updated after reopening",
+  );
   expect(projectButton()?.textContent).toContain("portognjeeen");
 });
 
@@ -472,45 +465,37 @@ it.each(["title", "body", "tags"] as const)(
     });
     invoke.mockImplementation(async (command, args) => {
       if (command === "notes_list") return [{ ...stored }, { ...second }];
-      if (
-        command === "notes_upsert" &&
-        args.note.sourceCwd === "/work/portognjeeen"
-      )
-        await moving;
+      if (command === "notes_upsert" && args.note.sourceCwd === "/work/portognjeeen") await moving;
       return save(command, args);
     });
     const selectNote = async (title: string) => {
-      const button = [
-        ...container.querySelectorAll<HTMLButtonElement>("li button"),
-      ].find((item) => item.textContent?.includes(title));
+      const button = [...container.querySelectorAll<HTMLButtonElement>("li button")].find((item) =>
+        item.textContent?.includes(title),
+      );
       expect(button).toBeDefined();
       await act(async () => button!.click());
     };
     const editInput = async (label: string, value: string) => {
-      const input = container.querySelector<HTMLInputElement>(
-        `[aria-label="${label}"]`,
-      )!;
+      const input = container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
       await act(async () => {
-        Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          "value",
-        )!.set!.call(input, value);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
     };
     const editBody = async (value: string) => {
-      const source = [
-        ...container.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-      ].find((button) => button.textContent === "Source")!;
-      await act(async () => source.click());
-      const input = container.querySelector<HTMLTextAreaElement>(
-        "textarea.markdown-source-field",
+      const source = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+        (button) => button.textContent === "Source",
       )!;
+      await act(async () => source.click());
+      const input = container.querySelector<HTMLTextAreaElement>("textarea.markdown-source-field")!;
       await act(async () => {
-        Object.getOwnPropertyDescriptor(
-          HTMLTextAreaElement.prototype,
-          "value",
-        )!.set!.call(input, value);
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
     };
@@ -523,8 +508,7 @@ it.each(["title", "body", "tags"] as const)(
     await chooseProject();
     await selectNote("Second");
     await selectNote("Plan");
-    if (field === "title")
-      await editInput("Note title", "Title after reopening");
+    if (field === "title") await editInput("Note title", "Title after reopening");
     if (field === "body") await editBody("Content after reopening");
     if (field === "tags") await editInput("Add note tag", "after,");
     await act(async () => vi.advanceTimersByTime(400));
@@ -533,28 +517,21 @@ it.each(["title", "body", "tags"] as const)(
     await act(async () => finishMove());
 
     const expected = {
-      title:
-        field === "title" ? "Title after reopening" : "Title before moving",
-      body:
-        field === "body" ? "Content after reopening" : "Content before moving",
+      title: field === "title" ? "Title after reopening" : "Title before moving",
+      body: field === "body" ? "Content after reopening" : "Content before moving",
       tags: field === "tags" ? ["ideas", "after"] : ["ideas", "before"],
       sourceCwd: "/work/portognjeeen",
     };
     expect(stored).toMatchObject(expected);
     await selectNote(expected.title);
+    expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
+      expected.title,
+    );
     expect(
-      container.querySelector<HTMLInputElement>('[aria-label="Note title"]')
-        ?.value,
-    ).toBe(expected.title);
-    expect(
-      container.querySelector<HTMLTextAreaElement>(
-        "textarea.markdown-source-field",
-      )?.value,
+      container.querySelector<HTMLTextAreaElement>("textarea.markdown-source-field")?.value,
     ).toBe(expected.body);
     expect(
-      [...container.querySelectorAll('[aria-label="Tags"] span')].map(
-        (tag) => tag.textContent,
-      ),
+      [...container.querySelectorAll('[aria-label="Tags"] span')].map((tag) => tag.textContent),
     ).toEqual(expect.arrayContaining(expected.tags.map((tag) => `#${tag}`)));
     expect(projectButton()?.textContent).toContain("portognjeeen");
   },
@@ -566,9 +543,9 @@ it("lets the user retry a project change after saving fails", async () => {
   await chooseProject();
   expect(stored.sourceCwd).toBe("/work/Edefyn");
   expect(container.textContent).toContain("Disk full");
-  const retry = [
-    ...container.querySelectorAll<HTMLButtonElement>("button"),
-  ].find((button) => button.textContent === "Retry");
+  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Retry",
+  );
   expect(retry, "An unsaved project choice needs a retry action").toBeDefined();
   let failRetry!: (error: Error) => void;
   const retrying = new Promise<never>((_, reject) => {
@@ -580,12 +557,10 @@ it("lets the user retry a project change after saving fails", async () => {
   expect(stored.sourceCwd).toBe("/work/Edefyn");
 
   await act(async () => failRetry(new Error("Still no space")));
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Still no space",
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Still no space");
+  const nextRetry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Retry",
   );
-  const nextRetry = [
-    ...container.querySelectorAll<HTMLButtonElement>("button"),
-  ].find((button) => button.textContent === "Retry");
   expect(nextRetry).toBeDefined();
   await act(async () => nextRetry!.click());
   expect(stored.sourceCwd).toBe("/work/portognjeeen");
@@ -606,17 +581,13 @@ it("keeps a completed move after returning to the note while it saves", async ()
   });
   invoke.mockImplementation(async (command, args) => {
     if (command === "notes_list") return [{ ...stored }, { ...second }];
-    if (
-      command === "notes_upsert" &&
-      args.note.sourceCwd === "/work/portognjeeen"
-    )
-      await moving;
+    if (command === "notes_upsert" && args.note.sourceCwd === "/work/portognjeeen") await moving;
     return save(command, args);
   });
   const selectNote = async (title: string) => {
-    const button = [
-      ...container.querySelectorAll<HTMLButtonElement>("li button"),
-    ].find((item) => item.textContent?.includes(title));
+    const button = [...container.querySelectorAll<HTMLButtonElement>("li button")].find((item) =>
+      item.textContent?.includes(title),
+    );
     expect(button).toBeDefined();
     await act(async () => button!.click());
   };
@@ -636,15 +607,11 @@ it("clears a failed move error when the saved project is selected again", async 
   await render();
   invoke.mockRejectedValueOnce(new Error("Disk full"));
   await chooseProject();
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Disk full",
-  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Disk full");
 
   await act(async () => projectButton()!.click());
   const original = [
-    ...document.querySelectorAll<HTMLButtonElement>(
-      '[aria-label="Project picker"] button[title]',
-    ),
+    ...document.querySelectorAll<HTMLButtonElement>('[aria-label="Project picker"] button[title]'),
   ].find((item) => item.title === "/work/Edefyn");
   expect(original).toBeDefined();
   await act(async () => original!.click());
@@ -661,9 +628,12 @@ const upserts = () =>
     .filter(([command]) => command === "notes_upsert")
     .map(([, args]) => (args as { note: NoteUpsert }).note);
 
-function useSlugBackend(upsertHook?: (note: NoteUpsert) => Promise<void>) {
+function setupSlugBackend(upsertHook?: (note: NoteUpsert) => Promise<void>) {
   const slugify = (title: string) =>
-    title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "untitled";
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "untitled";
   const placeholder = (title: string) => /^untitled(-\d+)?$/.test(slugify(title));
   invoke.mockImplementation(async (command: string, args?: { note: NoteUpsert }) => {
     if (command === "notes_list") return [{ ...stored }];
@@ -697,7 +667,7 @@ function useSlugBackend(upsertHook?: (note: NoteUpsert) => Promise<void>) {
 async function renderUntitled(id: string) {
   vi.useFakeTimers();
   stored = { ...stored, id, slug: "untitled", title: "Untitled", body: "", slugPending: true };
-  useSlugBackend();
+  setupSlugBackend();
   await render();
   return container.querySelector<HTMLInputElement>('[aria-label="Note title"]')!;
 }
@@ -763,8 +733,9 @@ it("keeps the finalization request when it fails so Retry still finalizes", asyn
   expect(stored.slug).toBe("untitled");
 
   invoke.mockImplementation(ok);
-  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")]
-    .find((button) => button.textContent === "Retry")!;
+  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Retry",
+  )!;
   await act(async () => retry.click());
   expect(upserts().at(-1)).toMatchObject({ title: "Retry note", finalizeSlug: true });
   expect(stored.slug).toBe("retry-note");
@@ -782,9 +753,11 @@ it("does not let a queued blur finalize a newer partial title", async () => {
     slugPending: true,
   };
   let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   let hold = false;
-  useSlugBackend(async () => {
+  setupSlugBackend(async () => {
     if (hold) {
       hold = false;
       await gate;
@@ -823,9 +796,11 @@ it("does not let a queued blur finalize a title edited away and back", async () 
     slugPending: true,
   };
   let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   let hold = false;
-  useSlugBackend(async () => {
+  setupSlugBackend(async () => {
     if (hold) {
       hold = false;
       await gate;
@@ -867,9 +842,11 @@ it("keeps a newer finalization request when an older finalizing save completes",
     slugPending: true,
   };
   let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   let hold = true;
-  useSlugBackend(async () => {
+  setupSlugBackend(async () => {
     if (hold) {
       hold = false;
       await gate;
@@ -895,7 +872,7 @@ it("keeps a newer finalization request when an older finalizing save completes",
 it("does not save or request finalization when blurring an unchanged established note", async () => {
   vi.useFakeTimers();
   stored = { ...stored, id: "note-real-slug", slug: "untitled", title: "Untitled", body: "" };
-  useSlugBackend();
+  setupSlugBackend();
   await render();
   const title = container.querySelector<HTMLInputElement>('[aria-label="Note title"]')!;
   const before = upserts().length;
@@ -911,7 +888,7 @@ it("does not save or request finalization when blurring an unchanged established
 
 it("creates a new note with a blank title so its slug starts pending", async () => {
   vi.useFakeTimers();
-  useSlugBackend();
+  setupSlugBackend();
   await render();
   const create = container.querySelector<HTMLButtonElement>('[aria-label="New note"]')!;
   await act(async () => create.click());
@@ -929,7 +906,7 @@ it.each([
 ])("never requests finalization for an established %s slug", async (slug, oldTitle) => {
   vi.useFakeTimers();
   stored = { ...stored, id: `note-established-${slug}`, slug, title: oldTitle, body: "" };
-  useSlugBackend();
+  setupSlugBackend();
   await render();
   const title = container.querySelector<HTMLInputElement>('[aria-label="Note title"]')!;
   act(() => {
@@ -956,8 +933,9 @@ it("lists only the scoped project's notes, plus project-less ones", async () => 
     throw new Error(`Unexpected command: ${command}`);
   });
   const titles = () =>
-    [...container.querySelectorAll('[role="listbox"] [role="option"], li button')]
-      .map((row) => row.textContent ?? "");
+    [...container.querySelectorAll('[role="listbox"] [role="option"], li button')].map(
+      (row) => row.textContent ?? "",
+    );
   await act(async () =>
     root.render(
       createElement(NotesView, {
@@ -973,6 +951,7 @@ it("lists only the scoped project's notes, plus project-less ones", async () => 
   expect(listed).toContain("Loose");
   expect(listed).not.toContain("Here");
   // Opens on a note in scope rather than one remembered from elsewhere.
-  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value)
-    .not.toBe("Here");
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).not.toBe(
+    "Here",
+  );
 });

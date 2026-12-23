@@ -18,17 +18,14 @@ export const keybindingsZh: Record<keyof typeof keybindings, string> = {
   "settings.keybindings.disabled": "已停用",
   "settings.keybindings.recordHint": "Del 停用 · Esc 取消",
   "settings.keybindings.quickComposerName": "快速输入框",
-  "settings.keybindings.quickComposerNeedsModifier":
-    "快速输入框需要 ⌘ 或 Ctrl 作为全局热键",
+  "settings.keybindings.quickComposerNeedsModifier": "快速输入框需要 ⌘ 或 Ctrl 作为全局热键",
   "settings.keybindings.when.always": "始终",
   "settings.keybindings.when.anywhere": "任意位置",
   "settings.keybindings.when.draftComposer": "草稿会话输入框",
   "settings.keybindings.when.projectWithMono": "带 Mono 的项目",
   "settings.keybindings.when.sessionFocusNoOverlay": "焦点在会话中，且没有浮层",
-  "settings.keybindings.when.sessionBusyNoTerminal":
-    "会话运行中，且焦点不在终端",
-  "settings.keybindings.when.idleTextOrEmptyComposer":
-    "没有浮层，且焦点不在文本输入处或输入框为空",
+  "settings.keybindings.when.sessionBusyNoTerminal": "会话运行中，且焦点不在终端",
+  "settings.keybindings.when.idleTextOrEmptyComposer": "没有浮层，且焦点不在文本输入处或输入框为空",
   "settings.keybindings.when.notEditorFocus": "焦点不在编辑器中",
   "settings.keybindings.when.editorFocus": "焦点在编辑器中",
   "settings.keybindings.command.appCommandPalette": "应用：命令面板",
@@ -41,8 +38,7 @@ export const keybindingsZh: Record<keyof typeof keybindings, string> = {
   "settings.keybindings.command.appSettings": "应用：设置",
   "settings.keybindings.command.appSwitchModel": "应用：切换模型",
   "settings.keybindings.command.appToggleMono": "应用：切换 Mono",
-  "settings.keybindings.command.appToggleSessionSidebar":
-    "应用：切换会话侧边栏",
+  "settings.keybindings.command.appToggleSessionSidebar": "应用：切换会话侧边栏",
   "settings.keybindings.command.appToggleSidebar": "应用：切换侧边栏",
   "settings.keybindings.command.composerToggleWorkspace": "输入框：切换工作区",
   "settings.keybindings.command.editorFind": "编辑器：查找",
@@ -58,11 +54,9 @@ export const keybindingsZh: Record<keyof typeof keybindings, string> = {
   "settings.keybindings.command.projectPrevious": "项目：上一个",
   "settings.keybindings.command.sessionArchive": "会话：归档",
   "settings.keybindings.command.sessionNext": "会话：下一个",
-  "settings.keybindings.command.sessionNextInCurrentTab":
-    "会话：当前标签页中的下一个",
+  "settings.keybindings.command.sessionNextInCurrentTab": "会话：当前标签页中的下一个",
   "settings.keybindings.command.sessionPrevious": "会话：上一个",
-  "settings.keybindings.command.sessionPreviousInCurrentTab":
-    "会话：当前标签页中的上一个",
+  "settings.keybindings.command.sessionPreviousInCurrentTab": "会话：当前标签页中的上一个",
   "settings.keybindings.command.sessionStop": "会话：停止",
   "settings.keybindings.command.tabActivate1to8": "标签页：激活 1–8",
   "settings.keybindings.command.tabActivateLast": "标签页：激活最后一个",

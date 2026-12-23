@@ -4,9 +4,7 @@ import type { SubmissionAcceptance } from "./submissionAcceptance";
 /** Await acceptance and guarantee one terminal callback, including rejection
  * before a turn exists. Successful acceptance does not wait for the agent. */
 export async function submitWithSettlement(options: {
-  submit: (
-    onSettled: (outcome: ControlOutcome) => void,
-  ) => SubmissionAcceptance;
+  submit: (onSettled: (outcome: ControlOutcome) => void) => SubmissionAcceptance;
   onSettled: (outcome: ControlOutcome) => void;
   rejectionMessage: string;
 }): Promise<boolean> {

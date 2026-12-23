@@ -16,11 +16,7 @@ import {
   generateGrokPrContent,
 } from "./grokGit";
 import { generateGrokSessionTitle } from "./grokTitle";
-import {
-  runGrokTextPrompt,
-  stopGrokTextPrompt,
-  warmupGrokText,
-} from "./grokText";
+import { runGrokTextPrompt, stopGrokTextPrompt, warmupGrokText } from "./grokText";
 import { registerHarness, type HarnessAdapter } from "../../core/registry";
 
 export const grokAdapter: HarnessAdapter = {

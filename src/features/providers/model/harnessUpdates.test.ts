@@ -1,30 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HarnessId } from "../../sessions/model/session";
-import {
-  announceHarnessUpdated,
-  findHarnessUpdates,
-  onHarnessUpdated,
-} from "./harnessUpdates";
+import { announceHarnessUpdated, findHarnessUpdates, onHarnessUpdated } from "./harnessUpdates";
 
 const events = vi.hoisted(() => {
-  const listeners = new Map<
-    string,
-    Set<(event: { payload: unknown }) => void>
-  >();
+  const listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
   return {
     emit: vi.fn(async (name: string, payload: unknown) => {
-      listeners.get(name)?.forEach((listener) => listener({ payload }));
+      listeners.get(name)?.forEach((listener) => {
+        listener({ payload });
+      });
     }),
-    listen: vi.fn(
-      async (name: string, listener: (event: { payload: unknown }) => void) => {
-        const handlers = listeners.get(name) ?? new Set();
-        handlers.add(listener);
-        listeners.set(name, handlers);
-        return () => {
-          handlers.delete(listener);
-        };
-      },
-    ),
+    listen: vi.fn(async (name: string, listener: (event: { payload: unknown }) => void) => {
+      const handlers = listeners.get(name) ?? new Set();
+      handlers.add(listener);
+      listeners.set(name, handlers);
+      return () => {
+        handlers.delete(listener);
+      };
+    }),
   };
 });
 vi.mock("@tauri-apps/api/event", () => events);

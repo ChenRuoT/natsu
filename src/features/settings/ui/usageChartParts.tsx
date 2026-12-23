@@ -3,8 +3,7 @@ import { HARNESSES, HARNESS_TITLE } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 
 /** The settings card surface, shared with `Group` in SettingsView. */
-export const CARD =
-  "min-w-0 overflow-hidden rounded-xl border border-content/10 bg-content/3";
+export const CARD = "min-w-0 overflow-hidden rounded-xl border border-content/10 bg-content/3";
 
 /** A titled card, laid out like a settings `Group`. */
 export function Section({
@@ -57,6 +56,7 @@ export function Segmented<T extends string>({
       className="inline-flex max-w-full shrink-0 gap-0.5 rounded-md border border-content/10 p-0.5 text-[12px]"
     >
       {options.map((option) => (
+        // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
         <button
           key={option.value}
           type="button"
@@ -83,17 +83,9 @@ export function providerTitle(provider: string) {
   return harness ? HARNESS_TITLE[harness] : provider;
 }
 
-export function ProviderMark({
-  provider,
-  className,
-}: {
-  provider: string;
-  className?: string;
-}) {
+export function ProviderMark({ provider, className }: { provider: string; className?: string }) {
   const harness = HARNESSES.find((id) => id === provider);
-  return harness ? (
-    <HarnessIcon harness={harness} className={className} />
-  ) : null;
+  return harness ? <HarnessIcon harness={harness} className={className} /> : null;
 }
 
 /**

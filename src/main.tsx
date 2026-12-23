@@ -4,10 +4,7 @@ import ReactDOM from "react-dom/client";
 if (import.meta.env.DEV) void import("./debugMonoScroll");
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import {
-  activateWindowAppearance,
-  initAppearance,
-} from "./features/settings/model/appearance";
+import { activateWindowAppearance, initAppearance } from "./features/settings/model/appearance";
 import { initSounds } from "./features/settings/model/sounds";
 import { initI18n } from "./shared/i18n/i18n";
 import { syncNativeLanguage } from "./platform/tauri/nativeLanguage";
@@ -24,10 +21,7 @@ import { FirstLaunch } from "./app/ui/FirstLaunch";
 import { homeDir } from "./platform/tauri/fs";
 import { setHomeDir } from "./shared/lib/paths";
 import { installNativeContextMenuGuard } from "./shared/lib/nativeContextMenu";
-import {
-  consumeInstalledUpdate,
-  type InstalledUpdate,
-} from "./app/model/updateNotice";
+import { consumeInstalledUpdate, type InstalledUpdate } from "./app/model/updateNotice";
 import { initializeProviderBinaryPaths } from "./features/providers/model/providerBinaryPaths";
 // Lets file commands reach a connected machine for `remote://` paths.
 import "./features/connections/model/remoteCommands";
@@ -48,9 +42,7 @@ installNativeContextMenuGuard();
 const homeDirPrimed = homeDir()
   .then(setHomeDir)
   .catch(() => {});
-const providerBinaryPathsPrimed = initializeProviderBinaryPaths().catch(
-  () => undefined,
-);
+const providerBinaryPathsPrimed = initializeProviderBinaryPaths().catch(() => undefined);
 
 function dismissBootSplash(firstLaunch: boolean) {
   const splash = document.getElementById("boot-splash");
@@ -71,8 +63,7 @@ function dismissBootSplash(firstLaunch: boolean) {
       return;
     }
     const source = splash.querySelector("img");
-    const target =
-      firstLaunch && document.querySelector("[data-first-launch-logo]");
+    const target = firstLaunch && document.querySelector("[data-first-launch-logo]");
     if (source && target && typeof splash.animate === "function") {
       const from = source.getBoundingClientRect();
       const to = target.getBoundingClientRect();
@@ -89,14 +80,11 @@ function dismissBootSplash(firstLaunch: boolean) {
         ],
         timing,
       );
-      source.animate(
-        [{ opacity: 1 }, { opacity: 1, offset: 0.76 }, { opacity: 0 }],
-        { duration, fill: "forwards" },
-      );
-      target.animate(
-        [{ opacity: 0 }, { opacity: 0, offset: 0.75 }, { opacity: 1 }],
-        { duration },
-      );
+      source.animate([{ opacity: 1 }, { opacity: 1, offset: 0.76 }, { opacity: 0 }], {
+        duration,
+        fill: "forwards",
+      });
+      target.animate([{ opacity: 0 }, { opacity: 0, offset: 0.75 }, { opacity: 1 }], { duration });
       splash.animate(
         [
           { backgroundColor: getComputedStyle(splash).backgroundColor },
@@ -152,12 +140,9 @@ void listen<number>("quit_poll", (event) => {
 // which Tauri matches for every event regardless of the emitter's target, so
 // one dialog would become one per window.
 const webviewWindow = getCurrentWebviewWindow();
-void webviewWindow.listen<{ id: number; inFlight: number }>(
-  "quit_confirm",
-  (event) => {
-    void askQuitConfirmation(event.payload.id, event.payload.inFlight);
-  },
-);
+void webviewWindow.listen<{ id: number; inFlight: number }>("quit_confirm", (event) => {
+  void askQuitConfirmation(event.payload.id, event.payload.inFlight);
+});
 void listen<number>("quit_commit", (event) => {
   void commitQuit(event.payload);
 });
@@ -180,16 +165,13 @@ const launch = loadBootWorkspace().then((boot) => {
   return { boot, installedUpdate, firstLaunch };
 });
 
-void Promise.all([
-  homeDirPrimed,
-  providerBinaryPathsPrimed,
-  launch,
-  appLoaded,
-]).then(([, , props, { default: App }]) => {
-  performance.mark("natsu:workspace-ready");
-  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-    <React.StrictMode>
-      <BootGate App={App} {...props} />
-    </React.StrictMode>,
-  );
-});
+void Promise.all([homeDirPrimed, providerBinaryPathsPrimed, launch, appLoaded]).then(
+  ([, , props, { default: App }]) => {
+    performance.mark("natsu:workspace-ready");
+    ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+      <React.StrictMode>
+        <BootGate App={App} {...props} />
+      </React.StrictMode>,
+    );
+  },
+);

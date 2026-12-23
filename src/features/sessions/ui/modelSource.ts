@@ -1,10 +1,5 @@
 import { createContext, useContext } from "react";
-import {
-  findModel,
-  modelsFor,
-  resolveModel,
-  type AgentModel,
-} from "../model/models";
+import { findModel, modelsFor, resolveModel, type AgentModel } from "../model/models";
 import type { HarnessId } from "../model/session";
 import {
   hasProbedHarnessAvailability,
@@ -39,7 +34,6 @@ export const LOCAL_MODEL_SOURCE: ModelSource = {
   },
 };
 
-export const ModelSourceContext =
-  createContext<ModelSource>(LOCAL_MODEL_SOURCE);
+export const ModelSourceContext = createContext<ModelSource>(LOCAL_MODEL_SOURCE);
 
 export const useModelSource = () => useContext(ModelSourceContext);

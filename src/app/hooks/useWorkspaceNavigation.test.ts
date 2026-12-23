@@ -2,21 +2,14 @@
 import { act, createElement, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  newSession,
-  sessionWorkCwd,
-  type Session,
-} from "../../features/sessions/model/session";
+import { newSession, sessionWorkCwd, type Session } from "../../features/sessions/model/session";
 import {
   setWorktreeFocus,
   useWorktreeFocus,
   worktreeFocus,
   type WorktreeFocus,
 } from "../../features/source-control/model/worktreeFocus";
-import {
-  sessionInWorktree,
-  type Worktree,
-} from "../../features/source-control/model/worktrees";
+import { sessionInWorktree, type Worktree } from "../../features/source-control/model/worktrees";
 import {
   leafIds,
   newTab,
@@ -44,10 +37,7 @@ let directOpen: (id: string) => void;
 let openProject: (path: string, landingTab: string) => void;
 let pins: Map<string, string>;
 const activate = vi.fn();
-const move =
-  vi.fn<
-    (id: string, tree: Worktree, isCurrent: () => boolean) => Promise<void>
-  >();
+const move = vi.fn<(id: string, tree: Worktree, isCurrent: () => boolean) => Promise<void>>();
 
 function deferred() {
   let resolve!: () => void;
@@ -58,19 +48,12 @@ function deferred() {
   });
   return { promise, resolve, reject };
 }
-function chat(
-  id: string,
-  cwd = project,
-  workingCopy?: string,
-  started = false,
-): Session {
+function chat(id: string, cwd = project, workingCopy?: string, started = false): Session {
   return {
     ...newSession("codex", cwd),
     id,
     worktreeCwd: workingCopy,
-    blocks: started
-      ? [{ id: `prompt-${id}`, role: "user" as const, text: "hello" }]
-      : [],
+    blocks: started ? [{ id: `prompt-${id}`, role: "user" as const, text: "hello" }] : [],
   };
 }
 async function mount(
@@ -78,14 +61,13 @@ async function mount(
   activeId = sessions[0].id,
   initialTabs = sessions.map((s) => ({ ...newTab(s.id), id: `tab-${s.id}` })),
 ) {
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Harness() {
     const [state, setState] = useState(() => ({
       project: sessions.find((s) => s.id === activeId)!.cwd,
       sessions,
       tabs: initialTabs,
-      activeTabId: initialTabs.find((tab) =>
-        leafIds(tab.layout).includes(activeId),
-      )!.id,
+      activeTabId: initialTabs.find((tab) => leafIds(tab.layout).includes(activeId))!.id,
     }));
     const heldPins = useRef(new Map<string, string>());
     pins = heldPins.current;
@@ -94,16 +76,13 @@ async function mount(
     navigation = useWorkspaceNavigation({
       ...state,
       pins,
-      tabWorkspace: (tab, list) =>
-        pins.get(tab.id) ?? workspaceTabWorktree(tab, list),
+      tabWorkspace: (tab, list) => pins.get(tab.id) ?? workspaceTabWorktree(tab, list),
       moveSession: async (id, tree, isCurrent) => {
         await move(id, tree, isCurrent);
         if (isCurrent())
           setState((prev) => ({
             ...prev,
-            sessions: prev.sessions.map((s) =>
-              s.id === id ? sessionInWorktree(s, tree) : s,
-            ),
+            sessions: prev.sessions.map((s) => (s.id === id ? sessionInWorktree(s, tree) : s)),
           }));
       },
       activateTab: (id) => {
@@ -143,9 +122,7 @@ async function mount(
         activeTab: state.activeTabId,
         checkout: sessionWorkCwd(
           state.sessions.find(
-            (s) =>
-              s.id ===
-              state.tabs.find((tab) => tab.id === state.activeTabId)?.focusedId,
+            (s) => s.id === state.tabs.find((tab) => tab.id === state.activeTabId)?.focusedId,
           )!,
         ),
         pending: !!navigation.pending,
@@ -179,9 +156,7 @@ afterEach(async () => {
 it("serializes A then B and never publishes A after B was requested", async () => {
   const first = deferred(),
     second = deferred();
-  move
-    .mockImplementationOnce(() => first.promise)
-    .mockImplementationOnce(() => second.promise);
+  move.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
   await mount();
   await select(treeA);
   expect(navigation.isSwitching("blank")).toBe(true);
@@ -222,10 +197,7 @@ it("coalesces superseded selections and ignores an obsolete failure", async () =
   await select(treeB);
   await select(treeC);
   await act(async () => first.reject(new Error("obsolete failure")));
-  expect(move.mock.calls.map((call) => call[1].path)).toEqual([
-    treeA.path,
-    treeC.path,
-  ]);
+  expect(move.mock.calls.map((call) => call[1].path)).toEqual([treeA.path, treeC.path]);
   expect(screen()).toMatchObject({
     workspace: treeC.path,
     checkout: treeC.path,
@@ -267,9 +239,7 @@ it("an explicit session open supersedes a pending workspace move", async () => {
     checkout: project,
     pending: false,
   });
-  expect(
-    view.sessions.find((s) => s.id === "blank")?.worktreeCwd,
-  ).toBeUndefined();
+  expect(view.sessions.find((s) => s.id === "blank")?.worktreeCwd).toBeUndefined();
   expect(activate).not.toHaveBeenCalled();
 });
 
@@ -416,10 +386,7 @@ it("a failed project restore returns to its landing workspace", async () => {
 
 it("preserves the landing conversation when a project's remembered workspace has no open tab", async () => {
   setWorktreeFocus(project, treeA);
-  await mount([
-    chat("other", other, undefined, true),
-    chat("main", project, undefined, true),
-  ]);
+  await mount([chat("other", other, undefined, true), chat("main", project, undefined, true)]);
   await act(async () => openProject(project, "tab-main"));
   expect(screen()).toMatchObject({
     activeTab: "tab-main",
@@ -446,10 +413,7 @@ it("keeps a split tab grouped under another project without leaving navigation p
     checkout: other,
     pending: false,
   });
-  expect(view.sessions.slice(0, 2).map(sessionWorkCwd)).toEqual([
-    project,
-    other,
-  ]);
+  expect(view.sessions.slice(0, 2).map(sessionWorkCwd)).toEqual([project, other]);
   expect(pins.get("tab-main")).toBe(project);
   expect(view.sessions).toHaveLength(2);
   expect(move).not.toHaveBeenCalled();

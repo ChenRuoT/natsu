@@ -26,9 +26,7 @@ const item: InboxItem = {
 let root: Root;
 let container: HTMLDivElement;
 const checkRequests = () =>
-  vi
-    .mocked(invoke)
-    .mock.calls.filter(([command]) => command === "git_github_pr_checks");
+  vi.mocked(invoke).mock.calls.filter(([command]) => command === "git_github_pr_checks");
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -36,10 +34,8 @@ beforeEach(() => {
   clearInboxCache();
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation(async (command) => {
-    if (command === "git_github_pr_checks")
-      return { headOid: "abc", checks: [] };
-    if (command === "git_github_work_item_details")
-      return { body: "", author: "" };
+    if (command === "git_github_pr_checks") return { headOid: "abc", checks: [] };
+    if (command === "git_github_work_item_details") return { body: "", author: "" };
     if (command === "git_github_work_item_thread") {
       return { comments: [], commits: [], truncated: false };
     }
@@ -76,17 +72,15 @@ it("refreshes CI while viewing Checks and stops after returning to Summary", asy
   expect(checkRequests()).toHaveLength(1);
 
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[role="tab"][aria-label^="Checks:"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[role="tab"][aria-label^="Checks:"]')!.click(),
   );
   expect(checkRequests()).toHaveLength(2);
   await act(async () => vi.advanceTimersByTimeAsync(30_000));
   expect(checkRequests()).toHaveLength(3);
 
-  const summary = [
-    ...container.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-  ].find((button) => button.textContent === "Summary")!;
+  const summary = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+    (button) => button.textContent === "Summary",
+  )!;
   await act(async () => summary.click());
   await act(async () => vi.advanceTimersByTimeAsync(2 * 60_000));
   expect(checkRequests()).toHaveLength(3);

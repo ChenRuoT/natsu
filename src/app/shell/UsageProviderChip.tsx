@@ -56,11 +56,7 @@ import {
 } from "../../features/providers/model/providerAccountIdentity";
 import { ProviderAccountSubtitle } from "../../features/providers/ui/ProviderAccountSubtitle";
 import { useShowRemainingUsage } from "../../features/settings/model/displayPrefs";
-import {
-  t as tNow,
-  useT,
-  type TFunction,
-} from "../../shared/i18n/i18n";
+import { t as tNow, useT, type TFunction } from "../../shared/i18n/i18n";
 
 type UsageWindowEntry = {
   key: "session" | "weekly" | "monthly";
@@ -90,8 +86,7 @@ export const USAGE_REFRESH_CLASSES: Record<UsageChipVariant, string> = {
     "grid size-6.5 shrink-0 place-items-center rounded-md text-content/40 transition-colors hover:bg-content/8 hover:text-content disabled:opacity-50",
 };
 
-type ResetActionState =
-  "idle" | "confirming" | "using" | CodexRateLimitResetOutcome | "error";
+type ResetActionState = "idle" | "confirming" | "using" | CodexRateLimitResetOutcome | "error";
 
 export function UsageProviderChip({
   limits,
@@ -125,27 +120,21 @@ export function UsageProviderChip({
   const showRemaining = useShowRemainingUsage();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [accountView, setAccountView] = useState<"usage" | "accounts" | "add">(
-    "usage",
-  );
+  const [accountView, setAccountView] = useState<"usage" | "accounts" | "add">("usage");
   const [resetAction, setResetAction] = useState<ResetActionState>("idle");
   const [activeResetKey, setActiveResetKey] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
-  const [reconnectState, setReconnectState] =
-    useState<ProviderSignInState>("idle");
+  const [reconnectState, setReconnectState] = useState<ProviderSignInState>("idle");
   const [reconnectError, setReconnectError] = useState<string | null>(null);
   const loading =
     limits.status === "idle" ||
-    (limits.status === "fetching" &&
-      !limits.session &&
-      !limits.weekly &&
-      !limits.monthly);
+    (limits.status === "fetching" && !limits.session && !limits.weekly && !limits.monthly);
   const disconnected = limits.status === "unavailable";
   const windows = usageWindows(limits);
   const loginView = Boolean(
     onReconnect &&
-    windows.length === 0 &&
-    (needsProviderLogin(limits) || reconnectState !== "idle"),
+      windows.length === 0 &&
+      (needsProviderLogin(limits) || reconnectState !== "idle"),
   );
   const tightest = windows.reduce<RateLimitWindow | null>((best, entry) => {
     if (!best || entry.window.usedPercent > best.usedPercent) {
@@ -154,39 +143,28 @@ export function UsageProviderChip({
     return best;
   }, null);
   const tooltip = windows
-    .map((entry) =>
-      rateLimitWindowTooltip(entry.window, now, showRemaining, t),
-    )
+    .map((entry) => rateLimitWindowTooltip(entry.window, now, showRemaining, t))
     .join(" · ");
   const providerLabel = presentation?.label ?? HARNESS_TITLE[limits.provider];
   const iconHarness = presentation?.harness ?? limits.provider;
   const activeAccount = accounts.find((account) => account.id === accountId);
   const canManageAccounts = Boolean(onSelectAccount && onAddAccount);
-  const activeAccountLabel =
-    activeAccount?.label ?? t("shell.usageChip.removedAccount");
+  const activeAccountLabel = activeAccount?.label ?? t("shell.usageChip.removedAccount");
   const identities = useProviderAccountIdentities(
     accounts,
     `${open}:${limits.updatedAt}:${reconnectState}`,
   );
-  const activeIdentity = activeAccount && !limits.claudeAuthMethod
-    ? identities[identityKey(activeAccount)]
-    : null;
-  const accountProvider = supportsProviderAccounts(limits.provider)
-    ? limits.provider
-    : undefined;
+  const activeIdentity =
+    activeAccount && !limits.claudeAuthMethod ? identities[identityKey(activeAccount)] : null;
+  const accountProvider = supportsProviderAccounts(limits.provider) ? limits.provider : undefined;
   const otherAccounts = accounts.filter((account) => account.id !== accountId);
-  const accountUsage = useProviderAccountUsage(
-    accounts.map((account) => account.id).join("|"),
-    {
-      provider: accountProvider,
-      enabled: open && Boolean(accountProvider) && otherAccounts.length > 0,
-    },
-  );
+  const accountUsage = useProviderAccountUsage(accounts.map((account) => account.id).join("|"), {
+    provider: accountProvider,
+    enabled: open && Boolean(accountProvider) && otherAccounts.length > 0,
+  });
   // The footer's own snapshot is fresher for the active account.
   const usageFor = (account: ProviderAccount) =>
-    account.id === accountId
-      ? limits
-      : accountUsage.usage[accountUsageKey(account)];
+    account.id === accountId ? limits : accountUsage.usage[accountUsageKey(account)];
   const activeStatus = accountStatus(limits, now, t);
   const suggestion =
     activeStatus.tone === "exhausted" || activeStatus.tone === "low"
@@ -194,10 +172,7 @@ export function UsageProviderChip({
       : null;
   const mascotProject = project ? projectName(project) : providerLabel;
   const appearanceKey = project ? projectKey(project) : mascotProject;
-  const mascotName = resolveTabGroupMascot(
-    appearanceKey,
-    loadTabGroupMascots(),
-  );
+  const mascotName = resolveTabGroupMascot(appearanceKey, loadTabGroupMascots());
   const mascotColor = resolveTabGroupColor(
     appearanceKey,
     loadTabGroupColors(),
@@ -222,10 +197,8 @@ export function UsageProviderChip({
     }
   };
 
-  const useReset = async (
-    credit: RateLimitResetCredit | undefined,
-    rowKey: string,
-  ) => {
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
+  const useReset = async (credit: RateLimitResetCredit | undefined, rowKey: string) => {
     if (!onConsumeReset) return;
     setActiveResetKey(rowKey);
     setResetAction("using");
@@ -233,11 +206,7 @@ export function UsageProviderChip({
     try {
       setResetAction(await onConsumeReset(credit?.id));
     } catch (error) {
-      setResetError(
-        error instanceof Error
-          ? error.message
-          : tNow("shell.usageChip.resetFailed"),
-      );
+      setResetError(error instanceof Error ? error.message : tNow("shell.usageChip.resetFailed"));
       setResetAction("error");
     }
   };
@@ -251,9 +220,7 @@ export function UsageProviderChip({
       setReconnectState("complete");
     } catch (error) {
       setReconnectError(
-        error instanceof Error
-          ? error.message
-          : tNow("shell.usageChip.signInFailed"),
+        error instanceof Error ? error.message : tNow("shell.usageChip.signInFailed"),
       );
       setReconnectState("error");
     }
@@ -285,30 +252,19 @@ export function UsageProviderChip({
         {loading ? (
           <span className="animate-pulse text-content/35">···</span>
         ) : disconnected ? (
-          <span className="text-content/35">
-            {t("shell.usageChip.notConnectedShort")}
-          </span>
+          <span className="text-content/35">{t("shell.usageChip.notConnectedShort")}</span>
         ) : windows.length === 0 ? (
-          <span className="text-content/35">
-            {emptyUsageLabel(limits, t)}
-          </span>
+          <span className="text-content/35">{emptyUsageLabel(limits, t)}</span>
         ) : (
           <>
             {accounts.length > 1 && activeAccount ? (
-              <span className="max-w-24 truncate text-content/45">
-                {activeAccount.label}
-              </span>
+              <span className="max-w-24 truncate text-content/45">{activeAccount.label}</span>
             ) : null}
             {tightest ? <MiniBar usedPct={tightest.usedPercent} /> : null}
             <span className="flex min-w-0 items-center gap-1 tabular-nums">
               {windows.map((entry, index) => (
-                <span
-                  key={entry.key}
-                  className="inline-flex items-center gap-1"
-                >
-                  {index > 0 ? (
-                    <span className="text-content/25">·</span>
-                  ) : null}
+                <span key={entry.key} className="inline-flex items-center gap-1">
+                  {index > 0 ? <span className="text-content/25">·</span> : null}
                   <span>
                     {formatUsagePercent(
                       showRemaining
@@ -406,9 +362,7 @@ export function UsageProviderChip({
                     </p>
                   ) : null}
                   {canManageAccounts ? (
-                    <div
-                      className="pointer-events-none relative mt-1 -ml-1 inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 text-[10px] text-content/55"
-                    >
+                    <div className="pointer-events-none relative mt-1 -ml-1 inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 text-[10px] text-content/55">
                       {/* Keep account switching separate from email revelation. */}
                       <button
                         type="button"
@@ -418,30 +372,20 @@ export function UsageProviderChip({
                         })}
                         onClick={() => setAccountView("accounts")}
                       />
-                      <span className="max-w-[60%] shrink-0 truncate">
-                        {activeAccountLabel}
-                      </span>
+                      <span className="max-w-[60%] shrink-0 truncate">{activeAccountLabel}</span>
                       <ProviderAccountSubtitle
                         key={activeAccount && identityKey(activeAccount)}
                         identity={activeIdentity}
                         fallback={claudeAuthLabel(limits.claudeAuthMethod, t)}
                         className="text-content/35"
                       />
-                      <ChevronRight
-                        className="size-2.5 shrink-0"
-                        strokeWidth={1.75}
-                        aria-hidden
-                      />
+                      <ChevronRight className="size-2.5 shrink-0" strokeWidth={1.75} aria-hidden />
                     </div>
                   ) : null}
                 </div>
                 {limits.status === "fetching" ? (
                   <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-content/40">
-                    <RefreshCw
-                      className="size-2.5 animate-spin"
-                      strokeWidth={1.75}
-                      aria-hidden
-                    />
+                    <RefreshCw className="size-2.5 animate-spin" strokeWidth={1.75} aria-hidden />
                     {t("shell.usageChip.updating")}
                   </span>
                 ) : null}
@@ -456,14 +400,22 @@ export function UsageProviderChip({
               {limits.groups?.length ? (
                 <div className="flex flex-col gap-2.5">
                   {limits.groups.map((group, index) => (
-                    <section key={`${index}:${group.name}`}>
+                    <section
+                      key={`${
+                        // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+                        index
+                      }:${group.name}`}
+                    >
                       <h3 className="px-1 pb-1 text-[11px] font-medium text-content/65">
                         {group.name}
                       </h3>
                       <div className="flex flex-col gap-1.5">
                         {group.windows.map((entry, windowIndex) => (
                           <UsageWindowCard
-                            key={`${windowIndex}:${entry.key}`}
+                            key={`${
+                              // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+                              windowIndex
+                            }:${entry.key}`}
                             kind={entry.key === "other" ? "session" : entry.key}
                             title={entry.title ?? undefined}
                             window={entry.window}
@@ -562,14 +514,8 @@ function AccountSwitchRow({
         onClick={onClick}
       >
         <span className="min-w-0 flex-1 truncate">{accountLabel}</span>
-        <span className="text-[10px] text-content/40">
-          {t("shell.usageChip.switch")}
-        </span>
-        <ChevronRight
-          className="size-3 shrink-0 text-content/35"
-          strokeWidth={1.75}
-          aria-hidden
-        />
+        <span className="text-[10px] text-content/40">{t("shell.usageChip.switch")}</span>
+        <ChevronRight className="size-3 shrink-0 text-content/35" strokeWidth={1.75} aria-hidden />
       </button>
     </div>
   );
@@ -618,6 +564,7 @@ function ProviderAccountPicker({
       <p className="mt-1 px-1 text-[10px] leading-4 text-content/40">
         {t("shell.usageChip.accountsIntro")}
       </p>
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div
         className="mt-2 flex flex-col gap-1"
         role="group"
@@ -668,10 +615,7 @@ function ProviderAccountPicker({
                     // Without meters, a long "unknown" reason truncates.
                     className={meters.length > 0 ? "shrink-0" : "min-w-0"}
                   >
-                    <AccountStatusLabel
-                      status={accountStatus(usage, now, t)}
-                      className="min-w-0"
-                    />
+                    <AccountStatusLabel status={accountStatus(usage, now, t)} className="min-w-0" />
                   </span>
                   {meters.length > 0 ? (
                     <span className="flex min-w-0 flex-1 gap-2.5">
@@ -690,11 +634,7 @@ function ProviderAccountPicker({
                 </span>
               </span>
               {selected ? (
-                <Check
-                  className="size-3.5 shrink-0 text-accent"
-                  strokeWidth={1.9}
-                  aria-hidden
-                />
+                <Check className="size-3.5 shrink-0 text-accent" strokeWidth={1.9} aria-hidden />
               ) : null}
             </div>
           );
@@ -747,10 +687,7 @@ function SwitchSuggestion({
         </p>
         <p className="mt-0.5 flex min-w-0 items-center gap-2 text-[11px]">
           <span className="min-w-0 truncate font-medium">{account.label}</span>
-          <AccountStatusLabel
-            status={accountStatus(limits, now, t)}
-            className="text-[10px]"
-          />
+          <AccountStatusLabel status={accountStatus(limits, now, t)} className="text-[10px]" />
         </p>
       </div>
       <button
@@ -789,11 +726,7 @@ function AddProviderAccount({
       await onAdd(label);
       onComplete();
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : tNow("shell.usageChip.addAccountFailed"),
-      );
+      setError(caught instanceof Error ? caught.message : tNow("shell.usageChip.addAccountFailed"));
       setRunning(false);
     }
   };
@@ -820,6 +753,7 @@ function AddProviderAccount({
       <label className="mt-3 block text-[10px] font-medium text-content/55">
         {t("shell.usageChip.accountName")}
         <input
+          // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
           autoFocus
           type="text"
           maxLength={48}
@@ -835,12 +769,8 @@ function AddProviderAccount({
         className="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-content px-3 text-[11px] font-medium text-background-base hover:bg-content/85 disabled:cursor-default disabled:opacity-45"
         disabled={running || !label.trim()}
       >
-        {running ? (
-          <RefreshCw className="size-3.5 animate-spin" aria-hidden />
-        ) : null}
-        {running
-          ? t("shell.usageChip.waitingBrowser")
-          : t("shell.usageChip.signInAndAdd")}
+        {running ? <RefreshCw className="size-3.5 animate-spin" aria-hidden /> : null}
+        {running ? t("shell.usageChip.waitingBrowser") : t("shell.usageChip.signInAndAdd")}
       </button>
       {error ? (
         <p className="mt-2 text-[10px] leading-4 text-red-500" role="status">
@@ -853,13 +783,9 @@ function AddProviderAccount({
 
 function usageWindows(limits: ProviderRateLimits): UsageWindowEntry[] {
   return [
-    limits.session
-      ? ({ key: "session", window: limits.session } as const)
-      : null,
+    limits.session ? ({ key: "session", window: limits.session } as const) : null,
     limits.weekly ? ({ key: "weekly", window: limits.weekly } as const) : null,
-    limits.monthly
-      ? ({ key: "monthly", window: limits.monthly } as const)
-      : null,
+    limits.monthly ? ({ key: "monthly", window: limits.monthly } as const) : null,
   ].filter((entry): entry is UsageWindowEntry => entry != null);
 }
 
@@ -885,34 +811,29 @@ function UsageWindowCard({
     (kind === "session" && window.windowMinutes === DAILY_WINDOW_MINUTES
       ? t("shell.usageChip.limitDaily")
       : kind === "session"
-      ? t("shell.usageChip.limitFiveHour")
-      : kind === "weekly"
-        ? t("shell.usageChip.limitWeekly")
-        : kind === "monthly"
-          ? t("shell.usageChip.limitMonthly")
-          : t("shell.usageChip.limitWindow", {
-              window: formatWindowLabel(window.windowMinutes),
-            }));
+        ? t("shell.usageChip.limitFiveHour")
+        : kind === "weekly"
+          ? t("shell.usageChip.limitWeekly")
+          : kind === "monthly"
+            ? t("shell.usageChip.limitMonthly")
+            : t("shell.usageChip.limitWindow", {
+                window: formatWindowLabel(window.windowMinutes),
+              }));
   return (
     <section className="rounded-lg bg-content/[0.045] px-3 py-2.5 ring-1 ring-inset ring-content/[0.06]">
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-[11px] font-medium text-content/65">{title}</h3>
         <span className="shrink-0 text-[11px] font-medium tabular-nums">
-          {t(
-            showRemaining
-              ? "shell.usageChip.percentRemaining"
-              : "shell.usageChip.percentUsed",
-            { percent: formatUsagePercent(shown) },
-          )}
+          {t(showRemaining ? "shell.usageChip.percentRemaining" : "shell.usageChip.percentUsed", {
+            percent: formatUsagePercent(shown),
+          })}
         </span>
       </div>
       <div
         className="mt-2 h-1.5 overflow-hidden rounded-full bg-content/10"
         role="progressbar"
         aria-label={t(
-          showRemaining
-            ? "shell.usageChip.meterAriaRemaining"
-            : "shell.usageChip.meterAriaUsed",
+          showRemaining ? "shell.usageChip.meterAriaRemaining" : "shell.usageChip.meterAriaUsed",
           { title },
         )}
         aria-valuemin={0}
@@ -926,20 +847,13 @@ function UsageWindowCard({
       </div>
       <div className="mt-1.5 flex items-center justify-between gap-3 text-[10px] leading-4 text-content/40">
         <span className="tabular-nums">
-          {t(
-            showRemaining
-              ? "shell.usageChip.percentUsed"
-              : "shell.usageChip.percentRemaining",
-            { percent: formatUsagePercent(showRemaining ? pct : remaining) },
-          )}
+          {t(showRemaining ? "shell.usageChip.percentUsed" : "shell.usageChip.percentRemaining", {
+            percent: formatUsagePercent(showRemaining ? pct : remaining),
+          })}
         </span>
         <span
           className="truncate text-right tabular-nums"
-          title={
-            window.resetsAt == null
-              ? undefined
-              : new Date(window.resetsAt).toLocaleString()
-          }
+          title={window.resetsAt == null ? undefined : new Date(window.resetsAt).toLocaleString()}
         >
           {window.resetsAt != null
             ? formatResetCountdown(window.resetsAt - now, t)
@@ -998,9 +912,7 @@ function BankedResets({
       <div className="relative min-h-[78px] overflow-hidden rounded-lg bg-content/[0.04] px-3 py-3 pr-[84px] ring-1 ring-inset ring-content/[0.06]">
         <div className="relative z-10 min-w-0">
           <div className="flex items-center gap-1.5">
-            <h3 className="text-[11px] font-medium">
-              {t("shell.usageChip.bankedResets")}
-            </h3>
+            <h3 className="text-[11px] font-medium">{t("shell.usageChip.bankedResets")}</h3>
             <span className="rounded-full bg-content/[0.07] px-1.5 py-px text-[9px] font-medium tabular-nums text-content/65 ring-1 ring-inset ring-content/[0.07]">
               {count}
             </span>
@@ -1011,13 +923,10 @@ function BankedResets({
               : t("shell.usageChip.resetsAvailable.other", { count })}
           </p>
         </div>
-        <BankedResetMascot
-          project={mascotProject}
-          name={mascotName}
-          color={mascotColor}
-        />
+        <BankedResetMascot project={mascotProject} name={mascotName} color={mascotColor} />
       </div>
 
+      {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
       <div
         className="mt-2 max-h-56 overflow-y-auto overscroll-contain"
         aria-label={t("shell.usageChip.availableBankedAria")}
@@ -1072,19 +981,13 @@ function BankedResetMascot({
       <span className="reset-mascot-spark reset-mascot-spark-a" />
       <span className="reset-mascot-spark reset-mascot-spark-b" />
       <svg
+        aria-hidden="true"
         className="reset-mascot-sprite"
         viewBox="0 0 8 8"
         shapeRendering="crispEdges"
       >
         <defs>
-          <mask
-            id={maskId}
-            maskUnits="userSpaceOnUse"
-            x="0"
-            y="0"
-            width="8"
-            height="8"
-          >
+          <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="8" height="8">
             <rect width="8" height="8" fill="black" />
             <path d={spritePath} fill="white" />
             <g fill="black">
@@ -1142,21 +1045,16 @@ function BankedResetRow({
   return (
     <article className="rounded-lg bg-content/[0.04] px-2.5 py-2 ring-1 ring-inset ring-content/[0.06]">
       <h4 className="text-[10px] font-medium leading-4 text-content/70">
-        {credit?.title ??
-          t("shell.usageChip.bankedResetFallback", { number: index + 1 })}
+        {credit?.title ?? t("shell.usageChip.bankedResetFallback", { number: index + 1 })}
       </h4>
       {credit?.description ? (
-        <p className="mt-0.5 text-[10px] leading-4 text-content/45">
-          {credit.description}
-        </p>
+        <p className="mt-0.5 text-[10px] leading-4 text-content/45">{credit.description}</p>
       ) : null}
       <div className="mt-1.5 flex min-h-6 items-center justify-between gap-2">
         <p
           className="min-w-0 truncate text-[10px] tabular-nums text-content/40"
           title={
-            credit?.expiresAt == null
-              ? undefined
-              : new Date(credit.expiresAt).toLocaleString()
+            credit?.expiresAt == null ? undefined : new Date(credit.expiresAt).toLocaleString()
           }
         >
           {credit?.expiresAt == null
@@ -1169,19 +1067,13 @@ function BankedResetRow({
         </p>
         {action === "using" ? (
           <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] text-content/45">
-            <RefreshCw
-              className="size-3 animate-spin"
-              strokeWidth={1.75}
-              aria-hidden
-            />
+            <RefreshCw className="size-3 animate-spin" strokeWidth={1.75} aria-hidden />
             {t("shell.usageChip.applying")}
           </span>
         ) : isResetOutcome(action) || action === "error" ? (
           <span
             className={`shrink-0 text-[10px] ${
-              action === "reset"
-                ? "text-emerald-700 dark:text-emerald-300"
-                : "text-content/50"
+              action === "reset" ? "text-emerald-700 dark:text-emerald-300" : "text-content/50"
             }`}
             role="status"
           >
@@ -1225,13 +1117,7 @@ function BankedResetRow({
   );
 }
 
-function EmptyUsageState({
-  limits,
-  loading,
-}: {
-  limits: ProviderRateLimits;
-  loading: boolean;
-}) {
+function EmptyUsageState({ limits, loading }: { limits: ProviderRateLimits; loading: boolean }) {
   const t = useT();
   return (
     <div className="rounded-lg bg-content/[0.04] px-3 py-4 text-center ring-1 ring-inset ring-content/[0.06]">
@@ -1266,37 +1152,24 @@ export function needsProviderLogin(limits: ProviderRateLimits): boolean {
   );
 }
 
-function updatedLabel(
-  limits: ProviderRateLimits,
-  now: number,
-  t: TFunction,
-): string {
+function updatedLabel(limits: ProviderRateLimits, now: number, t: TFunction): string {
   if (limits.updatedAt <= 0) return t("shell.usageChip.rateLimitDetails");
-  const elapsedMinutes = Math.max(
-    0,
-    Math.floor((now - limits.updatedAt) / 60_000),
-  );
+  const elapsedMinutes = Math.max(0, Math.floor((now - limits.updatedAt) / 60_000));
   if (elapsedMinutes === 0) return t("shell.usageChip.updatedJustNow");
-  if (elapsedMinutes < 60)
-    return t("shell.usageChip.updatedMinutes", { minutes: elapsedMinutes });
+  if (elapsedMinutes < 60) return t("shell.usageChip.updatedMinutes", { minutes: elapsedMinutes });
   return t("shell.usageChip.updatedHours", {
     hours: Math.floor(elapsedMinutes / 60),
   });
 }
 
-function resetOutcomeLabel(
-  outcome: CodexRateLimitResetOutcome,
-  t: TFunction,
-): string {
+function resetOutcomeLabel(outcome: CodexRateLimitResetOutcome, t: TFunction): string {
   if (outcome === "reset") return t("shell.usageChip.resetUsed");
   if (outcome === "nothingToReset") return t("shell.usageChip.resetNothing");
   if (outcome === "noCredit") return t("shell.usageChip.resetNoCredit");
   return t("shell.usageChip.resetAlreadyUsed");
 }
 
-function isResetOutcome(
-  value: ResetActionState,
-): value is CodexRateLimitResetOutcome {
+function isResetOutcome(value: ResetActionState): value is CodexRateLimitResetOutcome {
   return (
     value === "reset" ||
     value === "nothingToReset" ||
@@ -1309,8 +1182,7 @@ function emptyUsageLabel(limits: ProviderRateLimits, t: TFunction): string {
   if (limits.claudeAuthMethod) return claudeAuthLabel(limits.claudeAuthMethod, t) ?? "—";
   if (limits.status !== "error") return "—";
   const text = limits.error?.toLowerCase() ?? "";
-  if (text.includes("expired") || text.includes("sign-in"))
-    return t("shell.usageChip.expired");
+  if (text.includes("expired") || text.includes("sign-in")) return t("shell.usageChip.expired");
   return "—";
 }
 
@@ -1318,10 +1190,7 @@ function MiniBar({ usedPct }: { usedPct: number }) {
   const showRemaining = useShowRemainingUsage();
   const pct = clampUsedPercent(usedPct);
   return (
-    <span
-      className="h-1 w-8 shrink-0 overflow-hidden rounded-full bg-content/10"
-      aria-hidden
-    >
+    <span className="h-1 w-8 shrink-0 overflow-hidden rounded-full bg-content/10" aria-hidden>
       <span
         className={`block h-full rounded-full ${barClass(pct)}`}
         style={{ width: `${showRemaining ? 100 - pct : pct}%` }}

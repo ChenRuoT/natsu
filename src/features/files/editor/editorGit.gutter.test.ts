@@ -1,10 +1,6 @@
 // @vitest-environment happy-dom
 import { foldGutter } from "@codemirror/language";
-import {
-  EditorState,
-  type StateEffect,
-  type TransactionSpec,
-} from "@codemirror/state";
+import { EditorState, type StateEffect, type TransactionSpec } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { editorGit, setGitOriginal, stateWithGitOriginal } from "./editorGit";
@@ -25,24 +21,11 @@ function mount(doc: string, original: string) {
 
 describe("git decorations", () => {
   it("marks every removed and added line with a glyph, not only color", () => {
-    const dom = mount(
-      "alpha\nBETA\nepsilon\n",
-      "alpha\nbeta\ngamma\ndelta\nepsilon\n",
-    );
+    const dom = mount("alpha\nBETA\nepsilon\n", "alpha\nbeta\ngamma\ndelta\nepsilon\n");
 
-    const deleted = [
-      ...dom.querySelectorAll<HTMLElement>(".cm-gitDeletedLine"),
-    ];
-    expect(deleted.map((line) => line.textContent)).toEqual([
-      "beta",
-      "gamma",
-      "delta",
-    ]);
-    expect(deleted.map((line) => line.dataset.oldLine)).toEqual([
-      "2",
-      "3",
-      "4",
-    ]);
+    const deleted = [...dom.querySelectorAll<HTMLElement>(".cm-gitDeletedLine")];
+    expect(deleted.map((line) => line.textContent)).toEqual(["beta", "gamma", "delta"]);
+    expect(deleted.map((line) => line.dataset.oldLine)).toEqual(["2", "3", "4"]);
 
     const delMarks = [...dom.querySelectorAll(".cm-gitGutter .cm-gitDel")];
     expect(delMarks.map((mark) => mark.textContent)).toEqual(["−", "−", "−"]);
@@ -74,31 +57,21 @@ describe("git decorations", () => {
     ]);
 
     const numbers = dom.querySelector(".cm-lineNumbers")!;
-    expect(
-      [...numbers.querySelectorAll(".cm-gitDelRow")].map(
-        (el) => el.textContent,
-      ),
-    ).toEqual(["2", "3"]);
-    expect(
-      [...numbers.querySelectorAll(".cm-gitAddRow")].map(
-        (el) => el.textContent,
-      ),
-    ).toEqual(["2"]);
-    expect(
-      dom.querySelectorAll(".cm-gitGutter .cm-gitAddRow .cm-gitAdd"),
-    ).toHaveLength(1);
-    expect(
-      dom.querySelectorAll(".cm-gitGutter .cm-gitDelRow .cm-gitDel"),
-    ).toHaveLength(2);
+    expect([...numbers.querySelectorAll(".cm-gitDelRow")].map((el) => el.textContent)).toEqual([
+      "2",
+      "3",
+    ]);
+    expect([...numbers.querySelectorAll(".cm-gitAddRow")].map((el) => el.textContent)).toEqual([
+      "2",
+    ]);
+    expect(dom.querySelectorAll(".cm-gitGutter .cm-gitAddRow .cm-gitAdd")).toHaveLength(1);
+    expect(dom.querySelectorAll(".cm-gitGutter .cm-gitDelRow .cm-gitDel")).toHaveLength(2);
   });
 });
 
 describe("change overview", () => {
   it("scrolls to a clicked tick's change, not the line under the pointer", async () => {
-    const dom = mount(
-      "alpha\nbeta\nGAMMA\ndelta\n",
-      "alpha\nbeta\ngamma\ndelta\n",
-    );
+    const dom = mount("alpha\nbeta\nGAMMA\ndelta\n", "alpha\nbeta\ngamma\ndelta\n");
     const editor = view!;
     await new Promise((resolve) => requestAnimationFrame(resolve));
     const tick = dom.querySelector<HTMLElement>(".cm-gitOverviewTick");
@@ -109,9 +82,7 @@ describe("change overview", () => {
     const rail = dom.querySelector<HTMLElement>(".cm-gitOverview")!;
     rail.getBoundingClientRect = () => new DOMRect(0, 0, 18, 100);
     const dispatch = vi.spyOn(editor, "dispatch");
-    tick!.dispatchEvent(
-      new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 99 }),
-    );
+    tick!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 99 }));
     // Dragging on from the tick follows the pointer down the rail.
     window.dispatchEvent(new MouseEvent("mousemove", { clientY: 99 }));
     window.dispatchEvent(new MouseEvent("mouseup"));

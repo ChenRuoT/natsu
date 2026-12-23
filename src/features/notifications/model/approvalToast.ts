@@ -12,9 +12,7 @@ export type PendingApprovalNotice = {
 };
 
 /** Latest undecided approval or clarifying question in a session, if any. */
-export function pendingApprovalForSession(
-  session: Session,
-): PendingApprovalNotice | null {
+export function pendingApprovalForSession(session: Session): PendingApprovalNotice | null {
   if (session.pendingQuestion) {
     return {
       sessionId: session.id,
@@ -67,14 +65,7 @@ export function hiddenApprovalNotices(
     if (session.orchestrationLeadId) continue;
     const pending = pendingApprovalForSession(session);
     if (!pending) continue;
-    if (
-      isSessionConversationFocused(
-        session.id,
-        activeTabId,
-        tabs,
-        composerFocused,
-      )
-    ) {
+    if (isSessionConversationFocused(session.id, activeTabId, tabs, composerFocused)) {
       continue;
     }
     notices.push({ ...pending, session });

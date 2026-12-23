@@ -43,11 +43,7 @@ export function latestTurnNeedsHarnessLogin(
   for (let index = blocks.length - 1; index >= 0; index -= 1) {
     const block = blocks[index];
     if (!block || block.role === "user") return false;
-    if (
-      block.role === "system" &&
-      block.notice === "error" &&
-      isHarnessAuthError(block.text)
-    ) {
+    if (block.role === "system" && block.notice === "error" && isHarnessAuthError(block.text)) {
       return true;
     }
   }

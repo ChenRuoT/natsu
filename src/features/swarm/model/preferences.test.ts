@@ -1,9 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  resetHarnessModelOverlays,
-  setHarnessModels,
-} from "../../sessions/model/models";
+import { resetHarnessModelOverlays, setHarnessModels } from "../../sessions/model/models";
 import {
   loadSwarmModelPreferences,
   parseSwarmModelPreferences,
@@ -175,9 +172,7 @@ describe("Swarm model preferences", () => {
       },
     });
 
-    const snapshot = resolveSwarmPreferences(loadSwarmModelPreferences(), [
-      choices[0],
-    ]);
+    const snapshot = resolveSwarmPreferences(loadSwarmModelPreferences(), [choices[0]]);
     expect(snapshot).toEqual({
       kinds: {
         decide: {
@@ -197,9 +192,7 @@ describe("Swarm model preferences", () => {
   });
 
   it("builds snapshots for empty, mixed, and unavailable-only preferences", () => {
-    expect(
-      resolveSwarmPreferences({ version: 1, kinds: {} }, choices),
-    ).toBeUndefined();
+    expect(resolveSwarmPreferences({ version: 1, kinds: {} }, choices)).toBeUndefined();
 
     expect(
       resolveSwarmPreferences(

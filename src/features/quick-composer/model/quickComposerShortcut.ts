@@ -3,10 +3,7 @@ import { IS_MAC } from "../../../platform/tauri/platform";
 /** The same spelling is accepted by tauri-plugin-global-shortcut. */
 export const QUICK_COMPOSER_DEFAULT_SHORTCUT = "Command+Shift+Space";
 
-type Modifiers = Pick<
-  KeyboardEvent,
-  "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
->;
+type Modifiers = Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
 const SYMBOLS: Record<string, string> = {
   Space: "Space",
@@ -57,9 +54,7 @@ export function isShortcut(value: string): boolean {
     parts.length > 0 &&
     parts.length <= 4 &&
     new Set(parts).size === parts.length &&
-    parts.every((part) =>
-      ["Command", "Control", "Option", "Shift"].includes(part),
-    )
+    parts.every((part) => ["Command", "Control", "Option", "Shift"].includes(part))
   );
 }
 
@@ -81,9 +76,7 @@ export function canonicalShortcut(value: string): string | null {
   if (!isShortcut(value)) return null;
   const parts = value.split("+");
   const code = parts.pop() as string;
-  return [...MODIFIER_ORDER.filter((part) => parts.includes(part)), code].join(
-    "+",
-  );
+  return [...MODIFIER_ORDER.filter((part) => parts.includes(part)), code].join("+");
 }
 
 export function shortcutFromKeyEvent(
@@ -153,10 +146,7 @@ export function quickComposerShortcutLabel(value: string): string {
     ? { Command: "⌘", Control: "⌃", Option: "⌥", Shift: "⇧" }
     : { Command: "Win+", Control: "Ctrl+", Option: "Alt+", Shift: "Shift+" };
   return (
-    parts
-      .map(
-        (part) => modifiers[part as "Command" | "Control" | "Option" | "Shift"],
-      )
-      .join("") + codeLabel(code)
+    parts.map((part) => modifiers[part as "Command" | "Control" | "Option" | "Shift"]).join("") +
+    codeLabel(code)
   );
 }

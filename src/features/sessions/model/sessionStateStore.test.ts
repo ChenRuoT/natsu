@@ -24,15 +24,13 @@ it("publishes tokens to the visible session without rendering the shell or hidde
   let select!: (index: number) => void;
   const host = document.createElement("div");
   const root = createRoot(host);
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Pane({ index, visible }: { index: number; visible: boolean }) {
     const session = useSessionSnapshot(fallbacks[index], visible);
     renders[index]++;
-    return createElement(
-      "p",
-      { "data-busy": String(session.busy) },
-      session.blocks.at(-1)?.text,
-    );
+    return createElement("p", { "data-busy": String(session.busy) }, session.blocks.at(-1)?.text);
   }
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Workspace() {
     const state = useWorkspaceSessionState(() => initial);
     store = state.store;
@@ -54,9 +52,7 @@ it("publishes tokens to the visible session without rendering the shell or hidde
       store.update(
         (sessions) =>
           sessions.map((session) =>
-            applyHarnessEvents(session, [
-              { type: "message.delta", text: `chunk${n} ` },
-            ]),
+            applyHarnessEvents(session, [{ type: "message.delta", text: `chunk${n} ` }]),
           ),
         true,
       ),
@@ -77,9 +73,7 @@ it("publishes tokens to the visible session without rendering the shell or hidde
     store.update(
       (sessions) =>
         sessions.map((session) =>
-          applyHarnessEvents(session, [
-            { type: "message.delta", text: "latest" },
-          ]),
+          applyHarnessEvents(session, [{ type: "message.delta", text: "latest" }]),
         ),
       true,
     ),
@@ -103,12 +97,8 @@ it("publishes tokens to the visible session without rendering the shell or hidde
 it("keeps edits and synchronous runtime updates ordered around token batches", () => {
   const store = new SessionStateStore([newSession("claude", "/repo")]);
   const observed: string[] = [];
-  const stop = store.observe(() =>
-    observed.push(store.snapshot()[0].blocks.at(-1)?.text ?? ""),
-  );
-  store.setState((sessions) =>
-    sessions.map((session) => ({ ...session, title: "Edited" })),
-  );
+  const stop = store.observe(() => observed.push(store.snapshot()[0].blocks.at(-1)?.text ?? ""));
+  store.setState((sessions) => sessions.map((session) => ({ ...session, title: "Edited" })));
   updateSessionState(store.ref, store.setState, (sessions) =>
     sessions.map((session) => ({ ...session, providerAccountId: "work" })),
   );

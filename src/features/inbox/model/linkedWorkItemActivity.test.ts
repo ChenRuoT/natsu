@@ -75,48 +75,27 @@ const thread: GithubWorkItemThread = {
 
 describe("linked work item activity card", () => {
   it("only includes activity newer than the prior read baseline", () => {
-    const card = completeLinkedWorkItemUpdateCard(
-      pendingLinkedWorkItemUpdateCard(update),
-      thread,
-    );
+    const card = completeLinkedWorkItemUpdateCard(pendingLinkedWorkItemUpdateCard(update), thread);
 
     expect(card.counts).toEqual({ comments: 0, reviews: 1, commits: 1 });
-    expect(card.entries.map((entry) => entry.id)).toEqual([
-      "review",
-      "abcdef123456",
-    ]);
-    expect(linkedWorkItemUpdateSummary(card)).toBe(
-      "1 new commit · 1 new review",
-    );
+    expect(card.entries.map((entry) => entry.id)).toEqual(["review", "abcdef123456"]);
+    expect(linkedWorkItemUpdateSummary(card)).toBe("1 new commit · 1 new review");
   });
 
   it("builds an explicit agent action from the update details", () => {
-    const card = completeLinkedWorkItemUpdateCard(
-      pendingLinkedWorkItemUpdateCard(update),
-      thread,
-    );
+    const card = completeLinkedWorkItemUpdateCard(pendingLinkedWorkItemUpdateCard(update), thread);
     const message = linkedWorkItemActivityPrompt(card);
 
     expect(message).toContain("Address the new feedback");
-    expect(message).toContain(
-      "The linked GitHub pull request has new activity",
-    );
+    expect(message).toContain("The linked GitHub pull request has new activity");
     expect(message).toContain("review by @maya: Requested changes");
     expect(message).toContain("commit by @nik: Handle linked activity");
   });
 
   it("recognizes terminal issue and pull request states", () => {
-    expect(
-      linkedWorkItemTerminalState({ kind: "issue", state: "CLOSED" }),
-    ).toBe("issue_closed");
-    expect(linkedWorkItemTerminalState({ kind: "pr", state: "merged" })).toBe(
-      "pr_merged",
-    );
-    expect(linkedWorkItemTerminalState({ kind: "pr", state: "closed" })).toBe(
-      "pr_closed",
-    );
-    expect(linkedWorkItemTerminalState({ kind: "issue", state: "open" })).toBe(
-      undefined,
-    );
+    expect(linkedWorkItemTerminalState({ kind: "issue", state: "CLOSED" })).toBe("issue_closed");
+    expect(linkedWorkItemTerminalState({ kind: "pr", state: "merged" })).toBe("pr_merged");
+    expect(linkedWorkItemTerminalState({ kind: "pr", state: "closed" })).toBe("pr_closed");
+    expect(linkedWorkItemTerminalState({ kind: "issue", state: "open" })).toBe(undefined);
   });
 });

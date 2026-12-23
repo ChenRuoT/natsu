@@ -9,10 +9,7 @@ import {
 } from "react";
 import { useT } from "../../../shared/i18n/i18n";
 import { HARNESS_TITLE, type Block } from "../../sessions/model/session";
-import type {
-  OrchestrationChoice,
-  ProposedTask,
-} from "../model/orchestrationPlan";
+import type { OrchestrationChoice, ProposedTask } from "../model/orchestrationPlan";
 import { orchestrator } from "../model/orchestration";
 import { resizeComposer } from "../../sessions/model/composerResize";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
@@ -51,10 +48,7 @@ export function AssignmentModel({
     modelSettings?: Record<string, string>;
   };
   choices: OrchestrationChoice[];
-  onChange(
-    choice: OrchestrationChoice,
-    modelSettings: Record<string, string>,
-  ): void;
+  onChange(choice: OrchestrationChoice, modelSettings: Record<string, string>): void;
   placeholder?: string;
   disabled?: boolean;
 }) {
@@ -72,10 +66,7 @@ export function AssignmentModel({
     modelsFor(choice.harness).find((entry) => entry.id === choice.model);
   const selected =
     task.harness && task.model
-      ? choices.find(
-          (choice) =>
-            choice.harness === task.harness && choice.model === task.model,
-        )
+      ? choices.find((choice) => choice.harness === task.harness && choice.model === task.model)
       : undefined;
   const matches = choices.filter((choice) =>
     `${choice.name} ${choice.model} ${HARNESS_TITLE[choice.harness]}`
@@ -108,9 +99,7 @@ export function AssignmentModel({
   useEffect(() => {
     if (!open) return;
     search.current?.focus({ preventScroll: true });
-    const frame = requestAnimationFrame(() =>
-      search.current?.focus({ preventScroll: true }),
-    );
+    const frame = requestAnimationFrame(() => search.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [open]);
   useEffect(() => {
@@ -121,15 +110,10 @@ export function AssignmentModel({
       setEffortActive(0);
       return;
     }
-    const index = effort.options.findIndex(
-      (option) => option.value === selectedEffortValue,
-    );
+    const index = effort.options.findIndex((option) => option.value === selectedEffortValue);
     setEffortActive(index >= 0 ? index : 0);
   }, [effort, selectedEffortValue]);
-  const pick = (
-    choice: OrchestrationChoice,
-    modelSettings: Record<string, string>,
-  ) => {
+  const pick = (choice: OrchestrationChoice, modelSettings: Record<string, string>) => {
     onChange(choice, modelSettings);
     setOpen(false);
     setInEffort(false);
@@ -162,16 +146,13 @@ export function AssignmentModel({
       if (inEffort && effort?.options.length) {
         const direction = event.key === "ArrowDown" ? 1 : -1;
         setEffortActive(
-          (index) =>
-            (index + direction + effort.options.length) % effort.options.length,
+          (index) => (index + direction + effort.options.length) % effort.options.length,
         );
         return;
       }
       if (!matches.length) return;
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((index) =>
-        Math.min(matches.length - 1, Math.max(0, index + step)),
-      );
+      setActive((index) => Math.min(matches.length - 1, Math.max(0, index + step)));
       return;
     }
     if (event.key === "ArrowRight") {
@@ -191,8 +172,7 @@ export function AssignmentModel({
       event.stopPropagation();
       if (inEffort) {
         const option = effort?.options[effortActive];
-        if (activeChoice && option)
-          pick(activeChoice, settingsFor(activeChoice, option.value));
+        if (activeChoice && option) pick(activeChoice, settingsFor(activeChoice, option.value));
         return;
       }
       if (activeChoice) openEffortOrPick(activeChoice);
@@ -273,23 +253,20 @@ export function AssignmentModel({
             className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1"
           >
             {matches.map((choice, index) => (
+              // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
               <button
                 key={`${choice.harness}:${choice.model}`}
                 ref={index === active ? setActiveRow : undefined}
                 type="button"
                 role="option"
                 aria-selected={choice === selected}
-                aria-haspopup={
-                  effortForChoice(choice)?.options.length ? "menu" : undefined
-                }
+                aria-haspopup={effortForChoice(choice)?.options.length ? "menu" : undefined}
                 aria-expanded={index === active && inEffort}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => {
                   setActive(index);
                   const model = modelForChoice(choice);
-                  setInEffort(
-                    Boolean(model && modelEffortSetting(model)?.options.length),
-                  );
+                  setInEffort(Boolean(model && modelEffortSetting(model)?.options.length));
                 }}
                 onClick={() => {
                   setActive(index);
@@ -299,10 +276,7 @@ export function AssignmentModel({
                   index === active ? "bg-selection" : ""
                 }`}
               >
-                <HarnessIcon
-                  harness={choice.harness}
-                  className="size-4 shrink-0"
-                />
+                <HarnessIcon harness={choice.harness} className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] leading-tight text-content">
                     {choice.name}
@@ -312,16 +286,10 @@ export function AssignmentModel({
                   </span>
                 </span>
                 {choice === selected && (
-                  <Check
-                    className="size-3.5 shrink-0 text-content/55"
-                    strokeWidth={2}
-                  />
+                  <Check className="size-3.5 shrink-0 text-content/55" strokeWidth={2} />
                 )}
                 {effortForChoice(choice)?.options.length ? (
-                  <ChevronRight
-                    className="size-3.5 shrink-0 text-content/40"
-                    strokeWidth={1.75}
-                  />
+                  <ChevronRight className="size-3.5 shrink-0 text-content/40" strokeWidth={1.75} />
                 ) : null}
               </button>
             ))}
@@ -365,19 +333,14 @@ export function AssignmentModel({
                 aria-checked={selectedOption}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setEffortActive(index)}
-                onClick={() =>
-                  pick(activeChoice, settingsFor(activeChoice, option.value))
-                }
+                onClick={() => pick(activeChoice, settingsFor(activeChoice, option.value))}
                 className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] text-content ${
                   highlighted ? "bg-selection" : "hover:bg-content/5"
                 }`}
               >
                 <span className="min-w-0 flex-1 truncate">{option.label}</span>
                 {selectedOption ? (
-                  <Check
-                    className="size-3.5 shrink-0 text-content/50"
-                    strokeWidth={2}
-                  />
+                  <Check className="size-3.5 shrink-0 text-content/50" strokeWidth={2} />
                 ) : null}
               </button>
             );
@@ -464,13 +427,7 @@ export function InstructionsField({
   );
 }
 
-export function OrchestrationPreview({
-  block,
-  busy,
-}: {
-  block: Block;
-  busy?: boolean;
-}) {
+export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boolean }) {
   const actions = useContext(OrchestrationActions);
   const t = useT();
   const runs = useSyncExternalStore(
@@ -480,8 +437,7 @@ export function OrchestrationPreview({
   );
   const proposal = block.orchestration!;
   const run = runs.find(
-    (entry) =>
-      entry.leadId === proposal.leadId && entry.proposalId === block.id,
+    (entry) => entry.leadId === proposal.leadId && entry.proposalId === block.id,
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -493,8 +449,7 @@ export function OrchestrationPreview({
         .hydrate(proposal.leadId)
         .catch((reason: unknown) => setError(String(reason)));
   }, [actions, proposal.leadId]);
-  const editable =
-    proposal.status === "ready" && !run && !pending && !busy && !!actions;
+  const editable = proposal.status === "ready" && !run && !pending && !busy && !!actions;
   const planning = proposal.status === "planning";
   const starting = pending || proposal.status === "starting";
   const visible = showAll ? proposal.tasks : proposal.tasks.slice(0, 3);
@@ -513,9 +468,7 @@ export function OrchestrationPreview({
     setError(undefined);
     actions?.update(proposal.leadId, block.id, {
       ...proposal,
-      tasks: proposal.tasks.map((task) =>
-        task.id === id ? { ...task, ...patch } : task,
-      ),
+      tasks: proposal.tasks.map((task) => (task.id === id ? { ...task, ...patch } : task)),
     });
   };
   const secondary =
@@ -524,6 +477,7 @@ export function OrchestrationPreview({
     "w-full rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content outline-none placeholder:text-content/35 focus:border-content/30";
   const fieldLabel = "mb-1 block text-[11px] leading-tight text-content/45";
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <div
       className="mb-2 overflow-hidden rounded-xl border border-content/10 bg-content/3 font-sans"
       aria-label={t("orchestration.preview.proposalLabel")}
@@ -542,14 +496,8 @@ export function OrchestrationPreview({
             {planning ? t("orchestration.preview.planning") : proposal.title}
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-[11px] leading-tight text-content/45">
-            <HarnessIcon
-              harness={proposal.author.harness}
-              className="size-3 shrink-0"
-            />
-            <span
-              className="truncate"
-              title={HARNESS_TITLE[proposal.author.harness]}
-            >
+            <HarnessIcon harness={proposal.author.harness} className="size-3 shrink-0" />
+            <span className="truncate" title={HARNESS_TITLE[proposal.author.harness]}>
               {t("orchestration.preview.leadBy", {
                 name: proposal.author.name,
               })}
@@ -570,6 +518,7 @@ export function OrchestrationPreview({
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           {!run && proposal.status === "invalid" && (
             <button
+              type="button"
               className={secondary}
               disabled={busy || !actions}
               onClick={() => actions?.retry(proposal.leadId, block.id)}
@@ -579,11 +528,10 @@ export function OrchestrationPreview({
           )}
           {!run && ["ready", "starting"].includes(proposal.status) && (
             <button
+              type="button"
               className="flex h-7 items-center gap-1.5 rounded-md bg-content px-2.5 text-[11px] font-medium text-background-base hover:bg-content/80 disabled:opacity-40"
               disabled={!editable}
-              onClick={() =>
-                void perform(() => actions!.confirm(proposal.leadId, block.id))
-              }
+              onClick={() => void perform(() => actions!.confirm(proposal.leadId, block.id))}
             >
               <Play className="size-3" strokeWidth={1.75} />
               {starting
@@ -593,6 +541,7 @@ export function OrchestrationPreview({
           )}
           {run && (
             <button
+              type="button"
               className={secondary}
               onClick={() =>
                 actions?.openAgents?.(
@@ -623,12 +572,9 @@ export function OrchestrationPreview({
             const index = proposal.tasks.indexOf(task);
             const open = expanded.includes(task.id);
             const taskChoice = proposal.settings.choices.find(
-              (choice) =>
-                choice.harness === task.harness && choice.model === task.model,
+              (choice) => choice.harness === task.harness && choice.model === task.model,
             );
-            const taskModel = modelsFor(task.harness).find(
-              (entry) => entry.id === task.model,
-            );
+            const taskModel = modelsFor(task.harness).find((entry) => entry.id === task.model);
             const taskEffort = taskModel
               ? modelEffortLabel(taskModel, task.modelSettings)
               : undefined;
@@ -643,9 +589,7 @@ export function OrchestrationPreview({
                     aria-expanded={open}
                     onClick={() =>
                       setExpanded((prev) =>
-                        open
-                          ? prev.filter((id) => id !== task.id)
-                          : [...prev, task.id],
+                        open ? prev.filter((id) => id !== task.id) : [...prev, task.id],
                       )
                     }
                     className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-content/65 hover:text-content"
@@ -677,10 +621,7 @@ export function OrchestrationPreview({
                         className="flex min-w-0 items-center gap-1.5 text-[11px] text-content/50"
                         title={HARNESS_TITLE[task.harness]}
                       >
-                        <HarnessIcon
-                          harness={task.harness}
-                          className="size-3 shrink-0"
-                        />
+                        <HarnessIcon harness={task.harness} className="size-3 shrink-0" />
                         <span className="truncate">
                           {taskChoice?.name ?? task.model}
                           {taskEffort ? ` · ${taskEffort}` : ""}
@@ -694,34 +635,25 @@ export function OrchestrationPreview({
                     {editable ? (
                       <>
                         <label className="block">
-                          <span className={fieldLabel}>
-                            {t("orchestration.preview.taskField")}
-                          </span>
+                          <span className={fieldLabel}>{t("orchestration.preview.taskField")}</span>
                           <input
-                            aria-label={t(
-                              "orchestration.preview.taskTitleLabel",
-                              {
-                                number: index + 1,
-                              },
-                            )}
+                            aria-label={t("orchestration.preview.taskTitleLabel", {
+                              number: index + 1,
+                            })}
                             className={field}
                             value={task.title}
-                            onChange={(event) =>
-                              change(task.id, { title: event.target.value })
-                            }
+                            onChange={(event) => change(task.id, { title: event.target.value })}
                           />
                         </label>
+                        {/** biome-ignore lint/a11y/noLabelWithoutControl: baseline: pre-existing violation before Biome adoption */}
                         <label className="block">
                           <span className={fieldLabel}>
                             {t("orchestration.preview.instructionsField")}
                           </span>
                           <InstructionsField
-                            label={t(
-                              "orchestration.preview.instructionsLabel",
-                              {
-                                number: index + 1,
-                              },
-                            )}
+                            label={t("orchestration.preview.instructionsLabel", {
+                              number: index + 1,
+                            })}
                             value={task.prompt}
                             className={field}
                             onChange={(prompt) => change(task.id, { prompt })}
@@ -737,11 +669,7 @@ export function OrchestrationPreview({
                       <p>
                         {t("orchestration.preview.after")} ·{" "}
                         {task.dependsOn
-                          .map(
-                            (id) =>
-                              proposal.tasks.find((entry) => entry.id === id)
-                                ?.title ?? id,
-                          )
+                          .map((id) => proposal.tasks.find((entry) => entry.id === id)?.title ?? id)
                           .join(", ")}
                       </p>
                     )}
@@ -759,11 +687,7 @@ export function OrchestrationPreview({
           onClick={() => setShowAll(!showAll)}
           className="flex h-8 w-full items-center gap-1.5 border-t border-stroke px-3 text-left text-[11px] text-content/45 hover:bg-content/5 hover:text-content/70"
         >
-          {showAll ? (
-            <ChevronDown className="size-3.5" />
-          ) : (
-            <ChevronRight className="size-3.5" />
-          )}
+          {showAll ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
           {showAll
             ? t("orchestration.preview.showFewer")
             : t(
@@ -791,6 +715,7 @@ export function OrchestrationPreview({
                   className="flex items-center gap-0.5 rounded-md bg-content/5 p-0.5"
                 >
                   {[1, 2, 3, 4].map((number) => (
+                    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
                     <button
                       key={number}
                       type="button"

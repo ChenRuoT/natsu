@@ -26,18 +26,19 @@ export function CheckEvidence({
   const sources = useMemo<SourceCache>(() => new Map(), [cwd, headOid]);
   return (
     <div className="min-w-0 space-y-3">
-      {(showAll ? annotations : annotations.slice(0, 5)).map(
-        (annotation, index) => (
-          <CheckAnnotation
-            key={`${headOid}:${annotation.path}:${annotation.line}:${index}`}
-            annotation={annotation}
-            cwd={cwd}
-            repo={repo}
-            headOid={headOid}
-            sources={sources}
-          />
-        ),
-      )}
+      {(showAll ? annotations : annotations.slice(0, 5)).map((annotation, index) => (
+        <CheckAnnotation
+          key={`${headOid}:${annotation.path}:${annotation.line}:${
+            // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+            index
+          }`}
+          annotation={annotation}
+          cwd={cwd}
+          repo={repo}
+          headOid={headOid}
+          sources={sources}
+        />
+      ))}
       {!showAll && annotations.length > 5 ? (
         <button
           type="button"
@@ -72,11 +73,11 @@ function CheckAnnotation({
   const relative = annotation.path.replace(/^\.\//, "");
   const validPath =
     Boolean(relative) &&
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally matches control/ANSI characters
     !/[\\:\x00-\x1f]/.test(relative) &&
     relative.split("/").every((part) => part && part !== "." && part !== "..");
   const validCommit = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(headOid);
-  const validLine =
-    Number.isSafeInteger(annotation.line) && annotation.line > 0;
+  const validLine = Number.isSafeInteger(annotation.line) && annotation.line > 0;
   const canRead = Boolean(cwd) && validPath && validCommit && validLine;
   const sourceKey = `${cwd}:${headOid}:${relative}`;
   const [source, setSource] = useState<{
@@ -90,10 +91,7 @@ function CheckAnnotation({
     if (!request) {
       request = gitCommitFileDiff(cwd, headOid, relative)
         .then((file) =>
-          file &&
-          !file.binary &&
-          !file.tooLarge &&
-          typeof file.current === "string"
+          file && !file.binary && !file.tooLarge && typeof file.current === "string"
             ? file.current
             : null,
         )
@@ -111,9 +109,7 @@ function CheckAnnotation({
   const lines = text?.split(/\r?\n/);
   const firstLine = Math.max(1, annotation.line - 1);
   const excerpt =
-    lines && annotation.line <= lines.length
-      ? lines.slice(firstLine - 1, annotation.line + 1)
-      : [];
+    lines && annotation.line <= lines.length ? lines.slice(firstLine - 1, annotation.line + 1) : [];
   const validRepo =
     /^[\w.-]+\/[\w.-]+$/.test(repo) &&
     repo.split("/").every((part) => part !== "." && part !== "..");
@@ -146,12 +142,14 @@ function CheckAnnotation({
         </div>
       ) : null}
       {excerpt.length ? (
+        // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
         <div
           className="overflow-x-auto py-2 font-mono text-[11px] leading-5"
           aria-label={t("inbox.checkEvidence.sourceAt", { commit: headOid })}
         >
           {excerpt.map((line, index) => (
             <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
               key={index}
               className={`flex min-w-max gap-4 border-l-2 pr-3 ${firstLine + index === annotation.line ? "border-rose-400/40 bg-rose-400/[0.06] text-content/85" : "border-transparent text-content/45"}`}
             >

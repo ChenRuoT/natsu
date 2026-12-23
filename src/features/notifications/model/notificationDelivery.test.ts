@@ -22,16 +22,9 @@ beforeEach(() => {
 });
 
 it("finishes without a banner or sound for a non-project path", async () => {
-  await expect(
-    announceSessionFinished(
-      newSession("claude", "/"),
-      false,
-    ),
-  ).resolves.toBeUndefined();
+  await expect(announceSessionFinished(newSession("claude", "/"), false)).resolves.toBeUndefined();
 
-  expect(
-    invoke.mock.calls.filter(([command]) => command === "show_notification"),
-  ).toEqual([]);
+  expect(invoke.mock.calls.filter(([command]) => command === "show_notification")).toEqual([]);
   expect(play).not.toHaveBeenCalled();
 });
 
@@ -56,8 +49,6 @@ it("does not play a finished cue or show a banner for swarm/orchestration worker
     orchestrationLeadId: "lead-1",
   };
   await announceSessionFinished(worker, false);
-  expect(
-    invoke.mock.calls.filter(([command]) => command === "show_notification"),
-  ).toEqual([]);
+  expect(invoke.mock.calls.filter(([command]) => command === "show_notification")).toEqual([]);
   expect(play).not.toHaveBeenCalled();
 });

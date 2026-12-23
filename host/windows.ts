@@ -21,12 +21,8 @@ export const powershell = () =>
 
 // Node may inherit PowerShell 7's module paths. Windows PowerShell 5.1 must
 // build its own paths at startup so it can load its compatible system modules.
-export const powershellEnvironment = (
-  env: NodeJS.ProcessEnv = process.env,
-): NodeJS.ProcessEnv =>
-  Object.fromEntries(
-    Object.entries(env).filter(([key]) => key.toUpperCase() !== "PSMODULEPATH"),
-  );
+export const powershellEnvironment = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== "PSMODULEPATH"));
 
 /** Windows PowerShell writes progress records to a redirected stderr as
  * CLIXML. A message that starts with that marker also makes a parent
@@ -65,12 +61,8 @@ export async function runPowerShell(script: string): Promise<string> {
   });
 }
 
-export async function protectWindowsDirectory(
-  directory: string,
-): Promise<void> {
-  await runPowerShell(
-    `${aclScript}\nProtect-NatsuDirectory ${psQuote(directory)}`,
-  );
+export async function protectWindowsDirectory(directory: string): Promise<void> {
+  await runPowerShell(`${aclScript}\nProtect-NatsuDirectory ${psQuote(directory)}`);
 }
 
 export type WindowsServiceOptions = {
@@ -83,16 +75,11 @@ export type WindowsServiceOptions = {
 /** Task Scheduler owns the process, independently of the SSH session. An
  * interactive token preserves this user's normal network/credential access.
  * S4U cannot access network or encrypted files and is unsuitable for agents. */
-export function windowsTaskScript(
-  options: WindowsServiceOptions,
-  path: string,
-): string {
+export function windowsTaskScript(options: WindowsServiceOptions, path: string): string {
   const runner = `$ErrorActionPreference = 'Continue'\n$env:PATH = ${psQuote(path)}\n& ${psQuote(options.executable)} ${[options.entry, "serve", "--data-dir", options.directory, "--port", String(options.port)].map(psQuote).join(" ")} >> ${psQuote(join(options.directory, "host.log"))} 2>&1\nexit $LASTEXITCODE`;
   const runnerPath = join(options.directory, "service.ps1");
   const launcher = `$ErrorActionPreference = 'Stop'; try { & ([ScriptBlock]::Create([IO.File]::ReadAllText(${psQuote(runnerPath)}))) } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`;
-  const taskArgs = ["-WindowStyle", "Hidden", ...powershellArgs(launcher)].join(
-    " ",
-  );
+  const taskArgs = ["-WindowStyle", "Hidden", ...powershellArgs(launcher)].join(" ");
   return `
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $sid = $identity.User.Value

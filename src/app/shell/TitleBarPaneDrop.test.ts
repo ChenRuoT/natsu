@@ -31,12 +31,7 @@ function tab(id: string): Tab {
   };
 }
 
-function pointer(
-  target: EventTarget,
-  type: string,
-  clientX: number,
-  clientY: number,
-) {
+function pointer(target: EventTarget, type: string, clientX: number, clientY: number) {
   act(() =>
     target.dispatchEvent(
       new PointerEvent(type, {
@@ -91,9 +86,7 @@ describe("title tab pane drops", () => {
       ),
     );
 
-    const nav = container.querySelector<HTMLElement>(
-      "[data-compact-title-nav]",
-    )!;
+    const nav = container.querySelector<HTMLElement>("[data-compact-title-nav]")!;
     expect(nav.closest("header")?.className).toContain("body-glass");
     expect(nav.className).toContain("pl-[70px]");
     expect(
@@ -101,8 +94,7 @@ describe("title tab pane drops", () => {
         button.getAttribute("aria-label")?.replace(/ \(.+\)$/, ""),
       ),
     ).toEqual(["Back", "Forward"]);
-    expect(nav.nextElementSibling?.querySelector("[data-title-tab-strip]")).not
-      .toBeNull;
+    expect(nav.nextElementSibling?.querySelector("[data-title-tab-strip]")).not.toBeNull;
     expect(container.textContent).not.toContain("Development");
 
     act(() => nav.querySelector<HTMLButtonElement>("button")!.click());
@@ -128,10 +120,8 @@ describe("title tab pane drops", () => {
       ),
     );
 
-    const titleButtons = ["first", "second"].map((id) =>
-      container.querySelector<HTMLButtonElement>(
-        `button[aria-label="project · ${id}"]`,
-      )!,
+    const titleButtons = ["first", "second"].map(
+      (id) => container.querySelector<HTMLButtonElement>(`button[aria-label="project · ${id}"]`)!,
     );
     const titleItems = titleButtons.map((button) => button.parentElement!);
     titleItems.forEach((item, index) => {
@@ -157,11 +147,7 @@ describe("title tab pane drops", () => {
     });
     pointer(window, "pointerup", 390, 200);
 
-    expect(onPlaceOnPane).toHaveBeenCalledExactlyOnceWith(
-      "second",
-      "session-one",
-      "right",
-    );
+    expect(onPlaceOnPane).toHaveBeenCalledExactlyOnceWith("second", "session-one", "right");
     expect(onSelect).not.toHaveBeenCalled();
     expect(getExternalPaneDrop()).toBeNull();
     pane.remove();
@@ -182,9 +168,7 @@ describe("title tab pane drops", () => {
         }),
       ),
     );
-    const second = container.querySelector<HTMLElement>(
-      '[data-title-tab-id="second"]',
-    )!;
+    const second = container.querySelector<HTMLElement>('[data-title-tab-id="second"]')!;
     second.getBoundingClientRect = () => new DOMRect(100, 0, 100, 40);
     vi.spyOn(document, "elementFromPoint").mockReturnValue(second);
 

@@ -3,10 +3,7 @@ import { useState } from "react";
 import { ProjectLogoIcon } from "../../projects/ui/ProjectLogoIcon";
 import { ProjectMascot } from "../../projects/ui/ProjectMascot";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
-import {
-  noteSourceProject,
-  type NoteCardMeta,
-} from "../notes";
+import { noteSourceProject, type NoteCardMeta } from "../notes";
 import { projectKey } from "../../../shared/lib/paths";
 import { useT } from "../../../shared/i18n/i18n";
 import {
@@ -36,9 +33,7 @@ export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
   const logoPath = key ? resolveTabGroupLogo(key, logos) : null;
   const mascotName = key ? resolveTabGroupMascot(key, mascots) : null;
   const mascotColor =
-    key && project
-      ? resolveTabGroupColor(key, colors, customColors, project)
-      : undefined;
+    key && project ? resolveTabGroupColor(key, colors, customColors, project) : undefined;
 
   const inner = (
     <div
@@ -48,10 +43,7 @@ export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
     >
       <div className="flex w-full flex-col text-left">
         <span className="flex min-w-0 items-center gap-1.5">
-          <File
-            className="size-3.5 shrink-0 text-content/45"
-            strokeWidth={1.75}
-          />
+          <File className="size-3.5 shrink-0 text-content/45" strokeWidth={1.75} />
           <span className="min-w-0 truncate text-[11px] text-content/50">
             {!embedded && card.slug
               ? t("notes.miniCard.noteWithSlug", { slug: card.slug })

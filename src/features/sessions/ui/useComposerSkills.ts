@@ -30,9 +30,7 @@ export function nextComposerSkillContextToken(
   return { key, generation: (current?.generation ?? -1) + 1 };
 }
 
-export function pickerSkillLoadOptions(
-  harness: HarnessId,
-): { refresh: true } | undefined {
+export function pickerSkillLoadOptions(harness: HarnessId): { refresh: true } | undefined {
   return hasNativeCommands(harness) ? undefined : { refresh: true };
 }
 
@@ -65,10 +63,7 @@ export function useComposerSkills(input: {
     [input.harness],
   );
   const currentToken = useRef<ComposerSkillContextToken | null>(null);
-  currentToken.current = nextComposerSkillContextToken(
-    currentToken.current,
-    contextKey,
-  );
+  currentToken.current = nextComposerSkillContextToken(currentToken.current, contextKey);
   const contextToken = currentToken.current;
   const [state, setState] = useState<ComposerSkillState>(() => ({
     key: contextKey,
@@ -124,11 +119,6 @@ export function useComposerSkills(input: {
     contextToken,
     isCurrent,
     refresh,
-    skills: visibleComposerSkills(
-      state,
-      contextKey,
-      peekSkills(context),
-      fallback,
-    ),
+    skills: visibleComposerSkills(state, contextKey, peekSkills(context), fallback),
   };
 }

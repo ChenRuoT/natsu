@@ -13,17 +13,9 @@ import {
   saveJiraConfig,
   type JiraIssue,
 } from "./jira";
-import {
-  clearInboxCache,
-  listInboxItems,
-  inboxItemStatus,
-  inboxStartDraft,
-} from "./githubTasks";
+import { clearInboxCache, listInboxItems, inboxItemStatus, inboxStartDraft } from "./githubTasks";
 import { inboxTrackerDescription } from "./inboxContext";
-import {
-  clearPendingInboxSelfActivity,
-  consumeInboxSelfActivity,
-} from "./inboxSelfActivity";
+import { clearPendingInboxSelfActivity, consumeInboxSelfActivity } from "./inboxSelfActivity";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -62,14 +54,10 @@ beforeEach(() => {
     if (command.endsWith("_status")) return { connected: false };
     if (command === "jira_list_projects") return projects;
     if (command === "jira_list_issues") return [issue];
-    if (command === "jira_issue_details")
-      return { body: "Reproduction steps", author: "Ada" };
-    if (command === "jira_issue_thread")
-      return { comments: [], truncated: false };
-    if (command === "jira_issue_comment")
-      return `${issue.url}?focusedCommentId=7`;
-    if (command === "jira_set_config")
-      return { connected: false, site: "", email: "" };
+    if (command === "jira_issue_details") return { body: "Reproduction steps", author: "Ada" };
+    if (command === "jira_issue_thread") return { comments: [], truncated: false };
+    if (command === "jira_issue_comment") return `${issue.url}?focusedCommentId=7`;
+    if (command === "jira_set_config") return { connected: false, site: "", email: "" };
     throw new Error(`Unexpected command: ${command}`);
   });
 });
@@ -103,18 +91,14 @@ describe("Jira inbox", () => {
         })
       ).items,
     ).toEqual([]);
-    expect(invoke).not.toHaveBeenCalledWith(
-      "jira_list_issues",
-      expect.anything(),
-    );
+    expect(invoke).not.toHaveBeenCalledWith("jira_list_issues", expect.anything());
     expect(jiraProjectIdsForFetch(projects, ["deleted"])).toBeNull();
   });
 
   it("keeps GitHub items when Jira settings cannot be read", async () => {
     const original = vi.mocked(invoke).getMockImplementation()!;
     vi.mocked(invoke).mockImplementation(async (command, args) => {
-      if (command === "jira_status")
-        throw new Error("Jira settings are invalid");
+      if (command === "jira_status") throw new Error("Jira settings are invalid");
       if (command === "git_github_repositories") return ["acme/web"];
       if (command === "git_github_work_items") {
         return (args as { kind: string }).kind === "issue"
@@ -141,18 +125,15 @@ describe("Jira inbox", () => {
       "Provided description",
     );
     expect(invoke).not.toHaveBeenCalled();
-    await expect(
-      inboxTrackerDescription({ ...issue, identifier: "" }),
-    ).rejects.toThrow("Missing Jira issue key");
+    await expect(inboxTrackerDescription({ ...issue, identifier: "" })).rejects.toThrow(
+      "Missing Jira issue key",
+    );
   });
 
   it("invalidates comments and suppresses notifications for the author's own comment", async () => {
     await jiraIssueThread(issue.identifier);
     expect(peekJiraIssueThread(issue.identifier)).not.toBeNull();
-    await jiraIssueComment(
-      { id: issue.id, key: issue.identifier },
-      "  Fixed\n\nPlease check  ",
-    );
+    await jiraIssueComment({ id: issue.id, key: issue.identifier }, "  Fixed\n\nPlease check  ");
     expect(invoke).toHaveBeenCalledWith("jira_issue_comment", {
       key: "ENG-42",
       body: "Fixed\n\nPlease check",

@@ -1,10 +1,6 @@
 import type { HarnessId } from "./session";
 import { HARNESSES } from "./session";
-import {
-  t as tNow,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 import { loadProjectProviderSettings } from "./projectProviders";
 import {
   hasProbedHarnessAvailability,
@@ -357,7 +353,12 @@ function baseModelsFor(harness: HarnessId): AgentModel[] {
   if (!baseByHarness) {
     const grouped: Partial<Record<HarnessId, AgentModel[]>> = {};
     for (const model of MODELS) {
-      (grouped[model.harness] ??= []).push(model);
+      let list = grouped[model.harness];
+      if (!list) {
+        list = [];
+        grouped[model.harness] = list;
+      }
+      list.push(model);
     }
     baseByHarness = grouped;
   }
@@ -369,7 +370,8 @@ export function modelsFor(harness: HarnessId): AgentModel[] {
 }
 
 export function allModels(): AgentModel[] {
-  return (allCache ??= HARNESS_ORDER.flatMap(modelsFor));
+  allCache ??= HARNESS_ORDER.flatMap(modelsFor);
+  return allCache;
 }
 
 export function findModel(id: string): AgentModel | undefined {
@@ -406,9 +408,7 @@ export function resolveModel(harness: HarnessId, id?: string): AgentModel {
     const exact = findModel(id);
     if (exact && exact.harness === harness) return exact;
     const slug = nativeIdFrom(id);
-    const byNative = available.find(
-      (model) => (model.nativeId ?? nativeIdFrom(model.id)) === slug,
-    );
+    const byNative = available.find((model) => (model.nativeId ?? nativeIdFrom(model.id)) === slug);
     if (byNative) return byNative;
     // Keep moving Claude aliases as aliases until the CLI advertises them.
     if (harness === "claude" && /^(opus|sonnet|haiku)$/.test(slug)) {
@@ -426,28 +426,19 @@ export function resolveModel(harness: HarnessId, id?: string): AgentModel {
       const native = model.nativeId ?? nativeIdFrom(model.id);
       const comparableNative = comparableNativeId(harness, native);
       return (
-        comparableNative.startsWith(comparableSlug) ||
-        comparableSlug.startsWith(comparableNative)
+        comparableNative.startsWith(comparableSlug) || comparableSlug.startsWith(comparableNative)
       );
     });
     if (/\d/.test(comparableSlug)) {
       const same = hits.find(
         (model) =>
-          comparableNativeId(
-            harness,
-            model.nativeId ?? nativeIdFrom(model.id),
-          ) === comparableSlug,
+          comparableNativeId(harness, model.nativeId ?? nativeIdFrom(model.id)) === comparableSlug,
       );
       if (same) return same;
       if (
         harness !== "claude" &&
         hits.length === 1 &&
-        !/\d/.test(
-          comparableNativeId(
-            harness,
-            hits[0].nativeId ?? nativeIdFrom(hits[0].id),
-          ),
-        )
+        !/\d/.test(comparableNativeId(harness, hits[0].nativeId ?? nativeIdFrom(hits[0].id)))
       )
         return hits[0];
     } else if (hits.length === 1) {
@@ -465,10 +456,7 @@ export function resolveModel(harness: HarnessId, id?: string): AgentModel {
     const requested = id.trim();
     if (harness === "claude" && /^claude:[a-z][a-z0-9-]*-\d/.test(requested)) {
       const nativeId = nativeIdForUnknownKey(requested);
-      return withAliasSettings(
-        { id: requested, harness, name: nativeId, nativeId },
-        available,
-      );
+      return withAliasSettings({ id: requested, harness, name: nativeId, nativeId }, available);
     }
   }
   // Codex has no built-in catalog. During startup, retain the saved model
@@ -476,8 +464,7 @@ export function resolveModel(harness: HarnessId, id?: string): AgentModel {
   if (available.length === 0) {
     const requested = id?.trim() ?? "";
     const modelId =
-      requested &&
-      (!requested.includes(":") || requested.startsWith(`${harness}:`))
+      requested && (!requested.includes(":") || requested.startsWith(`${harness}:`))
         ? requested
         : "";
     const nativeId = nativeIdFrom(modelId);
@@ -487,10 +474,7 @@ export function resolveModel(harness: HarnessId, id?: string): AgentModel {
       name: nativeId
         ? nativeId
             .replace(/^gpt/i, "GPT")
-            .replace(
-              /-([a-z])/g,
-              (_, letter: string) => `-${letter.toUpperCase()}`,
-            )
+            .replace(/-([a-z])/g, (_, letter: string) => `-${letter.toUpperCase()}`)
         : harness.charAt(0).toUpperCase() + harness.slice(1),
       nativeId,
     };
@@ -504,15 +488,9 @@ export function resolveModel(harness: HarnessId, id?: string): AgentModel {
  * alias that launches it. Claude lists Opus 5.5 only as `opus`, so a saved
  * `claude:opus-5-5` would otherwise lose its effort and fast options.
  */
-function withAliasSettings(
-  model: AgentModel,
-  available: AgentModel[],
-): AgentModel {
+function withAliasSettings(model: AgentModel, available: AgentModel[]): AgentModel {
   if (model.settings) return model;
-  const native = comparableNativeId(
-    model.harness,
-    model.nativeId ?? nativeIdFrom(model.id),
-  );
+  const native = comparableNativeId(model.harness, model.nativeId ?? nativeIdFrom(model.id));
   const alias = available.find(
     (item) =>
       item.settings &&
@@ -530,17 +508,11 @@ export function modelContextWindow(id: string): number | undefined {
 
 export function nativeModelId(model: AgentModel | string): string {
   if (typeof model !== "string") {
-    return claudeNativeId(
-      model.harness,
-      model.nativeId ?? nativeIdFrom(model.id),
-    );
+    return claudeNativeId(model.harness, model.nativeId ?? nativeIdFrom(model.id));
   }
   const found = lookupModel(model);
   if (found) {
-    return claudeNativeId(
-      found.harness,
-      found.nativeId ?? nativeIdFrom(found.id),
-    );
+    return claudeNativeId(found.harness, found.nativeId ?? nativeIdFrom(found.id));
   }
   return nativeIdForUnknownKey(model);
 }
@@ -560,9 +532,7 @@ function nativeIdForUnknownKey(id: string): string {
   const harness = colon >= 0 ? trimmed.slice(0, colon).toLowerCase() : "";
   // Picker keys can use dotted versions (`opus-4.8`), while Claude's CLI
   // expects hyphenated native ids (`claude-opus-4-8`).
-  return harness === "claude"
-    ? claudeNativeId("claude", slug.replace(/\.(?=\d)/g, "-"))
-    : slug;
+  return harness === "claude" ? claudeNativeId("claude", slug.replace(/\.(?=\d)/g, "-")) : slug;
 }
 
 /**
@@ -577,9 +547,7 @@ function claudeNativeId(harness: HarnessId, native: string): string {
   return /\d/.test(native) ? `claude-${native}` : native;
 }
 
-export function defaultModelSettings(
-  model: AgentModel,
-): Record<string, string> {
+export function defaultModelSettings(model: AgentModel): Record<string, string> {
   const settings: Record<string, string> = {};
   for (const setting of model.settings ?? []) {
     settings[setting.id] = setting.value;
@@ -618,12 +586,9 @@ export function isEffortSettingId(id: string): boolean {
 }
 
 /** The select setting that controls reasoning effort for this model, if any. */
-export function modelEffortSetting(
-  model: AgentModel,
-): ModelSetting | undefined {
+export function modelEffortSetting(model: AgentModel): ModelSetting | undefined {
   return model.settings?.find(
-    (setting) =>
-      setting.kind === "select" && EFFORT_SETTING_IDS.has(setting.id),
+    (setting) => setting.kind === "select" && EFFORT_SETTING_IDS.has(setting.id),
   );
 }
 
@@ -634,9 +599,7 @@ export function modelEffortLabel(
   const setting = modelEffortSetting(model);
   if (!setting) return undefined;
   const value = values?.[setting.id] ?? setting.value;
-  return (
-    setting.options.find((option) => option.value === value)?.label ?? value
-  );
+  return setting.options.find((option) => option.value === value)?.label ?? value;
 }
 
 /** Last chosen effort/fast/etc., applied to any model that supports those values. */
@@ -667,8 +630,7 @@ export function saveLastModelSettings(
 ) {
   const prev = loadLastModelSettings();
   const incoming = parseStringRecord(settings);
-  const next =
-    mode === "fill" ? { ...incoming, ...prev } : { ...prev, ...incoming };
+  const next = mode === "fill" ? { ...incoming, ...prev } : { ...prev, ...incoming };
   try {
     localStorage.setItem(LAST_MODEL_SETTINGS_KEY, JSON.stringify(next));
   } catch {
@@ -728,9 +690,7 @@ function emitPickerVisibility() {
   for (const listener of pickerVisibilityListeners) listener();
 }
 
-export function subscribePickerVisibility(
-  onStoreChange: () => void,
-): () => void {
+export function subscribePickerVisibility(onStoreChange: () => void): () => void {
   pickerVisibilityListeners.add(onStoreChange);
   return () => {
     pickerVisibilityListeners.delete(onStoreChange);
@@ -747,9 +707,7 @@ export function loadHiddenPickerProviders(): HarnessId[] {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (id): id is HarnessId => typeof id === "string" && isHarnessId(id),
-    );
+    return parsed.filter((id): id is HarnessId => typeof id === "string" && isHarnessId(id));
   } catch {
     return [];
   }
@@ -764,10 +722,7 @@ export function savePickerProviderVisible(id: HarnessId, visible: boolean) {
   if (visible) hidden.delete(id);
   else hidden.add(id);
   try {
-    localStorage.setItem(
-      HIDDEN_PICKER_PROVIDERS_KEY,
-      JSON.stringify([...hidden]),
-    );
+    localStorage.setItem(HIDDEN_PICKER_PROVIDERS_KEY, JSON.stringify([...hidden]));
   } catch {
     // private mode / quota
   }
@@ -788,9 +743,7 @@ export function showProviderInModelPicker(
   return !probed || installed;
 }
 
-export function modelPickerTabs(
-  available: (id: HarnessId) => boolean,
-): ModelPickerTab[] {
+export function modelPickerTabs(available: (id: HarnessId) => boolean): ModelPickerTab[] {
   return ["favorites", ...HARNESSES.filter(available)];
 }
 
@@ -845,18 +798,11 @@ export function preferredModelId(harness: HarnessId): string {
  * project still allows. Falls back to `preferred` when a project has hidden
  * everything, so a conversation always has a provider.
  */
-export function firstEnabledHarness(
-  cwd: string | undefined,
-  preferred: HarnessId,
-): HarnessId {
+export function firstEnabledHarness(cwd: string | undefined, preferred: HarnessId): HarnessId {
   const hidden = new Set(loadProjectProviderSettings(cwd).hidden ?? []);
   const enabled = (id: HarnessId) =>
     !hidden.has(id) &&
-    showProviderInModelPicker(
-      id,
-      isHarnessAvailable(id),
-      hasProbedHarnessAvailability(),
-    );
+    showProviderInModelPicker(id, isHarnessAvailable(id), hasProbedHarnessAvailability());
   if (enabled(preferred)) return preferred;
   return HARNESSES.find(enabled) ?? preferred;
 }
@@ -865,10 +811,7 @@ export function firstEnabledHarness(
 export function defaultSessionChoice(cwd?: string): LastModelChoice {
   const project = loadProjectProviderSettings(cwd);
   const last = loadLastModelChoice();
-  const harness = firstEnabledHarness(
-    cwd,
-    project.defaultHarness ?? last?.harness ?? "cursor",
-  );
+  const harness = firstEnabledHarness(cwd, project.defaultHarness ?? last?.harness ?? "cursor");
   const model =
     project.models?.[harness] ??
     (project.defaultHarness === harness ? project.defaultModel : undefined) ??
@@ -940,10 +883,7 @@ export function loadRecentModelChoices(): LastModelChoice[] {
   }
 }
 
-export function saveRecentModelChoice(
-  harness: HarnessId,
-  model: string,
-): LastModelChoice[] {
+export function saveRecentModelChoice(harness: HarnessId, model: string): LastModelChoice[] {
   const next = [
     { harness, model },
     ...loadRecentModelChoices().filter(
@@ -1012,9 +952,7 @@ function pickDefaultId(harness: HarnessId, models: AgentModel[]): string {
   if (harness === "cursor") {
     return (
       models.find((model) => model.nativeId === "composer-2.5")?.id ??
-      models.find(
-        (model) => model.nativeId === "default" || model.nativeId === "auto",
-      )?.id ??
+      models.find((model) => model.nativeId === "default" || model.nativeId === "auto")?.id ??
       models[0]?.id ??
       DEFAULT_MODEL_ID.cursor
     );

@@ -76,9 +76,7 @@ export function parseGeneratedSessionTitle(
     try {
       const parsed: unknown = JSON.parse(json);
       if (parsed && typeof parsed === "object" && "title" in parsed) {
-        const title = sanitizeThreadTitle(
-          String((parsed as { title: unknown }).title),
-        );
+        const title = sanitizeThreadTitle(String((parsed as { title: unknown }).title));
         if (title) {
           const candidate = (parsed as { workItem?: unknown }).workItem;
           const workItem =

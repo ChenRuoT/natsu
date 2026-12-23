@@ -69,32 +69,24 @@ export type ComposerSwitchPlan =
     }
   | { kind: "arm"; pending: PendingHarnessSwitch };
 
-export function planComposerSwitch(
-  session: Session,
-  next: HarnessId,
-): ComposerSwitchPlan {
+export function planComposerSwitch(session: Session, next: HarnessId): ComposerSwitchPlan {
   if (session.harness === next) return { kind: "model" };
   if (session.pendingSwitch && next === session.pendingSwitch.from) {
     return {
       kind: "revert",
       ...(session.pendingSwitch.fromProviderSessionId
         ? {
-            restoreProviderSessionId:
-              session.pendingSwitch.fromProviderSessionId,
+            restoreProviderSessionId: session.pendingSwitch.fromProviderSessionId,
           }
         : {}),
       ...(session.pendingSwitch.fromProviderAccountId
         ? {
-            restoreProviderAccountId:
-              session.pendingSwitch.fromProviderAccountId,
+            restoreProviderAccountId: session.pendingSwitch.fromProviderAccountId,
           }
         : {}),
     };
   }
-  if (
-    !session.blocks.some((block) => block.role === "user") &&
-    !session.pendingSwitch
-  ) {
+  if (!session.blocks.some((block) => block.role === "user") && !session.pendingSwitch) {
     return { kind: "empty", forget: session.harness };
   }
   return {
@@ -104,12 +96,8 @@ export function planComposerSwitch(
       fromModel: session.model,
       fromSettings: session.modelSettings,
       ...(session.usageLimit ? { skipOutgoingRecap: true } : {}),
-      ...(session.providerSessionId
-        ? { fromProviderSessionId: session.providerSessionId }
-        : {}),
-      ...(session.providerAccountId
-        ? { fromProviderAccountId: session.providerAccountId }
-        : {}),
+      ...(session.providerSessionId ? { fromProviderSessionId: session.providerSessionId } : {}),
+      ...(session.providerAccountId ? { fromProviderAccountId: session.providerAccountId } : {}),
     },
   };
 }
@@ -123,16 +111,11 @@ export function sessionChildHarnesses(session: Session): HarnessId[] {
 }
 
 /** Account switches also retire the old thread, even within one provider. */
-export function pendingComposerSwitch(
-  session: Session,
-): PendingHarnessSwitch | null {
+export function pendingComposerSwitch(session: Session): PendingHarnessSwitch | null {
   const pending = session.pendingSwitch;
   return pending &&
     (pending.from !== session.harness ||
-      !sameProviderAccountId(
-        pending.fromProviderAccountId,
-        session.providerAccountId,
-      ))
+      !sameProviderAccountId(pending.fromProviderAccountId, session.providerAccountId))
     ? pending
     : null;
 }
@@ -155,8 +138,7 @@ export function lastHandoffBlock(blocks: Block[]): Block | undefined {
 
 export function isPreparingHandoff(session: Session): boolean {
   return session.blocks.some(
-    (block) =>
-      block.role === "handoff" && block.handoff?.status === "preparing",
+    (block) => block.role === "handoff" && block.handoff?.status === "preparing",
   );
 }
 
@@ -172,11 +154,7 @@ export function pendingHandoff(session: Session): {
   return { from: last.handoff.from, to: last.handoff.to, text };
 }
 
-export function appendPreparingHandoff(
-  session: Session,
-  from: HarnessId,
-  to: HarnessId,
-): Session {
+export function appendPreparingHandoff(session: Session, from: HarnessId, to: HarnessId): Session {
   return appendHandoffBlock(session, {
     from,
     to,
@@ -205,12 +183,7 @@ export function completeHandoff(session: Session, text: string): Session {
   const last = lastHandoffBlock(session.blocks);
   if (!last?.handoff) return session;
   const brief = stripGoalSections(text) || buildDeterministicHandoff(session);
-  return patchHandoff(
-    session,
-    last.id,
-    { ...last.handoff, status: "ready", pending: true },
-    brief,
-  );
+  return patchHandoff(session, last.id, { ...last.handoff, status: "ready", pending: true }, brief);
 }
 
 /** User messages already on the transcript after the last handoff divider. */
@@ -232,11 +205,7 @@ export function consumeHandoff(session: Session): Session {
   return patchHandoff(session, last.id, { ...last.handoff, pending: false });
 }
 
-export function chooseHandoffBrief(
-  agentText: string,
-  session: Session,
-  request?: string,
-): string {
+export function chooseHandoffBrief(agentText: string, session: Session, request?: string): string {
   const agent = stripGoalSections(agentText);
   const fallback = handoffParts(session, request, session.cwd);
   return formatHandoffBrief(
@@ -247,19 +216,13 @@ export function chooseHandoffBrief(
 
 export function hasSessionEdits(session: Session): boolean {
   return session.blocks.some((block) =>
-    isEditTool(
-      block.tool?.kind,
-      block.text || block.tool?.title,
-      block.tool?.preview,
-    ),
+    isEditTool(block.tool?.kind, block.text || block.tool?.title, block.tool?.preview),
   );
 }
 
 export function shouldAskOutgoingAgent(session: Session): boolean {
-  if (session.usageLimit || session.pendingSwitch?.skipOutgoingRecap)
-    return false;
-  const liveId =
-    session.pendingSwitch?.fromProviderSessionId ?? session.providerSessionId;
+  if (session.usageLimit || session.pendingSwitch?.skipOutgoingRecap) return false;
+  const liveId = session.pendingSwitch?.fromProviderSessionId ?? session.providerSessionId;
   return !!liveId && hasSessionEdits(session);
 }
 
@@ -328,13 +291,7 @@ function handoffParts(
       continue;
     }
     if (block.role === "tool" || block.role === "approval") {
-      if (
-        !isEditTool(
-          block.tool?.kind,
-          block.text || block.tool?.title,
-          block.tool?.preview,
-        )
-      ) {
+      if (!isEditTool(block.tool?.kind, block.text || block.tool?.title, block.tool?.preview)) {
         continue;
       }
       const label = toolHandoffLine(block, cwd);
@@ -343,9 +300,7 @@ function handoffParts(
   }
 
   const priorAll =
-    current && users[users.length - 1]?.text.trim() === current
-      ? users.slice(0, -1)
-      : users;
+    current && users[users.length - 1]?.text.trim() === current ? users.slice(0, -1) : users;
   // The new request is sent separately and must not erase the prior turn's CI data.
   const ciContext = priorAll[priorAll.length - 1]?.ciContext ?? "";
   const priorTexts = priorAll.map((block) => block.text.trim()).filter(Boolean);
@@ -356,12 +311,8 @@ function handoffParts(
   if (omitted > 0 || prior.length > 0 || lastAssistant) {
     const lines = [
       omitted > 0 ? `(${omitted} earlier messages omitted)` : "",
-      ...prior.map((text) =>
-        `User: ${oneLine(limitSection(text, USER_LINE_LIMIT))}`,
-      ),
-      lastAssistant
-        ? `Assistant: ${oneLine(limitSection(lastAssistant, ASSISTANT_LIMIT))}`
-        : "",
+      ...prior.map((text) => `User: ${oneLine(limitSection(text, USER_LINE_LIMIT))}`),
+      lastAssistant ? `Assistant: ${oneLine(limitSection(lastAssistant, ASSISTANT_LIMIT))}` : "",
     ].filter(Boolean);
     if (lines.length > 0) {
       sections.push(`## Session so far\n${lines.join("\n")}`);
@@ -386,10 +337,7 @@ function handoffParts(
 }
 
 function formatHandoffBrief(brief: string, ciContext: string): string {
-  const recap = limitSection(
-    brief,
-    ciContext ? BRIEF_LIMIT - 400 : BRIEF_LIMIT,
-  );
+  const recap = limitSection(brief, ciContext ? BRIEF_LIMIT - 400 : BRIEF_LIMIT);
   if (!ciContext) return recap;
   const header = `${recap ? "\n\n" : ""}## CI context\n`;
   // The budget is soft: only evidence may be cut, never CI instructions or labels.
@@ -426,10 +374,7 @@ ${body}
 </handoff>`;
 }
 
-function appendHandoffBlock(
-  session: Session,
-  input: HandoffMeta & { text: string },
-): Session {
+function appendHandoffBlock(session: Session, input: HandoffMeta & { text: string }): Session {
   return {
     ...session,
     blocks: [
@@ -449,12 +394,7 @@ function appendHandoffBlock(
   };
 }
 
-function patchHandoff(
-  session: Session,
-  id: string,
-  handoff: HandoffMeta,
-  text?: string,
-): Session {
+function patchHandoff(session: Session, id: string, handoff: HandoffMeta, text?: string): Session {
   return {
     ...session,
     blocks: session.blocks.map((block) => {
@@ -470,9 +410,7 @@ function patchHandoff(
 
 function toolHandoffLine(block: Block, cwd?: string): string | undefined {
   const preview = block.tool?.preview;
-  const path = preview?.path
-    ? displayPath(preview.path, cwd)
-    : preview?.fileName;
+  const path = preview?.path ? displayPath(preview.path, cwd) : preview?.fileName;
   const title = (block.text || block.tool?.title || "").trim();
   if (path && title) {
     const lower = title.toLowerCase();

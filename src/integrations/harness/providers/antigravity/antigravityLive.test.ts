@@ -8,7 +8,13 @@ const mock = vi.hoisted(() => {
   return {
     listeners,
     exits,
-    sent: [] as { thread: string; id?: number; method?: string; params?: Record<string, unknown>; result?: unknown }[],
+    sent: [] as {
+      thread: string;
+      id?: number;
+      method?: string;
+      params?: Record<string, unknown>;
+      result?: unknown;
+    }[],
     spawn: vi.fn(async (_id: string, ..._rest: unknown[]): Promise<void> => undefined),
     // killChild unwatches in the real bridge; mirror that so a killed
     // generation can never deliver output again.
@@ -58,37 +64,71 @@ vi.mock("../../core/child", () => ({
       const method = message.method;
       const failure = mock.failures.get(method);
       if (failure || mock.fail.has(method)) {
-        mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", id: message.id,
-          error: failure ?? { code: -32601, message: method === "session/new" ? "Authentication required" : "unsupported" },
-        }));
+        mock.listeners.get(thread)?.(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: message.id,
+            error: failure ?? {
+              code: -32601,
+              message: method === "session/new" ? "Authentication required" : "unsupported",
+            },
+          }),
+        );
         return;
       }
       if (method === "session/load") {
-        mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", method: "session/update",
-          params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "OLD HISTORY" } } },
-        }));
+        mock.listeners.get(thread)?.(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {
+              update: { sessionUpdate: "agent_message_chunk", content: { text: "OLD HISTORY" } },
+            },
+          }),
+        );
       }
       const setup = {
         sessionId: "provider-session",
-        modes: { currentModeId: "auto", availableModes: ["default", "accept-edits", "auto", "plan"].map((id) => ({ id })) },
+        modes: {
+          currentModeId: "auto",
+          availableModes: ["default", "accept-edits", "auto", "plan"].map((id) => ({ id })),
+        },
         configOptions: mock.setupConfigOptions ?? [
-          { id: "model", category: "model", currentValue: "m1", options: [
-            { value: "m1", name: "Model One" }, { value: "m2", name: "Model Two" },
-          ] },
-          { id: "thinking", category: "thought_level", currentValue: "low", options: [
-            { value: "low", name: "Low" }, { value: "high", name: "High" },
-          ] },
+          {
+            id: "model",
+            category: "model",
+            currentValue: "m1",
+            options: [
+              { value: "m1", name: "Model One" },
+              { value: "m2", name: "Model Two" },
+            ],
+          },
+          {
+            id: "thinking",
+            category: "thought_level",
+            currentValue: "low",
+            options: [
+              { value: "low", name: "Low" },
+              { value: "high", name: "High" },
+            ],
+          },
         ],
       };
-      const result = method === "initialize"
-        ? { agentCapabilities: mock.initializeCapabilities ?? { loadSession: true, sessionCapabilities: { resume: {} } } }
-        : ["session/new", "session/load", "session/resume"].includes(method)
-        ? setup
-        : method === "session/prompt"
-          ? { stopReason: mock.promptStop }
-          : method === "session/set_config_option" && mock.setConfigResult != null
-            ? mock.setConfigResult
-          : {};
+      const result =
+        method === "initialize"
+          ? {
+              agentCapabilities: mock.initializeCapabilities ?? {
+                loadSession: true,
+                sessionCapabilities: { resume: {} },
+              },
+            }
+          : ["session/new", "session/load", "session/resume"].includes(method)
+            ? setup
+            : method === "session/prompt"
+              ? { stopReason: mock.promptStop }
+              : method === "session/set_config_option" && mock.setConfigResult != null
+                ? mock.setConfigResult
+                : {};
       mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
     });
   },
@@ -98,33 +138,54 @@ const agy = await import("./antigravity");
 const { refreshAntigravityCatalog } = await import("./antigravityCatalog");
 
 const providers = [
-  { id: "antigravity", send: agy.sendAntigravityTurn, cancel: agy.cancelAntigravityTurn,
-    stop: agy.stopAntigravitySession, forget: agy.forgetAntigravitySession,
-    bind: agy.bindAntigravitySession, respond: agy.respondAntigravityApproval,
-    refresh: refreshAntigravityCatalog, path: "/fake/agy", args: ["acp"] as string[], plan: "plan", auth: "agy acp --login" },
+  {
+    id: "antigravity",
+    send: agy.sendAntigravityTurn,
+    cancel: agy.cancelAntigravityTurn,
+    stop: agy.stopAntigravitySession,
+    forget: agy.forgetAntigravitySession,
+    bind: agy.bindAntigravitySession,
+    respond: agy.respondAntigravityApproval,
+    refresh: refreshAntigravityCatalog,
+    path: "/fake/agy",
+    args: ["acp"] as string[],
+    plan: "plan",
+    auth: "agy acp --login",
+  },
 ] as const;
 
 // Each spawned generation registers under a scoped child key `thread#n`.
-const childKeys = () =>
-  [...mock.listeners.keys()].filter((key) => key.startsWith("thread#"));
+const childKeys = () => [...mock.listeners.keys()].filter((key) => key.startsWith("thread#"));
 const liveKey = () => childKeys().at(-1)!;
 const childListener = () => mock.listeners.get(liveKey())!;
 const genKey = expect.stringMatching(/^thread#\d+$/);
 
 function permission(kind = "execute", id = 100) {
-  childListener()(JSON.stringify({ jsonrpc: "2.0", id,
-    method: "session/request_permission", params: {
-      toolCall: { toolCallId: "tool-1", title: "Do work", kind },
-      options: [ { optionId: "yes", kind: "allow_once" }, { optionId: "no", kind: "reject_once" } ],
-    },
-  }));
+  childListener()(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method: "session/request_permission",
+      params: {
+        toolCall: { toolCallId: "tool-1", title: "Do work", kind },
+        options: [
+          { optionId: "yes", kind: "allow_once" },
+          { optionId: "no", kind: "reject_once" },
+        ],
+      },
+    }),
+  );
 }
 function finishPrompt() {
   const prompt = [...mock.sent].reverse().find((message) => message.method === "session/prompt")!;
-  childListener()(JSON.stringify({ jsonrpc: "2.0", id: prompt.id, result: { stopReason: mock.promptStop } }));
+  childListener()(
+    JSON.stringify({ jsonrpc: "2.0", id: prompt.id, result: { stopReason: mock.promptStop } }),
+  );
 }
-const response = (id = 100) => [...mock.sent].reverse().find((message) => message.id === id && message.result)?.result;
-const waitPrompt = () => vi.waitFor(() => expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true));
+const response = (id = 100) =>
+  [...mock.sent].reverse().find((message) => message.id === id && message.result)?.result;
+const waitPrompt = () =>
+  vi.waitFor(() => expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true));
 const flush = async () => {
   for (let i = 0; i < 100; i++) await Promise.resolve();
 };
@@ -147,8 +208,14 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     mock.spawn.mockClear();
     mock.kill.mockClear();
     events = [];
-    input = { sessionId: "thread", cwd: "/repo", model: `${provider.id}:m1`, text: "hi",
-      runtimeMode: "supervised", onEvent: (event) => events.push(event) };
+    input = {
+      sessionId: "thread",
+      cwd: "/repo",
+      model: `${provider.id}:m1`,
+      text: "hi",
+      runtimeMode: "supervised",
+      onEvent: (event) => events.push(event),
+    };
   });
   afterEach(async () => {
     await provider.forget("thread");
@@ -156,9 +223,13 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
   });
 
   it("spawns the exact endpoint, sends settings/images and routes real approvals", async () => {
-    const turn = provider.send({ ...input, modelSettings: { effort: "high" }, attachments: [
-      { id: "img", name: "img.png", kind: "image", mimeType: "image/png", size: 4, data: "aGV5" },
-    ] });
+    const turn = provider.send({
+      ...input,
+      modelSettings: { effort: "high" },
+      attachments: [
+        { id: "img", name: "img.png", kind: "image", mimeType: "image/png", size: 4, data: "aGV5" },
+      ],
+    });
     await waitPrompt();
     expect(mock.spawn).toHaveBeenCalledWith(
       genKey,
@@ -168,29 +239,44 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       undefined,
       provider.id,
     );
-    expect(mock.sent.find((m) => m.method === "initialize")?.params).toMatchObject({ protocolVersion: 1 });
-    expect(mock.sent.find((m) => m.method === "session/set_config_option")?.params)
-      .toMatchObject({ configId: "thinking", value: "high" });
-    expect(mock.sent.find((m) => m.method === "session/prompt")?.params?.prompt)
-      .toMatchObject([{ type: "text", text: "hi" }, { type: "image", data: "aGV5" }]);
+    expect(mock.sent.find((m) => m.method === "initialize")?.params).toMatchObject({
+      protocolVersion: 1,
+    });
+    expect(mock.sent.find((m) => m.method === "session/set_config_option")?.params).toMatchObject({
+      configId: "thinking",
+      value: "high",
+    });
+    expect(mock.sent.find((m) => m.method === "session/prompt")?.params?.prompt).toMatchObject([
+      { type: "text", text: "hi" },
+      { type: "image", data: "aGV5" },
+    ]);
     expect(mock.sent.find((m) => m.method === "session/new")?.params?.cwd).toBe("/repo");
     permission();
     await vi.waitFor(() => expect(events.some((e) => e.type === "approval.requested")).toBe(true));
     expect(response()).toBeUndefined();
     provider.respond("thread", 100, "allow");
-    await vi.waitFor(() => expect(response()).toEqual({ outcome: { outcome: "selected", optionId: "yes" } }));
+    await vi.waitFor(() =>
+      expect(response()).toEqual({ outcome: { outcome: "selected", optionId: "yes" } }),
+    );
     finishPrompt();
     await turn;
-    expect(events).toContainEqual({ type: "session.providerBound", providerSessionId: "provider-session" });
+    expect(events).toContainEqual({
+      type: "session.providerBound",
+      providerSessionId: "provider-session",
+    });
     expect(events).toContainEqual({ type: "message.completed" });
   });
 
   it("denies edits in plan intent even with full access selected", async () => {
     const turn = provider.send({ ...input, runtimeMode: "full-access", intent: "plan" });
     await waitPrompt();
-    expect(mock.sent.find((m) => m.method === "session/set_mode")?.params?.modeId).toBe(provider.plan);
+    expect(mock.sent.find((m) => m.method === "session/set_mode")?.params?.modeId).toBe(
+      provider.plan,
+    );
     permission("edit");
-    await vi.waitFor(() => expect(response()).toEqual({ outcome: { outcome: "selected", optionId: "no" } }));
+    await vi.waitFor(() =>
+      expect(response()).toEqual({ outcome: { outcome: "selected", optionId: "no" } }),
+    );
     expect(events.some((e) => e.type === "approval.requested")).toBe(false);
     finishPrompt();
     await turn;
@@ -200,9 +286,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     mock.autoPrompt = true;
     await provider.send({ ...input, runtimeMode: "full-access" });
     permission("execute", 101);
-    await vi.waitFor(() =>
-      expect(response(101)).toEqual({ outcome: { outcome: "cancelled" } }),
-    );
+    await vi.waitFor(() => expect(response(101)).toEqual({ outcome: { outcome: "cancelled" } }));
     expect(events.some((event) => event.type === "approval.requested")).toBe(false);
     expect(events.some((event) => event.type === "tool.updated")).toBe(false);
   });
@@ -215,9 +299,13 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await provider.cancel("thread");
     await turn;
     await vi.waitFor(() => expect(response()).toEqual({ outcome: { outcome: "cancelled" } }));
-    childListener()(JSON.stringify({ jsonrpc: "2.0", method: "session/update",
-      params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "late" } } },
-    }));
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "late" } } },
+      }),
+    );
     expect(events.some((e) => e.type === "message.delta")).toBe(false);
     expect(mock.sent.some((m) => m.method === "session/cancel")).toBe(true);
   });
@@ -229,17 +317,20 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     expect(mock.kill).toHaveBeenCalledWith(genKey);
   });
 
-  it.each(["resume", "load"])("uses the %s branch of session recovery without replay", async (branch) => {
-    provider.bind("thread", "saved-session", "/repo");
-    if (branch !== "resume") mock.fail.add("session/resume");
-    mock.autoPrompt = true;
-    await provider.send(input);
-    const methods = mock.sent.map((m) => m.method);
-    expect(methods).toContain("session/resume");
-    expect(methods.includes("session/load")).toBe(branch !== "resume");
-    expect(methods).not.toContain("session/new");
-    expect(events.some((e) => e.type === "message.delta")).toBe(false);
-  });
+  it.each(["resume", "load"])(
+    "uses the %s branch of session recovery without replay",
+    async (branch) => {
+      provider.bind("thread", "saved-session", "/repo");
+      if (branch !== "resume") mock.fail.add("session/resume");
+      mock.autoPrompt = true;
+      await provider.send(input);
+      const methods = mock.sent.map((m) => m.method);
+      expect(methods).toContain("session/resume");
+      expect(methods.includes("session/load")).toBe(branch !== "resume");
+      expect(methods).not.toContain("session/new");
+      expect(events.some((e) => e.type === "message.delta")).toBe(false);
+    },
+  );
 
   it("starts with load when the agent does not advertise resume", async () => {
     mock.initializeCapabilities = { loadSession: true };
@@ -266,17 +357,29 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     mock.sent.length = 0;
     mock.autoPrompt = true;
     await provider.send(input);
-    expect(mock.sent.find((m) => m.method === "session/resume")?.params?.sessionId).toBe("saved-session");
+    expect(mock.sent.find((m) => m.method === "session/resume")?.params?.sessionId).toBe(
+      "saved-session",
+    );
   });
 
   it("uses a mode config option when the server advertises one", async () => {
-    mock.setupConfigOptions = [{ id: "agent_mode", category: "mode", currentValue: "auto", options: [
-      { value: "plan", name: "Plan" }, { value: "default", name: "Default" },
-    ] }];
+    mock.setupConfigOptions = [
+      {
+        id: "agent_mode",
+        category: "mode",
+        currentValue: "auto",
+        options: [
+          { value: "plan", name: "Plan" },
+          { value: "default", name: "Default" },
+        ],
+      },
+    ];
     mock.autoPrompt = true;
     await provider.send({ ...input, intent: "plan" });
-    expect(mock.sent.find((m) => m.method === "session/set_config_option")?.params)
-      .toMatchObject({ configId: "agent_mode", value: "plan" });
+    expect(mock.sent.find((m) => m.method === "session/set_config_option")?.params).toMatchObject({
+      configId: "agent_mode",
+      value: "plan",
+    });
     expect(mock.sent.some((m) => m.method === "session/set_mode")).toBe(false);
   });
 
@@ -342,7 +445,9 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await waitPrompt();
     const secondEvents: HarnessEvent[] = [];
     const second = provider.send({
-      ...input, text: "next", runtimeMode: "full-access",
+      ...input,
+      text: "next",
+      runtimeMode: "full-access",
       onEvent: (e) => secondEvents.push(e),
     });
     permission();
@@ -355,7 +460,9 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await vi.waitFor(() => expect(response()).toBeTruthy());
     finishPrompt();
     await first;
-    await vi.waitFor(() => expect(mock.sent.filter((m) => m.method === "session/prompt")).toHaveLength(2));
+    await vi.waitFor(() =>
+      expect(mock.sent.filter((m) => m.method === "session/prompt")).toHaveLength(2),
+    );
     finishPrompt();
     await second;
     expect(secondEvents).toContainEqual({ type: "message.completed" });
@@ -396,9 +503,15 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true);
       // Traffic resets the silence clock.
       await vi.advanceTimersByTimeAsync(119_000);
-      childListener()(JSON.stringify({ jsonrpc: "2.0", method: "session/update",
-        params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "still here" } } },
-      }));
+      childListener()(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            update: { sessionUpdate: "agent_message_chunk", content: { text: "still here" } },
+          },
+        }),
+      );
       await vi.advanceTimersByTimeAsync(119_000);
       expect(events.some((e) => e.type === "status")).toBe(false);
       await vi.advanceTimersByTimeAsync(2_000);
@@ -424,8 +537,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await vi.waitFor(() => expect(events.some((e) => e.type === "approval.requested")).toBe(true));
     mock.exits.get(liveKey())!(1);
     await turn;
-    await vi.waitFor(() =>
-      expect(response()).toEqual({ outcome: { outcome: "cancelled" } }));
+    await vi.waitFor(() => expect(response()).toEqual({ outcome: { outcome: "cancelled" } }));
     expect(events).toContainEqual({ type: "session.ended", code: 1 });
     expect(events).toContainEqual({ type: "approval.resolved", requestId: 100, decision: "deny" });
   });
@@ -456,7 +568,9 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     expect(events.some((e) => e.type === "session.error" && /refusal/.test(e.message))).toBe(true);
     mock.promptStop = "max_tokens";
     await provider.send(input);
-    expect(events.some((e) => e.type === "session.error" && /max_tokens/.test(e.message))).toBe(true);
+    expect(events.some((e) => e.type === "session.error" && /max_tokens/.test(e.message))).toBe(
+      true,
+    );
     expect(events.filter((e) => e.type === "message.completed")).toHaveLength(0);
   });
 
@@ -512,7 +626,9 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     mock.autoPrompt = true;
     const secondEvents: HarnessEvent[] = [];
     const second = provider.send({
-      ...input, text: "next", onEvent: (e) => secondEvents.push(e),
+      ...input,
+      text: "next",
+      onEvent: (e) => secondEvents.push(e),
     });
     await vi.waitFor(() => expect(mock.spawn).toHaveBeenCalledTimes(2));
     // The replacement runs under a new generation key: the retired child's
@@ -520,9 +636,13 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     // in-process emission through the stale listener stays muted.
     expect(liveKey()).not.toBe(oldKey);
     expect(mock.listeners.has(oldKey)).toBe(false);
-    oldListener(JSON.stringify({ jsonrpc: "2.0", method: "session/update",
-      params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "stale" } } },
-    }));
+    oldListener(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "stale" } } },
+      }),
+    );
     await second;
     expect(secondEvents.some((e) => e.type === "message.delta" && e.text === "stale")).toBe(false);
     expect(secondEvents).toContainEqual({ type: "message.completed" });
@@ -533,7 +653,9 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await waitPrompt();
     const secondEvents: HarnessEvent[] = [];
     const second = provider.send({
-      ...input, text: "queued", onEvent: (e) => secondEvents.push(e),
+      ...input,
+      text: "queued",
+      onEvent: (e) => secondEvents.push(e),
     });
     await provider.cancel("thread");
     await first;
@@ -552,7 +674,10 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     for (const end of ["cancel", "forget"] as const) {
       let releaseSpawn: () => void = () => undefined;
       mock.spawn.mockImplementationOnce(
-        () => new Promise<void>((resolve) => { releaseSpawn = resolve; }),
+        () =>
+          new Promise<void>((resolve) => {
+            releaseSpawn = resolve;
+          }),
       );
       const send = provider.send(input);
       await vi.waitFor(() => expect(mock.spawn).toHaveBeenCalledTimes(1));
@@ -582,9 +707,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     for (const end of ["cancel", "stop"] as const) {
       mock.silent.add("session/new");
       const send = provider.send(input);
-      await vi.waitFor(() =>
-        expect(mock.sent.some((m) => m.method === "session/new")).toBe(true),
-      );
+      await vi.waitFor(() => expect(mock.sent.some((m) => m.method === "session/new")).toBe(true));
       // Capture the generation's exit callback before the abort's kill removes
       // it — a real bridge can still deliver the late exit event.
       const exit = mock.exits.get(liveKey())!;
@@ -623,9 +746,15 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
 
   it("skips only the unadvertised option, still applying advertised settings", async () => {
     mock.setupConfigOptions = [
-      { id: "thinking", category: "thought_level", currentValue: "low", options: [
-        { value: "low", name: "Low" }, { value: "high", name: "High" },
-      ] },
+      {
+        id: "thinking",
+        category: "thought_level",
+        currentValue: "low",
+        options: [
+          { value: "low", name: "Low" },
+          { value: "high", name: "High" },
+        ],
+      },
     ];
     mock.autoPrompt = true;
     await provider.send({
@@ -642,9 +771,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     provider.bind("thread", "provider-session", "/repo");
     mock.silent.add("session/resume");
     const send = provider.send(input);
-    await vi.waitFor(() =>
-      expect(mock.sent.some((m) => m.method === "session/resume")).toBe(true),
-    );
+    await vi.waitFor(() => expect(mock.sent.some((m) => m.method === "session/resume")).toBe(true));
     await provider.cancel("thread");
     // The retired setup unwinds immediately instead of falling through to
     // session/load and waiting out another session timeout.
@@ -655,15 +782,22 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
 
   it("advertises config-options support and encodes boolean options typed", async () => {
     mock.setupConfigOptions = [
-      { id: "model", category: "model", currentValue: "m1", options: [
-        { value: "m1", name: "Model One" }, { value: "m2", name: "Model Two" },
-      ] },
+      {
+        id: "model",
+        category: "model",
+        currentValue: "m1",
+        options: [
+          { value: "m1", name: "Model One" },
+          { value: "m2", name: "Model Two" },
+        ],
+      },
       { id: "fast", type: "boolean", currentValue: false },
     ];
     mock.autoPrompt = true;
     await provider.send({ ...input, modelSettings: { fast: "true" } });
-    expect(mock.sent.find((m) => m.method === "initialize")?.params?.clientCapabilities)
-      .toMatchObject({ session: { configOptions: { boolean: {} } } });
+    expect(
+      mock.sent.find((m) => m.method === "initialize")?.params?.clientCapabilities,
+    ).toMatchObject({ session: { configOptions: { boolean: {} } } });
     const set = mock.sent.find(
       (m) => m.method === "session/set_config_option" && m.params?.configId === "fast",
     );
@@ -677,27 +811,33 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await provider.send({ ...input, modelSettings: { effort: "high" } });
     mock.sent.length = 0;
     await provider.send({ ...input, model: `${provider.id}:m2` });
-    expect(mock.sent.find((m) => m.method === "session/set_config_option")?.params)
-      .toMatchObject({ configId: "model", value: "m2" });
+    expect(mock.sent.find((m) => m.method === "session/set_config_option")?.params).toMatchObject({
+      configId: "model",
+      value: "m2",
+    });
   });
 
   it("preserves config options after a malformed config update", async () => {
     mock.autoPrompt = true;
     await provider.send(input);
-    childListener()(JSON.stringify({
-      jsonrpc: "2.0",
-      method: "session/update",
-      params: {
-        update: {
-          sessionUpdate: "config_option_update",
-          configOptions: { invalid: true },
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          update: {
+            sessionUpdate: "config_option_update",
+            configOptions: { invalid: true },
+          },
         },
-      },
-    }));
+      }),
+    );
     mock.sent.length = 0;
     await provider.send({ ...input, modelSettings: { effort: "high" } });
-    expect(mock.sent.find((m) => m.method === "session/set_config_option")?.params)
-      .toMatchObject({ configId: "thinking", value: "high" });
+    expect(mock.sent.find((m) => m.method === "session/set_config_option")?.params).toMatchObject({
+      configId: "thinking",
+      value: "high",
+    });
   });
 
   it("routes a cancel reentered from session.started through the live path", async () => {
@@ -730,9 +870,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       }
       events.push(event);
     };
-    await expect(provider.send({ ...input, onEvent })).rejects.toThrow(
-      "listener boom",
-    );
+    await expect(provider.send({ ...input, onEvent })).rejects.toThrow("listener boom");
     // The dead transport must not linger in liveByThread for reuse.
     const turn = provider.send(input);
     await waitPrompt();
@@ -757,7 +895,10 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
   it("does not resurrect a session forgotten while sends were queued behind startup", async () => {
     let releaseSpawn: () => void = () => undefined;
     mock.spawn.mockImplementationOnce(
-      () => new Promise<void>((resolve) => { releaseSpawn = resolve; }),
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSpawn = resolve;
+        }),
     );
     const first = provider.send(input);
     const second = provider.send({ ...input, text: "queued" });
@@ -818,7 +959,10 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     try {
       mock.blockWrites = true;
       const send = provider.send(input);
-      const outcome = send.then(() => "resolved", (e: Error) => e.message);
+      const outcome = send.then(
+        () => "resolved",
+        (e: Error) => e.message,
+      );
       await vi.advanceTimersByTimeAsync(16_000);
       await expect(outcome).resolves.toMatch(/timed out/);
       // The wedged generation tears itself down so nothing reuses it.
@@ -868,7 +1012,9 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     const release = () => {
       const gates = mock.resolveGates!;
       mock.resolveGates = null;
-      gates.forEach((open) => open());
+      gates.forEach((open) => {
+        open();
+      });
     };
     // Forget while resolve is suspended: the abandoned startup must not reach
     // spawnChild at all.
@@ -891,7 +1037,10 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     vi.useFakeTimers();
     try {
       provider.respond("thread", 100, "allow");
-      const outcome = turn.then(() => "resolved", (e: Error) => e.message);
+      const outcome = turn.then(
+        () => "resolved",
+        (e: Error) => e.message,
+      );
       // The reply write wedges; the 15s bound fires and must retire the whole
       // generation — the provider is waiting for an answer that never left.
       await vi.advanceTimersByTimeAsync(16_000);

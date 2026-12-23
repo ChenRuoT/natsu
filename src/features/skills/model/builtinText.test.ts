@@ -27,9 +27,7 @@ const zh = (key: Parameters<typeof translate>[1]) => translate("zh-CN", key);
 describe("commandDescription", () => {
   it("keeps the English catalog text identical to each built-in's description", () => {
     for (const command of COMMANDS) {
-      expect(commandDescription(command, en), command.invocation).toBe(
-        command.description,
-      );
+      expect(commandDescription(command, en), command.invocation).toBe(command.description);
     }
   });
 

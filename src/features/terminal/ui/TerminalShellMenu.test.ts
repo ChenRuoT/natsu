@@ -4,8 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { TerminalShellMenu } from "./TerminalShellMenu";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -21,15 +20,12 @@ async function open(current: "cmd" | "pwsh" = "cmd") {
     onClose: vi.fn(),
   };
   await act(async () => {
-    root.render(
-      createElement(TerminalShellMenu, { x: 10, y: 10, current, ...handlers }),
-    );
+    root.render(createElement(TerminalShellMenu, { x: 10, y: 10, current, ...handlers }));
   });
   return { root, ...handlers };
 }
 
-const row = (id: string) =>
-  document.getElementById(`terminal-shell-${id}`) as HTMLButtonElement;
+const row = (id: string) => document.getElementById(`terminal-shell-${id}`) as HTMLButtonElement;
 
 it("lists cmd.exe and pwsh.exe and marks the default", async () => {
   const { root } = await open("pwsh");
@@ -49,9 +45,7 @@ it("opens once on click and sets the default on right click", async () => {
   expect(onSetDefault).not.toHaveBeenCalled();
 
   await act(async () => {
-    row("pwsh").dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-    );
+    row("pwsh").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   });
   expect(onSetDefault).toHaveBeenCalledWith("pwsh");
   await act(async () => root.unmount());

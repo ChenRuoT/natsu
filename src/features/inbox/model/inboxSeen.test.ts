@@ -36,10 +36,7 @@ function mockLocalStorage() {
   });
 }
 
-function entry(
-  key: string,
-  updatedAt: string,
-): { key: string; updatedAt: string } {
+function entry(key: string, updatedAt: string): { key: string; updatedAt: string } {
   return { key, updatedAt };
 }
 
@@ -77,9 +74,7 @@ describe("inbox seen items", () => {
 
   it("flags an existing item that got a newer update", () => {
     seedInboxSeenIfNeeded([entry("linear:ENG-1", "2026-08-27T10:00:00Z")]);
-    expect(
-      inboxHasUnseenItems([entry("linear:ENG-1", "2026-08-27T11:00:00Z")]),
-    ).toBe(true);
+    expect(inboxHasUnseenItems([entry("linear:ENG-1", "2026-08-27T11:00:00Z")])).toBe(true);
   });
 
   it("does not flag the same items again", () => {
@@ -145,9 +140,7 @@ describe("inbox seen items", () => {
 
   it("treats a new item with an unreadable timestamp as unseen", () => {
     seedInboxSeenIfNeeded([entry("linear:ENG-1", "2026-08-27T10:00:00Z")]);
-    expect(inboxHasUnseenItems([entry("linear:ENG-2", "not-a-date")])).toBe(
-      true,
-    );
+    expect(inboxHasUnseenItems([entry("linear:ENG-2", "not-a-date")])).toBe(true);
   });
 
   it("does not treat existing items as new if a card is opened before seed", () => {

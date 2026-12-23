@@ -1,8 +1,7 @@
 export const sessionsB = {
   "sessions.messageQueue.failed": "A message couldn't be sent",
   "sessions.messageQueue.messagesPaused": "Messages paused",
-  "sessions.messageQueue.queuePausedInterrupted":
-    "Queue paused because you interrupted",
+  "sessions.messageQueue.queuePausedInterrupted": "Queue paused because you interrupted",
   "sessions.messageQueue.retry": "Retry",
   "sessions.messageQueue.resume": "Resume",
   "sessions.messageQueue.sending": "Sending…",
@@ -46,18 +45,15 @@ export const sessionsB = {
   "sessions.modeCommands.operatorPill": "Operator",
   "sessions.modeCommands.operatorPillTitle": "Operator",
   "sessions.modeCommands.operatorMenuLabel": "Operator",
-  "sessions.modeCommands.operatorMenuDescription":
-    "Give this thread access to Natsu",
+  "sessions.modeCommands.operatorMenuDescription": "Give this thread access to Natsu",
   "sessions.modeCommands.orchestratorPill": "Orchestrator",
   "sessions.modeCommands.orchestratorPillTitle": "Orchestrator mode",
   "sessions.modeCommands.orchestratorMenuLabel": "Orchestrator",
-  "sessions.modeCommands.orchestratorMenuDescription":
-    "Plan and coordinate agent work",
+  "sessions.modeCommands.orchestratorMenuDescription": "Plan and coordinate agent work",
   "sessions.modeCommands.draftPill": "Draft",
   "sessions.modeCommands.draftPillTitle": "Draft mode",
   "sessions.modeCommands.draftMenuLabel": "Draft",
-  "sessions.modeCommands.draftMenuDescription":
-    "Save this message without starting the agent",
+  "sessions.modeCommands.draftMenuDescription": "Save this message without starting the agent",
   "sessions.modeCommands.swarmPill": "Swarm",
   "sessions.modeCommands.swarmPillTitle": "Swarm",
   "sessions.modeCommands.swarmMenuLabel": "Swarm",
@@ -75,18 +71,14 @@ export const sessionsB = {
   "sessions.planPreview.buildPlan": "Build this plan",
   "sessions.providerSignInPanel.signedInTo": "Signed in to {provider}",
   "sessions.providerSignInPanel.authRequired": "Authentication required",
-  "sessions.providerSignInPanel.retryHint":
-    "You can retry your last message now.",
-  "sessions.providerSignInPanel.signInHint":
-    "Sign in to continue using {provider}.",
+  "sessions.providerSignInPanel.retryHint": "You can retry your last message now.",
+  "sessions.providerSignInPanel.signInHint": "Sign in to continue using {provider}.",
   "sessions.providerSignInPanel.waitingBrowser": "Waiting for browser…",
   "sessions.providerSignInPanel.signedIn": "Signed in",
   "sessions.providerSignInPanel.signInButton": "Sign in to {provider}",
   "sessions.providerSignInDialog.authRequired": "Authentication required",
-  "sessions.providerSignInDialog.signInHint":
-    "Sign in to continue using {provider}.",
-  "sessions.providerSignInDialog.couldNotSignIn":
-    "Could not sign in to {provider}.",
+  "sessions.providerSignInDialog.signInHint": "Sign in to continue using {provider}.",
+  "sessions.providerSignInDialog.couldNotSignIn": "Could not sign in to {provider}.",
   "sessions.providerSignInDialog.continue": "Continue",
   "sessions.reminderNotices.label": "Due reminders",
   "sessions.reminderNotices.loadFailed": "Couldn’t load reminders.",
@@ -94,8 +86,7 @@ export const sessionsB = {
   "sessions.reminderNotices.openSession": "Open session",
   "sessions.reminderNotices.snooze": "Snooze",
   "sessions.reminderNotices.dismiss": "Dismiss",
-  "sessions.reminderNotices.alertsOff":
-    "Desktop alerts are off. Enable in Settings.",
+  "sessions.reminderNotices.alertsOff": "Desktop alerts are off. Enable in Settings.",
   "sessions.reminderNotices.snoozeLabel": "Snooze reminder",
   "sessions.sessionReminderPresets.in1Hour": "In 1 hour ({time})",
   "sessions.sessionReminderPresets.in3Hours": "In 3 hours ({time})",
@@ -104,12 +95,10 @@ export const sessionsB = {
   "sessions.sessionReminderPresets.nextWeek": "Next week (Mon 9:00)",
   "sessions.sessionFolderPicker.dialogLabel": "Choose a session folder",
   "sessions.sessionFolderPicker.inputLabel": "Session folder",
-  "sessions.sessionFolderPicker.placeholder":
-    "Choose or name a session folder…",
+  "sessions.sessionFolderPicker.placeholder": "Choose or name a session folder…",
   "sessions.sessionFolderPicker.cancel": "Cancel",
   "sessions.sessionFolderPicker.listLabel": "Session folders",
-  "sessions.sessionFolderPicker.emptyHint":
-    "Type a name to create the first folder",
+  "sessions.sessionFolderPicker.emptyHint": "Type a name to create the first folder",
   "sessions.sessionFolderPicker.createNew": "Create “{name}”",
   "sessions.taskListPreview.label": "Task progress",
   "sessions.taskListPreview.tasks": "Tasks",
@@ -122,14 +111,11 @@ export const sessionsB = {
   "sessions.transcriptSelectionMenu.addToNotes": "Add to notes",
   "sessions.transcriptSelectionMenu.saveFailed": "Could not save note. {error}",
   "sessions.toolDiffPreview.proposedChanges": "Proposed changes",
-  "sessions.toolDiffPreview.attemptedChanges":
-    "Attempted changes · tool did not complete",
-  "sessions.toolDiffPreview.writtenContent":
-    "Written content · previous contents unavailable",
+  "sessions.toolDiffPreview.attemptedChanges": "Attempted changes · tool did not complete",
+  "sessions.toolDiffPreview.writtenContent": "Written content · previous contents unavailable",
   "sessions.toolDiffPreview.changePreview": "Change preview",
   "sessions.toolDiffPreview.openLabel": "Open {label}",
-  "sessions.toolDiffPreview.previewWrittenLabel":
-    "Preview written content: {label}",
+  "sessions.toolDiffPreview.previewWrittenLabel": "Preview written content: {label}",
   "sessions.toolDiffPreview.previewChangesLabel": "Preview changes: {label}",
   "sessions.toolDiffPreview.dialogLabel": "{description}: {label}",
   "sessions.toolDiffPreview.closeLabel": "Close preview",
@@ -144,8 +130,7 @@ export const sessionsB = {
   "sessions.usageLimitNotice.resume": "Resume",
   "sessions.usageLimitNotice.cancelAutoResume": "Cancel the automatic resume",
   "sessions.usageLimitNotice.resumingAtReset": "Resuming at reset",
-  "sessions.usageLimitNotice.resumeAtResetTitle":
-    "Continue this session once the limit resets",
+  "sessions.usageLimitNotice.resumeAtResetTitle": "Continue this session once the limit resets",
   "sessions.usageLimitNotice.resumeAtReset": "Resume at reset",
   "sessions.transcriptFind.label": "Find in conversation",
   "sessions.transcriptFind.placeholder": "Find in conversation",
@@ -180,26 +165,21 @@ export const sessionsB = {
   "sessions.sessionCardPreview.pullRequest": "Pull request",
   "sessions.sessionCardPreview.issue": "Issue",
   "sessions.secondOpinionButton.handoffTitle": "Handoff",
-  "sessions.secondOpinionButton.handoffDisabled":
-    "Install another provider to hand off",
+  "sessions.secondOpinionButton.handoffDisabled": "Install another provider to hand off",
   "sessions.secondOpinionButton.handoffDescription":
     "Hand this session to another agent to continue the work.",
-  "sessions.secondOpinionButton.handoffMenuLabel":
-    "Hand this session to another agent",
+  "sessions.secondOpinionButton.handoffMenuLabel": "Hand this session to another agent",
   "sessions.secondOpinionButton.buildTitle": "Build with another model",
-  "sessions.secondOpinionButton.buildDisabled":
-    "No build providers are available",
+  "sessions.secondOpinionButton.buildDisabled": "No build providers are available",
   "sessions.secondOpinionButton.buildDescription":
     "Choose the model and provider that should build this plan.",
-  "sessions.secondOpinionButton.buildMenuLabel":
-    "Build this plan with another model or provider",
+  "sessions.secondOpinionButton.buildMenuLabel": "Build this plan with another model or provider",
   "sessions.secondOpinionButton.secondOpinionTitle": "Second opinion",
   "sessions.secondOpinionButton.secondOpinionDisabled":
     "No different model available for a second opinion",
   "sessions.secondOpinionButton.secondOpinionDescription":
     "Send this turn to another agent to review the work.",
-  "sessions.secondOpinionButton.secondOpinionMenuLabel":
-    "Send this turn to another agent",
+  "sessions.secondOpinionButton.secondOpinionMenuLabel": "Send this turn to another agent",
   "sessions.secondOpinionButton.modelsLabel": "{provider} models",
   "sessions.secondOpinionButton.effortLabel": "{model} effort",
   "sessions.secondOpinionCard.files.one": "{count} file",
@@ -212,8 +192,7 @@ export const sessionsB = {
   "sessions.questionForm.continue": "Continue",
   "sessions.questionForm.interactHint": "Interact to keep this question open.",
   "sessions.questionForm.optionalQuestion": "Optional question",
-  "sessions.questionForm.continuesWithout":
-    "Continues without an answer in {seconds}s",
+  "sessions.questionForm.continuesWithout": "Continues without an answer in {seconds}s",
   "sessions.questionForm.selectAll": "Select all that apply",
   "sessions.questionForm.typeAnswer": "Type your answer",
   "sessions.questionForm.other": "Other",
@@ -226,8 +205,7 @@ export const sessionsB = {
   "sessions.sessionReview.couldNotRecord": "Couldn’t record changes",
   "sessions.sessionReview.changed.one": "Changed {count} file",
   "sessions.sessionReview.changed.other": "Changed {count} files",
-  "sessions.sessionReview.changedTitle":
-    "Workspace changes recorded during the latest turn",
+  "sessions.sessionReview.changedTitle": "Workspace changes recorded during the latest turn",
   "sessions.sessionReview.undoTitle": "Undo the recorded changes",
   "sessions.sessionReview.undoBusyTitle":
     "Undo is unavailable while another session is running in this project",
@@ -235,8 +213,7 @@ export const sessionsB = {
     "Undo is unavailable because the workspace was shared, the branch moved, or a recorded file changed afterward",
   "sessions.sessionReview.undo": "Undo",
   "sessions.sessionReview.keep": "Keep",
-  "sessions.sessionReview.keepTitle":
-    "Keep the recorded changes and dismiss this card",
+  "sessions.sessionReview.keepTitle": "Keep the recorded changes and dismiss this card",
   "sessions.sessionReview.commit": "Commit",
   "sessions.sessionReview.commitTitle": "Commit these changes",
   "sessions.sessionReview.review": "Review",
@@ -284,8 +261,7 @@ export const sessionsB = {
   "sessions.userLinkPreview.pullRequest": "Pull request",
   "sessions.userLinkPreview.issue": "Issue",
   "sessions.userLinkPreview.openItem": "Open {kind} #{number} in {repo}",
-  "sessions.userLinkPreview.openItemTitled":
-    "Open {kind} #{number} in {repo}: {title}",
+  "sessions.userLinkPreview.openItemTitled": "Open {kind} #{number} in {repo}: {title}",
   "sessions.userLinkPreview.detailsUnavailable":
     "Details aren't available here, but the link can still be opened on GitHub.",
   "sessions.userLinkPreview.assignedTo": "Assigned to {people}",
@@ -308,8 +284,7 @@ export const sessionsB = {
   "sessions.models.settingServiceTier": "Service Tier",
   "sessions.modelPicker.effort": "Effort",
   "sessions.modelPicker.triggerTitle": "{label} · {title}",
-  "sessions.modelPicker.triggerTitleHint":
-    "{title} · Recent models: right-click or {shortcut}.",
+  "sessions.modelPicker.triggerTitleHint": "{title} · Recent models: right-click or {shortcut}.",
   "sessions.modelPicker.triggerLabel": "{harness}{provider} {model}{effort}",
   "sessions.modelPicker.providerPart": ", {provider},",
   "sessions.modelPicker.effortPart": ", effort {effort}",
@@ -338,12 +313,10 @@ export const sessionsB = {
   "sessions.session.runtimeModeAutoAcceptEdits": "Auto-accept edits",
   "sessions.session.runtimeModeAuto": "Auto",
   "sessions.session.runtimeModeFullAccess": "Full access",
-  "sessions.session.runtimeModeSupervisedHint":
-    "Ask before commands and file changes.",
+  "sessions.session.runtimeModeSupervisedHint": "Ask before commands and file changes.",
   "sessions.session.runtimeModeAutoAcceptEditsHint":
     "Auto-approve edits, ask before other actions.",
-  "sessions.session.runtimeModeAutoHint":
-    "An AI reviewer can approve or deny actions.",
+  "sessions.session.runtimeModeAutoHint": "An AI reviewer can approve or deny actions.",
   "sessions.session.runtimeModeFullAccessHint":
     "Allow commands, edits, and supported MCP confirmations in non-plan turns without prompts.",
   "sessions.taskList.complete": "Complete",

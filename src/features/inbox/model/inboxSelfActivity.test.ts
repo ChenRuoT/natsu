@@ -64,9 +64,7 @@ describe("self-authored Inbox activity", () => {
 
   it("expires a mutation instead of hiding unrelated later activity", () => {
     recordInboxSelfActivity(githubPr, 1_000);
-    expect(consumeInboxSelfActivity(githubPr, 1_000 + 10 * 60_000 + 1)).toBe(
-      false,
-    );
+    expect(consumeInboxSelfActivity(githubPr, 1_000 + 10 * 60_000 + 1)).toBe(false);
   });
 
   it("notifies the poller as soon as a mutation succeeds", () => {

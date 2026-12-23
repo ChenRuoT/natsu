@@ -44,8 +44,7 @@ type BranchRow = { kind: "branch"; branch: GitBranchInfo };
 type Row = CreateRow | BranchRow;
 
 type PendingSwitch =
-  | { kind: "create"; name: string }
-  | { kind: "checkout"; name: string; remote: string | null };
+  { kind: "create"; name: string } | { kind: "checkout"; name: string; remote: string | null };
 
 const MENU_MIN_HEIGHT = 180;
 const MENU_MAX_HEIGHT = 280;
@@ -71,9 +70,7 @@ export function BranchPicker({
   const [creating, setCreating] = useState(false);
   const [blocked, setBlocked] = useState<PendingSwitch | null>(null);
   const [blockedError, setBlockedError] = useState<string | null>(null);
-  const [blockedBusy, setBlockedBusy] = useState<"stash" | "commit" | null>(
-    null,
-  );
+  const [blockedBusy, setBlockedBusy] = useState<"stash" | "commit" | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
@@ -88,8 +85,10 @@ export function BranchPicker({
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
 
   const inProject = Boolean(cwd) && cwd !== "~";
-  const { branches: projectBranches, settled: branchesSettled } =
-    useProjectBranchesState(cwd, inProject);
+  const { branches: projectBranches, settled: branchesSettled } = useProjectBranchesState(
+    cwd,
+    inProject,
+  );
 
   const current = branch || projectBranches?.current || null;
   const detached = !branch && !!projectBranches?.detached;
@@ -139,9 +138,7 @@ export function BranchPicker({
   const createTaken = (projectBranches?.branches ?? []).some(
     (entry) => !entry.remote && entry.name === createName,
   );
-  const createRow: CreateRow | null = createTaken
-    ? null
-    : { kind: "create", name: createName };
+  const createRow: CreateRow | null = createTaken ? null : { kind: "create", name: createName };
 
   const rows = useMemo((): BranchRow[] => {
     const branches = projectBranches?.branches ?? [];
@@ -149,9 +146,7 @@ export function BranchPicker({
     const needle = name.toLowerCase();
     const filtered = needle
       ? branches.filter((entry) => {
-          const hay = entry.remote
-            ? `${entry.name} ${entry.remote}`
-            : entry.name;
+          const hay = entry.remote ? `${entry.name} ${entry.remote}` : entry.name;
           return hay.toLowerCase().includes(needle);
         })
       : branches;
@@ -180,13 +175,9 @@ export function BranchPicker({
     dismiss(true);
   };
 
-  const failMessage = (err: unknown) =>
-    err instanceof Error ? err.message : String(err);
+  const failMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-  const run = async (
-    pending: PendingSwitch,
-    source: "picker" | "dialog" = "picker",
-  ) => {
+  const run = async (pending: PendingSwitch, source: "picker" | "dialog" = "picker") => {
     if (busy || blocked) return;
     setBusy(true);
     setError(null);
@@ -212,10 +203,7 @@ export function BranchPicker({
     }
   };
 
-  const resolveBlocked = async (
-    kind: "stash" | "commit",
-    work: () => Promise<unknown>,
-  ) => {
+  const resolveBlocked = async (kind: "stash" | "commit", work: () => Promise<unknown>) => {
     if (!blocked || blockedBusy) return;
     setBlockedBusy(kind);
     setBlockedError(null);
@@ -463,11 +451,7 @@ function BranchList({
   }, [active]);
 
   if (rows.length === 0) {
-    return (
-      <div className="min-h-0 flex-1 px-3 py-4 text-[12px] text-content/50">
-        {emptyLabel}
-      </div>
-    );
+    return <div className="min-h-0 flex-1 px-3 py-4 text-[12px] text-content/50">{emptyLabel}</div>;
   }
 
   return (
@@ -500,14 +484,9 @@ function BranchList({
             {selected ? (
               <Check className="size-3.5 shrink-0" strokeWidth={1.75} />
             ) : (
-              <GitBranch
-                className="size-3.5 shrink-0 text-content/50"
-                strokeWidth={1.75}
-              />
+              <GitBranch className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
             )}
-            <span
-              className={`min-w-0 flex-1 truncate ${selected ? "font-medium" : ""}`}
-            >
+            <span className={`min-w-0 flex-1 truncate ${selected ? "font-medium" : ""}`}>
               {row.branch.name}
             </span>
             {row.branch.remote ? (

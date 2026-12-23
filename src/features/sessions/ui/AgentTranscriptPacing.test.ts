@@ -120,13 +120,7 @@ it("does not replay or play in tool calls when their tab comes back", () => {
   // Steps that ran while the tab was hidden land just after it returns.
   render(burst);
   render([...burst, tool("fourth"), tool("fifth")]);
-  expect(stages()).toEqual([
-    "settled",
-    "settled",
-    "settled",
-    "settled",
-    "settled",
-  ]);
+  expect(stages()).toEqual(["settled", "settled", "settled", "settled", "settled"]);
 
   // Once caught up, a step you watch arrive still enters.
   act(() => vi.advanceTimersByTime(1_000));
@@ -144,26 +138,14 @@ function answerText() {
 
 it("paces a reply whose text and completion arrive in the same render", () => {
   render([prompt]);
-  render(
-    [
-      prompt,
-      { id: "answer", role: "assistant", text: reply, streaming: false },
-    ],
-    false,
-  );
+  render([prompt, { id: "answer", role: "assistant", text: reply, streaming: false }], false);
   expect(answerText()).toBe("");
 
   act(() => vi.advanceTimersByTime(100));
   expect(answerText().length).toBeGreaterThan(0);
   expect(answerText().length).toBeLessThan(reply.length);
   // A later transcript update must not flush the remainder.
-  render(
-    [
-      prompt,
-      { id: "answer", role: "assistant", text: reply, streaming: false },
-    ],
-    false,
-  );
+  render([prompt, { id: "answer", role: "assistant", text: reply, streaming: false }], false);
   act(() => vi.advanceTimersByTime(2_000));
   act(() => vi.advanceTimersByTime(WORD_FADE_MS));
   expect(answerText()).toBe(reply);
@@ -171,14 +153,8 @@ it("paces a reply whose text and completion arrive in the same render", () => {
 });
 
 it("paces the first nonempty chunk after an empty streaming block", () => {
-  render([
-    prompt,
-    { id: "answer", role: "assistant", text: "", streaming: true },
-  ]);
-  render([
-    prompt,
-    { id: "answer", role: "assistant", text: reply, streaming: true },
-  ]);
+  render([prompt, { id: "answer", role: "assistant", text: "", streaming: true }]);
+  render([prompt, { id: "answer", role: "assistant", text: reply, streaming: true }]);
   expect(answerText()).toBe("");
 
   act(() => vi.advanceTimersByTime(100));
@@ -187,10 +163,7 @@ it("paces the first nonempty chunk after an empty streaming block", () => {
 });
 
 it("shows an existing reply immediately when opening a conversation", () => {
-  render([
-    prompt,
-    { id: "answer", role: "assistant", text: reply, streaming: true },
-  ]);
+  render([prompt, { id: "answer", role: "assistant", text: reply, streaming: true }]);
   expect(answerText()).toBe(reply);
 });
 
@@ -201,18 +174,12 @@ it("shows a loaded history page immediately while still pacing a new reply", () 
     { id: "older-answer", role: "assistant", text: "Earlier answer in full." },
   ];
   render(
-    [
-      ...older,
-      prompt,
-      { id: "answer", role: "assistant", text: reply, streaming: false },
-    ],
+    [...older, prompt, { id: "answer", role: "assistant", text: reply, streaming: false }],
     false,
     true,
     new Set(older.map((block) => block.id)),
   );
-  const historicalAnswer = container.querySelector(
-    '[data-chat-message="older-answer"]',
-  )!;
+  const historicalAnswer = container.querySelector('[data-chat-message="older-answer"]')!;
   const liveAnswer = container.querySelector('[data-chat-message="answer"]')!;
   expect(historicalAnswer.textContent).toBe("Earlier answer in full.");
   expect(historicalAnswer.querySelector(".word-fading")).toBeNull();
@@ -235,20 +202,11 @@ it("shows a page reached through history search without replaying its reply", ()
 it("shows output received in a hidden tab immediately when switching to it", () => {
   render([prompt], true, false);
   render(
-    [
-      prompt,
-      { id: "answer", role: "assistant", text: reply, streaming: false },
-    ],
+    [prompt, { id: "answer", role: "assistant", text: reply, streaming: false }],
     false,
     false,
   );
-  render(
-    [
-      prompt,
-      { id: "answer", role: "assistant", text: reply, streaming: false },
-    ],
-    false,
-  );
+  render([prompt, { id: "answer", role: "assistant", text: reply, streaming: false }], false);
   expect(answerText()).toBe(reply);
   expect(container.querySelector(".word-fading")).toBeNull();
 });
@@ -256,13 +214,7 @@ it("shows output received in a hidden tab immediately when switching to it", () 
 it("shows a new reply at once and fades it in without the paced reveal", () => {
   localStorage.setItem(PACED_REVEAL_KEY, "0");
   render([prompt]);
-  render(
-    [
-      prompt,
-      { id: "answer", role: "assistant", text: reply, streaming: false },
-    ],
-    false,
-  );
+  render([prompt, { id: "answer", role: "assistant", text: reply, streaming: false }], false);
   expect(answerText()).toBe(reply);
   expect(container.querySelector(".word-fading")).not.toBeNull();
 

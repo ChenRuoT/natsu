@@ -3,8 +3,7 @@ import type { AgentModel } from "./models";
 /** Matches Opus 5.5 across catalog IDs (`opus-5-5`), names (`Opus 5.5`), and dated native IDs. */
 export function isOpus55Model(model: AgentModel): boolean {
   return [model.id, model.nativeId, model.name].some(
-    (value) =>
-      value != null && /(^|[^a-z0-9])opus[\s-]?5[.-]5(?![0-9.])/i.test(value),
+    (value) => value != null && /(^|[^a-z0-9])opus[\s-]?5[.-]5(?![0-9.])/i.test(value),
   );
 }
 

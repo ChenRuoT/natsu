@@ -11,9 +11,7 @@ const astra: AgentModel = {
 describe("Astra welcome", () => {
   it("recognizes Astra in catalog names and IDs without matching unrelated names", () => {
     expect(isAstraModel(astra)).toBe(true);
-    expect(isAstraModel({ ...astra, id: "codex:new", name: "ASTRA" })).toBe(
-      true,
-    );
+    expect(isAstraModel({ ...astra, id: "codex:new", name: "ASTRA" })).toBe(true);
     expect(isAstraModel({ ...astra, name: "New model" })).toBe(true);
     expect(
       isAstraModel({
@@ -23,8 +21,6 @@ describe("Astra welcome", () => {
         nativeId: "openai/astra",
       }),
     ).toBe(true);
-    expect(isAstraModel({ ...astra, id: "pi:astral", name: "Astral" })).toBe(
-      false,
-    );
+    expect(isAstraModel({ ...astra, id: "pi:astral", name: "Astral" })).toBe(false);
   });
 });

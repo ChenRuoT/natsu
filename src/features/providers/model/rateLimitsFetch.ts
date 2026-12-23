@@ -64,10 +64,7 @@ export async function fetchOpencodeGoRateLimits(): Promise<ProviderRateLimits> {
     }
     // A 200 with no usable windows is malformed: report an error so the
     // footer retries instead of sticking in "unavailable" forever.
-    return errorRateLimits(
-      "opencode",
-      tNow("providers.rateLimitsFetch.opencodeUnexpected"),
-    );
+    return errorRateLimits("opencode", tNow("providers.rateLimitsFetch.opencodeUnexpected"));
   }
   if (result.status === "unavailable") {
     return unavailableRateLimits(
@@ -107,14 +104,17 @@ export async function fetchDevinRateLimits(): Promise<ProviderRateLimits> {
   } catch {
     return unavailableRateLimits("devin", tNow("providers.rateLimitsFetch.devinCliNotFound"));
   }
-  if (!cliVersion) return errorRateLimits("devin", tNow("providers.rateLimitsFetch.devinCliVersionUnknown"));
+  if (!cliVersion)
+    return errorRateLimits("devin", tNow("providers.rateLimitsFetch.devinCliVersionUnknown"));
   let result: DevinUsageFetch;
   try {
     result = await invoke<DevinUsageFetch>("fetch_devin_usage", { cliVersion });
   } catch (error) {
     return errorRateLimits(
       "devin",
-      error instanceof Error ? error.message : tNow("providers.rateLimitsFetch.devinUsageUnavailable"),
+      error instanceof Error
+        ? error.message
+        : tNow("providers.rateLimitsFetch.devinUsageUnavailable"),
     );
   }
   if (result.status === "ok" && result.usage) {
@@ -127,12 +127,18 @@ export async function fetchDevinRateLimits(): Promise<ProviderRateLimits> {
   }
   if (result.status === "unavailable") {
     devinIdentity = null;
-    return unavailableRateLimits("devin", result.error?.trim() || tNow("providers.rateLimitsFetch.devinNotSignedIn"));
+    return unavailableRateLimits(
+      "devin",
+      result.error?.trim() || tNow("providers.rateLimitsFetch.devinNotSignedIn"),
+    );
   }
   // A rejected key means that account is no longer signed in; a network
   // failure keeps the identity beside the last usage snapshot.
   if (result.httpStatus === 401 || result.httpStatus === 403) devinIdentity = null;
-  return errorRateLimits("devin", result.error?.trim() || tNow("providers.rateLimitsFetch.devinUsageUnavailable"));
+  return errorRateLimits(
+    "devin",
+    result.error?.trim() || tNow("providers.rateLimitsFetch.devinUsageUnavailable"),
+  );
 }
 
 type AntigravityUsageFetch =
@@ -150,9 +156,7 @@ export async function fetchAntigravityRateLimits(): Promise<ProviderRateLimits> 
   } catch (error) {
     return errorRateLimits(
       "antigravity",
-      error instanceof Error
-        ? error.message
-        : tNow("providers.rateLimitsFetch.antigravityError"),
+      error instanceof Error ? error.message : tNow("providers.rateLimitsFetch.antigravityError"),
     );
   }
   switch (result.status) {
@@ -169,20 +173,14 @@ export async function fetchAntigravityRateLimits(): Promise<ProviderRateLimits> 
         ),
       );
     case "timedOut":
-      return errorRateLimits(
-        "antigravity",
-        tNow("providers.rateLimitsFetch.antigravityTimedOut"),
-      );
+      return errorRateLimits("antigravity", tNow("providers.rateLimitsFetch.antigravityTimedOut"));
     case "unavailable":
       return errorRateLimits(
         "antigravity",
         tNow("providers.rateLimitsFetch.antigravityUnavailable"),
       );
     default:
-      return errorRateLimits(
-        "antigravity",
-        tNow("providers.rateLimitsFetch.antigravityError"),
-      );
+      return errorRateLimits("antigravity", tNow("providers.rateLimitsFetch.antigravityError"));
   }
 }
 
@@ -221,12 +219,11 @@ async function defaultClaudeAuthMethod(): Promise<
   }
 }
 
-export async function fetchClaudeRateLimits(
-  accountId = "default",
-): Promise<ProviderRateLimits> {
+export async function fetchClaudeRateLimits(accountId = "default"): Promise<ProviderRateLimits> {
   try {
     const method = accountId === "default" ? await defaultClaudeAuthMethod() : null;
-    if (method === "none") return unavailableRateLimits("claude", tNow("providers.rateLimitsFetch.claudeNotSignedIn"));
+    if (method === "none")
+      return unavailableRateLimits("claude", tNow("providers.rateLimitsFetch.claudeNotSignedIn"));
     if (method && method !== "claude.ai") {
       return {
         ...idleRateLimits("claude"),
@@ -248,7 +245,12 @@ export async function fetchClaudeRateLimits(
     }
     if (result.status === "unavailable") {
       if (accountId === "default") {
-        return errorRateLimits("claude", method ? tNow("providers.rateLimitsFetch.claudeUsageUnavailable") : tNow("providers.claudeAuth.unknown"));
+        return errorRateLimits(
+          "claude",
+          method
+            ? tNow("providers.rateLimitsFetch.claudeUsageUnavailable")
+            : tNow("providers.claudeAuth.unknown"),
+        );
       }
       return unavailableRateLimits(
         "claude",
@@ -262,14 +264,14 @@ export async function fetchClaudeRateLimits(
   } catch (error) {
     return errorRateLimits(
       "claude",
-      error instanceof Error ? error.message : tNow("providers.rateLimitsFetch.claudeUsageUnavailable"),
+      error instanceof Error
+        ? error.message
+        : tNow("providers.rateLimitsFetch.claudeUsageUnavailable"),
     );
   }
 }
 
-export async function fetchCodexRateLimits(
-  accountId = "default",
-): Promise<ProviderRateLimits> {
+export async function fetchCodexRateLimits(accountId = "default"): Promise<ProviderRateLimits> {
   let path: string;
   try {
     path = (await resolveCodexBinary()).path;
@@ -297,11 +299,7 @@ export async function fetchCodexRateLimits(
     return parsed;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (
-      /not signed in|chatgpt authentication required|not authenticated/i.test(
-        message,
-      )
-    ) {
+    if (/not signed in|chatgpt authentication required|not authenticated/i.test(message)) {
       return unavailableRateLimits("codex", tNow("providers.rateLimitsFetch.codexNotSignedIn"));
     }
     if (/ENOENT|not found|could not run/i.test(message)) {

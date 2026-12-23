@@ -1,11 +1,6 @@
 import { acceptCompletion, completionStatus } from "@codemirror/autocomplete";
 import { indentLess, indentMore } from "@codemirror/commands";
-import {
-  foldGutter,
-  foldKeymap,
-  getIndentUnit,
-  indentUnit,
-} from "@codemirror/language";
+import { foldGutter, foldKeymap, getIndentUnit, indentUnit } from "@codemirror/language";
 import {
   Annotation,
   Compartment,
@@ -26,19 +21,11 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
-import {
-  AlertCircle,
-  ChevronDown,
-  ChevronUp,
-  RotateCcw,
-} from "../../../shared/ui/icons";
+import { AlertCircle, ChevronDown, ChevronUp, RotateCcw } from "../../../shared/ui/icons";
 import { formatInteger } from "../../../shared/lib/numbers";
 import { minimalSetup } from "codemirror";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  MarkdownViewShell,
-  useMarkdownMode,
-} from "../../sessions/ui/MarkdownModeToggle";
+import { MarkdownViewShell, useMarkdownMode } from "../../sessions/ui/MarkdownModeToggle";
 import { loadFileViewMode, saveFileViewMode } from "../model/fileViewMode";
 import { useColorScheme } from "../../../shared/hooks/useColorScheme";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
@@ -75,15 +62,8 @@ import {
   replaceEditorDoc,
   restoreLineEnding,
 } from "../editor/editorDoc";
-import {
-  editorMatching,
-  editorTyping,
-  tryExpandEmmet,
-} from "../editor/editorEditing";
-import {
-  EditorSelectionMenu,
-  type EditorSelectionTarget,
-} from "./EditorSelectionMenu";
+import { editorMatching, editorTyping, tryExpandEmmet } from "../editor/editorEditing";
+import { EditorSelectionMenu, type EditorSelectionTarget } from "./EditorSelectionMenu";
 import {
   diffActiveChunkIndex,
   diffLineStatsForView,
@@ -121,9 +101,7 @@ type LoadState =
   | { status: "ready"; content: string }
   | { status: "error"; message: string };
 
-type SaveState =
-  | { status: "idle" | "saving" | "saved" }
-  | { status: "error"; message: string };
+type SaveState = { status: "idle" | "saving" | "saved" } | { status: "error"; message: string };
 
 export function FileEditor({
   path,
@@ -156,11 +134,7 @@ export function FileEditor({
   );
   const sourceNavigationToken = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (
-      !navigation ||
-      (!markdown && !svg) ||
-      sourceNavigationToken.current === navigation.token
-    )
+    if (!navigation || (!markdown && !svg) || sourceNavigationToken.current === navigation.token)
       return;
     sourceNavigationToken.current = navigation.token;
     setMode("source");
@@ -343,9 +317,7 @@ export function FileEditor({
       const generation = ++saveGeneration.current;
       setSaveState({ status: "saving" });
       const serializedContent = restoreLineEnding(content, eolRef.current);
-      const operation = saveQueue.current.then(() =>
-        writeTextFile(path, serializedContent),
-      );
+      const operation = saveQueue.current.then(() => writeTextFile(path, serializedContent));
       saveQueue.current = operation.catch(() => {});
       try {
         await operation;
@@ -376,11 +348,7 @@ export function FileEditor({
       }
       try {
         // Keep the index convention outside the selected text hunk.
-        await gitStageContents(
-          cwd,
-          relative,
-          restoreLineEnding(contents, gitDiff.lineEnding),
-        );
+        await gitStageContents(cwd, relative, restoreLineEnding(contents, gitDiff.lineEnding));
         notifyGitChanged();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -396,9 +364,7 @@ export function FileEditor({
       dirtyRef.current = dirty;
       onDirtyChange(path, dirty);
       if (dirty) {
-        setSaveState((current) =>
-          current.status === "saving" ? current : { status: "idle" },
-        );
+        setSaveState((current) => (current.status === "saving" ? current : { status: "idle" }));
         return;
       }
       if (pendingDiskRef.current) {
@@ -414,9 +380,7 @@ export function FileEditor({
     [onErrorCountChange, path],
   );
 
-  const relativePath = path.startsWith(`${cwd}/`)
-    ? path.slice(cwd.length + 1)
-    : path;
+  const relativePath = path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path;
 
   if (loadState.status === "loading") {
     return (
@@ -434,9 +398,7 @@ export function FileEditor({
           <p className="text-[13px] text-content">
             {t("files.fileEditor.couldNotOpen", { name: basename(path) })}
           </p>
-          <p className="mt-1 text-[12px] leading-5 text-content/50">
-            {loadState.message}
-          </p>
+          <p className="mt-1 text-[12px] leading-5 text-content/50">{loadState.message}</p>
           <button
             type="button"
             onClick={() => setReloadKey((value) => value + 1)}
@@ -471,10 +433,7 @@ export function FileEditor({
           }}
           preview={
             markdown ? (
-              <FilePreviewSearch
-                active={active && mode === "preview"}
-                contentVersion={draft}
-              >
+              <FilePreviewSearch active={active && mode === "preview"} contentVersion={draft}>
                 <MarkdownDocumentPreview
                   text={draft}
                   metadataLabel={t("files.fileEditor.properties")}
@@ -502,11 +461,7 @@ export function FileEditor({
                 onErrorCountChange={errorCountChange}
                 onSave={save}
                 canAutosave={() => !pendingDiskRef.current}
-                onStageGit={
-                  showDiff && gitDiff?.kind === "unstaged"
-                    ? stageGit
-                    : undefined
-                }
+                onStageGit={showDiff && gitDiff?.kind === "unstaged" ? stageGit : undefined}
                 onDocChange={setDraft}
               />
             </div>
@@ -526,9 +481,7 @@ export function FileEditor({
           onErrorCountChange={errorCountChange}
           onSave={save}
           canAutosave={() => !pendingDiskRef.current}
-          onStageGit={
-            showDiff && gitDiff?.kind === "unstaged" ? stageGit : undefined
-          }
+          onStageGit={showDiff && gitDiff?.kind === "unstaged" ? stageGit : undefined}
         />
       )}
       <footer className="flex h-6 shrink-0 items-center border-t border-stroke px-2.5 font-mono text-[10.5px] text-content/40">
@@ -540,10 +493,7 @@ export function FileEditor({
         ) : saveState.status === "saved" ? (
           <span>{t("files.fileEditor.saved")}</span>
         ) : saveState.status === "error" ? (
-          <span
-            className="max-w-64 truncate text-red-400"
-            title={saveState.message}
-          >
+          <span className="max-w-64 truncate text-red-400" title={saveState.message}>
             {t("files.fileEditor.saveFailed", { error: saveState.message })}
           </span>
         ) : null}
@@ -608,14 +558,10 @@ export function CodeMirrorEditor({
     additions: number;
     deletions: number;
   } | null>(null);
-  const [commentTarget, setCommentTarget] =
-    useState<DiffCommentComposerTarget | null>(null);
-  const [selectionTarget, setSelectionTarget] =
-    useState<EditorSelectionTarget | null>(null);
+  const [commentTarget, setCommentTarget] = useState<DiffCommentComposerTarget | null>(null);
+  const [selectionTarget, setSelectionTarget] = useState<EditorSelectionTarget | null>(null);
   const gitOptions = {
-    onStage: canStage
-      ? (contents: string) => onStageGitRef.current?.(contents)
-      : undefined,
+    onStage: canStage ? (contents: string) => onStageGitRef.current?.(contents) : undefined,
     onComment: setCommentTarget,
   };
   activeRef.current = active;
@@ -646,12 +592,7 @@ export function CodeMirrorEditor({
       return;
     }
     let index = chunkNavPinnedRef.current;
-    if (
-      fromScroll ||
-      index === null ||
-      index < 0 ||
-      index >= positions.length
-    ) {
+    if (fromScroll || index === null || index < 0 || index >= positions.length) {
       index = diffActiveChunkIndex(view, positions);
     }
     chunkNavPinnedRef.current = index;
@@ -674,10 +615,7 @@ export function CodeMirrorEditor({
     (delta: number) => {
       const view = viewRef.current;
       if (!view || !chunkNav || chunkNav.positions.length === 0) return;
-      const next = Math.min(
-        chunkNav.positions.length - 1,
-        Math.max(0, chunkNav.index + delta),
-      );
+      const next = Math.min(chunkNav.positions.length - 1, Math.max(0, chunkNav.index + delta));
       if (next === chunkNav.index) return;
       chunkNavPinnedRef.current = next;
       diffScrollToChunk(view, chunkNav.positions[next]);
@@ -697,6 +635,7 @@ export function CodeMirrorEditor({
     onDirtyChangeRef.current(nextDirty);
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -719,24 +658,13 @@ export function CodeMirrorEditor({
       void (async () => {
         const before = view.state.doc.toString();
         if (formatOnSave && loadFormatOnSave()) {
-          const result = await formatText(
-            path,
-            before,
-            view.state.selection.main.head,
-          );
+          const result = await formatText(path, before, view.state.selection.main.head);
           if (disposed || generation !== saveGeneration) return;
 
-          if (
-            result &&
-            result.formatted !== before &&
-            view.state.doc.toString() === before
-          ) {
+          if (result && result.formatted !== before && view.state.doc.toString() === before) {
             replaceEditorDoc(view, result.formatted, {
               selection: {
-                anchor: Math.min(
-                  Math.max(0, result.cursorOffset),
-                  result.formatted.length,
-                ),
+                anchor: Math.min(Math.max(0, result.cursorOffset), result.formatted.length),
               },
             });
           }
@@ -769,11 +697,7 @@ export function CodeMirrorEditor({
       if (!loadAutosave()) return;
       autosaveTimer = window.setTimeout(() => {
         autosaveTimer = 0;
-        if (
-          dirtyRef.current &&
-          loadAutosave() &&
-          canAutosaveRef.current()
-        ) {
+        if (dirtyRef.current && loadAutosave() && canAutosaveRef.current()) {
           save(true);
         }
       }, FILE_EDITOR_AUTOSAVE_DELAY_MS);
@@ -787,9 +711,7 @@ export function CodeMirrorEditor({
         showDiff ? editorGitConfig.of(editorGit(gitOptions)) : [],
         // Diff tabs put the fold arrows first so each line number sits right
         // beside its +/- glyph.
-        showDiff
-          ? [foldGutter(), lineNumbers()]
-          : [lineNumbers(), foldGutter()],
+        showDiff ? [foldGutter(), lineNumbers()] : [lineNumbers(), foldGutter()],
         highlightActiveLine(),
         highlightActiveLineGutter(),
         EditorView.lineWrapping,
@@ -809,10 +731,7 @@ export function CodeMirrorEditor({
             {
               key: "Tab",
               run: (view) => {
-                if (
-                  completionStatus(view.state) === "active" &&
-                  acceptCompletion(view)
-                ) {
+                if (completionStatus(view.state) === "active" && acceptCompletion(view)) {
                   return true;
                 }
                 return tryExpandEmmet(view) || indentOrInsertTab(view);
@@ -906,6 +825,7 @@ export function CodeMirrorEditor({
     });
   }, [colorScheme]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const view = viewRef.current;
     if (!view || !showDiff) return;
@@ -937,6 +857,7 @@ export function CodeMirrorEditor({
     return () => view.scrollDOM.removeEventListener("scroll", onScroll);
   }, [showDiff, syncChunkNav, path]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const view = viewRef.current;
     if (!view || dirtyRef.current) return;
@@ -989,11 +910,7 @@ export function CodeMirrorEditor({
     if (!view) return;
     view.requestMeasure();
     const activeEl = document.activeElement;
-    if (
-      activeEl &&
-      view.dom.contains(activeEl) &&
-      activeEl !== view.contentDOM
-    ) {
+    if (activeEl && view.dom.contains(activeEl) && activeEl !== view.contentDOM) {
       return;
     }
     view.focus();
@@ -1025,28 +942,19 @@ export function CodeMirrorEditor({
           onDismiss={() => setCommentTarget(null)}
         />
       ) : null}
-      <EditorSelectionMenu
-        selection={selectionTarget}
-        onDismiss={() => setSelectionTarget(null)}
-      />
+      <EditorSelectionMenu selection={selectionTarget} onDismiss={() => setSelectionTarget(null)} />
     </>
   );
 }
 
-function editorSelectionTarget(
-  view: EditorView,
-  path: string,
-): EditorSelectionTarget | null {
+function editorSelectionTarget(view: EditorView, path: string): EditorSelectionTarget | null {
   if (view.state.selection.ranges.length !== 1) return null;
   const selection = view.state.selection.main;
   if (selection.empty) return null;
 
   const text = view.state.sliceDoc(selection.from, selection.to);
   if (!text.trim()) return null;
-  const coordinates = view.coordsAtPos(
-    selection.head,
-    selection.head === selection.from ? 1 : -1,
-  );
+  const coordinates = view.coordsAtPos(selection.head, selection.head === selection.from ? 1 : -1);
   if (!coordinates) return null;
 
   const viewport = view.scrollDOM.getBoundingClientRect();
@@ -1127,24 +1035,14 @@ function DiffChunkNav({
   );
 }
 
-function DiffChunkStat({
-  additions,
-  deletions,
-}: {
-  additions: number;
-  deletions: number;
-}) {
+function DiffChunkStat({ additions, deletions }: { additions: number; deletions: number }) {
   if (additions <= 0 && deletions <= 0) {
     return <span className="min-w-0 flex-1" />;
   }
   return (
     <span className="flex min-w-0 shrink-0 items-center gap-1.5 font-sans text-[11px] font-semibold tabular-nums">
-      {additions > 0 ? (
-        <span className="text-diff-add-fg">+{formatInteger(additions)}</span>
-      ) : null}
-      {deletions > 0 ? (
-        <span className="text-diff-del-fg">-{formatInteger(deletions)}</span>
-      ) : null}
+      {additions > 0 ? <span className="text-diff-add-fg">+{formatInteger(additions)}</span> : null}
+      {deletions > 0 ? <span className="text-diff-del-fg">-{formatInteger(deletions)}</span> : null}
     </span>
   );
 }
@@ -1188,10 +1086,7 @@ function indentOrInsertTab(view: EditorView): boolean {
     state.update(
       state.changeByRange((range) => {
         const line = state.doc.lineAt(range.head);
-        const column = countColumn(
-          line.text.slice(0, range.head - line.from),
-          state.tabSize,
-        );
+        const column = countColumn(line.text.slice(0, range.head - line.from), state.tabSize);
         const insert = " ".repeat(width - (column % width) || width);
         return {
           changes: { from: range.head, insert },
@@ -1208,10 +1103,7 @@ type LineRange = { from: number; to: number };
 
 const wrappedLineIndent = StateField.define<DecorationSet>({
   create(state) {
-    return Decoration.set(
-      indentDecorations(state, [{ from: 0, to: state.doc.length }]),
-      true,
-    );
+    return Decoration.set(indentDecorations(state, [{ from: 0, to: state.doc.length }]), true);
   },
   update(decorations, transaction) {
     if (!transaction.docChanged) return decorations;
@@ -1223,8 +1115,7 @@ const wrappedLineIndent = StateField.define<DecorationSet>({
     });
     const changedLines = mergeLineRanges(ranges);
     return decorations.map(transaction.changes).update({
-      filter: (from) =>
-        !changedLines.some((range) => from >= range.from && from <= range.to),
+      filter: (from) => !changedLines.some((range) => from >= range.from && from <= range.to),
       add: indentDecorations(transaction.state, changedLines),
       sort: true,
     });
@@ -1294,9 +1185,7 @@ function SvgPreview({ source }: { source: string }) {
   const [url, setUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    const next = URL.createObjectURL(
-      new Blob([source], { type: "image/svg+xml" }),
-    );
+    const next = URL.createObjectURL(new Blob([source], { type: "image/svg+xml" }));
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [source]);

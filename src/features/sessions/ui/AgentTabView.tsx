@@ -1,11 +1,5 @@
 import { useT } from "../../../shared/i18n/i18n";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { swarm as swarmEngine } from "../../swarm/model/engine";
 import { AgentTranscript } from "./AgentTranscript";
 import { useSessionSnapshot } from "../model/sessionStateStore";
@@ -17,17 +11,9 @@ import {
 } from "../model/transcriptJump";
 import { HarnessIcon } from "./HarnessIcon";
 import { findModel } from "../model/models";
-import {
-  HARNESS_TITLE,
-  sessionDisplayTitle,
-  sessionWorkCwd,
-  type Session,
-} from "../model/session";
+import { HARNESS_TITLE, sessionDisplayTitle, sessionWorkCwd, type Session } from "../model/session";
 import { createNote, noteTitle } from "../../notes";
-import {
-  loadNotesEnabled,
-  subscribeNotesEnabled,
-} from "../../settings/model/settings";
+import { loadNotesEnabled, subscribeNotesEnabled } from "../../settings/model/settings";
 
 /**
  * One orchestration worker, watched from its lead's workspace.
@@ -60,9 +46,9 @@ export function AgentTabView({
   const swarm = swarms.some((run) =>
     run.members.some((member) => member.sessionId === session?.id),
   );
-  const navigateBlockRef = useRef<
-    ((blockId: string | null, query?: string) => boolean) | null
-  >(null);
+  const navigateBlockRef = useRef<((blockId: string | null, query?: string) => boolean) | null>(
+    null,
+  );
   const [navigatorReady, setNavigatorReady] = useState(false);
   const onNavigateReady = useCallback(
     (navigate: (blockId: string | null, query?: string) => boolean) => {
@@ -72,8 +58,7 @@ export function AgentTabView({
     [],
   );
   const navigateBlock = useCallback(
-    (blockId: string | null, query?: string) =>
-      navigateBlockRef.current?.(blockId, query) ?? false,
+    (blockId: string | null, query?: string) => navigateBlockRef.current?.(blockId, query) ?? false,
     [],
   );
   const jumpRequest = useSyncExternalStore(
@@ -81,6 +66,7 @@ export function AgentTabView({
     () => peekTranscriptJump(session?.id ?? ""),
     () => null,
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!visible || !navigatorReady || !session || !jumpRequest) return;
     const frame = requestAnimationFrame(() => {
@@ -90,20 +76,14 @@ export function AgentTabView({
     });
     return () => cancelAnimationFrame(frame);
   }, [visible, navigatorReady, jumpRequest, navigateBlock, session?.id]);
-  const notesEnabled = useSyncExternalStore(
-    subscribeNotesEnabled,
-    loadNotesEnabled,
-    () => true,
-  );
+  const notesEnabled = useSyncExternalStore(subscribeNotesEnabled, loadNotesEnabled, () => true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const saveNote = useCallback(
     async (text: string) => {
       if (!session) return;
       const sessionTitle = sessionDisplayTitle(session.title, session.harness);
       await createNote({
-        title:
-          sessionTitle && sessionTitle !== "New session"
-            ? sessionTitle
-            : noteTitle(text),
+        title: sessionTitle && sessionTitle !== "New session" ? sessionTitle : noteTitle(text),
         body: text,
         sourceSessionId: session.id,
         sourceCwd: session.cwd,
@@ -111,6 +91,7 @@ export function AgentTabView({
     },
     [session?.cwd, session?.harness, session?.id, session?.title],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const saveSelectionNote = useCallback(
     async (text: string) => {
       if (!session) return;
@@ -163,7 +144,11 @@ export function AgentTabView({
           {model} · {HARNESS_TITLE[session.harness]}
         </span>
         <span className="ml-auto shrink-0">
-          {t(swarm ? "sessions.agentTabView.swarmReadOnly" : "sessions.agentTabView.orchestratorReadOnly")}
+          {t(
+            swarm
+              ? "sessions.agentTabView.swarmReadOnly"
+              : "sessions.agentTabView.orchestratorReadOnly",
+          )}
         </span>
       </footer>
     </div>

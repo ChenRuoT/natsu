@@ -41,6 +41,7 @@ function renderPreview() {
         status: "accepted",
         onOpen,
         onOpenFile,
+        // biome-ignore lint/correctness/noChildrenProp: createElement in .ts test requires children in props
         children: "notes.md",
       }),
     ),
@@ -48,11 +49,7 @@ function renderPreview() {
   return { trigger: container.querySelector("button")!, onOpen, onOpenFile };
 }
 
-function pointer(
-  element: Element,
-  type: "pointerover" | "pointerout",
-  relatedTarget?: Element,
-) {
+function pointer(element: Element, type: "pointerover" | "pointerout", relatedTarget?: Element) {
   act(() =>
     element.dispatchEvent(
       new PointerEvent(type, {
@@ -82,6 +79,7 @@ describe("tool diff popovers", () => {
             })!,
             label: "notes.md",
             status,
+            // biome-ignore lint/correctness/noChildrenProp: createElement in .ts test requires children in props
             children: "notes.md",
           }),
         ),
@@ -145,11 +143,7 @@ describe("tool diff popovers", () => {
     pointer(trigger, "pointerover");
     advance(300);
     expect(dialog()).not.toBeNull();
-    act(() =>
-      document.body.dispatchEvent(
-        new PointerEvent("pointerdown", { bubbles: true }),
-      ),
-    );
+    act(() => document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
     expect(dialog()).toBeNull();
     pointer(trigger, "pointerout");
     pointer(trigger, "pointerover");
@@ -203,27 +197,19 @@ describe("tool diff popovers", () => {
         },
         { id: "answer", role: "assistant", text: "Updated your notes." },
       ];
-      act(() =>
-        root.render(
-          createElement(AgentTranscript, { blocks, onOpenFile, onOpenDiff }),
-        ),
-      );
+      act(() => root.render(createElement(AgentTranscript, { blocks, onOpenFile, onOpenDiff })));
       expect(container.textContent).not.toContain("before");
       const expand = container.querySelector<HTMLButtonElement>(
         'button[aria-label="Show the work"]',
       )!;
       act(() => expand.click());
-      const trigger = container.querySelector<HTMLButtonElement>(
-        'button[aria-haspopup="dialog"]',
-      )!;
+      const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
       expect(trigger).not.toBeNull();
       act(() => trigger.focus());
       expect(dialog()?.textContent).toContain("before");
       expect(dialog()?.textContent).toContain("after");
       act(() => trigger.click());
-      expect(onOpenDiff ?? onOpenFile).toHaveBeenCalledWith(
-        "/Users/me/Documents/notes.md",
-      );
+      expect(onOpenDiff ?? onOpenFile).toHaveBeenCalledWith("/Users/me/Documents/notes.md");
       if (onOpenDiff) expect(onOpenFile).not.toHaveBeenCalled();
       expect(dialog()).toBeNull();
     },

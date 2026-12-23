@@ -15,14 +15,7 @@ import {
   Settings,
   Zap,
 } from "../../shared/ui/icons";
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent,
-} from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useDragResize } from "../../shared/hooks/useDragResize";
 import { useLockOverscroll } from "../../shared/hooks/useLockOverscroll";
 import { useProjectDiffStats } from "../../features/source-control/hooks/useProjectDiffStats";
@@ -82,7 +75,10 @@ import { SidebarUpdateFooter } from "./SidebarUpdate";
 import type { InstalledUpdate } from "../model/updateNotice";
 import { SettingsNav } from "./SettingsRail";
 import { Shimmer } from "../../shared/ui/Shimmer";
-import { settingsSectionLabel, type SettingsSectionId } from "../../features/settings/model/settings";
+import {
+  settingsSectionLabel,
+  type SettingsSectionId,
+} from "../../features/settings/model/settings";
 import { InboxNotificationMenu } from "../../features/inbox/ui/InboxNotificationMenu";
 import { notificationMuteStatus } from "../../features/notifications/ui/notificationMuteActions";
 import { useProjectNotificationPreferences } from "../../features/notifications/hooks/useProjectNotificationPreferences";
@@ -197,8 +193,7 @@ export function ProjectRail({
     min: sharedWidth?.min ?? PROJECT_RAIL_WIDTH_MIN,
     max:
       sharedWidth?.max ??
-      (() =>
-        Math.min(PROJECT_RAIL_WIDTH_MAX, Math.floor(window.innerWidth * 0.35))),
+      (() => Math.min(PROJECT_RAIL_WIDTH_MAX, Math.floor(window.innerWidth * 0.35))),
     defaultWidth: PROJECT_RAIL_WIDTH_DEFAULT,
     initial: sharedWidth?.width ?? loadProjectRailWidth(),
     onCommit: sharedWidth?.onCommit ?? saveProjectRailWidth,
@@ -215,9 +210,7 @@ export function ProjectRail({
   const [groupLabels, setGroupLabels] = useState(loadTabGroupLabels);
   const [groupColors, setGroupColors] = useState(loadTabGroupColors);
   const [groupMascots, setGroupMascots] = useState(loadTabGroupMascots);
-  const [groupCustomColors, setGroupCustomColors] = useState(
-    loadTabGroupCustomColors,
-  );
+  const [groupCustomColors, setGroupCustomColors] = useState(loadTabGroupCustomColors);
   const [projectGroups, setProjectGroups] = useState(loadProjectGroups);
   const [projectGroupAssignments, setProjectGroupAssignments] = useState(
     loadProjectGroupAssignments,
@@ -245,16 +238,14 @@ export function ProjectRail({
     onOpenNotificationSettings,
     onOpen: () => setInboxMenu(null),
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (visible) return;
     projectMenu.dismiss();
     setInboxMenu(null);
   }, [visible]);
   const notificationPreferences = useProjectNotificationPreferences();
-  const allProjects = useMemo(
-    () => collectRailProjects(recents, cwd),
-    [cwd, recents],
-  );
+  const allProjects = useMemo(() => collectRailProjects(recents, cwd), [cwd, recents]);
   const notificationProjects = useNotificationProjects([...allProjects.keys()]);
   const menuTrigger = useRef<HTMLElement | null>(null);
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
@@ -262,10 +253,7 @@ export function ProjectRail({
   const groupLogos = useTabGroupLogos();
   const muteStatuses = new Map<string, string | null>();
   for (const project of notificationProjects.projects) {
-    const status = notificationMuteStatus(
-      notificationPreferences[project.id],
-      t,
-    );
+    const status = notificationMuteStatus(notificationPreferences[project.id], t);
     for (const path of project.paths) muteStatuses.set(pathKey(path), status);
   }
   const sections = useMemo(
@@ -273,15 +261,10 @@ export function ProjectRail({
     [cwd, pinnedPaths, railOrder, recents],
   );
   const groupedProjectSections = useMemo(() => {
-    const byGroup = new Map<string, RecentProject[]>(
-      projectGroups.map((group) => [group.id, []]),
-    );
+    const byGroup = new Map<string, RecentProject[]>(projectGroups.map((group) => [group.id, []]));
     const ungrouped: RecentProject[] = [];
     for (const project of sections.projects) {
-      const groupId = projectGroupIdForPath(
-        project.path,
-        projectGroupAssignments,
-      );
+      const groupId = projectGroupIdForPath(project.path, projectGroupAssignments);
       const items = groupId ? byGroup.get(groupId) : undefined;
       if (items) items.push(project);
       else ungrouped.push(project);
@@ -316,6 +299,7 @@ export function ProjectRail({
     if (next.length !== pinned.length) savePinnedProjects(next);
   }, [allProjects]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!projectMenu.isOpen) return;
     const onScroll = () => projectMenu.close();
@@ -324,21 +308,14 @@ export function ProjectRail({
     return () => scrollParent.removeEventListener("scroll", onScroll, true);
   }, [projectMenu.isOpen]);
 
-  const onProjectContextMenu = (
-    path: string,
-    event: MouseEvent<HTMLElement>,
-  ) => {
+  const onProjectContextMenu = (path: string, event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.querySelector<HTMLButtonElement>("button")?.focus();
     projectMenu.open(path, event.clientX, event.clientY);
   };
 
-  const reorderSubset = (
-    fullOrder: string[],
-    subsetOrder: string[],
-    subsetPaths: Set<string>,
-  ) => {
+  const reorderSubset = (fullOrder: string[], subsetOrder: string[], subsetPaths: Set<string>) => {
     const next: string[] = [];
     let subsetIndex = 0;
     for (const path of fullOrder) {
@@ -369,21 +346,13 @@ export function ProjectRail({
 
   // Another view in the main area means no project row is the current one.
   const otherViewActive =
-    searchActive ||
-    inboxActive ||
-    notesActive ||
-    automationsActive ||
-    !!monos?.activeId;
+    searchActive || inboxActive || notesActive || automationsActive || !!monos?.activeId;
   const pinnedIds = sections.pinned.map((item) => item.path);
   const projectIds = groupedProjectSections.ungrouped.map((item) => item.path);
   const groupIds = groupedProjectSections.grouped.map(({ group }) => group.id);
   const groupSortable = useAnimatedReorder(groupIds, reorderProjectGroups, "y");
   const pinnedSortable = useAnimatedReorder(pinnedIds, onReorderPinned, "y");
-  const projectSortable = useAnimatedReorder(
-    projectIds,
-    onReorderProjects,
-    "y",
-  );
+  const projectSortable = useAnimatedReorder(projectIds, onReorderProjects, "y");
   return (
     <nav
       ref={resize.setPaneRef}
@@ -434,18 +403,14 @@ export function ProjectRail({
               onClick={onOpenInbox}
               onOpenContextMenu={(x, y) => {
                 menuTrigger.current =
-                  document.activeElement instanceof HTMLElement
-                    ? document.activeElement
-                    : null;
+                  document.activeElement instanceof HTMLElement ? document.activeElement : null;
                 projectMenu.close();
                 setInboxMenu({ x, y });
               }}
               active={inboxActive}
               dot={inboxUnseen}
               ariaLabel={
-                inboxUnseen
-                  ? t("shell.projectRail.inboxNewItems")
-                  : t("shell.projectRail.inbox")
+                inboxUnseen ? t("shell.projectRail.inboxNewItems") : t("shell.projectRail.inbox")
               }
             />
             {notesEnabled ? (
@@ -527,9 +492,7 @@ export function ProjectRail({
                           collapsed: !current.collapsed,
                         }))
                       }
-                      onOpenGroupMenu={(x, y) =>
-                        projectMenu.openGroupMenu(group.id, x, y)
-                      }
+                      onOpenGroupMenu={(x, y) => projectMenu.openGroupMenu(group.id, x, y)}
                       groupLabels={groupLabels}
                       groupColors={groupColors}
                       groupCustomColors={groupCustomColors}
@@ -593,7 +556,11 @@ export function ProjectRail({
                 shortcut: `${MOD},`,
               })}
             />
-            <RailAction label={settingsSectionLabel("statistics")} icon={ChartBreakoutSquare} onClick={onOpenStatistics} />
+            <RailAction
+              label={settingsSectionLabel("statistics")}
+              icon={ChartBreakoutSquare}
+              onClick={onOpenStatistics}
+            />
           </div>
         </>
       )}
@@ -609,6 +576,7 @@ export function ProjectRail({
           }}
         />
       ) : null}
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div
         role="separator"
         aria-orientation="vertical"
@@ -617,11 +585,7 @@ export function ProjectRail({
         aria-valuemin={PROJECT_RAIL_WIDTH_MIN}
         aria-valuemax={PROJECT_RAIL_WIDTH_MAX}
         className={`absolute inset-y-0 -right-px z-10 w-1.5 cursor-col-resize touch-none ${
-          headerless
-            ? ""
-            : resize.dragging
-              ? "bg-content/15"
-              : "hover:bg-content/10"
+          headerless ? "" : resize.dragging ? "bg-content/15" : "hover:bg-content/10"
         }`}
         onPointerDown={resize.onPointerDown}
         onDoubleClick={resize.onDoubleClick}
@@ -679,9 +643,7 @@ function ProjectSection({
     <div className="shrink-0 mb-2">
       <ProjectSectionHeader label={label} onAdd={onAdd} />
       {items.length === 0 && emptyLabel ? (
-        <p className="px-4 pb-1 text-[11px] leading-tight text-content/40">
-          {emptyLabel}
-        </p>
+        <p className="px-4 pb-1 text-[11px] leading-tight text-content/40">{emptyLabel}</p>
       ) : null}
       <div className="flex flex-col gap-px px-2">
         {items.map((item) => (
@@ -803,6 +765,7 @@ function ProjectGroupSection({
   };
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
     <div
       ref={(el) => groupSortable.setItemRef(group.id, el)}
       className={`reorder-item relative shrink-0 overflow-hidden rounded-md ${
@@ -812,16 +775,13 @@ function ProjectGroupSection({
       role="group"
       aria-label={group.name}
     >
+      {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
       <div
         className="project-reorder-item group relative flex h-8 touch-none items-stretch rounded-md px-2 opacity-65 cursor-default"
-        onPointerDown={(event) =>
-          groupSortable.onItemPointerDown(group.id, event)
-        }
+        onPointerDown={(event) => groupSortable.onItemPointerDown(group.id, event)}
         onContextMenu={(event) => {
           event.preventDefault();
-          event.currentTarget
-            .querySelector<HTMLButtonElement>("button")
-            ?.focus();
+          event.currentTarget.querySelector<HTMLButtonElement>("button")?.focus();
           openMenu(event.currentTarget, event.clientX, event.clientY);
         }}
       >
@@ -865,11 +825,7 @@ function ProjectGroupSection({
                 />
               </>
             ) : (
-              <ChevronDown
-                data-group-chevron
-                className="size-3.5"
-                strokeWidth={1.75}
-              />
+              <ChevronDown data-group-chevron className="size-3.5" strokeWidth={1.75} />
             )}
           </div>
           <span className={nameClassName}>{group.name}</span>
@@ -921,8 +877,7 @@ function ProjectGroupSection({
   );
 }
 
-const nameClassName =
-  "min-w-0 flex-1 truncate text-sm font-medium leading-tight";
+const nameClassName = "min-w-0 flex-1 truncate text-sm font-medium leading-tight";
 
 function ProjectCard({
   item,
@@ -1016,6 +971,7 @@ function ProjectCard({
     : nameClassName;
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       ref={(el) => sortable.setItemRef(item.path, el)}
       data-selected={selected || undefined}
@@ -1038,11 +994,7 @@ function ProjectCard({
       }}
       onContextMenu={(event) => onContextMenu(item.path, event)}
       onKeyDown={(event) => {
-        if (
-          event.key !== "ContextMenu" &&
-          !(event.shiftKey && event.key === "F10")
-        )
-          return;
+        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
         event.preventDefault();
         event.stopPropagation();
         const rect = event.currentTarget.getBoundingClientRect();
@@ -1052,9 +1004,7 @@ function ProjectCard({
       <button
         type="button"
         title={muteStatus ? `${cardTitle}\n${muteStatus}` : cardTitle}
-        aria-label={
-          muteStatus ? `${cardAriaLabel}, ${muteStatus}` : cardAriaLabel
-        }
+        aria-label={muteStatus ? `${cardAriaLabel}, ${muteStatus}` : cardAriaLabel}
         aria-current={selected ? "true" : undefined}
         className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left transition-[padding] duration-150 motion-reduce:transition-none group-hover:pr-6 group-has-[button:focus-visible]:pr-6"
       >
@@ -1098,11 +1048,7 @@ function ProjectCard({
             aria-label={connection}
             className="relative grid size-4 shrink-0 place-items-center text-content/45"
           >
-            <Internet
-              className="size-3"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
+            <Internet className="size-3" strokeWidth={1.75} aria-hidden="true" />
             <span
               aria-hidden="true"
               className={`absolute right-0 bottom-0 size-1.5 rounded-full ring-1 ring-background-base ${
@@ -1118,11 +1064,7 @@ function ProjectCard({
             title={muteStatus}
             className="grid size-4 shrink-0 place-items-center text-amber-400"
           >
-            <BellOff
-              className="size-3.5"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
+            <BellOff className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
           </span>
         ) : null}
       </button>
@@ -1149,15 +1091,9 @@ function ProjectCard({
       <button
         type="button"
         data-no-drag
-        title={
-          pinned
-            ? t("shell.projectRail.unpinProject")
-            : t("shell.projectRail.pinProject")
-        }
+        title={pinned ? t("shell.projectRail.unpinProject") : t("shell.projectRail.pinProject")}
         aria-label={
-          pinned
-            ? t("shell.projectRail.unpinProject")
-            : t("shell.projectRail.pinProject")
+          pinned ? t("shell.projectRail.unpinProject") : t("shell.projectRail.pinProject")
         }
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
@@ -1183,13 +1119,7 @@ function isBusyPath(path: string, busy: Set<string>): boolean {
   return false;
 }
 
-function ProjectDiffStat({
-  additions,
-  deletions,
-}: {
-  additions: number;
-  deletions: number;
-}) {
+function ProjectDiffStat({ additions, deletions }: { additions: number; deletions: number }) {
   const t = useT();
   if (additions <= 0 && deletions <= 0) return null;
 
@@ -1205,12 +1135,8 @@ function ProjectDiffStat({
       title={t("shell.projectRail.uncommitted", { stats: label })}
       className="flex shrink-0 items-center gap-1 font-sans text-[11px] font-semibold tabular-nums"
     >
-      {additions > 0 ? (
-        <span className="text-diff-add-fg">+{formatInteger(additions)}</span>
-      ) : null}
-      {deletions > 0 ? (
-        <span className="text-diff-del-fg">-{formatInteger(deletions)}</span>
-      ) : null}
+      {additions > 0 ? <span className="text-diff-add-fg">+{formatInteger(additions)}</span> : null}
+      {deletions > 0 ? <span className="text-diff-del-fg">-{formatInteger(deletions)}</span> : null}
     </span>
   );
 }

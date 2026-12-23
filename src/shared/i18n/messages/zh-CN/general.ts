@@ -12,8 +12,7 @@ export const generalZh: Record<keyof typeof general, string> = {
   "settings.statistics.pareto": "位于前沿",
   "settings.statistics.costAxis": "每千输出 tokens 的费用（美元）",
   "settings.statistics.frontier": "效率前沿",
-  "settings.statistics.compareEmpty":
-    "回合同时记录输出量和耗时后，对应模型会显示在这里。",
+  "settings.statistics.compareEmpty": "回合同时记录输出量和耗时后，对应模型会显示在这里。",
   "settings.statistics.modelUsage": "模型用量",
   "settings.statistics.estimate": "估算缺失费用",
   "settings.statistics.storageError": "当前视图已应用费率，本地存储不可用。",
@@ -56,8 +55,7 @@ export const generalZh: Record<keyof typeof general, string> = {
   "settings.statistics.frontierSparse": "计时回合过少，暂不参与比较。",
   "settings.statistics.frontierBeaten":
     "{model} 更快也更省：速度是此模型的 {speed} 倍，开销是 {expense} 倍。",
-  "settings.statistics.frontierNear":
-    "与 {model} 的差距都在 10% 以内，视为并列。",
+  "settings.statistics.frontierNear": "与 {model} 的差距都在 10% 以内，视为并列。",
   "settings.statistics.speedRangeLegend": "竖线为中间半数回合的速度范围",
   "settings.statistics.frontierOn": "没有别的模型同时更快且更省。",
   "settings.statistics.speedValue": "{value} tokens/秒",
@@ -66,10 +64,8 @@ export const generalZh: Record<keyof typeof general, string> = {
   "settings.statistics.costPerOutput": "每千输出费用",
   "settings.statistics.loadPerOutput": "每输出 token 的输入",
   "settings.statistics.timedTurns": "计时回合",
-  "settings.statistics.frontierMissing":
-    "因缺少耗时记录未纳入的模型：{count} 个",
-  "settings.statistics.frontierMissingCost":
-    "因缺少费用或耗时记录未纳入的模型：{count} 个",
+  "settings.statistics.frontierMissing": "因缺少耗时记录未纳入的模型：{count} 个",
+  "settings.statistics.frontierMissingCost": "因缺少费用或耗时记录未纳入的模型：{count} 个",
   "settings.statistics.7d": "7天",
   "settings.statistics.style": "图表样式",
   "settings.statistics.heatmap": "热力图",

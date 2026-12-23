@@ -41,20 +41,10 @@ it("reopens image previews from chunks and reuses bytes on subsequent syncs", as
       ? { offset: 3, size: 5, data: btoa("abc") }
       : { offset: 5, size: 5, data: btoa("de") },
   );
-  const first = await withRemoteAttachmentPreviews(
-    "machine",
-    snapshot(),
-    undefined,
-    read,
-  );
+  const first = await withRemoteAttachmentPreviews("machine", snapshot(), undefined, read);
   expect(first.session.blocks[0].attachments?.[0].data).toBe(btoa("abcde"));
   expect(read).toHaveBeenCalledTimes(2);
-  const next = await withRemoteAttachmentPreviews(
-    "machine",
-    snapshot(),
-    first,
-    read,
-  );
+  const next = await withRemoteAttachmentPreviews("machine", snapshot(), first, read);
   expect(next.session.blocks[0].attachments?.[0].data).toBe(btoa("abcde"));
   expect(read).toHaveBeenCalledTimes(2);
 });
@@ -64,7 +54,5 @@ it("keeps the transcript available when an image is missing", async () => {
   const read = vi.fn(async () => {
     throw new Error("Image no longer available");
   });
-  expect(
-    await withRemoteAttachmentPreviews("machine", value, undefined, read),
-  ).toBe(value);
+  expect(await withRemoteAttachmentPreviews("machine", value, undefined, read)).toBe(value);
 });

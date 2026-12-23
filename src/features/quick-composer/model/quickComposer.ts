@@ -36,8 +36,7 @@ export const QUICK_COMPOSER_LAUNCH_EVENT = "quick_composer_launch";
 /** The panel hears this every time the shortcut brings it up. */
 export const QUICK_COMPOSER_SHOWN_EVENT = "quick_composer_shown";
 /** The panel asks workspace windows for the model lists their CLIs reported. */
-export const QUICK_COMPOSER_CATALOG_REQUEST_EVENT =
-  "quick_composer_catalog_request";
+export const QUICK_COMPOSER_CATALOG_REQUEST_EVENT = "quick_composer_catalog_request";
 /** Workspace windows answer with every live catalog they hold. */
 export const QUICK_COMPOSER_CATALOG_EVENT = "quick_composer_catalog";
 
@@ -96,15 +95,10 @@ export function parseQuickLaunch(value: unknown): QuickLaunch | null {
   const raw = value as Record<string, unknown>;
   const attachments = parseQuickAttachments(raw.attachments);
   if (!attachments) return null;
-  if (
-    typeof raw.prompt !== "string" ||
-    (!raw.prompt.trim() && !attachments.length)
-  )
-    return null;
+  if (typeof raw.prompt !== "string" || (!raw.prompt.trim() && !attachments.length)) return null;
   if (typeof raw.cwd !== "string" || !raw.cwd.trim()) return null;
   if (!isHarnessId(raw.harness)) return null;
-  if (attachments.length && !harnessSupportsAttachments(raw.harness))
-    return null;
+  if (attachments.length && !harnessSupportsAttachments(raw.harness)) return null;
   if (
     raw.workspaceMode !== undefined &&
     raw.workspaceMode !== "current" &&
@@ -121,20 +115,12 @@ export function parseQuickLaunch(value: unknown): QuickLaunch | null {
     (typeof raw.worktreeCwd !== "string" || !raw.worktreeCwd.trim())
   )
     return null;
-  if (raw.workspaceMode === "worktree" && raw.worktreeCwd !== undefined)
-    return null;
-  if (raw.worktreeBase !== undefined && raw.workspaceMode !== "worktree")
-    return null;
+  if (raw.workspaceMode === "worktree" && raw.worktreeCwd !== undefined) return null;
+  if (raw.worktreeBase !== undefined && raw.workspaceMode !== "worktree") return null;
   return {
-    ...(raw.workspaceMode
-      ? { workspaceMode: raw.workspaceMode as WorkspaceMode }
-      : {}),
-    ...(typeof raw.worktreeBase === "string"
-      ? { worktreeBase: raw.worktreeBase }
-      : {}),
-    ...(typeof raw.worktreeCwd === "string"
-      ? { worktreeCwd: raw.worktreeCwd }
-      : {}),
+    ...(raw.workspaceMode ? { workspaceMode: raw.workspaceMode as WorkspaceMode } : {}),
+    ...(typeof raw.worktreeBase === "string" ? { worktreeBase: raw.worktreeBase } : {}),
+    ...(typeof raw.worktreeCwd === "string" ? { worktreeCwd: raw.worktreeCwd } : {}),
     prompt: raw.prompt,
     ...(attachments.length ? { attachments } : {}),
     cwd: raw.cwd,
@@ -146,8 +132,7 @@ export function parseQuickLaunch(value: unknown): QuickLaunch | null {
       ? {
           modelSettings: Object.fromEntries(
             Object.entries(raw.modelSettings).filter(
-              (entry): entry is [string, string] =>
-                typeof entry[1] === "string",
+              (entry): entry is [string, string] => typeof entry[1] === "string",
             ),
           ),
         }
@@ -178,11 +163,7 @@ export function liveQuickCatalog(): QuickCatalog {
 export function applyQuickCatalog(value: unknown): HarnessId[] | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
-  if (
-    !raw.models ||
-    typeof raw.models !== "object" ||
-    !Array.isArray(raw.availableHarnesses)
-  )
+  if (!raw.models || typeof raw.models !== "object" || !Array.isArray(raw.availableHarnesses))
     return null;
   for (const [harness, models] of Object.entries(raw.models)) {
     if (!isHarnessId(harness) || !Array.isArray(models)) continue;
@@ -251,12 +232,7 @@ export function filterQuickModels(models: AgentModel[], query: string) {
   const needle = query.trim().toLowerCase();
   if (!needle) return models;
   return models.filter((model) =>
-    [
-      model.name,
-      model.id,
-      model.provider?.name ?? "",
-      HARNESS_TITLE[model.harness],
-    ]
+    [model.name, model.id, model.provider?.name ?? "", HARNESS_TITLE[model.harness]]
       .join(" ")
       .toLowerCase()
       .includes(needle),

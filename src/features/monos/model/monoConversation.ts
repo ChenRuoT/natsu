@@ -6,15 +6,9 @@ import { getMonoTranscriptPage } from "../../sessions/data/sessionStore";
 import type { Session } from "../../sessions/model/session";
 
 /** The Mono's CLI reads saved pages independently of the writable live window. */
-export async function readMonoConversation(
-  session: Session,
-  options: SessionReadOptions,
-) {
+export async function readMonoConversation(session: Session, options: SessionReadOptions) {
   // Validate limits before fetching an archived cursor.
-  sessionConversationPage(
-    { ...session, blocks: [] },
-    { ...options, before: undefined },
-  );
+  sessionConversationPage({ ...session, blocks: [] }, { ...options, before: undefined });
   let blocks = session.blocks;
   let before = session.monoTranscript?.before ?? null;
   let readOptions = options;

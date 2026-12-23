@@ -33,23 +33,17 @@ export async function initializeProviderBinaryPaths(): Promise<void> {
   Object.assign(runtimeBinaryPaths, active);
 }
 
-export function runtimeProviderBinaryPath(
-  provider: ConfigurableBinaryProvider,
-): string | null {
+export function runtimeProviderBinaryPath(provider: ConfigurableBinaryProvider): string | null {
   const path = runtimeBinaryPaths[provider];
   return typeof path === "string" && path.trim() ? path.trim() : null;
 }
 
-export function loadProviderBinaryPath(
-  provider: ConfigurableBinaryProvider,
-): string | null {
+export function loadProviderBinaryPath(provider: ConfigurableBinaryProvider): string | null {
   const path = readProviderBinaryPaths()[provider];
   return typeof path === "string" && path.trim() ? path.trim() : null;
 }
 
-export function providerBinaryPathChangePending(
-  provider: ConfigurableBinaryProvider,
-): boolean {
+export function providerBinaryPathChangePending(provider: ConfigurableBinaryProvider): boolean {
   return runtimeProviderBinaryPath(provider) !== loadProviderBinaryPath(provider);
 }
 

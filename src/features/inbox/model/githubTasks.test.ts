@@ -23,9 +23,7 @@ import {
   type InboxItem,
 } from "./githubTasks";
 
-function item(
-  overrides: Partial<InboxItem> & Pick<InboxItem, "number" | "updatedAt">,
-): InboxItem {
+function item(overrides: Partial<InboxItem> & Pick<InboxItem, "number" | "updatedAt">): InboxItem {
   return {
     kind: "issue",
     title: "Item",
@@ -43,9 +41,7 @@ function item(
 
 describe("githubAvatarUrl", () => {
   it("builds the GitHub avatar URL", () => {
-    expect(githubAvatarUrl("maya")).toBe(
-      "https://avatars.githubusercontent.com/maya?s=64",
-    );
+    expect(githubAvatarUrl("maya")).toBe("https://avatars.githubusercontent.com/maya?s=64");
   });
 
   it("encodes bot logins", () => {
@@ -61,13 +57,9 @@ describe("githubAvatarUrl", () => {
 
 describe("inboxPersonAvatarUrl", () => {
   it("prefers an explicit avatar", () => {
-    expect(
-      inboxPersonAvatarUrl(
-        "linear",
-        "Ada",
-        "https://uploads.linear.app/ada.png",
-      ),
-    ).toBe("https://uploads.linear.app/ada.png");
+    expect(inboxPersonAvatarUrl("linear", "Ada", "https://uploads.linear.app/ada.png")).toBe(
+      "https://uploads.linear.app/ada.png",
+    );
   });
 
   it("falls back to GitHub avatars for GitHub people", () => {
@@ -82,11 +74,7 @@ describe("inboxPersonAvatarUrl", () => {
 
   it("uses GitLab's explicit avatar URL", () => {
     expect(
-      inboxPersonAvatarUrl(
-        "gitlab",
-        "maya",
-        "https://gitlab.example.com/uploads/maya.png",
-      ),
+      inboxPersonAvatarUrl("gitlab", "maya", "https://gitlab.example.com/uploads/maya.png"),
     ).toBe("https://gitlab.example.com/uploads/maya.png");
   });
 });
@@ -94,9 +82,7 @@ describe("inboxPersonAvatarUrl", () => {
 describe("formatRelativeTime", () => {
   it("formats hours ago", () => {
     const now = Date.parse("2026-08-27T12:00:00Z");
-    expect(formatRelativeTime("2026-08-27T10:00:00Z", now, "en")).toBe(
-      "2 hours ago",
-    );
+    expect(formatRelativeTime("2026-08-27T10:00:00Z", now, "en")).toBe("2 hours ago");
   });
 
   it("returns empty for an unreadable timestamp", () => {
@@ -107,12 +93,8 @@ describe("formatRelativeTime", () => {
 describe("githubReviewDecisionLabel", () => {
   it("labels GitHub review rollups", () => {
     expect(githubReviewDecisionLabel("APPROVED")).toBe("Approved");
-    expect(githubReviewDecisionLabel("changes_requested")).toBe(
-      "Changes requested",
-    );
-    expect(githubReviewDecisionLabel("REVIEW_REQUIRED")).toBe(
-      "Review required",
-    );
+    expect(githubReviewDecisionLabel("changes_requested")).toBe("Changes requested");
+    expect(githubReviewDecisionLabel("REVIEW_REQUIRED")).toBe("Review required");
     expect(githubReviewDecisionLabel("")).toBe("");
   });
 });
@@ -207,15 +189,10 @@ describe("dedupeInboxItems", () => {
         repo: "ChenRuoT/natsu",
       }),
     ];
-    const deduped = dedupeInboxItems(rows, [
-      "/tmp/natsu",
-      "/tmp/agent-terminal",
-    ]);
+    const deduped = dedupeInboxItems(rows, ["/tmp/natsu", "/tmp/agent-terminal"]);
     expect(deduped).toHaveLength(1);
     expect(deduped[0]?.projectPath).toBe("/tmp/natsu");
-    expect(inboxItemKey(deduped[0]!)).toBe(
-      "github:chenruot/natsu:issue:10",
-    );
+    expect(inboxItemKey(deduped[0]!)).toBe("github:chenruot/natsu:issue:10");
   });
 
   it("keeps same-number items from a fork and its parent separate", () => {
@@ -300,20 +277,14 @@ describe("GitHub repository cache keys", () => {
     expect(detailsCacheKey("maya/web", "issue", 10)).not.toBe(
       detailsCacheKey("acme/web", "issue", 10),
     );
-    expect(prDiffCacheKey("maya/web", 10)).not.toBe(
-      prDiffCacheKey("acme/web", 10),
-    );
+    expect(prDiffCacheKey("maya/web", 10)).not.toBe(prDiffCacheKey("acme/web", 10));
   });
 });
 
 describe("uniqueInboxProjects", () => {
   it("drops duplicate paths", () => {
     expect(
-      uniqueInboxProjects([
-        { path: "/tmp/web/" },
-        { path: "/tmp/web" },
-        { path: "/tmp/docs" },
-      ]),
+      uniqueInboxProjects([{ path: "/tmp/web/" }, { path: "/tmp/web" }, { path: "/tmp/docs" }]),
     ).toEqual([{ path: "/tmp/web" }, { path: "/tmp/docs" }]);
   });
 });
@@ -357,19 +328,11 @@ describe("filterInboxItems", () => {
   });
 
   it("matches title, number, kind, repo, and labels", () => {
-    expect(
-      filterInboxItems(items, "checkout").map((row) => row.number),
-    ).toEqual([12]);
+    expect(filterInboxItems(items, "checkout").map((row) => row.number)).toEqual([12]);
     expect(filterInboxItems(items, "#4").map((row) => row.number)).toEqual([4]);
-    expect(filterInboxItems(items, "pull").map((row) => row.number)).toEqual([
-      12,
-    ]);
-    expect(filterInboxItems(items, "docs").map((row) => row.number)).toEqual([
-      4,
-    ]);
-    expect(filterInboxItems(items, "bug").map((row) => row.number)).toEqual([
-      12,
-    ]);
+    expect(filterInboxItems(items, "pull").map((row) => row.number)).toEqual([12]);
+    expect(filterInboxItems(items, "docs").map((row) => row.number)).toEqual([4]);
+    expect(filterInboxItems(items, "bug").map((row) => row.number)).toEqual([12]);
   });
 });
 
@@ -417,9 +380,7 @@ describe("inboxStartDraft", () => {
           updatedAt: "2026-08-27T10:00:00Z",
         }),
       ),
-    ).toBe(
-      "Work on this Linear issue:\n\nENG-9 Fix auth\nhttps://linear.app/acme/issue/ENG-9\n",
-    );
+    ).toBe("Work on this Linear issue:\n\nENG-9 Fix auth\nhttps://linear.app/acme/issue/ENG-9\n");
   });
 
   it("uses GitLab merge request wording", () => {
@@ -481,9 +442,7 @@ describe("inboxItemKey", () => {
       updatedAt: "2026-08-27T10:00:00Z",
     });
     expect(inboxItemKey(gitlab)).toBe("gitlab:acme/web:issue:9");
-    expect(inboxItemKey(gitlab)).not.toBe(
-      inboxItemKey({ ...gitlab, provider: "github" }),
-    );
+    expect(inboxItemKey(gitlab)).not.toBe(inboxItemKey({ ...gitlab, provider: "github" }));
   });
 });
 

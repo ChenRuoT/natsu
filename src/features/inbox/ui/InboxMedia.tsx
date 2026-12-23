@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useT } from "../../../shared/i18n/i18n";
-import {
-  fetchInboxMedia,
-  sniffInboxMedia,
-  type InboxMediaType,
-} from "../model/inboxMedia";
+import { fetchInboxMedia, sniffInboxMedia, type InboxMediaType } from "../model/inboxMedia";
 
 type Props = {
   src: string;
@@ -71,6 +67,7 @@ export function InboxMedia({ src, alt }: Props) {
           preload="metadata"
           className="block max-h-[28rem] w-full bg-black"
         >
+          <track kind="captions" />
           <MediaFallback src={src} alt={alt} />
         </video>
       </span>
@@ -79,6 +76,7 @@ export function InboxMedia({ src, alt }: Props) {
 
   const label = alt?.trim() || t("inbox.media.image");
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: baseline: pre-existing violation before Biome adoption
     <img
       src={state.url}
       alt={alt ?? ""}

@@ -7,13 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import {
-  CheckCircle,
-  CircleX,
-  LoaderCircle,
-  MessageSquare,
-  X,
-} from "../../../shared/ui/icons";
+import { CheckCircle, CircleX, LoaderCircle, MessageSquare, X } from "../../../shared/ui/icons";
 import {
   formatRelativeTime,
   githubReviewStateLabel,
@@ -68,16 +62,20 @@ type ActivityEntry =
 /** Comments and commits as one stream, oldest first. */
 export function activityTimeline(thread: InboxThread): ActivityEntry[] {
   return [
-    ...thread.comments.map((comment): ActivityEntry => ({
-      kind: "comment",
-      at: Date.parse(comment.createdAt) || 0,
-      comment,
-    })),
-    ...(thread.commits ?? []).map((commit): ActivityEntry => ({
-      kind: "commit",
-      at: Date.parse(commit.committedDate) || 0,
-      commit,
-    })),
+    ...thread.comments.map(
+      (comment): ActivityEntry => ({
+        kind: "comment",
+        at: Date.parse(comment.createdAt) || 0,
+        comment,
+      }),
+    ),
+    ...(thread.commits ?? []).map(
+      (commit): ActivityEntry => ({
+        kind: "commit",
+        at: Date.parse(commit.committedDate) || 0,
+        commit,
+      }),
+    ),
   ].sort((left, right) => left.at - right.at);
 }
 
@@ -128,12 +126,7 @@ export function InboxComments({
 }: Props) {
   const t = useT();
   const commitCount = thread?.commits?.length ?? 0;
-  if (
-    thread &&
-    thread.comments.length === 0 &&
-    commitCount === 0 &&
-    !thread.truncated
-  ) {
+  if (thread && thread.comments.length === 0 && commitCount === 0 && !thread.truncated) {
     if (loading) return <CommentsPending />;
     return null;
   }
@@ -147,9 +140,7 @@ export function InboxComments({
 
   const count = thread.comments.reduce(
     (total, comment) =>
-      thread.commits && isReviewEvent(comment)
-        ? total
-        : total + 1 + comment.replies.length,
+      thread.commits && isReviewEvent(comment) ? total : total + 1 + comment.replies.length,
     0,
   );
   const label =
@@ -179,24 +170,17 @@ export function InboxComments({
             <h2 className="text-content/70">{t("inbox.comments.activity")}</h2>
             <span>
               {label}
-              {commitCount > 0
-                ? t("inbox.comments.commitSuffix", { commits: commitLabel })
-                : ""}
+              {commitCount > 0 ? t("inbox.comments.commitSuffix", { commits: commitLabel }) : ""}
             </span>
           </>
         ) : (
           <h2 className="text-content/70">{label}</h2>
         )}
         {thread.truncated ? (
-          <span>
-            {t("inbox.comments.latestTruncated", { provider: moreOn })}
-          </span>
+          <span>{t("inbox.comments.latestTruncated", { provider: moreOn })}</span>
         ) : null}
         {loading ? (
-          <LoaderCircle
-            className="size-3 animate-spin text-content/35"
-            strokeWidth={1.75}
-          />
+          <LoaderCircle className="size-3 animate-spin text-content/35" strokeWidth={1.75} />
         ) : null}
       </div>
       {error ? <p className="text-[12px] text-content/45">{error}</p> : null}
@@ -298,10 +282,7 @@ export function InboxCommentForm({
   };
 
   return (
-    <form
-      onSubmit={onFormSubmit}
-      className="flex flex-col gap-2 border-t border-stroke pt-5"
-    >
+    <form onSubmit={onFormSubmit} className="flex flex-col gap-2 border-t border-stroke pt-5">
       {replyTo ? (
         <div className="flex items-center gap-2 text-[12px] text-content/50">
           <span className="min-w-0 truncate">
@@ -388,12 +369,9 @@ function InboxComment({
   const review = githubReviewStateLabel(comment.state, t);
   const location = commentLocation(comment);
   const resolvedLabel = t("inbox.comments.resolved");
-  const meta = [
-    review,
-    location,
-    comment.resolved ? resolvedLabel : "",
-    time,
-  ].filter((part) => part.length > 0);
+  const meta = [review, location, comment.resolved ? resolvedLabel : "", time].filter(
+    (part) => part.length > 0,
+  );
   const hasBody = comment.body.trim().length > 0;
   const hasReplies = !nested && comment.replies.length > 0;
   const canReply =
@@ -411,15 +389,14 @@ function InboxComment({
         <InboxCommentPerson
           avatar={!timeline}
           name={comment.author || "ghost"}
-          avatarUrl={inboxPersonAvatarUrl(
-            provider,
-            comment.author,
-            comment.authorAvatarUrl,
-          )}
+          avatarUrl={inboxPersonAvatarUrl(provider, comment.author, comment.authorAvatarUrl)}
         />
         {meta.map((part, index) => (
           <span
-            key={`${part}-${index}`}
+            key={`${part}-${
+              // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+              index
+            }`}
             className="flex min-w-0 items-center gap-2"
           >
             <span aria-hidden>·</span>
@@ -502,10 +479,7 @@ function InboxComment({
       {hasReplies ? (
         <div className="border-t border-stroke px-3">
           {comment.replies.map((reply, index) => (
-            <div
-              key={reply.id}
-              className={`py-2.5 ${index > 0 ? "border-t border-stroke" : ""}`}
-            >
+            <div key={reply.id} className={`py-2.5 ${index > 0 ? "border-t border-stroke" : ""}`}>
               <InboxComment
                 comment={reply}
                 cwd={cwd}
@@ -570,9 +544,7 @@ function CollapsibleBody({ children }: { children: ReactNode }) {
           onClick={() => setExpanded((current) => !current)}
           className="mt-1.5 text-[12px] text-content/50 hover:text-content"
         >
-          {expanded
-            ? t("inbox.comments.showLess")
-            : t("inbox.comments.showMore")}
+          {expanded ? t("inbox.comments.showLess") : t("inbox.comments.showMore")}
         </button>
       ) : null}
     </>
@@ -582,9 +554,7 @@ function CollapsibleBody({ children }: { children: ReactNode }) {
 /** Reviews without a note are events, not conversation. */
 function isReviewEvent(comment: InboxComment): boolean {
   return (
-    comment.kind === "review" &&
-    comment.body.trim().length === 0 &&
-    comment.replies.length === 0
+    comment.kind === "review" && comment.body.trim().length === 0 && comment.replies.length === 0
   );
 }
 
@@ -611,9 +581,7 @@ function TimelineStop({
       <TimelineRail first={first} last={last} lead={card ? "h-2" : "h-0"}>
         {node}
       </TimelineRail>
-      <div className={`min-w-0 flex-1 ${last ? "" : TIMELINE_GAP}`}>
-        {children}
-      </div>
+      <div className={`min-w-0 flex-1 ${last ? "" : TIMELINE_GAP}`}>{children}</div>
     </li>
   );
 }
@@ -635,12 +603,8 @@ function TimelineRail({
 }) {
   return (
     <div aria-hidden className="flex w-5 shrink-0 flex-col items-center">
-      <span
-        className={`w-px shrink-0 ${lead} ${first ? "" : "bg-content/10"}`}
-      />
-      <div className="flex size-5 shrink-0 items-center justify-center">
-        {children}
-      </div>
+      <span className={`w-px shrink-0 ${lead} ${first ? "" : "bg-content/10"}`} />
+      <div className="flex size-5 shrink-0 items-center justify-center">{children}</div>
       {last ? null : <span className="w-px flex-1 bg-content/10" />}
     </div>
   );
@@ -678,11 +642,7 @@ function InboxTimelineComment({
             ? t("inbox.comments.verb.dismissed")
             : t("inbox.comments.verb.reviewed");
     const Icon =
-      state === "APPROVED"
-        ? CheckCircle
-        : state === "CHANGES_REQUESTED"
-          ? CircleX
-          : MessageSquare;
+      state === "APPROVED" ? CheckCircle : state === "CHANGES_REQUESTED" ? CircleX : MessageSquare;
     return (
       <TimelineStop
         first={first}
@@ -713,11 +673,7 @@ function InboxTimelineComment({
       node={
         <InboxAvatar
           name={author}
-          avatarUrl={inboxPersonAvatarUrl(
-            provider,
-            comment.author,
-            comment.authorAvatarUrl,
-          )}
+          avatarUrl={inboxPersonAvatarUrl(provider, comment.author, comment.authorAvatarUrl)}
         />
       }
     >
@@ -749,22 +705,13 @@ function InboxCommitRun({
   const t = useT();
   const locale = useLocale();
   const name = author || "ghost";
-  const time = formatRelativeTime(
-    commits[commits.length - 1].committedDate,
-    Date.now(),
-    locale,
-  );
+  const time = formatRelativeTime(commits[commits.length - 1].committedDate, Date.now(), locale);
   return (
     <>
       <TimelineStop
         first={first}
         last={false}
-        node={
-          <InboxAvatar
-            name={name}
-            avatarUrl={inboxPersonAvatarUrl(provider, author)}
-          />
-        }
+        node={<InboxAvatar name={name} avatarUrl={inboxPersonAvatarUrl(provider, author)} />}
       >
         <TimelineEventLine
           name={name}
@@ -788,15 +735,7 @@ function InboxCommitRun({
 }
 
 /** "name action · time" on a 20px row, the height every rail row shares. */
-function TimelineEventLine({
-  name,
-  action,
-  time,
-}: {
-  name: string;
-  action: string;
-  time: string;
-}) {
+function TimelineEventLine({ name, action, time }: { name: string; action: string; time: string }) {
   return (
     <p className="flex h-5 min-w-0 items-center gap-1.5 text-[12px] text-content/50">
       <span className="min-w-0 truncate font-medium text-content">{name}</span>
@@ -811,13 +750,7 @@ function TimelineEventLine({
   );
 }
 
-function InboxCommitStop({
-  commit,
-  last,
-}: {
-  commit: InboxCommit;
-  last: boolean;
-}) {
+function InboxCommitStop({ commit, last }: { commit: InboxCommit; last: boolean }) {
   const t = useT();
   return (
     <li className="flex gap-3">
@@ -830,9 +763,7 @@ function InboxCommitStop({
       <div className={`min-w-0 flex-1 ${last ? "" : TIMELINE_GAP}`}>
         <button
           type="button"
-          title={
-            commit.url ? t("inbox.comments.openCommit") : commit.messageHeadline
-          }
+          title={commit.url ? t("inbox.comments.openCommit") : commit.messageHeadline}
           disabled={!commit.url}
           onClick={() => void openUrl(commit.url)}
           className="group flex h-5 w-full min-w-0 items-center gap-3 text-left text-[12px]"
@@ -866,9 +797,7 @@ function InboxCommentPerson({
   avatar?: boolean;
 }) {
   if (!avatar) {
-    return (
-      <span className="min-w-0 truncate font-medium text-content">{name}</span>
-    );
+    return <span className="min-w-0 truncate font-medium text-content">{name}</span>;
   }
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">

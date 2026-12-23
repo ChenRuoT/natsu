@@ -33,12 +33,7 @@ describe("native command picker", () => {
     }).map((command) => ({ ...command, kind: "native" }));
     const html = renderToStaticMarkup(
       createElement(SkillPicker, {
-        skills: [
-          SESSION_FOLDER_COMMAND,
-          PLAN_COMMAND,
-          COMPACT_COMMAND,
-          ...native,
-        ],
+        skills: [SESSION_FOLDER_COMMAND, PLAN_COMMAND, COMPACT_COMMAND, ...native],
         query: "",
         active: 0,
         creating: false,

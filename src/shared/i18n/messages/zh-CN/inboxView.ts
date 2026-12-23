@@ -90,8 +90,7 @@ export const inboxViewZh: Record<keyof typeof inboxView, string> = {
   "inbox.notificationMenu.summary.one": "{count} 个项目 · {muted} 个已静音",
   "inbox.notificationMenu.summary.other": "{count} 个项目 · {muted} 个已静音",
   "inbox.notificationMenu.readSaveFailed": "无法保存已读状态，请重试。",
-  "inbox.notificationMenu.preferencesSaveFailed":
-    "无法保存通知偏好设置，请重试。",
+  "inbox.notificationMenu.preferencesSaveFailed": "无法保存通知偏好设置，请重试。",
   "inbox.filtersMenu.label": "筛选收件箱",
   "inbox.filtersMenu.needsAttention": "需要关注",
   "inbox.filtersMenu.assignedToMe": "指派给我",
@@ -158,15 +157,13 @@ export const inboxViewZh: Record<keyof typeof inboxView, string> = {
   "inbox.checkState.count": "{count} {label}",
   "inbox.checkState.separator": "，",
   "inbox.checkState.loading": "正在加载检查",
-  "inbox.checkState.errorSaved":
-    "检查加载失败，正在显示可能已过期的已保存结果：{saved}",
+  "inbox.checkState.errorSaved": "检查加载失败，正在显示可能已过期的已保存结果：{saved}",
   "inbox.checkState.error": "检查加载失败",
   "inbox.checkState.noChecks": "没有报告任何检查",
   "inbox.prChecks.tab.label": "检查：{description}",
   "inbox.prChecks.tab.name": "检查",
   "inbox.prChecks.row.failedAt": "失败于 {step}",
-  "inbox.prChecks.row.titleBoth":
-    "{name} · {status}，耗时 {duration}，{workflow}",
+  "inbox.prChecks.row.titleBoth": "{name} · {status}，耗时 {duration}，{workflow}",
   "inbox.prChecks.row.titleTook": "{name} · {status}，耗时 {duration}",
   "inbox.prChecks.row.titleWorkflow": "{name} · {status}，{workflow}",
   "inbox.prChecks.row.titlePlain": "{name} · {status}",
@@ -185,8 +182,7 @@ export const inboxViewZh: Record<keyof typeof inboxView, string> = {
   "inbox.prChecks.row.stepsLabel": "{name} 的步骤",
   "inbox.prChecks.row.stepState": "：{state}",
   "inbox.prChecks.row.noSteps": "此任务没有报告任何步骤。",
-  "inbox.prChecks.row.noAnnotations":
-    "没有报告错误注释。请在 GitHub 上查看完整日志。",
+  "inbox.prChecks.row.noAnnotations": "没有报告错误注释。请在 GitHub 上查看完整日志。",
   "inbox.prChecks.retryLoadingLabel": "重试加载检查",
   "inbox.prChecks.retry": "重试",
   "inbox.prChecks.headline.fail.one": "{count} 项检查需要修复",
@@ -316,16 +312,13 @@ export const inboxViewZh: Record<keyof typeof inboxView, string> = {
   "inbox.prAction.baseBranch": "目标分支",
   "inbox.prAction.merging": "正在合并…",
   "inbox.prAction.merge.title": "要合并此拉取请求吗？",
-  "inbox.prAction.merge.detail":
-    "来自 {source} 的每个提交都会通过合并提交加入 {destination}。",
+  "inbox.prAction.merge.detail": "来自 {source} 的每个提交都会通过合并提交加入 {destination}。",
   "inbox.prAction.merge.confirm": "合并拉取请求",
   "inbox.prAction.squash.title": "要压缩并合并吗？",
-  "inbox.prAction.squash.detail":
-    "来自 {source} 的提交将合并为 {destination} 上的一个提交。",
+  "inbox.prAction.squash.detail": "来自 {source} 的提交将合并为 {destination} 上的一个提交。",
   "inbox.prAction.squash.confirm": "压缩并合并",
   "inbox.prAction.rebase.title": "要变基并合并吗？",
-  "inbox.prAction.rebase.detail":
-    "来自 {source} 的提交将逐个变基到 {destination} 上。",
+  "inbox.prAction.rebase.detail": "来自 {source} 的提交将逐个变基到 {destination} 上。",
   "inbox.prAction.rebase.confirm": "变基并合并",
   "inbox.prAction.draft.title": "要转换为草稿吗？",
   "inbox.prAction.draft.detail": "评审者会看到此拉取请求尚未准备好合并。",
@@ -335,8 +328,7 @@ export const inboxViewZh: Record<keyof typeof inboxView, string> = {
   "inbox.prAction.ready.detail": "评审者会看到此拉取请求已可供反馈。",
   "inbox.prAction.ready.confirm": "可供评审",
   "inbox.prAction.close.title": "要关闭此拉取请求吗？",
-  "inbox.prAction.close.detail":
-    "拉取请求将在不合并的情况下关闭，之后可以重新打开。",
+  "inbox.prAction.close.detail": "拉取请求将在不合并的情况下关闭，之后可以重新打开。",
   "inbox.prAction.close.confirm": "关闭拉取请求",
   "inbox.prAction.reopen.title": "要重新打开此拉取请求吗？",
   "inbox.prAction.reopen.detail": "拉取请求将恢复为打开状态。",

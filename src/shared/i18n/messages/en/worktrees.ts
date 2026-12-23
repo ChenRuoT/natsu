@@ -2,8 +2,7 @@ export const worktrees = {
   "settings.worktrees.createButton": "Create worktree",
   "settings.worktrees.scopeNote":
     "Sessions can share a worktree. Deleting one keeps its sessions by default and discards uncommitted changes. Its branch and commits are kept.",
-  "settings.worktrees.refreshFailed":
-    "Refresh failed: {error}. Click to retry.",
+  "settings.worktrees.refreshFailed": "Refresh failed: {error}. Click to retry.",
   "settings.worktrees.refreshLabel": "Refresh worktrees",
   "settings.worktrees.refreshButton": "Refresh",
   "settings.worktrees.noProject": "Add a project to manage its worktrees.",
@@ -29,11 +28,9 @@ export const worktrees = {
   "settings.worktrees.deleteLabel": "Delete {name}",
   "settings.worktrees.deleteTitle": "Delete worktree",
   "settings.worktrees.blockedLocked": "Unlock this worktree in Git first",
-  "settings.worktrees.blockedDetached":
-    "Create a branch before deleting this detached worktree",
+  "settings.worktrees.blockedDetached": "Create a branch before deleting this detached worktree",
   "settings.worktrees.defaultRootNote": "New worktrees are created in {path}.",
-  "settings.worktrees.sessionsInUse":
-    "Sessions still use this worktree and could not be deleted.",
+  "settings.worktrees.sessionsInUse": "Sessions still use this worktree and could not be deleted.",
   "settings.worktrees.sessionsNotDeleted":
     "Some sessions could not be deleted, so the worktree was kept.",
   "settings.worktrees.sessionsDeletedWorktreeKept":

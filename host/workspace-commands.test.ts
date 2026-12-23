@@ -15,42 +15,32 @@ import { HostStore } from "./store";
 import { WorkspaceCommands } from "./workspace-commands";
 
 const cleanups: Array<() => void> = [];
-afterEach(() =>
-  cleanups
-    .splice(0)
-    .reverse()
-    .forEach((cleanup) => cleanup()),
-);
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
 
 function fixture() {
   // Use the same native resolution as fs/promises.realpath in the host,
   // including expansion of Windows short directory names such as RUNNER~1.
-  const home = realpathSync.native(
-    mkdtempSync(join(tmpdir(), "natsu-selected-git-")),
-  );
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "natsu-selected-git-")));
   const store = new HostStore(join(home, "host.db"));
   cleanups.push(() => {
     store.close();
     rmSync(home, { recursive: true, force: true });
   });
-  const commands = new WorkspaceCommands(store, async (_id, action) =>
-    action(),
-  );
+  const commands = new WorkspaceCommands(store, async (_id, action) => action());
   const repo = (name = "a", initial = true) => {
     const cwd = join(home, name);
     mkdirSync(cwd, { recursive: true });
-    const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
     git("init", "-q", "-b", "main");
     git("config", "user.name", "Test");
     git("config", "user.email", "test@example.com");
     git("config", "commit.gpgsign", "false");
     git("config", "core.autocrlf", "false");
-    const write = (file: string, content: string) =>
-      writeFileSync(join(cwd, file), content);
+    const write = (file: string, content: string) => writeFileSync(join(cwd, file), content);
     if (initial) {
-      for (const file of ["chosen.txt", "other.txt", "deleted.txt"])
-        write(file, "old\n");
+      for (const file of ["chosen.txt", "other.txt", "deleted.txt"]) write(file, "old\n");
       git("add", ".");
       git("commit", "-q", "-m", "Initial");
     }
@@ -61,8 +51,7 @@ function fixture() {
   return { home, commands, repo };
 }
 
-const apiRoot = (path: string) =>
-  process.platform === "win32" ? path.replace(/\\/g, "/") : path;
+const apiRoot = (path: string) => (process.platform === "win32" ? path.replace(/\\/g, "/") : path);
 
 it("commits only selected working files and preserves other staging and repos", async () => {
   const { commands, repo } = fixture();
@@ -85,9 +74,7 @@ it("commits only selected working files and preserves other staging and repos", 
   expect(a.git("show", ":other.txt")).toBe("unrelated staged");
   expect(a.git("diff", "--cached", "--name-only")).toBe("other.txt");
   expect(b.git("rev-parse", "HEAD")).toBe(bHead);
-  expect(readFileSync(join(b.cwd, "chosen.txt"), "utf8")).toBe(
-    "second repo work\n",
-  );
+  expect(readFileSync(join(b.cwd, "chosen.txt"), "utf8")).toBe("second repo work\n");
   await commands.run("git_commit", {
     cwd: a.cwd,
     message: "Existing staged workflow",
@@ -174,9 +161,7 @@ it("rejects invalid and cross-repo selections before touching staging", async ()
     await expect(commands.run("git_staged_context", args)).rejects.toThrow();
     expect(readFileSync(join(cwd, ".git/index"))).toEqual(index);
   }
-  await expect(
-    commands.run("git_commit", { cwd, message: "Empty", paths: [] }),
-  ).rejects.toThrow();
+  await expect(commands.run("git_commit", { cwd, message: "Empty", paths: [] })).rejects.toThrow();
   await expect(
     commands.run("git_commit", {
       cwd,
@@ -192,19 +177,11 @@ it.skipIf(process.platform === "win32")(
   async () => {
     const { commands, repo } = fixture();
     const { cwd, git, write } = repo();
-    const paths = [
-      "*",
-      ":(glob)*",
-      "-flag",
-      "line\nbreak",
-      "back\\slash",
-      "hello é.txt",
-    ];
+    const paths = ["*", ":(glob)*", "-flag", "line\nbreak", "back\\slash", "hello é.txt"];
     for (const path of paths) write(path, "literal\n");
     write("other.txt", "excluded\n");
     await commands.run("git_commit", { cwd, message: "Literal", paths });
-    for (const path of paths)
-      expect(git("show", `HEAD:${path}`)).toBe("literal");
+    for (const path of paths) expect(git("show", `HEAD:${path}`)).toBe("literal");
     expect(git("show", "HEAD:other.txt")).toBe("old");
   },
 );
@@ -217,12 +194,7 @@ it("locates each checkout and deleted parents while enforcing host boundaries", 
   const tree = join(home, "tree");
   a.git("worktree", "add", "-b", "other", tree);
   commands.invalidateRoots();
-  const relatives = [
-    "deleted/folder/file.txt",
-    "chosen.txt",
-    "chosen.txt",
-    "nested/chosen.txt",
-  ];
+  const relatives = ["deleted/folder/file.txt", "chosen.txt", "chosen.txt", "nested/chosen.txt"];
   const roots = [a.cwd, b.cwd, tree, a.cwd];
   expect(
     await commands.run("git_locate_files", {

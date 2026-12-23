@@ -55,9 +55,7 @@ export function saveSoundsEnabled(value: boolean) {
   }
   applySoundEngine();
   if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(SOUNDS_CHANGE_EVENT, { detail: value }),
-  );
+  window.dispatchEvent(new CustomEvent<boolean>(SOUNDS_CHANGE_EVENT, { detail: value }));
 }
 
 function applySoundEngine() {
@@ -70,25 +68,17 @@ export function initSounds() {
   applySoundEngine();
 }
 
-type ProjectSoundCue =
-  | "turnFinished"
-  | "inputRequested"
-  | "inboxUnseen"
-  | "linkedActivity";
+type ProjectSoundCue = "turnFinished" | "inputRequested" | "inboxUnseen" | "linkedActivity";
 
 /** Project cues require their subject so new sources cannot bypass project policy. */
 export function playCue(cue: Exclude<SoundCue, ProjectSoundCue>): boolean;
-export function playCue(
-  cue: ProjectSoundCue,
-  subject: NotificationSubject,
-): boolean;
+export function playCue(cue: ProjectSoundCue, subject: NotificationSubject): boolean;
 export function playCue(cue: SoundCue, subject?: NotificationSubject): boolean {
   if (!loadSoundsEnabled()) return false;
   if (subject && !allowsProjectNotification(subject)) return false;
   if (subject?.occurredAt !== undefined) {
     try {
-      if (subject.occurredAt < Number(localStorage.getItem(ENABLED_AT_KEY)))
-        return false;
+      if (subject.occurredAt < Number(localStorage.getItem(ENABLED_AT_KEY))) return false;
     } catch {
       /* Audio can still play when storage is unavailable. */
     }
@@ -113,8 +103,7 @@ let suspendTimer: ReturnType<typeof setTimeout> | undefined;
  * one call to keep a handle; cuelume resumes a suspended context on its own.
  */
 function captureAudioContext(run: () => void) {
-  const Native =
-    typeof window === "undefined" ? undefined : window.AudioContext;
+  const Native = typeof window === "undefined" ? undefined : window.AudioContext;
   if (!Native) return run();
   window.AudioContext = class extends Native {
     constructor(options?: AudioContextOptions) {

@@ -41,9 +41,7 @@ export function saveDefaultTerminalShell(shell: TerminalShell): void {
  * Shell to record on a terminal being created: the explicit pick, else the
  * saved default. Always `undefined` off Windows, where `$SHELL` decides.
  */
-export function shellForNewTerminal(
-  explicit?: TerminalShell,
-): TerminalShell | undefined {
+export function shellForNewTerminal(explicit?: TerminalShell): TerminalShell | undefined {
   if (!IS_WIN) return undefined;
   return explicit ?? loadDefaultTerminalShell();
 }

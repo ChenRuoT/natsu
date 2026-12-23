@@ -18,10 +18,7 @@ vi.mock("../../core/child", () => ({
 
 vi.mock("./piClient", () => ({
   PiRpc: class {
-    constructor(
-      _sessionId: string,
-      onFrame: (record: Record<string, unknown>) => void,
-    ) {
+    constructor(_sessionId: string, onFrame: (record: Record<string, unknown>) => void) {
       mocks.frames.push(onFrame);
     }
 
@@ -61,8 +58,7 @@ it("forwards Pi text and reasoning deltas to an isolated prompt", async () => {
   });
 
   await waitFor(
-    () =>
-      mocks.request.mock.calls.some(([request]) => request.type === "prompt"),
+    () => mocks.request.mock.calls.some(([request]) => request.type === "prompt"),
     "prompt",
   );
   const frame = mocks.frames[0]!;

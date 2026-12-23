@@ -114,13 +114,8 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
         }}
       >
         <div className="flex items-center gap-1.5">
-          <MessageSquare
-            className="size-3.5 shrink-0 text-content/45"
-            strokeWidth={1.75}
-          />
-          <span className="min-w-0 flex-1 truncate text-[11px] text-content/50">
-            {title}
-          </span>
+          <MessageSquare className="size-3.5 shrink-0 text-content/45" strokeWidth={1.75} />
+          <span className="min-w-0 flex-1 truncate text-[11px] text-content/50">{title}</span>
           {total > 1 ? (
             <span className="shrink-0 text-[11px] text-content/40">
               {t("sessions.questionForm.position", {
@@ -146,11 +141,7 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
             onSelect={(optionId) =>
               setAnswers((current) => ({
                 ...current,
-                [question.id]: nextSelection(
-                  question,
-                  current[question.id] ?? [],
-                  optionId,
-                ),
+                [question.id]: nextSelection(question, current[question.id] ?? [], optionId),
               }))
             }
             onCustom={(value) => {
@@ -158,9 +149,7 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
               setAnswers((current) => {
                 const selected = current[question.id] ?? [];
                 if (question.multiSelect) {
-                  const without = selected.filter(
-                    (id) => !isCustomId(question, id),
-                  );
+                  const without = selected.filter((id) => !isCustomId(question, id));
                   return {
                     ...current,
                     [question.id]: [...without, customOptionId(question)],
@@ -183,10 +172,7 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
               {prompt.autoResolveAt - now > 60_000
                 ? t("sessions.questionForm.optionalQuestion")
                 : t("sessions.questionForm.continuesWithout", {
-                    seconds: Math.max(
-                      0,
-                      Math.ceil((prompt.autoResolveAt - now) / 1000),
-                    ),
+                    seconds: Math.max(0, Math.ceil((prompt.autoResolveAt - now) / 1000)),
                   })}
             </span>
           ) : null}
@@ -230,9 +216,7 @@ function QuestionFields({
   const customSelected = selected.some((id) => isCustomId(question, id));
   const customId = customOptionId(question);
   const [highlighted, setHighlighted] = useState(() => {
-    const selectedIndex = options.findIndex((option) =>
-      selected.includes(option.id),
-    );
+    const selectedIndex = options.findIndex((option) => selected.includes(option.id));
     return selectedIndex >= 0 ? selectedIndex : 0;
   });
   const optionButtons = useRef<Array<HTMLButtonElement | null>>([]);
@@ -242,10 +226,7 @@ function QuestionFields({
     optionButtons.current[index]?.focus();
   };
 
-  const onOptionKeyDown = (
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ) => {
+  const onOptionKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
 
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -266,11 +247,7 @@ function QuestionFields({
     }
 
     const shortcut = Number(event.key);
-    if (
-      Number.isInteger(shortcut) &&
-      shortcut >= 1 &&
-      shortcut <= Math.min(options.length, 9)
-    ) {
+    if (Number.isInteger(shortcut) && shortcut >= 1 && shortcut <= Math.min(options.length, 9)) {
       event.preventDefault();
       const shortcutIndex = shortcut - 1;
       highlight(shortcutIndex);
@@ -280,13 +257,9 @@ function QuestionFields({
 
   return (
     <fieldset className="min-w-0" aria-label={question.header || question.prompt}>
-      <p className="text-[13px] font-medium leading-snug text-content">
-        {question.prompt}
-      </p>
+      <p className="text-[13px] font-medium leading-snug text-content">{question.prompt}</p>
       {question.multiSelect ? (
-        <p className="mt-0.5 text-[11px] text-content/40">
-          {t("sessions.questionForm.selectAll")}
-        </p>
+        <p className="mt-0.5 text-[11px] text-content/40">{t("sessions.questionForm.selectAll")}</p>
       ) : null}
       {options.length === 0 && question.allowCustom ? (
         <input
@@ -296,13 +269,10 @@ function QuestionFields({
           className="mt-1.5 w-full rounded-md border border-content/15 bg-transparent px-2 py-1 text-[12px] text-content outline-none placeholder:text-content/35 focus:border-content/30"
         />
       ) : (
-        <div
-          className="mt-1.5 flex max-h-52 flex-col gap-1 overflow-y-auto"
-          role="group"
-        >
+        // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
+        <div className="mt-1.5 flex max-h-52 flex-col gap-1 overflow-y-auto" role="group">
           {options.map((option, optionIndex) => {
-            const isCustom =
-              isOtherOption(option) || option.id === CUSTOM_OPTION_ID;
+            const isCustom = isOtherOption(option) || option.id === CUSTOM_OPTION_ID;
             const active = selected.includes(option.id);
             return (
               <div key={option.id}>
@@ -312,12 +282,8 @@ function QuestionFields({
                   }}
                   type="button"
                   aria-pressed={active}
-                  aria-keyshortcuts={
-                    optionIndex < 9 ? String(optionIndex + 1) : undefined
-                  }
-                  data-highlighted={
-                    highlighted === optionIndex ? "true" : undefined
-                  }
+                  aria-keyshortcuts={optionIndex < 9 ? String(optionIndex + 1) : undefined}
+                  data-highlighted={highlighted === optionIndex ? "true" : undefined}
                   tabIndex={highlighted === optionIndex ? 0 : -1}
                   onFocus={() => setHighlighted(optionIndex)}
                   onKeyDown={(event) => onOptionKeyDown(event, optionIndex)}
@@ -341,9 +307,7 @@ function QuestionFields({
                         : "border-content/30"
                     }`}
                   >
-                    {active ? (
-                      <Check className="size-2.5" strokeWidth={2.5} />
-                    ) : null}
+                    {active ? <Check className="size-2.5" strokeWidth={2.5} /> : null}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12px] leading-snug text-content">
@@ -395,11 +359,7 @@ function isCustomId(question: UserQuestion, optionId: string): boolean {
   return optionId === CUSTOM_OPTION_ID || optionId === customOptionId(question);
 }
 
-function nextSelection(
-  question: UserQuestion,
-  current: string[],
-  optionId: string,
-): string[] {
+function nextSelection(question: UserQuestion, current: string[], optionId: string): string[] {
   if (!question.multiSelect) return [optionId];
   if (current.includes(optionId)) {
     return current.filter((id) => id !== optionId);

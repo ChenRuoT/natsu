@@ -14,7 +14,16 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeLocal }));
 
 import { runRemoteCommand } from "./remoteCommands";
 import { parseRemotePath, remotePath } from "./remoteProjects";
-import { gitCommit, gitLocateFiles, gitStagedContext, listDir, readBinaryFile, readTextFile, statFiles, writeTextFile } from "../../../platform/tauri/fs";
+import {
+  gitCommit,
+  gitLocateFiles,
+  gitStagedContext,
+  listDir,
+  readBinaryFile,
+  readTextFile,
+  statFiles,
+  writeTextFile,
+} from "../../../platform/tauri/fs";
 
 beforeEach(() => {
   remoteRequest.mockReset();
@@ -50,12 +59,8 @@ it("runs the same file command on the machine with host paths", async () => {
 
 it("maps path results back and leaves file contents alone", async () => {
   remoteRequest.mockResolvedValueOnce("remote://not-a-path");
-  expect(await readTextFile("remote://env/home/me/a.txt")).toBe(
-    "remote://not-a-path",
-  );
-  remoteRequest.mockResolvedValueOnce([
-    { path: "/home/me/a.txt", mtimeMs: 1 },
-  ]);
+  expect(await readTextFile("remote://env/home/me/a.txt")).toBe("remote://not-a-path");
+  remoteRequest.mockResolvedValueOnce([{ path: "/home/me/a.txt", mtimeMs: 1 }]);
   expect(await statFiles(["remote://env/home/me/a.txt"])).toEqual([
     { path: "remote://env/home/me/a.txt", mtimeMs: 1 },
   ]);
@@ -88,9 +93,7 @@ it("decodes remote binary reads", async () => {
 });
 
 it("preserves Windows drive and UNC paths", () => {
-  expect(parseRemotePath(remotePath("env", "C:\\work\\repo"))?.hostPath).toBe(
-    "C:/work/repo",
-  );
+  expect(parseRemotePath(remotePath("env", "C:\\work\\repo"))?.hostPath).toBe("C:/work/repo");
   expect(parseRemotePath(remotePath("env", "\\\\server\\share\\repo"))?.hostPath).toBe(
     "//server/share/repo",
   );
@@ -101,35 +104,49 @@ it("adds remote paths to Git index entries", async () => {
     branch: "main",
     files: [{ path: "src/app.ts", relative: "src/app.ts", status: "modified" }],
   });
-  const index = await runRemoteCommand("git_diff_index", {
+  const index = (await runRemoteCommand("git_diff_index", {
     cwd: "remote://env/home/me/repo",
-  }) as { files: { path: string }[] };
+  })) as { files: { path: string }[] };
   expect(index.files[0].path).toBe("remote://env/home/me/repo/src/app.ts");
 });
 
 it("locates remote checkout roots without converting relative filenames", async () => {
   remoteRequest.mockResolvedValueOnce([
-    { root: "/home/me/a", relative: "same.txt" }, null,
+    { root: "/home/me/a", relative: "same.txt" },
+    null,
     { root: "/home/me/b", relative: "same.txt" },
   ]);
-  const paths = ["remote://env/home/me/a/same.txt", "remote://env/home/me/outside.txt", "remote://env/home/me/b/same.txt"];
+  const paths = [
+    "remote://env/home/me/a/same.txt",
+    "remote://env/home/me/outside.txt",
+    "remote://env/home/me/b/same.txt",
+  ];
   expect(await gitLocateFiles(paths)).toEqual([
-    { root: "remote://env/home/me/a", relative: "same.txt" }, null,
+    { root: "remote://env/home/me/a", relative: "same.txt" },
+    null,
     { root: "remote://env/home/me/b", relative: "same.txt" },
   ]);
   expect(remoteRequest).toHaveBeenCalledWith("machine", "workspace.run", {
-    command: "git_locate_files", args: { paths: paths.map((path) => path.replace("remote://env", "")) },
+    command: "git_locate_files",
+    args: { paths: paths.map((path) => path.replace("remote://env", "")) },
   });
 });
 
 it("passes selected files through remote commit and context calls as repo-relative paths", async () => {
   await gitCommit("remote://env/home/me/a", "Selected", false, ["same.txt", "line\nbreak"]);
   expect(remoteRequest).toHaveBeenLastCalledWith("machine", "workspace.run", {
-    command: "git_commit", args: { cwd: "/home/me/a", message: "Selected", amend: false, paths: ["same.txt", "line\nbreak"] },
+    command: "git_commit",
+    args: {
+      cwd: "/home/me/a",
+      message: "Selected",
+      amend: false,
+      paths: ["same.txt", "line\nbreak"],
+    },
   });
   await gitStagedContext("remote://env/home/me/b", ["same.txt"]);
   expect(remoteRequest).toHaveBeenLastCalledWith("machine", "workspace.run", {
-    command: "git_staged_context", args: { cwd: "/home/me/b", paths: ["same.txt"] },
+    command: "git_staged_context",
+    args: { cwd: "/home/me/b", paths: ["same.txt"] },
   });
   expect(invokeLocal).not.toHaveBeenCalled();
 });
@@ -139,9 +156,11 @@ it("routes project search through the host and maps match paths", async () => {
     matches: [{ path: "/home/me/repo/src/app.ts", relative: "src/app.ts", line: 4 }],
     truncated: false,
   });
-  expect(await runRemoteCommand("search_project", {
-    options: { cwd: "remote://env/home/me/repo", query: "hello" },
-  })).toMatchObject({
+  expect(
+    await runRemoteCommand("search_project", {
+      options: { cwd: "remote://env/home/me/repo", query: "hello" },
+    }),
+  ).toMatchObject({
     matches: [{ path: "remote://env/home/me/repo/src/app.ts", line: 4 }],
   });
   expect(remoteRequest).toHaveBeenCalledWith("machine", "workspace.run", {
@@ -151,9 +170,9 @@ it("routes project search through the host and maps match paths", async () => {
 });
 
 it("refuses what the host cannot do and explains outdated hosts", async () => {
-  await expect(
-    runRemoteCommand("reveal_path", { path: "remote://env/home/me/a" }),
-  ).rejects.toThrow("isn’t available for projects on another machine");
+  await expect(runRemoteCommand("reveal_path", { path: "remote://env/home/me/a" })).rejects.toThrow(
+    "isn’t available for projects on another machine",
+  );
   await expect(
     runRemoteCommand("copy_path", {
       from: "/Users/me/local.txt",
@@ -166,12 +185,12 @@ it("refuses what the host cannot do and explains outdated hosts", async () => {
       destParent: "remote://other/home/me",
     }),
   ).rejects.toThrow("within one machine");
-  await expect(
-    runRemoteCommand("list_dir", { path: "remote://gone/home/me" }),
-  ).rejects.toThrow("isn’t connected");
+  await expect(runRemoteCommand("list_dir", { path: "remote://gone/home/me" })).rejects.toThrow(
+    "isn’t connected",
+  );
   remoteRequest.mockRejectedValueOnce("Unsupported remote operation");
-  await expect(
-    runRemoteCommand("list_dir", { path: "remote://env/home/me" }),
-  ).rejects.toThrow("Update Natsu Host");
+  await expect(runRemoteCommand("list_dir", { path: "remote://env/home/me" })).rejects.toThrow(
+    "Update Natsu Host",
+  );
   expect(remoteRequest).toHaveBeenCalledTimes(1);
 });

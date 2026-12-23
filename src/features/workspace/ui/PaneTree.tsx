@@ -18,10 +18,7 @@ import {
   useExternalPaneDrop,
   type TitleTabDropPosition,
 } from "../model/paneDrop";
-import type {
-  ApprovalDecision,
-  UserQuestionReply,
-} from "../../../integrations/harness";
+import type { ApprovalDecision, UserQuestionReply } from "../../../integrations/harness";
 import type { EditorNavigationTarget } from "../../search/model/search";
 import {
   layoutLeaves,
@@ -34,10 +31,7 @@ import {
   type LayoutSash,
   type PaneEdge,
 } from "../model/layout";
-import {
-  sameProjectPath,
-  type RecentProject,
-} from "../../projects/model/recents";
+import { sameProjectPath, type RecentProject } from "../../projects/model/recents";
 import type { TerminalMetaPatch } from "../../terminal/model/terminalTab";
 import {
   sessionWorkCwd,
@@ -84,18 +78,11 @@ type Shared = {
   onCwdChange: (sessionId: string, cwd: string) => void;
   onBranchChange: (sessionId: string) => void;
   onWorktreeChange?: (sessionId: string, tree: Worktree) => Promise<void>;
-  onWorkspaceModeChange: (
-    sessionId: string,
-    mode: WorkspaceMode,
-    base?: string,
-  ) => void;
+  onWorkspaceModeChange: (sessionId: string, mode: WorkspaceMode, base?: string) => void;
   onWorktreeBaseChange: (sessionId: string, base: string) => void;
   onManageWorktrees?: () => void;
   onModelChange: (sessionId: string, harness: HarnessId, model: string) => void;
-  onModelSettingsChange: (
-    sessionId: string,
-    settings: Record<string, string>,
-  ) => void;
+  onModelSettingsChange: (sessionId: string, settings: Record<string, string>) => void;
   onRuntimeModeChange: (sessionId: string, mode: RuntimeMode) => void;
   onSubmit: (
     sessionId: string,
@@ -103,24 +90,13 @@ type Shared = {
     attachments: Attachment[],
     options?: ComposerTurnOptions,
   ) => boolean | void;
-  onSaveDraft: (
-    sessionId: string,
-    text: string,
-    attachments: Attachment[],
-  ) => boolean | void;
+  onSaveDraft: (sessionId: string, text: string, attachments: Attachment[]) => boolean | void;
   onRemoveDraft: (sessionId: string, draftBlockId: string) => boolean | void;
   onStop: (sessionId: string) => void;
   onCompactContext: (sessionId: string) => boolean;
-  onPlaceSessionInFolder: (
-    sessionId: string,
-    target: SessionFolderTarget,
-  ) => void;
+  onPlaceSessionInFolder: (sessionId: string, target: SessionFolderTarget) => void;
   onDeleteQueuedMessage: (sessionId: string, messageId: string) => void;
-  onEditQueuedMessage: (
-    sessionId: string,
-    messageId: string,
-    text: string,
-  ) => void;
+  onEditQueuedMessage: (sessionId: string, messageId: string, text: string) => void;
   onQueuedMessageEditingChange: (sessionId: string, messageId?: string) => void;
   onSteerQueuedMessage: (sessionId: string, messageId: string) => void;
   onResumeQueue: (sessionId: string) => void;
@@ -134,35 +110,16 @@ type Shared = {
   onOpenLinkedWorkItem?: (item: LinkedWorkItem, sessionId: string) => void;
   onArchiveSession?: (sessionId: string, archived: boolean) => Promise<boolean>;
   onDeleteSession?: (sessionId: string) => Promise<boolean>;
-  onApproval: (
-    sessionId: string,
-    requestId: number,
-    decision: ApprovalDecision,
-  ) => void;
-  onQuestionReply: (
-    sessionId: string,
-    requestId: number,
-    reply: UserQuestionReply,
-  ) => void;
+  onApproval: (sessionId: string, requestId: number, decision: ApprovalDecision) => void;
+  onQuestionReply: (sessionId: string, requestId: number, reply: UserQuestionReply) => void;
   onQuestionInteraction?: (sessionId: string, requestId: number) => void;
   onOpenFile: (path: string) => void;
   editorNavigation?: EditorNavigationTarget | null;
-  onOpenDiff: (
-    path?: string,
-    session?: { sessionId: string; cwd: string },
-  ) => void;
+  onOpenDiff: (path?: string, session?: { sessionId: string; cwd: string }) => void;
   onOpenPlan: (sessionId: string, blockId: string) => void;
   onUpdatePlan: (sessionId: string, blockId: string, text: string) => void;
-  onBuildPlan: (
-    sessionId: string,
-    blockId: string,
-    target?: PlanBuildTarget,
-  ) => void;
-  onSecondOpinion?: (
-    sessionId: string,
-    target: ModelTarget,
-    turn: Block[],
-  ) => void;
+  onBuildPlan: (sessionId: string, blockId: string, target?: PlanBuildTarget) => void;
+  onSecondOpinion?: (sessionId: string, target: ModelTarget, turn: Block[]) => void;
   onHandoff?: (sessionId: string, target: ModelTarget, turn: Block[]) => void;
   onBtwSubmit?: (
     sessionId: string,
@@ -184,11 +141,7 @@ type Shared = {
     modelSettings: Record<string, string>,
   ) => void;
   onMovePane: (fromId: string, toId: string, edge: PaneEdge) => void;
-  onDetachPane: (
-    paneId: string,
-    targetTabId: string,
-    position: TitleTabDropPosition,
-  ) => void;
+  onDetachPane: (paneId: string, targetTabId: string, position: TitleTabDropPosition) => void;
   onNewTerminal: (sessionId: string) => void;
   onTerminalMetaChange?: (fileId: string, patch: TerminalMetaPatch) => void;
   transcriptPool?: TranscriptPool;
@@ -301,14 +254,11 @@ function PaneTreeComponent({
   // A sash drag re-renders this tree every frame. `SessionPane` compares props
   // shallowly, so handing it a fresh drag handler each frame would re-render
   // the whole session subtree (transcript, composer, picker) per frame.
-  const dragHandlers = useRef(
-    new Map<string, (event: ReactPointerEvent<HTMLElement>) => void>(),
-  );
+  const dragHandlers = useRef(new Map<string, (event: ReactPointerEvent<HTMLElement>) => void>());
   const paneDragStartFor = (paneId: string) => {
     const cached = dragHandlers.current.get(paneId);
     if (cached) return cached;
-    const handler = (event: ReactPointerEvent<HTMLElement>) =>
-      startPaneDrag(paneId, event);
+    const handler = (event: ReactPointerEvent<HTMLElement>) => startPaneDrag(paneId, event);
     dragHandlers.current.set(paneId, handler);
     return handler;
   };
@@ -336,9 +286,7 @@ function PaneTreeComponent({
   const previousLeaves = knownLeaves.current;
   if (previousLeaves && visible && !draft) {
     const current = new Set(leaves.map((leaf) => leaf.id));
-    const removed = [...previousLeaves.values()].filter(
-      (leaf) => !current.has(leaf.id),
-    );
+    const removed = [...previousLeaves.values()].filter((leaf) => !current.has(leaf.id));
     if (leaves.length > previousLeaves.size) {
       for (const leaf of leaves) {
         if (previousLeaves.has(leaf.id)) continue;
@@ -370,12 +318,9 @@ function PaneTreeComponent({
       shownEditorPanes.current.delete(id);
   }
   for (const pane of editorPanes) {
-    if (knownLeaves.current.has(pane.id))
-      shownEditorPanes.current.set(pane.id, pane);
+    if (knownLeaves.current.has(pane.id)) shownEditorPanes.current.set(pane.id, pane);
   }
-  const rendered: { leaf: LayoutLeaf; leaving?: LeavingPane }[] = leaves.map(
-    (leaf) => ({ leaf }),
-  );
+  const rendered: { leaf: LayoutLeaf; leaving?: LeavingPane }[] = leaves.map((leaf) => ({ leaf }));
   // Leaving panes keep their place, so React moves no live pane's DOM.
   for (const leaving of leavingPanes.current.values()) {
     rendered.splice(Math.min(leaving.index, rendered.length), 0, {
@@ -398,14 +343,11 @@ function PaneTreeComponent({
     for (const [id, edge] of entering) enteringPanes.current.set(id, edge);
     for (const [id, pane] of leaving) leavingPanes.current.set(id, pane);
     const tree = treeRef.current;
-    const reduceMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const finish = (reveal = false) => {
       for (const id of entering.keys()) {
         enteringPanes.current.delete(id);
-        if (reveal && shownEditorPanes.current.has(id))
-          revealPanes.current.add(id);
+        if (reveal && shownEditorPanes.current.has(id)) revealPanes.current.add(id);
       }
       for (const id of leaving.keys()) leavingPanes.current.delete(id);
       rerender();
@@ -424,11 +366,7 @@ function PaneTreeComponent({
         ...[...entering.keys()].map((id) => knownLeaves.current?.get(id)),
         ...[...leaving.values()].map((pane) => pane.leaf),
       ].map((leaf) =>
-        !leaf
-          ? 0
-          : leaf.axis === "y"
-            ? leaf.rect.h * box.height
-            : leaf.rect.w * box.width,
+        !leaf ? 0 : leaf.axis === "y" ? leaf.rect.h * box.height : leaf.rect.w * box.width,
       ),
     );
     const pace = Math.min(1.5, Math.max(1, Math.sqrt(travel / 360)));
@@ -446,22 +384,14 @@ function PaneTreeComponent({
           child instanceof HTMLElement && child.dataset.paneId === id,
       );
     // The sliding pane holds its full size against the edge it rides.
-    const pin = (
-      element: HTMLElement,
-      rect: LayoutRect,
-      edge: PaneEnterFrom,
-    ) => {
-      const content = element.querySelector<HTMLElement>(
-        ":scope > [data-pane-content]",
-      );
+    const pin = (element: HTMLElement, rect: LayoutRect, edge: PaneEnterFrom) => {
+      const content = element.querySelector<HTMLElement>(":scope > [data-pane-content]");
       if (!content) return;
       content.style.flex = "none";
       content.style.width = `${rect.w * box.width}px`;
       content.style.height = `${rect.h * box.height}px`;
-      element.style.alignItems =
-        edge === "left" ? "flex-end" : edge === "fade" ? "center" : "";
-      element.style.justifyContent =
-        edge === "top" ? "flex-end" : edge === "fade" ? "center" : "";
+      element.style.alignItems = edge === "left" ? "flex-end" : edge === "fade" ? "center" : "";
+      element.style.justifyContent = edge === "top" ? "flex-end" : edge === "fade" ? "center" : "";
       // The dividers wait for the final layout; this edge stands in for
       // the one the pane rides.
       element.style.zIndex = "1";
@@ -470,10 +400,7 @@ function PaneTreeComponent({
     };
     // The sliding file's contents fade with it.
     const fade = (element: HTMLElement, show: boolean) =>
-      paneBody(element)?.animate(
-        [{ opacity: show ? 0 : 1 }, { opacity: show ? 1 : 0 }],
-        timing,
-      );
+      paneBody(element)?.animate([{ opacity: show ? 0 : 1 }, { opacity: show ? 1 : 0 }], timing);
     for (const leaf of leaves) {
       const element = paneElement(leaf.id);
       if (!element) continue;
@@ -482,14 +409,10 @@ function PaneTreeComponent({
       if (!start || sameRect(start, leaf.rect)) continue;
       if (edge) {
         pin(element, leaf.rect, edge);
-        const shown = shownEditorPanes.current.has(leaf.id)
-          ? undefined
-          : fade(element, true);
+        const shown = shownEditorPanes.current.has(leaf.id) ? undefined : fade(element, true);
         if (shown) animations.push(shown);
       }
-      animations.push(
-        element.animate([rectStyle(start), rectStyle(leaf.rect)], timing),
-      );
+      animations.push(element.animate([rectStyle(start), rectStyle(leaf.rect)], timing));
     }
     for (const pane of leaving.values()) {
       const element = paneElement(pane.leaf.id);
@@ -500,10 +423,7 @@ function PaneTreeComponent({
       // Left filled at the end: the pane is gone by the next render.
       leavingAnimations.push(
         element.animate(
-          [
-            rectStyle(pane.leaf.rect),
-            rectStyle(collapsedRect(pane.leaf, pane.to)),
-          ],
+          [rectStyle(pane.leaf.rect), rectStyle(collapsedRect(pane.leaf, pane.to))],
           timing,
         ),
       );
@@ -514,9 +434,7 @@ function PaneTreeComponent({
     const splitChanges = opening ? from.size === 1 : leaves.length === 1;
     for (const leaf of splitChanges ? leaves : []) {
       if (entering.has(leaf.id)) continue;
-      const header = paneElement(leaf.id)?.querySelector<HTMLElement>(
-        "[data-split-header]",
-      );
+      const header = paneElement(leaf.id)?.querySelector<HTMLElement>("[data-split-header]");
       if (!header) continue;
       const height = header.offsetHeight;
       header.style.overflow = "hidden";
@@ -525,10 +443,7 @@ function PaneTreeComponent({
         { height: "0px", opacity: 0 },
         { height: `${height}px`, opacity: 1 },
       ];
-      const animation = header.animate(
-        opening ? frames : frames.reverse(),
-        timing,
-      );
+      const animation = header.animate(opening ? frames : frames.reverse(), timing);
       // A closing split's header stays shut until it unmounts.
       (opening ? animations : leavingAnimations).push(animation);
     }
@@ -553,9 +468,7 @@ function PaneTreeComponent({
         element.style.justifyContent = "";
         element.style.zIndex = "";
         element.style.boxShadow = "";
-        const content = element.querySelector<HTMLElement>(
-          ":scope > [data-pane-content]",
-        );
+        const content = element.querySelector<HTMLElement>(":scope > [data-pane-content]");
         content?.style.removeProperty("flex");
         content?.style.removeProperty("width");
         content?.style.removeProperty("height");
@@ -579,19 +492,12 @@ function PaneTreeComponent({
     if (!tree) return;
     const fades: Animation[] = [];
     for (const child of tree.children) {
-      if (
-        !(child instanceof HTMLElement) ||
-        !ids.includes(child.dataset.paneId!)
-      )
-        continue;
-      const animation = paneBody(child)?.animate?.(
-        [{ opacity: 0 }, { opacity: 1 }],
-        {
-          duration: 180,
-          easing: "ease-out",
-          fill: "backwards",
-        },
-      );
+      if (!(child instanceof HTMLElement) || !ids.includes(child.dataset.paneId!)) continue;
+      const animation = paneBody(child)?.animate?.([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 180,
+        easing: "ease-out",
+        fill: "backwards",
+      });
       if (animation) fades.push(animation);
     }
     // Held on its first frame until the editor's mount is out of the way.
@@ -601,110 +507,95 @@ function PaneTreeComponent({
     });
   });
 
-  const startPaneDrag = useCallback(
-    (fromId: string, event: ReactPointerEvent<HTMLElement>) => {
-      if (event.button !== 0) return;
-      const handle = event.currentTarget;
-      const pointerId = event.pointerId;
-      const startX = event.clientX;
-      const startY = event.clientY;
-      let active = false;
+  const startPaneDrag = useCallback((fromId: string, event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0) return;
+    const handle = event.currentTarget;
+    const pointerId = event.pointerId;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let active = false;
 
-      let lastX = startX;
-      let lastY = startY;
-      handle.setPointerCapture(pointerId);
-      const restoreSelection = suppressTextSelection();
+    let lastX = startX;
+    let lastY = startY;
+    handle.setPointerCapture(pointerId);
+    const restoreSelection = suppressTextSelection();
 
-      const onMove = (ev: PointerEvent) => {
-        lastX = ev.clientX;
-        lastY = ev.clientY;
-        if (!active) {
-          if (
-            Math.hypot(ev.clientX - startX, ev.clientY - startY) <
-            DRAG_THRESHOLD
-          ) {
-            return;
-          }
-          active = true;
-          setGrabbing(true);
-          onFocusRef.current(fromId);
-          setPaneDrag({ fromId, overId: null, edge: "left" });
-        }
-        const titleTab = titleTabDropFromPoint(ev.clientX, ev.clientY);
-        setExternalTitleTabDrop(titleTab ? { fromId, ...titleTab } : null);
-        if (titleTab) {
-          setPaneDrag({ fromId, overId: null, edge: "left" });
+    const onMove = (ev: PointerEvent) => {
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      if (!active) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD) {
           return;
         }
-        const over = paneDropFromPoint(ev.clientX, ev.clientY);
-        if (!over || over.id === fromId) {
-          setPaneDrag({
-            fromId,
-            overId: over?.id === fromId ? fromId : null,
-            edge: over?.edge ?? "left",
-          });
-          return;
-        }
-        setPaneDrag({ fromId, overId: over.id, edge: over.edge });
-      };
-
-      const onUp = () => finish(true);
-      const onKey = (ev: KeyboardEvent) => {
-        if (ev.key !== "Escape") return;
-        ev.preventDefault();
-        finish(false);
-      };
-
-      function finish(commit: boolean) {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        window.removeEventListener("pointercancel", onUp);
-        window.removeEventListener("keydown", onKey);
-        restoreSelection();
-        setGrabbing(false);
-        setPaneDrag(null);
-        setExternalTitleTabDrop(null);
-        try {
-          handle.releasePointerCapture(pointerId);
-        } catch {
-          /* already released */
-        }
-        if (!active || !commit) return;
-        const titleTab = titleTabDropFromPoint(lastX, lastY);
-        if (titleTab) {
-          onDetachPaneRef.current(
-            fromId,
-            titleTab.targetTabId,
-            titleTab.position,
-          );
-          return;
-        }
-        const over = paneDropFromPoint(lastX, lastY);
-        if (over && over.id !== fromId) {
-          onMovePaneRef.current(fromId, over.id, over.edge);
-        }
+        active = true;
+        setGrabbing(true);
+        onFocusRef.current(fromId);
+        setPaneDrag({ fromId, overId: null, edge: "left" });
       }
+      const titleTab = titleTabDropFromPoint(ev.clientX, ev.clientY);
+      setExternalTitleTabDrop(titleTab ? { fromId, ...titleTab } : null);
+      if (titleTab) {
+        setPaneDrag({ fromId, overId: null, edge: "left" });
+        return;
+      }
+      const over = paneDropFromPoint(ev.clientX, ev.clientY);
+      if (!over || over.id === fromId) {
+        setPaneDrag({
+          fromId,
+          overId: over?.id === fromId ? fromId : null,
+          edge: over?.edge ?? "left",
+        });
+        return;
+      }
+      setPaneDrag({ fromId, overId: over.id, edge: over.edge });
+    };
 
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
-      window.addEventListener("pointercancel", onUp);
-      window.addEventListener("keydown", onKey);
-    },
-    [],
-  );
+    const onUp = () => finish(true);
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      finish(false);
+    };
+
+    function finish(commit: boolean) {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("keydown", onKey);
+      restoreSelection();
+      setGrabbing(false);
+      setPaneDrag(null);
+      setExternalTitleTabDrop(null);
+      try {
+        handle.releasePointerCapture(pointerId);
+      } catch {
+        /* already released */
+      }
+      if (!active || !commit) return;
+      const titleTab = titleTabDropFromPoint(lastX, lastY);
+      if (titleTab) {
+        onDetachPaneRef.current(fromId, titleTab.targetTabId, titleTab.position);
+        return;
+      }
+      const over = paneDropFromPoint(lastX, lastY);
+      if (over && over.id !== fromId) {
+        onMovePaneRef.current(fromId, over.id, over.edge);
+      }
+    }
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("keydown", onKey);
+  }, []);
 
   return (
     <div ref={treeRef} className="relative h-full min-h-0 min-w-0">
       {rendered.map(({ leaf, leaving }) => {
-        const editorPane = leaving
-          ? leaving.pane
-          : editorPanes.find((pane) => pane.id === leaf.id);
-        const session = leaving
-          ? undefined
-          : sessions.find((entry) => entry.id === leaf.id);
+        const editorPane = leaving ? leaving.pane : editorPanes.find((pane) => pane.id === leaf.id);
+        const session = leaving ? undefined : sessions.find((entry) => entry.id === leaf.id);
         const dragging = drop?.fromId === leaf.id;
-        const onPaneDragStart =
-          inSplit && !leaving ? paneDragStartFor(leaf.id) : undefined;
+        const onPaneDragStart = inSplit && !leaving ? paneDragStartFor(leaf.id) : undefined;
         const backgroundStyle = {
           "--chat-background-left": `${(-leaf.rect.x / leaf.rect.w) * 100}%`,
           "--chat-background-top": `${(-leaf.rect.y / leaf.rect.h) * 100}%`,
@@ -741,9 +632,7 @@ function PaneTreeComponent({
             ) : null}
             <div
               data-pane-content=""
-              data-pane-enter={
-                leaving ? undefined : enteringPanes.current.get(leaf.id)
-              }
+              data-pane-enter={leaving ? undefined : enteringPanes.current.get(leaf.id)}
               className="flex min-h-0 min-w-0 flex-1 flex-col"
             >
               {editorPane ? (
@@ -779,10 +668,7 @@ function PaneTreeComponent({
                     (other) =>
                       other.id !== session.id &&
                       other.busy &&
-                      sameProjectPath(
-                        sessionWorkCwd(other),
-                        sessionWorkCwd(session),
-                      ),
+                      sameProjectPath(sessionWorkCwd(other), sessionWorkCwd(session)),
                   )}
                   visible={visible}
                   focused={focusedId === session.id}
@@ -818,9 +704,7 @@ function PaneTreeComponent({
                   onUsageLimitResumeAtReset={onUsageLimitResumeAtReset}
                   onUsageLimitDismiss={onUsageLimitDismiss}
                   onInboxCardDismiss={onInboxCardDismiss}
-                  onLinkedWorkItemUpdateCardDismiss={
-                    onLinkedWorkItemUpdateCardDismiss
-                  }
+                  onLinkedWorkItemUpdateCardDismiss={onLinkedWorkItemUpdateCardDismiss}
                   onNoteCardDismiss={onNoteCardDismiss}
                   onHandoffCardDismiss={onHandoffCardDismiss}
                   onOpenLinkedWorkItem={onOpenLinkedWorkItem}
@@ -855,9 +739,7 @@ function PaneTreeComponent({
           sash={sash}
           containerRef={treeRef}
           onPreview={(ratio) =>
-            setDraft(
-              setSplitRatio(layoutRef.current, sash.splitId, sash.index, ratio),
-            )
+            setDraft(setSplitRatio(layoutRef.current, sash.splitId, sash.index, ratio))
           }
           onCommit={(ratio) => {
             setDraft(null);
@@ -916,17 +798,13 @@ type LeavingPane = {
 /** What fades as a pane comes and goes: a file's body below its tabs. */
 function paneBody(element: HTMLElement): HTMLElement | null {
   return (
-    element.querySelector<HTMLElement>(
-      ":scope > [data-pane-content] [data-pane-body]",
-    ) ?? element.querySelector<HTMLElement>(":scope > [data-pane-content]")
+    element.querySelector<HTMLElement>(":scope > [data-pane-content] [data-pane-body]") ??
+    element.querySelector<HTMLElement>(":scope > [data-pane-content]")
   );
 }
 
 /** Where a pane sliding in starts, or one sliding out ends. */
-function collapsedRect(
-  { rect, axis }: LayoutLeaf,
-  edge: PaneEnterFrom,
-): LayoutRect {
+function collapsedRect({ rect, axis }: LayoutLeaf, edge: PaneEnterFrom): LayoutRect {
   if (edge === "right") return { ...rect, x: rect.x + rect.w, w: 0 };
   if (edge === "left") return { ...rect, w: 0 };
   if (edge === "bottom") return { ...rect, y: rect.y + rect.h, h: 0 };
@@ -956,9 +834,7 @@ function rectStyle(rect: LayoutRect): Keyframe {
 
 function sameRect(a: LayoutRect, b: LayoutRect): boolean {
   const close = (x: number, y: number) => Math.abs(x - y) < 1e-6;
-  return (
-    close(a.x, b.x) && close(a.y, b.y) && close(a.w, b.w) && close(a.h, b.h)
-  );
+  return close(a.x, b.x) && close(a.y, b.y) && close(a.w, b.w) && close(a.h, b.h);
 }
 
 function paneEnterFrom({ rect, axis }: LayoutLeaf): PaneEnterFrom {
@@ -1012,12 +888,11 @@ function Sash({
   onCancel: () => void;
 }) {
   const row = sash.dir === "right";
-  const boundary = sash.sizes
-    .slice(0, sash.index + 1)
-    .reduce((sum, size) => sum + size, 0);
+  const boundary = sash.sizes.slice(0, sash.index + 1).reduce((sum, size) => sum + size, 0);
   const group = sash.group;
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
     <div
       role="separator"
       data-pane-sash=""
@@ -1025,9 +900,7 @@ function Sash({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(boundary * 100)}
-      className={
-        row ? "absolute z-10 w-px bg-stroke" : "absolute z-10 h-px bg-stroke"
-      }
+      className={row ? "absolute z-10 w-px bg-stroke" : "absolute z-10 h-px bg-stroke"}
       style={
         row
           ? {
@@ -1059,9 +932,7 @@ function Sash({
           const restoreSelection = suppressTextSelection();
           const previousCursor = document.body.style.cursor;
           document.body.style.cursor = row ? "col-resize" : "row-resize";
-          const origin = row
-            ? rect.left + group.x * rect.width
-            : rect.top + group.y * rect.height;
+          const origin = row ? rect.left + group.x * rect.width : rect.top + group.y * rect.height;
           const span = row ? group.w * rect.width : group.h * rect.height;
           let nextBoundary = boundary;
           let moved = false;

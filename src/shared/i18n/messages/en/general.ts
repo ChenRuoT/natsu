@@ -14,10 +14,8 @@ export const general = {
     "A model appears here once a turn records both its output and its duration.",
   "settings.statistics.modelUsage": "Model usage",
   "settings.statistics.estimate": "Estimate missing costs",
-  "settings.statistics.storageError":
-    "Rates apply for this view. Local storage is unavailable.",
-  "settings.statistics.empty":
-    "No saved turns with token usage in this period.",
+  "settings.statistics.storageError": "Rates apply for this view. Local storage is unavailable.",
+  "settings.statistics.empty": "No saved turns with token usage in this period.",
   "settings.statistics.loading": "Loading usage…",
   "settings.statistics.inputTokens": "Input tokens",
   "settings.statistics.cacheInfo": "Includes cache reads and writes",
@@ -25,8 +23,7 @@ export const general = {
   "settings.statistics.cacheScope": "Across cache-reporting input",
   "settings.statistics.turnCost": "Turn cost",
   "settings.statistics.unknownModel": "Unrecorded model",
-  "settings.statistics.axes":
-    "Output speed against the expense of each unit of output",
+  "settings.statistics.axes": "Output speed against the expense of each unit of output",
   "settings.statistics.loadError": "Could not load usage. {error}",
   "settings.statistics.inputRate": "input",
   "settings.statistics.outputRate": "output",
@@ -34,8 +31,7 @@ export const general = {
   "settings.statistics.outputRateLabel": "{provider} {model} output rate",
   "settings.statistics.metered": "{count} metered turns",
   "settings.statistics.priced": "{priced} of {turns} turns priced",
-  "settings.statistics.costSplit":
-    "Reported {reported} · Estimated {estimated}",
+  "settings.statistics.costSplit": "Reported {reported} · Estimated {estimated}",
   "settings.statistics.rateHelp":
     "Enter blended USD rates per million tokens. The input rate includes cached tokens. Estimates apply to turns without a reported cost.",
   "settings.statistics.frontierInfo":
@@ -43,8 +39,7 @@ export const general = {
   "settings.statistics.trend": "Trend",
   "settings.statistics.moreModels": "Other models: {count}",
   "settings.statistics.noCost": "No priced turns in this period.",
-  "settings.statistics.modelUsageInfo":
-    "Select a model to pick it out in the chart above.",
+  "settings.statistics.modelUsageInfo": "Select a model to pick it out in the chart above.",
   "settings.statistics.highlight": "Show this model in the chart",
   "settings.statistics.speed": "Output speed",
   "settings.statistics.speedColumn": "tokens/s",
@@ -61,18 +56,15 @@ export const general = {
     "{model} is faster and leaner: {speed}× the speed at {expense}× the expense.",
   "settings.statistics.frontierNear":
     "Within 10% of {model} on both counts, so the two rank together.",
-  "settings.statistics.speedRangeLegend":
-    "Line: speed of the middle half of turns",
-  "settings.statistics.frontierOn":
-    "No other model here is both faster and leaner.",
+  "settings.statistics.speedRangeLegend": "Line: speed of the middle half of turns",
+  "settings.statistics.frontierOn": "No other model here is both faster and leaner.",
   "settings.statistics.speedValue": "{value} tokens/s",
   "settings.statistics.costValue": "{value} per 1K output tokens",
   "settings.statistics.loadValue": "{value} input tokens per output token",
   "settings.statistics.costPerOutput": "Cost per 1K output",
   "settings.statistics.loadPerOutput": "Input per output token",
   "settings.statistics.timedTurns": "Timed turns",
-  "settings.statistics.frontierMissing":
-    "Models left out for lack of timed turns: {count}",
+  "settings.statistics.frontierMissing": "Models left out for lack of timed turns: {count}",
   "settings.statistics.frontierMissingCost":
     "Models left out for lack of a cost or timed turns: {count}",
   "settings.statistics.7d": "7 days",
@@ -111,8 +103,7 @@ export const general = {
     "Notify when a reminder is due, or when an agent finishes or needs input in another session or while Natsu is in the background. Click the notification to open that session.",
   "settings.general.notificationsUnsupported": "Not available on this platform",
   "settings.general.workspaceTitle": "Workspace",
-  "settings.general.workspaceDescription":
-    "How project navigation and workspace tabs behave.",
+  "settings.general.workspaceDescription": "How project navigation and workspace tabs behave.",
   "settings.general.fileTabsLabel": "File tabs",
   "settings.general.fileTabsDescription":
     "Open files beside the active chat, or give each file a normal tab in the top bar. Top-bar files can still be combined into split panes.",
@@ -141,8 +132,7 @@ export const general = {
   "settings.general.updateChecking": "Checking for updates…",
   "settings.general.updateCurrent": "You're on the latest version.",
   "settings.general.updateFailed": "Update check failed.",
-  "settings.general.updateSelfManaged":
-    "Natsu updates itself from the release feed.",
+  "settings.general.updateSelfManaged": "Natsu updates itself from the release feed.",
   "settings.general.whatsNew": "What's new",
   "settings.general.updateDownload": "Download",
   "settings.general.updateCheck": "Check for updates",

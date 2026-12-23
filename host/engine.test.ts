@@ -61,27 +61,36 @@ function setup(harness: "codex" | "claude" = "codex") {
 }
 
 describe("headless session ownership", () => {
-  it.each(["send", "compact"] as const)("clears the old draft when a normal %s starts", async (type) => {
-    const { engine, store, turns, provider, id } = setup();
-    provider.compact = (input) => provider.send({ ...input, text: "/compact" });
-    engine.command({ type: "draft", commandId: "draft", sessionId: id, text: "Later" });
-    engine.command({ type, commandId: "next", sessionId: id, text: "New work" });
-    expect(store.session(id).session.blocks.some((block) => block.draft)).toBe(false);
-    await vi.waitFor(() => expect(turns).toHaveLength(1));
-    turns[0].finish();
-  });
+  it.each(["send", "compact"] as const)(
+    "clears the old draft when a normal %s starts",
+    async (type) => {
+      const { engine, store, turns, provider, id } = setup();
+      provider.compact = (input) => provider.send({ ...input, text: "/compact" });
+      engine.command({ type: "draft", commandId: "draft", sessionId: id, text: "Later" });
+      engine.command({ type, commandId: "next", sessionId: id, text: "New work" });
+      expect(store.session(id).session.blocks.some((block) => block.draft)).toBe(false);
+      await vi.waitFor(() => expect(turns).toHaveLength(1));
+      turns[0].finish();
+    },
+  );
 
   it("contains a persistence failure while requesting approval", async () => {
     const { engine, store, turns, provider, id } = setup();
     engine.command({ type: "send", commandId: "approval-failure", sessionId: id, text: "Work" });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(store, "save").mockImplementationOnce(() => { throw new Error("disk full"); });
+    vi.spyOn(store, "save").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
     try {
-      expect(() => turns[0].input.onEvent({ type: "approval.requested", requestId: 1, title: "Run?" })).not.toThrow();
+      expect(() =>
+        turns[0].input.onEvent({ type: "approval.requested", requestId: 1, title: "Run?" }),
+      ).not.toThrow();
       await vi.waitFor(() => expect(provider.stop).toHaveBeenCalled());
       await vi.waitFor(() => expect(store.session(id).status).toBe("interrupted"));
-    } finally { log.mockRestore(); }
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("stores a remote draft with an uploaded file, then sends it in plan mode", async () => {
@@ -163,11 +172,21 @@ describe("headless session ownership", () => {
       data: image.toString("base64"),
     });
     expect(readAttachmentChunk(store, { sessionId: id, id: fileId, offset: 0 })).toEqual({
-      offset: image.length, size: image.length, data: image.toString("base64"),
+      offset: image.length,
+      size: image.length,
+      data: image.toString("base64"),
     });
-    const other = engine.command({ type: "create", commandId: "other-session", projectId: store.session(id).projectId,
-      harness: "claude", model: "claude:test", runtimeMode: "supervised" });
-    expect(() => readAttachmentChunk(store, { sessionId: other.sessionId, id: fileId, offset: 0 })).toThrow();
+    const other = engine.command({
+      type: "create",
+      commandId: "other-session",
+      projectId: store.session(id).projectId,
+      harness: "claude",
+      model: "claude:test",
+      runtimeMode: "supervised",
+    });
+    expect(() =>
+      readAttachmentChunk(store, { sessionId: other.sessionId, id: fileId, offset: 0 }),
+    ).toThrow();
     turns[0].finish();
   });
 
@@ -202,9 +221,7 @@ describe("headless session ownership", () => {
     turns[0].input.onEvent({ type: "plan", text: "# Steps\n\n1. Change code" });
     turns[0].finish();
     await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
-    const plan = store
-      .session(id)
-      .session.blocks.find((block) => block.role === "plan")!;
+    const plan = store.session(id).session.blocks.find((block) => block.role === "plan")!;
     engine.command({
       type: "send",
       commandId: "build-turn",
@@ -214,24 +231,19 @@ describe("headless session ownership", () => {
       planBlockId: plan.id,
     });
     expect(
-      store.session(id).session.blocks.find((block) => block.id === plan.id)
-        ?.plan?.status,
+      store.session(id).session.blocks.find((block) => block.id === plan.id)?.plan?.status,
     ).toBe("building");
     await vi.waitFor(() => expect(turns).toHaveLength(2));
     turns[1].finish();
     await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
     expect(
-      store.session(id).session.blocks.find((block) => block.id === plan.id)
-        ?.plan?.status,
+      store.session(id).session.blocks.find((block) => block.id === plan.id)?.plan?.status,
     ).toBe("built");
   });
 
   it("keeps a manually renamed title when first-turn generation finishes later", async () => {
     const { engine, store, provider, turns, id } = setup();
-    let finishTitle: (title: {
-      title: string;
-      workItem: null;
-    }) => void = () => {};
+    let finishTitle: (title: { title: string; workItem: null }) => void = () => {};
     provider.generateTitle = vi.fn(
       () =>
         new Promise((resolve) => {
@@ -247,9 +259,7 @@ describe("headless session ownership", () => {
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     engine.updateSession(id, { title: "codex · My own title" });
     finishTitle({ title: "Generated title", workItem: null });
-    await vi.waitFor(() =>
-      expect(provider.generateTitle).toHaveBeenCalledTimes(1),
-    );
+    await vi.waitFor(() => expect(provider.generateTitle).toHaveBeenCalledTimes(1));
     turns[0].finish();
     await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
     expect(store.session(id).session.title).toBe("codex · My own title");
@@ -355,35 +365,23 @@ describe("headless session ownership", () => {
       },
       { type: "session.test" },
     );
-    expect(store.summaries(project.id)[0].providerSessionId).toBe(
-      "harness-session",
-    );
+    expect(store.summaries(project.id)[0].providerSessionId).toBe("harness-session");
 
     const legacySummary = { ...store.summaries(project.id)[0] };
     delete legacySummary.providerSessionId;
-    store.db.prepare("UPDATE sessions SET summary=? WHERE id=?").run(
-      JSON.stringify(legacySummary),
-      id,
-    );
-    expect(store.summaries(project.id)[0].providerSessionId).toBe(
-      "harness-session",
-    );
-    const repaired = store.db
-      .prepare("SELECT summary FROM sessions WHERE id=?")
-      .get(id)!;
-    expect(JSON.parse(String(repaired.summary)).providerSessionId).toBe(
-      "harness-session",
-    );
+    store.db
+      .prepare("UPDATE sessions SET summary=? WHERE id=?")
+      .run(JSON.stringify(legacySummary), id);
+    expect(store.summaries(project.id)[0].providerSessionId).toBe("harness-session");
+    const repaired = store.db.prepare("SELECT summary FROM sessions WHERE id=?").get(id)!;
+    expect(JSON.parse(String(repaired.summary)).providerSessionId).toBe("harness-session");
   });
 
   it("keeps a legacy session's last known timestamp when adding creation time", () => {
     const { directory, store, project, id } = setup();
     const legacy = { ...store.session(id) };
     delete legacy.createdAt;
-    store.db.prepare("UPDATE sessions SET snapshot=? WHERE id=?").run(
-      JSON.stringify(legacy),
-      id,
-    );
+    store.db.prepare("UPDATE sessions SET snapshot=? WHERE id=?").run(JSON.stringify(legacy), id);
 
     const reopened = new HostStore(join(directory, "host.db"));
     cleanups.push(() => reopened.close());
@@ -521,9 +519,7 @@ describe("headless session ownership", () => {
       modelSettings: { reasoningEffort: "high" },
       runtimeMode: "full-access",
     });
-    expect(() => engine.command({ ...change, commandId: "later" })).toThrow(
-      "current turn",
-    );
+    expect(() => engine.command({ ...change, commandId: "later" })).toThrow("current turn");
     turns[0].finish();
   });
   it("keeps working with no client, persists output, and deduplicates a lost acknowledgement", async () => {
@@ -550,21 +546,15 @@ describe("headless session ownership", () => {
     turns[0].finish();
     await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
     expect(
-      store
-        .session(id)
-        .session.blocks.some((block) => block.text.includes("still working")),
+      store.session(id).session.blocks.some((block) => block.text.includes("still working")),
     ).toBe(true);
     expect(store.events(id, before).events?.length).toBeGreaterThan(1);
     expect(engine.command(command)).toEqual(receipt);
     expect(provider.send).toHaveBeenCalledTimes(1);
-    expect(provider.bind).toHaveBeenCalledWith(
-      id,
-      "provider-thread",
-      expect.any(String),
+    expect(provider.bind).toHaveBeenCalledWith(id, "provider-thread", expect.any(String));
+    expect(() => engine.command({ ...command, text: "Changed payload" })).toThrow(
+      "different payload",
     );
-    expect(() =>
-      engine.command({ ...command, text: "Changed payload" }),
-    ).toThrow("different payload");
   });
 
   it.each(["codex", "claude"] as const)(
@@ -597,18 +587,14 @@ describe("headless session ownership", () => {
         durationMs: expect.any(Number),
         turnModel: { harness, id: `${harness}:test` },
       });
-      expect(
-        reconnected.value.session.blocks[0].durationMs,
-      ).toBeGreaterThanOrEqual(0);
+      expect(reconnected.value.session.blocks[0].durationMs).toBeGreaterThanOrEqual(0);
       expect(reconnected.value.session.blocks[1].text).toBe("Found it");
 
       const delta = store.sync(id, running.revision);
       expect(delta.kind).toBe("delta");
       if (delta.kind === "delta")
         expect(
-          delta.blocks.some(
-            (block) => block.id === "first-turn" && block.durationMs != null,
-          ),
+          delta.blocks.some((block) => block.id === "first-turn" && block.durationMs != null),
         ).toBe(true);
     },
   );
@@ -644,9 +630,7 @@ describe("headless session ownership", () => {
       requestId: 7,
       decision: "allow",
     };
-    expect(() => engine.command({ ...approval, runId: "stale" })).toThrow(
-      "finished or replaced",
-    );
+    expect(() => engine.command({ ...approval, runId: "stale" })).toThrow("finished or replaced");
     engine.command(approval);
     engine.command(approval);
     expect(() =>
@@ -692,9 +676,9 @@ describe("headless session ownership", () => {
     };
     engine.command(reply);
     expect(store.session(id).session.pendingQuestion).toBeUndefined();
-    expect(() =>
-      engine.command({ ...reply, commandId: "other-answer" }),
-    ).toThrow("already resolved");
+    expect(() => engine.command({ ...reply, commandId: "other-answer" })).toThrow(
+      "already resolved",
+    );
     expect(provider.answer).toHaveBeenCalledTimes(1);
   });
 
@@ -730,11 +714,7 @@ describe("headless session ownership", () => {
     expect(store.session(id).session.busy).toBe(false);
     expect(store.session(id).session.blocks[0].durationMs).toBe(2_000);
     expect(provider.send).not.toHaveBeenCalled();
-    expect(provider.bind).toHaveBeenCalledWith(
-      id,
-      "retained",
-      value.session.cwd,
-    );
+    expect(provider.bind).toHaveBeenCalledWith(id, "retained", value.session.cwd);
     await recovered.close();
   });
 
@@ -763,16 +743,11 @@ describe("headless session ownership", () => {
         text: "Retained output",
       });
       turns[0].finish();
-      await vi.waitFor(
-        () => expect(store.session(id).status).toBe("interrupted"),
-        {
-          timeout: 4_000,
-        },
-      );
+      await vi.waitFor(() => expect(store.session(id).status).toBe("interrupted"), {
+        timeout: 4_000,
+      });
       expect(
-        store
-          .session(id)
-          .session.blocks.some((block) => block.text === "Retained output"),
+        store.session(id).session.blocks.some((block) => block.text === "Retained output"),
       ).toBe(true);
       expect(store.session(id).session.busy).toBe(false);
     } finally {
@@ -801,12 +776,9 @@ describe("headless session ownership", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       turns[0].finish();
-      await vi.waitFor(
-        () => expect(store.session(id).status).toBe("interrupted"),
-        {
-          timeout: 4_000,
-        },
-      );
+      await vi.waitFor(() => expect(store.session(id).status).toBe("interrupted"), {
+        timeout: 4_000,
+      });
       expect(store.session(id).session.busy).toBe(false);
     } finally {
       log.mockRestore();
@@ -829,9 +801,7 @@ describe("headless session ownership", () => {
         text: `chunk ${index} `,
       });
     expect(store.session(id).revision).toBe(started);
-    await vi.waitFor(() =>
-      expect(store.session(id).revision).toBe(started + 1),
-    );
+    await vi.waitFor(() => expect(store.session(id).revision).toBe(started + 1));
     const sync = store.sync(id, started);
     expect(sync.kind).toBe("delta");
     if (sync.kind !== "delta") return;
@@ -850,11 +820,9 @@ describe("headless session ownership", () => {
     await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
     const settled = store.sync(id, streamed);
     if (settled.kind !== "delta") throw new Error("Expected a delta");
-    expect(
-      settled.blocks.some(
-        (block) => block.role === "user" && block.durationMs != null,
-      ),
-    ).toBe(true);
+    expect(settled.blocks.some((block) => block.role === "user" && block.durationMs != null)).toBe(
+      true,
+    );
     expect(store.sync(id, store.session(id).revision).kind).toBe("unchanged");
     expect(store.sync(id).kind).toBe("snapshot");
     expect(store.summaries(project.id)[0]).toMatchObject({

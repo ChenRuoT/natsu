@@ -1,18 +1,6 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-} from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { Popover } from "../../../shared/ui/Popover";
-import {
-  Check,
-  ChevronDown,
-  FileDiff,
-  FolderTree,
-  GitBranch,
-} from "../../../shared/ui/icons";
+import { Check, ChevronDown, FileDiff, FolderTree, GitBranch } from "../../../shared/ui/icons";
 import {
   basename,
   gitLocateFiles,
@@ -20,10 +8,7 @@ import {
   type GitDiffIndex,
 } from "../../../platform/tauri/fs";
 import { prettyCwd, projectKey, projectName } from "../../../shared/lib/paths";
-import {
-  sessionCheckpointStatus,
-  subscribeReviewChanged,
-} from "../../sessions/model/checkpoint";
+import { sessionCheckpointStatus, subscribeReviewChanged } from "../../sessions/model/checkpoint";
 import type { HarnessId } from "../../sessions/model/session";
 import { useProjectAppearance } from "../../projects/hooks/useProjectAppearance";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
@@ -37,11 +22,7 @@ import {
 } from "../../workspace/model/tabGroups";
 import { EmptyState, PageHeader } from "./monoPanelParts";
 import { listWorktrees } from "../../source-control/model/worktrees";
-import {
-  MonoProjectCommit,
-  useProjectIndex,
-  type MonoProjectFile,
-} from "./MonoProjectCommit";
+import { MonoProjectCommit, useProjectIndex, type MonoProjectFile } from "./MonoProjectCommit";
 import { lazySurface } from "../../../shared/ui/lazySurface";
 import { useT } from "../../../shared/i18n/i18n";
 import { isImagePath, isVideoPath } from "../../files/model/filePreview";
@@ -77,24 +58,20 @@ export function MonoChangesView({
   attachedProjects: readonly string[];
 }) {
   const t = useT();
-  const { projects, outside, loaded, error } = useSessionProjects(
-    sessionId,
-    cwd,
-    attachedProjects,
-  );
+  const { projects, outside, loaded, error } = useSessionProjects(sessionId, cwd, attachedProjects);
   const [focusPath, setFocusPath] = useState(request.path);
   const [selectedRoot, setSelectedRoot] = useState<string | null>(null);
   const project =
     projects.find((entry) => entry.root === selectedRoot) ??
     (focusPath
-      ? projects.find((entry) =>
-          entry.files.some((item) => item.file.path === focusPath),
-        )
+      ? projects.find((entry) => entry.files.some((item) => item.file.path === focusPath))
       : undefined) ??
     projects[0];
   const [indexes, setIndexes] = useState<ReadonlyMap<string, GitDiffIndex | null>>(new Map());
   const updateIndex = useCallback((root: string, index: GitDiffIndex | null) => {
-    setIndexes((previous) => previous.get(root) === index ? previous : new Map(previous).set(root, index));
+    setIndexes((previous) =>
+      previous.get(root) === index ? previous : new Map(previous).set(root, index),
+    );
   }, []);
 
   // A changed file, open with its changes over its checkout's list until Back.
@@ -111,10 +88,7 @@ export function MonoChangesView({
     <div className="flex min-h-0 flex-1 flex-col" data-mono-changes>
       {diff ? (
         <>
-          <PageHeader
-            title={basename(diff.path)}
-            onBack={() => setDiff(null)}
-          />
+          <PageHeader title={basename(diff.path)} onBack={() => setDiff(null)} />
           <div className="relative min-h-0 flex-1">
             <div className="absolute inset-0">
               {isImagePath(diff.path) || isVideoPath(diff.path) ? (
@@ -179,7 +153,10 @@ export function MonoChangesView({
         </div>
       )}
       {error ? (
-        <p role="alert" className="shrink-0 border-t border-stroke px-4 py-2 text-[12px] text-red-400">
+        <p
+          role="alert"
+          className="shrink-0 border-t border-stroke px-4 py-2 text-[12px] text-red-400"
+        >
           Couldn’t load repositories: {error}
         </p>
       ) : null}
@@ -216,13 +193,10 @@ function ProjectTabs({
   onSelect: (root: string) => void;
 }) {
   const t = useT();
-  const { groupLabels, groupColors, groupCustomColors, groupMascots } =
-    useProjectAppearance();
+  const { groupLabels, groupColors, groupCustomColors, groupMascots } = useProjectAppearance();
   const groupLogos = useTabGroupLogos();
   // The checkout last opened in each project, so its tab returns there.
-  const [lastRoots, setLastRoots] = useState<ReadonlyMap<string, string>>(
-    new Map(),
-  );
+  const [lastRoots, setLastRoots] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     setLastRoots((previous) =>
       previous.get(selected.main) === selected.root
@@ -247,10 +221,7 @@ function ProjectTabs({
         const label = resolveTabGroupLabel(key, groupLabels, seed);
         const logoPath = resolveTabGroupLogo(key, groupLogos);
         const active = main === selected.main;
-        const count = checkouts.reduce(
-          (total, entry) => total + entry.files.length,
-          0,
-        );
+        const count = checkouts.reduce((total, entry) => total + entry.files.length, 0);
         const target =
           checkouts.find(
             (entry) => entry.root === (active ? selected.root : lastRoots.get(main)),
@@ -259,9 +230,7 @@ function ProjectTabs({
           <div
             key={main}
             className={`flex h-6 shrink-0 items-center gap-0.5 rounded-md text-[12px] leading-none ${
-              active
-                ? "bg-selection text-content"
-                : "text-content/50 hover:text-content/80"
+              active ? "bg-selection text-content" : "text-content/50 hover:text-content/80"
             } ${checkouts.length > 1 ? "pr-1" : ""}`}
           >
             <button
@@ -284,20 +253,13 @@ function ProjectTabs({
               ) : (
                 <ProjectMascot
                   project={seed}
-                  color={resolveTabGroupColor(
-                    key,
-                    groupColors,
-                    groupCustomColors,
-                    seed,
-                  )}
+                  color={resolveTabGroupColor(key, groupColors, groupCustomColors, seed)}
                   name={resolveTabGroupMascot(key, groupMascots)}
                   className="size-3 shrink-0"
                 />
               )}
               <span className="max-w-40 truncate">{label}</span>
-              {count > 0 ? (
-                <span className="tabular-nums text-content/40">{count}</span>
-              ) : null}
+              {count > 0 ? <span className="tabular-nums text-content/40">{count}</span> : null}
             </button>
             {checkouts.length > 1 ? (
               <CheckoutPicker
@@ -378,13 +340,9 @@ function CheckoutPicker({
                   <FolderTree className="size-3.5 shrink-0 text-content/50" />
                 )}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px]">
-                    {branch ?? projectName(root)}
-                  </span>
+                  <span className="block truncate text-[12px]">{branch ?? projectName(root)}</span>
                   <span className="block truncate text-[10px] text-content/40">
-                    {root === main
-                      ? t("mono.changes.projectFolder")
-                      : prettyCwd(root)}
+                    {root === main ? t("mono.changes.projectFolder") : prettyCwd(root)}
                   </span>
                 </span>
                 {files.length > 0 ? (
@@ -415,8 +373,7 @@ type SessionProject = {
 };
 
 /** A path inside `folder`, so locating it finds the checkout `folder` is in. */
-const folderProbe = (folder: string) =>
-  `${folder.replace(/\/+$/, "")}/.natsu-probe`;
+const folderProbe = (folder: string) => `${folder.replace(/\/+$/, "")}/.natsu-probe`;
 
 const mainCheckouts = new Map<string, Promise<string>>();
 
@@ -477,17 +434,9 @@ function useSessionProjects(
           ]);
           const attachedLocations = located.slice(0, attached.length);
           const locations = located.slice(attached.length);
-          const roots = [
-            ...new Set(
-              located.flatMap(
-                (location) => location?.root ?? [],
-              ),
-            ),
-          ];
+          const roots = [...new Set(located.flatMap((location) => location?.root ?? []))];
           const mains = new Map(
-            await Promise.all(
-              roots.map(async (root) => [root, await mainCheckout(root)] as const),
-            ),
+            await Promise.all(roots.map(async (root) => [root, await mainCheckout(root)] as const)),
           );
           if (disposed || current !== generation) return;
           setError(null);
@@ -503,9 +452,9 @@ function useSessionProjects(
             group.push({ file, relative: location.relative });
             byRoot.set(location.root, group);
           });
-          const previous = (
-            sessionProjectsCache.get(key)?.projects ?? []
-          ).filter((project) => !project.placeholder);
+          const previous = (sessionProjectsCache.get(key)?.projects ?? []).filter(
+            (project) => !project.placeholder,
+          );
           const projects = previous.map((project) => ({
             ...project,
             files: byRoot.get(project.root) ?? [],
@@ -517,8 +466,7 @@ function useSessionProjects(
           }
           for (const location of attachedLocations) {
             const root = location?.root;
-            if (!root || projects.some((project) => project.root === root))
-              continue;
+            if (!root || projects.some((project) => project.root === root)) continue;
             projects.push({
               root,
               main: mains.get(root) ?? root,
@@ -551,9 +499,7 @@ function useSessionProjects(
 
   // Before the effect catches up with a switch, show the new session's cache.
   const current =
-    state.key === key
-      ? state
-      : (sessionProjectsCache.get(key) ?? { projects: [], outside: [] });
+    state.key === key ? state : (sessionProjectsCache.get(key) ?? { projects: [], outside: [] });
   return {
     projects: current.projects,
     outside: current.outside,

@@ -151,13 +151,7 @@ describe("syntaxDiagnostics", () => {
 
 describe("isLintable", () => {
   it("accepts languages whose grammar reports errors", () => {
-    for (const path of [
-      "/a/b.ts",
-      "/a/b.tsx",
-      "/a/b.json",
-      "/a/b.css",
-      "/a/b.py",
-    ]) {
+    for (const path of ["/a/b.ts", "/a/b.tsx", "/a/b.json", "/a/b.css", "/a/b.py"]) {
       expect(isLintable(path)).toBe(true);
     }
   });

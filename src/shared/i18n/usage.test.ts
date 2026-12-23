@@ -8,13 +8,9 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {
-      return entry.name === "messages" || entry.name === "node_modules"
-        ? []
-        : sourceFiles(path);
+      return entry.name === "messages" || entry.name === "node_modules" ? [] : sourceFiles(path);
     }
-    return /\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)
-      ? [path]
-      : [];
+    return /\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
   });
 }
 

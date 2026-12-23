@@ -1,9 +1,6 @@
 import { expect, it } from "vitest";
 import type { Block } from "../../sessions/model/session";
-import {
-  resolveMonoActivity,
-  type MonoActivitySelection,
-} from "./monoActivity";
+import { resolveMonoActivity, type MonoActivitySelection } from "./monoActivity";
 
 const blocks: Block[] = [
   { id: "user", role: "user", text: "Inspect" },
@@ -26,24 +23,18 @@ it("follows the selected live turn, including new steps and settled tool state",
     { ...blocks[1], tool: { status: "completed" } },
     { id: "reply", role: "assistant", text: "Done" },
   ];
-  expect(
-    resolveMonoActivity(selection, { id: "mono", blocks: updated, busy: true }),
-  ).toEqual({
+  expect(resolveMonoActivity(selection, { id: "mono", blocks: updated, busy: true })).toEqual({
     turnId: "user",
     blocks: updated,
     live: true,
   });
-  expect(
-    resolveMonoActivity(selection, { id: "mono", blocks: updated, busy: false })
-      ?.live,
-  ).toBe(false);
+  expect(resolveMonoActivity(selection, { id: "mono", blocks: updated, busy: false })?.live).toBe(
+    false,
+  );
   expect(
     resolveMonoActivity(selection, {
       id: "mono",
-      blocks: [
-        ...updated,
-        { id: "next", role: "user", text: "Another request" },
-      ],
+      blocks: [...updated, { id: "next", role: "user", text: "Another request" }],
       busy: true,
     })?.live,
   ).toBe(false);
@@ -61,9 +52,7 @@ it("retains an archived turn without borrowing another turn or Mono's activity",
     blocks,
     live: false,
   });
-  expect(
-    resolveMonoActivity(selection, { id: "another-mono", blocks }),
-  ).toBeNull();
+  expect(resolveMonoActivity(selection, { id: "another-mono", blocks })).toBeNull();
   expect(resolveMonoActivity(selection, undefined)).toBeNull();
   expect(resolveMonoActivity(null, { id: "mono", blocks })).toBeNull();
 });

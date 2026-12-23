@@ -17,15 +17,11 @@ const html = (message: string) =>
 
 describe("richText", () => {
   it("maps tags to nodes and keeps surrounding text", () => {
-    expect(html("Open <code>a.json</code> now")).toBe(
-      "<p>Open <code>a.json</code> now</p>",
-    );
+    expect(html("Open <code>a.json</code> now")).toBe("<p>Open <code>a.json</code> now</p>");
   });
 
   it("lets a translation reorder the tagged part", () => {
-    expect(html("<code>a.json</code>を開く")).toBe(
-      "<p><code>a.json</code>を開く</p>",
-    );
+    expect(html("<code>a.json</code>を開く")).toBe("<p><code>a.json</code>を開く</p>");
   });
 
   it("renders unknown tags as plain text", () => {

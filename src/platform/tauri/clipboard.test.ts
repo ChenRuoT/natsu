@@ -28,9 +28,7 @@ it("copies fresh disk images but leaves their restored placeholders alone", asyn
   ]);
   await copyMessage("Diagram", files);
   expect(write).toHaveBeenCalledOnce();
-  const html = await (
-    await write.mock.calls[0][0][0].getType("text/html")
-  ).text();
+  const html = await (await write.mock.calls[0][0][0].getType("text/html")).text();
   const pasted = messageFilesFromClipboard({ getData: () => html });
   expect(await pasted![0].text()).toBe("<svg></svg>");
   write.mockClear();
@@ -64,9 +62,7 @@ it("copies a message with multiple attachments and preserves names and bytes on 
       data: "ZGVm",
     },
   ]);
-  expect(await (await written[0].getType("text/plain")).text()).toBe(
-    "Look at these",
-  );
+  expect(await (await written[0].getType("text/plain")).text()).toBe("Look at these");
   const html = await (await written[0].getType("text/html")).text();
   const files = messageFilesFromClipboard({
     getData: (type) => (type === "text/html" ? html : ""),
@@ -75,11 +71,7 @@ it("copies a message with multiple attachments and preserves names and bytes on 
   expect(await files![0].text()).toBe("abc");
   expect(await files![1].text()).toBe("def");
   expect(
-    Array.from(
-      new Uint8Array(
-        await (await written[0].getType("image/png")).arrayBuffer(),
-      ),
-    ),
+    Array.from(new Uint8Array(await (await written[0].getType("image/png")).arrayBuffer())),
   ).toEqual([97, 98, 99]);
 });
 
@@ -156,9 +148,7 @@ it("copies a folder path, including when the message is only that folder", async
   expect(await navigator.clipboard.readText()).toBe("/home/dev/reports");
 
   await copyMessage("See the reports", [folder]);
-  expect(await navigator.clipboard.readText()).toBe(
-    "See the reports\n/home/dev/reports",
-  );
+  expect(await navigator.clipboard.readText()).toBe("See the reports\n/home/dev/reports");
 
   let written: ClipboardItem[] = [];
   vi.spyOn(navigator.clipboard, "write").mockImplementation(async (items) => {
@@ -216,10 +206,7 @@ it("copies available disk attachments including empty files", async () => {
   expect(pasted.map((file) => file.name)).toEqual(["doc.pdf", "empty.txt"]);
 });
 
-it.each([
-  "File is too large to attach inline (maximum 20 MB).",
-  "File no longer exists",
-])(
+it.each(["File is too large to attach inline (maximum 20 MB).", "File no longer exists"])(
   "does not replace the clipboard with a partial message when a file cannot be read: %s",
   async (reason) => {
     vi.mocked(invoke).mockRejectedValue(new Error(reason));

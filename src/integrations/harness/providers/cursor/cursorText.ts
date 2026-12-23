@@ -132,12 +132,7 @@ async function ensureLive(
   const model = requestedModel?.trim() || TEXT_MODEL;
   const settingsKey = modelSettingsKey(modelSettings);
   if (live && !live.closed) {
-    if (
-      live.cwd === cwd &&
-      live.model === model &&
-      live.settingsKey === settingsKey
-    )
-      return live;
+    if (live.cwd === cwd && live.model === model && live.settingsKey === settingsKey) return live;
     try {
       await openSession(live, cwd, model, modelSettings);
       return live;
@@ -159,8 +154,7 @@ async function startLive(
   const acp = new AcpClient(TEXT_CHILD_ID, {
     onNotification: (method, params) => {
       const session = acpRef.session;
-      if (!session || method !== "session/update" || !session.collecting)
-        return;
+      if (!session || method !== "session/update" || !session.collecting) return;
       const previous = session.output;
       session.output = mergeStream(previous, textFromUpdate(params));
       const delta = session.output.slice(previous.length);
@@ -233,11 +227,7 @@ async function openSession(
   if (!acpSessionId) throw new Error("Cursor did not return a session id");
 
   await session.acp
-    .request(
-      "session/set_mode",
-      { sessionId: acpSessionId, modeId: "ask" },
-      REQUEST_TIMEOUT_MS,
-    )
+    .request("session/set_mode", { sessionId: acpSessionId, modeId: "ask" }, REQUEST_TIMEOUT_MS)
     .catch(() => undefined);
 
   const modelConfigId = extractModelConfigId(setup.configOptions);
@@ -294,20 +284,11 @@ async function dropLive(): Promise<void> {
   await killChild(TEXT_CHILD_ID).catch(() => undefined);
 }
 
-async function handleTextRequest(
-  acp: AcpClient,
-  id: number,
-  method: string,
-  params: unknown,
-) {
+async function handleTextRequest(acp: AcpClient, id: number, method: string, params: unknown) {
   if (method === "session/request_permission") {
     const optionIds = permissionOptionIds(params);
-    const optionId =
-      optionIds.find((value) => /reject|deny|cancel/i.test(value)) ??
-      "reject-once";
-    await acp
-      .respond(id, { outcome: { outcome: "selected", optionId } })
-      .catch(() => undefined);
+    const optionId = optionIds.find((value) => /reject|deny|cancel/i.test(value)) ?? "reject-once";
+    await acp.respond(id, { outcome: { outcome: "selected", optionId } }).catch(() => undefined);
     return;
   }
   if (method === "cursor/ask_question") {
@@ -327,10 +308,7 @@ function modelSettingsKey(settings?: Record<string, string>): string {
   return JSON.stringify(settings ?? {});
 }
 
-function resolveSettingConfigId(
-  raw: unknown,
-  settingId: string,
-): string | undefined {
+function resolveSettingConfigId(raw: unknown, settingId: string): string | undefined {
   const needle = settingId.trim().toLowerCase();
   const options = Array.isArray(raw)
     ? raw.flatMap((item) => {
@@ -357,17 +335,14 @@ function resolveSettingConfigId(
   }
   if (needle === "fast" || needle === "fastmode") {
     return options.find(
-      (option) =>
-        option.id === "fast" || option.id.toLowerCase().includes("fast"),
+      (option) => option.id === "fast" || option.id.toLowerCase().includes("fast"),
     )?.id;
   }
   if (needle === "thinking") {
     return options.find((option) => option.id === "thinking")?.id;
   }
   if (needle === "context" || needle === "contextwindow") {
-    return options.find(
-      (option) => option.id === "context" || option.id === "context_size",
-    )?.id;
+    return options.find((option) => option.id === "context" || option.id === "context_size")?.id;
   }
   return undefined;
 }
@@ -396,9 +371,7 @@ function textFromUpdate(params: unknown): string {
   const rec = asRecord(params);
   const update = asRecord(rec?.update) ?? rec;
   if (!update) return "";
-  const kind = String(
-    update.sessionUpdate ?? update.session_update ?? update.type ?? "",
-  );
+  const kind = String(update.sessionUpdate ?? update.session_update ?? update.type ?? "");
   if (kind !== "agent_message_chunk" && kind !== "agent_message") return "";
   return textFromContent(update.content ?? update.text);
 }

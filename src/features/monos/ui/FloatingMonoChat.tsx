@@ -4,10 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Copy, ExternalLink, Plus, Square, X } from "../../../shared/ui/icons";
 import { copyMessage } from "../../../platform/tauri/clipboard";
-import {
-  ArtifactContent,
-  useArtifact,
-} from "../../artifacts/ui/ArtifactContent";
+import { ArtifactContent, useArtifact } from "../../artifacts/ui/ArtifactContent";
 import { artifactLabel } from "../../artifacts/artifacts";
 import { PixelMascot } from "../../projects/ui/PixelMascot";
 import { AgentTranscript } from "../../sessions/ui/AgentTranscript";
@@ -15,10 +12,7 @@ import { QuestionForm } from "../../sessions/ui/QuestionForm";
 import { revokeAttachment } from "../../sessions/model/attachments";
 import { useMonoTranscript } from "../hooks/useMonoTranscript";
 import { monoState } from "../model/mono";
-import {
-  monoMessageDeliveries,
-  monoPendingTranscriptBlocks,
-} from "../model/monoMessaging";
+import { monoMessageDeliveries, monoPendingTranscriptBlocks } from "../model/monoMessaging";
 import { sessionWorkCwd, type Session } from "../../sessions/model/session";
 import {
   FLOATING_MONO_CHANGED,
@@ -145,9 +139,7 @@ export function FloatingMonoChat({ onShown }: { onShown: () => void }) {
     },
     [view.monoId],
   );
-  const state = view.session
-    ? monoState(view.session, t)
-    : { status: "idle" as const };
+  const state = view.session ? monoState(view.session, t) : { status: "idle" as const };
   const failure = error ?? view.error;
   const loading = !mono || !view.session;
 
@@ -185,10 +177,7 @@ export function FloatingMonoChat({ onShown }: { onShown: () => void }) {
           >
             {mono ? (
               <>
-                <h1
-                  data-tauri-drag-region
-                  className="truncate text-[13px] leading-4 font-semibold"
-                >
+                <h1 data-tauri-drag-region className="truncate text-[13px] leading-4 font-semibold">
                   {mono.name}
                 </h1>
                 <MonoStatus
@@ -237,17 +226,9 @@ export function FloatingMonoChat({ onShown }: { onShown: () => void }) {
             className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-8 text-center"
           >
             {mono ? (
-              <PixelMascot
-                name={mono.mascot}
-                color={mono.color}
-                className="size-12"
-              />
+              <PixelMascot name={mono.mascot} color={mono.color} className="size-12" />
             ) : (
-              <img
-                src="/natsu.png"
-                alt=""
-                className="size-18 object-contain"
-              />
+              <img src="/natsu.png" alt="" className="size-18 object-contain" />
             )}
             <p className="text-[13px] text-content/50">
               {failure ?? t("mono.floating.loadingConversation")}
@@ -319,16 +300,11 @@ function MonoRail({
       {monos.map((mono) => {
         const selected = mono.id === currentId;
         return (
-          <div
-            key={mono.id}
-            className="group relative flex w-full justify-center"
-          >
+          <div key={mono.id} className="group relative flex w-full justify-center">
             <span
               aria-hidden
               className={`absolute top-1/2 left-0 w-1 -translate-y-1/2 rounded-r-full bg-content transition-[height,opacity] duration-150 motion-reduce:transition-none ${
-                selected
-                  ? "h-5 opacity-100"
-                  : "h-2 opacity-0 group-hover:opacity-100"
+                selected ? "h-5 opacity-100" : "h-2 opacity-0 group-hover:opacity-100"
               }`}
             />
             <button
@@ -388,14 +364,11 @@ function FloatingConversation({
   const t = useT();
   const transcript = useMonoTranscript(session, true);
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       className="flex min-h-0 flex-1 flex-col"
       onKeyDown={(event) => {
-        if (
-          event.key === "Escape" &&
-          !event.nativeEvent.isComposing &&
-          session.busy
-        ) {
+        if (event.key === "Escape" && !event.nativeEvent.isComposing && session.busy) {
           event.preventDefault();
           void action({ kind: "stop" });
         }
@@ -404,11 +377,7 @@ function FloatingConversation({
       <div className="@container relative min-h-0 flex-1">
         {!session.blocks.length ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-8 text-center">
-            <PixelMascot
-              name={mono.mascot}
-              color={mono.color}
-              className="size-12"
-            />
+            <PixelMascot name={mono.mascot} color={mono.color} className="size-12" />
             <p className="text-[13px] leading-6 text-content/45">
               Say hello to {mono.name}, ask a question, or hand over some work.
             </p>
@@ -436,9 +405,7 @@ function FloatingConversation({
           hasEarlier={transcript.hasEarlier}
           loadEarlierOnScroll
           onLoadEarlier={transcript.loadEarlier}
-          onReturnToLatest={
-            transcript.viewingOlderPage ? transcript.latest : undefined
-          }
+          onReturnToLatest={transcript.viewingOlderPage ? transcript.latest : undefined}
           harness={session.harness}
           model={session.model}
           modelSettings={session.modelSettings}
@@ -458,12 +425,8 @@ function FloatingConversation({
         <div className="max-h-[45%] shrink-0 overflow-y-auto px-2 pb-2">
           <QuestionForm
             prompt={session.pendingQuestion}
-            onReply={(requestId, reply) =>
-              void action({ kind: "question", requestId, reply })
-            }
-            onInteraction={(requestId) =>
-              void action({ kind: "questionInteraction", requestId })
-            }
+            onReply={(requestId, reply) => void action({ kind: "question", requestId, reply })}
+            onInteraction={(requestId) => void action({ kind: "questionInteraction", requestId })}
           />
         </div>
       ) : null}
@@ -544,26 +507,21 @@ function ArtifactSheet({
     };
   }, []);
   useEffect(() => {
-    const escape = (event: KeyboardEvent) => {
+    const onEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
       close();
     };
     // Capture, so Escape closes the sheet before it can stop a reply.
-    window.addEventListener("keydown", escape, true);
-    return () => window.removeEventListener("keydown", escape, true);
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
   }, [close]);
 
   const t = useT();
-  const label = artifact
-    ? artifactLabel(artifact.kind, t)
-    : t("mono.floating.document");
+  const label = artifact ? artifactLabel(artifact.kind, t) : t("mono.floating.document");
   return (
-    <div
-      data-artifact-sheet={id}
-      className="absolute inset-0 z-20 overflow-hidden"
-    >
+    <div data-artifact-sheet={id} className="absolute inset-0 z-20 overflow-hidden">
       <div
         aria-hidden
         onClick={close}
@@ -583,9 +541,7 @@ function ArtifactSheet({
           <span className="h-1 w-9 rounded-full bg-content/20" />
         </div>
         <header className="flex shrink-0 items-center gap-1 px-3 pt-1 pb-2">
-          <span className="min-w-0 flex-1 truncate px-1 text-[12px] text-content/50">
-            {label}
-          </span>
+          <span className="min-w-0 flex-1 truncate px-1 text-[12px] text-content/50">{label}</span>
           {artifact ? (
             <button
               type="button"

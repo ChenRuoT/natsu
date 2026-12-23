@@ -4,10 +4,7 @@
  */
 
 /** Returns `previous` when `next` has the same own fields by identity. */
-export function reuseIfShallowEqual<T extends object>(
-  previous: T | undefined,
-  next: T,
-): T {
+export function reuseIfShallowEqual<T extends object>(previous: T | undefined, next: T): T {
   if (!previous) return next;
   const previousKeys = Object.keys(previous) as (keyof T)[];
   const nextKeys = Object.keys(next) as (keyof T)[];
@@ -34,10 +31,7 @@ export function reuseUnchangedById<T extends { id: string }>(
 }
 
 /** Drops map entries whose keys are gone, keeping the map itself when none are. */
-export function pruneMap<K, V>(
-  map: Map<K, V>,
-  keep: ReadonlySet<K>,
-): Map<K, V> {
+export function pruneMap<K, V>(map: Map<K, V>, keep: ReadonlySet<K>): Map<K, V> {
   let removed = false;
   for (const key of map.keys()) {
     if (!keep.has(key)) {

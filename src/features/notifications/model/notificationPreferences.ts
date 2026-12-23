@@ -4,37 +4,31 @@ export const NOTIFICATION_CATEGORIES = [
   {
     id: "pullRequests",
     label: "Pull requests / Merge requests",
-    labelKey:
-      "settings.notifications.category.pullRequests" as const satisfies MessageKey,
+    labelKey: "settings.notifications.category.pullRequests" as const satisfies MessageKey,
   },
   {
     id: "issues",
     label: "Issues and Linear tasks",
-    labelKey:
-      "settings.notifications.category.issues" as const satisfies MessageKey,
+    labelKey: "settings.notifications.category.issues" as const satisfies MessageKey,
   },
   {
     id: "agentFinished",
     label: "Agent finished",
-    labelKey:
-      "settings.notifications.category.agentFinished" as const satisfies MessageKey,
+    labelKey: "settings.notifications.category.agentFinished" as const satisfies MessageKey,
   },
   {
     id: "agentInput",
     label: "Agent approvals and questions",
-    labelKey:
-      "settings.notifications.category.agentInput" as const satisfies MessageKey,
+    labelKey: "settings.notifications.category.agentInput" as const satisfies MessageKey,
   },
   {
     id: "reminders",
     label: "Reminders",
-    labelKey:
-      "settings.notifications.category.reminders" as const satisfies MessageKey,
+    labelKey: "settings.notifications.category.reminders" as const satisfies MessageKey,
   },
 ] as const;
 
-export type NotificationCategory =
-  (typeof NOTIFICATION_CATEGORIES)[number]["id"];
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number]["id"];
 export const NOTIFICATION_MUTE_HOURS = [1, 4, 8] as const;
 export type NotificationSubject = {
   projectId: string;
@@ -63,8 +57,7 @@ export function getProjectNotificationRule(
   const preference = loadNotificationPreferences()[projectId];
   if (!preference) return { enabled: true, after: 0 };
   return {
-    enabled:
-      preference.mutedUntil !== null && !preference.disabled.includes(category),
+    enabled: preference.mutedUntil !== null && !preference.disabled.includes(category),
     after: Math.max(
       preference.resumedAt ?? 0,
       // A scheduled event at the deadline belongs to the resumed interval.
@@ -77,11 +70,9 @@ export function getProjectNotificationRule(
 export function loadNotificationPreferences(): Preferences {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-      return {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const entries = Object.entries(parsed).flatMap(([id, value]) => {
-      if (!id || !value || typeof value !== "object" || Array.isArray(value))
-        return [];
+      if (!id || !value || typeof value !== "object" || Array.isArray(value)) return [];
       const disabled = Array.isArray(value.disabled)
         ? NOTIFICATION_CATEGORIES.map(({ id }) => id).filter((category) =>
             value.disabled.includes(category),
@@ -90,16 +81,12 @@ export function loadNotificationPreferences(): Preferences {
       const mutedUntil = value.mutedUntil;
       const validMute =
         mutedUntil === null ||
-        (typeof mutedUntil === "number" &&
-          Number.isFinite(mutedUntil) &&
-          mutedUntil >= 0);
+        (typeof mutedUntil === "number" && Number.isFinite(mutedUntil) && mutedUntil >= 0);
       const resumedAt = value.resumedAt;
       const enabledAfter = Object.fromEntries(
         NOTIFICATION_CATEGORIES.flatMap(({ id: category }) => {
           const timestamp = value.enabledAfter?.[category];
-          return typeof timestamp === "number" &&
-            Number.isFinite(timestamp) &&
-            timestamp >= 0
+          return typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp >= 0
             ? [[category, timestamp]]
             : [];
         }),
@@ -110,9 +97,7 @@ export function loadNotificationPreferences(): Preferences {
           {
             disabled,
             ...(validMute ? { mutedUntil } : {}),
-            ...(typeof resumedAt === "number" &&
-            Number.isFinite(resumedAt) &&
-            resumedAt >= 0
+            ...(typeof resumedAt === "number" && Number.isFinite(resumedAt) && resumedAt >= 0
               ? { resumedAt }
               : {}),
             ...(Object.keys(enabledAfter).length ? { enabledAfter } : {}),
@@ -136,21 +121,15 @@ export function updateNotificationPreferences(
     const enabled =
       patch.disabled === undefined
         ? []
-        : (previous?.disabled ?? []).filter(
-            (category) => !patch.disabled!.includes(category),
-          );
+        : (previous?.disabled ?? []).filter((category) => !patch.disabled!.includes(category));
     const enabledAfter = enabled.length
       ? {
           ...previous?.enabledAfter,
-          ...Object.fromEntries(
-            enabled.map((category) => [category, Date.now()]),
-          ),
+          ...Object.fromEntries(enabled.map((category) => [category, Date.now()])),
         }
       : previous?.enabledAfter;
     const resuming =
-      "mutedUntil" in patch &&
-      patch.mutedUntil === undefined &&
-      previous?.mutedUntil !== undefined;
+      "mutedUntil" in patch && patch.mutedUntil === undefined && previous?.mutedUntil !== undefined;
     preferences[id] = {
       ...(previous ?? { disabled: [] }),
       ...patch,
@@ -162,10 +141,7 @@ export function updateNotificationPreferences(
   if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGE));
 }
 
-export function allowsProjectNotification(
-  subject: NotificationSubject,
-  now = Date.now(),
-): boolean {
+export function allowsProjectNotification(subject: NotificationSubject, now = Date.now()): boolean {
   const rule = getProjectNotificationRule(subject.projectId, subject.category);
   return (
     rule.enabled &&
@@ -190,8 +166,7 @@ export function allowsProjectNotificationIndicator(
   const preference = preferences[subject.projectId];
   return (
     !preference ||
-    (!isProjectMuted(preference, now) &&
-      !preference.disabled.includes(subject.category))
+    (!isProjectMuted(preference, now) && !preference.disabled.includes(subject.category))
   );
 }
 
@@ -200,30 +175,20 @@ export function notificationPreferencesSnapshot(): string {
   const preferences = loadNotificationPreferences();
   return JSON.stringify({
     preferences,
-    muted: Object.keys(preferences).filter((id) =>
-      isProjectMuted(preferences[id]),
-    ),
+    muted: Object.keys(preferences).filter((id) => isProjectMuted(preferences[id])),
   });
 }
 
-export function subscribeNotificationPreferences(
-  listener: () => void,
-): () => void {
+export function subscribeNotificationPreferences(listener: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const schedule = () => {
     clearTimeout(timer);
     const now = Date.now();
     const deadlines = Object.values(loadNotificationPreferences())
       .map((preference) => preference.mutedUntil)
-      .filter(
-        (deadline): deadline is number =>
-          typeof deadline === "number" && deadline > now,
-      );
+      .filter((deadline): deadline is number => typeof deadline === "number" && deadline > now);
     if (deadlines.length)
-      timer = setTimeout(
-        changed,
-        Math.min(Math.min(...deadlines) - now, 2_147_483_647),
-      );
+      timer = setTimeout(changed, Math.min(Math.min(...deadlines) - now, 2_147_483_647));
   };
   const changed = () => {
     schedule();

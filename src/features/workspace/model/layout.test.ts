@@ -67,9 +67,8 @@ describe("preview tabs", () => {
     tab = openEditorTab(tab, review, { pin: true });
     tab = openEditorTab(tab, { ...review, changeKind: "unstaged" });
     expect(
-      tab.editorPanes
-        .flatMap((pane) => pane.files)
-        .find((file) => file.review && !file.changes)?.changeKind,
+      tab.editorPanes.flatMap((pane) => pane.files).find((file) => file.review && !file.changes)
+        ?.changeKind,
     ).toBe("unstaged");
     tab = openChangesTab(tab, cwd, `${cwd}/a.ts`, "staged");
     tab = openChangesTab(tab, cwd, `${cwd}/b.ts`, "unstaged");
@@ -89,17 +88,12 @@ describe("preview tabs", () => {
     });
     tab = openEditorTab(tab, newFileTab("/r/b.ts", "/r"));
     tab = openEditorTab(tab, newFileTab("/r/c.ts", "/r", true));
-    tab = openEditorTab(
-      tab,
-      newCommitTab("/r", { sha: "1", shortSha: "1", subject: "x" }),
-    );
+    tab = openEditorTab(tab, newCommitTab("/r", { sha: "1", shortSha: "1", subject: "x" }));
     expect(paths(tab)).toEqual([
       ["/r/a.ts", false],
       ["commit:1", true],
     ]);
-    expect(tab.editorPanes[0]?.activeFileId).toBe(
-      tab.editorPanes[0]?.files[1]?.id,
-    );
+    expect(tab.editorPanes[0]?.activeFileId).toBe(tab.editorPanes[0]?.files[1]?.id);
   });
 
   it("promotes an open preview when reopened pinned, and pinEditorFile does the same", () => {
@@ -113,11 +107,7 @@ describe("preview tabs", () => {
     const previewId = tab.editorPanes[0]!.files[1]!.id;
     tab = pinEditorFile(tab, previewId);
     tab = openEditorTab(tab, newFileTab("/r/c.ts", "/r"));
-    expect(paths(tab)?.map(([path]) => path)).toEqual([
-      "/r/a.ts",
-      "/r/b.ts",
-      "/r/c.ts",
-    ]);
+    expect(paths(tab)?.map(([path]) => path)).toEqual(["/r/a.ts", "/r/b.ts", "/r/c.ts"]);
     expect(pinEditorFile(tab, previewId)).toBe(tab);
   });
 
@@ -125,25 +115,14 @@ describe("preview tabs", () => {
     let tab = openEditorTab(newTab("s"), newPlanTab("s", "p", "Plan", "/r"));
     tab = openChangesTab(tab, "/r");
     tab = openEditorTab(tab, newFileTab("/r/a.ts", "/r"));
-    expect(paths(tab)?.map(([, preview]) => preview)).toEqual([
-      false,
-      false,
-      true,
-    ]);
+    expect(paths(tab)?.map(([, preview]) => preview)).toEqual([false, false, true]);
   });
 
   it("workspace mode: back-to-back opens share one preview per project", () => {
     const append = (tabs: WorkspaceTab[], tab: WorkspaceTab) => [...tabs, tab];
-    const open = (
-      tabs: WorkspaceTab[],
-      path: string,
-      cwd: string,
-      pin = false,
-    ) => {
+    const open = (tabs: WorkspaceTab[], path: string, cwd: string, pin = false) => {
       const file = newFileTab(path, cwd);
-      const created = newEditorWorkspaceTab(
-        pin ? file : { ...file, preview: true },
-      );
+      const created = newEditorWorkspaceTab(pin ? file : { ...file, preview: true });
       return openWorkspaceFile(tabs, file, created, append, pin).tabs;
     };
     // Each open reads the previous result, as chained state updaters do.
@@ -151,9 +130,7 @@ describe("preview tabs", () => {
     tabs = open(tabs, "/r/b.ts", "/r");
     tabs = open(tabs, "/other/c.ts", "/other");
     const files = () =>
-      tabs
-        .slice(1)
-        .map((tab) => tab.editorPanes[0]?.files.map((file) => file.path));
+      tabs.slice(1).map((tab) => tab.editorPanes[0]?.files.map((file) => file.path));
     expect(files()).toEqual([["/r/b.ts"], ["/other/c.ts"]]);
 
     tabs = open(tabs, "/r/d.ts", "/r", true);
@@ -189,9 +166,7 @@ describe("splitSizesAtBoundary", () => {
 describe("layoutLeaves", () => {
   it("keeps a single pane filling the tab", () => {
     const leaves = layoutLeaves(leaf("a"));
-    expect(leaves).toEqual([
-      { id: "a", rect: { x: 0, y: 0, w: 1, h: 1 }, axis: "x" },
-    ]);
+    expect(leaves).toEqual([{ id: "a", rect: { x: 0, y: 0, w: 1, h: 1 }, axis: "x" }]);
   });
 
   it("places a right split side by side without changing leaf ids", () => {
@@ -221,12 +196,8 @@ describe("editorTabKey", () => {
     expect(editorTabKey(newFileTab(path, cwd))).toBe(`file:${path}`);
     expect(editorTabKey(newFileTab(path, cwd, true))).toBe(`review:${path}`);
     expect(editorTabKey(newChangesTab(cwd, path))).toBe(`changes:${cwd}`);
-    expect(editorTabKey(newChangesTab(cwd, `${cwd}/other.ts`))).toBe(
-      `changes:${cwd}`,
-    );
-    expect(editorTabKey(newSessionChangesTab(cwd, "s1", path))).toBe(
-      `session-changes:${cwd}:s1`,
-    );
+    expect(editorTabKey(newChangesTab(cwd, `${cwd}/other.ts`))).toBe(`changes:${cwd}`);
+    expect(editorTabKey(newSessionChangesTab(cwd, "s1", path))).toBe(`session-changes:${cwd}:s1`);
     expect(isFilesystemTab(newSessionChangesTab(cwd, "s1", path))).toBe(false);
     expect(
       editorTabKey(
@@ -256,26 +227,13 @@ describe("openSessionChangesTab", () => {
       undefined,
       true,
     );
-    const focused = openSessionChangesTab(
-      first,
-      cwd,
-      "session-a",
+    const focused = openSessionChangesTab(first, cwd, "session-a", "/repo/b.ts");
+    const second = openSessionChangesTab(focused, cwd, "session-b", "/repo/c.ts");
+    const reviews = second.editorPanes.flatMap((pane) => pane.files.filter(isSessionChangesTab));
+    expect(reviews).toHaveLength(2);
+    expect(reviews.find((file) => file.sessionChanges.sessionId === "session-a")?.path).toBe(
       "/repo/b.ts",
     );
-    const second = openSessionChangesTab(
-      focused,
-      cwd,
-      "session-b",
-      "/repo/c.ts",
-    );
-    const reviews = second.editorPanes.flatMap((pane) =>
-      pane.files.filter(isSessionChangesTab),
-    );
-    expect(reviews).toHaveLength(2);
-    expect(
-      reviews.find((file) => file.sessionChanges.sessionId === "session-a")
-        ?.path,
-    ).toBe("/repo/b.ts");
   });
 });
 
@@ -297,32 +255,19 @@ describe("openChangesTab", () => {
       "/repo-worktrees/feature",
     ]);
     expect(files).toContainEqual(mainReview);
-    const pane = worktree.editorPanes.find(
-      (pane) => pane.id === worktree.focusedId,
-    )!;
-    expect(
-      pane.files.find((file) => file.id === pane.activeFileId),
-    ).toMatchObject({
+    const pane = worktree.editorPanes.find((pane) => pane.id === worktree.focusedId)!;
+    expect(pane.files.find((file) => file.id === pane.activeFileId)).toMatchObject({
       cwd: "/repo-worktrees/feature",
       projectCwd: "/repo",
     });
     const back = openChangesTab(worktree, "/repo");
-    expect(
-      back.editorPanes.flatMap((pane) => pane.files).filter(isChangesTab),
-    ).toHaveLength(2);
-    expect(back.editorPanes[0]?.activeFileId).toBe(
-      main.editorPanes[0]?.activeFileId,
-    );
+    expect(back.editorPanes.flatMap((pane) => pane.files).filter(isChangesTab)).toHaveLength(2);
+    expect(back.editorPanes[0]?.activeFileId).toBe(main.editorPanes[0]?.activeFileId);
   });
 
   it("reuses one Changes tab and updates the focused file", () => {
     const cwd = "/repo";
-    const first = openChangesTab(
-      newTab("session-a"),
-      cwd,
-      "/repo/a.ts",
-      "staged",
-    );
+    const first = openChangesTab(newTab("session-a"), cwd, "/repo/a.ts", "staged");
     const second = openChangesTab(first, cwd, "/repo/b.ts", "unstaged");
     const files = second.editorPanes[0]?.files ?? [];
     expect(files.filter(isChangesTab)).toHaveLength(1);
@@ -333,16 +278,10 @@ describe("openChangesTab", () => {
 
   it("switches the reused Changes tab to the section it was opened from", () => {
     const cwd = "/repo";
-    const staged = openChangesTab(
-      newTab("session-a"),
-      cwd,
-      undefined,
-      "staged",
-    );
+    const staged = openChangesTab(newTab("session-a"), cwd, undefined, "staged");
     const unstaged = openChangesTab(staged, cwd, undefined, "unstaged");
     const all = openChangesTab(unstaged, cwd);
-    const kindOf = (tab: typeof staged) =>
-      tab.editorPanes[0]?.files.find(isChangesTab)?.changeKind;
+    const kindOf = (tab: typeof staged) => tab.editorPanes[0]?.files.find(isChangesTab)?.changeKind;
     expect(kindOf(staged)).toBe("staged");
     expect(kindOf(unstaged)).toBe("unstaged");
     expect(kindOf(all)).toBeUndefined();
@@ -356,15 +295,10 @@ describe("openChangesTab", () => {
 
   it("drops per-file review tabs in the same pane", () => {
     const cwd = "/repo";
-    const withReview = openEditorTab(
-      newTab("session-a"),
-      newFileTab("/repo/a.ts", cwd, true),
-    );
+    const withReview = openEditorTab(newTab("session-a"), newFileTab("/repo/a.ts", cwd, true));
     const next = openChangesTab(withReview, cwd, "/repo/b.ts");
     const files = next.editorPanes[0]?.files ?? [];
-    expect(
-      files.some((file) => editorTabKey(file) === `review:${cwd}/a.ts`),
-    ).toBe(false);
+    expect(files.some((file) => editorTabKey(file) === `review:${cwd}/a.ts`)).toBe(false);
     expect(files.filter(isChangesTab)).toHaveLength(1);
   });
 
@@ -410,17 +344,13 @@ describe("newReleaseNotesWorkspaceTab", () => {
     expect(file && isReviewTab(file)).toBe(false);
     expect(file && isFilesystemTab(file)).toBe(false);
     expect(tab.terminalPanes).toEqual([]);
-    expect(layoutLeaves(tab.layout).map((pane) => pane.id)).toEqual([
-      tab.editorPanes[0]?.id,
-    ]);
+    expect(layoutLeaves(tab.layout).map((pane) => pane.id)).toEqual([tab.editorPanes[0]?.id]);
     expect(tab.focusedId).toBe(tab.editorPanes[0]?.id);
   });
 
   it("deduplicates release files by version", () => {
-    const first = newReleaseNotesWorkspaceTab({ version: "0.1.23" })
-      .editorPanes[0]!.files[0]!;
-    const second = newReleaseNotesWorkspaceTab({ version: "0.1.23" })
-      .editorPanes[0]!.files[0]!;
+    const first = newReleaseNotesWorkspaceTab({ version: "0.1.23" }).editorPanes[0]!.files[0]!;
+    const second = newReleaseNotesWorkspaceTab({ version: "0.1.23" }).editorPanes[0]!.files[0]!;
     expect(editorTabKey(first)).toBe(editorTabKey(second));
   });
 });
@@ -430,9 +360,7 @@ describe("openTerminalTab", () => {
     const tab = newTab("session-a");
     const file = newTerminalFile("/repo");
     const next = openTerminalTab(tab, file, "session-a");
-    expect(layoutLeaves(next.layout).map((pane) => pane.id)).toEqual([
-      next.terminalPanes[0]?.id,
-    ]);
+    expect(layoutLeaves(next.layout).map((pane) => pane.id)).toEqual([next.terminalPanes[0]?.id]);
     expect(next.focusedId).toBe(next.terminalPanes[0]?.id);
     expect(next.editorPanes).toEqual([]);
     expect(next.terminalPanes[0]?.files).toEqual([file]);
@@ -443,10 +371,7 @@ describe("openTerminalTab", () => {
     const file = newTerminalFile("/repo");
     const next = openTerminalTab(tab, file);
     const leaves = layoutLeaves(next.layout);
-    expect(leaves.map((pane) => pane.id)).toEqual([
-      "session-a",
-      next.terminalPanes[0]?.id,
-    ]);
+    expect(leaves.map((pane) => pane.id)).toEqual(["session-a", next.terminalPanes[0]?.id]);
     expect(leaves[0]?.rect).toEqual({ x: 0, y: 0, w: 1, h: 0.5 });
     expect(leaves[1]?.rect).toEqual({ x: 0, y: 0.5, w: 1, h: 0.5 });
     expect(next.editorPanes).toEqual([]);
@@ -454,26 +379,15 @@ describe("openTerminalTab", () => {
   });
 
   it("keeps terminals out of the file pane tab strip", () => {
-    const withFile = openEditorTab(
-      newTab("session-a"),
-      newFileTab("/repo/App.tsx", "/repo"),
-    );
+    const withFile = openEditorTab(newTab("session-a"), newFileTab("/repo/App.tsx", "/repo"));
     const first = newTerminalFile("/repo");
     const withTerminal = openTerminalTab(withFile, first);
-    const extra = newTerminalFile(
-      "/repo",
-      nextTerminalTitle(withTerminal, "/repo"),
-    );
+    const extra = newTerminalFile("/repo", nextTerminalTitle(withTerminal, "/repo"));
     const next = openTerminalTab(withTerminal, extra);
     expect(next.editorPanes).toHaveLength(1);
-    expect(next.editorPanes[0]?.files.map((file) => file.path)).toEqual([
-      "/repo/App.tsx",
-    ]);
+    expect(next.editorPanes[0]?.files.map((file) => file.path)).toEqual(["/repo/App.tsx"]);
     expect(next.terminalPanes).toHaveLength(1);
-    expect(next.terminalPanes[0]?.files.map((file) => file.id)).toEqual([
-      first.id,
-      extra.id,
-    ]);
+    expect(next.terminalPanes[0]?.files.map((file) => file.id)).toEqual([first.id, extra.id]);
     expect(extra.path).toBe("repo 2");
     expect(layoutLeaves(next.layout)).toHaveLength(3);
   });
@@ -485,9 +399,7 @@ describe("closeLeaf", () => {
     const tab = openEditorTab(newTab("session-a"), file, { pin: true });
     const next = closeLeaf(tab, "session-a");
     expect(next).not.toBeNull();
-    expect(layoutLeaves(next!.layout).map((pane) => pane.id)).toEqual([
-      next!.editorPanes[0]?.id,
-    ]);
+    expect(layoutLeaves(next!.layout).map((pane) => pane.id)).toEqual([next!.editorPanes[0]?.id]);
     expect(next!.focusedId).toBe(next!.editorPanes[0]?.id);
     expect(next!.editorPanes[0]?.files).toEqual([file]);
   });
@@ -497,9 +409,7 @@ describe("closeLeaf", () => {
     const tab = openTerminalTab(newTab("session-a"), file);
     const next = closeLeaf(tab, "session-a");
     expect(next).not.toBeNull();
-    expect(layoutLeaves(next!.layout).map((pane) => pane.id)).toEqual([
-      next!.terminalPanes[0]?.id,
-    ]);
+    expect(layoutLeaves(next!.layout).map((pane) => pane.id)).toEqual([next!.terminalPanes[0]?.id]);
     expect(next!.focusedId).toBe(next!.terminalPanes[0]?.id);
     expect(next!.terminalPanes[0]?.files).toEqual([file]);
   });
@@ -518,9 +428,7 @@ describe("closeSurfacePanes", () => {
     );
     const next = closeSurfacePanes(tab, "editor");
     expect(next).not.toBeNull();
-    expect(layoutLeaves(next!.layout).map((pane) => pane.id)).toEqual([
-      "session-a",
-    ]);
+    expect(layoutLeaves(next!.layout).map((pane) => pane.id)).toEqual(["session-a"]);
     expect(next!.focusedId).toBe("session-a");
     expect(next!.editorPanes).toEqual([]);
   });
@@ -532,9 +440,7 @@ describe("closeSurfacePanes", () => {
     );
     const next = closeSurfacePanes(closeLeaf(tab, "session-a")!, "editor");
     expect(next).not.toBeNull();
-    expect(layoutLeaves(next!.layout).map((pane) => pane.id)).toEqual([
-      next!.terminalPanes[0]?.id,
-    ]);
+    expect(layoutLeaves(next!.layout).map((pane) => pane.id)).toEqual([next!.terminalPanes[0]?.id]);
     expect(next!.editorPanes).toEqual([]);
   });
 
@@ -578,25 +484,17 @@ describe("openEditorTab", () => {
     const next = openEditorTab(newTab("session-a"), file, { split: "left" });
     const leaves = layoutLeaves(next.layout);
 
-    expect(leaves.map((pane) => pane.id)).toEqual([
-      next.editorPanes[0]?.id,
-      "session-a",
-    ]);
+    expect(leaves.map((pane) => pane.id)).toEqual([next.editorPanes[0]?.id, "session-a"]);
     expect(leaves[0]?.rect).toEqual({ x: 0, y: 0, w: 0.5, h: 1 });
     expect(leaves[1]?.rect).toEqual({ x: 0.5, y: 0, w: 0.5, h: 1 });
     expect(next.focusedId).toBe(next.editorPanes[0]?.id);
   });
 
   it("does not open files into a terminal pane", () => {
-    const terminal = openTerminalTab(
-      newTab("session-a"),
-      newTerminalFile("/repo"),
-    );
+    const terminal = openTerminalTab(newTab("session-a"), newTerminalFile("/repo"));
     const next = openEditorTab(terminal, newFileTab("/repo/App.tsx", "/repo"));
     expect(next.terminalPanes[0]?.files.every(isTerminalTab)).toBe(true);
-    expect(next.editorPanes[0]?.files.map((file) => file.path)).toEqual([
-      "/repo/App.tsx",
-    ]);
+    expect(next.editorPanes[0]?.files.map((file) => file.path)).toEqual(["/repo/App.tsx"]);
     expect(layoutLeaves(next.layout)).toHaveLength(3);
   });
 });
@@ -605,9 +503,7 @@ describe("newTerminalWorkspaceTab", () => {
   it("creates a tab whose only leaf is the terminal pane", () => {
     const file = newTerminalFile("/repo");
     const tab = newTerminalWorkspaceTab(file);
-    expect(layoutLeaves(tab.layout).map((pane) => pane.id)).toEqual([
-      tab.terminalPanes[0]?.id,
-    ]);
+    expect(layoutLeaves(tab.layout).map((pane) => pane.id)).toEqual([tab.terminalPanes[0]?.id]);
     expect(tab.focusedId).toBe(tab.terminalPanes[0]?.id);
     expect(tab.editorPanes).toEqual([]);
     expect(tab.terminalPanes[0]?.files).toEqual([file]);
@@ -618,9 +514,7 @@ describe("newEditorWorkspaceTab", () => {
   it("creates a top-level tab whose only leaf is the file pane", () => {
     const file = newFileTab("/repo/App.tsx", "/repo");
     const tab = newEditorWorkspaceTab(file);
-    expect(layoutLeaves(tab.layout).map((pane) => pane.id)).toEqual([
-      tab.editorPanes[0]?.id,
-    ]);
+    expect(layoutLeaves(tab.layout).map((pane) => pane.id)).toEqual([tab.editorPanes[0]?.id]);
     expect(tab.focusedId).toBe(tab.editorPanes[0]?.id);
     expect(tab.editorPanes[0]?.files).toEqual([file]);
     expect(tab.terminalPanes).toEqual([]);
@@ -661,12 +555,8 @@ describe("isolateTerminalPanes", () => {
       ],
     };
     const next = isolateTerminalPanes(tab);
-    expect(next.editorPanes[0]?.files.map((entry) => entry.id)).toEqual([
-      file.id,
-    ]);
-    expect(next.terminalPanes[0]?.files.map((entry) => entry.id)).toEqual([
-      terminal.id,
-    ]);
+    expect(next.editorPanes[0]?.files.map((entry) => entry.id)).toEqual([file.id]);
+    expect(next.terminalPanes[0]?.files.map((entry) => entry.id)).toEqual([terminal.id]);
     expect(next.focusedId).toBe(next.terminalPanes[0]?.id);
     expect(layoutLeaves(next.layout)).toHaveLength(3);
   });
@@ -703,12 +593,7 @@ describe("movePane", () => {
   });
 
   it("nests a pane under one column of a row", () => {
-    const row = splitPane(
-      splitPane(leaf("a"), "a", "right", "b"),
-      "b",
-      "right",
-      "c",
-    );
+    const row = splitPane(splitPane(leaf("a"), "a", "right", "b"), "b", "right", "c");
     const next = movePane(row, "c", "a", "bottom");
     const leaves = layoutLeaves(next);
     expect(leaves.map((pane) => pane.id)).toEqual(["a", "c", "b"]);

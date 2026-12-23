@@ -13,9 +13,7 @@ const saveGeneratedImage = vi.hoisted(() =>
   })),
 );
 const deleteGeneratedImages = vi.hoisted(() => vi.fn(async () => undefined));
-const spawnChild = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => undefined),
-);
+const spawnChild = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined));
 const restoreMonoCodexAgentState = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => undefined),
 );
@@ -125,12 +123,7 @@ async function startTurn(
 ) {
   const events: HarnessEvent[] = [];
   if (options.resume) {
-    bindCodexSession(
-      sessionId,
-      "thr_1",
-      "/repo",
-      options.resumeProviderAccountId,
-    );
+    bindCodexSession(sessionId, "thr_1", "/repo", options.resumeProviderAccountId);
   }
   const turn = sendCodexTurn({
     sessionId,
@@ -150,26 +143,16 @@ async function startTurn(
     onEvent: (event) => events.push(event),
   });
 
-  await waitFor(
-    () => parse().some((m) => m.method === "initialize"),
-    "initialize",
-  );
+  await waitFor(() => parse().some((m) => m.method === "initialize"), "initialize");
   reply(parse().find((m) => m.method === "initialize")!.id as number, {});
-  const threadMethod =
-    (options.expectResume ?? options.resume) ? "thread/resume" : "thread/start";
-  await waitFor(
-    () => parse().some((m) => m.method === threadMethod),
-    threadMethod,
-  );
+  const threadMethod = (options.expectResume ?? options.resume) ? "thread/resume" : "thread/start";
+  await waitFor(() => parse().some((m) => m.method === threadMethod), threadMethod);
   await options.beforeThreadReply?.();
   reply(parse().find((m) => m.method === threadMethod)!.id as number, {
     thread: { id: "thr_1" },
   });
 
-  await waitFor(
-    () => parse().some((m) => m.method === "turn/start"),
-    "turn/start",
-  );
+  await waitFor(() => parse().some((m) => m.method === "turn/start"), "turn/start");
   reply(parse().find((m) => m.method === "turn/start")!.id as number, {
     turn: { id: "turn_1", status: "inProgress" },
   });
@@ -201,11 +184,12 @@ describe("codex live turn sequence", () => {
     for (const [index, epoch] of ["first", "renewed", undefined].entries()) {
       sent.length = 0;
       const { turn } = await startTurn("swarm-lead", {
-        controlsAgents: true, expectResume: index > 0,
+        controlsAgents: true,
+        expectResume: index > 0,
         swarmControl: epoch ? { cli, epoch } : undefined,
       });
       const args = spawnChild.mock.lastCall?.[2] as string[];
-      expect(args.includes('mcp_servers.natsu_swarm.command=' + JSON.stringify(cli))).toBe(!!epoch);
+      expect(args.includes("mcp_servers.natsu_swarm.command=" + JSON.stringify(cli))).toBe(!!epoch);
       expect(args.includes('mcp_servers.natsu_swarm.args=["swarm","mcp"]')).toBe(!!epoch);
       expect(spawnChild).toHaveBeenCalledTimes(index + 1);
       notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
@@ -225,30 +209,20 @@ describe("codex live turn sequence", () => {
 
   it("reports the whole turn's tokens, not just its last request", async () => {
     const { events, turn } = await startTurn("codex-live");
-    const usage = (
-      last: Record<string, number>,
-      totalTokens: number,
-      turnId = "turn_1",
-    ) =>
+    const usage = (last: Record<string, number>, totalTokens: number, turnId = "turn_1") =>
       notify("thread/tokenUsage/updated", {
         threadId: "thr_1",
         turnId,
         tokenUsage: { last, total: { totalTokens }, modelContextWindow: null },
       });
     // A reading replayed from an earlier turn stays out of this one.
-    usage(
-      { totalTokens: 550, inputTokens: 500, outputTokens: 50 },
-      550,
-      "turn_0",
-    );
+    usage({ totalTokens: 550, inputTokens: 500, outputTokens: 50 }, 550, "turn_0");
     usage({ totalTokens: 1_100, inputTokens: 1_000, outputTokens: 100 }, 1_100);
     usage({ totalTokens: 2_200, inputTokens: 2_000, outputTokens: 200 }, 3_300);
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
 
-    expect(
-      events.filter((event) => event.type === "turn.metrics").at(-1),
-    ).toEqual({
+    expect(events.filter((event) => event.type === "turn.metrics").at(-1)).toEqual({
       type: "turn.metrics",
       inputTokens: 3_000,
       outputTokens: 300,
@@ -257,9 +231,9 @@ describe("codex live turn sequence", () => {
 
   it("keeps ephemeral helper threads out of saved Codex history", async () => {
     const first = await startTurn("codex-live", { ephemeral: true });
-    expect(
-      parse().find((message) => message.method === "thread/start")?.params,
-    ).toMatchObject({ ephemeral: true });
+    expect(parse().find((message) => message.method === "thread/start")?.params).toMatchObject({
+      ephemeral: true,
+    });
     expect(hasLiveCodexSession("codex-live", true)).toBe(true);
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await first.turn;
@@ -268,12 +242,10 @@ describe("codex live turn sequence", () => {
     expect(hasLiveCodexSession("codex-live", true)).toBe(false);
     sent.length = 0;
     const next = await startTurn("codex-live", { ephemeral: true });
-    expect(parse().some((message) => message.method === "thread/resume")).toBe(
-      false,
-    );
-    expect(
-      parse().find((message) => message.method === "thread/start")?.params,
-    ).toMatchObject({ ephemeral: true });
+    expect(parse().some((message) => message.method === "thread/resume")).toBe(false);
+    expect(parse().find((message) => message.method === "thread/start")?.params).toMatchObject({
+      ephemeral: true,
+    });
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await next.turn;
   });
@@ -284,12 +256,10 @@ describe("codex live turn sequence", () => {
       ephemeral: true,
       expectResume: false,
     });
-    expect(parse().some((message) => message.method === "thread/resume")).toBe(
-      false,
-    );
-    expect(
-      parse().find((message) => message.method === "thread/start")?.params,
-    ).toMatchObject({ ephemeral: true });
+    expect(parse().some((message) => message.method === "thread/resume")).toBe(false);
+    expect(parse().find((message) => message.method === "thread/start")?.params).toMatchObject({
+      ephemeral: true,
+    });
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
   });
@@ -312,27 +282,20 @@ describe("codex live turn sequence", () => {
       () => parse().some((message) => message.method === "turn/start"),
       "follow-up turn/start",
     );
-    expect(parse().some((message) => message.method === "initialize")).toBe(
-      false,
-    );
-    expect(parse().some((message) => message.method === "thread/start")).toBe(
-      false,
-    );
-    reply(
-      parse().find((message) => message.method === "turn/start")!.id as number,
-      {
-        turn: { id: "turn_2", status: "inProgress" },
-      },
-    );
+    expect(parse().some((message) => message.method === "initialize")).toBe(false);
+    expect(parse().some((message) => message.method === "thread/start")).toBe(false);
+    reply(parse().find((message) => message.method === "turn/start")!.id as number, {
+      turn: { id: "turn_2", status: "inProgress" },
+    });
     notify("turn/completed", { turn: { id: "turn_2", status: "completed" } });
     await next;
   });
 
   it("leaves regular Codex chats persistent", async () => {
     const { turn } = await startTurn("codex-live");
-    expect(
-      parse().find((message) => message.method === "thread/start")?.params,
-    ).not.toHaveProperty("ephemeral");
+    expect(parse().find((message) => message.method === "thread/start")?.params).not.toHaveProperty(
+      "ephemeral",
+    );
     expect(hasLiveCodexSession("codex-live", false)).toBe(true);
     expect(hasLiveCodexSession("codex-live", true)).toBe(false);
     expect(prepareCodexMonoContext).not.toHaveBeenCalled();
@@ -361,9 +324,7 @@ describe("codex live turn sequence", () => {
       codexStore: "mono",
       expectResume: true,
     });
-    expect(
-      parse().find((m) => m.method === "thread/resume")?.params,
-    ).toMatchObject({
+    expect(parse().find((m) => m.method === "thread/resume")?.params).toMatchObject({
       threadId: "thr_1",
       config: { sqlite_home: "/private/mono" },
     });
@@ -383,9 +344,7 @@ describe("codex live turn sequence", () => {
       providerAccountId: "work",
       resumeProviderAccountId: "work",
     });
-    expect(
-      parse().find((m) => m.method === "thread/resume")?.params,
-    ).toMatchObject({
+    expect(parse().find((m) => m.method === "thread/resume")?.params).toMatchObject({
       threadId: "thr_1",
       config: { sqlite_home: "/private/mono" },
     });
@@ -409,18 +368,10 @@ describe("codex live turn sequence", () => {
       text: "Continue",
       onEvent: () => undefined,
     });
-    const rejected = expect(turn).rejects.toThrow(
-      "saved Mono Codex context could not be resumed",
-    );
-    await waitFor(
-      () => parse().some((m) => m.method === "initialize"),
-      "initialize",
-    );
+    const rejected = expect(turn).rejects.toThrow("saved Mono Codex context could not be resumed");
+    await waitFor(() => parse().some((m) => m.method === "initialize"), "initialize");
     reply(parse().find((m) => m.method === "initialize")!.id as number, {});
-    await waitFor(
-      () => parse().some((m) => m.method === "thread/resume"),
-      "resume",
-    );
+    await waitFor(() => parse().some((m) => m.method === "thread/resume"), "resume");
     onLine!(
       JSON.stringify({
         id: parse().find((m) => m.method === "thread/resume")!.id,
@@ -460,12 +411,12 @@ describe("codex live turn sequence", () => {
       controlsAgents: true,
       expectResume: true,
     });
-    expect(
-      parse().find((message) => message.method === "thread/resume")?.params,
-    ).toMatchObject({ sandboxPolicy: { networkAccess: true } });
-    expect(
-      parse().find((message) => message.method === "turn/start")?.params,
-    ).toMatchObject({ sandboxPolicy: { networkAccess: true } });
+    expect(parse().find((message) => message.method === "thread/resume")?.params).toMatchObject({
+      sandboxPolicy: { networkAccess: true },
+    });
+    expect(parse().find((message) => message.method === "turn/start")?.params).toMatchObject({
+      sandboxPolicy: { networkAccess: true },
+    });
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await appTurn.turn;
 
@@ -474,16 +425,17 @@ describe("codex live turn sequence", () => {
       runtimeMode: "auto",
       expectResume: true,
     });
-    expect(
-      parse().find((message) => message.method === "thread/resume")?.params,
-    ).toMatchObject({ sandboxPolicy: { type: "workspaceWrite" } });
+    expect(parse().find((message) => message.method === "thread/resume")?.params).toMatchObject({
+      sandboxPolicy: { type: "workspaceWrite" },
+    });
     expect(
       (
-        parse().find((message) => message.method === "thread/resume")
-          ?.params as {
-          sandboxPolicy: Record<string, unknown>;
-        }
-      ).sandboxPolicy,
+        parse().find((message) => message.method === "thread/resume")?.params as
+          | {
+              sandboxPolicy: Record<string, unknown>;
+            }
+          | undefined
+      )?.sandboxPolicy,
     ).not.toHaveProperty("networkAccess");
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await ordinaryTurn.turn;
@@ -516,9 +468,7 @@ describe("codex live turn sequence", () => {
       size: 8,
       alt: "A clean product photo",
     });
-    expect(
-      events.reduce(applyHarnessEvent, newSession("codex", "/repo")).blocks,
-    ).toMatchObject([
+    expect(events.reduce(applyHarnessEvent, newSession("codex", "/repo")).blocks).toMatchObject([
       {
         role: "image",
         image: {
@@ -554,10 +504,7 @@ describe("codex live turn sequence", () => {
     await Promise.resolve();
 
     expect(
-      events.some(
-        (event) =>
-          event.type === "message.delta" && event.text === "after image",
-      ),
+      events.some((event) => event.type === "message.delta" && event.text === "after image"),
     ).toBe(false);
     release?.();
     await turn;
@@ -568,9 +515,7 @@ describe("codex live turn sequence", () => {
     });
 
     expect(
-      events.some(
-        (event) => event.type === "message.delta" && event.text === "post turn",
-      ),
+      events.some((event) => event.type === "message.delta" && event.text === "post turn"),
     ).toBe(true);
   });
 
@@ -596,18 +541,12 @@ describe("codex live turn sequence", () => {
       () => parse().some((message) => message.method === "turn/interrupt"),
       "interrupt",
     );
-    reply(
-      parse().find((message) => message.method === "turn/interrupt")!
-        .id as number,
-      {},
-    );
+    reply(parse().find((message) => message.method === "turn/interrupt")!.id as number, {});
     await cancelling;
     release?.();
     await turn;
 
-    expect(deleteGeneratedImages).toHaveBeenCalledWith([
-      "/app-data/generated-images/image.png",
-    ]);
+    expect(deleteGeneratedImages).toHaveBeenCalledWith(["/app-data/generated-images/image.png"]);
   });
 
   it("does not flush queued notifications after the session stops", async () => {
@@ -638,17 +577,10 @@ describe("codex live turn sequence", () => {
     await Promise.resolve();
 
     expect(
-      events.some(
-        (event) =>
-          event.type === "message.delta" && event.text === "after image",
-      ),
+      events.some((event) => event.type === "message.delta" && event.text === "after image"),
     ).toBe(false);
-    expect(events.some((event) => event.type === "image.generated")).toBe(
-      false,
-    );
-    expect(deleteGeneratedImages).toHaveBeenCalledWith([
-      "/app-data/generated-images/image.png",
-    ]);
+    expect(events.some((event) => event.type === "image.generated")).toBe(false);
+    expect(deleteGeneratedImages).toHaveBeenCalledWith(["/app-data/generated-images/image.png"]);
   });
 
   it.each([
@@ -684,10 +616,7 @@ describe("codex live turn sequence", () => {
         .map((event) => event.text)
         .join(""),
     ).toBe(commentary + answer);
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("codex", "/repo"),
-    );
+    const session = events.reduce(applyHarnessEvent, newSession("codex", "/repo"));
     expect(session.blocks).toMatchObject([
       { role: "assistant", text: commentary, streaming: false },
       { role: "assistant", text: answer, streaming: false },
@@ -711,16 +640,8 @@ describe("codex live turn sequence", () => {
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
     expect(
-      events
-        .filter((event) => event.type === "message.delta")
-        .map((event) => event.text),
-    ).toEqual([
-      "Earlier commentary.\n\n",
-      "very ",
-      "very ",
-      "good.",
-      "Earlier commentary.\n\n",
-    ]);
+      events.filter((event) => event.type === "message.delta").map((event) => event.text),
+    ).toEqual(["Earlier commentary.\n\n", "very ", "very ", "good.", "Earlier commentary.\n\n"]);
   });
 
   it("deduplicates reasoning completions per item", async () => {
@@ -745,9 +666,7 @@ describe("codex live turn sequence", () => {
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
     expect(
-      events
-        .filter((event) => event.type === "reasoning.delta")
-        .map((event) => event.text),
+      events.filter((event) => event.type === "reasoning.delta").map((event) => event.text),
     ).toEqual(["First thought.", "Next thought."]);
   });
 
@@ -772,10 +691,7 @@ describe("codex live turn sequence", () => {
       text: "Repeat the answer",
       onEvent: (event) => events.push(event),
     });
-    await waitFor(
-      () => parse().filter((m) => m.method === "turn/start").length === 2,
-      "next turn",
-    );
+    await waitFor(() => parse().filter((m) => m.method === "turn/start").length === 2, "next turn");
     const request = parse().filter((m) => m.method === "turn/start")[1];
     reply(request.id as number, { turn: { id: "turn_2" } });
     notify("turn/started", { turn: { id: "turn_2" } });
@@ -783,9 +699,7 @@ describe("codex live turn sequence", () => {
     notify("turn/completed", { turn: { id: "turn_2", status: "completed" } });
     await nextTurn;
     expect(
-      events
-        .filter((event) => event.type === "message.delta")
-        .map((event) => event.text),
+      events.filter((event) => event.type === "message.delta").map((event) => event.text),
     ).toEqual([text, text]);
   });
 
@@ -808,9 +722,7 @@ describe("codex live turn sequence", () => {
     notify("warning", { threadId: "thr_1", message: fallback });
     await Promise.resolve();
     expect(settled).not.toHaveBeenCalled();
-    expect(withoutTurnIdentity(events)).toEqual(
-      withoutTurnIdentity(beforeRetries),
-    );
+    expect(withoutTurnIdentity(events)).toEqual(withoutTurnIdentity(beforeRetries));
     expect(debug).toHaveBeenCalledTimes(6);
     expect(debug).toHaveBeenCalledWith(expect.any(String), fallback);
 
@@ -832,12 +744,8 @@ describe("codex live turn sequence", () => {
       resume: true,
       providerAccountId: "default",
     });
-    expect(parse().some((message) => message.method === "thread/resume")).toBe(
-      true,
-    );
-    expect(parse().some((message) => message.method === "thread/start")).toBe(
-      false,
-    );
+    expect(parse().some((message) => message.method === "thread/resume")).toBe(true);
+    expect(parse().some((message) => message.method === "thread/start")).toBe(false);
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
   });
@@ -848,12 +756,8 @@ describe("codex live turn sequence", () => {
       providerAccountId: "account-work",
       expectResume: false,
     });
-    expect(parse().some((message) => message.method === "thread/start")).toBe(
-      true,
-    );
-    expect(parse().some((message) => message.method === "thread/resume")).toBe(
-      false,
-    );
+    expect(parse().some((message) => message.method === "thread/start")).toBe(true);
+    expect(parse().some((message) => message.method === "thread/resume")).toBe(false);
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
   });
@@ -865,8 +769,7 @@ describe("codex live turn sequence", () => {
       error: { message: "Reconnecting... 5/5" },
       willRetry: true,
     });
-    const message =
-      "Response stream disconnected after too many failed attempts";
+    const message = "Response stream disconnected after too many failed attempts";
     notify("error", { error: { message }, willRetry: false });
     expect(events).toContainEqual({ type: "session.error", message });
     notify("turn/completed", {
@@ -880,9 +783,7 @@ describe("codex live turn sequence", () => {
     expect(session.blocks).toContainEqual(
       expect.objectContaining({ role: "system", text: message }),
     );
-    expect(
-      session.blocks.some((block) => block.text.includes("Reconnecting")),
-    ).toBe(false);
+    expect(session.blocks.some((block) => block.text.includes("Reconnecting"))).toBe(false);
   });
 
   it.each([false, true])(
@@ -929,9 +830,7 @@ describe("codex live turn sequence", () => {
       type: "message.delta",
       text: "Still working",
     });
-    expect(parse().some((message) => message.method === "turn/steer")).toBe(
-      false,
-    );
+    expect(parse().some((message) => message.method === "turn/steer")).toBe(false);
     respondCodexQuestion("codex-live", question.requestId, {
       kind: "answered",
       answers: { q1: ["Remote"] },
@@ -946,12 +845,8 @@ describe("codex live turn sequence", () => {
       expectedTurnId: "turn_1",
       input: [{ type: "text", text: "Which source?\nRemote" }],
     });
-    expect(
-      parse().filter((message) => message.method === "turn/steer"),
-    ).toHaveLength(1);
-    expect(events.some((event) => event.type === "question.resolved")).toBe(
-      false,
-    );
+    expect(parse().filter((message) => message.method === "turn/steer")).toHaveLength(1);
+    expect(events.some((event) => event.type === "question.resolved")).toBe(false);
     reply(steer.id as number, {});
     await waitFor(
       () => events.some((event) => event.type === "question.resolved"),
@@ -980,8 +875,7 @@ describe("codex live turn sequence", () => {
       }),
     );
     notifyAsyncQuestion("async_last");
-    const asked = () =>
-      events.filter((event) => event.type === "question.asked");
+    const asked = () => events.filter((event) => event.type === "question.asked");
     expect(asked()).toHaveLength(1);
     respondCodexQuestion("codex-live", asked()[0].requestId, {
       kind: "skipped",
@@ -992,24 +886,20 @@ describe("codex live turn sequence", () => {
       kind: "skipped",
     });
     await waitFor(() => asked().length === 3, "queued async question");
-    expect(
-      parse().find((message) => message.id === "legacy_question")?.result,
-    ).toEqual({ answers: {} });
+    expect(parse().find((message) => message.id === "legacy_question")?.result).toEqual({
+      answers: {},
+    });
     expect(asked()[2].callId).toBe("async_last");
     respondCodexQuestion("codex-live", asked()[2].requestId, {
       kind: "skipped",
     });
     await waitFor(
-      () =>
-        events.filter((event) => event.type === "question.resolved").length ===
-        3,
+      () => events.filter((event) => event.type === "question.resolved").length === 3,
       "question queue cleanup",
     );
     notifyAsyncQuestion("async_first");
     expect(asked()).toHaveLength(3);
-    expect(parse().some((message) => message.method === "turn/steer")).toBe(
-      false,
-    );
+    expect(parse().some((message) => message.method === "turn/steer")).toBe(false);
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
   });
@@ -1035,17 +925,13 @@ describe("codex live turn sequence", () => {
       () => events.some((event) => event.type === "status"),
       "failed async answer delivery",
     );
-    expect(events.some((event) => event.type === "question.resolved")).toBe(
-      false,
-    );
+    expect(events.some((event) => event.type === "question.resolved")).toBe(false);
     expect(events).toContainEqual({
       type: "status",
       text: "Could not send your answer to Codex: Try again",
     });
     respondCodexQuestion("codex-live", question.requestId, answer);
-    const retry = parse().filter(
-      (message) => message.method === "turn/steer",
-    )[1];
+    const retry = parse().filter((message) => message.method === "turn/steer")[1];
     expect(retry.params).toMatchObject({
       input: [{ type: "text", text: "Which source?\nAnother source" }],
     });
@@ -1058,32 +944,25 @@ describe("codex live turn sequence", () => {
     await turn;
   });
 
-  it.each([false, true])(
-    "optional async questions honor interaction=%s",
-    async (interact) => {
-      const { events, turn } = await startTurn("codex-live");
-      vi.useFakeTimers();
-      notifyAsyncQuestion("async_question");
-      const question = events.find((event) => event.type === "question.asked")!;
-      await vi.advanceTimersByTimeAsync(60_000);
-      if (interact) keepCodexQuestionOpen("codex-live", question.requestId);
-      await vi.advanceTimersByTimeAsync(120_000);
-      expect(events.some((event) => event.type === "question.resolved")).toBe(
-        !interact,
-      );
-      if (!interact)
-        expect(events).toContainEqual({
-          type: "question.resolved",
-          requestId: question.requestId,
-          decision: "skipped",
-        });
-      expect(parse().some((message) => message.method === "turn/steer")).toBe(
-        false,
-      );
-      notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
-      await turn;
-    },
-  );
+  it.each([false, true])("optional async questions honor interaction=%s", async (interact) => {
+    const { events, turn } = await startTurn("codex-live");
+    vi.useFakeTimers();
+    notifyAsyncQuestion("async_question");
+    const question = events.find((event) => event.type === "question.asked")!;
+    await vi.advanceTimersByTimeAsync(60_000);
+    if (interact) keepCodexQuestionOpen("codex-live", question.requestId);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(events.some((event) => event.type === "question.resolved")).toBe(!interact);
+    if (!interact)
+      expect(events).toContainEqual({
+        type: "question.resolved",
+        requestId: question.requestId,
+        decision: "skipped",
+      });
+    expect(parse().some((message) => message.method === "turn/steer")).toBe(false);
+    notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
+    await turn;
+  });
 
   it.each(["complete", "cancel", "stop"])(
     "clears async questions on %s without sending a stale answer",
@@ -1093,9 +972,7 @@ describe("codex live turn sequence", () => {
       const question = events.find((event) => event.type === "question.asked")!;
       if (action === "cancel") {
         const cancel = cancelCodexTurn("codex-live");
-        const interrupt = parse().find(
-          (message) => message.method === "turn/interrupt",
-        )!;
+        const interrupt = parse().find((message) => message.method === "turn/interrupt")!;
         reply(interrupt.id as number, {});
         await cancel;
       } else if (action === "stop") await stopCodexSession("codex-live");
@@ -1117,9 +994,7 @@ describe("codex live turn sequence", () => {
         requestId: question.requestId,
         decision: "cancelled",
       });
-      expect(parse().some((message) => message.method === "turn/steer")).toBe(
-        false,
-      );
+      expect(parse().some((message) => message.method === "turn/steer")).toBe(false);
     },
   );
 
@@ -1136,14 +1011,10 @@ describe("codex live turn sequence", () => {
     async (intent) => {
       const now = vi.spyOn(Date, "now").mockReturnValue(1_789_000_000_789);
       const { events, turn } = await startTurn("codex-live", { intent });
-      expect(
-        parse().find((m) => m.method === "initialize")?.params,
-      ).toMatchObject({
+      expect(parse().find((m) => m.method === "initialize")?.params).toMatchObject({
         capabilities: { experimentalApi: true },
       });
-      expect(
-        parse().find((m) => m.method === "turn/start")?.params,
-      ).toMatchObject({
+      expect(parse().find((m) => m.method === "turn/start")?.params).toMatchObject({
         collaborationMode: { mode: intent === "plan" ? "plan" : "default" },
       });
       onLine!(
@@ -1152,16 +1023,11 @@ describe("codex live turn sequence", () => {
           method: "item/tool/requestUserInput",
           params: {
             itemId: "q1",
-            questions: [
-              { id: "choice", header: "Source", question: "Which source?" },
-            ],
+            questions: [{ id: "choice", header: "Source", question: "Which source?" }],
           },
         }),
       );
-      await waitFor(
-        () => events.some((e) => e.type === "question.asked"),
-        "question",
-      );
+      await waitFor(() => events.some((e) => e.type === "question.asked"), "question");
       const beforeClock = [...events];
       for (const [id, millis] of [
         [91, 1_789_000_000_789],
@@ -1175,10 +1041,7 @@ describe("codex live turn sequence", () => {
             params: { threadId: "thr_1" },
           }),
         );
-        await waitFor(
-          () => parse().some((m) => m.id === id),
-          "external clock reply",
-        );
+        await waitFor(() => parse().some((m) => m.id === id), "external clock reply");
         expect(parse().find((m) => m.id === id)).toEqual({
           id,
           result: { currentTimeAt: Math.floor(millis / 1000) },
@@ -1191,42 +1054,34 @@ describe("codex live turn sequence", () => {
     },
   );
 
-  it.each([false, true])(
-    "routes full-access escalation after resume=%s",
-    async (resume) => {
-      const { events, turn } = await startTurn("codex-live", {
-        runtimeMode: "full-access",
-        resume,
+  it.each([false, true])("routes full-access escalation after resume=%s", async (resume) => {
+    const { events, turn } = await startTurn("codex-live", {
+      runtimeMode: "full-access",
+      resume,
+    });
+    for (const message of parse().filter((m) =>
+      ["thread/start", "thread/resume", "turn/start"].includes(String(m.method)),
+    )) {
+      expect(message.params).toMatchObject({
+        approvalPolicy: "on-request",
+        approvalsReviewer: "user",
       });
-      for (const message of parse().filter((m) =>
-        ["thread/start", "thread/resume", "turn/start"].includes(
-          String(m.method),
-        ),
-      )) {
-        expect(message.params).toMatchObject({
-          approvalPolicy: "on-request",
-          approvalsReviewer: "user",
-        });
-      }
-      onLine!(
-        JSON.stringify({
-          id: 91,
-          method: "item/commandExecution/requestApproval",
-          params: { itemId: "read_1", command: "git status --short" },
-        }),
-      );
-      await waitFor(
-        () => parse().some((m) => m.id === 91),
-        "full-access response",
-      );
-      expect(parse().find((m) => m.id === 91)?.result).toEqual({
-        decision: "accept",
-      });
-      expect(events.some((e) => e.type === "approval.requested")).toBe(false);
-      notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
-      await turn;
-    },
-  );
+    }
+    onLine!(
+      JSON.stringify({
+        id: 91,
+        method: "item/commandExecution/requestApproval",
+        params: { itemId: "read_1", command: "git status --short" },
+      }),
+    );
+    await waitFor(() => parse().some((m) => m.id === 91), "full-access response");
+    expect(parse().find((m) => m.id === 91)?.result).toEqual({
+      decision: "accept",
+    });
+    expect(events.some((e) => e.type === "approval.requested")).toBe(false);
+    notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
+    await turn;
+  });
 
   it("still waits for an explicit command decision in supervised mode", async () => {
     const { events, turn } = await startTurn("codex-live");
@@ -1237,14 +1092,10 @@ describe("codex live turn sequence", () => {
         params: { itemId: "cmd_1", command: "git status --short" },
       }),
     );
-    await waitFor(
-      () => events.some((e) => e.type === "approval.requested"),
-      "approval UI",
-    );
+    await waitFor(() => events.some((e) => e.type === "approval.requested"), "approval UI");
     expect(parse().some((m) => m.id === 91)).toBe(false);
     const request = events.find((e) => e.type === "approval.requested")!;
-    if (request.type !== "approval.requested")
-      throw new Error("missing approval");
+    if (request.type !== "approval.requested") throw new Error("missing approval");
     respondCodexApproval("codex-live", request.requestId, "deny");
     await waitFor(() => parse().some((m) => m.id === 91), "denial");
     expect(parse().find((m) => m.id === 91)?.result).toEqual({
@@ -1272,9 +1123,7 @@ describe("codex live turn sequence", () => {
           },
         }),
       );
-      const approval = events.find(
-        (event) => event.type === "approval.requested",
-      )!;
+      const approval = events.find((event) => event.type === "approval.requested")!;
       expect(approval).toMatchObject({ callId: "child_read" });
       const before = [...events];
       notify("turn/started", {
@@ -1302,9 +1151,7 @@ describe("codex live turn sequence", () => {
         () => parse().some((message) => message.id === "child_approval"),
         "child decision",
       );
-      expect(
-        parse().find((message) => message.id === "child_approval")?.result,
-      ).toEqual({
+      expect(parse().find((message) => message.id === "child_approval")?.result).toEqual({
         decision: decision === "allow" ? "accept" : "decline",
       });
       notify("turn/completed", {
@@ -1328,17 +1175,13 @@ describe("codex live turn sequence", () => {
         },
       }),
     );
-    const approval = events.find(
-      (event) => event.type === "approval.requested",
-    )!;
+    const approval = events.find((event) => event.type === "approval.requested")!;
     notify("serverRequest/resolved", {
       threadId: "thr_1",
       requestId: "child_approval",
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(events.some((event) => event.type === "approval.resolved")).toBe(
-      false,
-    );
+    expect(events.some((event) => event.type === "approval.resolved")).toBe(false);
     notify("serverRequest/resolved", {
       threadId: "thr_child",
       requestId: "child_approval",
@@ -1352,9 +1195,7 @@ describe("codex live turn sequence", () => {
       requestId: approval.requestId,
       decision: "cancelled",
     });
-    expect(parse().some((message) => message.id === "child_approval")).toBe(
-      false,
-    );
+    expect(parse().some((message) => message.id === "child_approval")).toBe(false);
     notify("turn/completed", {
       threadId: "thr_1",
       turn: { id: "turn_1", status: "completed" },
@@ -1379,20 +1220,14 @@ describe("codex live turn sequence", () => {
           },
         }),
       );
-      const approval = events.find(
-        (event) => event.type === "approval.requested",
-      )!;
+      const approval = events.find((event) => event.type === "approval.requested")!;
       respondCodexApproval("codex-live", approval.requestId, decision);
       await waitFor(
         () => parse().some((message) => message.id === "child_permissions"),
         "filesystem permission response",
       );
-      expect(
-        parse().find((message) => message.id === "child_permissions")?.result,
-      ).toEqual(
-        decision === "allow"
-          ? { scope: "turn", permissions }
-          : { permissions: {} },
+      expect(parse().find((message) => message.id === "child_permissions")?.result).toEqual(
+        decision === "allow" ? { scope: "turn", permissions } : { permissions: {} },
       );
       notify("turn/completed", {
         threadId: "thr_1",
@@ -1421,14 +1256,10 @@ describe("codex live turn sequence", () => {
       requestId: "child_a",
     });
     await waitFor(
-      () =>
-        events.filter((event) => event.type === "question.asked").length === 2,
+      () => events.filter((event) => event.type === "question.asked").length === 2,
       "second child question",
     );
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("codex", "/repo"),
-    );
+    const session = events.reduce(applyHarnessEvent, newSession("codex", "/repo"));
     expect(session.pendingQuestion?.questions[0].prompt).toBe("child_b");
     expect(parse().some((message) => message.id === "child_a")).toBe(false);
     respondCodexQuestion("codex-live", session.pendingQuestion!.requestId, {
@@ -1458,9 +1289,7 @@ describe("codex live turn sequence", () => {
         },
       }),
     );
-    const approval = events.find(
-      (event) => event.type === "approval.requested",
-    )!;
+    const approval = events.find((event) => event.type === "approval.requested")!;
     let outcome: unknown;
     void turn.catch((error) => {
       outcome = error;
@@ -1504,22 +1333,15 @@ describe("codex live turn sequence", () => {
           },
         }),
       );
-      await waitFor(
-        () => events.some((e) => e.type === "question.asked"),
-        "question UI",
-      );
+      await waitFor(() => events.some((e) => e.type === "question.asked"), "question UI");
       expect(parse().some((m) => m.id === "question_rpc")).toBe(false);
       const request = events.find((e) => e.type === "question.asked")!;
-      if (request.type !== "question.asked")
-        throw new Error("missing question");
+      if (request.type !== "question.asked") throw new Error("missing question");
       respondCodexQuestion("codex-live", request.requestId, {
         kind: "answered",
         answers: { permission: ["Decline"] },
       });
-      await waitFor(
-        () => parse().some((m) => m.id === "question_rpc"),
-        "question response",
-      );
+      await waitFor(() => parse().some((m) => m.id === "question_rpc"), "question response");
       expect(parse().find((m) => m.id === "question_rpc")?.result).toEqual({
         answers: { permission: { answers: ["Decline"] } },
       });
@@ -1555,13 +1377,9 @@ describe("codex live turn sequence", () => {
           },
         }),
       );
-      await waitFor(
-        () => events.some((e) => e.type === "question.asked"),
-        "question UI",
-      );
+      await waitFor(() => events.some((e) => e.type === "question.asked"), "question UI");
       const request = events.find((e) => e.type === "question.asked")!;
-      if (request.type !== "question.asked")
-        throw new Error("missing question");
+      if (request.type !== "question.asked") throw new Error("missing question");
       if (action === "skip")
         respondCodexQuestion("codex-live", request.requestId, {
           kind: "skipped",
@@ -1575,20 +1393,11 @@ describe("codex live turn sequence", () => {
       if (action === "stop") await stopCodexSession("codex-live");
       if (action === "cancel") {
         const cancelled = cancelCodexTurn("codex-live");
-        await waitFor(
-          () => parse().some((m) => m.method === "turn/interrupt"),
-          "interrupt",
-        );
-        reply(
-          parse().find((m) => m.method === "turn/interrupt")!.id as number,
-          {},
-        );
+        await waitFor(() => parse().some((m) => m.method === "turn/interrupt"), "interrupt");
+        reply(parse().find((m) => m.method === "turn/interrupt")!.id as number, {});
         await cancelled;
       }
-      await waitFor(
-        () => events.some((e) => e.type === "question.resolved"),
-        "question cleanup",
-      );
+      await waitFor(() => events.some((e) => e.type === "question.resolved"), "question cleanup");
       expect(events).toContainEqual({
         type: "question.resolved",
         requestId: request.requestId,
@@ -1606,9 +1415,7 @@ describe("codex live turn sequence", () => {
       });
       notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
       await turn;
-      expect(parse().filter((m) => m.id === 91)).toHaveLength(
-        action === "skip" ? 1 : 0,
-      );
+      expect(parse().filter((m) => m.id === 91)).toHaveLength(action === "skip" ? 1 : 0);
     },
   );
 
@@ -1630,10 +1437,7 @@ describe("codex live turn sequence", () => {
         },
       }),
     );
-    await waitFor(
-      () => parse().some((m) => m.id === 91),
-      "unsupported secret response",
-    );
+    await waitFor(() => parse().some((m) => m.id === 91), "unsupported secret response");
     expect(events.some((e) => e.type === "question.asked")).toBe(false);
     expect(events).toContainEqual({
       type: "status",
@@ -1776,14 +1580,9 @@ describe("codex live turn sequence", () => {
       () => events.some((event) => event.type === "approval.requested"),
       "plan MCP approval UI",
     );
-    const approval = events.find(
-      (event) => event.type === "approval.requested",
-    )!;
+    const approval = events.find((event) => event.type === "approval.requested")!;
     respondCodexApproval("codex-live", approval.requestId, "allow");
-    await waitFor(
-      () => parse().some((message) => message.id === 91),
-      "MCP response",
-    );
+    await waitFor(() => parse().some((message) => message.id === 91), "MCP response");
     expect(parse().find((message) => message.id === 91)?.result).toEqual({
       action: "accept",
       content: { approved: true },
@@ -1805,16 +1604,12 @@ describe("codex live turn sequence", () => {
           params: {
             isBlocking,
             autoResolutionMs: 1,
-            questions: [
-              { id: "q", question: "Choose a source", options: null },
-            ],
+            questions: [{ id: "q", question: "Choose a source", options: null }],
           },
         }),
       );
       const question = events.find((event) => event.type === "question.asked")!;
-      expect(question.autoResolveAt).toBe(
-        isBlocking === false ? Date.now() + 120_000 : undefined,
-      );
+      expect(question.autoResolveAt).toBe(isBlocking === false ? Date.now() + 120_000 : undefined);
       await vi.advanceTimersByTimeAsync(119_999);
       expect(parse().some((m) => m.id === 91)).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
@@ -1885,9 +1680,7 @@ describe("codex live turn sequence", () => {
           },
         }),
       );
-    expect(
-      events.filter((event) => event.type === "question.asked"),
-    ).toHaveLength(1);
+    expect(events.filter((event) => event.type === "question.asked")).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(parse().filter((m) => m.id === 91)).toHaveLength(1);
     expect(parse().some((m) => m.id === 92)).toBe(false);
@@ -1897,10 +1690,8 @@ describe("codex live turn sequence", () => {
     await vi.advanceTimersByTimeAsync(120_000);
     expect(parse().filter((m) => m.id === 92)).toHaveLength(1);
     expect(
-      events.reduce(
-        applyHarnessEvent,
-        newSession("codex", "/repo", "codex:gpt-5.4", "supervised"),
-      ).pendingQuestion,
+      events.reduce(applyHarnessEvent, newSession("codex", "/repo", "codex:gpt-5.4", "supervised"))
+        .pendingQuestion,
     ).toBeUndefined();
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
@@ -1917,9 +1708,7 @@ describe("codex live turn sequence", () => {
           method: "item/tool/requestUserInput",
           params: {
             isBlocking: false,
-            questions: [
-              { id: "q", question: "Choose a source", options: null },
-            ],
+            questions: [{ id: "q", question: "Choose a source", options: null }],
           },
         }),
       );
@@ -1944,12 +1733,8 @@ describe("codex live turn sequence", () => {
         custom: { q: "too late" },
       });
       await vi.advanceTimersByTimeAsync(0);
-      expect(parse().filter((m) => m.id === 91)).toHaveLength(
-        action === "answer" ? 1 : 0,
-      );
-      expect(
-        events.filter((event) => event.type === "question.resolved"),
-      ).toHaveLength(1);
+      expect(parse().filter((m) => m.id === 91)).toHaveLength(action === "answer" ? 1 : 0);
+      expect(events.filter((event) => event.type === "question.resolved")).toHaveLength(1);
       notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
       await turn;
     },
@@ -1990,9 +1775,7 @@ describe("codex live turn sequence", () => {
       type: "status",
       text: expect.stringContaining("does not support yet"),
     });
-    onLine!(
-      JSON.stringify({ id: 92, method: "future/requestApproval", params: {} }),
-    );
+    onLine!(JSON.stringify({ id: 92, method: "future/requestApproval", params: {} }));
     await waitFor(() => parse().some((m) => m.id === 92), "protocol error");
     expect(parse().find((m) => m.id === 92)?.error).toMatchObject({
       code: -32601,
@@ -2030,10 +1813,7 @@ describe("codex live turn sequence", () => {
     await Promise.resolve();
     expect(events.some((e) => e.type === "approval.resolved")).toBe(false);
     notify("serverRequest/resolved", { threadId: "thr_1", requestId: 91 });
-    await waitFor(
-      () => events.some((e) => e.type === "approval.resolved"),
-      "approval cleanup",
-    );
+    await waitFor(() => events.some((e) => e.type === "approval.resolved"), "approval cleanup");
     expect(events).toContainEqual({
       type: "approval.resolved",
       requestId: request.requestId,
@@ -2068,14 +1848,9 @@ describe("codex live turn sequence", () => {
       "current turn approval",
     );
     expect(parse().some((m) => m.id === 91)).toBe(false);
-    const request = events.find(
-      (event) => event.type === "approval.requested",
-    )!;
+    const request = events.find((event) => event.type === "approval.requested")!;
     respondCodexApproval("codex-live", request.requestId, "deny");
-    await waitFor(
-      () => parse().some((m) => m.id === 91),
-      "current turn decision",
-    );
+    await waitFor(() => parse().some((m) => m.id === 91), "current turn decision");
     expect(parse().find((m) => m.id === 91)?.result).toEqual({
       decision: "decline",
     });
@@ -2100,10 +1875,7 @@ describe("codex live turn sequence", () => {
         params: { itemId: "cmd2", command: "git status" },
       }),
     );
-    await waitFor(
-      () => parse().some((m) => m.id === 92),
-      "queued turn approval",
-    );
+    await waitFor(() => parse().some((m) => m.id === 92), "queued turn approval");
     expect(parse().find((m) => m.id === 92)?.result).toEqual({
       decision: "accept",
     });
@@ -2154,9 +1926,7 @@ describe("codex live turn sequence", () => {
       runtimeMode: "auto",
       intent: "plan",
     });
-    const turnStart = parse().find(
-      (message) => message.method === "turn/start",
-    );
+    const turnStart = parse().find((message) => message.method === "turn/start");
     expect(turnStart?.params).toMatchObject({
       approvalPolicy: "never",
       sandboxPolicy: { type: "readOnly" },
@@ -2170,14 +1940,9 @@ describe("codex live turn sequence", () => {
         params: { itemId: "cmd_1", command: "git status --short" },
       }),
     );
-    await waitFor(
-      () => parse().some((message) => message.id === 91),
-      "silent plan denial",
-    );
+    await waitFor(() => parse().some((message) => message.id === 91), "silent plan denial");
 
-    expect(events.some((event) => event.type === "approval.requested")).toBe(
-      false,
-    );
+    expect(events.some((event) => event.type === "approval.requested")).toBe(false);
     expect(parse().find((message) => message.id === 91)?.result).toEqual({
       decision: "decline",
     });
@@ -2204,13 +1969,10 @@ describe("codex live turn sequence", () => {
       onEvent: () => undefined,
     });
     await waitFor(
-      () =>
-        parse().some((message) => message.method === "thread/compact/start"),
+      () => parse().some((message) => message.method === "thread/compact/start"),
       "thread/compact/start",
     );
-    const request = parse().find(
-      (message) => message.method === "thread/compact/start",
-    )!;
+    const request = parse().find((message) => message.method === "thread/compact/start")!;
     expect(request.params).toEqual({ threadId: "thr_1" });
     reply(request.id as number, {});
 
@@ -2250,9 +2012,7 @@ describe("codex live turn sequence", () => {
       () => parse().some((message) => message.method === "thread/turns/list"),
       "thread/turns/list",
     );
-    const list = parse().find(
-      (message) => message.method === "thread/turns/list",
-    )!;
+    const list = parse().find((message) => message.method === "thread/turns/list")!;
     expect(list.params).toEqual({
       threadId: "thr_1",
       limit: 100,
@@ -2275,9 +2035,7 @@ describe("codex live turn sequence", () => {
       () => parse().some((message) => message.method === "thread/revert"),
       "thread/revert",
     );
-    const request = parse().find(
-      (message) => message.method === "thread/revert",
-    )!;
+    const request = parse().find((message) => message.method === "thread/revert")!;
     expect(request.params).toEqual({
       threadId: "thr_1",
       beforeTurnId: "turn_1",
@@ -2305,12 +2063,8 @@ describe("codex live turn sequence", () => {
       () => parse().some((message) => message.method === "thread/revert"),
       "thread/revert",
     );
-    expect(
-      parse().some((message) => message.method === "thread/turns/list"),
-    ).toBe(false);
-    const request = parse().find(
-      (message) => message.method === "thread/revert",
-    )!;
+    expect(parse().some((message) => message.method === "thread/turns/list")).toBe(false);
+    const request = parse().find((message) => message.method === "thread/revert")!;
     expect(request.params).toEqual({
       threadId: "thr_1",
       beforeTurnId: "turn_exact",
@@ -2338,9 +2092,7 @@ describe("codex live turn sequence", () => {
       () => parse().some((message) => message.method === "thread/turns/list"),
       "thread/turns/list",
     );
-    const list = parse().find(
-      (message) => message.method === "thread/turns/list",
-    )!;
+    const list = parse().find((message) => message.method === "thread/turns/list")!;
     reply(list.id as number, {
       data: [
         {
@@ -2349,12 +2101,8 @@ describe("codex live turn sequence", () => {
         },
       ],
     });
-    await expect(rollback).rejects.toThrow(
-      "Codex did not expose a user turn id to edit",
-    );
-    expect(parse().some((message) => message.method === "thread/revert")).toBe(
-      false,
-    );
+    await expect(rollback).rejects.toThrow("Codex did not expose a user turn id to edit");
+    expect(parse().some((message) => message.method === "thread/revert")).toBe(false);
   });
 });
 
@@ -2528,14 +2276,8 @@ describe("codex subagents", () => {
     await turn;
 
     const rows = events.filter(
-      (
-        event,
-      ): event is Extract<
-        HarnessEvent,
-        { type: "tool.started" | "tool.updated" }
-      > =>
-        (event.type === "tool.started" || event.type === "tool.updated") &&
-        event.kind === "agent",
+      (event): event is Extract<HarnessEvent, { type: "tool.started" | "tool.updated" }> =>
+        (event.type === "tool.started" || event.type === "tool.updated") && event.kind === "agent",
     );
     // One row, however many times its state is reported.
     expect([...new Set(rows.map((row) => row.callId))]).toEqual(["collab_1"]);
@@ -2569,9 +2311,7 @@ describe("codex subagents", () => {
     expect(
       events.some(
         (event) =>
-          event.type === "tool.updated" &&
-          event.callId === "sa_1" &&
-          event.status === "failed",
+          event.type === "tool.updated" && event.callId === "sa_1" && event.status === "failed",
       ),
     ).toBe(true);
   });
@@ -2596,9 +2336,7 @@ describe("codex subagents", () => {
       (event): event is Extract<HarnessEvent, { type: "tool.updated" }> =>
         event.type === "tool.updated" && event.callId === "collab_1",
     );
-    expect(beforeWait.every((event) => event.status === "in_progress")).toBe(
-      true,
-    );
+    expect(beforeWait.every((event) => event.status === "in_progress")).toBe(true);
 
     // Waiting on the agent is where Codex reports what became of it.
     notify("item/completed", {
@@ -2676,9 +2414,7 @@ describe("codex subagents", () => {
 
     expect(
       events.some(
-        (event) =>
-          event.type === "message.delta" &&
-          event.text.includes("Child talking."),
+        (event) => event.type === "message.delta" && event.text.includes("Child talking."),
       ),
     ).toBe(false);
   });

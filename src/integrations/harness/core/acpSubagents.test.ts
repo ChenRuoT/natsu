@@ -59,9 +59,7 @@ describe.each([
       sessionUpdate: "agent_message_chunk",
       content: { type: "text", text: "Parent answer" },
     });
-    const block = session.blocks.find(
-      (entry) => entry.tool?.callId === "spawn",
-    )!;
+    const block = session.blocks.find((entry) => entry.tool?.callId === "spawn")!;
     expect(block.tool?.kind).toBe("agent");
     expect(block.agentRun?.model).toBe("review-model");
     expect(block.text).toBe("Check auth");
@@ -69,13 +67,9 @@ describe.each([
     expect(block.agentRun?.steps[0].text).toBe("Checking auth.");
     expect(block.agentRun?.steps[1].status).toBe("completed");
     expect(
-      session.blocks
-        .filter((entry) => entry.role === "assistant")
-        .map((entry) => entry.text),
+      session.blocks.filter((entry) => entry.role === "assistant").map((entry) => entry.text),
     ).toEqual(["Parent answer"]);
-    expect(session.blocks.some((entry) => entry.tool?.callId === "read")).toBe(
-      false,
-    );
+    expect(session.blocks.some((entry) => entry.tool?.callId === "read")).toBe(false);
   });
 
   it("keeps a failed child tool's output on its step, where it can be read", () => {
@@ -111,8 +105,7 @@ describe.each([
       content: [{ type: "text", text: "File missing" }],
     });
     const steps =
-      session.blocks.find((entry) => entry.tool?.callId === "spawn")?.agentRun
-        ?.steps ?? [];
+      session.blocks.find((entry) => entry.tool?.callId === "spawn")?.agentRun?.steps ?? [];
     expect(steps).toHaveLength(1);
     expect(steps[0]).toMatchObject({
       status: "failed",
@@ -153,8 +146,7 @@ describe.each([
       content: [{ type: "text", text: "export function auth() {}" }],
     });
     const steps =
-      session.blocks.find((entry) => entry.tool?.callId === "spawn")?.agentRun
-        ?.steps ?? [];
+      session.blocks.find((entry) => entry.tool?.callId === "spawn")?.agentRun?.steps ?? [];
     expect(steps).toHaveLength(1);
     expect(steps[0].status).toBe("completed");
     expect(steps[0]).not.toHaveProperty("detail");
@@ -165,16 +157,13 @@ describe("ACP child routing", () => {
   it("buffers children until the matching row exists, even with simultaneous spawns", () => {
     const router = new AcpSubagents();
     const child = (id: string, text: string): HarnessEvent[] =>
-      router.route(
-        { update: { _meta: { cursor: { parentToolCallId: id } } } },
-        [{ type: "message.delta", text }],
-      );
+      router.route({ update: { _meta: { cursor: { parentToolCallId: id } } } }, [
+        { type: "message.delta", text },
+      ]);
     expect(child("b", "Second child")).toEqual([]);
     expect(child("a", "First child")).toEqual([]);
     const start = (callId: string) =>
-      router.route({}, [
-        { type: "tool.updated", callId, kind: "agent", title: callId },
-      ]);
+      router.route({}, [{ type: "tool.updated", callId, kind: "agent", title: callId }]);
     expect(start("a")).toEqual([
       expect.objectContaining({ callId: "a", type: "tool.updated" }),
       expect.objectContaining({
@@ -188,17 +177,13 @@ describe("ACP child routing", () => {
 
   it("keeps nested work on its ancestor and suppresses child context and completion", () => {
     const router = new AcpSubagents();
-    router.route({}, [
-      { type: "tool.started", callId: "root", title: "Explore", kind: "agent" },
-    ]);
+    router.route({}, [{ type: "tool.started", callId: "root", title: "Explore", kind: "agent" }]);
     router.route({ parentToolCallId: "root" }, [
       { type: "tool.started", callId: "nested", title: "Task", kind: "agent" },
     ]);
     const params = { parentToolCallId: "nested" };
     expect(
-      router.route(params, [
-        { type: "message.delta", text: "Nested answer" },
-      ])[0],
+      router.route(params, [{ type: "message.delta", text: "Nested answer" }])[0],
     ).toMatchObject({ type: "agent.step", callId: "root" });
     expect(
       router.route(params, [
@@ -215,18 +200,12 @@ describe("ACP child routing", () => {
     const params = {
       update: { sessionUpdate: "agent_message", parentToolCallId: "a" },
     };
-    const first = router.route(params, [
-      { type: "message.delta", text: "Hello" },
-    ])[0];
-    const repeated = router.route(params, [
-      { type: "message.delta", text: "Hello again" },
-    ])[0];
+    const first = router.route(params, [{ type: "message.delta", text: "Hello" }])[0];
+    const repeated = router.route(params, [{ type: "message.delta", text: "Hello again" }])[0];
     expect(repeated).toMatchObject({ ...first, text: "Hello again" });
-    router.route(params, [
-      { type: "tool.started", callId: "t", title: "Read" },
-    ]);
-    expect(
-      router.route(params, [{ type: "message.delta", text: "Done" }])[0],
-    ).not.toMatchObject({ stepId: (first as { stepId: string }).stepId });
+    router.route(params, [{ type: "tool.started", callId: "t", title: "Read" }]);
+    expect(router.route(params, [{ type: "message.delta", text: "Done" }])[0]).not.toMatchObject({
+      stepId: (first as { stepId: string }).stepId,
+    });
   });
 });

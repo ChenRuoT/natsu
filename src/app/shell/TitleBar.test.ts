@@ -46,8 +46,7 @@ describe("tabCopy", () => {
     expect(focusedSession).toEqual({
       headline: "Add custom project logos",
       meta: "opencodeAdapter.ts",
-      tooltip:
-        "agent-terminal · Add custom project logos · opencodeAdapter.ts",
+      tooltip: "agent-terminal · Add custom project logos · opencodeAdapter.ts",
     });
 
     const focusedFile = tabCopy(
@@ -61,8 +60,7 @@ describe("tabCopy", () => {
     expect(focusedFile).toEqual({
       headline: "opencodeAdapter.ts",
       meta: "Add custom project logos",
-      tooltip:
-        "agent-terminal · Add custom project logos · opencodeAdapter.ts",
+      tooltip: "agent-terminal · Add custom project logos · opencodeAdapter.ts",
     });
   });
 
@@ -140,28 +138,16 @@ describe("titleTabsCanCloseAll", () => {
 
   it("closes whenever more than one tab is open", () => {
     expect(
-      titleTabsCanCloseAll([
-        tab({ id: "a", blank: true }),
-        tab({ id: "b", blank: true }),
-      ]),
+      titleTabsCanCloseAll([tab({ id: "a", blank: true }), tab({ id: "b", blank: true })]),
     ).toBe(true);
   });
 });
 
 describe("titleTabContextCloseIds", () => {
-  const tabs = [
-    tab({ id: "a" }),
-    tab({ id: "b" }),
-    tab({ id: "c" }),
-    tab({ id: "d" }),
-  ];
+  const tabs = [tab({ id: "a" }), tab({ id: "b" }), tab({ id: "c" }), tab({ id: "d" })];
 
   it("finds every tab except the context tab", () => {
-    expect(titleTabContextCloseIds(tabs, "b", "others")).toEqual([
-      "a",
-      "c",
-      "d",
-    ]);
+    expect(titleTabContextCloseIds(tabs, "b", "others")).toEqual(["a", "c", "d"]);
   });
 
   it("finds tabs on either side in visual order", () => {

@@ -1,8 +1,4 @@
-import {
-  translate,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { translate, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 import {
   githubReviewStateLabel,
   type GithubWorkItemComment,
@@ -10,8 +6,7 @@ import {
 } from "./githubTasks";
 import type { LinkedSessionUpdate } from "./linkedSessionUpdates";
 
-export type LinkedWorkItemActivityKind =
-  "comment" | "review" | "review_comment" | "commit";
+export type LinkedWorkItemActivityKind = "comment" | "review" | "review_comment" | "commit";
 
 export type LinkedWorkItemActivityEntry = {
   id: string;
@@ -28,8 +23,7 @@ export type LinkedWorkItemActivityCounts = {
   commits: number;
 };
 
-export type LinkedWorkItemTerminalState =
-  "issue_closed" | "pr_merged" | "pr_closed";
+export type LinkedWorkItemTerminalState = "issue_closed" | "pr_merged" | "pr_closed";
 
 /** In-memory, one-shot context shown when an updated linked session is opened. */
 export type LinkedWorkItemUpdateCard = {
@@ -86,13 +80,8 @@ function after(timestamp: string, since: number): boolean {
   return Number.isFinite(value) && value > since;
 }
 
-function flattenComments(
-  comments: readonly GithubWorkItemComment[],
-): GithubWorkItemComment[] {
-  return comments.flatMap((comment) => [
-    comment,
-    ...flattenComments(comment.replies ?? []),
-  ]);
+function flattenComments(comments: readonly GithubWorkItemComment[]): GithubWorkItemComment[] {
+  return comments.flatMap((comment) => [comment, ...flattenComments(comment.replies ?? [])]);
 }
 
 export function completeLinkedWorkItemUpdateCard(
@@ -133,9 +122,7 @@ export function completeLinkedWorkItemUpdateCard(
       createdAt: commit.committedDate,
       url: commit.url,
     })),
-  ].sort(
-    (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),
-  );
+  ].sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
 
   return {
     ...card,
@@ -171,12 +158,7 @@ export function linkedWorkItemTerminalState(
 /** Prompts sent to an agent stay English, so English is the default. */
 const englishT: TFunction = (key, params) => translate("en", key, params);
 
-function countLabel(
-  t: TFunction,
-  count: number,
-  one: MessageKey,
-  other: MessageKey,
-): string {
+function countLabel(t: TFunction, count: number, one: MessageKey, other: MessageKey): string {
   return t(count === 1 ? one : other, { count });
 }
 
@@ -217,9 +199,7 @@ export function linkedWorkItemUpdateSummary(
   return t("inbox.linkedActivity.changed");
 }
 
-export function linkedWorkItemActivityPrompt(
-  card: LinkedWorkItemUpdateCard,
-): string {
+export function linkedWorkItemActivityPrompt(card: LinkedWorkItemUpdateCard): string {
   const kind = card.kind === "pr" ? "pull request" : "issue";
   const latest = card.entries[0];
   const instruction =
@@ -230,14 +210,11 @@ export function linkedWorkItemActivityPrompt(
         : "Review the latest update and continue the work where needed.";
   const details = card.entries.slice(0, 12).map((entry) => {
     const actor = entry.author ? ` by @${entry.author}` : "";
-    const type =
-      entry.kind === "review_comment" ? "review comment" : entry.kind;
+    const type = entry.kind === "review_comment" ? "review comment" : entry.kind;
     return `- ${type}${actor}: ${entry.text || "No message"}`;
   });
   if (details.length === 0) {
-    details.push(
-      `- ${linkedWorkItemUpdateSummary(card)}; current state: ${card.state}`,
-    );
+    details.push(`- ${linkedWorkItemUpdateSummary(card)}; current state: ${card.state}`);
   }
   const context = [
     instruction,

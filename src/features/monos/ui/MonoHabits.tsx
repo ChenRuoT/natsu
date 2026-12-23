@@ -22,13 +22,8 @@ import { Empty, Section } from "./monoPanelParts";
 const loadedHabits = new Map<string, Habit[]>();
 
 /** The Mono's habits, reloaded whenever its folder changes or a run ends. */
-export function useHabits(
-  monoId: string,
-  status: MonoState["status"],
-): Habit[] | undefined {
-  const [habits, setHabits] = useState<Habit[] | undefined>(() =>
-    loadedHabits.get(monoId),
-  );
+export function useHabits(monoId: string, status: MonoState["status"]): Habit[] | undefined {
+  const [habits, setHabits] = useState<Habit[] | undefined>(() => loadedHabits.get(monoId));
   const working = status === "working";
   useEffect(() => {
     let live = true;
@@ -63,11 +58,7 @@ export type HabitActions = {
 
 /** Edits to the Mono's habits from the panel, saved over what was read. */
 export function habitActions(monoId: string): HabitActions {
-  const change = (
-    id: string,
-    edit: (habit: Habit) => Habit | null,
-    then?: () => void,
-  ) =>
+  const change = (id: string, edit: (habit: Habit) => Habit | null, then?: () => void) =>
     void updateHabits(monoId, (list) => ({
       habits: list.flatMap((habit) => {
         if (habit.id !== id) return [habit];
@@ -79,8 +70,7 @@ export function habitActions(monoId: string): HabitActions {
       .then(then)
       .catch((error) => console.warn("Could not change the habit", error));
   return {
-    runNow: (id) =>
-      change(id, (habit) => ({ ...habit, runRequested: true }), checkHabitsNow),
+    runNow: (id) => change(id, (habit) => ({ ...habit, runRequested: true }), checkHabitsNow),
     toggle: (id) =>
       change(id, (habit) =>
         habit.enabled
@@ -142,8 +132,7 @@ export function HabitRow({
           <span className="truncate text-[11px] leading-4 text-content/40">
             {running ? (
               <>
-                {t("mono.habit.runningNow")} ·{" "}
-                <RunningFor since={runningSince} />
+                {t("mono.habit.runningNow")} · <RunningFor since={runningSince} />
               </>
             ) : starting ? (
               t("mono.habit.startingRow")
@@ -181,10 +170,7 @@ export function HabitRow({
             <Play className="size-3.5" strokeWidth={1.75} />
           )}
         </HabitButton>
-        <HabitButton
-          label={t("mono.habit.remove")}
-          onClick={() => actions.remove(habit.id)}
-        >
+        <HabitButton label={t("mono.habit.remove")} onClick={() => actions.remove(habit.id)}>
           <Trash2 className="size-3.5" strokeWidth={1.75} />
         </HabitButton>
       </span>
@@ -233,8 +219,7 @@ export function HabitsList({
   const now = useTodayTick();
   // Blank for the moment it loads, rather than a line the list replaces.
   if (!habits) return null;
-  if (habits.length === 0)
-    return <>{empty ?? <Empty>{t("mono.habit.noneYet")}</Empty>}</>;
+  if (habits.length === 0) return <>{empty ?? <Empty>{t("mono.habit.noneYet")}</Empty>}</>;
   // The day in three parts: what is still to come today, what already ran,
   // and the rest, soonest first with paused ones last.
   const today = habitsToday(habits, now);
@@ -243,18 +228,13 @@ export function HabitsList({
   const shown = new Set(today.map((item) => item.habit.id));
   const later = habits
     .filter((habit) => !shown.has(habit.id))
-    .sort(
-      (a, b) =>
-        Number(b.enabled) - Number(a.enabled) || a.nextRunAt - b.nextRunAt,
-    );
+    .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.nextRunAt - b.nextRunAt);
   const group = (title: string, items: Habit[]) =>
     items.length ? (
       <section aria-label={title} className="flex flex-col gap-1.5">
         <h4 className="px-2 text-[11px] font-medium uppercase tracking-wide text-content/40">
           {title}
-          <span className="ml-1.5 tabular-nums text-content/30">
-            {items.length}
-          </span>
+          <span className="ml-1.5 tabular-nums text-content/30">{items.length}</span>
         </h4>
         <ul className="flex flex-col gap-px">
           {items.map((habit) => (
@@ -278,10 +258,7 @@ export function HabitsList({
         t("mono.habit.doneToday"),
         done.map((item) => item.habit),
       )}
-      {group(
-        today.length ? t("mono.habit.later") : t("mono.habit.scheduled"),
-        later,
-      )}
+      {group(today.length ? t("mono.habit.later") : t("mono.habit.scheduled"), later)}
     </div>
   );
 }
@@ -325,12 +302,7 @@ export function TodayHabits({
   const cards = (items: typeof today) => (
     <ul className="flex flex-col gap-px">
       {items.map(({ habit }) => (
-        <HabitRow
-          key={habit.id}
-          habit={habit}
-          actions={actions}
-          onOpen={() => onOpen(habit.id)}
-        />
+        <HabitRow key={habit.id} habit={habit} actions={actions} onOpen={() => onOpen(habit.id)} />
       ))}
     </ul>
   );
@@ -339,9 +311,7 @@ export function TodayHabits({
       {upcoming.length ? (
         <Section title={t("mono.habit.upcoming")}>{cards(upcoming)}</Section>
       ) : null}
-      {done.length ? (
-        <Section title={t("mono.habit.done")}>{cards(done)}</Section>
-      ) : null}
+      {done.length ? <Section title={t("mono.habit.done")}>{cards(done)}</Section> : null}
     </>
   );
 }

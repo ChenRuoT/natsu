@@ -95,17 +95,13 @@ export function MessageQueue({
               className="flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 hover:bg-content/10 hover:text-content"
             >
               <Play className="size-3.5" />
-              {failed
-                ? t("sessions.messageQueue.retry")
-                : t("sessions.messageQueue.resume")}
+              {failed ? t("sessions.messageQueue.retry") : t("sessions.messageQueue.resume")}
             </button>
           </div>
         ) : null}
         {variant === "messages" && !paused ? (
           <div role="status" className="py-1 text-[11px] text-content/50">
-            {sendingId
-              ? t("sessions.messageQueue.sending")
-              : t("sessions.messageQueue.waiting")}
+            {sendingId ? t("sessions.messageQueue.sending") : t("sessions.messageQueue.waiting")}
           </div>
         ) : null}
         {messages.map((message, index) => {
@@ -141,6 +137,7 @@ export function MessageQueue({
               {editing ? (
                 <>
                   <textarea
+                    // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
                     autoFocus
                     aria-label={t("sessions.messageQueue.editLabel")}
                     value={editDraft}
@@ -162,9 +159,7 @@ export function MessageQueue({
                     type="button"
                     title={t("sessions.messageQueue.saveLabel")}
                     aria-label={t("sessions.messageQueue.saveLabel")}
-                    disabled={
-                      !editDraft.trim() && message.attachments.length === 0
-                    }
+                    disabled={!editDraft.trim() && message.attachments.length === 0}
                     onClick={() => saveEdit(message)}
                     className="grid size-6 shrink-0 place-items-center rounded-md hover:bg-content/10 hover:text-content disabled:opacity-30"
                   >

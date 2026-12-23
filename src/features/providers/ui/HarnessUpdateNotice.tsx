@@ -5,10 +5,7 @@ import {
   isHarnessAvailable,
   probeHarnessAvailability,
 } from "../../../integrations/harness/core/availability";
-import {
-  inspectHarnessBinary,
-  updateHarnessCli,
-} from "../../../integrations/harness/core/child";
+import { inspectHarnessBinary, updateHarnessCli } from "../../../integrations/harness/core/child";
 import {
   compareSemver,
   parseOpenCodeVersion,
@@ -18,11 +15,7 @@ import { t as tNow, useT } from "../../../shared/i18n/i18n";
 import { LAYER } from "../../../shared/lib/layers";
 import { Check, Loader, X } from "../../../shared/ui/icons";
 import { isPickerProviderVisible } from "../../sessions/model/models";
-import {
-  HARNESS_TITLE,
-  HARNESSES,
-  type HarnessId,
-} from "../../sessions/model/session";
+import { HARNESS_TITLE, HARNESSES, type HarnessId } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import {
   announceHarnessUpdated,
@@ -50,10 +43,7 @@ async function runLaunchCheck(): Promise<HarnessUpdate[]> {
   await probeHarnessAvailability();
   return findHarnessUpdates({
     harnesses: HARNESSES.filter(
-      (id) =>
-        UPDATABLE_HARNESSES.has(id) &&
-        isHarnessAvailable(id) &&
-        isPickerProviderVisible(id),
+      (id) => UPDATABLE_HARNESSES.has(id) && isHarnessAvailable(id) && isPickerProviderVisible(id),
     ),
     installedVersion: async (id) => (await inspectHarnessBinary(id)).version,
     latestVersion: fetchLatestHarnessVersion,
@@ -144,18 +134,13 @@ export function HarnessUpdateNotice({
   }, [visible, onHeightChange]);
   if (!visible) return null;
 
-  const stateOf = (harness: HarnessId): RowState =>
-    rows[harness] ?? { status: "idle" };
-  const busy = updates.some(
-    (update) => stateOf(update.harness).status === "updating",
-  );
+  const stateOf = (harness: HarnessId): RowState => rows[harness] ?? { status: "idle" };
+  const busy = updates.some((update) => stateOf(update.harness).status === "updating");
   const pending = updates.filter((update) => {
     const status = stateOf(update.harness).status;
     return status === "idle" || status === "failed";
   });
-  const anyUpdated = updates.some(
-    (update) => stateOf(update.harness).status === "updated",
-  );
+  const anyUpdated = updates.some((update) => stateOf(update.harness).status === "updated");
 
   const start = (targets: HarnessUpdate[]) => {
     for (const update of targets) {

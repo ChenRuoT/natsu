@@ -33,18 +33,13 @@ const SECRETS: RegExp[] = [
 /** Anything that looks like a credential, replaced before it reaches disk. */
 export function redactSecrets(text: string): string {
   return SECRETS.reduce(
-    (out, pattern) =>
-      out.replace(pattern, (match) => `«redacted ${match.length} chars»`),
+    (out, pattern) => out.replace(pattern, (match) => `«redacted ${match.length} chars»`),
     text,
   );
 }
 
 /** A fact as one dated bullet: `- 2026-10-04 · fact · until 2026-11-01`. */
-export function memoryEntry(
-  fact: string,
-  date: string,
-  until?: string,
-): string {
+export function memoryEntry(fact: string, date: string, until?: string): string {
   const text = redactSecrets(fact).replace(/\s+/g, " ").trim();
   if (!text) throw new Error("fact must not be empty");
   if (text.length > MEMORY_ENTRY_MAX)
@@ -74,10 +69,7 @@ function factOf(line: string): string {
 }
 
 /** Appends the entry unless the same fact is already there. */
-export function addMemoryEntry(
-  text: string,
-  entry: string,
-): { text: string; added: boolean } {
+export function addMemoryEntry(text: string, entry: string): { text: string; added: boolean } {
   const list = lines(text);
   const fact = factOf(entry);
   if (list.some((line) => !line.includes("~~") && factOf(line) === fact))
@@ -92,12 +84,9 @@ function findLine(list: string[], find: string): number {
   const hits = list.flatMap((line, index) =>
     line.includes(needle) && !line.includes("~~") ? [index] : [],
   );
-  if (hits.length === 0)
-    throw new Error("No memory entry contains that text; read memory first");
+  if (hits.length === 0) throw new Error("No memory entry contains that text; read memory first");
   if (hits.length > 1)
-    throw new Error(
-      `${hits.length} entries contain that text; quote more of the one you mean`,
-    );
+    throw new Error(`${hits.length} entries contain that text; quote more of the one you mean`);
   return hits[0];
 }
 
@@ -122,10 +111,7 @@ export function supersedeMemoryEntry(
 }
 
 /** Takes a line out entirely, for an entry that was simply wrong. */
-export function removeMemoryEntry(
-  text: string,
-  find: string,
-): { text: string; removed: string } {
+export function removeMemoryEntry(text: string, find: string): { text: string; removed: string } {
   const list = lines(text);
   const index = findLine(list, find);
   const [removed] = list.splice(index, 1);
@@ -171,11 +157,7 @@ export function fitMemoryBudget(
 }
 
 /** Lines moved out of MEMORY.md, appended to the archive with the day. */
-export function archiveMemoryEntries(
-  archive: string,
-  moved: string[],
-  date: string,
-): string {
+export function archiveMemoryEntries(archive: string, moved: string[], date: string): string {
   const header = lines(archive).length ? lines(archive) : ["# Archive", ""];
   return join([...header, ...moved.map((line) => `${line} · moved ${date}`)]);
 }
@@ -190,9 +172,7 @@ export function topicName(value: string): string {
     name.toLowerCase() === "archive" ||
     !/^[A-Za-z0-9 ._-]+$/.test(name)
   )
-    throw new Error(
-      "topic must be a short name of letters, numbers, spaces, dots and dashes",
-    );
+    throw new Error("topic must be a short name of letters, numbers, spaces, dots and dashes");
   return name;
 }
 
@@ -223,9 +203,7 @@ export function sinceDate(value: string, today: Date): string {
   if (span) {
     const hours =
       Number(span[1]) *
-      ({ h: 1, d: 24, w: 24 * 7 } as const)[
-        span[2].toLowerCase() as "h" | "d" | "w"
-      ];
+      ({ h: 1, d: 24, w: 24 * 7 } as const)[span[2].toLowerCase() as "h" | "d" | "w"];
     return memoryDate(new Date(today.getTime() - hours * 3_600_000));
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return value.trim();
@@ -259,9 +237,7 @@ export function searchMemory(
     }
   }
   return hits
-    .sort(
-      (a, b) => b.score - a.score || (b.date ?? "").localeCompare(a.date ?? ""),
-    )
+    .sort((a, b) => b.score - a.score || (b.date ?? "").localeCompare(a.date ?? ""))
     .slice(0, options.limit ?? 20)
     .map(({ score: _score, ...hit }) => hit);
 }
@@ -320,12 +296,7 @@ export function withoutLine(text: string, index: number): string {
  * The file with one fact reworded in place. A dated entry is redated to
  * today and keeps its until; a line the user wrote stays undated.
  */
-export function withLineEdited(
-  text: string,
-  index: number,
-  fact: string,
-  date: string,
-): string {
+export function withLineEdited(text: string, index: number, fact: string, date: string): string {
   const lines = text.split("\n");
   const old = lines[index] ?? "";
   if (DATED.test(old.trim())) {

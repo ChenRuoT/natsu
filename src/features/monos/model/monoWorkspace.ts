@@ -1,18 +1,8 @@
 import { newSession, type Session } from "../../sessions/model/session";
-import {
-  closeLeaf,
-  leafIds,
-  newTab,
-  type WorkspaceTab,
-} from "../../workspace/model/layout";
+import { closeLeaf, leafIds, newTab, type WorkspaceTab } from "../../workspace/model/layout";
 import { workspaceTabCwd } from "../../workspace/model/workspaceTabGroups";
 import { sameProjectPath } from "../../projects/model/recents";
-import {
-  findMono,
-  isMonoSession,
-  monoForSession,
-  saveMonoSessionId,
-} from "./mono";
+import { findMono, isMonoSession, monoForSession, saveMonoSessionId } from "./mono";
 import { forgetAgentContext } from "./monoFiles";
 import { forgetMonoRotation } from "./monoRotation";
 
@@ -99,9 +89,7 @@ export function detachMonoTabs(
   const removedProjects = new Set<string>();
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
   const agentViewId =
-    activeTab && isMonoSession(activeTab.focusedId)
-      ? activeTab.focusedId
-      : undefined;
+    activeTab && isMonoSession(activeTab.focusedId) ? activeTab.focusedId : undefined;
   const regularTabs: WorkspaceTab[] = [];
   for (const tab of tabs) {
     const agentIds = leafIds(tab.layout).filter(isMonoSession);
@@ -133,9 +121,7 @@ export function detachMonoTabs(
     addedSessions.push(session);
     regularTabs.push(newTab(session.id));
   }
-  const activeCwd = activeTab
-    ? (workspaceTabCwd(activeTab, sessions) ?? fallbackCwd)
-    : fallbackCwd;
+  const activeCwd = activeTab ? (workspaceTabCwd(activeTab, sessions) ?? fallbackCwd) : fallbackCwd;
   const allSessions = [...sessions, ...addedSessions];
   const nextActive =
     regularTabs.find((tab) => tab.id === activeTabId) ??

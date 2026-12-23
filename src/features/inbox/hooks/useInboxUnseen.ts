@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   inboxListCacheKey,
   inboxItemKey,
@@ -46,10 +39,7 @@ import type { RecentProject } from "../../projects/model/recents";
 import { inProjectScope } from "../../projects/model/projectScope";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { playCue } from "../../settings/model/sounds";
-import {
-  InboxNotificationTracker,
-  inboxNotificationSubject,
-} from "../model/inboxNotifications";
+import { InboxNotificationTracker, inboxNotificationSubject } from "../model/inboxNotifications";
 import {
   inboxNotificationProject,
   rememberNotificationProjects,
@@ -60,17 +50,13 @@ import {
   subscribeNotificationPreferences,
   type NotificationSubject,
 } from "../../notifications/model/notificationPreferences";
-import {
-  consumeInboxSelfActivity,
-  subscribeInboxSelfActivity,
-} from "../model/inboxSelfActivity";
+import { consumeInboxSelfActivity, subscribeInboxSelfActivity } from "../model/inboxSelfActivity";
 
 const POLL_MS = 2 * 60_000;
 const HIDDEN_POLL_MS = 5 * 60_000;
 const POLL_TICK_MS = 30_000;
 
-type ProjectSeenEntry = InboxSeenEntry &
-  NotificationSubject & { projectPath: string };
+type ProjectSeenEntry = InboxSeenEntry & NotificationSubject & { projectPath: string };
 
 function seenEntries(items: readonly InboxItem[]): ProjectSeenEntry[] {
   return items.map((item) => ({
@@ -113,9 +99,7 @@ export function useInboxActivity(
   },
 ): InboxActivity {
   const [unseen, setUnseen] = useState(false);
-  const [workItems, setWorkItems] = useState<
-    ReadonlyMap<string, GithubWorkItem>
-  >(() => new Map());
+  const [workItems, setWorkItems] = useState<ReadonlyMap<string, GithubWorkItem>>(() => new Map());
   const [linkedSeenRevision, setLinkedSeenRevision] = useState(0);
   const [notificationRevision, setNotificationRevision] = useState(0);
   const entriesRef = useRef<ProjectSeenEntry[]>([]);
@@ -166,10 +150,7 @@ export function useInboxActivity(
   }, [applyUnseen]);
 
   useEffect(
-    () =>
-      subscribeLinkedSessionSeen(() =>
-        setLinkedSeenRevision((revision) => revision + 1),
-      ),
+    () => subscribeLinkedSessionSeen(() => setLinkedSeenRevision((revision) => revision + 1)),
     [],
   );
 
@@ -205,9 +186,7 @@ export function useInboxActivity(
         const listed = await listInboxItems(projects, query, { force });
         if (cancelled) return;
         const visible = applyInboxFilters(listed.items, filters, "");
-        rememberNotificationProjects(
-          listed.items.map(inboxNotificationProject),
-        );
+        rememberNotificationProjects(listed.items.map(inboxNotificationProject));
         const observed = notifications.current.observe(
           listed.items,
           inboxListCacheKey(projects, query),
@@ -217,9 +196,7 @@ export function useInboxActivity(
         // Invoke on every successful poll so retained automation claims can be
         // retried even when the item is no longer newly appeared.
         onAppearedRef.current?.(observed.appeared);
-        const selfAuthored = changed.filter((item) =>
-          consumeInboxSelfActivity(item),
-        );
+        const selfAuthored = changed.filter((item) => consumeInboxSelfActivity(item));
         const selfAuthoredKeys = new Set(selfAuthored.map(inboxItemKey));
         const visibleKeys = new Set(visible.map(inboxItemKey));
         // The whole batch is observed even when every cue is suppressed. At most
@@ -239,18 +216,12 @@ export function useInboxActivity(
           })),
         );
         seedInboxSeenIfNeeded(entries);
-        const selfAuthoredEntries = entries.filter((entry) =>
-          selfAuthoredKeys.has(entry.key),
-        );
+        const selfAuthoredEntries = entries.filter((entry) => selfAuthoredKeys.has(entry.key));
         if (selfAuthoredEntries.length > 0) {
           markInboxItemsSeen(selfAuthoredEntries);
         }
         for (const item of selfAuthored) {
-          if (
-            item.provider !== "github" ||
-            (item.kind !== "issue" && item.kind !== "pr")
-          )
-            continue;
+          if (item.provider !== "github" || (item.kind !== "issue" && item.kind !== "pr")) continue;
           const updatedAt = Date.parse(item.updatedAt);
           if (!Number.isFinite(updatedAt)) continue;
           const key = linkedWorkItemUpdateKey({
@@ -259,10 +230,7 @@ export function useInboxActivity(
             number: item.number,
           });
           for (const session of sessionsRef.current) {
-            if (
-              session.linkedWorkItem &&
-              linkedWorkItemUpdateKey(session.linkedWorkItem) === key
-            ) {
+            if (session.linkedWorkItem && linkedWorkItemUpdateKey(session.linkedWorkItem) === key) {
               markLinkedSessionUpdateSeen(session.id, updatedAt);
             }
           }
@@ -274,10 +242,7 @@ export function useInboxActivity(
         const snapshots: Array<readonly [string, GithubWorkItem]> = [];
         for (const item of listed.items) {
           const kind = item.kind;
-          if (
-            item.provider !== "github" ||
-            (kind !== "issue" && kind !== "pr")
-          ) {
+          if (item.provider !== "github" || (kind !== "issue" && kind !== "pr")) {
             continue;
           }
           const key = linkedWorkItemUpdateKey({
@@ -310,11 +275,7 @@ export function useInboxActivity(
     const poll = () => {
       if (pulling) return;
       const interval = document.hidden ? HIDDEN_POLL_MS : POLL_MS;
-      if (
-        lastPulledAt.current != null &&
-        Date.now() - lastPulledAt.current < interval
-      )
-        return;
+      if (lastPulledAt.current != null && Date.now() - lastPulledAt.current < interval) return;
       void pull(true);
     };
     const timer = window.setInterval(poll, POLL_TICK_MS);

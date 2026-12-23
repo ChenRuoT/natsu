@@ -93,8 +93,11 @@ const AUTH_HELP = "Run `agy acp --login` in a terminal to sign in.";
 function antigravityError(error: unknown): Error {
   const detail = error instanceof Error ? error.message : String(error);
   if (detail.includes(AUTH_HELP)) return new Error(detail);
-  return new Error(/auth|login|sign.in|credential|api.key/i.test(detail)
-    ? `${detail.trim()}\n\n${AUTH_HELP}` : detail);
+  return new Error(
+    /auth|login|sign.in|credential|api.key/i.test(detail)
+      ? `${detail.trim()}\n\n${AUTH_HELP}`
+      : detail,
+  );
 }
 
 const CLIENT_CAPABILITIES = {
@@ -125,10 +128,7 @@ const lifecycleByThread = new Map<string, Promise<void>>();
 // next send would queue behind the 45s session-request timeout. Registering
 // the in-flight setup lets user intent reject its wire calls and kill its
 // child immediately.
-const pendingSetupByThread = new Map<
-  string,
-  { acp: AcpClient; childKey: string }
->();
+const pendingSetupByThread = new Map<string, { acp: AcpClient; childKey: string }>();
 // Turns serialize per thread, not per Live: a recycled transport must not let
 // a queued send run concurrently on the replacement.
 const turnsByThread = new Map<string, Promise<void>>();
@@ -177,11 +177,7 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
       try {
         await applyModelSelection(live, input);
         if (live.cancelled || cancelled()) return;
-        await applyRuntimeMode(
-          live,
-          input.runtimeMode,
-          input.intent === "plan",
-        );
+        await applyRuntimeMode(live, input.runtimeMode, input.intent === "plan");
         if (live.cancelled || cancelled()) return;
         await prompt(live, input);
       } catch (error) {
@@ -239,9 +235,7 @@ export async function cancelAntigravityTurn(sessionId: string): Promise<void> {
   // Unwind the local turn first: a blocked stdin must not keep the UI's send
   // promise (or this cancel) wedged. The wire notify is best-effort.
   live.acp.rejectPending(new Error("cancelled"));
-  void live.acp
-    .notify("session/cancel", { sessionId: live.acpSessionId })
-    .catch(() => undefined);
+  void live.acp.notify("session/cancel", { sessionId: live.acpSessionId }).catch(() => undefined);
 }
 
 /**
@@ -289,11 +283,7 @@ export async function forgetAntigravitySession(sessionId: string): Promise<void>
   await stopAntigravitySession(sessionId);
 }
 
-export function bindAntigravitySession(
-  threadId: string,
-  acpSessionId: string,
-  cwd: string,
-): void {
+export function bindAntigravitySession(threadId: string, acpSessionId: string, cwd: string): void {
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
   resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
@@ -466,14 +456,7 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
     // Binary resolution awaited above may have raced a stop/forget — re-check
     // before the child is ever spawned, not just after.
     if (retired()) throw new Error("Antigravity session stopped during startup");
-    await spawnChild(
-      childKey,
-      path,
-      args,
-      input.cwd,
-      undefined,
-      "antigravity",
-    );
+    await spawnChild(childKey, path, args, input.cwd, undefined, "antigravity");
     if (retired()) throw new Error("Antigravity session stopped during startup");
     const initialized = await acp.request(
       "initialize",
@@ -511,9 +494,11 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
         }
       }
       if (!acpSessionId) {
-        throw new Error(missing
-          ? "Antigravity could not find the saved conversation. Start a new Antigravity chat to continue."
-          : "This Antigravity CLI could not reopen the saved conversation. Update `agy` and retry.");
+        throw new Error(
+          missing
+            ? "Antigravity could not find the saved conversation. Start a new Antigravity chat to continue."
+            : "This Antigravity CLI could not reopen the saved conversation. Update `agy` and retry.",
+        );
       }
     }
 
@@ -575,10 +560,7 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
     acp.close(error instanceof Error ? error : new Error(String(error)));
     unwatchChild(childKey);
     await killChild(childKey).catch(() => undefined);
-    if (
-      liveRef.current != null &&
-      liveByThread.get(input.sessionId) === liveRef.current
-    ) {
+    if (liveRef.current != null && liveByThread.get(input.sessionId) === liveRef.current) {
       liveByThread.delete(input.sessionId);
     }
     throw antigravityError(error);
@@ -587,27 +569,29 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
   }
 }
 
-async function applyModelSelection(
-  live: Live,
-  input: SendTurnInput,
-): Promise<void> {
+async function applyModelSelection(live: Live, input: SendTurnInput): Promise<void> {
   const base = nativeModelId(input.model);
   const settings = input.modelSettings ?? {};
-  const modelConfigId =
-    live.modelConfigId === "provider" ? "model" : live.modelConfigId;
+  const modelConfigId = live.modelConfigId === "provider" ? "model" : live.modelConfigId;
 
   if (base !== "default") {
     const model = live.configOptions.find((option) => option.id === modelConfigId);
     if (model?.choices && !model.choices.includes(base) && model.currentValue !== base) {
-      throw new Error(`Antigravity does not offer model "${base}". Pick a model from Antigravity's current list and retry.`);
+      throw new Error(
+        `Antigravity does not offer model "${base}". Pick a model from Antigravity's current list and retry.`,
+      );
     }
     await setConfigOption(live, modelConfigId, base);
   }
 
   for (const [settingId, value] of Object.entries(settings)) {
     const configId = resolveSettingConfigId(live.configOptions, settingId);
-    if (!configId || ["provider", modelConfigId, "mode"].includes(configId)
-      || live.configOptions.find((option) => option.id === configId)?.category === "mode") continue;
+    if (
+      !configId ||
+      ["provider", modelConfigId, "mode"].includes(configId) ||
+      live.configOptions.find((option) => option.id === configId)?.category === "mode"
+    )
+      continue;
     await setConfigOption(live, configId, value);
   }
 }
@@ -617,19 +601,25 @@ async function applyRuntimeMode(
   runtimeMode: RuntimeMode,
   planning = false,
 ): Promise<void> {
-  const config = live.configOptions.find((option) =>
-    option.choices && (option.category === "mode" || option.id === "mode"));
+  const config = live.configOptions.find(
+    (option) => option.choices && (option.category === "mode" || option.id === "mode"),
+  );
   const modeId = antigravityModeId(runtimeMode, planning, [
-    ...(config?.choices ?? []), ...live.modes.available,
+    ...(config?.choices ?? []),
+    ...live.modes.available,
   ]);
   if (!modeId) return;
   if (config?.choices?.includes(modeId)) {
     await setConfigOption(live, config.id, modeId);
   } else if (live.modes.current !== modeId) {
-    await live.acp.request("session/set_mode", {
-      sessionId: live.acpSessionId,
-      modeId,
-    }, CONTROL_TIMEOUT_MS);
+    await live.acp.request(
+      "session/set_mode",
+      {
+        sessionId: live.acpSessionId,
+        modeId,
+      },
+      CONTROL_TIMEOUT_MS,
+    );
     live.modes.current = modeId;
   }
 }
@@ -647,12 +637,7 @@ async function setConfigOption(
   // Boolean options take the typed {type:"boolean", value:boolean} variant;
   // everything else is a value-id string (the wire default when type absent).
   const isBool = current.type === "boolean";
-  if (
-    isBool &&
-    typeof value !== "boolean" &&
-    value !== "true" &&
-    value !== "false"
-  ) {
+  if (isBool && typeof value !== "boolean" && value !== "true" && value !== "false") {
     // A boolean option can only carry a boolean — a stray string (e.g. a model
     // id that resolved here by accident) must not be coerced into `false`.
     return;
@@ -734,10 +719,7 @@ function handleNotification(live: Live, method: string, params: unknown) {
   const update = asRecord(rec?.update) ?? rec;
   // Config state stays fresh even while the transcript is muted — a stale
   // currentValue would resend set_config_option for a value already applied.
-  if (
-    update?.sessionUpdate === "config_option_update" &&
-    Array.isArray(update.configOptions)
-  ) {
+  if (update?.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
     live.configOptions = readConfigOptions(update.configOptions);
     live.modelConfigId = extractModelConfigId(live.configOptions);
   }
@@ -750,12 +732,7 @@ function handleNotification(live: Live, method: string, params: unknown) {
   }
 }
 
-async function handleRequest(
-  live: Live,
-  id: number,
-  method: string,
-  params: unknown,
-) {
+async function handleRequest(live: Live, id: number, method: string, params: unknown) {
   if (method === "session/request_permission") {
     await handlePermission(live, id, params);
     return;
@@ -773,12 +750,7 @@ async function handlePermission(live: Live, id: number, params: unknown) {
   const request = permissionRequestFromAcp(params);
   // Protocol replies always flow; UI events are gated on the turn still being
   // live so a cancelled run cannot leave approval cards behind.
-  if (
-    request.callId &&
-    live.promptInFlight &&
-    !live.cancelled &&
-    !live.muteUpdates
-  ) {
+  if (request.callId && live.promptInFlight && !live.cancelled && !live.muteUpdates) {
     live.onEvent({
       type: "tool.updated",
       callId: request.callId,
@@ -803,7 +775,10 @@ async function handlePermission(live: Live, id: number, params: unknown) {
     );
   } else {
     optionId = autoPermissionOption(
-      live.runtimeMode, request.kind, request.optionIds, request.optionKinds,
+      live.runtimeMode,
+      request.kind,
+      request.optionIds,
+      request.optionKinds,
     );
     if (!optionId) {
       const pending = new Promise<ApprovalDecision>((resolve) => {
@@ -825,14 +800,12 @@ async function handlePermission(live: Live, id: number, params: unknown) {
       // Always close the card — even a cancelled/exited turn must not leave a
       // pending approval rendered as actionable.
       live.onEvent({ type: "approval.resolved", requestId: id, decision });
-      optionId = live.cancelled ? null : permissionOptionId(
-        decision, request.optionIds, request.optionKinds,
-      );
+      optionId = live.cancelled
+        ? null
+        : permissionOptionId(decision, request.optionIds, request.optionKinds);
     }
   }
   await live.acp.respond(id, {
-    outcome: optionId
-      ? { outcome: "selected", optionId }
-      : { outcome: "cancelled" },
+    outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" },
   });
 }

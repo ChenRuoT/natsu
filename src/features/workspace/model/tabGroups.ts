@@ -68,13 +68,7 @@ function writeRecord(key: string, value: Record<string, string>): boolean {
   }
 }
 
-const APPEARANCE_KEYS = [
-  COLOR_KEY,
-  CUSTOM_COLOR_KEY,
-  LABEL_KEY,
-  LOGO_KEY,
-  MASCOT_KEY,
-] as const;
+const APPEARANCE_KEYS = [COLOR_KEY, CUSTOM_COLOR_KEY, LABEL_KEY, LOGO_KEY, MASCOT_KEY] as const;
 
 const KEY_VERSION_KEY = "natsu:tab-group:key-version";
 const KEY_VERSION = "2";
@@ -172,10 +166,7 @@ export function loadTabGroupCustomColors(): Record<string, string> {
 }
 
 function writeTabGroupColorIndices(next: Record<string, number>): void {
-  writeRecord(
-    COLOR_KEY,
-    Object.fromEntries(Object.entries(next).map(([k, v]) => [k, String(v)])),
-  );
+  writeRecord(COLOR_KEY, Object.fromEntries(Object.entries(next).map(([k, v]) => [k, String(v)])));
 }
 
 function writeTabGroupCustomColors(next: Record<string, string>): void {
@@ -205,10 +196,7 @@ export function saveTabGroupColor(project: string, index: number | null): void {
   notifyProjectPathsChanged();
 }
 
-export function saveTabGroupCustomColor(
-  project: string,
-  color: string | null,
-): void {
+export function saveTabGroupCustomColor(project: string, color: string | null): void {
   clearTabGroupColorIndex(project);
   const next = loadTabGroupCustomColors();
   if (color == null || !HEX_COLOR_RE.test(color)) delete next[project];
@@ -469,10 +457,7 @@ export function segmentTabs(tabs: Tab[]): TabGroupSegment[] {
   return segments;
 }
 
-function permutationOf<T extends GroupedTab>(
-  tabs: T[],
-  orderedIds: string[],
-): T[] | null {
+function permutationOf<T extends GroupedTab>(tabs: T[], orderedIds: string[]): T[] | null {
   if (orderedIds.length !== tabs.length) return null;
   const byId = new Map(tabs.map((tab) => [tab.id, tab]));
   if (orderedIds.some((id) => !byId.has(id))) return null;
@@ -531,27 +516,17 @@ export function applyGroupedReorder<T extends GroupedTab>(
       return slideOutOfGroup(tabs, ordered, movedIndex, prevGroup);
     }
     groupId = prevGroup;
-  } else if (
-    groupId &&
-    (prev?.groupId === groupId || next?.groupId === groupId)
-  ) {
+  } else if (groupId && (prev?.groupId === groupId || next?.groupId === groupId)) {
     // Keep membership when sliding along the edge of the same group.
   } else {
     groupId = undefined;
   }
 
-  return ordered.map((tab) =>
-    tab.id === movedId ? withGroup(tab, groupId) : tab,
-  );
+  return ordered.map((tab) => (tab.id === movedId ? withGroup(tab, groupId) : tab));
 }
 
-export function removeTabFromGroup<T extends GroupedTab>(
-  tabs: T[],
-  tabId: string,
-): T[] {
-  return tabs.map((tab) =>
-    tab.id === tabId ? withGroup(tab, undefined) : tab,
-  );
+export function removeTabFromGroup<T extends GroupedTab>(tabs: T[], tabId: string): T[] {
+  return tabs.map((tab) => (tab.id === tabId ? withGroup(tab, undefined) : tab));
 }
 
 /** New tab inherits the active tab's group and sits beside it. */
@@ -566,8 +541,7 @@ export function insertTabBesideActive<T extends GroupedTab>(
   if (activeIndex < 0) return [...tabs, tab];
   const active = tabs[activeIndex];
   const inherits =
-    !!active.groupId &&
-    canJoinTabGroup([...tabs, tab], tab.id, active.groupId, projectOf);
+    !!active.groupId && canJoinTabGroup([...tabs, tab], tab.id, active.groupId, projectOf);
   const incoming = inherits ? withGroup(tab, active.groupId) : tab;
   const next = tabs.slice();
   next.splice(activeIndex + 1, 0, incoming);
@@ -582,9 +556,7 @@ export function loadCollapsedTabGroups(): Set<string> {
     if (!raw) return new Set();
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return new Set();
-    return new Set(
-      parsed.filter((entry): entry is string => typeof entry === "string"),
-    );
+    return new Set(parsed.filter((entry): entry is string => typeof entry === "string"));
   } catch {
     return new Set();
   }

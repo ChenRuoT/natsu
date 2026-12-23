@@ -44,9 +44,7 @@ describe("tool error disclosure", () => {
       },
     ];
 
-    act(() =>
-      root.render(createElement(AgentTranscript, { blocks, busy: true })),
-    );
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
 
     const trigger = container.querySelector<HTMLButtonElement>(
       'button[aria-label^="Show error details for"]',
@@ -55,11 +53,9 @@ describe("tool error disclosure", () => {
     expect(trigger?.getAttribute("aria-expanded")).toBe("false");
     expect(container.textContent).not.toContain("Server.setupListenHandle");
 
-    const failedRow = container.querySelector<HTMLElement>(
-      '[aria-label^="Failed tool call:"]',
-    );
-    const message = Array.from(failedRow?.querySelectorAll("span") ?? []).find(
-      (element) => element.textContent?.includes("npm run dev"),
+    const failedRow = container.querySelector<HTMLElement>('[aria-label^="Failed tool call:"]');
+    const message = Array.from(failedRow?.querySelectorAll("span") ?? []).find((element) =>
+      element.textContent?.includes("npm run dev"),
     );
     expect(message).not.toBeNull();
 
@@ -75,8 +71,7 @@ describe("tool error disclosure", () => {
 
 describe("Natsu CLI disclosure", () => {
   it("shows a compact row without a disclosure for a successful call", () => {
-    const command =
-      "/repo/target/debug/Natsu.app/Contents/MacOS/natsu app notes.list";
+    const command = "/repo/target/debug/Natsu.app/Contents/MacOS/natsu app notes.list";
     const blocks: Block[] = [
       { id: "user", role: "user", text: "/natsu list notes" },
       {
@@ -90,13 +85,9 @@ describe("Natsu CLI disclosure", () => {
         },
       },
     ];
-    act(() =>
-      root.render(createElement(AgentTranscript, { blocks, busy: true })),
-    );
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
 
-    const row = container.querySelector<HTMLElement>(
-      '[data-natsu-tool-call="notes.list"]',
-    );
+    const row = container.querySelector<HTMLElement>('[data-natsu-tool-call="notes.list"]');
     expect(row?.querySelector("button")).toBeNull();
     expect(row?.querySelector("pre")).toBeNull();
     expect(row?.textContent).toContain("Rannatsu app notes.list");
@@ -116,9 +107,7 @@ describe("Natsu CLI disclosure", () => {
         tool: { kind: "shell", status: "failed", detail: "Connection refused" },
       },
     ];
-    act(() =>
-      root.render(createElement(AgentTranscript, { blocks, busy: true })),
-    );
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
 
     const trigger = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Show error details for Natsu: List notes"]',

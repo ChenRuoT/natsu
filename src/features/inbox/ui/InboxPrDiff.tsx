@@ -2,7 +2,10 @@ import { useMemo } from "react";
 import type { GithubPrDiff } from "../model/githubTasks";
 import { mergePrDiff, parsePrPatch, type PrDiffFile } from "../../source-control/model/prDiff";
 import { blocksFromLines, type UnifiedLine } from "../../source-control/model/unifiedDiff";
-import { UnifiedDiffView, type UnifiedDiffFileModel } from "../../source-control/ui/UnifiedDiffView";
+import {
+  UnifiedDiffView,
+  type UnifiedDiffFileModel,
+} from "../../source-control/ui/UnifiedDiffView";
 import { useT, type TFunction } from "../../../shared/i18n/i18n";
 
 type Props = {

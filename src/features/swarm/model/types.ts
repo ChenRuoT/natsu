@@ -20,13 +20,7 @@ export type SwarmStatus = "active" | "paused" | "finished" | "stopped";
  * stopped: Natsu or the lead stopped it; only the lead or the user wakes it.
  * retired: no longer part of the swarm.
  */
-export type MemberState =
-  | "idle"
-  | "running"
-  | "stopping"
-  | "merging"
-  | "stopped"
-  | "retired";
+export type MemberState = "idle" | "running" | "stopping" | "merging" | "stopped" | "retired";
 
 /** Why a member is stopped. */
 export type StopKind = "boundary" | "failure" | "interrupt" | "lead";

@@ -106,9 +106,7 @@ export async function saveAzureDevOpsConfig(
   return status;
 }
 
-export async function disconnectAzureDevOps(
-  url: string,
-): Promise<AzureDevOpsStatus> {
+export async function disconnectAzureDevOps(url: string): Promise<AzureDevOpsStatus> {
   const status = await invoke<AzureDevOpsStatus>("azure_devops_set_config", {
     url: url.trim(),
     token: "",
@@ -171,10 +169,11 @@ export async function azureDevOpsWorkItemDetails(
   const key = itemKey(repo, kind, number);
   const cached = detailsInflight.get(key);
   if (cached) return cached;
-  const pending = invoke<AzureDevOpsWorkItemDetails>(
-    "azure_devops_work_item_details",
-    { repo, kind, number },
-  )
+  const pending = invoke<AzureDevOpsWorkItemDetails>("azure_devops_work_item_details", {
+    repo,
+    kind,
+    number,
+  })
     .then((details) => {
       // A cache clear (e.g. org change) supersedes this request: skip the
       // write so a stale completion cannot repopulate the cache.
@@ -209,14 +208,11 @@ export async function azureDevOpsWorkItemThread(
   }
   const cached = threadInflight.get(key);
   if (cached) return cached;
-  const pending = invoke<AzureDevOpsWorkItemThread>(
-    "azure_devops_work_item_thread",
-    {
-      repo,
-      kind,
-      number,
-    },
-  )
+  const pending = invoke<AzureDevOpsWorkItemThread>("azure_devops_work_item_thread", {
+    repo,
+    kind,
+    number,
+  })
     .then((thread) => {
       // A forced refresh or cache clear supersedes this request: skip the
       // write so a stale completion cannot repopulate the cache.
@@ -249,17 +245,11 @@ export async function azureDevOpsWorkItemComment(
   return url;
 }
 
-export function peekAzureDevOpsMrDiff(
-  repo: string,
-  number: number,
-): AzureDevOpsMrDiff | null {
+export function peekAzureDevOpsMrDiff(repo: string, number: number): AzureDevOpsMrDiff | null {
   return diffByKey.get(itemKey(repo, "pr", number)) ?? null;
 }
 
-export async function azureDevOpsMrDiff(
-  repo: string,
-  number: number,
-): Promise<AzureDevOpsMrDiff> {
+export async function azureDevOpsMrDiff(repo: string, number: number): Promise<AzureDevOpsMrDiff> {
   const key = itemKey(repo, "pr", number);
   const cached = diffInflight.get(key);
   if (cached) return cached;

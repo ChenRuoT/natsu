@@ -23,10 +23,7 @@ export function piSubagentEvents(
   const progress = records(details.progress);
   const entries = progress.length ? progress : results;
   if (!entries.length) return [];
-  const batch =
-    entries.length > 1 ||
-    Array.isArray(input.tasks) ||
-    Array.isArray(input.chain);
+  const batch = entries.length > 1 || Array.isArray(input.tasks) || Array.isArray(input.chain);
   const events: HarnessEvent[] = [];
   if (batch) {
     events.push({
@@ -40,10 +37,8 @@ export function piSubagentEvents(
     const key = entry.index ?? index;
     const rowId = batch ? `${callId}:agent:${key}` : callId;
     const final = progress.length
-      ? (results.find(
-          (item) =>
-            (item.id === entry.id && item.id != null) || item.index === key,
-        ) ?? {})
+      ? (results.find((item) => (item.id === entry.id && item.id != null) || item.index === key) ??
+        {})
       : entry;
     const failed =
       entry.status === "failed" ||
@@ -77,9 +72,7 @@ export function piSubagentEvents(
       stringField(final, "output") ??
       stringField(final, "errorMessage") ??
       stringField(final, "error") ??
-      (failed
-        ? (stringField(final, "stderr") ?? "Subagent failed.")
-        : undefined);
+      (failed ? (stringField(final, "stderr") ?? "Subagent failed.") : undefined);
     events.push({
       type: "tool.updated",
       callId: rowId,
@@ -114,10 +107,7 @@ export function piSubagentEvents(
       records(message.content).forEach((part, partIndex) => {
         const stepId = `${rowId}:message:${messageIndex}:${partIndex}`;
         if (part.type === "text" || part.type === "thinking") {
-          const text = stringField(
-            part,
-            part.type === "text" ? "text" : "thinking",
-          );
+          const text = stringField(part, part.type === "text" ? "text" : "thinking");
           if (text && (part.type === "thinking" || hasReadableText(text)))
             emit({
               stepId,
@@ -172,9 +162,7 @@ export function piSubagentEvents(
       emit({
         stepId: `${rowId}:tool:${count}`,
         kind: "tool",
-        text: [current, stringField(entry, "currentToolArgs")]
-          .filter(Boolean)
-          .join(" "),
+        text: [current, stringField(entry, "currentToolArgs")].filter(Boolean).join(" "),
         toolKind: toolKindFromName(current),
         status,
       });

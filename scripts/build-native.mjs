@@ -38,18 +38,41 @@ if (process.argv[2] === "test") {
     console.error(error.message);
     process.exit(1);
   }
-  if (!nextest) console.log("[test] Using cargo test; install cargo-nextest (cargo install cargo-nextest --locked) to run tests in parallel.");
+  if (!nextest)
+    console.log(
+      "[test] Using cargo test; install cargo-nextest (cargo install cargo-nextest --locked) to run tests in parallel.",
+    );
   for (const args of commands) run("cargo", args);
   process.exit(0);
 }
 
 const metadata = JSON.parse(
-  run("cargo", ["metadata", "--manifest-path", "crates/natsu-gpui/Cargo.toml", "--locked", "--no-deps", "--format-version", "1"], true),
+  run(
+    "cargo",
+    [
+      "metadata",
+      "--manifest-path",
+      "crates/natsu-gpui/Cargo.toml",
+      "--locked",
+      "--no-deps",
+      "--format-version",
+      "1",
+    ],
+    true,
+  ),
 );
 const app = metadata.packages.find((pkg) => pkg.name === "natsu-gpui");
 if (!app) throw new Error("The natsu-gpui package was not found.");
 
-run("cargo", ["build", "--manifest-path", "crates/natsu-gpui/Cargo.toml", "--locked", "-p", app.name, "--release"]);
+run("cargo", [
+  "build",
+  "--manifest-path",
+  "crates/natsu-gpui/Cargo.toml",
+  "--locked",
+  "-p",
+  app.name,
+  "--release",
+]);
 const target = process.env.CARGO_BUILD_TARGET
   ? join(metadata.target_directory, process.env.CARGO_BUILD_TARGET)
   : metadata.target_directory;

@@ -33,18 +33,10 @@ describe("mobile watch frames", () => {
 
   it("keeps snapshots for new turns, small replacements, and phones without incremental support", () => {
     const previous = turn("a", "before");
-    const first = watchUpdate(
-      null,
-      { busy: true, older: false, turns: [previous] },
-      true,
-    )!;
+    const first = watchUpdate(null, { busy: true, older: false, turns: [previous] }, true)!;
     const turns = [turn("a", "replacement"), turn("b", "new")];
     for (const incremental of [false, true]) {
-      const next = watchUpdate(
-        first.baseline,
-        { busy: true, older: false, turns },
-        incremental,
-      )!;
+      const next = watchUpdate(first.baseline, { busy: true, older: false, turns }, incremental)!;
       expect(next.update).toEqual({
         busy: true,
         older: false,
@@ -83,9 +75,7 @@ describe("mobile watch frames", () => {
       turns: [],
       question,
     });
-    expect(
-      watchUpdate(asked!.baseline, { busy: true, older: false, turns, question }),
-    ).toBeNull();
+    expect(watchUpdate(asked!.baseline, { busy: true, older: false, turns, question })).toBeNull();
     const answered = watchUpdate(asked!.baseline, {
       busy: true,
       older: false,
@@ -160,8 +150,15 @@ describe("mobile watch frames", () => {
 
 it("propagates reset metadata, automatic preference changes and clearing with unchanged turns", () => {
   const conversation = { busy: false, older: false, turns: [] };
-  const usageLimit = { token: "a", resetsAt: 123456, resumeAtReset: false, canResume: false,
-    canAutoResume: true, resetLabel: "Resets tomorrow", limitation: "Keep desktop open" };
+  const usageLimit = {
+    token: "a",
+    resetsAt: 123456,
+    resumeAtReset: false,
+    canResume: false,
+    canAutoResume: true,
+    resetLabel: "Resets tomorrow",
+    limitation: "Keep desktop open",
+  };
   const initial = watchUpdate(null, { ...conversation, usageLimit })!;
   expect(initial.update).toMatchObject({ usageLimit });
   expect(watchUpdate(initial.baseline, { ...conversation, usageLimit })).toBeNull();

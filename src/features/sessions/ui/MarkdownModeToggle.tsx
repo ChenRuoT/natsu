@@ -9,9 +9,7 @@ export function useMarkdownMode(
   key: string,
   fallback: MarkdownViewMode = "preview",
 ): [MarkdownViewMode, (mode: MarkdownViewMode) => void] {
-  const [mode, setMode] = useState<MarkdownViewMode>(
-    () => remembered.get(key) ?? fallback,
-  );
+  const [mode, setMode] = useState<MarkdownViewMode>(() => remembered.get(key) ?? fallback);
   // A changed fallback applies to the next key, not the item already shown.
   const shownKey = useRef(key);
 
@@ -72,9 +70,7 @@ function ModeTab({
       role="tab"
       aria-selected={selected}
       className={`rounded px-2 py-0.5 font-sans text-[11px] ${
-        selected
-          ? "bg-selection-strong text-content"
-          : "text-content/45 hover:text-content/80"
+        selected ? "bg-selection-strong text-content" : "text-content/45 hover:text-content/80"
       }`}
       onClick={onSelect}
     >
@@ -91,13 +87,7 @@ type ShellProps = {
   actions?: ReactNode;
 };
 
-export function MarkdownViewShell({
-  mode,
-  onModeChange,
-  preview,
-  source,
-  actions,
-}: ShellProps) {
+export function MarkdownViewShell({ mode, onModeChange, preview, source, actions }: ShellProps) {
   return (
     <div className="markdown-view-shell relative min-h-0 min-w-0 flex-1">
       <div className="markdown-view-actions pointer-events-none absolute right-2 z-20">
@@ -109,9 +99,7 @@ export function MarkdownViewShell({
       <div
         data-markdown-view-active={mode === "preview" ? "" : undefined}
         className={
-          mode === "preview"
-            ? "absolute inset-0"
-            : "pointer-events-none invisible absolute inset-0"
+          mode === "preview" ? "absolute inset-0" : "pointer-events-none invisible absolute inset-0"
         }
       >
         {preview}
@@ -119,9 +107,7 @@ export function MarkdownViewShell({
       <div
         data-markdown-view-active={mode === "source" ? "" : undefined}
         className={
-          mode === "source"
-            ? "absolute inset-0"
-            : "pointer-events-none invisible absolute inset-0"
+          mode === "source" ? "absolute inset-0" : "pointer-events-none invisible absolute inset-0"
         }
       >
         {source}

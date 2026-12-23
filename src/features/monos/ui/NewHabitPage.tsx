@@ -65,11 +65,7 @@ export function NewHabitPage({
       .then(onCreated)
       .catch((reason: unknown) => {
         setSaving(false);
-        setError(
-          reason instanceof Error
-            ? reason.message
-            : tNow("mono.newHabit.addFailed"),
-        );
+        setError(reason instanceof Error ? reason.message : tNow("mono.newHabit.addFailed"));
       });
   };
 
@@ -97,10 +93,7 @@ export function NewHabitPage({
             placeholder={t("mono.newHabit.name")}
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                !isImeComposition(event.nativeEvent)
-              ) {
+              if (event.key === "Enter" && !isImeComposition(event.nativeEvent)) {
                 create();
               }
             }}
@@ -118,14 +111,8 @@ export function NewHabitPage({
         </dl>
 
         <Section title={t("mono.newHabit.whatItDoes")}>
-          <Instructions
-            value={instructions}
-            onChange={setInstructions}
-            onSubmit={create}
-          />
-          {error ? (
-            <p className="px-2 pt-2 text-[12px] text-red-500/80">{error}</p>
-          ) : null}
+          <Instructions value={instructions} onChange={setInstructions} onSubmit={create} />
+          {error ? <p className="px-2 pt-2 text-[12px] text-red-500/80">{error}</p> : null}
         </Section>
       </div>
     </div>
@@ -173,9 +160,7 @@ function ScheduleFields({
             options={days}
             variant="pill"
             searchable={false}
-            onChange={(value) =>
-              onChange({ ...schedule, dayOfWeek: Number(value) })
-            }
+            onChange={(value) => onChange({ ...schedule, dayOfWeek: Number(value) })}
           />
         </>
       ) : null}
@@ -196,8 +181,7 @@ function ScheduleFields({
           value={schedule.time}
           required
           onChange={(event) => {
-            if (event.target.value)
-              onChange({ ...schedule, time: event.target.value });
+            if (event.target.value) onChange({ ...schedule, time: event.target.value });
           }}
           className="h-7 rounded-md bg-content/10 px-2 text-[12px] text-content outline-none hover:bg-content/[0.14] focus-visible:bg-content/[0.14]"
         />

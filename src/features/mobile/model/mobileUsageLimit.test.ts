@@ -24,11 +24,7 @@ describe("desktop-owned mobile usage recovery", () => {
       resetLabel: `Resets ${formatUsageLimitReset(resetsAt, now)}`,
     });
     expect(() =>
-      validateMobileUsageLimit(
-        limited,
-        mobileUsageLimit(limited)!.token,
-        false,
-      ),
+      validateMobileUsageLimit(limited, mobileUsageLimit(limited)!.token, false),
     ).toThrow("after the allowance resets");
   });
   it("allows an unknown-reset manual attempt without inventing a schedule, and rejects remote or busy sessions", () => {
@@ -44,11 +40,7 @@ describe("desktop-owned mobile usage recovery", () => {
     for (const patch of [{ cwd: "remote://host/project" }, { busy: true }]) {
       const blocked = { ...limited, ...patch };
       expect(() =>
-        validateMobileUsageLimit(
-          blocked,
-          mobileUsageLimit(blocked)!.token,
-          false,
-        ),
+        validateMobileUsageLimit(blocked, mobileUsageLimit(blocked)!.token, false),
       ).toThrow();
     }
     expect(mobileUsageLimit({ ...limited, usageLimit: undefined })).toBeNull();
@@ -69,9 +61,7 @@ describe("desktop-owned mobile usage recovery", () => {
         expect(state.canAutoResume).toBe(offset !== undefined && offset > 0);
         expect(state.canResume).toBe(offset === undefined || offset <= 0);
         if (!state.canAutoResume)
-          expect(() =>
-            validateMobileUsageLimit(limited, state.token, true),
-          ).toThrow();
+          expect(() => validateMobileUsageLimit(limited, state.token, true)).toThrow();
       }
     },
   );
@@ -94,9 +84,7 @@ describe("desktop-owned mobile usage recovery", () => {
       setAutomatic: vi.fn(),
     };
     const request = recoverMobileUsage(options);
-    await expect(recoverMobileUsage(options)).rejects.toThrow(
-      "already in progress",
-    );
+    await expect(recoverMobileUsage(options)).rejects.toThrow("already in progress");
     finish(false);
     await expect(request).rejects.toThrow("try again");
     expect(options.pending.size).toBe(0);
@@ -117,9 +105,9 @@ describe("desktop-owned mobile usage recovery", () => {
         session: { ...limited, model: "different-model" },
       }),
     ).rejects.toThrow("changed");
-    await expect(
-      recoverMobileUsage({ ...options, session: undefined }),
-    ).rejects.toThrow("no longer available");
+    await expect(recoverMobileUsage({ ...options, session: undefined })).rejects.toThrow(
+      "no longer available",
+    );
     await expect(
       recoverMobileUsage({
         ...options,
@@ -158,10 +146,7 @@ describe("desktop-owned mobile usage recovery", () => {
       token: mobileUsageLimit(limited)!.token,
       enabled: false,
     });
-    expect(setAutomatic.mock.calls.map((call) => call[1])).toEqual([
-      true,
-      false,
-    ]);
+    expect(setAutomatic.mock.calls.map((call) => call[1])).toEqual([true, false]);
     expect(options.resume).not.toHaveBeenCalled();
   });
 });

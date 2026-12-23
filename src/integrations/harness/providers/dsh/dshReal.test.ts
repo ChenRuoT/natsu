@@ -72,7 +72,11 @@ vi.mock("../../core/child", async () => {
         child.stdin!.write(line + "\n", (error) => (error ? reject(error) : resolve())),
       );
     },
-    watchChild: (id: string, onLine: (line: string) => void, onExit?: (code: number | null) => void) => {
+    watchChild: (
+      id: string,
+      onLine: (line: string) => void,
+      onExit?: (code: number | null) => void,
+    ) => {
       live.listeners.set(id, onLine);
       if (onExit) live.exits.set(id, onExit);
     },
@@ -101,7 +105,11 @@ describe.skipIf(!REAL)("dsh real endpoint", () => {
     mkdirSync(join(tmpdir(), "natsu-harness-scratch"), { recursive: true });
   });
 
-  const turn = (events: HarnessEvent[], prompt: string, extra: Partial<SendTurnInput> = {}): SendTurnInput => ({
+  const turn = (
+    events: HarnessEvent[],
+    prompt: string,
+    extra: Partial<SendTurnInput> = {},
+  ): SendTurnInput => ({
     sessionId: "real-thread",
     cwd,
     model: "dsh:default",
@@ -116,15 +124,20 @@ describe.skipIf(!REAL)("dsh real endpoint", () => {
 
   it("reads the live catalog", async () => {
     await refreshDshCatalog();
-    expect(modelsFor("dsh").some((model) => model.id.startsWith("dsh:deepseek-official/"))).toBe(true);
+    expect(modelsFor("dsh").some((model) => model.id.startsWith("dsh:deepseek-official/"))).toBe(
+      true,
+    );
   }, 120_000);
 
   it("runs a turn that reads and writes in the workspace", async () => {
     const events: HarnessEvent[] = [];
-    await dsh.sendDshTurn(turn(events,
-      "Read hello.txt in the current directory, then create out.txt containing exactly the word done. Reply in one short sentence.",
-      { modelSettings: { effort: "low" } },
-    ));
+    await dsh.sendDshTurn(
+      turn(
+        events,
+        "Read hello.txt in the current directory, then create out.txt containing exactly the word done. Reply in one short sentence.",
+        { modelSettings: { effort: "low" } },
+      ),
+    );
     const tools = events.filter((event) => event.type === "tool.updated");
     expect(tools.some((event) => event.kind === "read")).toBe(true);
     expect(tools.some((event) => event.kind === "edit")).toBe(true);
@@ -138,10 +151,13 @@ describe.skipIf(!REAL)("dsh real endpoint", () => {
     await dsh.stopDshSession("real-thread");
     live.sent.length = 0;
     const events: HarnessEvent[] = [];
-    await dsh.sendDshTurn(turn(events,
-      "Without using any tool: what file did you create earlier? Answer with just the file name.",
-      { modelSettings: { effort: "off" } },
-    ));
+    await dsh.sendDshTurn(
+      turn(
+        events,
+        "Without using any tool: what file did you create earlier? Answer with just the file name.",
+        { modelSettings: { effort: "off" } },
+      ),
+    );
     expect(live.sent.some((entry) => entry.method === "session/resume")).toBe(true);
     expect(live.sent.some((entry) => entry.method === "session/new")).toBe(false);
     expect(text(events)).toContain("out.txt");
@@ -149,7 +165,9 @@ describe.skipIf(!REAL)("dsh real endpoint", () => {
 
   it("cancels a running turn", async () => {
     const events: HarnessEvent[] = [];
-    const running = dsh.sendDshTurn(turn(events, "Write a 600-word essay about rivers. Do not use tools."));
+    const running = dsh.sendDshTurn(
+      turn(events, "Write a 600-word essay about rivers. Do not use tools."),
+    );
     await new Promise((resolve) => setTimeout(resolve, 4_000));
     await dsh.cancelDshTurn("real-thread");
     await running;

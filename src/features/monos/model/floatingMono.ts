@@ -81,32 +81,16 @@ export function floatingMonoSession(session: Session): Session {
   };
 }
 
-export function floatingMonoAttachments(
-  attachments: Attachment[],
-): Attachment[] {
-  return displayAttachments(attachments).map(
-    ({ previewUrl: _preview, ...file }) => file,
-  );
+export function floatingMonoAttachments(attachments: Attachment[]): Attachment[] {
+  return displayAttachments(attachments).map(({ previewUrl: _preview, ...file }) => file);
 }
 
 export type FloatingMonoHost = {
   open(monoId: string): Promise<Session | undefined>;
-  submit(
-    sessionId: string,
-    text: string,
-    attachments: Attachment[],
-  ): boolean | void;
+  submit(sessionId: string, text: string, attachments: Attachment[]): boolean | void;
   stop(sessionId: string): void;
-  approval(
-    sessionId: string,
-    requestId: number,
-    decision: ApprovalDecision,
-  ): void;
-  question(
-    sessionId: string,
-    requestId: number,
-    reply: UserQuestionReply,
-  ): void;
+  approval(sessionId: string, requestId: number, decision: ApprovalDecision): void;
+  question(sessionId: string, requestId: number, reply: UserQuestionReply): void;
   questionInteraction(sessionId: string, requestId: number): void;
   reveal(monoId: string): Promise<void>;
   openFile(path: string): void | Promise<void>;
@@ -131,9 +115,7 @@ export async function deliverFloatingMonoRequest(
       break;
     case "submit":
       if (host.submit(session.id, action.text, action.attachments) === false)
-        throw new Error(
-          "The message could not be sent. Try again in a moment.",
-        );
+        throw new Error("The message could not be sent. Try again in a moment.");
       break;
     case "stop":
       host.stop(session.id);
@@ -154,16 +136,14 @@ export async function deliverFloatingMonoRequest(
       await host.openFile(action.path);
       break;
     case "openArtifact":
-      if (!host.openArtifact)
-        throw new Error(tNow("mono.floating.artifactsUnavailable"));
+      if (!host.openArtifact) throw new Error(tNow("mono.floating.artifactsUnavailable"));
       await host.openArtifact(request.monoId, action.id);
       break;
     case "resume":
       host.resume(session.id);
       break;
     case "create":
-      if (!host.create)
-        throw new Error(tNow("mono.floating.newMonoUnavailable"));
+      if (!host.create) throw new Error(tNow("mono.floating.newMonoUnavailable"));
       await host.create(request.monoId);
       break;
     default:

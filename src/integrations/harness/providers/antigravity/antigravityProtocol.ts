@@ -1,6 +1,17 @@
-import { promptBlocks, type PromptContentBlock } from "../../../../features/sessions/model/attachments";
-import type { AgentModel, ModelSetting, ModelSettingChoice } from "../../../../features/sessions/model/models";
-import type { Attachment, RuntimeMode, ToolPreview } from "../../../../features/sessions/model/session";
+import {
+  promptBlocks,
+  type PromptContentBlock,
+} from "../../../../features/sessions/model/attachments";
+import type {
+  AgentModel,
+  ModelSetting,
+  ModelSettingChoice,
+} from "../../../../features/sessions/model/models";
+import type {
+  Attachment,
+  RuntimeMode,
+  ToolPreview,
+} from "../../../../features/sessions/model/session";
 import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
 import type { ApprovalDecision, HarnessEvent } from "../../core/types";
 import {
@@ -42,8 +53,13 @@ export function antigravityModeId(
   planning: boolean,
   advertised: string[],
 ): string | undefined {
-  const preferred = planning ? "plan" : runtimeMode === "auto-accept-edits"
-    ? "accept-edits" : runtimeMode === "auto" ? "auto" : "default";
+  const preferred = planning
+    ? "plan"
+    : runtimeMode === "auto-accept-edits"
+      ? "accept-edits"
+      : runtimeMode === "auto"
+        ? "auto"
+        : "default";
   return [preferred, "default"].find((mode) => advertised.includes(mode));
 }
 
@@ -65,14 +81,20 @@ export function antigravitySessionCapabilities(raw: unknown) {
   const session = asRecord(capabilities?.sessionCapabilities);
   return {
     resume: session?.resume === true || asRecord(session?.resume) != null,
-    load: capabilities?.loadSession === true || session?.load === true || asRecord(session?.load) != null,
+    load:
+      capabilities?.loadSession === true ||
+      session?.load === true ||
+      asRecord(session?.load) != null,
   };
 }
 
 export function isMissingAntigravitySession(error: unknown): boolean {
-  return error instanceof Error && (
-    /\b(?:unknown|no such|could not find) (?:session|conversation)\b/i.test(error.message) ||
-    /\b(?:session|conversation)(?:\s+\S+){0,3}\s+(?:not found|does not exist)\b/i.test(error.message)
+  return (
+    error instanceof Error &&
+    (/\b(?:unknown|no such|could not find) (?:session|conversation)\b/i.test(error.message) ||
+      /\b(?:session|conversation)(?:\s+\S+){0,3}\s+(?:not found|does not exist)\b/i.test(
+        error.message,
+      ))
   );
 }
 
@@ -82,10 +104,8 @@ export function autoPermissionOption(
   optionIds: string[],
   optionKinds: Record<string, string> = {},
 ): string | null {
-  if (
-    runtimeMode !== "full-access" &&
-    !(runtimeMode === "auto-accept-edits" && kind === "edit")
-  ) return null;
+  if (runtimeMode !== "full-access" && !(runtimeMode === "auto-accept-edits" && kind === "edit"))
+    return null;
   return permissionOptionId("allow", optionIds, optionKinds);
 }
 
@@ -95,21 +115,21 @@ export function permissionOptionId(
   optionIds: string[],
   optionKinds: Record<string, string> = {},
 ): string | null {
-  const kinds = decision === "allow"
-    ? ["allow_once", "allow_always"]
-    : ["reject_once", "reject_always"];
+  const kinds =
+    decision === "allow" ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"];
   for (const kind of kinds) {
     const id = optionIds.find((id) => optionKinds[id] === kind);
     if (id) return id;
   }
-  return pickOption(optionIds, decision === "allow"
-    ? ["allow-once", "allow_once", "allow-always", "allow_always", "allow"]
-    : ["reject-once", "reject_once", "reject-always", "reject_always", "reject", "deny"]);
+  return pickOption(
+    optionIds,
+    decision === "allow"
+      ? ["allow-once", "allow_once", "allow-always", "allow_always", "allow"]
+      : ["reject-once", "reject_once", "reject-always", "reject_always", "reject", "deny"],
+  );
 }
 
-export function permissionRequestFromAcp(
-  params: unknown,
-): AntigravityPermissionRequest {
+export function permissionRequestFromAcp(params: unknown): AntigravityPermissionRequest {
   const rec = asRecord(params);
   const subject = asRecord(rec?.subject);
   const tool =
@@ -122,10 +142,7 @@ export function permissionRequestFromAcp(
   const command = stringField(subject ?? {}, "command");
   const kind = stringField(tool, "kind") ?? stringField(subject ?? {}, "kind");
   const preview = extractToolPreview(tool, tool);
-  const label =
-    toolLabel(tool) ??
-    command ??
-    stringField(rec ?? {}, "title");
+  const label = toolLabel(tool) ?? command ?? stringField(rec ?? {}, "title");
   const title =
     composeToolTitle({
       kind,
@@ -167,9 +184,7 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
   const rec = asRecord(params);
   const update = asRecord(rec?.update) ?? rec;
   if (!update) return [];
-  const kind = String(
-    update.sessionUpdate ?? update.session_update ?? update.type ?? "",
-  );
+  const kind = String(update.sessionUpdate ?? update.session_update ?? update.type ?? "");
 
   if (kind === "agent_message_chunk" || kind === "agent_message") {
     const text = textFromContent(
@@ -187,19 +202,10 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
     return text ? [{ type: "reasoning.delta", text }] : [];
   }
 
-  if (
-    kind === "tool_call" ||
-    kind === "tool_call_update" ||
-    kind === "tool_call_content_chunk"
-  ) {
-    const tool =
-      asRecord(update.toolCall) ?? asRecord(update.tool_call) ?? update;
+  if (kind === "tool_call" || kind === "tool_call_update" || kind === "tool_call_content_chunk") {
+    const tool = asRecord(update.toolCall) ?? asRecord(update.tool_call) ?? update;
     const callId = String(
-      tool.toolCallId ??
-        tool.tool_call_id ??
-        update.toolCallId ??
-        update.tool_call_id ??
-        "",
+      tool.toolCallId ?? tool.tool_call_id ?? update.toolCallId ?? update.tool_call_id ?? "",
     );
     if (!callId) return [];
     const status = stringField(update, "status") ?? stringField(tool, "status");
@@ -282,26 +288,34 @@ export function modelsFromSessionNew(raw: unknown): AgentModel[] {
       id: "effort",
       label: "Effort",
       kind: "select",
-      value: values.some((choice) => choice.value === current)
-        ? current : values[0].value,
+      value: values.some((choice) => choice.value === current) ? current : values[0].value,
       options: values,
     });
   }
   const legacy = asRecord(rec?.models);
-  const available = Array.isArray(legacy?.availableModels)
-    ? legacy.availableModels : [];
-  const models = choices.length > 0 ? choices : available.flatMap((item) => {
-    const model = asRecord(item);
-    const value = stringField(model ?? {}, "modelId");
-    return value ? [{ value, label: String(model?.name ?? value) }] : [];
-  });
-  return [...new Map(models.map(({ value, label }) => [value, {
-    id: `antigravity:${value}`,
-    harness: "antigravity" as const,
-    name: label,
-    nativeId: value,
-    ...(settings.length > 0 ? { settings } : {}),
-  }])).values()];
+  const available = Array.isArray(legacy?.availableModels) ? legacy.availableModels : [];
+  const models =
+    choices.length > 0
+      ? choices
+      : available.flatMap((item) => {
+          const model = asRecord(item);
+          const value = stringField(model ?? {}, "modelId");
+          return value ? [{ value, label: String(model?.name ?? value) }] : [];
+        });
+  return [
+    ...new Map(
+      models.map(({ value, label }) => [
+        value,
+        {
+          id: `antigravity:${value}`,
+          harness: "antigravity" as const,
+          name: label,
+          nativeId: value,
+          ...(settings.length > 0 ? { settings } : {}),
+        },
+      ]),
+    ).values(),
+  ];
 }
 
 function configChoices(raw: unknown): ModelSettingChoice[] {
@@ -327,8 +341,7 @@ export function readConfigOptions(raw: unknown): SessionConfigOption[] {
         category: typeof rec?.category === "string" ? rec.category : undefined,
         type: typeof rec?.type === "string" ? rec.type : undefined,
         currentValue:
-          typeof rec?.currentValue === "string" ||
-          typeof rec?.currentValue === "boolean"
+          typeof rec?.currentValue === "string" || typeof rec?.currentValue === "boolean"
             ? rec.currentValue
             : undefined,
         ...(choices.length > 0 ? { choices } : {}),
@@ -337,23 +350,15 @@ export function readConfigOptions(raw: unknown): SessionConfigOption[] {
   });
 }
 
-export function extractModelConfigId(
-  options: SessionConfigOption[],
-): string {
+export function extractModelConfigId(options: SessionConfigOption[]): string {
   // A model selector is never a boolean option — a boolean typed "model" would
   // coerce any model id to false in set_config_option.
-  const isSelectable = (option: SessionConfigOption) =>
-    option.type !== "boolean";
-  const exact = options.find(
-    (option) => option.id === "model" && isSelectable(option),
-  );
+  const isSelectable = (option: SessionConfigOption) => option.type !== "boolean";
+  const exact = options.find((option) => option.id === "model" && isSelectable(option));
   if (exact) return exact.id;
   // A provider selector is not the model picker.
   const model = options.find(
-    (option) =>
-      option.category === "model" &&
-      option.id !== "provider" &&
-      isSelectable(option),
+    (option) => option.category === "model" && option.id !== "provider" && isSelectable(option),
   );
   return model?.id ?? "model";
 }
@@ -368,9 +373,7 @@ export function resolveSettingConfigId(
   if (needle === "effort" || needle === "reasoning") {
     return options.find(
       (option) =>
-        option.id === "effort" ||
-        option.id === "reasoning" ||
-        option.category === "thought_level",
+        option.id === "effort" || option.id === "reasoning" || option.category === "thought_level",
     )?.id;
   }
   if (needle === "fast" || needle === "fastmode" || needle === "fast_mode") {
@@ -389,7 +392,6 @@ export function sessionIdFromResult(result: unknown): string | undefined {
   const id = rec?.sessionId ?? rec?.session_id ?? rec?.id;
   return typeof id === "string" && id.trim() ? id.trim() : undefined;
 }
-
 
 function usageFromUpdate(update: Record<string, unknown>): HarnessEvent[] {
   const usage =
@@ -434,10 +436,8 @@ export function turnMetricsFromPromptResult(result: unknown): HarnessEvent | nul
 }
 
 function turnMetricsFromUsage(usage: Record<string, unknown>): HarnessEvent | null {
-  const inputTokens =
-    numberField(usage, "inputTokens") ?? numberField(usage, "input_tokens");
-  const outputTokens =
-    numberField(usage, "outputTokens") ?? numberField(usage, "output_tokens");
+  const inputTokens = numberField(usage, "inputTokens") ?? numberField(usage, "input_tokens");
+  const outputTokens = numberField(usage, "outputTokens") ?? numberField(usage, "output_tokens");
   const cacheReadTokens =
     numberField(usage, "cachedReadTokens") ??
     numberField(usage, "cacheReadTokens") ??
@@ -455,8 +455,7 @@ function turnMetricsFromUsage(usage: Record<string, unknown>): HarnessEvent | nu
     return null;
   }
   const cacheReported = cacheReadTokens != null || cacheWriteTokens != null;
-  const cacheableInput =
-    (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+  const cacheableInput = (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
   return {
     type: "turn.metrics",
     ...(inputTokens != null ? { inputTokens } : {}),
@@ -529,9 +528,7 @@ function toolDetail(
   update: Record<string, unknown>,
   tool: Record<string, unknown>,
 ): string | undefined {
-  const content =
-    textFromContent(update.content, "\n") ||
-    textFromContent(tool.content, "\n");
+  const content = textFromContent(update.content, "\n") || textFromContent(tool.content, "\n");
   if (content.trim()) return cap(content);
   const output = update.rawOutput ?? tool.rawOutput;
   if (typeof output === "string" && output.trim()) return cap(output);
@@ -552,10 +549,7 @@ function pickOption(optionIds: string[], preferred: string[]): string | null {
   return null;
 }
 
-function humanField(
-  rec: Record<string, unknown>,
-  key: string,
-): string | undefined {
+function humanField(rec: Record<string, unknown>, key: string): string | undefined {
   const value = stringField(rec, key);
   if (!value || looksLikeCallId(value)) return undefined;
   return value;
@@ -565,9 +559,7 @@ function looksLikeCallId(value: string): boolean {
   const text = value.trim();
   return (
     /^(call[-_]?|tool[-_])[a-z0-9_-]+$/i.test(text) ||
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      text,
-    )
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)
   );
 }
 
@@ -592,26 +584,17 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
   return null;
 }
 
-export function stringField(
-  rec: Record<string, unknown>,
-  key: string,
-): string | undefined {
+export function stringField(rec: Record<string, unknown>, key: string): string | undefined {
   const value = rec[key];
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-function numberField(
-  rec: Record<string, unknown>,
-  key: string,
-): number | undefined {
+function numberField(rec: Record<string, unknown>, key: string): number | undefined {
   const value = rec[key];
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function sumNumbers(
-  rec: Record<string, unknown>,
-  keys: string[],
-): number | undefined {
+function sumNumbers(rec: Record<string, unknown>, keys: string[]): number | undefined {
   let total = 0;
   let found = false;
   for (const key of keys) {

@@ -1,9 +1,5 @@
 /** Hugeicons chrome set. Glyphs are deep-imported so the 5MB catalog is not bundled. */
-import {
-  HugeiconsIcon,
-  type HugeiconsIconProps,
-  type IconSvgElement,
-} from "@hugeicons/react";
+import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react";
 import Add01Icon from "@hugeicons/core-free-icons/Add01Icon";
 import AddSquareIcon from "@hugeicons/core-free-icons/AddSquareIcon";
 import AlertCircleIcon from "@hugeicons/core-free-icons/AlertCircleIcon";
@@ -116,18 +112,12 @@ export type IconProps = Omit<HugeiconsIconProps, "icon">;
 export type IconComponent = ReturnType<typeof wrap>;
 
 function wrap(icon: IconSvgElement, name: string) {
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   const Component = forwardRef(function Icon(
     { strokeWidth = 1.75, ...props }: IconProps,
     ref: Ref<SVGSVGElement>,
   ) {
-    return (
-      <HugeiconsIcon
-        ref={ref}
-        icon={icon}
-        strokeWidth={strokeWidth}
-        {...props}
-      />
-    );
+    return <HugeiconsIcon ref={ref} icon={icon} strokeWidth={strokeWidth} {...props} />;
   });
   Component.displayName = name;
   return Component;
@@ -162,9 +152,30 @@ const UnfoldVerticalIcon: IconSvgElement = [
 
 /** Swarm: three separate cells of a honeycomb, peers side by side with no root. */
 const SwarmIcon: IconSvgElement = [
-  ["path", { d: "M11.1 3.3Q12 2.78 12.9 3.3L15.21 4.63Q16.11 5.15 16.11 6.2L16.11 8.86Q16.11 9.9 15.21 10.43L12.9 11.76Q12 12.28 11.1 11.76L8.79 10.43Q7.89 9.9 7.89 8.86L7.89 6.2Q7.89 5.15 8.79 4.63Z", ...stroke, key: "0" }],
-  ["path", { d: "M5.93 12.24Q6.84 11.72 7.74 12.24L10.05 13.57Q10.95 14.1 10.95 15.14L10.95 17.8Q10.95 18.85 10.05 19.37L7.74 20.7Q6.84 21.22 5.93 20.7L3.63 19.37Q2.72 18.85 2.72 17.8L2.72 15.14Q2.72 14.1 3.63 13.57Z", ...stroke, key: "1" }],
-  ["path", { d: "M16.26 12.24Q17.16 11.72 18.07 12.24L20.37 13.57Q21.28 14.1 21.28 15.14L21.28 17.8Q21.28 18.85 20.37 19.37L18.07 20.7Q17.16 21.22 16.26 20.7L13.95 19.37Q13.05 18.85 13.05 17.8L13.05 15.14Q13.05 14.1 13.95 13.57Z", ...stroke, key: "2" }],
+  [
+    "path",
+    {
+      d: "M11.1 3.3Q12 2.78 12.9 3.3L15.21 4.63Q16.11 5.15 16.11 6.2L16.11 8.86Q16.11 9.9 15.21 10.43L12.9 11.76Q12 12.28 11.1 11.76L8.79 10.43Q7.89 9.9 7.89 8.86L7.89 6.2Q7.89 5.15 8.79 4.63Z",
+      ...stroke,
+      key: "0",
+    },
+  ],
+  [
+    "path",
+    {
+      d: "M5.93 12.24Q6.84 11.72 7.74 12.24L10.05 13.57Q10.95 14.1 10.95 15.14L10.95 17.8Q10.95 18.85 10.05 19.37L7.74 20.7Q6.84 21.22 5.93 20.7L3.63 19.37Q2.72 18.85 2.72 17.8L2.72 15.14Q2.72 14.1 3.63 13.57Z",
+      ...stroke,
+      key: "1",
+    },
+  ],
+  [
+    "path",
+    {
+      d: "M16.26 12.24Q17.16 11.72 18.07 12.24L20.37 13.57Q21.28 14.1 21.28 15.14L21.28 17.8Q21.28 18.85 20.37 19.37L18.07 20.7Q17.16 21.22 16.26 20.7L13.95 19.37Q13.05 18.85 13.05 17.8L13.05 15.14Q13.05 14.1 13.95 13.57Z",
+      ...stroke,
+      key: "2",
+    },
+  ],
 ];
 
 export const AlertCircle = wrap(AlertCircleIcon, "AlertCircle");
@@ -196,10 +207,7 @@ export const CloudUpload = wrap(CloudUploadIcon, "CloudUpload");
 export const Clock = wrap(Clock01Icon, "Clock");
 export const Code = wrap(SourceCodeIcon, "Code");
 export const Copy = wrap(Copy01Icon, "Copy");
-export const CursorMagicSelection = wrap(
-  CursorMagicSelection04Icon,
-  "CursorMagicSelection",
-);
+export const CursorMagicSelection = wrap(CursorMagicSelection04Icon, "CursorMagicSelection");
 export const DashboardSquare = wrap(DashboardSquare01Icon, "DashboardSquare");
 export const ExternalLink = wrap(LinkSquare02Icon, "ExternalLink");
 export const File = wrap(File01Icon, "File");
@@ -214,22 +222,13 @@ export const Eye = wrap(ViewIcon, "Eye");
 export const FolderPlus = wrap(FolderAddIcon, "FolderPlus");
 export const FolderTree = wrap(FolderTreeIcon, "FolderTree");
 export const Gauge = wrap(GaugeIcon, "Gauge");
-export const ChartBreakoutSquare = wrap(
-  ChartBreakoutSquareIcon,
-  "ChartBreakoutSquare",
-);
+export const ChartBreakoutSquare = wrap(ChartBreakoutSquareIcon, "ChartBreakoutSquare");
 export const GitBranch = wrap(GitBranchIcon, "GitBranch");
 export const GitCompare = wrap(GitCompareIcon, "GitCompare");
 export const GitMerge = wrap(GitMergeIcon, "GitMerge");
 export const GitPullRequest = wrap(GitPullRequestIcon, "GitPullRequest");
-export const GitPullRequestClosed = wrap(
-  GitPullRequestClosedIcon,
-  "GitPullRequestClosed",
-);
-export const GitPullRequestDraft = wrap(
-  GitPullRequestDraftIcon,
-  "GitPullRequestDraft",
-);
+export const GitPullRequestClosed = wrap(GitPullRequestClosedIcon, "GitPullRequestClosed");
+export const GitPullRequestDraft = wrap(GitPullRequestDraftIcon, "GitPullRequestDraft");
 export const GripVertical = wrap(DragDropVerticalIcon, "GripVertical");
 export const Globe = wrap(GlobeIcon, "Globe");
 export const Internet = wrap(InternetIcon, "Internet");
@@ -272,10 +271,7 @@ export const Search = wrap(Search01Icon, "Search");
 export const Settings = wrap(Settings01Icon, "Settings");
 export const Share = wrap(Share02Icon, "Share");
 export const Shield = wrap(ShieldAlertIcon, "Shield");
-export const SlidersHorizontal = wrap(
-  PreferenceHorizontalIcon,
-  "SlidersHorizontal",
-);
+export const SlidersHorizontal = wrap(PreferenceHorizontalIcon, "SlidersHorizontal");
 export const SmartPhone = wrap(SmartPhone01Icon, "SmartPhone");
 export const SmilePlus = wrap(SmilePlusIcon, "SmilePlus");
 export const Sparkles = wrap(SparklesIcon, "Sparkles");

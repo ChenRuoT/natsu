@@ -2,17 +2,17 @@ import type { TaskListItem, TaskListItemStatus } from "./session";
 import { t as tNow, type TFunction } from "../../../shared/i18n/i18n";
 
 export function isTaskListToolName(value: string): boolean {
-  const name = value.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  const name = value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "");
   return ["todowrite", "writetodos", "updatetodos"].some(
     (candidate) => name === candidate || name.endsWith(candidate),
   );
 }
 
 /** Common todo-write payload used by Claude, OpenCode, and Pi extensions. */
-export function taskListFromToolInput(
-  toolName: string,
-  input: unknown,
-): TaskListItem[] | null {
+export function taskListFromToolInput(toolName: string, input: unknown): TaskListItem[] | null {
   if (!isTaskListToolName(toolName)) return null;
   const rec = asRecord(input);
   const todos = rec?.todos;
@@ -20,10 +20,7 @@ export function taskListFromToolInput(
   return todos.flatMap((todo): TaskListItem[] => {
     const row = asRecord(todo);
     const text = [row?.content, row?.activeForm, row?.text]
-      .find(
-        (value): value is string =>
-          typeof value === "string" && !!value.trim(),
-      )
+      .find((value): value is string => typeof value === "string" && !!value.trim())
       ?.trim();
     if (!text) return [];
     const id = taskListItemId(row?.id);
@@ -55,9 +52,7 @@ export function normalizeTaskListStatus(value: unknown): TaskListItemStatus {
 }
 
 export function taskListText(items: TaskListItem[]): string {
-  return items
-    .map((item) => `${taskListMark(item.status)} ${item.text}`)
-    .join("\n");
+  return items.map((item) => `${taskListMark(item.status)} ${item.text}`).join("\n");
 }
 
 /** Read task snapshots persisted before task lists had their own block role. */
@@ -75,19 +70,13 @@ export function legacyTaskListFromText(text: string): TaskListItem[] | null {
       status: statusFromLegacyMark(match[1]),
     } satisfies TaskListItem;
   });
-  return items.every((item): item is TaskListItem => item !== null)
-    ? items
-    : null;
+  return items.every((item): item is TaskListItem => item !== null) ? items : null;
 }
 
-export function taskListProgressLabel(
-  items: TaskListItem[],
-  t: TFunction = tNow,
-): string {
+export function taskListProgressLabel(items: TaskListItem[], t: TFunction = tNow): string {
   const completed = items.filter((item) => item.status === "completed").length;
   const actionable = items.filter((item) => item.status !== "cancelled").length;
-  if (actionable > 0 && completed === actionable)
-    return t("sessions.taskList.complete");
+  if (actionable > 0 && completed === actionable) return t("sessions.taskList.complete");
   return t("sessions.taskList.progress", {
     completed,
     total: actionable || items.length,

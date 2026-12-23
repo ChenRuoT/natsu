@@ -14,10 +14,7 @@ import {
 } from "./inFlight";
 import { newSession, type Session } from "./session";
 
-function chat(
-  cwd: string,
-  patch: Partial<Session> = {},
-): Session {
+function chat(cwd: string, patch: Partial<Session> = {}): Session {
   const session = newSession("cursor", cwd);
   session.blocks = [{ id: "u1", role: "user", text: "hello" }];
   return { ...session, ...patch, blocks: patch.blocks ?? session.blocks };
@@ -72,9 +69,7 @@ describe("inFlightRefs", () => {
     blank.busy = true;
 
     const tabs = [newTab(idle.id), newTab(openBusy.id)];
-    expect(
-      inFlightRefs([parked, openBusy, idle, blank], tabs),
-    ).toEqual([
+    expect(inFlightRefs([parked, openBusy, idle, blank], tabs)).toEqual([
       { sessionId: openBusy.id, cwd: "/tmp/open" },
       { sessionId: parked.id, cwd: "/tmp/parked" },
     ]);
@@ -149,15 +144,11 @@ describe("markTurnInterrupted", () => {
   it("does not append the interrupt note twice for the same turn", () => {
     const once = markTurnInterrupted(chat("/tmp/a", { busy: true }));
     const twice = markTurnInterrupted(once);
-    expect(
-      twice.blocks.filter((block) => block.text === INTERRUPT_MESSAGE),
-    ).toHaveLength(1);
+    expect(twice.blocks.filter((block) => block.text === INTERRUPT_MESSAGE)).toHaveLength(1);
   });
 
   it("appends a new note when a later turn is quit after Continue", () => {
-    const first = markTurnInterrupted(
-      chat("/tmp/a", { busy: true, providerSessionId: "p1" }),
-    );
+    const first = markTurnInterrupted(chat("/tmp/a", { busy: true, providerSessionId: "p1" }));
     const continued: Session = {
       ...first,
       blocks: [
@@ -175,9 +166,7 @@ describe("markTurnInterrupted", () => {
       busy: true,
     };
     const second = markTurnInterrupted(continued);
-    expect(
-      second.blocks.filter((block) => block.text === INTERRUPT_MESSAGE),
-    ).toHaveLength(2);
+    expect(second.blocks.filter((block) => block.text === INTERRUPT_MESSAGE)).toHaveLength(2);
     expect(second.blocks[second.blocks.length - 1]?.text).toBe(INTERRUPT_MESSAGE);
     expect(canAutoContinue(second)).toBe(true);
   });
@@ -214,10 +203,7 @@ describe("workspaceFromResumed", () => {
     const second = chat("/tmp/b");
     const workspace = workspaceFromResumed([first, second]);
     expect(workspace?.projectCwd).toBe("/tmp/a");
-    expect(workspace?.sessions.map((session) => session.id)).toEqual([
-      first.id,
-      second.id,
-    ]);
+    expect(workspace?.sessions.map((session) => session.id)).toEqual([first.id, second.id]);
     expect(workspace?.tabs).toHaveLength(2);
     expect(workspace?.tabs[0]?.focusedId).toBe(first.id);
     expect(workspace?.activeTabId).toBe(workspace?.tabs[0]?.id);
@@ -234,12 +220,8 @@ describe("canAutoContinue", () => {
       chat("/tmp/a", { busy: true, providerSessionId: "p1" }),
     );
     expect(canAutoContinue(interrupted)).toBe(true);
-    expect(canAutoContinue(chat("/tmp/a", { providerSessionId: "p1" }))).toBe(
-      false,
-    );
-    expect(canAutoContinue(markTurnInterrupted(chat("/tmp/a", { busy: true })))).toBe(
-      false,
-    );
+    expect(canAutoContinue(chat("/tmp/a", { providerSessionId: "p1" }))).toBe(false);
+    expect(canAutoContinue(markTurnInterrupted(chat("/tmp/a", { busy: true })))).toBe(false);
     expect(
       canAutoContinue({
         ...interrupted,
@@ -250,9 +232,7 @@ describe("canAutoContinue", () => {
       }),
     ).toBe(false);
     expect(canAutoContinue({ ...interrupted, busy: true })).toBe(false);
-    expect(canAutoContinue({ ...interrupted, worktreeRemoved: true })).toBe(
-      false,
-    );
+    expect(canAutoContinue({ ...interrupted, worktreeRemoved: true })).toBe(false);
   });
 });
 
@@ -262,9 +242,9 @@ describe("shouldWriteInFlightSnapshot", () => {
   });
 
   it("writes when a chat becomes in-flight", () => {
-    expect(
-      shouldWriteInFlightSnapshot("a", [{ sessionId: "a", cwd: "/tmp" }], null, false),
-    ).toBe(true);
+    expect(shouldWriteInFlightSnapshot("a", [{ sessionId: "a", cwd: "/tmp" }], null, false)).toBe(
+      true,
+    );
   });
 
   it("clears after this process has seen an in-flight chat", () => {
@@ -272,8 +252,8 @@ describe("shouldWriteInFlightSnapshot", () => {
   });
 
   it("skips unchanged keys", () => {
-    expect(
-      shouldWriteInFlightSnapshot("a", [{ sessionId: "a", cwd: "/tmp" }], "a", true),
-    ).toBe(false);
+    expect(shouldWriteInFlightSnapshot("a", [{ sessionId: "a", cwd: "/tmp" }], "a", true)).toBe(
+      false,
+    );
   });
 });

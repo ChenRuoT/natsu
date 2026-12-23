@@ -20,11 +20,7 @@ import {
   useUiFont,
   type UiFont,
 } from "../../features/settings/model/uiFont";
-import {
-  HARNESSES,
-  HARNESS_TITLE,
-  type HarnessId,
-} from "../../features/sessions/model/session";
+import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../features/sessions/model/session";
 import {
   isPickerProviderVisible,
   savePickerProviderVisible,
@@ -43,13 +39,7 @@ import {
 import { supportsHarnessLogin } from "../../integrations/harness/core/authSupport";
 import { pickFolders } from "../../platform/tauri/fs";
 import { IS_MAC } from "../../platform/tauri/platform";
-import {
-  LOCALE_OPTIONS,
-  setLocale,
-  useLocale,
-  useT,
-  type Locale,
-} from "../../shared/i18n/i18n";
+import { LOCALE_OPTIONS, setLocale, useLocale, useT, type Locale } from "../../shared/i18n/i18n";
 import { pathKey, projectName } from "../../shared/lib/paths";
 import { SecondaryButton } from "../../shared/ui/SecondaryButton";
 import {
@@ -118,10 +108,7 @@ function AppearanceStep() {
     <div className="first-launch-settings">
       <label>
         {t("onboarding.language")}
-        <select
-          value={locale}
-          onChange={(event) => setLocale(event.target.value as Locale)}
-        >
+        <select value={locale} onChange={(event) => setLocale(event.target.value as Locale)}>
           {LOCALE_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
@@ -131,10 +118,7 @@ function AppearanceStep() {
       </label>
       <label>
         {t("settings.appearance.uiFont.label")}
-        <select
-          value={font}
-          onChange={(event) => saveUiFont(event.target.value as UiFont)}
-        >
+        <select value={font} onChange={(event) => saveUiFont(event.target.value as UiFont)}>
           {UI_FONT_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
               {t(option.labelKey)}
@@ -177,6 +161,7 @@ function AppearanceStep() {
           ))}
         </select>
       </label>
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div role="group" aria-label={t("settings.appearance.accentColor.label")}>
         <span>{t("settings.appearance.accentColor.label")}</span>
         <div className="first-launch-swatches">
@@ -207,11 +192,7 @@ function AppearanceStep() {
 
 type ScanState = "idle" | "scanning" | "done" | "error";
 
-export function FirstLaunch({
-  onDone,
-}: {
-  onDone: (paths?: readonly string[]) => void;
-}) {
+export function FirstLaunch({ onDone }: { onDone: (paths?: readonly string[]) => void }) {
   const t = useT();
   const heading = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -219,9 +200,7 @@ export function FirstLaunch({
   const [gardenPaused, setGardenPaused] = useState(false);
   const [agentState, setAgentState] = useState<ScanState>("idle");
   const [agents, setAgents] = useState<HarnessId[]>([]);
-  const [agentChoices, setAgentChoices] = useState<
-    Partial<Record<HarnessId, boolean>>
-  >({});
+  const [agentChoices, setAgentChoices] = useState<Partial<Record<HarnessId, boolean>>>({});
   const [signIn, setSignIn] = useState<HarnessId>();
   const [projectState, setProjectState] = useState<ScanState>("idle");
   const [discovered, setDiscovered] = useState<FirstLaunchProject[]>([]);
@@ -232,9 +211,7 @@ export function FirstLaunch({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState(false);
   const [importResult, setImportResult] = useState<FirstLaunchImport>();
-  const projects = new Map(
-    discovered.map((project) => [pathKey(project.path), project]),
-  );
+  const projects = new Map(discovered.map((project) => [pathKey(project.path), project]));
   for (const path of browsed) {
     const key = pathKey(path);
     if (!projects.has(key)) {
@@ -247,15 +224,11 @@ export function FirstLaunch({
     }
   }
   const chosenKeys = new Set(chosen.map(pathKey));
-  const selectedPaths = chosen.map(
-    (path) => projects.get(pathKey(path))?.path ?? path,
-  );
+  const selectedPaths = chosen.map((path) => projects.get(pathKey(path))?.path ?? path);
   const busy = importing || picking;
   const acknowledgedImportIssue = importError || Boolean(importResult?.skipped);
   const currentStep = STEPS[step];
-  const gardenAction = t(
-    gardenPaused ? "onboarding.playGarden" : "onboarding.pauseGarden",
-  );
+  const gardenAction = t(gardenPaused ? "onboarding.playGarden" : "onboarding.pauseGarden");
 
   useEffect(() => {
     const scale = loadUiScale();
@@ -282,9 +255,7 @@ export function FirstLaunch({
     setProjectState("scanning");
     try {
       setDiscovered(
-        (await discoverFirstLaunchProjects()).filter(({ path }) =>
-          looksLikeProject(path),
-        ),
+        (await discoverFirstLaunchProjects()).filter(({ path }) => looksLikeProject(path)),
       );
       setProjectState("done");
     } catch {
@@ -352,10 +323,7 @@ export function FirstLaunch({
     } else if (step === 1) {
       if (agentState === "done") {
         for (const agent of agents) {
-          savePickerProviderVisible(
-            agent,
-            agentChoices[agent] ?? isPickerProviderVisible(agent),
-          );
+          savePickerProviderVisible(agent, agentChoices[agent] ?? isPickerProviderVisible(agent));
         }
       }
       if (projectState === "idle") void scanProjects();
@@ -405,17 +373,9 @@ export function FirstLaunch({
           data-first-launch-panel
         >
           <GlassBackdrop className="first-launch-glass" />
-          <nav
-            className="first-launch-nav"
-            aria-label={t("onboarding.progress")}
-          >
+          <nav className="first-launch-nav" aria-label={t("onboarding.progress")}>
             <header className="first-launch-header">
-              <img
-                src="/natsu.png"
-                alt=""
-                draggable={false}
-                data-first-launch-logo
-              />
+              <img src="/natsu.png" alt="" draggable={false} data-first-launch-logo />
               <p id="first-launch-title">{t("onboarding.title")}</p>
             </header>
             <ol className="first-launch-steps">
@@ -429,9 +389,7 @@ export function FirstLaunch({
                   >
                     <Icon className="size-4 shrink-0" aria-hidden />
                     <span>{t(label)}</span>
-                    {index < step && (
-                      <Check className="ml-auto size-3 shrink-0" aria-hidden />
-                    )}
+                    {index < step && <Check className="ml-auto size-3 shrink-0" aria-hidden />}
                   </button>
                 </li>
               ))}
@@ -467,10 +425,7 @@ export function FirstLaunch({
                         <label>
                           <input
                             type="checkbox"
-                            checked={
-                              agentChoices[agent] ??
-                              isPickerProviderVisible(agent)
-                            }
+                            checked={agentChoices[agent] ?? isPickerProviderVisible(agent)}
                             onChange={(event) =>
                               setAgentChoices({
                                 ...agentChoices,
@@ -478,10 +433,7 @@ export function FirstLaunch({
                               })
                             }
                           />
-                          <HarnessIcon
-                            harness={agent}
-                            className="first-launch-item-icon"
-                          />
+                          <HarnessIcon harness={agent} className="first-launch-item-icon" />
                           <span>{HARNESS_TITLE[agent]}</span>
                         </label>
                         {supportsHarnessLogin(agent) && (
@@ -539,25 +491,13 @@ export function FirstLaunch({
                             <input
                               type="checkbox"
                               checked={checked}
-                              disabled={
-                                busy ||
-                                (!checked &&
-                                  chosen.length >= MAX_RECENT_PROJECTS)
-                              }
+                              disabled={busy || (!checked && chosen.length >= MAX_RECENT_PROJECTS)}
                               onChange={() => toggleProject(project.path)}
                             />
-                            <FolderOpen
-                              className="first-launch-item-icon"
-                              aria-hidden
-                            />
+                            <FolderOpen className="first-launch-item-icon" aria-hidden />
                             <span className="min-w-0">
-                              <span className="block">
-                                {projectName(project.path)}
-                              </span>
-                              <span
-                                className="first-launch-path"
-                                title={project.path}
-                              >
+                              <span className="block">{projectName(project.path)}</span>
+                              <span className="first-launch-path" title={project.path}>
                                 {project.path}
                               </span>
                               <span className="first-launch-counts">
@@ -648,21 +588,14 @@ export function FirstLaunch({
             </button>
             <div className="first-launch-actions">
               {step > 0 && (
-                <SecondaryButton
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setStep(step - 1)}
-                >
+                <SecondaryButton type="button" disabled={busy} onClick={() => setStep(step - 1)}>
                   {t("onboarding.back")}
                 </SecondaryButton>
               )}
               <button
                 className="primary-action first-launch-primary"
                 type="button"
-                disabled={
-                  busy ||
-                  (currentStep.id === "agents" && agentState === "scanning")
-                }
+                disabled={busy || (currentStep.id === "agents" && agentState === "scanning")}
                 onClick={continueSetup}
               >
                 {action}
@@ -671,12 +604,7 @@ export function FirstLaunch({
           </footer>
         </section>
       </main>
-      {signIn && (
-        <ProviderSignInDialog
-          harness={signIn}
-          onClose={() => setSignIn(undefined)}
-        />
-      )}
+      {signIn && <ProviderSignInDialog harness={signIn} onClose={() => setSignIn(undefined)} />}
     </div>
   );
 }

@@ -56,15 +56,9 @@ import {
   type MentionToken,
 } from "../../files/model/fileMentions";
 import type { ProjectFile } from "../../../platform/tauri/fs";
-import {
-  composeInboxMessage,
-  type InboxComposerCard,
-} from "../../inbox/model/githubTasks";
+import { composeInboxMessage, type InboxComposerCard } from "../../inbox/model/githubTasks";
 import type { HandoffComposerCard } from "../model/handoff";
-import {
-  looksLikeProject,
-  type RecentProject,
-} from "../../projects/model/recents";
+import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
 import type {
   Attachment,
   HarnessId,
@@ -76,16 +70,9 @@ import type {
   ComposerTurnOptions,
 } from "../model/session";
 import { HARNESS_TITLE, harnessSupportsAttachments } from "../model/session";
-import type {
-  UserQuestionPrompt,
-  UserQuestionReply,
-} from "../model/userQuestion";
+import type { UserQuestionPrompt, UserQuestionReply } from "../model/userQuestion";
 import { isImeComposition } from "../../../shared/lib/keyboard";
-import {
-  captureDraft,
-  dropPastedText,
-  insertRestoredText,
-} from "../../../shared/lib/draftRestore";
+import { captureDraft, dropPastedText, insertRestoredText } from "../../../shared/lib/draftRestore";
 import {
   createBlankSkill,
   rankSkills,
@@ -148,10 +135,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import { UsageLimitNotice } from "./UsageLimitNotice";
 import { UsageLimitAccountPicker } from "./UsageLimitAccountPicker";
 import { consumePlanCommand, PLAN_COMMAND } from "../model/plan";
-import {
-  consumeOperatorCommand,
-  OPERATOR_COMMAND,
-} from "../model/operatorCommand";
+import { consumeOperatorCommand, OPERATOR_COMMAND } from "../model/operatorCommand";
 import {
   consumeOrchestratorCommand,
   ORCHESTRATOR_COMMAND,
@@ -166,12 +150,7 @@ import {
   ModeCommandText,
   type ModeCommandToken,
 } from "./modeCommands";
-import {
-  BTW_COMMAND,
-  consumeBtwCommand,
-  consumeBtwPrefix,
-  supportsBtwHarness,
-} from "../model/btw";
+import { BTW_COMMAND, consumeBtwCommand, consumeBtwPrefix, supportsBtwHarness } from "../model/btw";
 import { COMPACT_COMMAND, isCompactCommand } from "../model/compact";
 import {
   consumeSessionFolderCommand,
@@ -284,10 +263,7 @@ type Props = {
     options?: ComposerTurnOptions,
   ) => boolean | void;
   /** `draft` opens the side question with the text unsent, for a typed `/btw `. */
-  onBtwCommand?: (
-    text: string,
-    options?: { draft?: boolean },
-  ) => boolean | void;
+  onBtwCommand?: (text: string, options?: { draft?: boolean }) => boolean | void;
   canSaveDraft?: boolean;
   onSaveDraft?: (text: string, attachments: Attachment[]) => boolean | void;
   onStop?: () => void;
@@ -471,19 +447,9 @@ export function Composer({
     ) {
       onWorktreeBaseChange?.(draftBranches.current);
     }
-  }, [
-    draftBranches?.current,
-    draftWorkspace,
-    onWorktreeBaseChange,
-    workspaceMode,
-    worktreeBase,
-  ]);
+  }, [draftBranches?.current, draftWorkspace, onWorktreeBaseChange, workspaceMode, worktreeBase]);
   const [hasValue, setHasValue] = useState(
-    () =>
-      (initialDraft ?? "").trim().length > 0 ||
-      !!inboxCard ||
-      !!noteCard ||
-      !!handoffCard,
+    () => (initialDraft ?? "").trim().length > 0 || !!inboxCard || !!noteCard || !!handoffCard,
   );
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pasteError, setPasteError] = useState<string | null>(null);
@@ -515,19 +481,13 @@ export function Composer({
   // Inactive tabs stay mounted. Their composers let go of the project listing
   // and pick it up again when shown.
   const fileCwd = enabled ? localCwd : "";
-  const [files, setFiles] = useState<ProjectFile[]>(
-    () => peekProjectFiles(fileCwd) ?? [],
-  );
+  const [files, setFiles] = useState<ProjectFile[]>(() => peekProjectFiles(fileCwd) ?? []);
   const insetLayout = useSyncExternalStore(
     subscribeInsetLayout,
     loadInsetLayout,
     () => INSET_LAYOUT_DEFAULT,
   );
-  const notesEnabled = useSyncExternalStore(
-    subscribeNotesEnabled,
-    loadNotesEnabled,
-    () => true,
-  );
+  const notesEnabled = useSyncExternalStore(subscribeNotesEnabled, loadNotesEnabled, () => true);
   const modelControls = useSyncExternalStore(
     subscribeModelControls,
     loadModelControls,
@@ -540,9 +500,7 @@ export function Composer({
   const [resendEdited, setResendEdited] = useState(false);
   const [runnerEnabled, setRunnerEnabled] = useState(loadComposerRunner);
   const autocorrect = useComposerAutocorrect();
-  const [runnerLive, setRunnerLive] = useState(
-    () => busy && loadComposerRunner(),
-  );
+  const [runnerLive, setRunnerLive] = useState(() => busy && loadComposerRunner());
   const groupLogos = useTabGroupLogos();
   const projectLogoPath = resolveTabGroupLogo(projectKey(cwd), groupLogos);
 
@@ -551,14 +509,9 @@ export function Composer({
 
   attachmentsRef.current = attachments;
 
-  const mentionOpen =
-    !remote && mention !== null && (looksLikeProject(cwd) || notesEnabled);
+  const mentionOpen = !remote && mention !== null && (looksLikeProject(cwd) || notesEnabled);
   const navigationEmpty =
-    draft.length === 0 &&
-    attachments.length === 0 &&
-    !inboxCard &&
-    !noteCard &&
-    !handoffCard;
+    draft.length === 0 && attachments.length === 0 && !inboxCard && !noteCard && !handoffCard;
   const skillPickerOpen = creatingSkill || slash !== null;
   const pickerOpen = skillPickerOpen || sessionFolderOpen || mcpPickerOpen;
   const skillCatalog = useComposerSkills({
@@ -583,9 +536,12 @@ export function Composer({
             ...(supportsBtwHarness(harness) ? [BTW_COMMAND] : []),
             ...skills.filter(
               (skill) =>
-                ![OPERATOR_COMMAND.name, ...(!hideTopBar ? [SWARM_COMMAND.name] : []), "mono", "natsu"].includes(
-                  skill.name,
-                ) &&
+                ![
+                  OPERATOR_COMMAND.name,
+                  ...(!hideTopBar ? [SWARM_COMMAND.name] : []),
+                  "mono",
+                  "natsu",
+                ].includes(skill.name) &&
                 (skill.kind === "native" ||
                   (skill.name !== PLAN_COMMAND.name &&
                     skill.name !== COMPACT_COMMAND.name &&
@@ -596,23 +552,12 @@ export function Composer({
                     skill.name !== BTW_COMMAND.name)),
             ),
           ],
-    [
-      harness,
-      skills,
-      remote,
-      remoteFeatures?.plan,
-      hideTopBar,
-      canSaveDraft,
-      onSaveDraft,
-    ],
+    [harness, skills, remote, remoteFeatures?.plan, hideTopBar, canSaveDraft, onSaveDraft],
   );
-  const skillLimit = hasNativeCommands(harness)
-    ? Number.POSITIVE_INFINITY
-    : undefined;
+  const skillLimit = hasNativeCommands(harness) ? Number.POSITIVE_INFINITY : undefined;
   const rankedSkills = rankSkills(slashItems, slash?.query ?? "", skillLimit);
   const attachmentsSupported =
-    (!remote || !!remoteFeatures?.attachments) &&
-    harnessSupportsAttachments(harness);
+    (!remote || !!remoteFeatures?.attachments) && harnessSupportsAttachments(harness);
   const skillNames = useMemo(
     () => new Set(slashItems.map((skill) => skill.invocation)),
     [slashItems],
@@ -624,8 +569,7 @@ export function Composer({
     if (ref.current) resizeComposer(ref.current);
   }, [modeIndent]);
   const mentionIndex = useMemo(
-    () =>
-      sharedMentionIndex(files, notesEnabled ? notesAsProjectFiles(notes) : []),
+    () => sharedMentionIndex(files, notesEnabled ? notesAsProjectFiles(notes) : []),
     [files, notes, notesEnabled],
   );
   const mentionIndexRef = useRef<MentionIndex>(mentionIndex);
@@ -633,15 +577,9 @@ export function Composer({
   const rankedFiles = useMemo(() => {
     if (!mentionOpen) return [];
     const fileHits = looksLikeProject(executionCwd)
-      ? rankMentionFiles(
-          files,
-          mention?.query ?? "",
-          recentOpenedFiles(executionCwd),
-        )
+      ? rankMentionFiles(files, mention?.query ?? "", recentOpenedFiles(executionCwd))
       : [];
-    const noteHits = notesEnabled
-      ? rankNoteFiles(notes, mention?.query ?? "")
-      : [];
+    const noteHits = notesEnabled ? rankNoteFiles(notes, mention?.query ?? "") : [];
     const seen = new Set(noteHits.map((file) => file.path));
     return [...noteHits, ...fileHits.filter((file) => !seen.has(file.path))];
   }, [executionCwd, files, mention?.query, mentionOpen, notes, notesEnabled]);
@@ -649,31 +587,21 @@ export function Composer({
   const syncHasValue = useCallback(
     (text: string, files: Attachment[]) => {
       setHasValue(
-        text.trim().length > 0 ||
-          files.length > 0 ||
-          !!inboxCard ||
-          !!noteCard ||
-          !!handoffCard,
+        text.trim().length > 0 || files.length > 0 || !!inboxCard || !!noteCard || !!handoffCard,
       );
     },
     [inboxCard, noteCard, handoffCard],
   );
 
   // A leading mode command in the text shows the same pill as picking the mode.
-  const operatorActive =
-    operatorSelected || leadingMode?.name === OPERATOR_COMMAND.name;
+  const operatorActive = operatorSelected || leadingMode?.name === OPERATOR_COMMAND.name;
   const orchestrationActive =
     orchestrationSelected || leadingMode?.name === ORCHESTRATOR_COMMAND.name;
   const draftActive = draftSelected || leadingMode?.name === DRAFT_COMMAND.name;
   const planActive = planSelected || leadingMode?.name === PLAN_COMMAND.name;
-  const activeBlockNotice = planActive
-    ? planSubmissionBlocked
-    : submissionBlocked;
+  const activeBlockNotice = planActive ? planSubmissionBlocked : submissionBlocked;
   const canSwitchToPlan =
-    !planActive &&
-    !!submissionBlocked &&
-    !planSubmissionBlocked &&
-    !hideTopBar;
+    !planActive && !!submissionBlocked && !planSubmissionBlocked && !hideTopBar;
 
   /** Turning a mode off also drops its leading command from the text. */
   const clearLeadingMode = (name: string) => {
@@ -788,9 +716,7 @@ export function Composer({
           })
           .catch((reason: unknown) => {
             if (pasteGenerationRef.current !== generation) return;
-            setPasteError(
-              reason instanceof Error ? reason.message : String(reason),
-            );
+            setPasteError(reason instanceof Error ? reason.message : String(reason));
           }),
       );
     },
@@ -847,8 +773,7 @@ export function Composer({
   useEffect(() => {
     const refresh = () => setRunnerEnabled(loadComposerRunner());
     window.addEventListener(COMPOSER_RUNNER_CHANGE_EVENT, refresh);
-    return () =>
-      window.removeEventListener(COMPOSER_RUNNER_CHANGE_EVENT, refresh);
+    return () => window.removeEventListener(COMPOSER_RUNNER_CHANGE_EVENT, refresh);
   }, []);
 
   useEffect(() => {
@@ -936,8 +861,7 @@ export function Composer({
     const el = ref.current;
     if (!el || !enabled) return;
     const observer = new ResizeObserver((entries) => {
-      if (entries.some((entry) => entry.contentRect.width > 0))
-        restoreComposerSize(el);
+      if (entries.some((entry) => entry.contentRect.width > 0)) restoreComposerSize(el);
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -947,10 +871,7 @@ export function Composer({
     onDraftChange?.(draft);
   }, [draft, onDraftChange]);
   useEffect(() => {
-    if (
-      draftResetToken == null ||
-      draftResetTokenRef.current === draftResetToken
-    ) {
+    if (draftResetToken == null || draftResetTokenRef.current === draftResetToken) {
       return;
     }
     draftResetTokenRef.current = draftResetToken;
@@ -1015,11 +936,7 @@ export function Composer({
     const el = ref.current;
     if (!el || !quoteRequest) return;
 
-    const result = consumeQuoteRequest(
-      el.value,
-      consumedQuoteId.current,
-      quoteRequest,
-    );
+    const result = consumeQuoteRequest(el.value, consumedQuoteId.current, quoteRequest);
     consumedQuoteId.current = result.consumedId;
     if (result.changed) {
       el.value = result.draft;
@@ -1056,14 +973,7 @@ export function Composer({
       setMention(null);
       return true;
     },
-    [
-      handoffCard,
-      inboxCard,
-      noteCard,
-      onBtwCommand,
-      onDraftChange,
-      syncHasValue,
-    ],
+    [handoffCard, inboxCard, noteCard, onBtwCommand, onDraftChange, syncHasValue],
   );
 
   const pickSkill = useCallback(
@@ -1089,15 +999,9 @@ export function Composer({
         return;
       }
       const sessionFolderCommand =
-        skill.kind === "builtin" &&
-        skill.name === SESSION_FOLDER_COMMAND.name &&
-        !!onPlaceInFolder;
+        skill.kind === "builtin" && skill.name === SESSION_FOLDER_COMMAND.name && !!onPlaceInFolder;
       if (sessionFolderCommand) {
-        const next = replaceSlashToken(
-          el.value,
-          token,
-          SESSION_FOLDER_COMMAND.invocation,
-        );
+        const next = replaceSlashToken(el.value, token, SESSION_FOLDER_COMMAND.invocation);
         el.value = next;
         resizeComposer(el);
         let cursor = token.start + SESSION_FOLDER_COMMAND.invocation.length + 1;
@@ -1165,14 +1069,11 @@ export function Composer({
 
     const composer = ref.current?.closest("[data-composer]");
     const activeComposer = document.activeElement?.closest("[data-composer]");
-    const activeComposerHidden = activeComposer?.closest(
-      '[aria-hidden="true"], [inert]',
-    );
+    const activeComposerHidden = activeComposer?.closest('[aria-hidden="true"], [inert]');
     // Inactive workspace tabs stay mounted, so focus can still be sitting in
     // their composer when a new session becomes active. Only preserve focus
     // for another composer that is still visible (for example, a split pane).
-    if (activeComposer && activeComposer !== composer && !activeComposerHidden)
-      return;
+    if (activeComposer && activeComposer !== composer && !activeComposerHidden) return;
 
     if (
       composer?.querySelector(
@@ -1217,18 +1118,13 @@ export function Composer({
 
       const nextIds = new Set(nextAttachments.map((file) => file.id));
       for (const file of attachmentsRef.current) {
-        if (
-          nextIds.has(file.id) ||
-          borrowedAttachmentIdsRef.current.delete(file.id)
-        ) {
+        if (nextIds.has(file.id) || borrowedAttachmentIdsRef.current.delete(file.id)) {
           continue;
         }
         revokeAttachment(file);
       }
       borrowedAttachmentIdsRef.current = new Set(
-        nextAttachments
-          .filter((file) => borrowedIds.has(file.id))
-          .map((file) => file.id),
+        nextAttachments.filter((file) => borrowedIds.has(file.id)).map((file) => file.id),
       );
       attachmentsRef.current = nextAttachments;
       setAttachments(nextAttachments);
@@ -1414,23 +1310,18 @@ export function Composer({
     }
 
     const command = consumePlanCommand(
-      folderCommand.matched && sessionFolderSelected
-        ? folderCommand.text
-        : value,
+      folderCommand.matched && sessionFolderSelected ? folderCommand.text : value,
     );
     const orchestratorCommand =
       !remote && !hideTopBar && !command.planning
         ? consumeOrchestratorCommand(command.text)
         : { text: command.text, matched: false };
-    const swarm = !remote && !hideTopBar && !command.planning && /^\s*\/swarm(?=\s|$)/i.test(command.text);
+    const swarm =
+      !remote && !hideTopBar && !command.planning && /^\s*\/swarm(?=\s|$)/i.test(command.text);
     const body = swarm ? command.text.replace(/^\s*\/swarm\s*/i, "") : orchestratorCommand.text;
-    const text = isNativeCommandPrompt(body, harness)
-      ? body
-      : composeInboxMessage(inboxCard, body);
+    const text = isNativeCommandPrompt(body, harness) ? body : composeInboxMessage(inboxCard, body);
     const submittedText =
-      operatorSelected && !consumeOperatorCommand(text).matched
-        ? `/operator ${text}`
-        : text;
+      operatorSelected && !consumeOperatorCommand(text).matched ? `/operator ${text}` : text;
     const files = attachmentsRef.current;
     if (!text && files.length === 0 && !noteCard && !handoffCard) return;
     // Clear the parent draft before onSubmit. The app can synchronously remount
@@ -1438,25 +1329,21 @@ export function Composer({
     // docked layout). If draftRef still holds the sent text, the new instance
     // resurrects it as initialDraft.
     const resendDraftRevision = draftRevisionRef.current;
-    const resendBorrowedAttachmentIds = new Set(
-      borrowedAttachmentIdsRef.current,
-    );
+    const resendBorrowedAttachmentIds = new Set(borrowedAttachmentIdsRef.current);
     const resendSelectedMcp = selectedMcp;
     onDraftChange?.("");
     const accepted = onSubmit(
-      mcpContextText(
-        taggedMcpServers(submittedText, selectedMcp),
-        submittedText,
-      ),
+      mcpContextText(taggedMcpServers(submittedText, selectedMcp), submittedText),
       files,
       {
         intent:
           planSelected || command.planning
             ? "plan"
-            : swarm ? "swarm"
-            : orchestrationSelected || orchestratorCommand.matched
-              ? "orchestrate"
-              : "default",
+            : swarm
+              ? "swarm"
+              : orchestrationSelected || orchestratorCommand.matched
+                ? "orchestrate"
+                : "default",
         ...(resendEdited
           ? {
               resendEdited: true,
@@ -1508,11 +1395,7 @@ export function Composer({
     if (disabled) return;
     if (isImeComposition(e.nativeEvent)) return;
     if (creatingSkill) return;
-    if (
-      e.key === "Enter" &&
-      !e.shiftKey &&
-      consumeBtwCommand(e.currentTarget.value).matched
-    ) {
+    if (e.key === "Enter" && !e.shiftKey && consumeBtwCommand(e.currentTarget.value).matched) {
       e.preventDefault();
       submit(e.currentTarget.value);
       return;
@@ -1544,9 +1427,7 @@ export function Composer({
       if (e.key === "ArrowUp") {
         e.preventDefault();
         if (rankedFiles.length === 0) return;
-        setMentionActive(
-          (index) => (index - 1 + rankedFiles.length) % rankedFiles.length,
-        );
+        setMentionActive((index) => (index - 1 + rankedFiles.length) % rankedFiles.length);
         return;
       }
       if (e.key === "Escape") {
@@ -1593,9 +1474,7 @@ export function Composer({
       if (e.key === "ArrowUp") {
         e.preventDefault();
         if (rankedSkills.length === 0) return;
-        setSkillActive(
-          (index) => (index - 1 + rankedSkills.length) % rankedSkills.length,
-        );
+        setSkillActive((index) => (index - 1 + rankedSkills.length) % rankedSkills.length);
         return;
       }
       if (e.key === "Escape") {
@@ -1656,13 +1535,9 @@ export function Composer({
     }
     e.preventDefault();
     e.stopPropagation();
-    const next =
-      (workspaceMode ?? "current") === "current" ? "worktree" : "current";
+    const next = (workspaceMode ?? "current") === "current" ? "worktree" : "current";
     if (next === "worktree" && !resolvedWorktreeBase) return;
-    onWorkspaceModeChange(
-      next,
-      next === "worktree" ? resolvedWorktreeBase : undefined,
-    );
+    onWorkspaceModeChange(next, next === "worktree" ? resolvedWorktreeBase : undefined);
     ref.current?.focus();
   };
 
@@ -1702,9 +1577,7 @@ export function Composer({
       // Captured before the read crosses an IPC hop. Send and draft reset bump
       // the generation, so a finished read cannot attach onto a draft that is gone.
       const generation = pasteGenerationRef.current;
-      const captured = isFileReferenceText(text)
-        ? captureDraft(e.currentTarget)
-        : null;
+      const captured = isFileReferenceText(text) ? captureDraft(e.currentTarget) : null;
       rememberAttachmentRead(
         nativeClipboardAttachments(text)
           .then(({ files: pasted, warning }) => {
@@ -1722,9 +1595,7 @@ export function Composer({
           })
           .catch((reason: unknown) => {
             if (pasteGenerationRef.current !== generation) return;
-            setPasteError(
-              reason instanceof Error ? reason.message : String(reason),
-            );
+            setPasteError(reason instanceof Error ? reason.message : String(reason));
           }),
       );
       return;
@@ -1762,11 +1633,7 @@ export function Composer({
   // in an empty session (`shell`) or docked under a transcript, so both look
   // the same: `rows` sets the natural height and `min-h-16` (two 22px lines
   // plus the padding) keeps resizing from collapsing it.
-  const fieldPadding = workspaceBarOutside
-    ? "pt-3.5 pb-1.5 min-h-16"
-    : shell
-      ? "py-4"
-      : "py-3";
+  const fieldPadding = workspaceBarOutside ? "pt-3.5 pb-1.5 min-h-16" : shell ? "py-4" : "py-3";
   const workspaceBar = hideTopBar ? null : (
     <div
       data-composer-workspace-bar={workspaceBarOutside ? "" : undefined}
@@ -1785,9 +1652,7 @@ export function Composer({
           onClose={() => ref.current?.focus()}
         />
       ) : null}
-      {hideBranchPicker ? null : draftWorkspace &&
-        onWorkspaceModeChange &&
-        onWorktreeBaseChange ? (
+      {hideBranchPicker ? null : draftWorkspace && onWorkspaceModeChange && onWorktreeBaseChange ? (
         <>
           <WorkspacePicker
             cwd={executionCwd}
@@ -1824,9 +1689,7 @@ export function Composer({
       ) : (
         <>
           {onWorktreeChange ? (
-            <WorkspaceIdentity
-              worktree={pathKey(cwd) !== pathKey(executionCwd)}
-            />
+            <WorkspaceIdentity worktree={pathKey(cwd) !== pathKey(executionCwd)} />
           ) : null}
           <BranchPicker
             cwd={executionCwd}
@@ -1840,15 +1703,14 @@ export function Composer({
       <div className="ml-auto flex shrink-0 items-center">
         <ContextMeter
           usage={context}
-          onCompact={
-            compactSupported && !worktreeRemoved ? onCompactContext : undefined
-          }
+          onCompact={compactSupported && !worktreeRemoved ? onCompactContext : undefined}
           compactDisabled={busy}
         />
       </div>
     </div>
   );
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       data-composer
       className={`relative shrink-0 ${shell || compact ? "" : "p-1.5 pt-0"}`}
@@ -1933,10 +1795,7 @@ export function Composer({
                 const tag = previous ?? newMcpTag(server, selectedMcp);
                 if (!previous) setSelectedMcp((current) => [...current, tag]);
                 if (!previous || !taggedMcpServers(el.value, [tag]).length) {
-                  const at = Math.min(
-                    mcpInsertAt.current ?? el.selectionStart,
-                    el.value.length,
-                  );
+                  const at = Math.min(mcpInsertAt.current ?? el.selectionStart, el.value.length);
                   const before = el.value.slice(0, at);
                   const after = el.value.slice(at);
                   const leading = before && !/\s$/.test(before) ? " " : "";
@@ -1945,10 +1804,7 @@ export function Composer({
                   const next = before + insertion + after;
                   el.value = next;
                   resizeComposer(el);
-                  el.setSelectionRange(
-                    at + insertion.length,
-                    at + insertion.length,
-                  );
+                  el.setSelectionRange(at + insertion.length, at + insertion.length);
                   draftRevisionRef.current += 1;
                   setDraft(next);
                   syncHasValue(next, attachmentsRef.current);
@@ -2040,16 +1896,12 @@ export function Composer({
                     setCreatingSkill(false);
                     setSlash(null);
                     setCreateError(null);
-                    void skillCatalog
-                      .refresh({ refresh: true })
-                      .catch(() => undefined);
+                    void skillCatalog.refresh({ refresh: true }).catch(() => undefined);
                     onOpenFile?.(path);
                     el?.focus();
                   })
                   .catch((err: unknown) => {
-                    setCreateError(
-                      err instanceof Error ? err.message : String(err),
-                    );
+                    setCreateError(err instanceof Error ? err.message : String(err));
                   })
                   .finally(() => setCreateBusy(false));
               }}
@@ -2062,10 +1914,7 @@ export function Composer({
               files={rankedFiles}
               query={mention?.query ?? ""}
               active={mentionActive}
-              loading={
-                looksLikeProject(executionCwd) &&
-                peekProjectFiles(executionCwd) == null
-              }
+              loading={looksLikeProject(executionCwd) && peekProjectFiles(executionCwd) == null}
               includeNotes={notesEnabled}
               onActive={setMentionActive}
               onPick={pickMention}
@@ -2113,19 +1962,12 @@ export function Composer({
             </p>
           ) : null}
 
-          {inboxCard ? (
-            <InboxMiniCard card={inboxCard} onDismiss={onInboxCardDismiss} />
-          ) : null}
+          {inboxCard ? <InboxMiniCard card={inboxCard} onDismiss={onInboxCardDismiss} /> : null}
 
-          {noteCard ? (
-            <NoteMiniCard card={noteCard} onDismiss={onNoteCardDismiss} />
-          ) : null}
+          {noteCard ? <NoteMiniCard card={noteCard} onDismiss={onNoteCardDismiss} /> : null}
 
           {handoffCard ? (
-            <HandoffMiniCard
-              card={handoffCard}
-              onDismiss={onHandoffCardDismiss}
-            />
+            <HandoffMiniCard card={handoffCard} onDismiss={onHandoffCardDismiss} />
           ) : null}
 
           <div className="relative">
@@ -2162,8 +2004,7 @@ export function Composer({
                       ? t("sessions.composer.placeholderNote")
                       : handoffCard
                         ? t("sessions.composer.placeholderHandoff")
-                        : (placeholder ??
-                          t("sessions.composer.placeholderDefault"))
+                        : (placeholder ?? t("sessions.composer.placeholderDefault"))
               }
               aria-label={inputAriaLabel}
               disabled={disabled}
@@ -2187,15 +2028,10 @@ export function Composer({
                   const retained = current.filter(
                     (tag) => taggedMcpServers(el.value, [tag]).length > 0,
                   );
-                  return retained.length === current.length
-                    ? current
-                    : retained;
+                  return retained.length === current.length ? current : retained;
                 });
                 setPasteError(null);
-                if (
-                  sessionFolderSelected &&
-                  !consumeSessionFolderCommand(el.value).matched
-                ) {
+                if (sessionFolderSelected && !consumeSessionFolderCommand(el.value).matched) {
                   setSessionFolderSelected(false);
                 }
                 syncHasValue(el.value, attachments);
@@ -2205,14 +2041,9 @@ export function Composer({
           </div>
 
           <div
-            className={`flex items-center gap-1 px-2 ${
-              workspaceBarOutside ? "pb-2.5" : "pb-2"
-            }`}
+            className={`flex items-center gap-1 px-2 ${workspaceBarOutside ? "pb-2.5" : "pb-2"}`}
           >
-            <div
-              ref={plusRef}
-              className={compact ? "hidden" : "relative shrink-0"}
-            >
+            <div ref={plusRef} className={compact ? "hidden" : "relative shrink-0"}>
               <ToolButton
                 label={t("sessions.composer.addFilesOrMode")}
                 active={plusOpen}
@@ -2245,9 +2076,7 @@ export function Composer({
                   >
                     <FilePlus className="mt-0.5 size-4 shrink-0" />
                     <span className="min-w-0">
-                      <span className="block text-[13px]">
-                        {t("sessions.composer.uploadFile")}
-                      </span>
+                      <span className="block text-[13px]">{t("sessions.composer.uploadFile")}</span>
                       <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
                         {attachmentsSupported
                           ? t("sessions.composer.attachFilesOrImages")
@@ -2278,9 +2107,7 @@ export function Composer({
                     >
                       <AiIdea className="mt-0.5 size-4 shrink-0 text-yellow-300/80" />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13px]">
-                          {t("sessions.composer.planMode")}
-                        </span>
+                        <span className="block text-[13px]">{t("sessions.composer.planMode")}</span>
                         <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
                           {t("sessions.composer.planModeHint")}
                         </span>
@@ -2311,9 +2138,7 @@ export function Composer({
                     >
                       <CursorMagicSelection className="mt-0.5 size-4 shrink-0 text-sky-300/80" />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13px]">
-                          {t("sessions.composer.operator")}
-                        </span>
+                        <span className="block text-[13px]">{t("sessions.composer.operator")}</span>
                         <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
                           {t("sessions.composer.operatorHint")}
                         </span>
@@ -2330,7 +2155,10 @@ export function Composer({
                       onClick={() => {
                         const el = ref.current;
                         if (!el) return;
-                        const body = el.value.replace(/^\/(swarm|orchestrator|plan|operator|draft)(?=\s|$)\s*/i, "");
+                        const body = el.value.replace(
+                          /^\/(swarm|orchestrator|plan|operator|draft)(?=\s|$)\s*/i,
+                          "",
+                        );
                         const next = leadingMode?.name === "swarm" ? body : "/swarm " + body;
                         el.value = next;
                         setDraft(next);
@@ -2351,20 +2179,21 @@ export function Composer({
                       <Swarm className="mt-0.5 size-4 shrink-0 text-green-300/75" />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
-                          <span className="text-[13px]">
-                            {t("sessions.composer.swarm")}
-                          </span>
+                          <span className="text-[13px]">{t("sessions.composer.swarm")}</span>
                           <ModeMenuBadge name={SWARM_COMMAND.name} />
                         </span>
                         <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
                           {t("sessions.composer.swarmHint")}
                         </span>
                       </span>
-                      {leadingMode?.name === "swarm" && <Check className="mt-0.5 size-3.5 shrink-0 text-green-300/80" />}
+                      {leadingMode?.name === "swarm" && (
+                        <Check className="mt-0.5 size-3.5 shrink-0 text-green-300/80" />
+                      )}
                     </button>
                   )}
                   {!remote && !hideTopBar && (
-                    <button type="button"
+                    <button
+                      type="button"
                       aria-pressed={orchestrationActive}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
@@ -2384,9 +2213,7 @@ export function Composer({
                       <Share className="mt-0.5 size-4 shrink-0 text-fuchsia-300/65" />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
-                          <span className="text-[13px]">
-                            {t("sessions.composer.orchestrator")}
-                          </span>
+                          <span className="text-[13px]">{t("sessions.composer.orchestrator")}</span>
                           <ModeMenuBadge name={ORCHESTRATOR_COMMAND.name} />
                         </span>
                         <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
@@ -2417,9 +2244,7 @@ export function Composer({
                     >
                       <CircleDashed className="mt-0.5 size-4 shrink-0 text-content/60" />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13px]">
-                          {t("sessions.composer.draft")}
-                        </span>
+                        <span className="block text-[13px]">{t("sessions.composer.draft")}</span>
                         <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
                           {t("sessions.composer.draftHint")}
                         </span>
@@ -2501,9 +2326,7 @@ export function Composer({
                   hideSettings={controlsBeside}
                   hotkeys={hotkeys && enabled}
                   onChange={onModelChange}
-                  onSettingsChange={(settings) =>
-                    onModelSettingsChange?.(settings)
-                  }
+                  onSettingsChange={(settings) => onModelSettingsChange?.(settings)}
                   onClose={() => ref.current?.focus()}
                 />
                 {controlsBeside ? (
@@ -2511,9 +2334,7 @@ export function Composer({
                     harness={harness}
                     model={model}
                     values={modelSettings}
-                    onSettingsChange={(settings) =>
-                      onModelSettingsChange?.(settings)
-                    }
+                    onSettingsChange={(settings) => onModelSettingsChange?.(settings)}
                     onClose={() => ref.current?.focus()}
                   />
                 ) : null}
@@ -2547,11 +2368,7 @@ export function Composer({
                 disabled={disabled}
                 hasValue={hasValue && !worktreeRemoved}
                 allowBusySubmit={allowBusySubmit}
-                label={
-                  draftActive
-                    ? t("sessions.composer.saveDraft")
-                    : t("sessions.composer.send")
-                }
+                label={draftActive ? t("sessions.composer.saveDraft") : t("sessions.composer.send")}
                 onSend={() => submit(ref.current?.value ?? "")}
                 onStop={() => onStop?.()}
               />
@@ -2593,18 +2410,15 @@ function ComposerHighlight({
       {mode ? <ModeCommandText text={text} mode={mode} /> : null}
       {parts.map((part, index) =>
         part.skill ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           <span key={index} className="text-skill">
             {part.text}
           </span>
         ) : (
           // Skill tokens always end on whitespace, so each remaining run still
           // starts on a boundary `@mention` matching can rely on.
-          <MentionRuns
-            key={index}
-            text={part.text}
-            mentions={mentions}
-            mcpTags={mcpTags}
-          />
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+          <MentionRuns key={index} text={part.text} mentions={mentions} mcpTags={mcpTags} />
         ),
       )}
       {text.endsWith("\n") ? "\n" : null}
@@ -2625,14 +2439,12 @@ function MentionRuns({
     <>
       {mcpTagParts(text, mcpTags).map((part, index) =>
         part.tag ? (
-          <span
-            key={index}
-            className="text-mention"
-            data-mcp-tag={part.tag.token}
-          >
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+          <span key={index} className="text-mention" data-mcp-tag={part.tag.token}>
             {part.text}
           </span>
         ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           <FileMentionRuns key={index} text={part.text} mentions={mentions} />
         ),
       )}
@@ -2652,6 +2464,7 @@ function FileMentionRuns({
     <>
       {parts.map((part, index) =>
         part.file ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           <span key={index} className="text-mention">
             {/* The `@` keeps its width so the textarea underneath stays in
                 lockstep; the file icon sits on top of it. */}
@@ -2663,11 +2476,7 @@ function FileMentionRuns({
                 {part.file && isNoteMentionPath(part.file.path) ? (
                   <StickyNote className="size-3.5" strokeWidth={1.75} />
                 ) : (
-                  <FileTypeIcon
-                    name={part.file.name}
-                    isDir={Boolean(part.file.isDir)}
-                    size={13}
-                  />
+                  <FileTypeIcon name={part.file.name} isDir={Boolean(part.file.isDir)} size={13} />
                 )}
               </span>
             </span>

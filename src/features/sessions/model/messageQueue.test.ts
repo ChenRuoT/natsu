@@ -33,12 +33,8 @@ describe("queuedHead", () => {
 describe("isEditingQueuedHead", () => {
   it("is true only when the head row is the one being edited", () => {
     expect(isEditingQueuedHead(chat())).toBe(false);
-    expect(isEditingQueuedHead(chat({ editingQueuedMessageId: "a" }))).toBe(
-      true,
-    );
-    expect(isEditingQueuedHead(chat({ editingQueuedMessageId: "b" }))).toBe(
-      false,
-    );
+    expect(isEditingQueuedHead(chat({ editingQueuedMessageId: "a" }))).toBe(true);
+    expect(isEditingQueuedHead(chat({ editingQueuedMessageId: "b" }))).toBe(false);
   });
 });
 
@@ -50,24 +46,16 @@ describe("canDispatchQueuedHead", () => {
   it("holds while the session is busy, paused, or resuming", () => {
     expect(canDispatchQueuedHead(chat({ busy: true }))).toBe(false);
     expect(canDispatchQueuedHead(chat({ queueStatus: "paused" }))).toBe(false);
-    expect(canDispatchQueuedHead(chat({ queueStatus: "resuming" }))).toBe(
-      false,
-    );
+    expect(canDispatchQueuedHead(chat({ queueStatus: "resuming" }))).toBe(false);
   });
 
   it("holds while the last turn is stopped at a usage limit", () => {
-    expect(
-      canDispatchQueuedHead(chat({ usageLimit: { resetsAt: 1_000 } })),
-    ).toBe(false);
+    expect(canDispatchQueuedHead(chat({ usageLimit: { resetsAt: 1_000 } }))).toBe(false);
   });
 
   it("holds only when the head item is being edited", () => {
-    expect(canDispatchQueuedHead(chat({ editingQueuedMessageId: "a" }))).toBe(
-      false,
-    );
-    expect(canDispatchQueuedHead(chat({ editingQueuedMessageId: "b" }))).toBe(
-      true,
-    );
+    expect(canDispatchQueuedHead(chat({ editingQueuedMessageId: "a" }))).toBe(false);
+    expect(canDispatchQueuedHead(chat({ editingQueuedMessageId: "b" }))).toBe(true);
   });
 
   it("does not dispatch during a preparing handoff", () => {
@@ -80,9 +68,7 @@ describe("canDispatchQueuedHead", () => {
   });
 
   it("does not dispatch an empty queue", () => {
-    expect(canDispatchQueuedHead(chat({ queuedMessages: undefined }))).toBe(
-      false,
-    );
+    expect(canDispatchQueuedHead(chat({ queuedMessages: undefined }))).toBe(false);
   });
 });
 
@@ -100,9 +86,7 @@ describe("canSteerQueuedHead", () => {
   });
   it("holds during startup and allows delivery once the busy turn is ready", () => {
     expect(canSteerQueuedHead(chat({ busy: true }))).toBe(false);
-    expect(canSteerQueuedHead(chat({ busy: true, turnReady: true }))).toBe(
-      true,
-    );
+    expect(canSteerQueuedHead(chat({ busy: true, turnReady: true }))).toBe(true);
     expect(canSteerQueuedHead(chat({ turnReady: true }))).toBe(false);
   });
 
@@ -115,25 +99,20 @@ describe("canSteerQueuedHead", () => {
     { usageLimit: { resetsAt: 1000 } },
     { pendingQuestion: { requestId: 1, questions: [] } },
   ])("holds an unavailable session: %j", (patch) => {
-    expect(
-      canSteerQueuedHead(chat({ busy: true, turnReady: true, ...patch })),
-    ).toBe(false);
+    expect(canSteerQueuedHead(chat({ busy: true, turnReady: true, ...patch }))).toBe(false);
   });
 
-  it.each(["plan", "orchestrate"] as const)(
-    "waits for an idle turn for %s",
-    (intent) => {
-      expect(
-        canSteerQueuedHead(
-          chat({
-            busy: true,
-            turnReady: true,
-            queuedMessages: [{ ...queued("a"), intent }],
-          }),
-        ),
-      ).toBe(false);
-    },
-  );
+  it.each(["plan", "orchestrate"] as const)("waits for an idle turn for %s", (intent) => {
+    expect(
+      canSteerQueuedHead(
+        chat({
+          busy: true,
+          turnReady: true,
+          queuedMessages: [{ ...queued("a"), intent }],
+        }),
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("dequeueQueuedMessage", () => {
@@ -146,10 +125,7 @@ describe("dequeueQueuedMessage", () => {
   });
 
   it("keeps editing another row after the head is sent", () => {
-    const next = dequeueQueuedMessage(
-      chat({ editingQueuedMessageId: "b" }),
-      "a",
-    );
+    const next = dequeueQueuedMessage(chat({ editingQueuedMessageId: "b" }), "a");
     expect(next.queuedMessages?.map((message) => message.id)).toEqual(["b"]);
     expect(next.editingQueuedMessageId).toBe("b");
     expect(next.queueStatus).toBe("active");
@@ -160,18 +136,12 @@ describe("queuedMessageForSubmit", () => {
   it("only auto-dispatches the idle head", () => {
     expect(queuedMessageForSubmit(chat(), "a", "dispatch")?.id).toBe("a");
     expect(queuedMessageForSubmit(chat(), "b", "dispatch")).toBeUndefined();
-    expect(
-      queuedMessageForSubmit(chat({ busy: true }), "a", "dispatch"),
-    ).toBeUndefined();
+    expect(queuedMessageForSubmit(chat({ busy: true }), "a", "dispatch")).toBeUndefined();
   });
 
   it("lets Steer target any remaining row, including while busy or paused", () => {
-    expect(queuedMessageForSubmit(chat({ busy: true }), "b", "steer")?.id).toBe(
-      "b",
-    );
-    expect(
-      queuedMessageForSubmit(chat({ queueStatus: "paused" }), "a", "steer")?.id,
-    ).toBe("a");
+    expect(queuedMessageForSubmit(chat({ busy: true }), "b", "steer")?.id).toBe("b");
+    expect(queuedMessageForSubmit(chat({ queueStatus: "paused" }), "a", "steer")?.id).toBe("a");
     expect(queuedMessageForSubmit(chat(), "missing", "steer")).toBeUndefined();
   });
 });

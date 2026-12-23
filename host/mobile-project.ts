@@ -1,6 +1,9 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { buildUnifiedFile, type UnifiedLine } from "../src/features/source-control/model/unifiedDiff";
+import {
+  buildUnifiedFile,
+  type UnifiedLine,
+} from "../src/features/source-control/model/unifiedDiff";
 import { scorePath } from "../src/shared/lib/fuzzy";
 import { hostWorktrees, resolveHostWorktreeAsync } from "./git-worktrees";
 import {
@@ -29,7 +32,12 @@ const withoutLocation = (path: string) =>
 /** The file a transcript means by `Composer.tsx` or `app/main.ts:12`. */
 function findFile(files: string[], root: string, reference: string): string | undefined {
   const base = root.replaceAll("\\", "/").replace(/\/$/, "");
-  let hint = withoutLocation(reference.trim().replaceAll("\\", "/").replace(/^file:\/\//, ""));
+  let hint = withoutLocation(
+    reference
+      .trim()
+      .replaceAll("\\", "/")
+      .replace(/^file:\/\//, ""),
+  );
   if (hint.startsWith(`${base}/`)) hint = hint.slice(base.length + 1);
   hint = hint.replace(/^(\.\/)+/, "").replace(/^\/+/, "");
   if (!hint) return undefined;
@@ -62,7 +70,9 @@ async function changes(root: string, worktreePath: unknown) {
   for (const entry of index.files) {
     let lines: UnifiedLine[] = [];
     if (budget > 0 && files.length < DIFF_FILES) {
-      const diff = await hostFileDiff(root, entry.relative, !entry.unstaged, entry).catch(() => undefined);
+      const diff = await hostFileDiff(root, entry.relative, !entry.unstaged, entry).catch(
+        () => undefined,
+      );
       const size = diff ? diff.original.length + diff.current.length : 0;
       if (diff && !diff.binary && !diff.tooLarge && size <= budget) {
         budget -= size;
@@ -142,7 +152,9 @@ export async function readProject(
     case "project.file":
       return file(root, String(params.path ?? ""));
     case "project.search": {
-      const query = String(params.query ?? "").trim().slice(0, 200);
+      const query = String(params.query ?? "")
+        .trim()
+        .slice(0, 200);
       if (!query) return { results: [] };
       const scored = (await indexHostFiles(root)).flatMap((path) => {
         const name = basename(path);

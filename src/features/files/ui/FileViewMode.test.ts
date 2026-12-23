@@ -76,16 +76,11 @@ describe("previewable file view mode", () => {
       onUpdatePlan: () => {},
       onBuildPlan: () => {},
       editorNavigation:
-        options.line === undefined
-          ? null
-          : { path, line: options.line, column: 1, token: 1 },
+        options.line === undefined ? null : { path, line: options.line, column: 1, token: 1 },
     });
   }
 
-  async function open(
-    path: string,
-    options: { review?: boolean; line?: number } = {},
-  ) {
+  async function open(path: string, options: { review?: boolean; line?: number } = {}) {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -97,9 +92,7 @@ describe("previewable file view mode", () => {
         await act(async () => {
           await vi.dynamicImportSettled();
         });
-        expect(
-          container.querySelector('[aria-label="Markdown view"]'),
-        ).not.toBeNull();
+        expect(container.querySelector('[aria-label="Markdown view"]')).not.toBeNull();
       },
       { timeout: 5000 },
     );
@@ -111,13 +104,10 @@ describe("previewable file view mode", () => {
       ].find((button) => button.textContent === label)!;
     return {
       selected: () =>
-        container.querySelector(
-          '[aria-label="Markdown view"] [role="tab"][aria-selected="true"]',
-        )?.textContent,
-      choose: (label: "Preview" | "Source") =>
-        act(async () => tab(label).click()),
-      rerender: () =>
-        act(async () => root.render(paneElement(pane, path, options))),
+        container.querySelector('[aria-label="Markdown view"] [role="tab"][aria-selected="true"]')
+          ?.textContent,
+      choose: (label: "Preview" | "Source") => act(async () => tab(label).click()),
+      rerender: () => act(async () => root.render(paneElement(pane, path, options))),
     };
   }
 

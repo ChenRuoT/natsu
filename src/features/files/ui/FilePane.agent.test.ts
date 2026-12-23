@@ -66,13 +66,9 @@ describe("file pane agent tabs", () => {
         { id: "a1", role: "assistant" as const, text: "Looking now" },
       ],
     };
-    await act(async () =>
-      root.render(createElement(FilePane, { ...props, sessions: [session] })),
-    );
+    await act(async () => root.render(createElement(FilePane, { ...props, sessions: [session] })));
     expect(container.textContent).toContain("Looking now");
-    expect(container.textContent).not.toContain(
-      "This agent is no longer running",
-    );
+    expect(container.textContent).not.toContain("This agent is no longer running");
 
     await act(async () =>
       root.render(
@@ -81,10 +77,7 @@ describe("file pane agent tabs", () => {
           sessions: [
             {
               ...session,
-              blocks: [
-                ...session.blocks,
-                { id: "a2", role: "assistant" as const, text: "Done" },
-              ],
+              blocks: [...session.blocks, { id: "a2", role: "assistant" as const, text: "Done" }],
             },
           ],
         }),
@@ -94,13 +87,9 @@ describe("file pane agent tabs", () => {
   });
 
   it("omits redundant tabs when the title bar already represents the file", async () => {
-    await act(async () =>
-      root.render(createElement(FilePane, { ...props, showTabs: false })),
-    );
+    await act(async () => root.render(createElement(FilePane, { ...props, showTabs: false })));
 
-    expect(
-      container.querySelector('[role="tablist"][aria-label="Open files"]'),
-    ).toBeNull();
+    expect(container.querySelector('[role="tablist"][aria-label="Open files"]')).toBeNull();
     expect(container.textContent).toContain("This agent is no longer running");
   });
 
@@ -120,9 +109,7 @@ describe("file pane agent tabs", () => {
       ],
     };
 
-    await act(async () =>
-      root.render(createElement(FilePane, { ...props, sessions: [session] })),
-    );
+    await act(async () => root.render(createElement(FilePane, { ...props, sessions: [session] })));
 
     expect(container.textContent).toContain("Waiting for orchestrator");
     const buttons = [...container.querySelectorAll("button")].map((button) =>

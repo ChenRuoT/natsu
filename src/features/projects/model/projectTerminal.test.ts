@@ -37,10 +37,7 @@ describe("addTerminalToDock", () => {
     const dock = withDockOpen(createProjectTerminal("/tmp/a", first), false);
     const next = addTerminalToDock(dock, second);
     expect(next.open).toBe(true);
-    expect(next.pane.files.map((file) => file.id)).toEqual([
-      first.id,
-      second.id,
-    ]);
+    expect(next.pane.files.map((file) => file.id)).toEqual([first.id, second.id]);
     expect(next.pane.activeFileId).toBe(second.id);
     expect(nextDockTerminalTitle(next, "/tmp/a")).toBe("a 3");
   });
@@ -56,10 +53,7 @@ describe("closeTerminalInDock", () => {
   it("focuses a neighbor after closing one of several terminals", () => {
     const first = newTerminalFile("/tmp/a", "one");
     const second = newTerminalFile("/tmp/a", "two");
-    const dock = addTerminalToDock(
-      createProjectTerminal("/tmp/a", first),
-      second,
-    );
+    const dock = addTerminalToDock(createProjectTerminal("/tmp/a", first), second);
     const next = closeTerminalInDock(dock, second.id);
     expect(next?.pane.files.map((file) => file.id)).toEqual([first.id]);
     expect(next?.pane.activeFileId).toBe(first.id);
@@ -70,14 +64,9 @@ describe("focusedDockTerminalId", () => {
   it("targets the active terminal while the open dock has focus", () => {
     const first = newTerminalFile("/tmp/a", "one");
     const second = newTerminalFile("/tmp/a", "two");
-    const dock = addTerminalToDock(
-      createProjectTerminal("/tmp/a", first),
-      second,
-    );
+    const dock = addTerminalToDock(createProjectTerminal("/tmp/a", first), second);
     expect(focusedDockTerminalId(dock, true)).toBe(second.id);
-    expect(
-      focusedDockTerminalId(selectDockTerminal(dock, first.id), true),
-    ).toBe(first.id);
+    expect(focusedDockTerminalId(selectDockTerminal(dock, first.id), true)).toBe(first.id);
   });
 
   it("leaves shortcuts to the workspace when the dock lacks focus", () => {
@@ -101,17 +90,13 @@ describe("mapProjectTerminal", () => {
     const docks = [alpha, beta];
     expect(findProjectTerminal(docks, "/tmp/a/")?.pane.id).toBe(alpha.pane.id);
 
-    const hidden = mapProjectTerminal(docks, "/tmp/a", (dock) =>
-      withDockOpen(dock, false),
-    );
+    const hidden = mapProjectTerminal(docks, "/tmp/a", (dock) => withDockOpen(dock, false));
     expect(hidden[0]?.open).toBe(false);
     expect(hidden[1]?.open).toBe(true);
 
-    expect(
-      mapProjectTerminal(docks, "/tmp/a", () => null).map(
-        (dock) => dock.projectPath,
-      ),
-    ).toEqual(["/tmp/b"]);
+    expect(mapProjectTerminal(docks, "/tmp/a", () => null).map((dock) => dock.projectPath)).toEqual(
+      ["/tmp/b"],
+    );
   });
 });
 
@@ -119,10 +104,7 @@ describe("patchProjectTerminals", () => {
   it("renames a terminal by id without touching other docks", () => {
     const file = newTerminalFile("/tmp/a", "zsh");
     const other = newTerminalFile("/tmp/b", "other");
-    const docks = [
-      createProjectTerminal("/tmp/a", file),
-      createProjectTerminal("/tmp/b", other),
-    ];
+    const docks = [createProjectTerminal("/tmp/a", file), createProjectTerminal("/tmp/b", other)];
     const next = patchProjectTerminals(docks, file.id, {
       title: "npm",
       cwd: "/tmp/a/app",
@@ -147,8 +129,7 @@ describe("patchProjectTerminals", () => {
       foreground: "vite",
     });
     expect(
-      patchProjectTerminals(next, file.id, { foreground: null })[0]?.pane
-        .files[0]?.foreground,
+      patchProjectTerminals(next, file.id, { foreground: null })[0]?.pane.files[0]?.foreground,
     ).toBeUndefined();
   });
 });

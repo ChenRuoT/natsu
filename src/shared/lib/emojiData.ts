@@ -37,9 +37,7 @@ async function buildEmojiData(): Promise<EmojiData> {
     (subgroup) => subgroup.key === "country-flag",
   )?.order;
   // Skin-tone pieces are not emoji on their own.
-  const grouped = emojis.filter(
-    (emoji) => emoji.group !== undefined && emoji.group !== 2,
-  );
+  const grouped = emojis.filter((emoji) => emoji.group !== undefined && emoji.group !== 2);
   const version = drawableVersion(grouped);
   const flags = canDraw("🇪🇺");
   return {
@@ -58,9 +56,7 @@ async function buildEmojiData(): Promise<EmojiData> {
       if (emoji.version > version || (flag && !flags)) return [];
       // One tone across the whole emoji is a skin; mixed tones (two people)
       // are other spellings of it.
-      const toned = emoji.skins?.filter(
-        (skin) => typeof skin.tone === "number",
-      );
+      const toned = emoji.skins?.filter((skin) => typeof skin.tone === "number");
       const mixed = emoji.skins
         ?.filter((skin) => Array.isArray(skin.tone))
         .map((skin) => skin.emoji);
@@ -74,10 +70,7 @@ async function buildEmojiData(): Promise<EmojiData> {
           countryFlag: flag || undefined,
           skins: toned?.length
             ? (Object.fromEntries(
-                toned.map((skin) => [
-                  TONES[(skin.tone as number) - 1],
-                  skin.emoji,
-                ]),
+                toned.map((skin) => [TONES[(skin.tone as number) - 1], skin.emoji]),
               ) as Record<Exclude<SkinTone, "none">, string>)
             : undefined,
           aliases: mixed?.length ? mixed : undefined,
@@ -88,17 +81,13 @@ async function buildEmojiData(): Promise<EmojiData> {
 }
 
 /** The newest Emoji version this system draws, judged by one of its emoji. */
-function drawableVersion(
-  emojis: readonly { emoji: string; version: number }[],
-): number {
+function drawableVersion(emojis: readonly { emoji: string; version: number }[]): number {
   const samples = new Map<number, string>();
   for (const emoji of emojis)
     if (!samples.has(emoji.version)) samples.set(emoji.version, emoji.emoji);
   const versions = [...samples.keys()].sort((a, b) => b - a);
   return (
-    versions.find((version) => canDraw(samples.get(version)!)) ??
-    versions[versions.length - 1] ??
-    0
+    versions.find((version) => canDraw(samples.get(version)!)) ?? versions[versions.length - 1] ?? 0
   );
 }
 
@@ -110,9 +99,7 @@ function drawableVersion(
 function canDraw(emoji: string): boolean {
   let context: CanvasRenderingContext2D | null = null;
   try {
-    context = document
-      .createElement("canvas")
-      .getContext("2d", { willReadFrequently: true });
+    context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   } catch {
     // No canvas to ask, so trust the font.
   }
@@ -146,9 +133,7 @@ export function loadRecentEmoji(): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
     return Array.isArray(value)
-      ? value
-          .filter((item): item is string => typeof item === "string")
-          .slice(0, RECENT_MAX)
+      ? value.filter((item): item is string => typeof item === "string").slice(0, RECENT_MAX)
       : [];
   } catch {
     return [];
@@ -157,10 +142,7 @@ export function loadRecentEmoji(): string[] {
 
 /** Moves a pick to the front of the recents and returns the new list. */
 export function rememberEmoji(emoji: string): string[] {
-  const next = [
-    emoji,
-    ...loadRecentEmoji().filter((item) => item !== emoji),
-  ].slice(0, RECENT_MAX);
+  const next = [emoji, ...loadRecentEmoji().filter((item) => item !== emoji)].slice(0, RECENT_MAX);
   try {
     localStorage.setItem(RECENT_KEY, JSON.stringify(next));
   } catch {
@@ -172,9 +154,7 @@ export function rememberEmoji(emoji: string): string[] {
 export function loadEmojiSkinTone(): SkinTone {
   try {
     const value = localStorage.getItem(SKIN_TONE_KEY);
-    return value && (TONES as string[]).includes(value)
-      ? (value as SkinTone)
-      : "none";
+    return value && (TONES as string[]).includes(value) ? (value as SkinTone) : "none";
   } catch {
     return "none";
   }

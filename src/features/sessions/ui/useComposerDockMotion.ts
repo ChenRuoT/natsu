@@ -16,9 +16,7 @@ function reducedMotion() {
 export function useComposerDockMotion(docked: boolean) {
   const centeredRef = useRef<HTMLDivElement>(null);
   const dockedRef = useRef<HTMLDivElement>(null);
-  const launch = useRef<{ top: number; centerX: number; at: number } | null>(
-    null,
-  );
+  const launch = useRef<{ top: number; centerX: number; at: number } | null>(null);
 
   const captureLaunch = useCallback(() => {
     const rect = centeredRef.current?.getBoundingClientRect();
@@ -44,10 +42,7 @@ export function useComposerDockMotion(docked: boolean) {
     const dy = from.top - to.top;
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
     const animation = element.animate(
-      [
-        { transform: `translate(${dx}px, ${dy}px)` },
-        { transform: "translate(0, 0)" },
-      ],
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],
       { duration: DURATION_MS, easing: EASING },
     );
     return () => animation.cancel();

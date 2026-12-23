@@ -2,10 +2,7 @@ import { closeLeaf, leafIds, type WorkspaceTab } from "../../workspace/model/lay
 import type { AgentTeam } from "../../sessions/model/agentTeam";
 import type { Session } from "../../sessions/model/session";
 
-export function releaseOrchestrationWorker(
-  session: Session,
-  leadId: string,
-): Session {
+export function releaseOrchestrationWorker(session: Session, leadId: string): Session {
   if (
     session.orchestrationLeadId !== leadId &&
     !session.blocks.some((block) => block.orchestrationLeadId === leadId)
@@ -14,13 +11,9 @@ export function releaseOrchestrationWorker(
   return {
     ...session,
     orchestrationLeadId:
-      session.orchestrationLeadId === leadId
-        ? undefined
-        : session.orchestrationLeadId,
+      session.orchestrationLeadId === leadId ? undefined : session.orchestrationLeadId,
     blocks: session.blocks.map((block) =>
-      block.orchestrationLeadId === leadId
-        ? { ...block, orchestrationLeadId: undefined }
-        : block,
+      block.orchestrationLeadId === leadId ? { ...block, orchestrationLeadId: undefined } : block,
     ),
   };
 }
@@ -36,9 +29,7 @@ export async function prepareOrchestrationWorkerDetails<
     hasSession: (id: string) => boolean;
   },
 ) {
-  const list = workers.filter(
-    (worker) => worker.leadId && worker.leadId !== worker.sessionId,
-  );
+  const list = workers.filter((worker) => worker.leadId && worker.leadId !== worker.sessionId);
   if (!list.length) return null;
   const leadId = list[0].leadId;
   await host.openLead(leadId);
@@ -83,20 +74,13 @@ export function consolidateOrchestrationTabs(
   });
   return {
     tabs: changed ? next : tabs,
-    activeTabId: lead
-      ? next.find((tab) => leafIds(tab.layout).includes(lead))!.id
-      : activeTabId,
+    activeTabId: lead ? next.find((tab) => leafIds(tab.layout).includes(lead))!.id : activeTabId,
   };
 }
 
-export function attachOrchestrationWorkers(
-  sessions: Session[],
-  runs: readonly AgentTeam[],
-) {
+export function attachOrchestrationWorkers(sessions: Session[], runs: readonly AgentTeam[]) {
   const parents = new Map(
-    runs.flatMap((run) =>
-      run.tasks.map((task) => [task.sessionId, run.leadId] as const),
-    ),
+    runs.flatMap((run) => run.tasks.map((task) => [task.sessionId, run.leadId] as const)),
   );
   let changed = false;
   const next = sessions.map((session) => {

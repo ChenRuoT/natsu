@@ -65,11 +65,13 @@ function swarmOf(members: SwarmMember[], patch: Partial<SwarmRun> = {}): SwarmRu
 }
 
 describe("Swarm core", () => {
-
   it("finds only known @mentions, not emails or paths", () => {
     const known = new Set(["parser", "lead", "all"]);
     expect(
-      mentions("@parser please. cc mail@parser.dev, see ./@parser and @nobody; @LEAD @parser", known),
+      mentions(
+        "@parser please. cc mail@parser.dev, see ./@parser and @nobody; @LEAD @parser",
+        known,
+      ),
     ).toEqual(["parser", "lead"]);
   });
 
@@ -153,7 +155,9 @@ describe("Swarm core", () => {
 
   it("rejects posts to unknown, retired or self recipients", () => {
     const run = swarmOf([mate("parser"), mate("old", { state: "retired" })]);
-    expect(() => addPost(run, "parser", { to: ["ghost"], text: "x" }, at)).toThrow(/Unknown member/);
+    expect(() => addPost(run, "parser", { to: ["ghost"], text: "x" }, at)).toThrow(
+      /Unknown member/,
+    );
     expect(() => addPost(run, "parser", { to: ["old"], text: "x" }, at)).toThrow(/retired/);
     expect(() => addPost(run, "parser", { to: ["parser"], text: "x" }, at)).toThrow(/author/);
     expect(() => addPost(run, "parser", { to: [], text: "  " }, at)).toThrow(/text/);
@@ -238,7 +242,14 @@ describe("Swarm core", () => {
     run = {
       ...run,
       leadSeen: 2,
-      members: [mate("parser", { state: "stopped", stoppedBy: "boundary", stoppedAt: 5, note: "wrote README" })],
+      members: [
+        mate("parser", {
+          state: "stopped",
+          stoppedBy: "boundary",
+          stoppedAt: 5,
+          note: "wrote README",
+        }),
+      ],
     };
     const wake = leadWake(run)!;
     expect(wake.events.map((event) => event.key)).toEqual(["stop:parser:5"]);
@@ -246,7 +257,9 @@ describe("Swarm core", () => {
     expect(leadWake({ ...run, announced: ["stop:parser:5"] })).toBeNull();
     const spent = swarmOf([mate("parser")], { turns: 10 });
     expect(leadWake(spent)?.events.map((event) => event.key)).toEqual(["budget:10"]);
-    expect(leadWake({ ...spent, announced: ["budget:10"], limits: { active: 2, turns: 30 } })).toBeNull();
+    expect(
+      leadWake({ ...spent, announced: ["budget:10"], limits: { active: 2, turns: 30 } }),
+    ).toBeNull();
     expect(quiet(spent)).toBe(true);
   });
 
@@ -262,18 +275,30 @@ describe("Swarm core", () => {
     const first = memberTurn(run, run.members[1], { now: at, checkout: "/wt/tests" });
     expect(first.startsWith("[swarm] turn 3/10")).toBe(true);
     expect(first).toContain("#1 lead → tests\nCover the lexer");
-    expect(first).toMatch(/<natsu_assignment>[\s\S]*You are "tests"[\s\S]*Goal: Rewrite the parser[\s\S]*<\/natsu_assignment>$/);
+    expect(first).toMatch(
+      /<natsu_assignment>[\s\S]*You are "tests"[\s\S]*Goal: Rewrite the parser[\s\S]*<\/natsu_assignment>$/,
+    );
     expect(first).toContain("You write only src/tests in your own checkout /wt/tests");
-    const later = memberTurn(run, { ...run.members[1], turns: 1, retry: "You were interrupted" }, { now: at });
+    const later = memberTurn(
+      run,
+      { ...run.members[1], turns: 1, retry: "You were interrupted" },
+      { now: at },
+    );
     expect(later).toContain("Natsu: You were interrupted");
     expect(later).not.toContain("Goal:");
     expect(later).toContain("/tmp/board.md");
-    const wake = leadWakeText(run, leadWake(addPost(run, "tests", { to: ["lead"], text: "Done" }, at))!, at);
+    const wake = leadWakeText(
+      run,
+      leadWake(addPost(run, "tests", { to: ["lead"], text: "Done" }, at))!,
+      at,
+    );
     expect(wake).toContain("Posts to you:");
     expect(wake).toContain("#2 tests → lead\nDone");
     expect(boardMarkdown(run)).toContain("### #1 lead → tests");
     const shared = { ...run, isolation: "shared" as const };
-    expect(memberTurn(shared, shared.members[0], { now: at })).toContain("in the project folder /repo");
+    expect(memberTurn(shared, shared.members[0], { now: at })).toContain(
+      "in the project folder /repo",
+    );
     const runtime = leadRuntime(shared, { command: "natsu swarm", mcp: false });
     expect(runtime).toContain("nothing to merge");
     expect(runtime).toContain("add, scope,");
@@ -296,10 +321,14 @@ describe("Swarm core", () => {
     const run = swarmOf([mate("parser"), mate("review", { files: [], watches: ["parser"] })]);
     const together = "The members' work exists together only in";
     const writer = memberTurn(run, run.members[0], { now: at, checkout: "/wt/parser" });
-    expect(writer).toContain("Yours started from the lead's checkout as it was when yours was created");
+    expect(writer).toContain(
+      "Yours started from the lead's checkout as it was when yours was created",
+    );
     expect(writer).toContain(`${together} the lead's checkout, once the lead has merged it.`);
     const reader = memberTurn(run, run.members[1], { now: at });
-    expect(reader).toContain("You work in the lead's checkout, which holds only what the lead has merged");
+    expect(reader).toContain(
+      "You work in the lead's checkout, which holds only what the lead has merged",
+    );
     expect(reader).toContain(together);
     expect(writer).toContain("A post holds 20000 characters");
     const lead = leadRuntime(run, { command: "natsu swarm", mcp: false });

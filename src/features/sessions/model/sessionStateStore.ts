@@ -37,7 +37,10 @@ export class SessionStateStore {
   };
   subscribe = (id: string, listener: Listener) => {
     let listeners = this.listeners.get(id);
-    if (!listeners) this.listeners.set(id, (listeners = new Set()));
+    if (!listeners) {
+      listeners = new Set();
+      this.listeners.set(id, listeners);
+    }
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
@@ -76,9 +79,7 @@ export class SessionStateStore {
   }
 }
 
-export const SessionStateContext = createContext<SessionStateStore | null>(
-  null,
-);
+export const SessionStateContext = createContext<SessionStateStore | null>(null);
 
 export function useWorkspaceSessionState(initial: () => Session[]) {
   const [store] = useState(() => new SessionStateStore(initial()));
@@ -116,9 +117,7 @@ export function useSessionSnapshot<T extends Session | undefined>(
     };
   const subscribe = useCallback(
     (listener: Listener) => {
-      return store && id && visible
-        ? store.subscribe(id, listener)
-        : noSubscription();
+      return store && id && visible ? store.subscribe(id, listener) : noSubscription();
     },
     [store, id, visible],
   );

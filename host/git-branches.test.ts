@@ -3,16 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import {
-  createHostBranch,
-  hostBranches,
-  switchHostBranch,
-} from "./git-branches";
+import { createHostBranch, hostBranches, switchHostBranch } from "./git-branches";
 
 const dirs: string[] = [];
 afterEach(() => {
-  for (const dir of dirs.splice(0))
-    rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 it("lists and switches only clean existing local branches", async () => {
@@ -23,15 +18,7 @@ it("lists and switches only clean existing local branches", async () => {
   git("checkout", "-b", "main");
   writeFileSync(join(cwd, "file.txt"), "initial");
   git("add", "file.txt");
-  git(
-    "-c",
-    "user.name=Test",
-    "-c",
-    "user.email=test@example.com",
-    "commit",
-    "-m",
-    "initial",
-  );
+  git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "initial");
   git("branch", "feature");
   expect(await hostBranches(cwd)).toEqual({
     current: "main",
@@ -41,17 +28,11 @@ it("lists and switches only clean existing local branches", async () => {
   expect(await switchHostBranch(cwd, "feature")).toMatchObject({
     current: "feature",
   });
-  await expect(switchHostBranch(cwd, "missing")).rejects.toThrow(
-    "existing local branch",
-  );
+  await expect(switchHostBranch(cwd, "missing")).rejects.toThrow("existing local branch");
   writeFileSync(join(cwd, "file.txt"), "changed");
-  await expect(switchHostBranch(cwd, "main")).rejects.toThrow(
-    "Commit or stash",
-  );
+  await expect(switchHostBranch(cwd, "main")).rejects.toThrow("Commit or stash");
   expect((await hostBranches(cwd)).current).toBe("feature");
-  await expect(createHostBranch(cwd, "new-feature")).rejects.toThrow(
-    "Commit or stash",
-  );
+  await expect(createHostBranch(cwd, "new-feature")).rejects.toThrow("Commit or stash");
   writeFileSync(join(cwd, "file.txt"), "initial");
   expect(await createHostBranch(cwd, "new-feature")).toMatchObject({
     current: "new-feature",

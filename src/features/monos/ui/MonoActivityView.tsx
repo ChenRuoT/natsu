@@ -4,9 +4,7 @@ import { MonoActivityTrail } from "../../sessions/ui/AgentTranscript";
 import { useT } from "../../../shared/i18n/i18n";
 
 /** A selected turn's trail, in the order it happened. */
-export function MonoActivityView(
-  trail: ComponentProps<typeof MonoActivityTrail>,
-) {
+export function MonoActivityView(trail: ComponentProps<typeof MonoActivityTrail>) {
   const t = useT();
   // A settled turn sums up its work; a live one's steps speak for themselves.
   const summary = trail.live ? "" : workSummaryLine(trail.blocks, false, t);
@@ -16,15 +14,11 @@ export function MonoActivityView(
         <span
           aria-hidden
           className={`size-1.5 shrink-0 rounded-full ${
-            trail.live
-              ? "animate-pulse bg-[var(--mono-color)]"
-              : "bg-content/30"
+            trail.live ? "animate-pulse bg-[var(--mono-color)]" : "bg-content/30"
           }`}
         />
         <span className="shrink-0 text-content/70">
-          {trail.live
-            ? t("mono.activity.working")
-            : t("mono.activity.finished")}
+          {trail.live ? t("mono.activity.working") : t("mono.activity.finished")}
         </span>
         {summary ? <span className="truncate">· {summary}</span> : null}
       </p>

@@ -31,9 +31,7 @@ export async function acquireHostOwner(directory: string): Promise<() => void> {
       if (!modern) {
         const pid = Number(contents);
         if (!Number.isSafeInteger(pid) || pid < 1)
-          throw new Error(
-            "Host lock is incomplete; inspect owner.lock before removing it",
-          );
+          throw new Error("Host lock is incomplete; inspect owner.lock before removing it");
         let alive = true;
         try {
           process.kill(pid, 0);

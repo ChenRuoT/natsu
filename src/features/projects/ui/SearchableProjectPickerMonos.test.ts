@@ -50,9 +50,7 @@ function render(activeId?: string) {
 it("lists monos above the projects and opens one", () => {
   const { trigger, onOpen } = render();
   expect(trigger.getAttribute("aria-label")).toContain("current project app");
-  const mono = document.body.querySelector<HTMLButtonElement>(
-    '[data-picker-mono="m1"]',
-  )!;
+  const mono = document.body.querySelector<HTMLButtonElement>('[data-picker-mono="m1"]')!;
   expect(mono.textContent).toContain("MonoCat");
   act(() => mono.click());
   expect(onOpen).toHaveBeenCalledWith("m1");

@@ -97,8 +97,10 @@ function PostText({
       >
         {segments.map((part, index) =>
           part.mention ? (
+            // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
             <Mention key={index} text={part.text} target={target(part.mention)} jump={jump} />
           ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
             <Fragment key={index}>{part.text}</Fragment>
           ),
         )}
@@ -156,8 +158,7 @@ export function SwarmBoard({
   const members = run.members;
   const posts = filter
     ? run.posts.filter(
-        (entry) =>
-          entry.from === filter || entry.to.includes(filter) || entry.to.includes(ALL),
+        (entry) => entry.from === filter || entry.to.includes(filter) || entry.to.includes(ALL),
       )
     : run.posts;
   const roundOf = useMemo(() => rounds(run.posts), [run.posts]);
@@ -185,12 +186,10 @@ export function SwarmBoard({
   };
   useEffect(() => {
     if (!goto) return;
-    list.current
-      ?.querySelector(`[data-post="${goto.n}"]`)
-      ?.scrollIntoView({
-        block: "nearest",
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-      });
+    list.current?.querySelector(`[data-post="${goto.n}"]`)?.scrollIntoView({
+      block: "nearest",
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
     setFlash(goto.n);
     const timer = setTimeout(() => setFlash(null), 1600);
     return () => clearTimeout(timer);
@@ -219,7 +218,8 @@ export function SwarmBoard({
   const working = members.filter((entry) => entry.state === "running").length;
   const label = (name: string) =>
     name === LEAD ? "Lead" : name === "user" ? "You" : name === ALL ? "All members" : name;
-  const quiet = "h-6 rounded-md px-2 text-[11px] text-content/50 hover:bg-content/8 hover:text-content disabled:opacity-35";
+  const quiet =
+    "h-6 rounded-md px-2 text-[11px] text-content/50 hover:bg-content/8 hover:text-content disabled:opacity-35";
   return (
     <section aria-label="Swarm board" className="swarm-board @container border-t border-stroke">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-[11px] tabular-nums text-content/45">
@@ -237,9 +237,7 @@ export function SwarmBoard({
             · Shared folder
           </span>
         )}
-        {active && !remainingTurns(run) && (
-          <span className="text-amber-400">· Budget spent</span>
-        )}
+        {active && !remainingTurns(run) && <span className="text-amber-400">· Budget spent</span>}
         {active && extend && remainingTurns(run) < run.limits.active * 2 && (
           <button
             type="button"
@@ -300,12 +298,18 @@ export function SwarmBoard({
                       {STATE[entry.state]}
                     </span>
                   </span>
-                  <span className="mt-0.5 block truncate pl-3 text-[11px] text-content/50" title={entry.role}>
+                  <span
+                    className="mt-0.5 block truncate pl-3 text-[11px] text-content/50"
+                    title={entry.role}
+                  >
                     {entry.role}
                   </span>
                   <span className="mt-0.5 flex min-w-0 items-center gap-1 pl-3 text-[11px] text-content/40">
                     <HarnessIcon harness={entry.harness} className="size-3 shrink-0 opacity-75" />
-                    <span className="truncate" title={`${HARNESS_TITLE[entry.harness]} · ${entry.model}`}>
+                    <span
+                      className="truncate"
+                      title={`${HARNESS_TITLE[entry.harness]} · ${entry.model}`}
+                    >
                       {findModel(entry.model)?.name ?? entry.model}
                       {" · "}
                       {readOnly(entry) ? "Read-only" : `Writes ${entry.files.join(", ")}`}
@@ -353,11 +357,15 @@ export function SwarmBoard({
               const round = roundOf[entry.n - 1];
               const opens = index === 0 || round !== roundOf[posts[index - 1].n - 1];
               const target = (name: string) =>
-                name === ALL || name === entry.from ? undefined : jumpTarget(run.posts, name, entry.n);
+                name === ALL || name === entry.from
+                  ? undefined
+                  : jumpTarget(run.posts, name, entry.n);
               return (
                 <Fragment key={entry.n}>
                   {opens && (
+                    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
                     <li
+                      // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: baseline: pre-existing violation before Biome adoption
                       role="separator"
                       aria-label={`Round ${round}`}
                       className="swarm-round flex items-center gap-2 pt-3 pb-1 text-[10px] font-medium uppercase tracking-wide text-content/40"
@@ -387,11 +395,16 @@ export function SwarmBoard({
                             ))
                           : "Board"}
                       </span>
-                      {entry.quiet && <span title="Read at the next turn; does not wake">· quiet</span>}
+                      {entry.quiet && (
+                        <span title="Read at the next turn; does not wake">· quiet</span>
+                      )}
                       <span className="ml-auto tabular-nums">
                         #{entry.n} ·{" "}
                         <time dateTime={new Date(entry.at).toISOString()}>
-                          {new Date(entry.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          {new Date(entry.at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
                         </time>
                       </span>
                     </div>
@@ -409,7 +422,10 @@ export function SwarmBoard({
         </div>
       </div>
       {((active && post) || canContinue) && (
-        <form onSubmit={submit} className="flex min-w-0 items-center gap-1.5 border-t border-stroke px-2 py-1.5">
+        <form
+          onSubmit={submit}
+          className="flex min-w-0 items-center gap-1.5 border-t border-stroke px-2 py-1.5"
+        >
           <select
             aria-label="Recipient"
             value={recipient}

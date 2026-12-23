@@ -21,8 +21,7 @@ vi.mock("../../core/child", () => ({
   copyMonoCodexThreads: mock.copy,
   spawnChild: mock.spawn,
   killChild: mock.kill,
-  watchChild: (id: string, line: (line: string) => void) =>
-    mock.handlers.set(id, line),
+  watchChild: (id: string, line: (line: string) => void) => mock.handlers.set(id, line),
   unwatchChild: (id: string) => mock.handlers.delete(id),
   writeChild: async (childId: string, line: string) => {
     const request = JSON.parse(line);
@@ -63,8 +62,7 @@ vi.mock("../../core/child", () => ({
           : "child";
       result = {
         data: [{ id }],
-        nextCursor:
-          !request.params.archived && !request.params.cursor ? "page-2" : null,
+        nextCursor: !request.params.archived && !request.params.cursor ? "page-2" : null,
       };
     } else if (request.method === "thread/archive") {
       mock.archived = true;
@@ -137,11 +135,7 @@ it("uses the account's resolved settings with an isolated SQLite home", async ()
     { provider: "codex", id: "account" },
     "codex",
   );
-  expect(mock.sent.map((r) => r.method)).toEqual([
-    "initialize",
-    "initialized",
-    "config/read",
-  ]);
+  expect(mock.sent.map((r) => r.method)).toEqual(["initialize", "initialized", "config/read"]);
   expect(mock.release).toHaveBeenCalledOnce();
   expect(mock.kill).toHaveBeenCalledOnce();
   expect(mock.handlers.size).toBe(0);
@@ -173,9 +167,7 @@ it("archives the old root and retains all native descendants before resuming pri
     "/ordinary",
   );
   expect(
-    mock.sent.some((r) =>
-      ["thread/start", "turn/start", "thread/resume"].includes(r.method),
-    ),
+    mock.sent.some((r) => ["thread/start", "turn/start", "thread/resume"].includes(r.method)),
   ).toBe(false);
 });
 
@@ -201,9 +193,9 @@ it("can migrate an archived legacy root without archiving it twice", async () =>
 
 it("restores the original root if retaining its context fails", async () => {
   mock.copy.mockRejectedValueOnce(new Error("Disk full"));
-  await expect(
-    prepareCodexMonoContext({ ...input, threadId: "root" }),
-  ).rejects.toThrow("Disk full");
+  await expect(prepareCodexMonoContext({ ...input, threadId: "root" })).rejects.toThrow(
+    "Disk full",
+  );
   expect(mock.sent.at(-1)).toMatchObject({
     method: "thread/unarchive",
     params: { threadId: "root" },
@@ -212,16 +204,16 @@ it("restores the original root if retaining its context fails", async () => {
   expect(mock.release).toHaveBeenCalledOnce();
   expect(mock.handlers.size).toBe(0);
   // Failed work releases the lock and can be retried.
-  await expect(
-    prepareCodexMonoContext({ ...input, threadId: "root" }),
-  ).resolves.toMatchObject({ hasThread: true });
+  await expect(prepareCodexMonoContext({ ...input, threadId: "root" })).resolves.toMatchObject({
+    hasThread: true,
+  });
 });
 
 it("keeps normal recovery available when an old thread was already removed", async () => {
   mock.missing = true;
-  await expect(
-    prepareCodexMonoContext({ ...input, threadId: "deleted" }),
-  ).resolves.toMatchObject({ hasThread: false });
+  await expect(prepareCodexMonoContext({ ...input, threadId: "deleted" })).resolves.toMatchObject({
+    hasThread: false,
+  });
   expect(mock.copy).not.toHaveBeenCalled();
   expect(mock.sent.some((r) => r.method === "thread/archive")).toBe(false);
 });

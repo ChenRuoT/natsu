@@ -35,9 +35,9 @@ describe("inbox sessions", () => {
     expect(inboxAskKey(item)).not.toBe(
       inboxAskKey({ ...item, url: "https://git.example.com/acme/app/pull/42" }),
     );
-    expect(
-      inboxAskKey({ provider: "linear", id: "issue-uuid" } as InboxItem),
-    ).toBe("linear:issue-uuid");
+    expect(inboxAskKey({ provider: "linear", id: "issue-uuid" } as InboxItem)).toBe(
+      "linear:issue-uuid",
+    );
     expect(
       inboxAskKey({
         provider: "gitlab",
@@ -59,9 +59,7 @@ describe("inbox sessions", () => {
   });
 
   it("adds the remote-access instruction on follow-ups and leaves ordinary sessions alone", () => {
-    expect(inboxAskPrompt(undefined, "Change the file")).toBe(
-      "Change the file",
-    );
+    expect(inboxAskPrompt(undefined, "Change the file")).toBe("Change the file");
     for (const text of ["Explain the PR", "What about tests?"]) {
       const prompt = inboxAskPrompt(context, text);
       expect(prompt).toContain(context.url);
@@ -102,12 +100,8 @@ describe("inbox sessions", () => {
       ],
     };
     const staleHistory = [summaryFromSession(session)];
-    expect(
-      historyWithLiveSessions(staleHistory, [session], session.cwd),
-    ).toEqual([]);
-    expect(liveAgentsFromSessions([session], new Set([session.id]))).toEqual(
-      [],
-    );
+    expect(historyWithLiveSessions(staleHistory, [session], session.cwd)).toEqual([]);
+    expect(liveAgentsFromSessions([session], new Set([session.id]))).toEqual([]);
     expect(hiddenApprovalNotices([session], "", [], true)).toEqual([]);
   });
 
@@ -136,9 +130,7 @@ describe("inbox sessions", () => {
     expect(restored.activeTabId).toBe(tab.id);
     expect(restored.projectCwd).toBe(project.cwd);
     expect(restored.sessions.map((entry) => entry.id)).toEqual([project.id]);
-    expect(workspaceFromResumed([project, session])!.sessions).toEqual([
-      project,
-    ]);
+    expect(workspaceFromResumed([project, session])!.sessions).toEqual([project]);
   });
 
   it("drops Ask tabs and stubs saved by the earlier implementation", () => {
@@ -159,11 +151,9 @@ describe("inbox sessions", () => {
     expect(parsed.activeTabId).toBe(tab.id);
     expect(parsed.sessions.map((entry) => entry.id)).toEqual([project.id]);
     expect(parsed.projectReturnTargets).toEqual([]);
-    expect(
-      hydrateWorkspaceSnapshot(parsed, new Map())?.projectReturnMemory?.get(
-        project.cwd,
-      ),
-    ).toBe(project.id);
+    expect(hydrateWorkspaceSnapshot(parsed, new Map())?.projectReturnMemory?.get(project.cwd)).toBe(
+      project.id,
+    );
     expect(
       parseWorkspaceSnapshot({
         ...legacy,

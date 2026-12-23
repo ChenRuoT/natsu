@@ -28,10 +28,7 @@ const CADENCE_FADE_EASE = "cubic-bezier(0.33, 0.53, 0.67, 1)";
 export function pacedRevealPreferred(): boolean {
   if (typeof window === "undefined") return false;
   try {
-    return (
-      !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches &&
-      loadPacedReveal()
-    );
+    return !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches && loadPacedReveal();
   } catch {
     return true;
   }
@@ -44,10 +41,7 @@ export function nextCadence(averageMs: number, gapMs: number): number {
 
 /** How long a burst's words fade, given the current gap average. */
 export function cadenceFadeMs(averageMs: number): number {
-  return Math.min(
-    CADENCE_FADE_MAX_MS,
-    Math.max(CADENCE_FADE_MIN_MS, averageMs * 3),
-  );
+  return Math.min(CADENCE_FADE_MAX_MS, Math.max(CADENCE_FADE_MIN_MS, averageMs * 3));
 }
 
 /**
@@ -104,11 +98,7 @@ export const REVEAL_FRAME_MS = 30;
  * of the word `at` falls in, so a word is never shown half written. A stream
  * still mid-word holds back at the last whole word; a finished one runs out.
  */
-export function revealEnd(
-  text: string,
-  at: number,
-  streaming: boolean,
-): number {
+export function revealEnd(text: string, at: number, streaming: boolean): number {
   for (let i = Math.max(0, Math.ceil(at)); i < text.length; i++) {
     if (isSpace(text.charCodeAt(i))) return i;
   }
@@ -136,11 +126,8 @@ export function useStreamedText(
 ): { text: string; revealing: boolean } {
   const [mountReveal, setMountReveal] = useState(revealOnMount);
   // Output already there when it opens is shown whole, half-written word too.
-  const [heldText, setHeldText] = useState<string | null>(
-    revealOnMount ? null : text,
-  );
-  const end =
-    heldText === text ? text.length : revealEnd(text, text.length, streaming);
+  const [heldText, setHeldText] = useState<string | null>(revealOnMount ? null : text);
+  const end = heldText === text ? text.length : revealEnd(text, text.length, streaming);
   const behind = end < text.length;
 
   useEffect(() => {
@@ -179,11 +166,7 @@ export function usePacedText(
 
   if (streaming) pacing.current = true;
   // Unseen output is history on activation, never a reveal backlog.
-  if (
-    !active ||
-    !wasActive.current ||
-    (typeof document !== "undefined" && document.hidden)
-  )
+  if (!active || !wasActive.current || (typeof document !== "undefined" && document.hidden))
     shown.current = text.length;
   wasActive.current = active;
   if (!pacing.current) shown.current = text.length;
@@ -276,10 +259,7 @@ export function useWordFading(active: boolean, fadeMs = WORD_FADE_MS): boolean {
       setLingering(true);
       return;
     }
-    const timer = window.setTimeout(
-      () => setLingering(false),
-      lastFadeMs.current,
-    );
+    const timer = window.setTimeout(() => setLingering(false), lastFadeMs.current);
     return () => window.clearTimeout(timer);
   }, [active]);
 
@@ -368,11 +348,7 @@ export function rehypeWordFade() {
       if (parent.type === "element") {
         const classes = parent.properties.className;
         parent.properties.className = [
-          ...(Array.isArray(classes)
-            ? classes
-            : classes
-              ? [String(classes)]
-              : []),
+          ...(Array.isArray(classes) ? classes : classes ? [String(classes)] : []),
           "word-fade-content",
         ];
       }

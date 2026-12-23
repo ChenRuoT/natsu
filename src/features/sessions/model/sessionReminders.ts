@@ -47,10 +47,7 @@ export function listReminders(): Promise<SessionReminder[]> {
   return invoke("reminder_list");
 }
 
-export function setReminders(
-  sessionIds: readonly string[],
-  dueAt: number,
-): Promise<void> {
+export function setReminders(sessionIds: readonly string[], dueAt: number): Promise<void> {
   return invoke("reminder_set", { sessionIds, dueAt });
 }
 

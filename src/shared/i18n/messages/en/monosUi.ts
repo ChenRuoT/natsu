@@ -20,8 +20,7 @@ export const monosUi = {
   "mono.usageLimit.chooseModel": "Choose another model",
   "mono.intro.title": "Meet Monos",
   "mono.intro.switchLabel": "Show monos",
-  "mono.intro.switchTitle":
-    "Hide monos from the rail. Turn them back on in Settings › Monos.",
+  "mono.intro.switchTitle": "Hide monos from the rail. Turn them back on in Settings › Monos.",
   "mono.intro.description":
     "Agents of your own that work across your projects and run habits on their own.",
   "mono.intro.createButton": "Create mono",
@@ -136,8 +135,7 @@ export const monosUi = {
   "mono.settings.permissionsLabel": "Permissions",
   "mono.settings.permissionsDescription": "What it may do without asking.",
   "mono.settings.projectsGroup": "Projects",
-  "mono.settings.projectsDescription":
-    "It can see every session, note and folder in these.",
+  "mono.settings.projectsDescription": "It can see every session, note and folder in these.",
   "mono.settings.sessionsGroup": "Sessions it starts",
   "mono.settings.showSessionsLabel": "Show sessions in sidebar",
   "mono.settings.showSessionsDescription":
@@ -175,8 +173,7 @@ export const monosUi = {
   "mono.color.indigo": "Indigo",
   "mono.files.soul": "Soul",
   "mono.files.soulLabel": "{name} soul",
-  "mono.files.soulPlaceholder":
-    "Who it is, and what it should always keep in mind",
+  "mono.files.soulPlaceholder": "Who it is, and what it should always keep in mind",
   "mono.files.loading": "Loading…",
   "mono.files.memoryChanged":
     "Memory kept changing while saving. Your edit was not saved; try again.",
@@ -191,8 +188,7 @@ export const monosUi = {
   "mono.sessions.openFailed": "Could not open this session.",
   "mono.sessions.noMatchSearch": "No sessions match this search.",
   "mono.sessions.noMatchFilters": "No sessions match these filters.",
-  "mono.sessions.deleted":
-    "The sessions {name} started have since been deleted.",
+  "mono.sessions.deleted": "The sessions {name} started have since been deleted.",
   "mono.sessions.unavailable": "Unavailable",
   "mono.sessions.opening": "Opening…",
   "mono.sessions.statusUnavailable": "Status unavailable",
@@ -219,10 +215,8 @@ export const monosUi = {
   "mono.commit.delete": "Delete",
   "mono.commit.discard": "Discard",
   "mono.commit.deleteUntracked": "Delete untracked file {name}?",
-  "mono.commit.discardChanges":
-    "Discard changes in {name}? This cannot be undone.",
-  "mono.commit.prFromDefault":
-    'Create a pull request from default branch "{branch}"?',
+  "mono.commit.discardChanges": "Discard changes in {name}? This cannot be undone.",
+  "mono.commit.prFromDefault": 'Create a pull request from default branch "{branch}"?',
   "mono.commit.pushDefault": 'Push to default branch "{branch}"?',
   "mono.commit.prContentFailed": "Could not prepare pull request content",
   "mono.commit.prCreated": "Pull request created",

@@ -16,9 +16,7 @@ it("excludes removed worktrees from history and live chats", () => {
     { ...removed, worktreeRemoved: false },
     ready,
   ].map((session) => summaryFromSession(session));
-  expect(
-    ciRepairSessions(history, [removed]).map((session) => session.id),
-  ).toEqual(["ready"]);
+  expect(ciRepairSessions(history, [removed]).map((session) => session.id)).toEqual(["ready"]);
 });
 
 it("offers available chats without restoring unavailable live chats from history", () => {
@@ -43,19 +41,10 @@ it("offers available chats without restoring unavailable live chats from history
     "claude",
     "codex",
   );
-  const history = [
-    closed,
-    { ...ready, title: "Saved title" },
-    busy,
-    switching,
-    preparing,
-  ].map((session) => summaryFromSession(session));
-  const choices = ciRepairSessions(history, [
-    ready,
-    busy,
-    switching,
-    preparing,
-  ]);
+  const history = [closed, { ...ready, title: "Saved title" }, busy, switching, preparing].map(
+    (session) => summaryFromSession(session),
+  );
+  const choices = ciRepairSessions(history, [ready, busy, switching, preparing]);
   expect(choices.map((session) => session.id)).toEqual(["closed", "ready"]);
   expect(choices[1].title).toBe("Current title");
 });

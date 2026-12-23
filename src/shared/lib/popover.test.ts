@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placePopover, type AnchorRect } from "./popover";
 
-function anchor(
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-): AnchorRect {
+function anchor(left: number, top: number, width: number, height: number): AnchorRect {
   return { left, top, width, height, right: left + width, bottom: top + height };
 }
 
@@ -43,9 +38,7 @@ describe("placePopover", () => {
   });
 
   it("keeps a menu inside the trailing viewport edge", () => {
-    expect(
-      placePopover(anchor(700, 100, 80, 20), menu, viewport).left,
-    ).toBe(592);
+    expect(placePopover(anchor(700, 100, 80, 20), menu, viewport).left).toBe(592);
   });
 
   it("aligns to the anchor's center and trailing edge", () => {
@@ -54,10 +47,7 @@ describe("placePopover", () => {
         align: "center",
       }).left,
     ).toBe(240);
-    expect(
-      placePopover(anchor(400, 100, 80, 20), menu, viewport, { align: "end" })
-        .left,
-    ).toBe(280);
+    expect(placePopover(anchor(400, 100, 80, 20), menu, viewport, { align: "end" }).left).toBe(280);
   });
 
   it("caps the height by the requested maximum", () => {
@@ -97,19 +87,18 @@ describe("placePopover", () => {
   });
 
   it("narrows a popover wider than the viewport", () => {
-    expect(
-      placePopover(anchor(0, 100, 80, 20), menu, { width: 180, height: 600 }),
-    ).toMatchObject({ left: 8, width: 164 });
+    expect(placePopover(anchor(0, 100, 80, 20), menu, { width: 180, height: 600 })).toMatchObject({
+      left: 8,
+      width: 164,
+    });
   });
 
   it("hangs a flyout off the anchor's right edge, overlapping by the gap", () => {
     expect(
-      placePopover(
-        anchor(100, 100, 200, 24),
-        { width: 240, height: 300 },
-        viewport,
-        { side: "right", gap: -4 },
-      ),
+      placePopover(anchor(100, 100, 200, 24), { width: 240, height: 300 }, viewport, {
+        side: "right",
+        gap: -4,
+      }),
     ).toEqual({
       side: "right",
       left: 296,
@@ -145,12 +134,9 @@ describe("placePopover", () => {
 
   it("clamps a flyout that would hang below the viewport", () => {
     expect(
-      placePopover(
-        anchor(100, 560, 200, 24),
-        { width: 240, height: 300 },
-        viewport,
-        { side: "right" },
-      ),
+      placePopover(anchor(100, 560, 200, 24), { width: 240, height: 300 }, viewport, {
+        side: "right",
+      }),
     ).toMatchObject({ top: 292, maxHeight: 300 });
   });
 });

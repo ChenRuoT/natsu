@@ -219,18 +219,12 @@ describe("keybinding overrides", () => {
       '{"App: Search":{"shortcut":"Command+Shift+KeyM"}}',
     );
     expect(
-      keybindingPressed(
-        "App: Search",
-        key("KeyM", { metaKey: true, shiftKey: true }),
-        true,
-      ),
+      keybindingPressed("App: Search", key("KeyM", { metaKey: true, shiftKey: true }), true),
     ).toBe(true);
-    expect(
-      keybindingPressed("App: Search", key("KeyK", { metaKey: true }), true),
-    ).toBe(false);
-    expect(
-      matchCustomKeybinding(key("KeyM", { metaKey: true, shiftKey: true })),
-    ).toBe("App: Search");
+    expect(keybindingPressed("App: Search", key("KeyK", { metaKey: true }), true)).toBe(false);
+    expect(matchCustomKeybinding(key("KeyM", { metaKey: true, shiftKey: true }))).toBe(
+      "App: Search",
+    );
 
     saveKeybindingOverride("App: Search", {});
     expect(localStorage.getItem(KEYBINDING_OVERRIDES_KEY)).toBeNull();
@@ -266,16 +260,14 @@ describe("keybinding overrides", () => {
     expect(loadKeybindingOverrides()).toEqual({
       "App: Search": { disabled: true },
     });
-    expect(
-      keybindingPressed("App: Search", key("KeyK", { metaKey: true }), true),
-    ).toBe(false);
+    expect(keybindingPressed("App: Search", key("KeyK", { metaKey: true }), true)).toBe(false);
   });
 
   it("rejects a shortcut already used by another command", () => {
     saveKeybindingOverride("App: Search", { shortcut: "Command+KeyY" });
-    expect(() =>
-      saveKeybindingOverride("App: Go to File", { shortcut: "Command+KeyY" }),
-    ).toThrow("Already used by App: Search");
+    expect(() => saveKeybindingOverride("App: Go to File", { shortcut: "Command+KeyY" })).toThrow(
+      "Already used by App: Search",
+    );
   });
 
   it("rejects a shortcut that shadows another command's default", () => {
@@ -283,12 +275,12 @@ describe("keybinding overrides", () => {
     // Control here clashes with nothing on macOS and the assertion passes
     // vacuously.
     const mod = IS_MAC ? "Command" : "Control";
-    expect(() =>
-      saveKeybindingOverride("App: Search", { shortcut: `${mod}+KeyP` }),
-    ).toThrow("Already used by App: Go to File");
-    expect(() =>
-      saveKeybindingOverride("Tab: New", { shortcut: "Control+Tab" }),
-    ).toThrow("Already used by Tab: Cycle Next");
+    expect(() => saveKeybindingOverride("App: Search", { shortcut: `${mod}+KeyP` })).toThrow(
+      "Already used by App: Go to File",
+    );
+    expect(() => saveKeybindingOverride("Tab: New", { shortcut: "Control+Tab" })).toThrow(
+      "Already used by Tab: Cycle Next",
+    );
   });
 
   it("protects every chord in the grouped tab activation range", () => {
@@ -303,12 +295,12 @@ describe("keybinding overrides", () => {
   });
 
   it("rejects a chord the command cannot use and invalid chords", () => {
-    expect(() =>
-      saveKeybindingOverride("Tab: Activate 1–8", { shortcut: "Control+KeyM" }),
-    ).toThrow("needs a number key");
-    expect(() =>
-      saveKeybindingOverride("App: Search", { shortcut: "KeyK" }),
-    ).toThrow("not a valid shortcut");
+    expect(() => saveKeybindingOverride("Tab: Activate 1–8", { shortcut: "Control+KeyM" })).toThrow(
+      "needs a number key",
+    );
+    expect(() => saveKeybindingOverride("App: Search", { shortcut: "KeyK" })).toThrow(
+      "not a valid shortcut",
+    );
   });
 
   it("normalises modifier order when reading stored shortcuts", () => {
@@ -344,9 +336,7 @@ describe("quick composer shortcut setting", () => {
   it("defaults to the existing shortcut and persists a custom binding", () => {
     expect(loadQuickComposerShortcut()).toBe("Command+Shift+Space");
     saveQuickComposerShortcut("Command+Option+KeyK");
-    expect(localStorage.getItem(QUICK_COMPOSER_SHORTCUT_KEY)).toBe(
-      "Command+Option+KeyK",
-    );
+    expect(localStorage.getItem(QUICK_COMPOSER_SHORTCUT_KEY)).toBe("Command+Option+KeyK");
     expect(loadQuickComposerShortcut()).toBe("Command+Option+KeyK");
   });
 
@@ -400,9 +390,7 @@ describe("workspace navigation keybindings", () => {
   it("keeps separate shortcuts for the project rail and session sidebar", () => {
     expect(
       KEYBINDINGS.filter((row) =>
-        ["App: Toggle Sidebar", "App: Toggle Session Sidebar"].includes(
-          row.command,
-        ),
+        ["App: Toggle Sidebar", "App: Toggle Session Sidebar"].includes(row.command),
       ),
     ).toEqual([
       { command: "App: Toggle Sidebar", keys: `${MOD}B`, when: "Always" },
@@ -415,9 +403,7 @@ describe("workspace navigation keybindings", () => {
   });
   it("documents the command palette and reload shortcuts", () => {
     expect(
-      KEYBINDINGS.filter((row) =>
-        ["App: Command Palette", "View: Reload"].includes(row.command),
-      ),
+      KEYBINDINGS.filter((row) => ["App: Command Palette", "View: Reload"].includes(row.command)),
     ).toEqual([
       {
         command: "App: Command Palette",
@@ -432,9 +418,7 @@ describe("workspace navigation keybindings", () => {
     ]);
   });
   it("documents the draft workspace toggle", () => {
-    expect(
-      KEYBINDINGS.find((row) => row.command === "Composer: Toggle Workspace"),
-    ).toEqual({
+    expect(KEYBINDINGS.find((row) => row.command === "Composer: Toggle Workspace")).toEqual({
       command: "Composer: Toggle Workspace",
       keys: `${MOD}${SHIFT}G`,
       when: "Draft session composer",
@@ -450,11 +434,9 @@ describe("workspace navigation keybindings", () => {
       "Project: Previous",
       "Project: Next",
     ]);
-    expect(
-      rows.every(
-        (row) => row.when === "!overlay && (!textFocus || emptyComposer)",
-      ),
-    ).toBe(true);
+    expect(rows.every((row) => row.when === "!overlay && (!textFocus || emptyComposer)")).toBe(
+      true,
+    );
   });
   it("documents Escape stopping a busy session as a fixed binding", () => {
     expect(KEYBINDINGS.find((row) => row.command === "Session: Stop")).toEqual({
@@ -465,17 +447,12 @@ describe("workspace navigation keybindings", () => {
     });
   });
   it("ignores stored overrides for fixed bindings", () => {
-    localStorage.setItem(
-      KEYBINDING_OVERRIDES_KEY,
-      '{"Session: Stop":{"disabled":true}}',
-    );
+    localStorage.setItem(KEYBINDING_OVERRIDES_KEY, '{"Session: Stop":{"disabled":true}}');
     expect(loadKeybindingOverrides()).toEqual({});
     localStorage.removeItem(KEYBINDING_OVERRIDES_KEY);
   });
   it("documents same-tab session switching", () => {
-    expect(
-      KEYBINDINGS.filter((row) => row.command.includes("in Current Tab")),
-    ).toEqual([
+    expect(KEYBINDINGS.filter((row) => row.command.includes("in Current Tab"))).toEqual([
       {
         command: "Session: Previous in Current Tab",
         keys: `${MOD}↑`,
@@ -606,9 +583,7 @@ describe("collapsed project rail setting", () => {
 
   it("persists the hidden mode and ignores unknown values", () => {
     saveCollapsedProjectRailMode("hidden");
-    expect(localStorage.getItem(COLLAPSED_PROJECT_RAIL_MODE_KEY)).toBe(
-      "hidden",
-    );
+    expect(localStorage.getItem(COLLAPSED_PROJECT_RAIL_MODE_KEY)).toBe("hidden");
     expect(loadCollapsedProjectRailMode()).toBe("hidden");
 
     localStorage.setItem(COLLAPSED_PROJECT_RAIL_MODE_KEY, "floating");
@@ -619,11 +594,7 @@ describe("collapsed project rail setting", () => {
 describe("settings navigation", () => {
   it("lists every section under exactly one rail group", () => {
     const groups = settingsSectionsByGroup();
-    expect(groups.map((group) => group.label)).toEqual([
-      "App",
-      "Agents",
-      "Workspace",
-    ]);
+    expect(groups.map((group) => group.label)).toEqual(["App", "Agents", "Workspace"]);
     expect(groups.flatMap((group) => group.sections.map((s) => s.id))).toEqual([
       "general",
       "statistics",
@@ -643,9 +614,7 @@ describe("settings navigation", () => {
 
   it("points every indexed setting at a real section", () => {
     const sections = new Set(
-      settingsSectionsByGroup().flatMap((group) =>
-        group.sections.map((section) => section.id),
-      ),
+      settingsSectionsByGroup().flatMap((group) => group.sections.map((section) => section.id)),
     );
     for (const entry of SETTINGS_INDEX) {
       expect(sections.has(entry.section), entry.id).toBe(true);
@@ -671,10 +640,7 @@ describe("settings search", () => {
   it("leaves out the rows the current layout does not show", () => {
     const labels = (hidden: ReadonlySet<string>) =>
       searchSettings("glass", undefined, hidden).map((result) => result.label);
-    expect(labels(INSET_LAYOUT_HIDDEN_SETTINGS)).toEqual([
-      "Transparent window",
-      "Appearance",
-    ]);
+    expect(labels(INSET_LAYOUT_HIDDEN_SETTINGS)).toEqual(["Transparent window", "Appearance"]);
     expect(labels(CLASSIC_LAYOUT_HIDDEN_SETTINGS)).toEqual([
       "Main pane glass",
       "Blur radius",

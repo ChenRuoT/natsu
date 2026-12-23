@@ -62,11 +62,7 @@ export const FileTypeIcon = memo(function FileTypeIcon({
 
   if (!icons) {
     return (
-      <span
-        aria-hidden
-        className="inline-block shrink-0"
-        style={{ width: size, height: size }}
-      />
+      <span aria-hidden className="inline-block shrink-0" style={{ width: size, height: size }} />
     );
   }
 
@@ -75,6 +71,7 @@ export const FileTypeIcon = memo(function FileTypeIcon({
       aria-hidden
       className="material-icon inline-block shrink-0 align-middle"
       style={{ width: size, height: size }}
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: renders static bundled Material icon SVG markup
       dangerouslySetInnerHTML={markup}
     />
   );

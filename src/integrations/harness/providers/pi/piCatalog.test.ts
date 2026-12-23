@@ -25,11 +25,7 @@ vi.mock("../../core/child", () => ({
   watchChild: mocks.watchChild,
   writeChild: mocks.writeChild,
 }));
-import {
-  discoverOmpModels,
-  discoverPiModels,
-  refreshPiCatalog,
-} from "./piCatalog";
+import { discoverOmpModels, discoverPiModels, refreshPiCatalog } from "./piCatalog";
 
 const builtin = { provider: "meta", id: "shared-id", name: "Built-in" };
 const extension = {
@@ -97,9 +93,7 @@ it("loads Pi extensions when discovering package-provided models", async () => {
     undefined,
     "pi",
   );
-  expect(JSON.parse(mocks.writeChild.mock.calls[0][1]).type).toBe(
-    "get_available_models",
-  );
+  expect(JSON.parse(mocks.writeChild.mock.calls[0][1]).type).toBe("get_available_models");
   expectStopped();
 });
 
@@ -148,9 +142,7 @@ it("keeps polling unchanged early snapshots through the startup window", async (
   expect(settled).toBe(false);
   expect(mocks.writeChild).toHaveBeenCalledTimes(10);
   await vi.advanceTimersByTimeAsync(1);
-  expect((await result).map((model) => model.nativeId)).toEqual([
-    "meta/shared-id",
-  ]);
+  expect((await result).map((model) => model.nativeId)).toEqual(["meta/shared-id"]);
   expect(mocks.writeChild).toHaveBeenCalledTimes(11);
   expectStopped();
 });
@@ -177,9 +169,7 @@ it("merges snapshots by provider/model id and keeps the latest metadata", async 
     reply(
       id,
       line,
-      Date.now() < 500
-        ? [builtin, extension]
-        : [{ ...extension, contextWindow: 1_000_000 }],
+      Date.now() < 500 ? [builtin, extension] : [{ ...extension, contextWindow: 1_000_000 }],
     );
   });
   const result = discoverPiModels("/workspace");
@@ -199,9 +189,7 @@ it("discovers extension-only catalogs after initially empty responses", async ()
   });
   const result = discoverPiModels("/workspace");
   await vi.runAllTimersAsync();
-  expect((await result).map((model) => model.nativeId)).toEqual([
-    "antigravity/shared-id",
-  ]);
+  expect((await result).map((model) => model.nativeId)).toEqual(["antigravity/shared-id"]);
   expectStopped();
 });
 
@@ -227,9 +215,7 @@ it("deduplicates concurrent refreshes and publishes the settled catalog", async 
   expect(mocks.spawnChild).toHaveBeenCalledTimes(1);
   expect(mocks.setHarnessModels).toHaveBeenCalledExactlyOnceWith(
     "pi",
-    expect.arrayContaining([
-      expect.objectContaining({ nativeId: "antigravity/shared-id" }),
-    ]),
+    expect.arrayContaining([expect.objectContaining({ nativeId: "antigravity/shared-id" })]),
   );
   expectStopped();
 });
@@ -251,9 +237,7 @@ it("returns collected models at the deadline if a later request stalls", async (
   });
   const result = discoverPiModels("/workspace");
   await vi.advanceTimersByTimeAsync(45_000);
-  expect((await result).map((model) => model.nativeId)).toEqual([
-    "meta/shared-id",
-  ]);
+  expect((await result).map((model) => model.nativeId)).toEqual(["meta/shared-id"]);
   expect(mocks.writeChild).toHaveBeenCalledTimes(2);
   expectStopped();
   // A reply arriving after cleanup cannot restart discovery or leave RPC timers.
@@ -279,9 +263,7 @@ it("keeps collected models when the clock advances during timer setup", async ()
   try {
     const result = discoverPiModels("/workspace");
     await vi.advanceTimersByTimeAsync(45_000);
-    expect((await result).map((model) => model.nativeId)).toEqual([
-      "meta/shared-id",
-    ]);
+    expect((await result).map((model) => model.nativeId)).toEqual(["meta/shared-id"]);
     expectStopped();
   } finally {
     clock?.mockRestore();
@@ -301,9 +283,7 @@ it("bounds discovery even when the catalog changes on every response", async () 
 });
 
 it("cancels polling immediately when the process exits between requests", async () => {
-  const result = expect(discoverPiModels("/workspace")).rejects.toThrow(
-    "Pi catalog probe exited",
-  );
+  const result = expect(discoverPiModels("/workspace")).rejects.toThrow("Pi catalog probe exited");
   await vi.advanceTimersByTimeAsync(250);
   mocks.watchChild.mock.calls[0][2]();
   await result;
@@ -315,9 +295,7 @@ it("cancels polling immediately when the process exits between requests", async 
 
 it("cancels an outstanding request when the process exits", async () => {
   mocks.writeChild.mockImplementation(async () => {});
-  const result = expect(discoverPiModels("/workspace")).rejects.toThrow(
-    "Pi catalog probe exited",
-  );
+  const result = expect(discoverPiModels("/workspace")).rejects.toThrow("Pi catalog probe exited");
   await vi.advanceTimersByTimeAsync(250);
   mocks.watchChild.mock.calls[0][2]();
   await result;
@@ -328,9 +306,7 @@ it("handles process exit before spawn resolves", async () => {
   mocks.spawnChild.mockImplementationOnce(async () => {
     mocks.watchChild.mock.calls[0][2]();
   });
-  await expect(discoverPiModels("/workspace")).rejects.toThrow(
-    "Pi catalog probe exited",
-  );
+  await expect(discoverPiModels("/workspace")).rejects.toThrow("Pi catalog probe exited");
   expect(mocks.writeChild).not.toHaveBeenCalled();
   expectStopped();
 });

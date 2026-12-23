@@ -9,10 +9,7 @@ export function ciRepairSessions(
 ): SessionSummary[] {
   const unavailable = new Set(
     sessions
-      .filter(
-        (session) =>
-          session.busy || session.pendingSwitch || isPreparingHandoff(session),
-      )
+      .filter((session) => session.busy || session.pendingSwitch || isPreparingHandoff(session))
       .map((session) => session.id),
   );
   return [

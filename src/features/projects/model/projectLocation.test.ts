@@ -42,28 +42,18 @@ describe("project location synchronization", () => {
       });
 
     await rememberProjectLocation("/work/natsu");
-    await expect(synchronizeProjectLocation("/work/natsu")).resolves.toEqual(
-      {
-        path: "/work/natsu-personal",
-        identity: "unix:1:2",
-        moved: true,
-      },
-    );
-    expect(resolveProjectLocation).toHaveBeenLastCalledWith(
-      "/work/natsu",
-      "unix:1:2",
-    );
+    await expect(synchronizeProjectLocation("/work/natsu")).resolves.toEqual({
+      path: "/work/natsu-personal",
+      identity: "unix:1:2",
+      moved: true,
+    });
+    expect(resolveProjectLocation).toHaveBeenLastCalledWith("/work/natsu", "unix:1:2");
   });
 
   it("cannot guess a rename before an identity has been recorded", async () => {
     vi.mocked(resolveProjectLocation).mockResolvedValueOnce(null);
-    await expect(
-      synchronizeProjectLocation("/work/missing"),
-    ).resolves.toBeNull();
-    expect(resolveProjectLocation).toHaveBeenCalledWith(
-      "/work/missing",
-      undefined,
-    );
+    await expect(synchronizeProjectLocation("/work/missing")).resolves.toBeNull();
+    expect(resolveProjectLocation).toHaveBeenCalledWith("/work/missing", undefined);
   });
 
   it("forgets the saved identity when a project is removed", async () => {
@@ -73,9 +63,6 @@ describe("project location synchronization", () => {
     await rememberProjectLocation("/work/repo");
     forgetProjectLocation("/work/repo");
     await synchronizeProjectLocation("/work/repo");
-    expect(resolveProjectLocation).toHaveBeenLastCalledWith(
-      "/work/repo",
-      undefined,
-    );
+    expect(resolveProjectLocation).toHaveBeenLastCalledWith("/work/repo", undefined);
   });
 });

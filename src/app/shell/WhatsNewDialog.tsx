@@ -13,20 +13,11 @@ export function WhatsNewBody({ version }: { version: string }) {
   const notes = presentReleaseNotes(version);
 
   return (
-    <article
-      aria-label={t("shell.whatsNew.articleLabel", { version })}
-      className="px-5 py-4"
-    >
+    <article aria-label={t("shell.whatsNew.articleLabel", { version })} className="px-5 py-4">
       {notes?.markdown ? (
-        <AgentMarkdown
-          className="whats-new-md"
-          text={notes.markdown}
-          streaming={false}
-        />
+        <AgentMarkdown className="whats-new-md" text={notes.markdown} streaming={false} />
       ) : (
-        <p className="text-[13px] text-content/60">
-          {t("shell.whatsNew.unavailable")}
-        </p>
+        <p className="text-[13px] text-content/60">{t("shell.whatsNew.unavailable")}</p>
       )}
     </article>
   );

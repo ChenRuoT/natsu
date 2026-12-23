@@ -21,11 +21,7 @@ import { NewHabitPage } from "./NewHabitPage";
 import { habitActions, HabitsList, useHabits } from "./MonoHabits";
 import { ArtifactReader } from "../../artifacts/ui/ArtifactPanel";
 import { ArtifactIcon } from "../../artifacts/ui/ArtifactCard";
-import {
-  LaunchedSessionPage,
-  MonoSessionList,
-  type ShownMonoSession,
-} from "./MonoSessionList";
+import { LaunchedSessionPage, MonoSessionList, type ShownMonoSession } from "./MonoSessionList";
 import { EmptyState } from "./monoPanelParts";
 import { PanelStack, type StackPage } from "./PanelStack";
 import { SessionFiltersMenu } from "../../sessions/ui/SessionFiltersMenu";
@@ -40,8 +36,7 @@ import type { SessionChangeTotals } from "../../sessions/ui/SessionReview";
 import { MonoChangesView, type MonoChangesRequest } from "./MonoChangesView";
 import { useT, type MessageKey } from "../../../shared/i18n/i18n";
 
-export type MonoOverviewTab =
-  "activity" | "sessions" | "habits" | "documents" | "changes";
+export type MonoOverviewTab = "activity" | "sessions" | "habits" | "documents" | "changes";
 
 // Activity sits apart, beside the panel toggle, since it follows the chat.
 const TABS: {
@@ -140,17 +135,13 @@ export function MonoOverview({
   const actions = habitActions(monoId);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<SessionSidebarFilters>(
-    DEFAULT_SESSION_SIDEBAR_FILTERS,
-  );
+  const [filters, setFilters] = useState<SessionSidebarFilters>(DEFAULT_SESSION_SIDEBAR_FILTERS);
   // Once opened, the changes stay mounted so a commit draft survives a look
   // at another tab.
   const [changesVisited, setChangesVisited] = useState(tab === "changes");
   if (tab === "changes" && !changesVisited) setChangesVisited(true);
   // The activity button toggles back to the tab it was opened from.
-  const lastTab = useRef<MonoOverviewTab>(
-    tab === "activity" ? "sessions" : tab,
-  );
+  const lastTab = useRef<MonoOverviewTab>(tab === "activity" ? "sessions" : tab);
   if (tab !== "activity") lastTab.current = tab;
   // Another Mono starts at its own front page, with all its sessions.
   useEffect(() => {
@@ -202,9 +193,7 @@ export function MonoOverview({
         <LaunchedSessionPage
           title={shownSession.title}
           onBack={onBackFromSession}
-          onOpenInWorkspace={() =>
-            onOpenSessionInWorkspace(shownSession.sessionId)
-          }
+          onOpenInWorkspace={() => onOpenSessionInWorkspace(shownSession.sessionId)}
           onClose={onClose}
         >
           {shownSession.pane}
@@ -247,9 +236,7 @@ export function MonoOverview({
         {/* Pages replace this header too, keeping their back button at the top. */}
         <MonoSidebarHeader
           title={t("mono.overview.title")}
-          heading={
-            <OverviewTabs tab={tab} counts={counts} onChange={onTabChange} />
-          }
+          heading={<OverviewTabs tab={tab} counts={counts} onChange={onTabChange} />}
           onClose={onClose}
           actions={
             <>
@@ -276,9 +263,7 @@ export function MonoOverview({
                     : t("mono.overview.showActivity")
                 }
                 aria-pressed={tab === "activity"}
-                onClick={() =>
-                  onTabChange(tab === "activity" ? lastTab.current : "activity")
-                }
+                onClick={() => onTabChange(tab === "activity" ? lastTab.current : "activity")}
               />
             </>
           }
@@ -318,10 +303,7 @@ export function MonoOverview({
           aria-label={
             tab === "activity"
               ? t("mono.overview.activity")
-              : t(
-                  TABS.find((entry) => entry.id === tab)?.labelKey ??
-                    "mono.overview.title",
-                )
+              : t(TABS.find((entry) => entry.id === tab)?.labelKey ?? "mono.overview.title")
           }
           hidden={tab === "changes"}
           className="min-h-0 flex-1 overflow-y-auto overscroll-none px-2 py-2"
@@ -540,10 +522,7 @@ function TabButton({
     >
       {dot ? (
         <span className="relative grid shrink-0" data-changes-dot>
-          <Icon
-            className="overview-tab-icon-with-dot size-3.5"
-            strokeWidth={1.75}
-          />
+          <Icon className="overview-tab-icon-with-dot size-3.5" strokeWidth={1.75} />
           <span
             aria-hidden
             className="absolute -top-0.5 left-2.5 size-1.5 rounded-full bg-accent"
@@ -573,13 +552,7 @@ function TabButton({
 }
 
 /** A document it wrote, laid out like a habit; opens in the reader. */
-function DocumentRow({
-  card,
-  onOpen,
-}: {
-  card: ArtifactCard;
-  onOpen: (id: string) => void;
-}) {
+function DocumentRow({ card, onOpen }: { card: ArtifactCard; onOpen: (id: string) => void }) {
   const t = useT();
   const label = artifactLabel(card.kind, t);
   return (
@@ -600,9 +573,7 @@ function DocumentRow({
         <ArtifactIcon kind={card.kind} className="size-3.5" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[12px] leading-5 text-content/85">
-          {card.title}
-        </span>
+        <span className="truncate text-[12px] leading-5 text-content/85">{card.title}</span>
         <span className="truncate text-[11px] leading-4 text-content/40">
           {card.summary || label}
         </span>

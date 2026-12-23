@@ -43,8 +43,7 @@ import {
 import { recordInboxSelfActivity } from "./inboxSelfActivity";
 
 export type GithubTaskKind = "issue" | "pr";
-export type GithubPrAction =
-  "merge" | "squash" | "rebase" | "draft" | "ready" | "close" | "reopen";
+export type GithubPrAction = "merge" | "squash" | "rebase" | "draft" | "ready" | "close" | "reopen";
 export type InboxKind = GithubTaskKind | "linear" | "jira";
 
 export type GithubLabel = {
@@ -73,8 +72,7 @@ export type GithubWorkItem = {
   repo: string;
 };
 
-export type InboxProvider =
-  "github" | "linear" | "jira" | "gitlab" | "azuredevops";
+export type InboxProvider = "github" | "linear" | "jira" | "gitlab" | "azuredevops";
 
 export type InboxItem = Omit<GithubWorkItem, "kind"> & {
   kind: InboxKind;
@@ -266,10 +264,7 @@ export function inboxListIsFresh(
   now = Date.now(),
 ): boolean {
   const key = inboxListCacheKey(projects, query);
-  return (
-    inboxListCache?.key === key &&
-    now - inboxListCache.fetchedAt < INBOX_CACHE_FRESH_MS
-  );
+  return inboxListCache?.key === key && now - inboxListCache.fetchedAt < INBOX_CACHE_FRESH_MS;
 }
 
 export function githubStatus(): Promise<GithubStatus> {
@@ -328,11 +323,7 @@ export function listGithubWorkItems(
   });
 }
 
-function workItemLookupKey(
-  repo: string,
-  kind: GithubTaskKind,
-  number: number,
-): string {
+function workItemLookupKey(repo: string, kind: GithubTaskKind, number: number): string {
   return `${repo.trim().toLowerCase()}:${kind}:${number}`;
 }
 
@@ -391,11 +382,7 @@ export function inboxPersonAvatarUrl(
   return "";
 }
 
-export function formatRelativeTime(
-  iso: string,
-  now = Date.now(),
-  locale?: string,
-): string {
+export function formatRelativeTime(iso: string, now = Date.now(), locale?: string): string {
   const then = Date.parse(iso);
   if (!Number.isFinite(then)) return "";
   const delta = Math.round((then - now) / 1000);
@@ -419,20 +406,13 @@ export function formatRelativeTime(
     amount = Math.abs(value);
   }
   try {
-    return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(
-      value,
-      unit,
-    );
+    return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(value, unit);
   } catch {
     return "";
   }
 }
 
-export function detailsCacheKey(
-  repo: string,
-  kind: GithubTaskKind,
-  number: number,
-): string {
+export function detailsCacheKey(repo: string, kind: GithubTaskKind, number: number): string {
   return workItemLookupKey(repo, kind, number);
 }
 
@@ -458,10 +438,12 @@ export async function githubWorkItemDetails(
   }
   const pending = detailsInflight.get(key);
   if (pending) return pending;
-  const promise = invoke<GithubWorkItemDetails>(
-    "git_github_work_item_details",
-    { cwd, repo, kind, number },
-  )
+  const promise = invoke<GithubWorkItemDetails>("git_github_work_item_details", {
+    cwd,
+    repo,
+    kind,
+    number,
+  })
     .then((details) => {
       detailsByKey.set(key, details);
       fetchedAt.set(`details:${key}`, Date.now());
@@ -573,10 +555,7 @@ export async function githubPrAction(
   return item;
 }
 
-export function githubReviewDecisionLabel(
-  decision: string,
-  t: TFunction = tNow,
-): string {
+export function githubReviewDecisionLabel(decision: string, t: TFunction = tNow): string {
   switch (decision.trim().toUpperCase()) {
     case "APPROVED":
       return t("inbox.review.approved");
@@ -589,10 +568,7 @@ export function githubReviewDecisionLabel(
   }
 }
 
-export function githubReviewStateLabel(
-  state: string,
-  t: TFunction = tNow,
-): string {
+export function githubReviewStateLabel(state: string, t: TFunction = tNow): string {
   switch (state.trim().toUpperCase()) {
     case "APPROVED":
       return t("inbox.reviewState.approved");
@@ -623,10 +599,7 @@ export function inboxItemStatusLabel(status: string, t: TFunction = tNow) {
   }
 }
 
-export function gitlabAttentionLabel(
-  reason: string,
-  t: TFunction = tNow,
-): string {
+export function gitlabAttentionLabel(reason: string, t: TFunction = tNow): string {
   const action = reason.trim().toLowerCase();
   switch (action) {
     case "assigned":
@@ -654,18 +627,12 @@ export function gitlabAttentionLabel(
       return action
         .split("_")
         .filter(Boolean)
-        .map((word, index) =>
-          index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word,
-        )
+        .map((word, index) => (index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word))
         .join(" ");
   }
 }
 
-export function prDiffCacheKey(
-  repo: string,
-  number: number,
-  fullContext = false,
-): string {
+export function prDiffCacheKey(repo: string, number: number, fullContext = false): string {
   return `${repo.trim().toLowerCase()}:pr:${number}${fullContext ? ":full" : ""}`;
 }
 
@@ -727,12 +694,7 @@ export async function listInboxItems(
         result = {
           ...result,
           items: dedupeInboxItems(
-            [
-              ...result.items,
-              ...inboxListCache.items.filter(
-                (item) => item.provider === "github",
-              ),
-            ],
+            [...result.items, ...inboxListCache.items.filter((item) => item.provider === "github")],
             projects.map((project) => project.path),
           ),
         };
@@ -808,12 +770,7 @@ async function fetchInboxItems(
 
   let gitlabItems: InboxItem[] = [];
   if ((await gitlabConnected()).connected) {
-    const gitlab = await fetchRepositoryInboxItems(
-      "gitlab",
-      unique,
-      query,
-      preferredPaths,
-    );
+    const gitlab = await fetchRepositoryInboxItems("gitlab", unique, query, preferredPaths);
     gitlabItems = gitlab.items;
     if (gitlab.error) errors.gitlab = gitlab.error;
   }
@@ -832,13 +789,7 @@ async function fetchInboxItems(
 
   return {
     items: dedupeInboxItems(
-      [
-        ...github.items,
-        ...linearItems,
-        ...jiraItems,
-        ...gitlabItems,
-        ...azureDevOpsItems,
-      ],
+      [...github.items, ...linearItems, ...jiraItems, ...gitlabItems, ...azureDevOpsItems],
       preferredPaths,
     ),
     errors,
@@ -877,9 +828,7 @@ async function fetchRepositoryInboxItems(
       }
     }),
   );
-  const grouped = groupProjectsByRepo(
-    resolved.filter((project) => project.repo.length > 0),
-  );
+  const grouped = groupProjectsByRepo(resolved.filter((project) => project.repo.length > 0));
 
   if (query.assignedToMe) {
     const localPathByRepo = new Map(
@@ -891,11 +840,7 @@ async function fetchRepositoryInboxItems(
         limit: query.state === "all" ? INBOX_ALL_LIMIT : undefined,
       });
       return items.map((item) =>
-        toInboxItem(
-          item,
-          localPathByRepo.get(item.repo.toLowerCase()) ?? "",
-          item.repo,
-        ),
+        toInboxItem(item, localPathByRepo.get(item.repo.toLowerCase()) ?? "", item.repo),
       );
     });
     return collectInboxResults(await Promise.allSettled(jobs), preferredPaths);
@@ -1025,10 +970,7 @@ function azureDevOpsWorkItemToInboxItem(
   };
 }
 
-export function inboxProjectsForRail(
-  recents: RecentProject[],
-  cwd: string,
-): RecentProject[] {
+export function inboxProjectsForRail(recents: RecentProject[], cwd: string): RecentProject[] {
   const map = collectRailProjects(recents, cwd);
   const current = cwd ? map.get(normalizeProjectPath(cwd)) : undefined;
   const rest = [...map.values()].filter(
@@ -1037,9 +979,7 @@ export function inboxProjectsForRail(
   return current ? [current, ...rest] : rest;
 }
 
-export function uniqueInboxProjects(
-  projects: readonly { path: string }[],
-): { path: string }[] {
+export function uniqueInboxProjects(projects: readonly { path: string }[]): { path: string }[] {
   const seen = new Set<string>();
   const unique: { path: string }[] = [];
   for (const project of projects) {
@@ -1120,9 +1060,7 @@ export function dedupeInboxItems(
   items: readonly InboxItem[],
   preferredPaths: readonly string[] = [],
 ): InboxItem[] {
-  const rank = new Map(
-    preferredPaths.map((path, index) => [normalizeProjectPath(path), index]),
-  );
+  const rank = new Map(preferredPaths.map((path, index) => [normalizeProjectPath(path), index]));
   const best = new Map<string, InboxItem>();
   for (const item of items) {
     // Keyed with the provider prefix so identical repo/kind/number triples
@@ -1134,25 +1072,17 @@ export function dedupeInboxItems(
   return sortInboxItems([...best.values()]);
 }
 
-function preferInboxItem(
-  next: InboxItem,
-  current: InboxItem,
-  rank: Map<string, number>,
-): boolean {
-  const nextRank =
-    rank.get(normalizeProjectPath(next.projectPath)) ??
-    Number.POSITIVE_INFINITY;
+function preferInboxItem(next: InboxItem, current: InboxItem, rank: Map<string, number>): boolean {
+  const nextRank = rank.get(normalizeProjectPath(next.projectPath)) ?? Number.POSITIVE_INFINITY;
   const currentRank =
-    rank.get(normalizeProjectPath(current.projectPath)) ??
-    Number.POSITIVE_INFINITY;
+    rank.get(normalizeProjectPath(current.projectPath)) ?? Number.POSITIVE_INFINITY;
   if (nextRank !== currentRank) return nextRank < currentRank;
   return next.projectPath.localeCompare(current.projectPath) < 0;
 }
 
 export function sortInboxItems(items: InboxItem[]): InboxItem[] {
   return [...items].sort((a, b) => {
-    const updated =
-      (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0);
+    const updated = (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0);
     if (updated !== 0) return updated;
     if (a.projectPath !== b.projectPath) {
       return a.projectPath.localeCompare(b.projectPath);
@@ -1222,10 +1152,7 @@ export function matchesInboxQuery(item: InboxItem, query: string): boolean {
   return haystack.includes(needle);
 }
 
-export function filterInboxItems(
-  items: readonly InboxItem[],
-  query: string,
-): InboxItem[] {
+export function filterInboxItems(items: readonly InboxItem[], query: string): InboxItem[] {
   return items.filter((item) => matchesInboxQuery(item, query));
 }
 
@@ -1256,20 +1183,10 @@ export function inboxStartDraft(item: InboxItem, body?: string): string {
   }
   const kind = item.kind === "pr" ? "pull request" : "issue";
   const provider =
-    item.provider === "gitlab"
-      ? "GitLab"
-      : item.provider === "azuredevops"
-        ? "ADO"
-        : "GitHub";
-  const providerKind =
-    item.provider === "gitlab" && item.kind === "pr" ? "merge request" : kind;
-  const title =
-    item.title.trim() || `${provider} ${providerKind} #${item.number}`;
-  const lines = [
-    `Work on this ${provider} ${providerKind}:`,
-    "",
-    `#${item.number} ${title}`,
-  ];
+    item.provider === "gitlab" ? "GitLab" : item.provider === "azuredevops" ? "ADO" : "GitHub";
+  const providerKind = item.provider === "gitlab" && item.kind === "pr" ? "merge request" : kind;
+  const title = item.title.trim() || `${provider} ${providerKind} #${item.number}`;
+  const lines = [`Work on this ${provider} ${providerKind}:`, "", `#${item.number} ${title}`];
   const url = item.url.trim();
   if (url) lines.push(url);
   return `${lines.join("\n")}\n`;
@@ -1287,10 +1204,7 @@ export type InboxComposerCard = {
   prompt: string;
 };
 
-export function inboxComposerCard(
-  item: InboxItem,
-  body?: string,
-): InboxComposerCard {
+export function inboxComposerCard(item: InboxItem, body?: string): InboxComposerCard {
   const tracker = item.provider === "linear" || item.provider === "jira";
   return {
     provider: item.provider,
@@ -1304,10 +1218,7 @@ export function inboxComposerCard(
   };
 }
 
-export function composeInboxMessage(
-  card: InboxComposerCard | undefined,
-  text: string,
-): string {
+export function composeInboxMessage(card: InboxComposerCard | undefined, text: string): string {
   const prompt = card?.prompt.trim() ?? "";
   const note = text.trim();
   if (!prompt) return note;

@@ -25,18 +25,12 @@ it("labels a pending completion and offers removal without editing or steering i
     }),
   );
   expect(container.textContent).toContain("Session completed: Agent session");
-  expect(container.textContent).not.toContain(
-    "Natsu completion notification",
-  );
+  expect(container.textContent).not.toContain("Natsu completion notification");
   expect(container.textContent).not.toContain("Steer");
   expect(
-    container.querySelector<HTMLButtonElement>(
-      '[aria-label="Edit queued message"]',
-    )?.disabled,
+    container.querySelector<HTMLButtonElement>('[aria-label="Edit queued message"]')?.disabled,
   ).toBe(true);
-  expect(
-    container.querySelector('[aria-label="Remove queued message"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[aria-label="Remove queued message"]')).not.toBeNull();
 });
 
 it("labels a combined report without exposing the app prompt", () => {
@@ -48,9 +42,7 @@ it("labels a combined report without exposing the app prompt", () => {
     outcome: { status: "completed", text: "Done" },
   });
   message.monoSessionCompletion!.sessionCount = 3;
-  const markup = renderToStaticMarkup(
-    createElement(MessageQueue, { messages: [message] }),
-  );
+  const markup = renderToStaticMarkup(createElement(MessageQueue, { messages: [message] }));
   expect(markup).toContain("3 sessions finished");
   expect(markup).not.toContain("Natsu completion notification");
 });

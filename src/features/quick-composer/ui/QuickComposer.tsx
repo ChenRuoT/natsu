@@ -18,18 +18,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { prettyParent, projectName } from "../../../shared/lib/paths";
-import {
-  ChevronDown,
-  Search,
-  Plus,
-  X,
-  ImagePlus,
-  Maximize2,
-} from "../../../shared/ui/icons";
-import {
-  QuickProjectIcon,
-  loadQuickProjectAppearance,
-} from "./QuickProjectIcon";
+import { ChevronDown, Search, Plus, X, ImagePlus, Maximize2 } from "../../../shared/ui/icons";
+import { QuickProjectIcon, loadQuickProjectAppearance } from "./QuickProjectIcon";
 import {
   getModelSnapshot,
   subscribeModels,
@@ -51,11 +41,7 @@ import { quickLaunchAttachments } from "../model/quickAttachments";
 import { useQuickAttachments } from "./useQuickAttachments";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { QuickModelSelector } from "./QuickModelSelector";
-import {
-  QUICK_PERMISSION_KEYS,
-  QuickPermissionIcon,
-  QuickPermissions,
-} from "./QuickPermissions";
+import { QUICK_PERMISSION_KEYS, QuickPermissionIcon, QuickPermissions } from "./QuickPermissions";
 import { useQuickPickerMotion } from "./useQuickPickerMotion";
 import { OPERATOR_COMMAND } from "../../sessions/model/operatorCommand";
 import { ORCHESTRATOR_COMMAND, SWARM_COMMAND } from "../../sessions/model/orchestratorCommand";
@@ -99,9 +85,7 @@ const MODE_COMMANDS = [
   SWARM_COMMAND,
   DRAFT_COMMAND,
 ];
-const MODE_NAMES: ReadonlySet<string> = new Set(
-  MODE_COMMANDS.map((command) => command.name),
-);
+const MODE_NAMES: ReadonlySet<string> = new Set(MODE_COMMANDS.map((command) => command.name));
 /** Sized for the 16px prompt, as the main composer's indent is for 14px. */
 const MODE_INDENT = "15px";
 
@@ -120,12 +104,8 @@ export function quickPromptMode(text: string): {
 export function QuickComposer({ onShown }: { onShown: () => void }) {
   const t = useT();
   const [projects, setProjects] = useState(loadQuickProjects);
-  const [projectAppearance, setProjectAppearance] = useState(
-    loadQuickProjectAppearance,
-  );
-  const [availableHarnesses, setAvailableHarnesses] = useState<
-    HarnessId[] | null
-  >(null);
+  const [projectAppearance, setProjectAppearance] = useState(loadQuickProjectAppearance);
+  const [availableHarnesses, setAvailableHarnesses] = useState<HarnessId[] | null>(null);
   const [cwd, setCwd] = useState(() => initialQuickProject(projects));
   const [choice, setChoice] = useState(initialQuickChoice);
   const [workspaceChoice, setWorkspaceChoice] = useState<QuickWorkspace>({
@@ -135,13 +115,9 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
   const workspace = workspaceForProject(workspaceChoice, cwd);
   const [gitOpen, setGitOpen] = useState(false);
   // Re-render when a workspace window's live catalog lands.
-  const catalogVersion = useSyncExternalStore(
-    subscribeModels,
-    getModelSnapshot,
-  );
+  const catalogVersion = useSyncExternalStore(subscribeModels, getModelSnapshot);
   const [modelSettings, setModelSettings] = useState(loadLastModelSettings);
-  const [runtimeMode, setRuntimeMode] =
-    useState<RuntimeMode>(DEFAULT_RUNTIME_MODE);
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(DEFAULT_RUNTIME_MODE);
   const [prompt, setPrompt] = useState("");
   const leadingMode = leadingModeCommand(prompt, MODE_NAMES);
   const [slash, setSlash] = useState<SlashToken | null>(null);
@@ -153,10 +129,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const attachmentsSupported = harnessSupportsAttachments(choice.harness);
-  const attachments = useQuickAttachments(
-    attachmentsSupported && !busy,
-    setError,
-  );
+  const attachments = useQuickAttachments(attachmentsSupported && !busy, setError);
   const frameRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);
@@ -187,9 +160,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
       setProjectAppearance(loadQuickProjectAppearance());
 
       setCwd((current) =>
-        current && nextProjects.includes(current)
-          ? current
-          : initialQuickProject(nextProjects),
+        current && nextProjects.includes(current) ? current : initialQuickProject(nextProjects),
       );
       setChoice(nextChoice);
       setModelSettings(loadLastModelSettings());
@@ -222,10 +193,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
         return;
       }
       unlisten = stop;
-      void emit(
-        QUICK_COMPOSER_CATALOG_REQUEST_EVENT,
-        initialQuickChoice().harness,
-      );
+      void emit(QUICK_COMPOSER_CATALOG_REQUEST_EVENT, initialQuickChoice().harness);
     });
     return () => {
       disposed = true;
@@ -279,11 +247,8 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
     name: t("quickComposer.composer.loadingModel"),
   };
   const settings = mergeModelSettings(model, modelSettings);
-  const optionCount =
-    picker === "commands" ? commandOptions.length : projectOptions.length;
-  const openPicker = (
-    kind: "project" | "model" | "permissions" | "attachments",
-  ) => {
+  const optionCount = picker === "commands" ? commandOptions.length : projectOptions.length;
+  const openPicker = (kind: "project" | "model" | "permissions" | "attachments") => {
     if (picker === kind) {
       closePicker();
       return;
@@ -293,17 +258,14 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
     setQuery("");
     setHighlight(Math.max(0, projects.indexOf(cwd ?? "")));
     if (kind === "project")
-      requestAnimationFrame(() =>
-        queryRef.current?.focus({ preventScroll: true }),
-      );
+      requestAnimationFrame(() => queryRef.current?.focus({ preventScroll: true }));
   };
 
   const closePicker = () => {
     setPicker(null);
     setSlash(null);
     setQuery("");
-    if (picker === "commands")
-      promptRef.current?.focus({ preventScroll: true });
+    if (picker === "commands") promptRef.current?.focus({ preventScroll: true });
     else focusPrompt();
   };
 
@@ -341,8 +303,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
         ? slashTokenAt(field.value, field.selectionStart)
         : null;
     // Operator activates only at the start of a prompt.
-    const leading =
-      token && !field.value.slice(0, token.start).trim() ? token : null;
+    const leading = token && !field.value.slice(0, token.start).trim() ? token : null;
     setSlash(leading);
     if (leading && !busy && !gitOpen) {
       setPicker("commands");
@@ -472,25 +433,23 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
   };
 
   const canSubmit = Boolean(
-    (quickPromptMode(prompt.trim()).prompt.trim() ||
-      attachments.files.length) &&
-    cwd &&
-    !busy &&
-    !attachments.loading &&
-    !gitOpen &&
-    resolvedModel &&
-    (attachmentsSupported || !attachments.files.length),
+    (quickPromptMode(prompt.trim()).prompt.trim() || attachments.files.length) &&
+      cwd &&
+      !busy &&
+      !attachments.loading &&
+      !gitOpen &&
+      resolvedModel &&
+      (attachmentsSupported || !attachments.files.length),
   );
 
   const optionClass = (index: number, stacked = false) =>
     `flex w-full ${stacked ? "flex-col items-start gap-0.5" : "items-center gap-2.5"} rounded-lg px-2 py-1.5 text-left text-[13px] ${
-      index === highlight
-        ? "bg-selection-emphasis text-content"
-        : "text-content/75"
+      index === highlight ? "bg-selection-emphasis text-content" : "text-content/75"
     }`;
 
   return (
     // Selectors expand below the toolbar without moving the prompt.
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       ref={frameRef}
       onPaste={attachments.onPaste}
@@ -505,6 +464,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
       }}
       className="relative flex max-h-[520px] flex-col overflow-clip rounded-[16px] border border-content/10 bg-background-base/45 text-content"
     >
+      {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
       <div
         title={t("quickComposer.composer.dragToMove")}
         className="group absolute inset-x-0 top-0 z-10 flex h-3 cursor-grab items-start justify-center pt-1 active:cursor-grabbing"
@@ -565,6 +525,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
         </button>
       </div>
       {attachments.files.length ? (
+        // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
         <div
           aria-label={t("quickComposer.composer.attachments")}
           className="flex max-h-28 shrink-0 flex-wrap gap-1.5 overflow-y-auto px-5 pt-4 pb-1"
@@ -600,6 +561,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           )}
           {prompt.endsWith("\n") ? "\n" : null}
         </div>
+        {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
         <textarea
           ref={promptRef}
           value={prompt}
@@ -630,9 +592,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           disabled={!cwd}
           aria-label={t("quickComposer.composer.promptLabel")}
           aria-autocomplete="list"
-          aria-controls={
-            picker === "commands" ? "quick-composer-commands" : undefined
-          }
+          aria-controls={picker === "commands" ? "quick-composer-commands" : undefined}
           aria-expanded={picker === "commands"}
           aria-activedescendant={
             picker === "commands" && commandOptions[highlight]
@@ -688,21 +648,14 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
             aria-expanded={picker === "permissions"}
             className={`flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] ${picker === "permissions" ? "bg-selection-emphasis text-content" : "text-content/70 hover:bg-selection-hover hover:text-content"}`}
           >
-            <QuickPermissionIcon
-              mode={runtimeMode}
-              className="size-3.5 shrink-0"
-            />
-            <span className="truncate">
-              {t(QUICK_PERMISSION_KEYS[runtimeMode].label)}
-            </span>
+            <QuickPermissionIcon mode={runtimeMode} className="size-3.5 shrink-0" />
+            <span className="truncate">{t(QUICK_PERMISSION_KEYS[runtimeMode].label)}</span>
             <ChevronDown className="size-3 shrink-0 opacity-60" />
           </button>
         ) : null}
         <span className="ml-auto flex shrink-0 items-center gap-3 text-[11px] text-content/45">
           {attachments.loading ? (
-            <span role="status">
-              {t("quickComposer.composer.addingAttachment")}
-            </span>
+            <span role="status">{t("quickComposer.composer.addingAttachment")}</span>
           ) : error ? (
             <span className="max-w-72 truncate text-red-400" title={error}>
               {error}
@@ -814,9 +767,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
               availableHarnesses={availableHarnesses}
               onChange={(selected) => {
                 setChoice({ harness: selected.harness, model: selected.id });
-                setModelSettings((current) =>
-                  mergeModelSettings(selected, current),
-                );
+                setModelSettings((current) => mergeModelSettings(selected, current));
               }}
               onSettingsChange={setModelSettings}
               onClose={closePicker}
@@ -824,11 +775,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           ) : null}
 
           {picker === "permissions" ? (
-            <QuickPermissions
-              value={runtimeMode}
-              onChange={setRuntimeMode}
-              onClose={closePicker}
-            />
+            <QuickPermissions value={runtimeMode} onChange={setRuntimeMode} onClose={closePicker} />
           ) : null}
 
           {picker === "project" ? (
@@ -844,11 +791,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
                   }}
                   onKeyDown={onQueryKeyDown}
                   onBlur={(event) => {
-                    if (
-                      !frameRef.current?.contains(
-                        event.relatedTarget as Node | null,
-                      )
-                    ) {
+                    if (!frameRef.current?.contains(event.relatedTarget as Node | null)) {
                       closePicker();
                     }
                   }}
@@ -908,9 +851,7 @@ function CommandLabel({ name }: { name: string }) {
   return (
     <span className="flex items-center gap-1.5">
       {style ? (
-        <style.Icon
-          className={`size-3.5 shrink-0 ${style.menu?.iconClassName ?? ""}`}
-        />
+        <style.Icon className={`size-3.5 shrink-0 ${style.menu?.iconClassName ?? ""}`} />
       ) : null}
       {name.charAt(0).toUpperCase() + name.slice(1)}
     </span>

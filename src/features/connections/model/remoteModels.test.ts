@@ -34,9 +34,10 @@ it("matches saved models across catalog id schemes, preferring exact ids", () =>
 
 it("uses only catalog settings for a newly chosen model", () => {
   const catalog = { models: { claude: [opus] }, errors: {} };
-  expect(
-    remoteModelControls(catalog, "claude", opus.id, { context: "1m" }),
-  ).toEqual({ model: opus, settings: [effort] });
+  expect(remoteModelControls(catalog, "claude", opus.id, { context: "1m" })).toEqual({
+    model: opus,
+    settings: [effort],
+  });
 });
 
 it("describes a Claude model from built-in metadata when the host cannot", () => {
@@ -48,11 +49,7 @@ it("describes a Claude model from built-in metadata when the host cannot", () =>
     "claude:opus-5-5",
   );
   expect(controls.fallback).toBe("no-catalog");
-  expect(controls.settings.map((setting) => setting.id)).toEqual([
-    "effort",
-    "fast",
-    "context",
-  ]);
+  expect(controls.settings.map((setting) => setting.id)).toEqual(["effort", "fast", "context"]);
 });
 
 it("keeps another provider's saved settings without inventing Claude controls", () => {
@@ -75,9 +72,9 @@ it("keeps another provider's saved settings without inventing Claude controls", 
 });
 
 it("carries compatible choices to another model and compares settings by value", () => {
-  expect(
-    carryModelSettings([effort], { effort: "xhigh", fast: "true" }),
-  ).toEqual({ effort: "xhigh" });
+  expect(carryModelSettings([effort], { effort: "xhigh", fast: "true" })).toEqual({
+    effort: "xhigh",
+  });
   expect(carryModelSettings([effort], { effort: "max" })).toEqual({
     effort: "high",
   });

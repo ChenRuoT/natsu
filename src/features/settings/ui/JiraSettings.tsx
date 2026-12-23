@@ -47,8 +47,7 @@ export function JiraSettings() {
         if (next.connected) await loadProjects();
       })
       .catch((err: unknown) => {
-        if (!cancelled)
-          setError(String(err instanceof Error ? err.message : err));
+        if (!cancelled) setError(String(err instanceof Error ? err.message : err));
       })
       .finally(() => {
         if (!cancelled) setChecking(false);
@@ -62,8 +61,7 @@ export function JiraSettings() {
   }, [loadProjects]);
 
   const connect = async () => {
-    if (busy || checking || !site.trim() || !email.trim() || !token.trim())
-      return;
+    if (busy || checking || !site.trim() || !email.trim() || !token.trim()) return;
     setBusy(true);
     setError(null);
     try {
@@ -99,9 +97,7 @@ export function JiraSettings() {
   return (
     <div className="px-4 py-3.5">
       {checking ? (
-        <p className="text-[12px] text-content/45">
-          {t("settings.inbox.jira.checking")}
-        </p>
+        <p className="text-[12px] text-content/45">{t("settings.inbox.jira.checking")}</p>
       ) : status?.connected ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 text-[12px] text-content/65">
@@ -111,9 +107,7 @@ export function JiraSettings() {
             </p>
           </div>
           <SecondaryButton onClick={() => void disconnect()} disabled={busy}>
-            {busy
-              ? t("settings.inbox.jira.disconnecting")
-              : t("settings.inbox.jira.disconnect")}
+            {busy ? t("settings.inbox.jira.disconnecting") : t("settings.inbox.jira.disconnect")}
           </SecondaryButton>
         </div>
       ) : (
@@ -152,10 +146,7 @@ export function JiraSettings() {
               },
             ] as const
           ).map((field) => (
-            <label
-              key={field.label}
-              className="flex flex-col gap-1 text-[12px] text-content/65"
-            >
+            <label key={field.label} className="flex flex-col gap-1 text-[12px] text-content/65">
               {field.label}
               <input
                 aria-label={field.label}
@@ -176,16 +167,12 @@ export function JiraSettings() {
               type="submit"
               disabled={busy || !site.trim() || !email.trim() || !token.trim()}
             >
-              {busy
-                ? t("settings.inbox.jira.connecting")
-                : t("settings.inbox.jira.connect")}
+              {busy ? t("settings.inbox.jira.connecting") : t("settings.inbox.jira.connect")}
             </SecondaryButton>
             <button
               type="button"
               onClick={() =>
-                void openUrl(
-                  "https://id.atlassian.com/manage-profile/security/api-tokens",
-                )
+                void openUrl("https://id.atlassian.com/manage-profile/security/api-tokens")
               }
               className="text-[12px] text-content/65 hover:text-content"
             >
@@ -205,21 +192,13 @@ export function JiraSettings() {
             <span className="text-[13px] font-medium text-content">
               {t("settings.inbox.jira.projects")}
             </span>
-            <SecondaryButton
-              disabled={busy || checking}
-              onClick={() => void loadProjects()}
-            >
+            <SecondaryButton disabled={busy || checking} onClick={() => void loadProjects()}>
               {t("settings.inbox.jira.refreshProjects")}
             </SecondaryButton>
           </div>
-          <p className="text-[12px] text-content/45">
-            {t("settings.inbox.jira.projectsHelp")}
-          </p>
+          <p className="text-[12px] text-content/45">{t("settings.inbox.jira.projectsHelp")}</p>
           {projects.map((project) => (
-            <label
-              key={project.id}
-              className="flex items-center gap-2 text-[13px] text-content"
-            >
+            <label key={project.id} className="flex items-center gap-2 text-[13px] text-content">
               <input
                 type="checkbox"
                 checked={!hiddenIds.includes(project.id)}
@@ -232,8 +211,7 @@ export function JiraSettings() {
                   saveHiddenJiraProjectIds(next);
                 }}
               />
-              {project.name}{" "}
-              <span className="text-content/40">{project.key}</span>
+              {project.name} <span className="text-content/40">{project.key}</span>
             </label>
           ))}
         </div>

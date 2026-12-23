@@ -2,7 +2,10 @@ import { t as tNow, useT } from "../shared/i18n/i18n";
 import { recoverMobileUsage } from "../features/mobile/model/mobileUsageLimit";
 import { sessionConversationPage } from "../features/agent-app/model/sessionConversation";
 import { useMobileWorkspace } from "../features/mobile/hooks/useMobileWorkspace";
-import { hasMobileAttachments, mobileAttachments } from "../features/mobile/model/mobileAttachments";
+import {
+  hasMobileAttachments,
+  mobileAttachments,
+} from "../features/mobile/model/mobileAttachments";
 import {
   applyMobileChoice,
   mobileWorkspaceChoice,
@@ -16,10 +19,7 @@ import {
   resumeMonoUsageLimit,
   switchMonoUsageLimitAccount,
 } from "../features/monos/model/monoUsageLimit";
-import {
-  acknowledgeMonoMessage,
-  enqueueMonoMessage,
-} from "../features/monos/model/monoMessaging";
+import { acknowledgeMonoMessage, enqueueMonoMessage } from "../features/monos/model/monoMessaging";
 import {
   dismissQueuedMonoSessionCompletion,
   enqueueMonoSessionCompletion,
@@ -44,16 +44,10 @@ import {
   type AppSessionPlacement,
 } from "../features/agent-app/model/agentApp";
 import { submitWithSettlement } from "./model/managedSubmission";
-import {
-  submitAfterProjectSync,
-  type SubmissionAcceptance,
-} from "./model/submissionAcceptance";
+import { submitAfterProjectSync, type SubmissionAcceptance } from "./model/submissionAcceptance";
 import type { CiRepairRequest } from "../features/inbox/model/ciRepair";
 import { ciRepairSessions } from "../features/inbox/model/ciRepairSessions";
-import {
-  rebaseCiRepairs,
-  trackCiRepair,
-} from "../features/inbox/model/ciRepairTracking";
+import { rebaseCiRepairs, trackCiRepair } from "../features/inbox/model/ciRepairTracking";
 import { invoke } from "@tauri-apps/api/core";
 import {
   orchestrationCheckoutCwd,
@@ -70,10 +64,7 @@ import {
 import type { WorkerSpec } from "./model/workerSpec";
 import type { SwarmHost } from "../features/swarm/model/engine";
 import type { SwarmMember, SwarmRun } from "../features/swarm/model/types";
-import {
-  isPickerProviderVisible,
-  modelsFor,
-} from "../features/sessions/model/models";
+import { isPickerProviderVisible, modelsFor } from "../features/sessions/model/models";
 import { isHarnessAvailable } from "../integrations/harness/core/availability";
 import {
   validateOrchestrationSettings,
@@ -141,11 +132,7 @@ import { HarnessUpdateNotice } from "../features/providers/ui/HarnessUpdateNotic
 import { NewLayoutNotice } from "./shell/NewLayoutNotice";
 import { WhatsNewDialog } from "./shell/WhatsNewDialog";
 import { ProviderSignInDialog } from "../features/sessions/ui/ProviderSignInDialog";
-import {
-  MonoViewActions,
-  TitleBar,
-  type Tab as TitleTab,
-} from "./shell/TitleBar";
+import { MonoViewActions, TitleBar, type Tab as TitleTab } from "./shell/TitleBar";
 import {
   appViewLabel,
   appViewForTab,
@@ -159,10 +146,7 @@ import {
 } from "../features/workspace/model/appViewTabs";
 import { AppViewSurface } from "../features/workspace/ui/AppViewSurface";
 import { WindowControls } from "./shell/WindowControls";
-import {
-  MonoOverview,
-  type MonoOverviewTab,
-} from "../features/monos/ui/MonoOverview";
+import { MonoOverview, type MonoOverviewTab } from "../features/monos/ui/MonoOverview";
 import { MonoSettingsDialog } from "../features/monos/ui/MonoSettingsDialog";
 import { MonoActivityView } from "../features/monos/ui/MonoActivityView";
 import {
@@ -254,10 +238,7 @@ import {
 import { resolveZoomKeybinding } from "../features/settings/model/zoomKeybinding";
 import { resolveAppShortcut } from "../features/settings/model/appShortcuts";
 import { runUpdateFlow } from "./model/updater";
-import {
-  displayAttachments,
-  prepareAttachments,
-} from "../features/sessions/model/attachments";
+import { displayAttachments, prepareAttachments } from "../features/sessions/model/attachments";
 import {
   basename,
   homeDir,
@@ -319,10 +300,7 @@ import {
   type SplitDir,
   type WorkspaceTab,
 } from "../features/workspace/model/layout";
-import {
-  releaseNotesForVersion,
-  releaseNotesTitle,
-} from "./model/releaseNotes";
+import { releaseNotesForVersion, releaseNotesTitle } from "./model/releaseNotes";
 import { mergeOrderedSubset, orderByIds } from "../shared/lib/reorder";
 import {
   addTerminalToDock,
@@ -452,14 +430,8 @@ import {
   syncWorkerCheckpoint,
 } from "../features/sessions/model/checkpoint";
 import { notifyDirsChanged } from "../features/files/model/fileTree";
-import {
-  invalidateWatchedFiles,
-  nudgeWatchedFiles,
-} from "../features/files/model/fileWatch";
-import {
-  type EditorNavigationTarget,
-  type OpenFileFn,
-} from "../features/search/model/search";
+import { invalidateWatchedFiles, nudgeWatchedFiles } from "../features/files/model/fileWatch";
+import { type EditorNavigationTarget, type OpenFileFn } from "../features/search/model/search";
 import {
   mergeModelSettings,
   nativeModelId,
@@ -484,10 +456,7 @@ import {
   rebasePath,
   resolveWorkspacePath,
 } from "../shared/lib/paths";
-import {
-  rebaseProjectData,
-  removeProjectData,
-} from "../features/projects/model/projectData";
+import { rebaseProjectData, removeProjectData } from "../features/projects/model/projectData";
 import {
   forgetProjectLocation,
   rememberProjectLocation,
@@ -522,10 +491,7 @@ import {
 } from "../features/workspace/model/workspaceTabGroups";
 import { applyAddToChatRequest } from "../features/sessions/model/addChatToWorkspace";
 import { newWorkspaceSession } from "./model/newWorkspaceSession";
-import {
-  ADD_TO_CHAT_EVENT,
-  type AddToChatRequest,
-} from "../features/sessions/model/quoteDraft";
+import { ADD_TO_CHAT_EVENT, type AddToChatRequest } from "../features/sessions/model/quoteDraft";
 import { createSessionRemover } from "../features/sessions/model/sessionRemoval";
 import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTitle";
 import {
@@ -610,10 +576,7 @@ import {
   type SessionSummary,
 } from "../features/sessions/data/sessionStore";
 import { rememberLoadedSession } from "../features/sessions/data/sessionCache";
-import {
-  TranscriptPool,
-  TranscriptPoolOutlet,
-} from "../features/sessions/ui/TranscriptPool";
+import { TranscriptPool, TranscriptPoolOutlet } from "../features/sessions/ui/TranscriptPool";
 import { syncDockBadge } from "../features/notifications/model/dockBadge";
 import { liveAgentsFromSessions } from "../features/sessions/model/liveAgents";
 import { hiddenApprovalNotices } from "../features/notifications/model/approvalToast";
@@ -706,10 +669,7 @@ import {
   ensureMonoSession,
   resetMonoSession,
 } from "../features/monos/model/monoWorkspace";
-import {
-  warmNativeSkills,
-  isNativeCommandPrompt,
-} from "../features/skills/model/skills";
+import { warmNativeSkills, isNativeCommandPrompt } from "../features/skills/model/skills";
 import { nativeSkillContextForSession } from "../features/sessions/model/sessionSkills";
 import {
   loadSessionFolders,
@@ -808,10 +768,7 @@ import {
 import type { LinkedSessionUpdate } from "../features/inbox/model/linkedSessionUpdates";
 import { markLinkedSessionUpdateSeen } from "../features/inbox/model/linkedSessionSeen";
 import { inboxTrackerDescription } from "../features/inbox/model/inboxContext";
-import {
-  gitlabWorkItemDetails,
-  peekGitlabWorkItemDetails,
-} from "../features/inbox/model/gitlab";
+import { gitlabWorkItemDetails, peekGitlabWorkItemDetails } from "../features/inbox/model/gitlab";
 import {
   azureDevOpsWorkItemDetails,
   peekAzureDevOpsWorkItemDetails,
@@ -840,10 +797,7 @@ import {
   type SettingsSectionId,
   type FollowUpBehavior,
 } from "../features/settings/model/settings";
-import {
-  handleEditorFindKey,
-  openFindInActiveEditor,
-} from "../features/files/editor/editorSearch";
+import { handleEditorFindKey, openFindInActiveEditor } from "../features/files/editor/editorSearch";
 
 import {
   mergeHistorySummary,
@@ -966,11 +920,7 @@ type Submit = (
   options?: SubmitOptions,
 ) => SubmissionAcceptance;
 
-function withPlanStatus(
-  session: Session,
-  blockId: string,
-  status: PlanStatus,
-): Session {
+function withPlanStatus(session: Session, blockId: string, status: PlanStatus): Session {
   return {
     ...session,
     blocks: session.blocks.map((block) =>
@@ -987,8 +937,7 @@ function withPlanStatus(
 function lastAssistantTextInTurn(session: Session): string {
   for (let index = session.blocks.length - 1; index >= 0; index -= 1) {
     const block = session.blocks[index];
-    if (session.queuedMessages?.some((message) => message.blockId === block.id))
-      continue;
+    if (session.queuedMessages?.some((message) => message.blockId === block.id)) continue;
     if (block.role === "user") return "";
     if (block.role === "assistant" && block.text.trim()) return block.text;
   }
@@ -1003,10 +952,7 @@ function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
   return true;
 }
 
-function userTurnCards(
-  noteCard: NoteComposerCard | undefined,
-  secondOpinion?: SecondOpinionMeta,
-) {
+function userTurnCards(noteCard: NoteComposerCard | undefined, secondOpinion?: SecondOpinionMeta) {
   if (!noteCard && !secondOpinion) return undefined;
   return {
     ...(secondOpinion ? { secondOpinion } : {}),
@@ -1028,32 +974,19 @@ function withHarnessChoice(
     title:
       session.blocks.length === 0
         ? HARNESS_LABEL[harness]
-        : formatSessionTitle(
-            harness,
-            sessionDisplayTitle(session.title, session.harness),
-          ),
-    ...(session.model === model
-      ? {}
-      : { context: dropContextWindow(session.context) }),
+        : formatSessionTitle(harness, sessionDisplayTitle(session.title, session.harness)),
+    ...(session.model === model ? {} : { context: dropContextWindow(session.context) }),
     ...(session.harness === harness
       ? {}
       : { providerSessionId: undefined, providerAccountId: undefined }),
   };
 }
 
-function withPlanBuildTarget(
-  session: Session,
-  target: PlanBuildTarget,
-): Session {
+function withPlanBuildTarget(session: Session, target: PlanBuildTarget): Session {
   const resolved = resolveModel(target.harness, target.model);
   const modelSettings = mergeModelSettings(resolved, target.modelSettings);
   const plan = planComposerSwitch(session, target.harness);
-  const next = withHarnessChoice(
-    session,
-    target.harness,
-    resolved.id,
-    modelSettings,
-  );
+  const next = withHarnessChoice(session, target.harness, resolved.id, modelSettings);
 
   if (plan.kind === "arm") {
     return { ...next, pendingSwitch: plan.pending };
@@ -1117,8 +1050,7 @@ function titleTabsEqual(a: TitleTab[], b: TitleTab[]): boolean {
       tab.more.join("\u0000") === other.more.join("\u0000") &&
       tab.harnesses.join("\u0000") === other.harnesses.join("\u0000") &&
       tab.busyHarnesses.join("\u0000") === other.busyHarnesses.join("\u0000") &&
-      (tab.doneHarnesses ?? []).join("\u0000") ===
-        (other.doneHarnesses ?? []).join("\u0000") &&
+      (tab.doneHarnesses ?? []).join("\u0000") === (other.doneHarnesses ?? []).join("\u0000") &&
       tab.files.join("\u0000") === other.files.join("\u0000") &&
       tab.multiPane === other.multiPane &&
       tab.fileFocused === other.fileFocused &&
@@ -1163,11 +1095,7 @@ function Workspace({
 }: AppProps) {
   const t = useT();
   const [projectCwd, setProjectCwd] = useState(
-    () =>
-      windowTransfer?.projectCwd ??
-      resumed?.projectCwd ??
-      lastProjectPath() ??
-      "~",
+    () => windowTransfer?.projectCwd ?? resumed?.projectCwd ?? lastProjectPath() ?? "~",
   );
   const [recents, setRecents] = useState(() =>
     resumed?.projectCwd && looksLikeProject(resumed.projectCwd)
@@ -1180,10 +1108,14 @@ function Workspace({
     const tab = newTab(session.id);
     return { session, tab };
   });
-  const { sessions, setSessions, sessionsRef, store: sessionState } =
-    useWorkspaceSessionState(
-      () => windowTransfer?.sessions ?? resumed?.sessions ?? [seed.session],
-    );
+  const {
+    sessions,
+    setSessions,
+    sessionsRef,
+    store: sessionState,
+  } = useWorkspaceSessionState(
+    () => windowTransfer?.sessions ?? resumed?.sessions ?? [seed.session],
+  );
   const [sessionDeleteDialog, setSessionDeleteDialog] = useState<{
     title: string;
     unusedWorktree: string;
@@ -1211,8 +1143,7 @@ function Workspace({
   const [monoViewId, setMonoViewId] = useState<string | null>(null);
   // A Mono opens with its overview beside the chat until it is hidden.
   const [monoOverviewOpen, setMonoOverviewOpen] = useState(true);
-  const [monoOverviewTab, setMonoOverviewTab] =
-    useState<MonoOverviewTab>("sessions");
+  const [monoOverviewTab, setMonoOverviewTab] = useState<MonoOverviewTab>("sessions");
   const monoOverviewOpenRef = useRef(monoOverviewOpen);
   monoOverviewOpenRef.current = monoOverviewOpen;
   const monoOverviewTabRef = useRef(monoOverviewTab);
@@ -1228,35 +1159,26 @@ function Workspace({
     setMonoOverviewOpen(true);
   }, []);
   // What the overview's Changes tab was last asked to show.
-  const [monoChangesRequest, setMonoChangesRequest] =
-    useState<MonoChangesRequest>({});
+  const [monoChangesRequest, setMonoChangesRequest] = useState<MonoChangesRequest>({});
   useEffect(() => {
-    const listening = listen<string>(
-      ARTIFACT_DELETED_EVENT,
-      ({ payload: id }) => {
-        const previous = sessionsRef.current;
-        const updated = previous.map((session) =>
-          removeArtifactCard(session, id),
-        );
-        if (updated.some((session, index) => session !== previous[index])) {
-          sessionsRef.current = updated;
-          setSessions(updated);
-        }
-        setMonoOverviewDocument((current) => (current === id ? null : current));
-      },
-    );
+    const listening = listen<string>(ARTIFACT_DELETED_EVENT, ({ payload: id }) => {
+      const previous = sessionsRef.current;
+      const updated = previous.map((session) => removeArtifactCard(session, id));
+      if (updated.some((session, index) => session !== previous[index])) {
+        sessionsRef.current = updated;
+        setSessions(updated);
+      }
+      setMonoOverviewDocument((current) => (current === id ? null : current));
+    });
     return () => {
       void listening.then((unlisten) => unlisten());
     };
   }, []);
-  const [monoActivity, setMonoActivity] =
-    useState<MonoActivitySelection | null>(null);
+  const [monoActivity, setMonoActivity] = useState<MonoActivitySelection | null>(null);
   // A launched session or a document open over the overview's list. Hiding
   // the overview leaves them, so it opens on its list again.
   const [monoShownSession, setMonoShownSession] = useState<string | null>(null);
-  const [monoOverviewDocument, setMonoOverviewDocument] = useState<
-    string | null
-  >(null);
+  const [monoOverviewDocument, setMonoOverviewDocument] = useState<string | null>(null);
   useEffect(() => {
     if (monoOverviewOpen) return;
     setMonoShownSession(null);
@@ -1265,30 +1187,23 @@ function Workspace({
   // Whether the shown session, rather than the Mono's chat, holds focus.
   const [monoShownSessionFocused, setMonoShownSessionFocused] = useState(false);
   const shownMonoSessionId =
-    monoViewId && monoOverviewOpen && monoShownSession
-      ? monoShownSession
-      : undefined;
+    monoViewId && monoOverviewOpen && monoShownSession ? monoShownSession : undefined;
   const shownMonoSessionIdRef = useRef(shownMonoSessionId);
   shownMonoSessionIdRef.current = shownMonoSessionId;
   // A turn's activity shows on the overview's Activity tab; picking the shown
   // one again clears it.
-  const onShowMonoActivity = useCallback(
-    (sessionId: string, turnId: string, blocks: Block[]) => {
-      const shown =
-        monoOverviewOpenRef.current &&
-        monoOverviewTabRef.current === "activity";
-      setMonoShownSession(null);
-      setMonoOverviewDocument(null);
-      setMonoOverviewTab("activity");
-      setMonoOverviewOpen(true);
-      setMonoActivity((previous) =>
-        shown && previous?.sessionId === sessionId && previous.turnId === turnId
-          ? null
-          : { sessionId, turnId, blocks },
-      );
-    },
-    [],
-  );
+  const onShowMonoActivity = useCallback((sessionId: string, turnId: string, blocks: Block[]) => {
+    const shown = monoOverviewOpenRef.current && monoOverviewTabRef.current === "activity";
+    setMonoShownSession(null);
+    setMonoOverviewDocument(null);
+    setMonoOverviewTab("activity");
+    setMonoOverviewOpen(true);
+    setMonoActivity((previous) =>
+      shown && previous?.sessionId === sessionId && previous.turnId === turnId
+        ? null
+        : { sessionId, turnId, blocks },
+    );
+  }, []);
   const monoViewIdRef = useRef(monoViewId);
   monoViewIdRef.current = monoViewId;
   const monoViewRequest = useRef(0);
@@ -1302,12 +1217,8 @@ function Workspace({
   const [composerFocused, setComposerFocused] = useState(() => {
     if (windowTransfer) return true;
     if (!resumed) return false;
-    const tab =
-      resumed.tabs.find((entry) => entry.id === resumed.activeTabId) ??
-      resumed.tabs[0];
-    return (
-      !!tab && resumed.sessions.some((session) => session.id === tab.focusedId)
-    );
+    const tab = resumed.tabs.find((entry) => entry.id === resumed.activeTabId) ?? resumed.tabs[0];
+    return !!tab && resumed.sessions.some((session) => session.id === tab.focusedId);
   });
   const [composerFocusToken, setComposerFocusToken] = useState(0);
   /** Tab id -> project name, kept in sync with the rendered title tabs. */
@@ -1317,14 +1228,9 @@ function Workspace({
     activeId: string;
     select?: (id: string) => void;
   }>({ tabs: [], activeId: "" });
-  const projectOfTab = useCallback(
-    (id: string) => tabProjectsRef.current.get(id),
-    [],
-  );
+  const projectOfTab = useCallback((id: string) => tabProjectsRef.current.get(id), []);
   const [projectRailOpen, setProjectRailOpen] = useState(loadProjectRailOpen);
-  const [sessionSidebarOpen, setSessionSidebarOpen] = useState(
-    loadSessionSidebarOpen,
-  );
+  const [sessionSidebarOpen, setSessionSidebarOpen] = useState(loadSessionSidebarOpen);
   const tabCloseScope = "project" as const;
   const currentProjectDock = findProjectTerminal(projectTerminals, projectCwd);
   const dockVisible = !!currentProjectDock?.open;
@@ -1346,17 +1252,14 @@ function Workspace({
       return next;
     });
   }, []);
-  const [inboxAskPortal, setInboxAskPortal] =
-    useState<InboxSessionPortal | null>(null);
+  const [inboxAskPortal, setInboxAskPortal] = useState<InboxSessionPortal | null>(null);
   const openingInboxSessions = useRef(new Map<string, Promise<string>>());
   const [notesViewOpen, setNotesViewOpen] = useState(false);
   const [automationsViewOpen, setAutomationsViewOpen] = useState(false);
   const [openAppViews, setOpenAppViews] = useState<AppView[]>([]);
   // Monos open as title tabs in the inset layout, by Mono id.
   const [openMonoTabs, setOpenMonoTabs] = useState<string[]>([]);
-  const [titleTabOrder, setTitleTabOrder] = useState(() =>
-    tabs.map((tab) => tab.id),
-  );
+  const [titleTabOrder, setTitleTabOrder] = useState(() => tabs.map((tab) => tab.id));
   const activeAppView: AppView | undefined = searchViewOpen
     ? "search"
     : inboxViewOpen
@@ -1367,13 +1270,9 @@ function Workspace({
           ? "automations"
           : undefined;
   const rememberAppView = useCallback((view: AppView) => {
-    setOpenAppViews((current) =>
-      current.includes(view) ? current : [...current, view],
-    );
+    setOpenAppViews((current) => (current.includes(view) ? current : [...current, view]));
   }, []);
-  const [inspectedWorkerId, setInspectedWorkerId] = useState<string | null>(
-    null,
-  );
+  const [inspectedWorkerId, setInspectedWorkerId] = useState<string | null>(null);
   // Set while the lead's tab is still opening; the agent tab lands on the
   // commit that brings it in.
   const [workerDetailRequest, setWorkerDetailRequest] = useState<{
@@ -1382,11 +1281,7 @@ function Workspace({
   } | null>(null);
   // Orchestrator runs and swarms, as the sessions, tabs and sidebar see them.
   const orchestrationRuns = useAgentTeams();
-  const notesEnabled = useSyncExternalStore(
-    subscribeNotesEnabled,
-    loadNotesEnabled,
-    () => true,
-  );
+  const notesEnabled = useSyncExternalStore(subscribeNotesEnabled, loadNotesEnabled, () => true);
   const liveAgentsEnabled = useSyncExternalStore(
     subscribeLiveAgentsEnabled,
     loadLiveAgentsEnabled,
@@ -1399,21 +1294,15 @@ function Workspace({
     loadInsetLayout,
     () => INSET_LAYOUT_DEFAULT,
   );
-  const [insetRailHost, setInsetRailHost] = useState<HTMLDivElement | null>(
-    null,
-  );
+  const [insetRailHost, setInsetRailHost] = useState<HTMLDivElement | null>(null);
   // Where Settings puts its breadcrumb and actions in the inset title bar.
-  const [settingsHeaderHost, setSettingsHeaderHost] =
-    useState<HTMLDivElement | null>(null);
+  const [settingsHeaderHost, setSettingsHeaderHost] = useState<HTMLDivElement | null>(null);
   const insetLayoutRef = useRef(insetLayout);
   insetLayoutRef.current = insetLayout;
   // The inset layout's project tools beside the card.
-  const [rightPanelHost, setRightPanelHost] = useState<HTMLDivElement | null>(
-    null,
-  );
+  const [rightPanelHost, setRightPanelHost] = useState<HTMLDivElement | null>(null);
   const [rightPanelOpen, setRightPanelOpenState] = useState(loadRightPanelOpen);
-  const [rightPanelTab, setRightPanelTabState] =
-    useState<RightPanelTab>(loadRightPanelTab);
+  const [rightPanelTab, setRightPanelTabState] = useState<RightPanelTab>(loadRightPanelTab);
   // A closed panel keeps its contents until it has slid out.
   const [rightPanelClosing, setRightPanelClosing] = useState(false);
   const rightPanelOpenRef = useRef(rightPanelOpen);
@@ -1436,8 +1325,7 @@ function Workspace({
   const rightPanelResize = useDragResize({
     direction: "left",
     min: RIGHT_PANEL_WIDTH_MIN,
-    max: () =>
-      Math.min(RIGHT_PANEL_WIDTH_MAX, Math.floor(window.innerWidth * 0.5)),
+    max: () => Math.min(RIGHT_PANEL_WIDTH_MAX, Math.floor(window.innerWidth * 0.5)),
     defaultWidth: RIGHT_PANEL_WIDTH_DEFAULT,
     initial: loadRightPanelWidth(),
     onCommit: saveRightPanelWidth,
@@ -1463,8 +1351,7 @@ function Workspace({
     const host = insetRailHost;
     const shell = host?.closest<HTMLElement>(".inset-shell");
     if (!host || !shell) return;
-    const sync = () =>
-      shell.style.setProperty("--inset-rail-width", `${host.offsetWidth}px`);
+    const sync = () => shell.style.setProperty("--inset-rail-width", `${host.offsetWidth}px`);
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(host);
@@ -1482,18 +1369,11 @@ function Workspace({
   });
   const [updateNotice, setUpdateNotice] = useState(installedUpdate);
   const [whatsNewVersion, setWhatsNewVersion] = useState<string | null>(null);
-  const monosEnabled = useSyncExternalStore(
-    subscribeMonosEnabled,
-    loadMonosEnabled,
-    () => true,
-  );
+  const monosEnabled = useSyncExternalStore(subscribeMonosEnabled, loadMonosEnabled, () => true);
   const monosSnap = useSyncExternalStore(subscribeMonos, monosSnapshot);
   // A deleted Mono, or Monos turned off, drop their tabs.
   const shownMonoTabs = useMemo(
-    () =>
-      insetLayout && monosEnabled
-        ? openMonoTabs.filter((monoId) => findMono(monoId))
-        : [],
+    () => (insetLayout && monosEnabled ? openMonoTabs.filter((monoId) => findMono(monoId)) : []),
     // The roster is read through its snapshot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [insetLayout, monosEnabled, openMonoTabs, monosSnap],
@@ -1518,9 +1398,8 @@ function Workspace({
     harness: HarnessId;
   } | null>(null);
   const seenProviderSignInRequestsRef = useRef<Set<string> | null>(null);
-  const seenProviderSignInRequests =
-    seenProviderSignInRequestsRef.current ??
-    (seenProviderSignInRequestsRef.current = new Set(
+  if (!seenProviderSignInRequestsRef.current) {
+    seenProviderSignInRequestsRef.current = new Set(
       sessions.flatMap((session) => {
         if (
           !supportsHarnessLogin(session.harness) ||
@@ -1530,19 +1409,14 @@ function Workspace({
         }
         return [providerSignInRequestKey(session)];
       }),
-    ));
-  const [settingsSection, setSettingsSection] =
-    useState<SettingsSectionId>(loadSettingsSection);
-  const [settingsAnchor, setSettingsAnchor] = useState<SettingsAnchor | null>(
-    null,
-  );
-  const [notificationProjectPath, setNotificationProjectPath] = useState<
-    string | null
-  >(null);
-  const [notificationSettingsRequest, setNotificationSettingsRequest] =
-    useState(0);
-  const [editorNavigation, setEditorNavigation] =
-    useState<EditorNavigationTarget | null>(null);
+    );
+  }
+  const seenProviderSignInRequests = seenProviderSignInRequestsRef.current;
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>(loadSettingsSection);
+  const [settingsAnchor, setSettingsAnchor] = useState<SettingsAnchor | null>(null);
+  const [notificationProjectPath, setNotificationProjectPath] = useState<string | null>(null);
+  const [notificationSettingsRequest, setNotificationSettingsRequest] = useState(0);
+  const [editorNavigation, setEditorNavigation] = useState<EditorNavigationTarget | null>(null);
   const editorNavigationToken = useRef(0);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
   const [filePickerInitialQuery, setFilePickerInitialQuery] = useState("");
@@ -1552,9 +1426,7 @@ function Workspace({
   );
   // Not carried across a window transfer the way dirty state is: the editor
   // re-lints whatever it mounts, so the counts rebuild themselves.
-  const [fileErrorCounts, setFileErrorCounts] = useState<Map<string, number>>(
-    () => new Map(),
-  );
+  const [fileErrorCounts, setFileErrorCounts] = useState<Map<string, number>>(() => new Map());
   const [history, setHistory] = useState<SessionSummary[]>(() => bootHistory);
   const [, refreshRemoteTabTitles] = useState(0);
   useEffect(() => {
@@ -1562,9 +1434,9 @@ function Workspace({
     window.addEventListener(REMOTE_HISTORY_UPDATED, updated);
     return () => window.removeEventListener(REMOTE_HISTORY_UPDATED, updated);
   }, []);
-  const [storedLinkedSessions, setStoredLinkedSessions] = useState<
-    SessionSummary[]
-  >(() => bootHistory.filter((session) => session.linkedWorkItem));
+  const [storedLinkedSessions, setStoredLinkedSessions] = useState<SessionSummary[]>(() =>
+    bootHistory.filter((session) => session.linkedWorkItem),
+  );
   /**
    * Projects whose rows are already in `history`. This has to be state, not a
    * ref: `sidebarCwd` is derived during render, so the frame that first shows
@@ -1573,24 +1445,22 @@ function Workspace({
   const btwRequestsRef = useRef(
     new Map<string, { sessionId: string; controller: AbortController }>(),
   );
-  const [loadedProjects, setLoadedProjects] = useState<ReadonlySet<string>>(
-    () =>
-      bootHistoryCwd
-        ? new Set([normalizeProjectPath(bootHistoryCwd)])
-        : new Set(),
+  const [loadedProjects, setLoadedProjects] = useState<ReadonlySet<string>>(() =>
+    bootHistoryCwd ? new Set([normalizeProjectPath(bootHistoryCwd)]) : new Set(),
   );
   const loadedProjectsRef = useRef(loadedProjects);
   loadedProjectsRef.current = loadedProjects;
   /** Project whose listing failed, so the error cannot leak to another one. */
   const [historyErrorCwd, setHistoryErrorCwd] = useState<string | null>(null);
 
-  const linkedSessionUpdatesRef = useRef<
-    ReadonlyMap<string, LinkedSessionUpdate>
-  >(new Map());
+  const linkedSessionUpdatesRef = useRef<ReadonlyMap<string, LinkedSessionUpdate>>(new Map());
   const linkedWorkItemActivityFetches = useRef(new Map<string, number>());
   const queueDispatchingRef = useRef(new Set<string>());
   const [queueDispatchVersion, setQueueDispatchVersion] = useState(0);
-  const mobileUsageActions = useRef<{ resume: (id: string) => Promise<boolean>; automatic: (id: string, enabled: boolean) => void } | null>(null);
+  const mobileUsageActions = useRef<{
+    resume: (id: string) => Promise<boolean>;
+    automatic: (id: string, enabled: boolean) => void;
+  } | null>(null);
   const mobileUsagePending = useRef(new Set<string>());
   const usageResumingRef = useRef(new Set<string>());
   const usageResetLookups = useRef(new WeakSet<UsageLimit>());
@@ -1607,12 +1477,8 @@ function Workspace({
   useLayoutEffect(() => commitTabSwitch(activeTabId), [activeTabId]);
 
   useLayoutEffect(() => {
-    const migration = detachMonoTabs(
-      tabs,
-      sessions,
-      activeTabId,
-      projectCwd,
-      (cwd) => newDefaultSession(cwd),
+    const migration = detachMonoTabs(tabs, sessions, activeTabId, projectCwd, (cwd) =>
+      newDefaultSession(cwd),
     );
     if (!migration) return;
     tabsRef.current = migration.tabs;
@@ -1638,25 +1504,20 @@ function Workspace({
       new Map(
         tabs.flatMap((tab) => {
           const project = workspaceTabCwd(tab, sessions);
-          return project && !isRemoteProjectPath(project)
-            ? [[tab.id, project] as const]
-            : [];
+          return project && !isRemoteProjectPath(project) ? [[tab.id, project] as const] : [];
         }),
       ),
   );
   const workspacePins = useRef(restoredPins);
-  const tabWorkspace = useCallback(
-    (tab: WorkspaceTab, list: readonly Session[]) => {
-      const pinnedTab = workspacePins.current.get(tab.id);
-      if (pinnedTab) return pinnedTab;
-      for (const id of leafIds(tab.layout)) {
-        const pinned = workspacePins.current.get(id);
-        if (pinned) return pinned;
-      }
-      return workspaceTabWorktree(tab, list);
-    },
-    [],
-  );
+  const tabWorkspace = useCallback((tab: WorkspaceTab, list: readonly Session[]) => {
+    const pinnedTab = workspacePins.current.get(tab.id);
+    if (pinnedTab) return pinnedTab;
+    for (const id of leafIds(tab.layout)) {
+      const pinned = workspacePins.current.get(id);
+      if (pinned) return pinned;
+    }
+    return workspaceTabWorktree(tab, list);
+  }, []);
   const tabWorktreeOf = useCallback(
     (tab: WorkspaceTab) => tabWorkspace(tab, sessionsRef.current),
     [tabWorkspace],
@@ -1680,8 +1541,7 @@ function Workspace({
     sessions,
     pins: workspacePins.current,
     tabWorkspace,
-    moveSession: (id, tree, isCurrent) =>
-      onWorktreeChange(id, tree, false, isCurrent),
+    moveSession: (id, tree, isCurrent) => onWorktreeChange(id, tree, false, isCurrent),
     activateTab: (id) => {
       if (tabsRef.current.some((tab) => tab.id === id)) {
         activateTab(id, undefined, "workspace");
@@ -1727,18 +1587,11 @@ function Workspace({
       !monoViewId,
     standaloneSessionId: inboxViewOpen
       ? inboxAskPortal?.sessionId
-      : !searchViewOpen &&
-          !notesViewOpen &&
-          !automationsViewOpen &&
-          !settingsOpen
+      : !searchViewOpen && !notesViewOpen && !automationsViewOpen && !settingsOpen
         ? (monoViewId ?? undefined)
         : undefined,
     sideSessionId:
-      !inboxViewOpen &&
-      !searchViewOpen &&
-      !notesViewOpen &&
-      !automationsViewOpen &&
-      !settingsOpen
+      !inboxViewOpen && !searchViewOpen && !notesViewOpen && !automationsViewOpen && !settingsOpen
         ? shownMonoSessionId
         : undefined,
   };
@@ -1789,9 +1642,7 @@ function Workspace({
     [notesEnabled],
   );
 
-  const projectReturnRef = useRef<ProjectReturnMemory>(
-    resumed?.projectReturnMemory ?? new Map(),
-  );
+  const projectReturnRef = useRef<ProjectReturnMemory>(resumed?.projectReturnMemory ?? new Map());
   const readProjectReturnMemory = useCallback(() => {
     projectReturnRef.current = reconcileProjectReturn({
       memory: projectReturnRef.current,
@@ -1813,9 +1664,7 @@ function Workspace({
   });
   const turnGen = useRef(new Map<string, number>());
   /** Starts a just-planned swarm when the lead's permission mode allows it. */
-  const autoStartSwarm = useRef<(leadId: string, blockId: string) => void>(
-    () => {},
-  );
+  const autoStartSwarm = useRef<(leadId: string, blockId: string) => void>(() => {});
   const editedResends = useRef(createEditedResendCoordinator()).current;
   const lastPersisted = useRef(new Map<string, string>());
   const lastBoundProvider = useRef(new Map<string, string>());
@@ -1837,9 +1686,7 @@ function Workspace({
     () =>
       new HarnessEventQueue(
         (sessionId) => {
-          const tab = tabsRef.current.find(
-            (entry) => entry.id === activeTabIdRef.current,
-          );
+          const tab = tabsRef.current.find((entry) => entry.id === activeTabIdRef.current);
           // Standalone conversations live outside the workspace tab tree.
           return (
             foregroundSurfaceRef.current.standaloneSessionId === sessionId ||
@@ -1849,9 +1696,7 @@ function Workspace({
               (leafIds(tab.layout).includes(sessionId) ||
                 tab.editorPanes.some((pane) =>
                   pane.files.some(
-                    (file) =>
-                      file.id === pane.activeFileId &&
-                      file.agent?.sessionId === sessionId,
+                    (file) => file.id === pane.activeFileId && file.agent?.sessionId === sessionId,
                   ),
                 )))
           );
@@ -1863,26 +1708,21 @@ function Workspace({
               (event) => event.type === "message.delta" || event.type === "reasoning.delta",
             ),
           );
-          const next = sessionState.update(
-            (current) => {
-              const updated = current.map((session) => {
-                const events = batches.get(session.id);
-                if (!events) return session;
-                const updated = applyHarnessEvents(session, events);
-                noteStreamApplied(
-                  session.blocks, updated.blocks, events,
-                  harnessEvents.isForeground(session.id),
-                );
-                return updated;
-              });
-              return updated.some(
-                (session, index) => session !== current[index],
-              )
-                ? updated
-                : current;
-            },
-            textOnly,
-          );
+          const next = sessionState.update((current) => {
+            const updated = current.map((session) => {
+              const events = batches.get(session.id);
+              if (!events) return session;
+              const updated = applyHarnessEvents(session, events);
+              noteStreamApplied(
+                session.blocks,
+                updated.blocks,
+                events,
+                harnessEvents.isForeground(session.id),
+              );
+              return updated;
+            });
+            return updated.some((session, index) => session !== current[index]) ? updated : current;
+          }, textOnly);
           if (!textOnly && next !== previous) syncDockBadge(next);
         },
       ),
@@ -1928,11 +1768,8 @@ function Workspace({
 
   const stopSessionForRemoval = useCallback(
     async (sessionId: string): Promise<Session | undefined> => {
-      await (swarm.stopForSession(sessionId) ??
-        orchestrator.stopForSession(sessionId));
-      const open = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      await (swarm.stopForSession(sessionId) ?? orchestrator.stopForSession(sessionId));
+      const open = sessionsRef.current.find((session) => session.id === sessionId);
       if (!open?.busy) return open;
 
       turnGen.current.set(sessionId, (turnGen.current.get(sessionId) ?? 0) + 1);
@@ -1967,11 +1804,7 @@ function Workspace({
         projectTerminalsRef.current,
         lastDockSideRef.current ?? undefined,
       ).finally(() => {
-        void reapWindowRuntime(
-          sessionsRef.current,
-          tabsRef.current,
-          projectTerminalsRef.current,
-        );
+        void reapWindowRuntime(sessionsRef.current, tabsRef.current, projectTerminalsRef.current);
       });
     };
     window.addEventListener("pagehide", reap);
@@ -1996,11 +1829,7 @@ function Workspace({
           const session =
             sessionsRef.current.find((s) => s.id === mono.sessionId) ??
             (await getSession(mono.sessionId));
-          if (
-            !session ||
-            cancelled ||
-            sessionsRef.current.find((s) => s.id === session.id)?.busy
-          )
+          if (!session || cancelled || sessionsRef.current.find((s) => s.id === session.id)?.busy)
             continue;
           const cwd = sessionWorkCwd(session);
           if (!cwd || cwd === "~") continue;
@@ -2009,10 +1838,7 @@ function Workspace({
             threadIds.add(session.providerSessionId);
           for (const block of session.blocks) {
             for (const thread of block.btwThreads ?? []) {
-              if (
-                (thread.harness ?? session.harness) === "codex" &&
-                thread.providerThreadId
-              )
+              if ((thread.harness ?? session.harness) === "codex" && thread.providerThreadId)
                 threadIds.add(thread.providerThreadId);
             }
           }
@@ -2043,10 +1869,7 @@ function Workspace({
     const harnesses = [
       ...new Set(
         sessionsRef.current
-          .filter(
-            (session) =>
-              !isBlankSession(session) || isPickerProviderVisible(session.harness),
-          )
+          .filter((session) => !isBlankSession(session) || isPickerProviderVisible(session.harness))
           .map((session) => session.harness),
       ),
     ];
@@ -2055,14 +1878,8 @@ function Workspace({
         prev.map((session) => {
           if (!isLiveHarness(session.harness)) return session;
           const resolved = resolveModel(session.harness, session.model);
-          const modelSettings = mergeModelSettings(
-            resolved,
-            session.modelSettings,
-          );
-          if (
-            resolved.id === session.model &&
-            sameSettings(modelSettings, session.modelSettings)
-          ) {
+          const modelSettings = mergeModelSettings(resolved, session.modelSettings);
+          if (resolved.id === session.model && sameSettings(modelSettings, session.modelSettings)) {
             return session;
           }
           return { ...session, model: resolved.id, modelSettings };
@@ -2078,9 +1895,7 @@ function Workspace({
     tabs[0];
   const active =
     sessions.find((session) => session.id === activeTab?.focusedId) ??
-    sessions.find(
-      (session) => activeTab && leafIds(activeTab.layout).includes(session.id),
-    );
+    sessions.find((session) => activeTab && leafIds(activeTab.layout).includes(session.id));
   const monoViewSession = monoViewId
     ? sessions.find((session) => session.id === monoViewId)
     : undefined;
@@ -2116,6 +1931,7 @@ function Workspace({
 
   const sessionDefaults = active ?? sessions[0];
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const openSessionForAddToChat = (event: Event) => {
       const detail = (event as CustomEvent<AddToChatRequest>).detail;
@@ -2143,15 +1959,13 @@ function Workspace({
     };
 
     window.addEventListener(ADD_TO_CHAT_EVENT, openSessionForAddToChat);
-    return () =>
-      window.removeEventListener(ADD_TO_CHAT_EVENT, openSessionForAddToChat);
+    return () => window.removeEventListener(ADD_TO_CHAT_EVENT, openSessionForAddToChat);
   }, [sessionDefaults?.cwd, sessionDefaults?.runtimeMode]);
 
-  const activeSkillContext = active
-    ? nativeSkillContextForSession(active)
-    : null;
+  const activeSkillContext = active ? nativeSkillContextForSession(active) : null;
   const activeSkillCwd = activeSkillContext?.cwd;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!activeSkillContext || !activeSkillCwd) return;
     warmNativeSkills(activeSkillContext);
@@ -2159,14 +1973,12 @@ function Workspace({
 
   const activeFile = activeTab ? focusedFileTab(activeTab) : undefined;
   // A Mono belongs to no project, so its view keeps the project in place.
-  const sidebarCwd =
-    activeFile?.projectCwd ?? activeFile?.cwd ?? active?.cwd ?? projectCwd;
+  const sidebarCwd = activeFile?.projectCwd ?? activeFile?.cwd ?? active?.cwd ?? projectCwd;
   const sidebarCwdRef = useRef(sidebarCwd);
   sidebarCwdRef.current = sidebarCwd;
   // Each inset space is one project, so its Inbox, Notes and Automations (and
   // the Inbox dot) show that project's items; the classic layout shows all.
-  const appViewScope =
-    insetLayout && looksLikeProject(sidebarCwd) ? sidebarCwd : undefined;
+  const appViewScope = insetLayout && looksLikeProject(sidebarCwd) ? sidebarCwd : undefined;
   const [sidebarTabSelection, setSidebarTabSelection] = useState<{
     project: string;
     tab: SidebarTabId;
@@ -2195,18 +2007,13 @@ function Workspace({
     },
     [showRightPanel],
   );
-  const sidebarCwdKey =
-    sidebarCwd && sidebarCwd !== "~" ? normalizeProjectPath(sidebarCwd) : null;
-  const historyFailed =
-    sidebarCwdKey != null && historyErrorCwd === sidebarCwdKey;
+  const sidebarCwdKey = sidebarCwd && sidebarCwd !== "~" ? normalizeProjectPath(sidebarCwd) : null;
+  const historyFailed = sidebarCwdKey != null && historyErrorCwd === sidebarCwdKey;
   // True from the very first frame that shows a project we have never listed,
   // so the sidebar can stay blank instead of flashing "No sessions yet".
   const historyPending =
-    sidebarCwdKey != null &&
-    !loadedProjects.has(sidebarCwdKey) &&
-    !historyFailed;
-  const gitCwd =
-    activeFile?.cwd ?? (active ? sessionWorkCwd(active) : sidebarCwd);
+    sidebarCwdKey != null && !loadedProjects.has(sidebarCwdKey) && !historyFailed;
+  const gitCwd = activeFile?.cwd ?? (active ? sessionWorkCwd(active) : sidebarCwd);
   const terminalCwd = newTerminalCwd({
     activeFile,
     session: active,
@@ -2223,35 +2030,24 @@ function Workspace({
   const remoteFilesProject = remoteProjectFor(sidebarCwd);
   // The host checkout the remote tab is aimed at — the attached session's
   // work path or a worktree picked before the first message.
-  const remoteTabCheckout = remoteFilesProject
-    ? remoteTabCwd(sidebarCwd, active?.id)
-    : undefined;
+  const remoteTabCheckout = remoteFilesProject ? remoteTabCwd(sidebarCwd, active?.id) : undefined;
   const filesCwd = remoteFilesProject
     ? isRemoteProjectPath(gitCwd)
       ? gitCwd
       : remotePath(
           remoteFilesProject.environmentId,
-          remoteTabCheckout ??
-            (gitCwd && gitCwd !== sidebarCwd ? gitCwd : remoteFilesProject.cwd),
+          remoteTabCheckout ?? (gitCwd && gitCwd !== sidebarCwd ? gitCwd : remoteFilesProject.cwd),
         )
     : gitCwd;
   // Git follows the session's own work path (a linked worktree included),
   // never the terminal-following files cwd: a remote session working in a
   // separate worktree diffed the main checkout and showed "No file changes".
   const gitRootCwd = remoteFilesProject
-    ? remoteSessionGitCwd(
-        remoteFilesProject,
-        gitCwd,
-        sidebarCwd,
-        remoteTabCheckout,
-      )
+    ? remoteSessionGitCwd(remoteFilesProject, gitCwd, sidebarCwd, remoteTabCheckout)
     : gitCwd;
   const gitCwdRef = useRef(gitRootCwd);
   gitCwdRef.current = gitRootCwd;
-  const projectBranches = useProjectBranches(
-    sidebarCwd,
-    Boolean(sidebarCwd) && sidebarCwd !== "~",
-  );
+  const projectBranches = useProjectBranches(sidebarCwd, Boolean(sidebarCwd) && sidebarCwd !== "~");
 
   const nextBusySessionIds = useMemo(() => {
     const ids = new Set<string>();
@@ -2286,8 +2082,7 @@ function Workspace({
 
   // The footer's usage follows what is in view: under the inset layout a
   // Mono's tab keeps the footer, which then reads the Mono's model.
-  const usageSource =
-    insetLayout && monoViewSession ? monoViewSession : active;
+  const usageSource = insetLayout && monoViewSession ? monoViewSession : active;
   const usageProviders = useMemo(() => {
     if (
       usageSource?.harness === "claude" ||
@@ -2300,6 +2095,7 @@ function Workspace({
     }
     return [];
   }, [usageSource?.harness]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const usageSession = useMemo(() => {
     if (!usageSource) return undefined;
     return {
@@ -2343,10 +2139,7 @@ function Workspace({
     setProviderSignInRequest(activeProviderSignInRequest);
   }, [activeProviderSignInRequest, seenProviderSignInRequests]);
   useEffect(() => {
-    if (
-      providerSignInRequest &&
-      active?.id !== providerSignInRequest.sessionId
-    ) {
+    if (providerSignInRequest && active?.id !== providerSignInRequest.sessionId) {
       setProviderSignInRequest(null);
     }
   }, [active?.id, providerSignInRequest]);
@@ -2409,25 +2202,14 @@ function Workspace({
   useEffect(() => {
     if (loadNotificationsEnabled()) void probeNotificationPermission();
   }, []);
-  const unseenFinishedIds = useUnseenFinishedSessions(
-    sessions,
-    busySessionIds,
-    activeSessionId,
-  );
+  const unseenFinishedIds = useUnseenFinishedSessions(sessions, busySessionIds, activeSessionId);
   const monoSessionIds = useMemo(
-    () =>
-      new Set(
-        listMonos().flatMap((mono) => (mono.sessionId ? [mono.sessionId] : [])),
-      ),
+    () => new Set(listMonos().flatMap((mono) => (mono.sessionId ? [mono.sessionId] : []))),
     // The roster is read through its snapshot.
     [monosSnap],
   );
   // How many replies each Mono has that the user has not read, for the rail.
-  const monoReplies = useUnseenReplyCounts(
-    monoSessionIds,
-    busySessionIds,
-    activeSessionId,
-  );
+  const monoReplies = useUnseenReplyCounts(monoSessionIds, busySessionIds, activeSessionId);
 
   const liveAgentRows = useMemo(
     () =>
@@ -2435,11 +2217,7 @@ function Workspace({
         ? liveAgentsFromSessions(
             promptableSessions,
             unseenFinishedIds,
-            new Set(
-              listMonos().flatMap((mono) =>
-                mono.sessionId ? [mono.sessionId] : [],
-              ),
-            ),
+            new Set(listMonos().flatMap((mono) => (mono.sessionId ? [mono.sessionId] : []))),
           )
         : [],
     [liveAgentsEnabled, promptableSessions, unseenFinishedIds, monosSnap],
@@ -2457,22 +2235,14 @@ function Workspace({
         tabs,
         composerFocused,
       ),
-    [
-      promptableSessions,
-      activeTabId,
-      tabs,
-      composerFocused,
-      monoViewId,
-      monoCovers,
-    ],
+    [promptableSessions, activeTabId, tabs, composerFocused, monoViewId, monoCovers],
   );
   const [reminderNoticesHeight, setReminderNoticesHeight] = useState(0);
   const [harnessUpdateHeight, setHarnessUpdateHeight] = useState(0);
   const [newLayoutNoticeHeight, setNewLayoutNoticeHeight] = useState(0);
   // The footer's slot for the resource pressure chip. Monitoring continues
   // while the footer is hidden.
-  const [pressureChipHost, setPressureChipHost] =
-    useState<HTMLSpanElement | null>(null);
+  const [pressureChipHost, setPressureChipHost] = useState<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     syncDockBadge(sessions);
@@ -2553,10 +2323,7 @@ function Workspace({
         // Listening here makes close our job. Letting the default path run
         // calls JS `window.destroy`, which Tauri denies without a permission.
         event.preventDefault();
-        if (
-          IS_MAC &&
-          (await invoke<boolean>("mono_chat_keep_alive").catch(() => false))
-        ) {
+        if (IS_MAC && (await invoke<boolean>("mono_chat_keep_alive").catch(() => false))) {
           flushHarnessEvents();
           void persistLiveTranscripts(sessionsRef.current);
           void hideCurrentWindow();
@@ -2611,9 +2378,7 @@ function Workspace({
       const rows = await listSessionsByProject(cwd);
       if (cwd !== sidebarCwdRef.current) return;
       setHistory((current) => replaceProjectHistory(current, cwd, rows));
-      setLoadedProjects((prev) =>
-        prev.has(key) ? prev : new Set(prev).add(key),
-      );
+      setLoadedProjects((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
     } catch {
       if (cwd !== sidebarCwdRef.current) return;
       // A failed revalidate keeps the cached cards rather than replacing a
@@ -2689,22 +2454,17 @@ function Workspace({
         const parked = !visibleIds.has(session.id);
         const newlyBound =
           !!session.providerSessionId &&
-          lastBoundProvider.current.get(session.id) !==
-            session.providerSessionId;
+          lastBoundProvider.current.get(session.id) !== session.providerSessionId;
         const lastUserId = lastUserBlockId(session);
         const newUserTurn =
-          !!lastUserId &&
-          lastPersistedUserBlock.current.get(session.id) !== lastUserId;
+          !!lastUserId && lastPersistedUserBlock.current.get(session.id) !== lastUserId;
         if (newlyBound && session.providerSessionId) {
           lastBoundProvider.current.set(session.id, session.providerSessionId);
         }
         if (newUserTurn && lastUserId) {
           lastPersistedUserBlock.current.set(session.id, lastUserId);
         }
-        if (
-          (newlyBound || newUserTurn || queueChanged) &&
-          shouldPersistSession(session)
-        ) {
+        if ((newlyBound || newUserTurn || queueChanged) && shouldPersistSession(session)) {
           persistSession(session);
         }
         if (
@@ -2742,9 +2502,7 @@ function Workspace({
             if (!summary) return;
             lastPersisted.current.set(session.id, fingerprint);
             if (summary.cwd === sidebarCwdRef.current) {
-              setHistory((current) =>
-                mergeProjectHistorySummary(current, summary),
-              );
+              setHistory((current) => mergeProjectHistorySummary(current, summary));
             }
           }),
         );
@@ -2762,14 +2520,7 @@ function Workspace({
     const refs = inFlightRefs(sessions, tabs);
     if (refs.length > 0) sawInFlight.current = true;
     const key = inFlightSnapshotKey(refs);
-    if (
-      !shouldWriteInFlightSnapshot(
-        key,
-        refs,
-        inFlightSyncKey.current,
-        sawInFlight.current,
-      )
-    ) {
+    if (!shouldWriteInFlightSnapshot(key, refs, inFlightSyncKey.current, sawInFlight.current)) {
       return;
     }
     inFlightSyncKey.current = key;
@@ -2820,9 +2571,7 @@ function Workspace({
         if (!looksLikeProject(cwd)) return;
         setProjectCwd(cwd);
         setRecents((prev) => (prev.length > 0 ? prev : rememberProject(cwd)));
-        setSessions((prev) =>
-          prev.map((s) => (s.cwd === "~" ? { ...s, cwd } : s)),
-        );
+        setSessions((prev) => prev.map((s) => (s.cwd === "~" ? { ...s, cwd } : s)));
       })
       .catch(() => {});
   }, []);
@@ -2857,12 +2606,9 @@ function Workspace({
     setSessions,
   });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const activateTab = useCallback(
-    (
-      id: string,
-      paneId?: string,
-      reason: "session" | "workspace" = "session",
-    ) => {
+    (id: string, paneId?: string, reason: "session" | "workspace" = "session") => {
       if (id !== activeTabIdRef.current) beginTabSwitch(id);
       closeMonoView();
       const tab = tabsRef.current.find((entry) => entry.id === id);
@@ -2880,17 +2626,13 @@ function Workspace({
       if (tab && nextFocusedId && nextFocusedId !== tab.focusedId) {
         setTabs((prev) =>
           prev.map((entry) =>
-            entry.id === id
-              ? { ...entry, focusedId: nextFocusedId, diffFocused: false }
-              : entry,
+            entry.id === id ? { ...entry, focusedId: nextFocusedId, diffFocused: false } : entry,
           ),
         );
       }
 
       if (tab) {
-        const focusedTab = nextFocusedId
-          ? { ...tab, focusedId: nextFocusedId }
-          : tab;
+        const focusedTab = nextFocusedId ? { ...tab, focusedId: nextFocusedId } : tab;
         const cwd = focusedWorkspaceTabCwd(focusedTab, sessionsRef.current);
         if (cwd && looksLikeProject(cwd)) {
           const normalized = normalizeProjectPath(cwd);
@@ -2901,8 +2643,7 @@ function Workspace({
         }
       }
       setComposerFocused(
-        !!nextFocusedId &&
-          sessionsRef.current.some((session) => session.id === nextFocusedId),
+        !!nextFocusedId && sessionsRef.current.some((session) => session.id === nextFocusedId),
       );
     },
     [],
@@ -2913,9 +2654,7 @@ function Workspace({
     const canBack = canTabVisitBack(history);
     const canForward = canTabVisitForward(history);
     setTabVisitNav((prev) =>
-      prev.canBack === canBack && prev.canForward === canForward
-        ? prev
-        : { canBack, canForward },
+      prev.canBack === canBack && prev.canForward === canForward ? prev : { canBack, canForward },
     );
   }, []);
 
@@ -2932,12 +2671,7 @@ function Workspace({
 
   /** `cwd` scopes group inheritance: a tab from another project starts alone. */
   const insertBeside = useCallback(
-    (
-      prev: WorkspaceTab[],
-      tab: WorkspaceTab,
-      anchorId: string | undefined,
-      cwd?: string,
-    ) =>
+    (prev: WorkspaceTab[], tab: WorkspaceTab, anchorId: string | undefined, cwd?: string) =>
       insertTabBesideActive(prev, tab, anchorId, (id) =>
         id === tab.id ? (cwd ? projectName(cwd) : undefined) : projectOfTab(id),
       ),
@@ -2960,11 +2694,10 @@ function Workspace({
   const usageLimitAccountChangeRef = useRef<
     ((sessionId: string, accountId: string) => Promise<void>) | null
   >(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onSelectProviderAccount = useCallback(
     (provider: ProviderAccountProvider, accountId: string) => {
-      const current = sessionsRef.current.find(
-        (session) => session.id === active?.id,
-      );
+      const current = sessionsRef.current.find((session) => session.id === active?.id);
       if (!current || current.harness !== provider) return;
 
       // A limited session continues in place under the selected account.
@@ -2977,16 +2710,13 @@ function Workspace({
         if (current.providerAccountId === accountId) return;
         updateSessionState(sessionsRef, setSessions, (sessions) =>
           sessions.map((session) =>
-            session.id === current.id
-              ? { ...session, providerAccountId: accountId }
-              : session,
+            session.id === current.id ? { ...session, providerAccountId: accountId } : session,
           ),
         );
         return;
       }
 
-      const currentId =
-        current.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
+      const currentId = current.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
       if (currentId === accountId) return;
 
       // Provider thread ids are account-owned. Keep the current conversation
@@ -3002,10 +2732,7 @@ function Workspace({
         providerAccountId: accountId,
       };
       const tab = newTab(session.id);
-      updateSessionState(sessionsRef, setSessions, (sessions) => [
-        ...sessions,
-        session,
-      ]);
+      updateSessionState(sessionsRef, setSessions, (sessions) => [...sessions, session]);
       appendTab(tab, current.cwd);
       setActiveTabId(tab.id);
       setComposerFocused(true);
@@ -3016,10 +2743,7 @@ function Workspace({
   const onOpenWhatsNew = useCallback((version: string) => {
     const document = releaseNotesForVersion(version);
     if (!document) {
-      void message(
-        tNow("app.App.whatsNewUnavailable"),
-        { title: "Natsu" },
-      );
+      void message(tNow("app.App.whatsNewUnavailable"), { title: "Natsu" });
       return;
     }
     setWhatsNewVersion(document.source.version);
@@ -3041,6 +2765,7 @@ function Workspace({
     [appendTab, sessionDefaults?.runtimeMode],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onNew = useCallback(() => {
     setSearchViewOpen(false);
     setInboxViewOpen(false);
@@ -3056,6 +2781,7 @@ function Workspace({
     return session.id;
   }, [appendTab, sessionDefaults?.runtimeMode, sidebarCwd]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onSelectRemoteSession = useCallback(
     (project: string, remoteSessionId: string) => {
       setSearchViewOpen(false);
@@ -3084,14 +2810,14 @@ function Workspace({
     [activateTab, appendTab, sessionDefaults?.runtimeMode],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onStartInboxItem = useCallback(
     async (item: InboxItem, body?: string) => {
       const start = (description?: string) => {
         setInboxViewOpen(false);
         setNotesViewOpen(false);
         setAutomationsViewOpen(false);
-        const cwd =
-          item.projectPath || active?.cwd || sessionDefaults?.cwd || projectCwd;
+        const cwd = item.projectPath || active?.cwd || sessionDefaults?.cwd || projectCwd;
         setSidebarTab("sessions", cwd);
         const ref =
           item.provider === "linear" || item.provider === "jira"
@@ -3113,15 +2839,10 @@ function Workspace({
 
       start(await inboxTrackerDescription(item, body));
     },
-    [
-      active?.cwd,
-      appendTab,
-      sessionDefaults?.cwd,
-      sessionDefaults?.runtimeMode,
-      projectCwd,
-    ],
+    [active?.cwd, appendTab, sessionDefaults?.cwd, sessionDefaults?.runtimeMode, projectCwd],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onAddNoteToChat = useCallback(
     (card: NoteComposerCard) => {
       if (!card.id) return;
@@ -3130,9 +2851,7 @@ function Workspace({
       setNotesViewOpen(false);
       setAutomationsViewOpen(false);
       const cwd =
-        (card.sourceCwd && looksLikeProject(card.sourceCwd)
-          ? card.sourceCwd
-          : undefined) ||
+        (card.sourceCwd && looksLikeProject(card.sourceCwd) ? card.sourceCwd : undefined) ||
         active?.cwd ||
         sessionDefaults?.cwd ||
         projectCwd;
@@ -3149,13 +2868,7 @@ function Workspace({
       setActiveTabId(tab.id);
       setComposerFocused(true);
     },
-    [
-      active?.cwd,
-      appendTab,
-      sessionDefaults?.cwd,
-      sessionDefaults?.runtimeMode,
-      projectCwd,
-    ],
+    [active?.cwd, appendTab, sessionDefaults?.cwd, sessionDefaults?.runtimeMode, projectCwd],
   );
 
   useEffect(() => {
@@ -3181,9 +2894,7 @@ function Workspace({
   const setLinkedWorkItemUpdateCard = useCallback(
     (
       sessionId: string,
-      update: (
-        card: LinkedWorkItemUpdateCard | undefined,
-      ) => LinkedWorkItemUpdateCard | undefined,
+      update: (card: LinkedWorkItemUpdateCard | undefined) => LinkedWorkItemUpdateCard | undefined,
     ) => {
       const previous = sessionsRef.current;
       const next = previous.map((session) => {
@@ -3227,6 +2938,7 @@ function Workspace({
     );
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onSplit = useCallback(
     (dir: SplitDir) => {
       closeMonoView();
@@ -3273,16 +2985,10 @@ function Workspace({
         if (!existing) {
           return [
             ...prev,
-            createProjectTerminal(
-              projectPath,
-              file,
-              lastDockSideRef.current ?? "bottom",
-            ),
+            createProjectTerminal(projectPath, file, lastDockSideRef.current ?? "bottom"),
           ];
         }
-        return mapProjectTerminal(prev, projectPath, (dock) =>
-          addTerminalToDock(dock, file),
-        );
+        return mapProjectTerminal(prev, projectPath, (dock) => addTerminalToDock(dock, file));
       });
       focusProjectTerminal();
       return true;
@@ -3290,26 +2996,16 @@ function Workspace({
     [focusProjectTerminal],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onOpenTerminal = useCallback(
-    (
-      cwd: string,
-      asWorkspaceTab = false,
-      occupySessionId?: string,
-      shell?: TerminalShell,
-    ) => {
+    (cwd: string, asWorkspaceTab = false, occupySessionId?: string, shell?: TerminalShell) => {
       const workdir = cwd || terminalCwd;
-      if (!isLocalProject(projectCwdRef.current) || !isLocalProject(workdir))
-        return;
+      if (!isLocalProject(projectCwdRef.current) || !isLocalProject(workdir)) return;
       if (openProjectTerminal(workdir, shell)) return;
 
       const terminalShell = shellForNewTerminal(shell);
       if (asWorkspaceTab || !activeTab) {
-        const file = newTerminalFile(
-          workdir,
-          undefined,
-          sidebarCwd,
-          terminalShell,
-        );
+        const file = newTerminalFile(workdir, undefined, sidebarCwd, terminalShell);
         const tab = newTerminalWorkspaceTab(file);
         appendTab(tab, sidebarCwd);
         setActiveTabId(tab.id);
@@ -3320,14 +3016,11 @@ function Workspace({
       const occupying = sessionsRef.current.find(
         (session) => session.id === (occupySessionId ?? activeTab.focusedId),
       );
-      const occupyPaneId =
-        occupying && isBlankSession(occupying) ? occupying.id : undefined;
+      const occupyPaneId = occupying && isBlankSession(occupying) ? occupying.id : undefined;
       if (occupyPaneId && occupying) {
         lastPersisted.current.delete(occupyPaneId);
         void forgetHarnessSession(occupying.harness, occupyPaneId);
-        setSessions((prev) =>
-          prev.filter((session) => session.id !== occupyPaneId),
-        );
+        setSessions((prev) => prev.filter((session) => session.id !== occupyPaneId));
       }
 
       const file = newTerminalFile(
@@ -3338,9 +3031,7 @@ function Workspace({
       );
       setTabs((prev) =>
         prev.map((tab) =>
-          tab.id === activeTab.id
-            ? openTerminalTab(tab, file, occupyPaneId)
-            : tab,
+          tab.id === activeTab.id ? openTerminalTab(tab, file, occupyPaneId) : tab,
         ),
       );
       setComposerFocused(false);
@@ -3362,15 +3053,9 @@ function Workspace({
 
   const onNewTerminalInSession = useCallback(
     (sessionId: string) => {
-      const session = sessionsRef.current.find(
-        (entry) => entry.id === sessionId,
-      );
+      const session = sessionsRef.current.find((entry) => entry.id === sessionId);
       if (session?.worktreeRemoved) return;
-      onOpenTerminal(
-        session ? sessionWorkCwd(session) : projectCwd,
-        false,
-        sessionId,
-      );
+      onOpenTerminal(session ? sessionWorkCwd(session) : projectCwd, false, sessionId);
     },
     [onOpenTerminal, projectCwd],
   );
@@ -3385,25 +3070,15 @@ function Workspace({
     }
     const nextOpen = !dock.open;
     setProjectTerminals((prev) =>
-      mapProjectTerminal(prev, projectCwd, (entry) =>
-        withDockOpen(entry, nextOpen),
-      ),
+      mapProjectTerminal(prev, projectCwd, (entry) => withDockOpen(entry, nextOpen)),
     );
     if (nextOpen) focusProjectTerminal();
     else setProjectTerminalFocused(false);
-  }, [
-    terminalCwd,
-    focusProjectTerminal,
-    leaveCoveringMono,
-    openProjectTerminal,
-    projectCwd,
-  ]);
+  }, [terminalCwd, focusProjectTerminal, leaveCoveringMono, openProjectTerminal, projectCwd]);
 
   const onHideProjectTerminal = useCallback(() => {
     setProjectTerminals((prev) =>
-      mapProjectTerminal(prev, projectCwdRef.current, (dock) =>
-        withDockOpen(dock, false),
-      ),
+      mapProjectTerminal(prev, projectCwdRef.current, (dock) => withDockOpen(dock, false)),
     );
     setProjectTerminalFocused(false);
   }, []);
@@ -3434,9 +3109,7 @@ function Workspace({
   const onSelectProjectTerminal = useCallback(
     (fileId: string) => {
       setProjectTerminals((prev) =>
-        mapProjectTerminal(prev, projectCwdRef.current, (dock) =>
-          selectDockTerminal(dock, fileId),
-        ),
+        mapProjectTerminal(prev, projectCwdRef.current, (dock) => selectDockTerminal(dock, fileId)),
       );
       focusProjectTerminal();
     },
@@ -3452,10 +3125,7 @@ function Workspace({
   }, []);
 
   const onCloseProjectTerminal = useCallback((fileId: string) => {
-    const dock = findProjectTerminal(
-      projectTerminalsRef.current,
-      projectCwdRef.current,
-    );
+    const dock = findProjectTerminal(projectTerminalsRef.current, projectCwdRef.current);
     const file = dock?.pane.files.find((entry) => entry.id === fileId);
     if (!file) return;
     const finishClose = () => {
@@ -3482,9 +3152,7 @@ function Workspace({
           if (!entry.pane.files.some((file) => file.id === fileId)) {
             return entry;
           }
-          const files = entry.pane.files.filter(
-            (file) => !closingIds.has(file.id),
-          );
+          const files = entry.pane.files.filter((file) => !closingIds.has(file.id));
           return {
             ...entry,
             pane: { ...entry.pane, files, activeFileId: fileId },
@@ -3496,16 +3164,12 @@ function Workspace({
     void confirmCloseTerminals(closingFiles).then((ok) => ok && finishClose());
   }, []);
 
-  const onTerminalMetaChange = useCallback(
-    (fileId: string, patch: TerminalMetaPatch) => {
-      setProjectTerminals((prev) => patchProjectTerminals(prev, fileId, patch));
-      setTabs((prev) =>
-        prev.map((tab) => updateTerminalTab(tab, fileId, patch)),
-      );
-    },
-    [],
-  );
+  const onTerminalMetaChange = useCallback((fileId: string, patch: TerminalMetaPatch) => {
+    setProjectTerminals((prev) => patchProjectTerminals(prev, fileId, patch));
+    setTabs((prev) => prev.map((tab) => updateTerminalTab(tab, fileId, patch)));
+  }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onToggleRunningTerminal = useCallback(
     (fileId: string) => {
       const dock = projectTerminalsRef.current.find((entry) =>
@@ -3514,9 +3178,7 @@ function Workspace({
       if (dock) {
         if (dock.open) {
           setProjectTerminals((prev) =>
-            mapProjectTerminal(prev, dock.projectPath, (entry) =>
-              withDockOpen(entry, false),
-            ),
+            mapProjectTerminal(prev, dock.projectPath, (entry) => withDockOpen(entry, false)),
           );
           setProjectTerminalFocused(false);
           return;
@@ -3549,9 +3211,7 @@ function Workspace({
                 { ...entry, focusedId: pane.id },
                 "terminal",
                 (entry.terminalPanes ?? []).map((item) =>
-                  item.id === pane.id
-                    ? { ...item, activeFileId: fileId }
-                    : item,
+                  item.id === pane.id ? { ...item, activeFileId: fileId } : item,
                 ),
               );
             }),
@@ -3569,6 +3229,7 @@ function Workspace({
     onOpenTerminal(terminalCwd, true);
   }, [terminalCwd, onOpenTerminal]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onCloseTab = useCallback(
     (id: string, opts?: { confirmedTerminalIds?: string[] }) => {
       const current = tabsRef.current;
@@ -3591,9 +3252,7 @@ function Workspace({
         (file) => isFilesystemTab(file) && dirtyFilesRef.current.has(file.id),
       );
       const confirmed = new Set(opts?.confirmedTerminalIds ?? []);
-      const terminals = closingFiles.filter(
-        (file) => file.terminal && !confirmed.has(file.id),
-      );
+      const terminals = closingFiles.filter((file) => file.terminal && !confirmed.has(file.id));
 
       const finishClose = () => {
         const nextActiveTabId = closePlan.nextActiveTabId;
@@ -3631,11 +3290,7 @@ function Workspace({
           void refreshHistory(sidebarCwd);
           return;
         }
-        const nextId = nextDisplayedTabAfterClose(
-          navigation.tabs,
-          navigation.activeId,
-          id,
-        );
+        const nextId = nextDisplayedTabAfterClose(navigation.tabs, navigation.activeId, id);
         const close = () => {
           setTabs(next);
           // View tabs still need a valid workspace to return to underneath;
@@ -3658,9 +3313,7 @@ function Workspace({
 
       void (async () => {
         if (unsaved.length > 0) {
-          const ok = await confirmDiscardUnsaved(
-            tNow("app.App.closeTabUnsaved"),
-          );
+          const ok = await confirmDiscardUnsaved(tNow("app.App.closeTabUnsaved"));
           if (!ok) return;
         }
         if (terminals.length > 0) {
@@ -3678,9 +3331,7 @@ function Workspace({
       const current = tabsRef.current;
       const closingIds = new Set(ids);
       const closing = current.filter((tab) => closingIds.has(tab.id));
-      const fallback = current.find(
-        (tab) => tab.id === fallbackId && !closingIds.has(tab.id),
-      );
+      const fallback = current.find((tab) => tab.id === fallbackId && !closingIds.has(tab.id));
       if (!fallback || closing.length === 0) return;
 
       const closingFiles = closing.flatMap((tab) => [
@@ -3701,9 +3352,7 @@ function Workspace({
           ),
         );
         for (const sessionId of sessionIds) {
-          persistSession(
-            sessionsRef.current.find((session) => session.id === sessionId),
-          );
+          persistSession(sessionsRef.current.find((session) => session.id === sessionId));
           rememberRemoteSession(sessionId);
           rememberRemotePendingWorktree(sessionId);
         }
@@ -3725,9 +3374,7 @@ function Workspace({
 
       void (async () => {
         if (unsaved.length > 0) {
-          const ok = await confirmDiscardUnsaved(
-            tNow("app.App.closeTabsUnsaved"),
-          );
+          const ok = await confirmDiscardUnsaved(tNow("app.App.closeTabsUnsaved"));
           if (!ok) return;
         }
         if (terminals.length > 0) {
@@ -3750,11 +3397,10 @@ function Workspace({
     );
   }, [onCloseTabs]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onCloseFile = useCallback(
     (paneId: string, fileId: string) => {
-      const tab = tabsRef.current.find((entry) =>
-        findSurfacePane(entry, paneId),
-      );
+      const tab = tabsRef.current.find((entry) => findSurfacePane(entry, paneId));
       if (!tab) return;
       const found = findSurfacePane(tab, paneId);
       if (!found) return;
@@ -3762,8 +3408,7 @@ function Workspace({
       const index = pane.files.findIndex((file) => file.id === fileId);
       if (index < 0) return;
       const file = pane.files[index];
-      const needsUnsavedConfirm =
-        isFilesystemTab(file) && dirtyFilesRef.current.has(fileId);
+      const needsUnsavedConfirm = isFilesystemTab(file) && dirtyFilesRef.current.has(fileId);
 
       const finishClose = () => {
         const files = pane.files.filter((entry) => entry.id !== fileId);
@@ -3796,10 +3441,7 @@ function Workspace({
               worktreeOf: tabWorktreeOf,
             });
             if (closePlan.action === "close") {
-              onCloseTab(
-                tab.id,
-                file.terminal ? { confirmedTerminalIds: [fileId] } : undefined,
-              );
+              onCloseTab(tab.id, file.terminal ? { confirmedTerminalIds: [fileId] } : undefined);
               return;
             }
             const seed = sessionsRef.current[0];
@@ -3828,19 +3470,13 @@ function Workspace({
             );
             setComposerFocused(true);
             const navigation = displayedTabNavigation.current;
-            const nextId = nextDisplayedTabAfterClose(
-              navigation.tabs,
-              navigation.activeId,
-              tab.id,
-            );
+            const nextId = nextDisplayedTabAfterClose(navigation.tabs, navigation.activeId, tab.id);
             if (nextId) navigation.select?.(nextId);
             return;
           }
           nextLayout = withoutPane;
           nextFocus =
-            tab.focusedId === paneId
-              ? (sibling ?? firstLeafId(withoutPane))
-              : tab.focusedId;
+            tab.focusedId === paneId ? (sibling ?? firstLeafId(withoutPane)) : tab.focusedId;
           nextPanes = nextPanes.filter((entry) => entry.id !== paneId);
         }
 
@@ -3865,9 +3501,7 @@ function Workspace({
           return next;
         });
         if (tab.id === activeTabId && files.length === 0) {
-          setComposerFocused(
-            sessionsRef.current.some((session) => session.id === nextFocus),
-          );
+          setComposerFocused(sessionsRef.current.some((session) => session.id === nextFocus));
         }
       };
 
@@ -3916,9 +3550,7 @@ function Workspace({
               pane.id === paneId
                 ? {
                     ...pane,
-                    files: pane.files.filter(
-                      (file) => !closingIds.has(file.id),
-                    ),
+                    files: pane.files.filter((file) => !closingIds.has(file.id)),
                     activeFileId: fileId,
                   }
                 : pane,
@@ -3935,9 +3567,7 @@ function Workspace({
 
     void (async () => {
       if (unsaved.length > 0) {
-        const ok = await confirmDiscardUnsaved(
-          tNow("app.App.closeOtherTabsUnsaved"),
-        );
+        const ok = await confirmDiscardUnsaved(tNow("app.App.closeOtherTabsUnsaved"));
         if (!ok) return;
       }
       if (terminals.length > 0) {
@@ -3948,6 +3578,7 @@ function Workspace({
     })();
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onClearTabSession = useCallback(
     (id: string, opts?: { confirmed?: boolean; selectNeighbor?: boolean }) => {
       const tab = tabs.find((entry) => entry.id === id);
@@ -3975,9 +3606,7 @@ function Workspace({
       const oldSessionId = leafIds(tab.layout).find((paneId) =>
         sessionsRef.current.some((session) => session.id === paneId),
       );
-      const oldSession = sessionsRef.current.find(
-        (session) => session.id === oldSessionId,
-      );
+      const oldSession = sessionsRef.current.find((session) => session.id === oldSessionId);
       if (!oldSession) return;
 
       const clear = () => {
@@ -4003,11 +3632,8 @@ function Workspace({
             ? {
                 worktreeCwd: workspace,
                 branch:
-                  (focus && sameProjectPath(focus.path, workspace)
-                    ? focus.branch
-                    : undefined) ??
-                  (oldSession.worktreeCwd &&
-                  sameProjectPath(oldSession.worktreeCwd, workspace)
+                  (focus && sameProjectPath(focus.path, workspace) ? focus.branch : undefined) ??
+                  (oldSession.worktreeCwd && sameProjectPath(oldSession.worktreeCwd, workspace)
                     ? oldSession.branch
                     : undefined) ??
                   undefined,
@@ -4052,19 +3678,18 @@ function Workspace({
         finishClear();
         return;
       }
-      void confirmDiscardUnsaved(
-        tNow("app.App.closeConversationUnsaved"),
-      ).then((ok) => ok && finishClear());
+      void confirmDiscardUnsaved(tNow("app.App.closeConversationUnsaved")).then(
+        (ok) => ok && finishClear(),
+      );
     },
     [tabs, persistSession, refreshHistory, sidebarCwd],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onRemoteSessionDeleted = useCallback(
     (remoteSessionId: string) => {
       const tab = tabsRef.current.find((entry) =>
-        leafIds(entry.layout).some(
-          (shellId) => remoteSessionFor(shellId) === remoteSessionId,
-        ),
+        leafIds(entry.layout).some((shellId) => remoteSessionFor(shellId) === remoteSessionId),
       );
       if (!tab) return;
       const closePlan = planWorkspaceTabClose({
@@ -4098,9 +3723,7 @@ function Workspace({
   const onCloseEveryTab = useCallback(
     (scope?: readonly string[]) => {
       const inScope = scope ? new Set(scope) : null;
-      const tab = tabsRef.current.find(
-        (entry) => entry.id === activeTabIdRef.current,
-      );
+      const tab = tabsRef.current.find((entry) => entry.id === activeTabIdRef.current);
       if (!tab || (inScope && !inScope.has(tab.id))) return;
 
       const otherIds = tabsRef.current
@@ -4127,9 +3750,7 @@ function Workspace({
 
       void (async () => {
         if (unsaved.length > 0) {
-          const ok = await confirmDiscardUnsaved(
-            tNow("app.App.closeAllTabsUnsaved"),
-          );
+          const ok = await confirmDiscardUnsaved(tNow("app.App.closeAllTabsUnsaved"));
           if (!ok) return;
         }
         if (terminals.length > 0) {
@@ -4155,9 +3776,7 @@ function Workspace({
           return updated;
         });
         setTabs((prev) =>
-          prev.map((entry) =>
-            entry.id === tab.id ? resetTabToSession(entry, session.id) : entry,
-          ),
+          prev.map((entry) => (entry.id === tab.id ? resetTabToSession(entry, session.id) : entry)),
         );
         setComposerFocused(true);
       })();
@@ -4165,11 +3784,10 @@ function Workspace({
     [onCloseTabs, onClearTabSession, projectCwd, seedSession],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onCloseAllTabs = useCallback(() => {
     closeMonoView();
-    const tab = tabsRef.current.find(
-      (entry) => entry.id === activeTabIdRef.current,
-    );
+    const tab = tabsRef.current.find((entry) => entry.id === activeTabIdRef.current);
     if (!tab) return;
 
     // Stage one: files open in the active tab's editor panes close first.
@@ -4209,9 +3827,7 @@ function Workspace({
           nextTab = resetTabToSession(tab, session.id);
           focusesSession = true;
         }
-        setTabs((prev) =>
-          prev.map((entry) => (entry.id === tab.id ? nextTab : entry)),
-        );
+        setTabs((prev) => prev.map((entry) => (entry.id === tab.id ? nextTab : entry)));
         setDirtyFiles((prev) => {
           const updated = new Set(prev);
           for (const file of editorFiles) updated.delete(file.id);
@@ -4222,9 +3838,7 @@ function Workspace({
 
       void (async () => {
         if (unsaved.length > 0) {
-          const ok = await confirmDiscardUnsaved(
-            tNow("app.App.closeAllFilesUnsaved"),
-          );
+          const ok = await confirmDiscardUnsaved(tNow("app.App.closeAllFilesUnsaved"));
           if (!ok) return;
         }
         finishClose();
@@ -4236,6 +3850,7 @@ function Workspace({
     onCloseEveryTab();
   }, [onCloseEveryTab, onCloseTab, projectCwd, seedSession, tabCloseScope]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onClosePane = useCallback(
     (sessionId?: string) => {
       if (monoViewIdRef.current) {
@@ -4284,10 +3899,7 @@ function Workspace({
       );
       if (closingId === activeTab.focusedId) {
         setComposerFocused(
-          nextTab &&
-            sessionsRef.current.some(
-              (session) => session.id === nextTab.focusedId,
-            ),
+          nextTab && sessionsRef.current.some((session) => session.id === nextTab.focusedId),
         );
       }
       void refreshHistory(sidebarCwd);
@@ -4331,6 +3943,7 @@ function Workspace({
     else onClosePane();
   }, [focusedDockTerminal, onCloseProjectTerminal, onClosePane]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onCloseTitleTab = useCallback(
     (id: string) => {
       // The inset layout shows a Mono as its own tab, which closing another
@@ -4356,8 +3969,7 @@ function Workspace({
    * path, so the switcher can show what each worktree still has open. */
   const worktreeTabStats = useMemo(() => {
     const stats = new Map<string, { tabs: number; busy: boolean }>();
-    if (!sidebarCwd || sidebarCwd === "~" || isRemoteProjectPath(sidebarCwd))
-      return stats;
+    if (!sidebarCwd || sidebarCwd === "~" || isRemoteProjectPath(sidebarCwd)) return stats;
     for (const tab of filterTabsForProject(tabs, sessions, sidebarCwd)) {
       const workspace = tabWorkspace(tab, sessions) ?? sidebarCwd;
       const key = pathKey(workspace);
@@ -4398,8 +4010,7 @@ function Workspace({
       return;
     }
     const index = deckProjectTabs.findIndex((t) => t.id === activeTabId);
-    if (index >= 0)
-      activateTab(deckProjectTabs[(index + 1) % deckProjectTabs.length].id);
+    if (index >= 0) activateTab(deckProjectTabs[(index + 1) % deckProjectTabs.length].id);
   }, [activateTab, activeTabId, deckProjectTabs]);
 
   const onPrev = useCallback(() => {
@@ -4410,9 +4021,7 @@ function Workspace({
     const index = deckProjectTabs.findIndex((t) => t.id === activeTabId);
     if (index >= 0) {
       activateTab(
-        deckProjectTabs[
-          (index - 1 + deckProjectTabs.length) % deckProjectTabs.length
-        ].id,
+        deckProjectTabs[(index - 1 + deckProjectTabs.length) % deckProjectTabs.length].id,
       );
     }
   }, [activateTab, activeTabId, deckProjectTabs]);
@@ -4423,11 +4032,7 @@ function Workspace({
       return;
     }
     const openIds = new Set(tabsRef.current.map((tab) => tab.id));
-    const pruned = pruneTabVisitHistory(
-      tabVisitRef.current,
-      openIds,
-      activeTabIdRef.current,
-    );
+    const pruned = pruneTabVisitHistory(tabVisitRef.current, openIds, activeTabIdRef.current);
     const next = tabVisitBack(pruned);
     if (!next || !openIds.has(next.current)) return;
     tabVisitFromHistoryRef.current = true;
@@ -4441,11 +4046,7 @@ function Workspace({
       return;
     }
     const openIds = new Set(tabsRef.current.map((tab) => tab.id));
-    const pruned = pruneTabVisitHistory(
-      tabVisitRef.current,
-      openIds,
-      activeTabIdRef.current,
-    );
+    const pruned = pruneTabVisitHistory(tabVisitRef.current, openIds, activeTabIdRef.current);
     const next = tabVisitForward(pruned);
     if (!next || !openIds.has(next.current)) return;
     tabVisitFromHistoryRef.current = true;
@@ -4455,15 +4056,13 @@ function Workspace({
 
   const onActivate = useCallback(
     (slot: number) => {
-      const tab =
-        slot < 0
-          ? deckProjectTabs[deckProjectTabs.length - 1]
-          : deckProjectTabs[slot];
+      const tab = slot < 0 ? deckProjectTabs[deckProjectTabs.length - 1] : deckProjectTabs[slot];
       if (tab) activateTab(tab.id);
     },
     [activateTab, deckProjectTabs],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onFocusPane = useCallback(
     (paneId: string) => {
       if (paneId === monoViewIdRef.current) {
@@ -4487,10 +4086,7 @@ function Workspace({
       )
         return;
       closeMonoView();
-      if (
-        tabsRef.current.find((tab) => tab.id === activeTabIdRef.current)
-          ?.focusedId !== paneId
-      )
+      if (tabsRef.current.find((tab) => tab.id === activeTabIdRef.current)?.focusedId !== paneId)
         workspaceNavigation.cancel();
       setProjectTerminalFocused(false);
       if (inboxAskPortal?.sessionId === paneId) {
@@ -4501,17 +4097,16 @@ function Workspace({
         const selectedId = activeTabIdRef.current;
         const selected = prev.find((tab) => tab.id === selectedId);
         if (!selected || (selected.focusedId === paneId && !selected.diffFocused)) return prev;
-        return prev.map((tab) => tab.id === selectedId
-          ? { ...tab, focusedId: paneId, diffFocused: false }
-          : tab);
+        return prev.map((tab) =>
+          tab.id === selectedId ? { ...tab, focusedId: paneId, diffFocused: false } : tab,
+        );
       });
-      setComposerFocused(
-        sessionsRef.current.some((session) => session.id === paneId),
-      );
+      setComposerFocused(sessionsRef.current.some((session) => session.id === paneId));
     },
     [inboxAskPortal, closeMonoView],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onOpenDiff = useCallback(
     (
       path?: string,
@@ -4523,8 +4118,7 @@ function Workspace({
       void (async () => {
         const diffCwd = session?.cwd ?? gitCwdRef.current;
         const diffProjectCwd = session
-          ? sessionsRef.current.find((entry) => entry.id === session.sessionId)
-              ?.cwd
+          ? sessionsRef.current.find((entry) => entry.id === session.sessionId)?.cwd
           : sidebarCwdRef.current;
         const resolved = path
           ? options?.exact
@@ -4546,13 +4140,7 @@ function Workspace({
               );
             }
             if (loadDiffViewer() === "unified") {
-              return openChangesTab(
-                tab,
-                diffCwd,
-                resolved,
-                changeKind,
-                diffProjectCwd,
-              );
+              return openChangesTab(tab, diffCwd, resolved, changeKind, diffProjectCwd);
             }
             if (!resolved) return tab;
             return openEditorTab(
@@ -4588,10 +4176,7 @@ function Workspace({
     },
     [onOpenDiff, openMonoChanges],
   );
-  const onCommitMonoChanges = useCallback(
-    () => openMonoChanges({}),
-    [openMonoChanges],
-  );
+  const onCommitMonoChanges = useCallback(() => openMonoChanges({}), [openMonoChanges]);
 
   const onOpenWorkingTreeDiff = useCallback(
     (path: string, kind?: GitFileDiffKind, pin?: boolean) =>
@@ -4605,13 +4190,7 @@ function Workspace({
       setTabs((prev) =>
         prev.map((tab) =>
           tab.id === activeTabId
-            ? openChangesTab(
-                tab,
-                gitCwdRef.current,
-                undefined,
-                kind,
-                sidebarCwdRef.current,
-              )
+            ? openChangesTab(tab, gitCwdRef.current, undefined, kind, sidebarCwdRef.current)
             : tab,
         ),
       );
@@ -4644,6 +4223,7 @@ function Workspace({
     [activeTabId],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onShowSourceControl = useCallback(() => {
     setSidebarTab("changes");
   }, []);
@@ -4658,12 +4238,7 @@ function Workspace({
         const visibleIds = new Set(ids);
         const visibleTabs = prev.filter((tab) => visibleIds.has(tab.id));
         if (movedId) {
-          const reordered = applyGroupedReorder(
-            visibleTabs,
-            ids,
-            movedId,
-            projectOfTab,
-          );
+          const reordered = applyGroupedReorder(visibleTabs, ids, movedId, projectOfTab);
           return reordered ? mergeOrderedSubset(prev, reordered) : prev;
         }
         return mergeOrderedSubset(prev, orderByIds(visibleTabs, ids));
@@ -4681,31 +4256,26 @@ function Workspace({
           tab,
           found.kind,
           surfacePanes(tab, found.kind).map((pane) =>
-            pane.id === paneId
-              ? { ...pane, files: orderByIds(pane.files, ids) }
-              : pane,
+            pane.id === paneId ? { ...pane, files: orderByIds(pane.files, ids) } : pane,
           ),
         );
       }),
     );
   }, []);
 
-  const onMovePane = useCallback(
-    (fromId: string, toId: string, edge: PaneEdge) => {
-      setTabs((prev) =>
-        prev.map((tab) => {
-          return leafIds(tab.layout).includes(fromId)
-            ? {
-                ...tab,
-                layout: movePane(tab.layout, fromId, toId, edge),
-                focusedId: fromId,
-              }
-            : tab;
-        }),
-      );
-    },
-    [],
-  );
+  const onMovePane = useCallback((fromId: string, toId: string, edge: PaneEdge) => {
+    setTabs((prev) =>
+      prev.map((tab) => {
+        return leafIds(tab.layout).includes(fromId)
+          ? {
+              ...tab,
+              layout: movePane(tab.layout, fromId, toId, edge),
+              focusedId: fromId,
+            }
+          : tab;
+      }),
+    );
+  }, []);
 
   const onDetachPane = useCallback(
     (paneId: string, targetTabId: string, position: "before" | "after") => {
@@ -4725,33 +4295,26 @@ function Workspace({
     [activateTab],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const focusOpenSession = useCallback((sessionId: string) => {
-    const tab = findOpenSessionTab(
-      tabsRef.current,
-      sessionsRef.current,
-      sessionId,
-    );
+    const tab = findOpenSessionTab(tabsRef.current, sessionsRef.current, sessionId);
     if (!tab) return false;
     loadedSessionCache.current.delete(sessionId);
     setActiveTabId(tab.id);
     setTabs((prev) =>
-      prev.map((entry) =>
-        entry.id === tab.id ? { ...entry, focusedId: sessionId } : entry,
-      ),
+      prev.map((entry) => (entry.id === tab.id ? { ...entry, focusedId: sessionId } : entry)),
     );
     setComposerFocused(true);
     return true;
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const replaceBlankPaneWithSession = useCallback((session: Session) => {
     const tab =
-      tabsRef.current.find((entry) => entry.id === activeTabIdRef.current) ??
-      tabsRef.current[0];
+      tabsRef.current.find((entry) => entry.id === activeTabIdRef.current) ?? tabsRef.current[0];
     if (!tab) return false;
 
-    const paneId = isBlankSession(
-      sessionsRef.current.find((entry) => entry.id === tab.focusedId),
-    )
+    const paneId = isBlankSession(sessionsRef.current.find((entry) => entry.id === tab.focusedId))
       ? tab.focusedId
       : leafIds(tab.layout).find((id) =>
           isBlankSession(sessionsRef.current.find((entry) => entry.id === id)),
@@ -4765,9 +4328,7 @@ function Workspace({
     }
     setSessions((prev) => {
       const next = prev.filter((entry) => entry.id !== paneId);
-      return next.some((entry) => entry.id === session.id)
-        ? next
-        : [...next, session];
+      return next.some((entry) => entry.id === session.id) ? next : [...next, session];
     });
     setTabs((prev) =>
       prev.map((entry) =>
@@ -4789,54 +4350,46 @@ function Workspace({
     openingSessionIds.current.delete(sessionId);
     loadedSessionCache.current.delete(sessionId);
     sessionLoads.current.delete(sessionId);
-    sessionLoadEpochs.current.set(
-      sessionId,
-      (sessionLoadEpochs.current.get(sessionId) ?? 0) + 1,
-    );
+    sessionLoadEpochs.current.set(sessionId, (sessionLoadEpochs.current.get(sessionId) ?? 0) + 1);
   }, []);
 
-  const loadStoredSession = useCallback(
-    (sessionId: string): Promise<Session | null> => {
-      const cached = loadedSessionCache.current.get(sessionId);
-      if (cached) {
-        // The cache owns closed sessions only. Transfer this reference into
-        // live state instead of retaining a stale duplicate while it changes.
-        loadedSessionCache.current.delete(sessionId);
-        return Promise.resolve(cached);
-      }
+  const loadStoredSession = useCallback((sessionId: string): Promise<Session | null> => {
+    const cached = loadedSessionCache.current.get(sessionId);
+    if (cached) {
+      // The cache owns closed sessions only. Transfer this reference into
+      // live state instead of retaining a stale duplicate while it changes.
+      loadedSessionCache.current.delete(sessionId);
+      return Promise.resolve(cached);
+    }
 
-      const pending = sessionLoads.current.get(sessionId);
-      if (pending) return pending;
+    const pending = sessionLoads.current.get(sessionId);
+    if (pending) return pending;
 
-      const epoch = sessionLoadEpochs.current.get(sessionId) ?? 0;
-      const loading = readSession(sessionId)
-        .then((loaded) => {
-          if (
-            !loaded ||
-            removingSessionIds.current.has(sessionId) ||
-            (sessionLoadEpochs.current.get(sessionId) ?? 0) !== epoch
-          ) {
-            return null;
-          }
-          return loaded;
-        })
-        .catch(() => null);
-      sessionLoads.current.set(sessionId, loading);
-      void loading.then(() => {
-        if (sessionLoads.current.get(sessionId) === loading) {
-          sessionLoads.current.delete(sessionId);
+    const epoch = sessionLoadEpochs.current.get(sessionId) ?? 0;
+    const loading = readSession(sessionId)
+      .then((loaded) => {
+        if (
+          !loaded ||
+          removingSessionIds.current.has(sessionId) ||
+          (sessionLoadEpochs.current.get(sessionId) ?? 0) !== epoch
+        ) {
+          return null;
         }
-      });
-      return loading;
-    },
-    [],
-  );
+        return loaded;
+      })
+      .catch(() => null);
+    sessionLoads.current.set(sessionId, loading);
+    void loading.then(() => {
+      if (sessionLoads.current.get(sessionId) === loading) {
+        sessionLoads.current.delete(sessionId);
+      }
+    });
+    return loading;
+  }, []);
 
   const ensureOpenSession = useCallback(
     async (sessionId: string): Promise<Session | null> => {
-      const open = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const open = sessionsRef.current.find((session) => session.id === sessionId);
       if (open) return open;
 
       openingSessionIds.current.add(sessionId);
@@ -4847,9 +4400,7 @@ function Workspace({
         return null;
       }
       loadedSessionCache.current.delete(sessionId);
-      const appeared = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const appeared = sessionsRef.current.find((session) => session.id === sessionId);
       if (appeared) return appeared;
       if (
         !restored.worktreeRemoved &&
@@ -4880,11 +4431,7 @@ function Workspace({
               let changed = false;
               const next = current.map((session) => {
                 if (session.id !== restored.id) return session;
-                const repairedSession = applySessionRepair(
-                  session,
-                  restored,
-                  repaired,
-                );
+                const repairedSession = applySessionRepair(session, restored, repaired);
                 changed ||= repairedSession !== session;
                 return repairedSession;
               });
@@ -4929,9 +4476,7 @@ function Workspace({
 
   const revealLinkedSessionUpdate = useCallback(
     (sessionId: string, update: LinkedSessionUpdate) => {
-      const session = sessionsRef.current.find(
-        (entry) => entry.id === sessionId,
-      );
+      const session = sessionsRef.current.find((entry) => entry.id === sessionId);
       if (!session?.linkedWorkItem) return;
       if (
         session.linkedWorkItemUpdateCard?.updatedAt === update.updatedAt &&
@@ -4939,10 +4484,7 @@ function Workspace({
       ) {
         return;
       }
-      if (
-        linkedWorkItemActivityFetches.current.get(sessionId) ===
-        update.updatedAt
-      ) {
+      if (linkedWorkItemActivityFetches.current.get(sessionId) === update.updatedAt) {
         return;
       }
       const pending = pendingLinkedWorkItemUpdateCard(update);
@@ -4951,9 +4493,7 @@ function Workspace({
       // The session itself is already open; this request stays fully detached
       // from the navigation path.
       setLinkedWorkItemUpdateCard(sessionId, (current) =>
-        current?.updatedAt === update.updatedAt && current.status === "ready"
-          ? current
-          : undefined,
+        current?.updatedAt === update.updatedAt && current.status === "ready" ? current : undefined,
       );
 
       void githubWorkItemThread(
@@ -4964,17 +4504,11 @@ function Workspace({
         { force: true },
       ).then(
         (thread) => {
-          if (
-            linkedWorkItemActivityFetches.current.get(sessionId) !==
-            pending.updatedAt
-          ) {
+          if (linkedWorkItemActivityFetches.current.get(sessionId) !== pending.updatedAt) {
             return;
           }
           linkedWorkItemActivityFetches.current.delete(sessionId);
-          if (
-            linkedSessionUpdatesRef.current.get(sessionId)?.updatedAt !==
-            pending.updatedAt
-          ) {
+          if (linkedSessionUpdatesRef.current.get(sessionId)?.updatedAt !== pending.updatedAt) {
             return;
           }
           setLinkedWorkItemUpdateCard(sessionId, () =>
@@ -4982,22 +4516,14 @@ function Workspace({
           );
         },
         () => {
-          if (
-            linkedWorkItemActivityFetches.current.get(sessionId) !==
-            pending.updatedAt
-          ) {
+          if (linkedWorkItemActivityFetches.current.get(sessionId) !== pending.updatedAt) {
             return;
           }
           linkedWorkItemActivityFetches.current.delete(sessionId);
-          if (
-            linkedSessionUpdatesRef.current.get(sessionId)?.updatedAt !==
-            pending.updatedAt
-          ) {
+          if (linkedSessionUpdatesRef.current.get(sessionId)?.updatedAt !== pending.updatedAt) {
             return;
           }
-          setLinkedWorkItemUpdateCard(sessionId, () =>
-            failLinkedWorkItemUpdateCard(pending),
-          );
+          setLinkedWorkItemUpdateCard(sessionId, () => failLinkedWorkItemUpdateCard(pending));
         },
       );
     },
@@ -5010,45 +4536,23 @@ function Workspace({
       const pending = openingInboxSessions.current.get(key);
       if (pending) return pending;
       const opening = (async () => {
-        let session = sessionsRef.current.find(
-          (entry) => entry.inboxAsk?.key === key,
-        );
+        let session = sessionsRef.current.find((entry) => entry.inboxAsk?.key === key);
         if (!session) {
           const candidate = item.projectPath || sidebarCwd;
           const cwd =
-            candidate && candidate !== "~"
-              ? candidate
-              : await invoke<string>("default_cwd");
+            candidate && candidate !== "~" ? candidate : await invoke<string>("default_cwd");
           const description =
             item.provider === "linear" || item.provider === "jira"
               ? await inboxTrackerDescription(item)
-              : item.provider === "gitlab" &&
-                  (item.kind === "issue" || item.kind === "pr")
+              : item.provider === "gitlab" && (item.kind === "issue" || item.kind === "pr")
                 ? (
-                    peekGitlabWorkItemDetails(
-                      item.repo,
-                      item.kind,
-                      item.number,
-                    ) ??
-                    (await gitlabWorkItemDetails(
-                      item.repo,
-                      item.kind,
-                      item.number,
-                    ))
+                    peekGitlabWorkItemDetails(item.repo, item.kind, item.number) ??
+                    (await gitlabWorkItemDetails(item.repo, item.kind, item.number))
                   ).body
-                : item.provider === "azuredevops" &&
-                    (item.kind === "issue" || item.kind === "pr")
+                : item.provider === "azuredevops" && (item.kind === "issue" || item.kind === "pr")
                   ? (
-                      peekAzureDevOpsWorkItemDetails(
-                        item.repo,
-                        item.kind,
-                        item.number,
-                      ) ??
-                      (await azureDevOpsWorkItemDetails(
-                        item.repo,
-                        item.kind,
-                        item.number,
-                      ))
+                      peekAzureDevOpsWorkItemDetails(item.repo, item.kind, item.number) ??
+                      (await azureDevOpsWorkItemDetails(item.repo, item.kind, item.number))
                     ).body
                   : undefined;
           session = {
@@ -5084,12 +4588,9 @@ function Workspace({
       removingSessionIds.current.add(id);
       try {
         await stopSessionForRemoval(id);
-        const stopped =
-          sessionsRef.current.find((session) => session.id === id) ?? current;
+        const stopped = sessionsRef.current.find((session) => session.id === id) ?? current;
         await Promise.all(
-          sessionChildHarnesses(stopped).map((harness) =>
-            forgetHarnessSession(harness, id),
-          ),
+          sessionChildHarnesses(stopped).map((harness) => forgetHarnessSession(harness, id)),
         );
         const imagePaths = stopped.blocks.flatMap((block) =>
           block.role === "image" && block.image ? [block.image.path] : [],
@@ -5106,15 +4607,11 @@ function Workspace({
           title: stopped.title,
           inboxAsk: stopped.inboxAsk,
         };
-        const next = sessionsRef.current.map((session) =>
-          session.id === id ? fresh : session,
-        );
+        const next = sessionsRef.current.map((session) => (session.id === id ? fresh : session));
         sessionsRef.current = next;
         setSessions(next);
         setInboxAskPortal((portal) =>
-          portal?.sessionId === id
-            ? { ...portal, sessionId: fresh.id }
-            : portal,
+          portal?.sessionId === id ? { ...portal, sessionId: fresh.id } : portal,
         );
         return fresh.id;
       } finally {
@@ -5166,9 +4663,7 @@ function Workspace({
       setAutomationsViewOpen(false);
       setMonoViewId(session.id);
       if (insetLayoutRef.current) {
-        setOpenMonoTabs((current) =>
-          current.includes(monoId) ? current : [...current, monoId],
-        );
+        setOpenMonoTabs((current) => (current.includes(monoId) ? current : [...current, monoId]));
       }
       setProjectTerminalFocused(false);
       setComposerFocused(true);
@@ -5198,23 +4693,23 @@ function Workspace({
     }
     if (!monosEnabled) return;
     const last = lastMonoIdRef.current;
-    const monoId =
-      (last && findMono(last) ? last : undefined) ?? listMonos()[0]?.id;
+    const monoId = (last && findMono(last) ? last : undefined) ?? listMonos()[0]?.id;
     if (monoId) void onOpenMono(monoId);
   }, [closeMonoView, monosEnabled, onOpenMono]);
 
   /** A new Mono opens straight away, ready to be told what it works on. */
-  const onCreateMono = useCallback((projects?: readonly string[]) => {
-    const monoId = createMono(projects).id;
-    setMonoSettingsFor(monoId);
-    void onOpenMono(monoId);
-  }, [onOpenMono]);
+  const onCreateMono = useCallback(
+    (projects?: readonly string[]) => {
+      const monoId = createMono(projects).id;
+      setMonoSettingsFor(monoId);
+      void onOpenMono(monoId);
+    },
+    [onOpenMono],
+  );
 
   const onResetMono = useCallback(
     async (sessionId: string): Promise<void> => {
-      const current = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const current = sessionsRef.current.find((session) => session.id === sessionId);
       if (!current || !isMonoSession(sessionId))
         throw new Error(tNow("app.App.monoConversationMissing"));
       if (removingSessionIds.current.has(sessionId))
@@ -5248,9 +4743,7 @@ function Workspace({
               block.role === "image" && block.image ? [block.image.path] : [],
             );
             await swarm.deleteSession(sessionId, () =>
-              orchestrator.deleteSession(sessionId, () =>
-                deleteSession(sessionId, imagePaths),
-              ),
+              orchestrator.deleteSession(sessionId, () => deleteSession(sessionId, imagePaths)),
             );
           },
           replace: (fresh) => {
@@ -5263,12 +4756,8 @@ function Workspace({
               session.id === sessionId ? fresh : session,
             );
             setSessions(sessionsRef.current);
-            setHistory((history) =>
-              history.filter((entry) => entry.id !== sessionId),
-            );
-            setStoredLinkedSessions((history) =>
-              history.filter((entry) => entry.id !== sessionId),
-            );
+            setHistory((history) => history.filter((entry) => entry.id !== sessionId));
+            setStoredLinkedSessions((history) => history.filter((entry) => entry.id !== sessionId));
             if (monoViewIdRef.current === sessionId) {
               monoViewRequest.current += 1;
               monoViewIdRef.current = fresh.id;
@@ -5285,6 +4774,7 @@ function Workspace({
     [invalidateLoadedSession, stopSessionForRemoval],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onSelectHistorySession = useCallback(
     async (sessionId: string) => {
       workspaceNavigation.cancel();
@@ -5309,8 +4799,7 @@ function Workspace({
       setInboxViewOpen(false);
       setNotesViewOpen(false);
       setAutomationsViewOpen(false);
-      if (looksLikeProject(session.cwd))
-        setProjectCwd(normalizeProjectPath(session.cwd));
+      if (looksLikeProject(session.cwd)) setProjectCwd(normalizeProjectPath(session.cwd));
       const linkedUpdate = linkedSessionUpdatesRef.current.get(session.id);
       if (focusOpenSession(session.id)) {
         if (linkedUpdate) revealLinkedSessionUpdate(session.id, linkedUpdate);
@@ -5376,20 +4865,16 @@ function Workspace({
     [ensureOpenSession],
   );
   const onOpenMonoSession = useCallback(
-    (
-      monoSessionId: string,
-      _turnId: string,
-      _blocks: Block[],
-      launchedId: string,
-    ) => showMonoLaunchedSession(monoSessionId, launchedId),
+    (monoSessionId: string, _turnId: string, _blocks: Block[], launchedId: string) =>
+      showMonoLaunchedSession(monoSessionId, launchedId),
     [showMonoLaunchedSession],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const openReminderSession = useCallback(
     async (sessionId: string) => {
       const session = await ensureOpenSession(sessionId);
-      if (!session)
-        throw new Error(tNow("app.App.conversationMissing"));
+      if (!session) throw new Error(tNow("app.App.conversationMissing"));
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
@@ -5404,36 +4889,26 @@ function Workspace({
     [ensureOpenSession, onSelectHistorySession],
   );
 
-  const ensureReminderSessionsSaved = useCallback(
-    async (ids: readonly string[]) => {
-      for (const id of ids) {
-        const session = sessionsRef.current.find(
-          (session) => session.id === id,
-        );
-        if (session && !(await upsertSession(session))) {
-          throw new Error(
-            tNow("app.App.reminderNeedsMessage"),
-          );
-        }
+  const ensureReminderSessionsSaved = useCallback(async (ids: readonly string[]) => {
+    for (const id of ids) {
+      const session = sessionsRef.current.find((session) => session.id === id);
+      if (session && !(await upsertSession(session))) {
+        throw new Error(tNow("app.App.reminderNeedsMessage"));
       }
-    },
-    [],
-  );
+    }
+  }, []);
 
   const sessionReminders = useSessionReminders(
     openReminderSession,
     ensureReminderSessionsSaved,
-    sessions
-      .filter((session) => !session.inboxAsk)
-      .map((session) => session.id),
+    sessions.filter((session) => !session.inboxAsk).map((session) => session.id),
   );
 
   const dismissNoticesForContinuedSession = useCallback(
     (sessionId: string) => {
       void sessionReminders.dismissDue(sessionId);
-      const updatedAt = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      )?.linkedWorkItemUpdateCard?.updatedAt;
+      const updatedAt = sessionsRef.current.find((session) => session.id === sessionId)
+        ?.linkedWorkItemUpdateCard?.updatedAt;
       if (updatedAt == null) return;
       markLinkedSessionUpdateSeen(sessionId, updatedAt);
       setLinkedWorkItemUpdateCard(sessionId, (card) =>
@@ -5443,12 +4918,11 @@ function Workspace({
     [sessionReminders.dismissDue, setLinkedWorkItemUpdateCard],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onPlaceSessionOnPane = useCallback(
     async (sessionId: string, targetId: string, edge: PaneEdge) => {
       if (sessionId === targetId) return;
-      const targetTab = tabsRef.current.find((tab) =>
-        leafIds(tab.layout).includes(targetId),
-      );
+      const targetTab = tabsRef.current.find((tab) => leafIds(tab.layout).includes(targetId));
       if (!targetTab) return;
 
       const alreadyHere = leafIds(targetTab.layout).includes(sessionId);
@@ -5462,15 +4936,11 @@ function Workspace({
 
       const replaceTarget =
         !leafIds(tab.layout).includes(sessionId) &&
-        isBlankSession(
-          sessionsRef.current.find((entry) => entry.id === targetId),
-        );
+        isBlankSession(sessionsRef.current.find((entry) => entry.id === targetId));
 
       if (replaceTarget) {
         lastPersisted.current.delete(targetId);
-        const blank = sessionsRef.current.find(
-          (entry) => entry.id === targetId,
-        );
+        const blank = sessionsRef.current.find((entry) => entry.id === targetId);
         if (blank) void forgetHarnessSession(blank.harness, targetId);
       }
 
@@ -5483,10 +4953,7 @@ function Workspace({
         replaceTarget,
         scope: tabCloseScope,
         createReplacement: (seed) =>
-          newDefaultSession(
-            seed?.cwd ?? projectCwdRef.current,
-            seed?.runtimeMode,
-          ),
+          newDefaultSession(seed?.cwd ?? projectCwdRef.current, seed?.runtimeMode),
       });
       if (!result) return;
 
@@ -5501,42 +4968,36 @@ function Workspace({
     [ensureOpenSession, tabCloseScope],
   );
 
-  const onPlaceTabOnPane = useCallback(
-    (sourceTabId: string, targetId: string, edge: PaneEdge) => {
-      const targetTab = tabsRef.current.find((tab) =>
-        leafIds(tab.layout).includes(targetId),
-      );
-      if (!targetTab || targetTab.id === sourceTabId) return;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
+  const onPlaceTabOnPane = useCallback((sourceTabId: string, targetId: string, edge: PaneEdge) => {
+    const targetTab = tabsRef.current.find((tab) => leafIds(tab.layout).includes(targetId));
+    if (!targetTab || targetTab.id === sourceTabId) return;
 
-      const blankTarget = sessionsRef.current.find(
-        (session) => session.id === targetId && isBlankSession(session),
-      );
-      const result = applyPlaceTabOnPane({
-        tabs: tabsRef.current,
-        sessions: sessionsRef.current,
-        sourceTabId,
-        targetId,
-        edge,
-        replaceTarget: blankTarget != null,
-      });
-      if (!result) return;
+    const blankTarget = sessionsRef.current.find(
+      (session) => session.id === targetId && isBlankSession(session),
+    );
+    const result = applyPlaceTabOnPane({
+      tabs: tabsRef.current,
+      sessions: sessionsRef.current,
+      sourceTabId,
+      targetId,
+      edge,
+      replaceTarget: blankTarget != null,
+    });
+    if (!result) return;
 
-      if (blankTarget) {
-        lastPersisted.current.delete(blankTarget.id);
-        void forgetHarnessSession(blankTarget.harness, blankTarget.id);
-      }
-      sessionsRef.current = result.sessions;
-      tabsRef.current = result.tabs;
-      setSessions(result.sessions);
-      setTabs(result.tabs);
-      setActiveTabId(result.activeTabId);
-      setProjectTerminalFocused(false);
-      setComposerFocused(
-        result.sessions.some((session) => session.id === result.focusedId),
-      );
-    },
-    [],
-  );
+    if (blankTarget) {
+      lastPersisted.current.delete(blankTarget.id);
+      void forgetHarnessSession(blankTarget.harness, blankTarget.id);
+    }
+    sessionsRef.current = result.sessions;
+    tabsRef.current = result.tabs;
+    setSessions(result.sessions);
+    setTabs(result.tabs);
+    setActiveTabId(result.activeTabId);
+    setProjectTerminalFocused(false);
+    setComposerFocused(result.sessions.some((session) => session.id === result.focusedId));
+  }, []);
 
   const onRenameHistorySession = useCallback(
     async (sessionId: string, displayTitle: string) => {
@@ -5544,9 +5005,7 @@ function Workspace({
       if (!trimmed) return;
       invalidateLoadedSession(sessionId);
 
-      const open = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const open = sessionsRef.current.find((session) => session.id === sessionId);
       if (open) {
         const title = formatSessionTitle(open.harness, trimmed);
         const updated = { ...open, title };
@@ -5603,36 +5062,22 @@ function Workspace({
       const forgottenIds = new Set<string>();
       try {
         if (
-          [...switchingWorktrees.current.values()].some((target) =>
-            isEqualOrInside(target, path),
-          )
+          [...switchingWorktrees.current.values()].some((target) => isEqualOrInside(target, path))
         ) {
-          throw new Error(
-            tNow("app.App.worktreeSelecting"),
-          );
+          throw new Error(tNow("app.App.worktreeSelecting"));
         }
         await onCheckWorktreeRemoval(cwd, path, force);
         const listed = await listWorktrees(cwd);
-        const tree = listed.worktrees.find(
-          (entry) => pathKey(entry.path) === pathKey(path),
-        );
+        const tree = listed.worktrees.find((entry) => pathKey(entry.path) === pathKey(path));
         if (!tree) throw new Error(tNow("app.App.worktreeMissing"));
         const ids = worktreeSessionIds(tree, sessionsRef.current);
         if (!keepSessions && ids.length) {
-          throw new Error(
-            tNow("app.App.worktreeSessionsFirst"),
-          );
+          throw new Error(tNow("app.App.worktreeSessionsFirst"));
         }
         if (
-          ids.some(
-            (id) =>
-              removingSessionIds.current.has(id) ||
-              switchingWorktrees.current.has(id),
-          )
+          ids.some((id) => removingSessionIds.current.has(id) || switchingWorktrees.current.has(id))
         ) {
-          throw new Error(
-            tNow("app.App.worktreeSessionsBusy"),
-          );
+          throw new Error(tNow("app.App.worktreeSessionsBusy"));
         }
         for (const id of ids) {
           removingSessionIds.current.add(id);
@@ -5683,9 +5128,7 @@ function Workspace({
         );
         setSessions(sessionsRef.current);
         const patchSummary = (entry: SessionSummary) =>
-          affected.has(entry.id)
-            ? detachSessionWorktree(entry, removed.projectCwd, path)
-            : entry;
+          affected.has(entry.id) ? detachSessionWorktree(entry, removed.projectCwd, path) : entry;
         setHistory((current) => current.map(patchSummary));
         setStoredLinkedSessions((current) => current.map(patchSummary));
         for (const id of affected) notifyReviewChanged(id);
@@ -5736,9 +5179,7 @@ function Workspace({
         deleteConfirmationPending.current
       )
         return false;
-      const open = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const open = sessionsRef.current.find((session) => session.id === sessionId);
       const summary = history.find((entry) => entry.id === sessionId);
       const seed = open ?? summary;
       const label = seed
@@ -5760,9 +5201,7 @@ function Workspace({
               !tree.isMain &&
               !tree.locked &&
               tree.branch &&
-              worktreeSessionIds(tree, sessionsRef.current).every(
-                (id) => id === sessionId,
-              )
+              worktreeSessionIds(tree, sessionsRef.current).every((id) => id === sessionId)
             )
               unusedWorktree = tree.path;
           } catch {
@@ -5821,9 +5260,7 @@ function Workspace({
                 sessionsRef.current = released;
                 setSessions(released);
                 for (const [id, cached] of loadedSessionCache.current) {
-                  if (
-                    releaseOrchestrationWorker(cached, change.leadId) !== cached
-                  )
+                  if (releaseOrchestrationWorker(cached, change.leadId) !== cached)
                     invalidateLoadedSession(id);
                 }
                 // Pending reads may still carry the deleted lead's ownership.
@@ -5841,9 +5278,7 @@ function Workspace({
                     ? { ...entry, orchestrationLeadId: undefined }
                     : entry;
                 setHistory((current) => current.map(releaseSummary));
-                setStoredLinkedSessions((current) =>
-                  current.map(releaseSummary),
-                );
+                setStoredLinkedSessions((current) => current.map(releaseSummary));
                 return;
               }
 
@@ -5863,20 +5298,13 @@ function Workspace({
               if (removal.activeTabId !== activeTabIdRef.current) {
                 activateTab(removal.activeTabId);
               }
-              const activeTab = removal.tabs.find(
-                (tab) => tab.id === removal.activeTabId,
-              );
+              const activeTab = removal.tabs.find((tab) => tab.id === removal.activeTabId);
               setComposerFocused(
-                removal.sessions.some(
-                  (session) => session.id === activeTab?.focusedId,
-                ),
+                removal.sessions.some((session) => session.id === activeTab?.focusedId),
               );
               if (change.mode === "archive") {
                 if (change.session && shouldPersistSession(change.session)) {
-                  rememberLoadedSession(
-                    loadedSessionCache.current,
-                    change.session,
-                  );
+                  rememberLoadedSession(loadedSessionCache.current, change.session);
                 }
                 const archived =
                   change.savedSummary ??
@@ -5891,9 +5319,7 @@ function Workspace({
                   );
                 }
               } else {
-                setHistory((current) =>
-                  current.filter((entry) => entry.id !== sessionId),
-                );
+                setHistory((current) => current.filter((entry) => entry.id !== sessionId));
                 void refreshHistory(sidebarCwd);
               }
             },
@@ -5902,8 +5328,7 @@ function Workspace({
             if (origin === "cli") return true;
             const files = filesInWorkspaceTabs(closedTabs);
             const unsaved = files.some(
-              (file) =>
-                isFilesystemTab(file) && dirtyFilesRef.current.has(file.id),
+              (file) => isFilesystemTab(file) && dirtyFilesRef.current.has(file.id),
             );
             if (
               unsaved &&
@@ -5915,9 +5340,7 @@ function Workspace({
             )
               return false;
             const terminals = files.filter((file) => file.terminal);
-            return (
-              terminals.length === 0 || (await confirmCloseTerminals(terminals))
-            );
+            return terminals.length === 0 || (await confirmCloseTerminals(terminals));
           },
           stop: stopSessionForRemoval,
         });
@@ -5926,10 +5349,10 @@ function Workspace({
           try {
             await onRemoveWorktree(seed.cwd, deleteWorktreePath, false);
           } catch (error) {
-            void message(
-              tNow("app.App.sessionDeletedWorktreeKept", { error: String(error) }),
-              { title: "Natsu", kind: "warning" },
-            );
+            void message(tNow("app.App.sessionDeletedWorktreeKept", { error: String(error) }), {
+              title: "Natsu",
+              kind: "warning",
+            });
           }
         }
         return removed;
@@ -5941,9 +5364,10 @@ function Workspace({
             ? tNow("app.App.archiveFailed", { error: detail })
             : tNow("app.App.deleteFailed", { error: detail }),
           {
-          title: "Natsu",
-          kind: "error",
-        });
+            title: "Natsu",
+            kind: "error",
+          },
+        );
         return false;
       } finally {
         removingSessionIds.current.delete(sessionId);
@@ -5968,19 +5392,14 @@ function Workspace({
       try {
         await setSessionArchived(sessionId, false);
         setHistory((current) =>
-          current.map((entry) =>
-            entry.id === sessionId ? { ...entry, archived: false } : entry,
-          ),
+          current.map((entry) => (entry.id === sessionId ? { ...entry, archived: false } : entry)),
         );
         return true;
       } catch (error) {
-        void message(
-          tNow("app.App.unarchiveFailed", { error: String(error) }),
-          {
-            title: "Natsu",
-            kind: "error",
-          },
-        );
+        void message(tNow("app.App.unarchiveFailed", { error: String(error) }), {
+          title: "Natsu",
+          kind: "error",
+        });
         return false;
       }
     },
@@ -5998,13 +5417,13 @@ function Workspace({
           projectTerminalFocused: projectTerminalFocusedRef.current,
           surfaceOpen: Boolean(
             monoViewIdRef.current ||
-            searchViewOpenRef.current ||
-            inboxViewOpenRef.current ||
-            notesViewOpenRef.current ||
-            automationsViewOpenRef.current ||
-            settingsOpenRef.current ||
-            filePickerOpenRef.current ||
-            whatsNewVersionRef.current,
+              searchViewOpenRef.current ||
+              inboxViewOpenRef.current ||
+              notesViewOpenRef.current ||
+              automationsViewOpenRef.current ||
+              settingsOpenRef.current ||
+              filePickerOpenRef.current ||
+              whatsNewVersionRef.current,
           ),
         },
         (sessionId) => {
@@ -6015,35 +5434,29 @@ function Workspace({
     [onArchiveHistorySession],
   );
 
-  const onPinHistorySession = useCallback(
-    async (sessionId: string, pinned: boolean) => {
-      const open = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
-      if (open && shouldPersistSession(open)) {
-        await upsertSession(open).catch(() => undefined);
+  const onPinHistorySession = useCallback(async (sessionId: string, pinned: boolean) => {
+    const open = sessionsRef.current.find((session) => session.id === sessionId);
+    if (open && shouldPersistSession(open)) {
+      await upsertSession(open).catch(() => undefined);
+    }
+    await setSessionPinned(sessionId, pinned).catch(() => undefined);
+    setHistory((current) => {
+      const existing = current.find((entry) => entry.id === sessionId);
+      if (existing) {
+        return mergeProjectHistorySummary(current, { ...existing, pinned });
       }
-      await setSessionPinned(sessionId, pinned).catch(() => undefined);
-      setHistory((current) => {
-        const existing = current.find((entry) => entry.id === sessionId);
-        if (existing) {
-          return mergeProjectHistorySummary(current, { ...existing, pinned });
-        }
-        if (!open) return current;
-        return mergeProjectHistorySummary(current, {
-          ...summaryFromSession(open),
-          pinned,
-        });
+      if (!open) return current;
+      return mergeProjectHistorySummary(current, {
+        ...summaryFromSession(open),
+        pinned,
       });
-    },
-    [],
-  );
+    });
+  }, []);
 
   const onSetHistorySessionLinkedWorkItem = useCallback(
     (sessionId: string, linkedWorkItem: LinkedWorkItem | undefined) => {
       const previousLinkedWorkItem =
-        sessionsRef.current.find((session) => session.id === sessionId)
-          ?.linkedWorkItem ??
+        sessionsRef.current.find((session) => session.id === sessionId)?.linkedWorkItem ??
         history.find((session) => session.id === sessionId)?.linkedWorkItem;
       invalidateLoadedSession(sessionId);
       loadedSessionCache.current.delete(sessionId);
@@ -6061,9 +5474,7 @@ function Workspace({
       setStoredLinkedSessions((current) =>
         linkedWorkItem
           ? current.map((session) =>
-              session.id === sessionId
-                ? { ...session, linkedWorkItem }
-                : session,
+              session.id === sessionId ? { ...session, linkedWorkItem } : session,
             )
           : current.filter((session) => session.id !== sessionId),
       );
@@ -6074,43 +5485,39 @@ function Workspace({
         return next;
       });
 
-      void setSessionLinkedWorkItem(sessionId, linkedWorkItem).catch(
-        (error) => {
-          const rolledBackSessions = sessionsRef.current.map((session) =>
-            session.id === sessionId &&
-            session.linkedWorkItem === linkedWorkItem
+      void setSessionLinkedWorkItem(sessionId, linkedWorkItem).catch((error) => {
+        const rolledBackSessions = sessionsRef.current.map((session) =>
+          session.id === sessionId && session.linkedWorkItem === linkedWorkItem
+            ? { ...session, linkedWorkItem: previousLinkedWorkItem }
+            : session,
+        );
+        sessionsRef.current = rolledBackSessions;
+        setSessions(rolledBackSessions);
+        setHistory((current) =>
+          current.map((session) =>
+            session.id === sessionId && session.linkedWorkItem === linkedWorkItem
               ? { ...session, linkedWorkItem: previousLinkedWorkItem }
               : session,
-          );
-          sessionsRef.current = rolledBackSessions;
-          setSessions(rolledBackSessions);
-          setHistory((current) =>
-            current.map((session) =>
-              session.id === sessionId &&
-              session.linkedWorkItem === linkedWorkItem
-                ? { ...session, linkedWorkItem: previousLinkedWorkItem }
-                : session,
-            ),
-          );
-          setStoredLinkedSessions((current) =>
-            previousLinkedWorkItem
-              ? current.map((session) =>
-                  session.id === sessionId
-                    ? {
-                        ...session,
-                        linkedWorkItem: previousLinkedWorkItem,
-                      }
-                    : session,
-                )
-              : current.filter((session) => session.id !== sessionId),
-          );
-          void refreshHistory(sidebarCwd);
-          void message(
-            tNow("app.App.githubLinkFailed", { error: String(error) }),
-            { title: "Natsu", kind: "error" },
-          );
-        },
-      );
+          ),
+        );
+        setStoredLinkedSessions((current) =>
+          previousLinkedWorkItem
+            ? current.map((session) =>
+                session.id === sessionId
+                  ? {
+                      ...session,
+                      linkedWorkItem: previousLinkedWorkItem,
+                    }
+                  : session,
+              )
+            : current.filter((session) => session.id !== sessionId),
+        );
+        void refreshHistory(sidebarCwd);
+        void message(tNow("app.App.githubLinkFailed", { error: String(error) }), {
+          title: "Natsu",
+          kind: "error",
+        });
+      });
     },
     [history, invalidateLoadedSession, refreshHistory, sidebarCwd],
   );
@@ -6126,9 +5533,7 @@ function Workspace({
 
   const onPinHistorySessions = useCallback(
     async (sessionIds: readonly string[], pinned: boolean) => {
-      await Promise.all(
-        sessionIds.map((sessionId) => onPinHistorySession(sessionId, pinned)),
-      );
+      await Promise.all(sessionIds.map((sessionId) => onPinHistorySession(sessionId, pinned)));
     },
     [onPinHistorySession],
   );
@@ -6156,24 +5561,18 @@ function Workspace({
       const mono = findMono(monoId);
       if (!mono) return;
       const { name } = monoLook(mono);
-      const confirmed = await ask(
-        tNow("app.App.deleteMonoConfirm", { name }),
-        { title: "Natsu", kind: "warning" },
-      );
+      const confirmed = await ask(tNow("app.App.deleteMonoConfirm", { name }), {
+        title: "Natsu",
+        kind: "warning",
+      });
       if (!confirmed) return;
       if (mono.sessionId) {
         if (monoViewIdRef.current === mono.sessionId) closeMonoView();
         if (
-          sessionsRef.current.some(
-            (session) => session.id === mono.sessionId,
-          ) ||
+          sessionsRef.current.some((session) => session.id === mono.sessionId) ||
           history.some((entry) => entry.id === mono.sessionId)
         ) {
-          const removed = await onRemoveHistorySession(
-            mono.sessionId,
-            "delete",
-            true,
-          );
+          const removed = await onRemoveHistorySession(mono.sessionId, "delete", true);
           if (!removed) return;
         }
       }
@@ -6187,9 +5586,7 @@ function Workspace({
     async (sessionIds: readonly string[]) => {
       if (sessionIds.length === 0) return;
       if (
-        !window.confirm(
-          tNow("app.App.deleteSelectedConversations", { count: sessionIds.length }),
-        )
+        !window.confirm(tNow("app.App.deleteSelectedConversations", { count: sessionIds.length }))
       )
         return;
       for (const sessionId of sessionIds) {
@@ -6202,9 +5599,7 @@ function Workspace({
   const sessionIdsInTitleTab = useCallback((tabId: string): string[] => {
     const tab = tabsRef.current.find((entry) => entry.id === tabId);
     if (!tab) return [];
-    const openSessionIds = new Set(
-      sessionsRef.current.map((session) => session.id),
-    );
+    const openSessionIds = new Set(sessionsRef.current.map((session) => session.id));
     return leafIds(tab.layout).filter((id) => openSessionIds.has(id));
   }, []);
 
@@ -6237,19 +5632,15 @@ function Workspace({
     [activeTab, onFocusPane],
   );
 
-  const onRatio = useCallback(
-    (tabId: string, splitId: string, index: number, ratio: number) => {
-      setTabs((prev) =>
-        prev.map((t) =>
-          t.id === tabId
-            ? { ...t, layout: setSplitRatio(t.layout, splitId, index, ratio) }
-            : t,
-        ),
-      );
-    },
-    [],
-  );
+  const onRatio = useCallback((tabId: string, splitId: string, index: number, ratio: number) => {
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === tabId ? { ...t, layout: setSplitRatio(t.layout, splitId, index, ratio) } : t,
+      ),
+    );
+  }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onCwdChange = useCallback(
     (sessionId: string, cwd: string) => {
       const normalized = normalizeProjectPath(cwd);
@@ -6283,14 +5674,9 @@ function Workspace({
       if (previous && !sameProjectPath(previous, normalized)) {
         // Clear bindings left by older versions before reusing a local shell.
         if (remoteSessionFor(sessionId)) rememberRemoteSession(sessionId);
-        if (remotePendingWorktree(sessionId))
-          rememberRemotePendingWorktree(sessionId);
+        if (remotePendingWorktree(sessionId)) rememberRemotePendingWorktree(sessionId);
       }
-      if (
-        previous &&
-        !sameProjectPath(previous, normalized) &&
-        previous !== "~"
-      ) {
+      if (previous && !sameProjectPath(previous, normalized) && previous !== "~") {
         void keepSessionChanges(sessionId, previous).catch(() => undefined);
       }
       setProjectCwd(normalized);
@@ -6300,9 +5686,7 @@ function Workspace({
           if (s.id !== sessionId) return s;
           // A blank session moving into a project adopts its provider defaults;
           // a conversation keeps its own provider.
-          const base = isBlankSession(s)
-            ? retargetSessionToProject(s, normalized)
-            : s;
+          const base = isBlankSession(s) ? retargetSessionToProject(s, normalized) : s;
           return {
             ...base,
             cwd: normalized,
@@ -6349,9 +5733,7 @@ function Workspace({
         providerSessionId: undefined,
         context: undefined,
       };
-      sessionsRef.current = sessionsRef.current.map((s) =>
-        s.id === sessionId ? next : s,
-      );
+      sessionsRef.current = sessionsRef.current.map((s) => (s.id === sessionId ? next : s));
       setSessions((prev) => prev.map((s) => (s.id === sessionId ? next : s)));
       persistSession(next);
       notifyReviewChanged(sessionId);
@@ -6389,24 +5771,20 @@ function Workspace({
     [],
   );
 
-  const onWorktreeBaseChange = useCallback(
-    (sessionId: string, base: string) => {
-      setSessions((prev) =>
-        prev.map((session) =>
-          session.id === sessionId &&
-          (isBlankSession(session) ||
-            (!!session.workspaceMode &&
-              !session.worktreeCwd &&
-              !session.busy)) &&
-          session.workspaceMode === "worktree"
-            ? { ...session, worktreeBase: base }
-            : session,
-        ),
-      );
-    },
-    [],
-  );
+  const onWorktreeBaseChange = useCallback((sessionId: string, base: string) => {
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === sessionId &&
+        (isBlankSession(session) ||
+          (!!session.workspaceMode && !session.worktreeCwd && !session.busy)) &&
+        session.workspaceMode === "worktree"
+          ? { ...session, worktreeBase: base }
+          : session,
+      ),
+    );
+  }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onWorktreeChange = useCallback(
     async (
       sessionId: string,
@@ -6422,37 +5800,19 @@ function Workspace({
         removingSessionIds.current.has(sessionId) ||
         switchingWorktrees.current.has(sessionId)
       ) {
-        throw new Error(
-          tNow("app.App.workingCopyWaitSession"),
-        );
+        throw new Error(tNow("app.App.workingCopyWaitSession"));
       }
-      if (
-        !current.worktreeRemoved &&
-        pathKey(sessionWorkCwd(current)) === pathKey(tree.path)
-      )
+      if (!current.worktreeRemoved && pathKey(sessionWorkCwd(current)) === pathKey(tree.path))
         return;
-      if (
-        [...removingWorktreePaths.current].some((path) =>
-          isEqualOrInside(tree.path, path),
-        )
-      ) {
-        throw new Error(
-          tNow("app.App.workingCopyDeleting"),
-        );
+      if ([...removingWorktreePaths.current].some((path) => isEqualOrInside(tree.path, path))) {
+        throw new Error(tNow("app.App.workingCopyDeleting"));
       }
       if (!current.worktreeRemoved && current.queuedMessages?.length) {
-        throw new Error(
-          tNow("app.App.workingCopyQueued"),
-        );
+        throw new Error(tNow("app.App.workingCopyQueued"));
       }
       const run = orchestrator.forSession(sessionId);
-      if (
-        (run && ["active", "paused"].includes(run.status)) ||
-        swarm.forSession(sessionId)
-      ) {
-        throw new Error(
-          tNow("app.App.workingCopyOrchestration"),
-        );
+      if ((run && ["active", "paused"].includes(run.status)) || swarm.forSession(sessionId)) {
+        throw new Error(tNow("app.App.workingCopyOrchestration"));
       }
       switchingWorktrees.current.set(sessionId, tree.path);
       pendingPersist.current.delete(sessionId);
@@ -6460,13 +5820,10 @@ function Workspace({
         const listed = await listWorktrees(current.cwd);
         if (!isCurrent()) return;
         const target = listed.worktrees.find(
-          (entry) =>
-            pathKey(entry.path) === pathKey(tree.path) && !entry.missing,
+          (entry) => pathKey(entry.path) === pathKey(tree.path) && !entry.missing,
         );
         if (!target) {
-          throw new Error(
-            tNow("app.App.workingCopyMissing"),
-          );
+          throw new Error(tNow("app.App.workingCopyMissing"));
         }
         const source = sessionsRef.current.find((s) => s.id === sessionId);
         if (
@@ -6475,20 +5832,14 @@ function Workspace({
           source.cwd !== current.cwd ||
           sessionWorkCwd(source) !== sessionWorkCwd(current)
         ) {
-          throw new Error(
-            tNow("app.App.workingCopyChanged"),
-          );
+          throw new Error(tNow("app.App.workingCopyChanged"));
         }
         const selected = sessionInWorktree(source, target);
         if (selected.id !== sessionId) {
           // Leave the original conversation, checkpoints, and live provider
           // context attached to the files they describe.
           const tab = newTab(selected.id);
-          if (fromComposer)
-            workspacePins.current.set(
-              selected.id,
-              currentWorkspace(source.cwd),
-            );
+          if (fromComposer) workspacePins.current.set(selected.id, currentWorkspace(source.cwd));
           sessionsRef.current = [...sessionsRef.current, selected];
           setSessions(sessionsRef.current);
           appendTab(tab, selected.cwd);
@@ -6509,23 +5860,17 @@ function Workspace({
           latest.cwd !== current.cwd ||
           sessionWorkCwd(latest) !== sessionWorkCwd(current)
         ) {
-          throw new Error(
-            tNow("app.App.workingCopyChanged"),
-          );
+          throw new Error(tNow("app.App.workingCopyChanged"));
         }
         const next = sessionInWorktree(latest, target);
-        if (fromComposer)
-          workspacePins.current.set(sessionId, currentWorkspace(latest.cwd));
+        if (fromComposer) workspacePins.current.set(sessionId, currentWorkspace(latest.cwd));
         else workspacePins.current.delete(sessionId);
-        if (latest.worktreeRemoved)
-          await keepSessionChanges(sessionId, target.path);
+        if (latest.worktreeRemoved) await keepSessionChanges(sessionId, target.path);
         pendingPersist.current.delete(sessionId);
         if (shouldPersistSession(next)) await upsertSession(next);
         if (!isCurrent()) return;
         invalidateLoadedSession(sessionId);
-        sessionsRef.current = sessionsRef.current.map((s) =>
-          s.id === sessionId ? next : s,
-        );
+        sessionsRef.current = sessionsRef.current.map((s) => (s.id === sessionId ? next : s));
         setSessions(sessionsRef.current);
         notifyGitChanged();
         notifyReviewChanged(sessionId);
@@ -6538,8 +5883,7 @@ function Workspace({
   );
 
   const onComposerWorktreeChange = useCallback(
-    (sessionId: string, tree: Worktree) =>
-      onWorktreeChange(sessionId, tree, true),
+    (sessionId: string, tree: Worktree) => onWorktreeChange(sessionId, tree, true),
     [onWorktreeChange],
   );
 
@@ -6558,6 +5902,7 @@ function Workspace({
    * Planning per folder from refs would read state React has not rendered yet,
    * so the whole run is planned first and applied here in selection order.
    */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const openProjects = useCallback(
     (paths: readonly string[]) => {
       const steps = planProjectOpenRun({
@@ -6589,20 +5934,15 @@ function Workspace({
       if (blank) onCwdChange(blank.sessionId, blank.path);
 
       const created = steps.filter(
-        (step): step is Extract<ProjectOpenStep, { action: "create" }> =>
-          step.action === "create",
+        (step): step is Extract<ProjectOpenStep, { action: "create" }> => step.action === "create",
       );
       if (created.length > 0) {
-        setSessions((prev) => [
-          ...prev,
-          ...created.map((step) => step.session),
-        ]);
+        setSessions((prev) => [...prev, ...created.map((step) => step.session)]);
         // Each tab sits beside the one before it in the run, so the folders keep
         // their selection order.
         setTabs((prev) =>
           created.reduce(
-            (tabs, step) =>
-              insertBeside(tabs, step.tab, step.besideTabId, step.path),
+            (tabs, step) => insertBeside(tabs, step.tab, step.besideTabId, step.path),
             prev,
           ),
         );
@@ -6639,12 +5979,7 @@ function Workspace({
       openProjects([path]);
       workspaceNavigation.selectProject(path);
     },
-    [
-      openProjects,
-      closeMonoView,
-      workspaceNavigation.cancel,
-      workspaceNavigation.selectProject,
-    ],
+    [openProjects, closeMonoView, workspaceNavigation.cancel, workspaceNavigation.selectProject],
   );
 
   const pickProject = useCallback(async () => {
@@ -6653,40 +5988,29 @@ function Workspace({
     openProjects(await pickFolders());
   }, [openProjects]);
 
-  const onPlaceSessionInFolder = useCallback(
-    (sessionId: string, target: SessionFolderTarget) => {
-      const source = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
-      if (!source || !looksLikeProject(source.cwd)) return;
-      const folders = loadSessionFolders(source.cwd);
-      if (
-        target.kind === "existing" &&
-        !folders.some((folder) => folder.id === target.folderId)
-      ) {
-        return;
-      }
-      saveSessionFolders(
-        source.cwd,
-        placeSessionInFolder(
-          folders,
-          isRemoteProjectPath(source.cwd)
-            ? (remoteSessionFor(sessionId) ?? sessionId)
-            : sessionId,
-          target,
-        ),
-      );
-    },
-    [],
-  );
+  const onPlaceSessionInFolder = useCallback((sessionId: string, target: SessionFolderTarget) => {
+    const source = sessionsRef.current.find((session) => session.id === sessionId);
+    if (!source || !looksLikeProject(source.cwd)) return;
+    const folders = loadSessionFolders(source.cwd);
+    if (target.kind === "existing" && !folders.some((folder) => folder.id === target.folderId)) {
+      return;
+    }
+    saveSessionFolders(
+      source.cwd,
+      placeSessionInFolder(
+        folders,
+        isRemoteProjectPath(source.cwd) ? (remoteSessionFor(sessionId) ?? sessionId) : sessionId,
+        target,
+      ),
+    );
+  }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onRemoveProject = useCallback(
     (path: string, options: { purgeData: boolean }) => {
       const normalized = normalizeProjectPath(path);
       const wasCurrent = sameProjectPath(projectCwdRef.current, normalized);
-      const remaining = options.purgeData
-        ? forgetProject(normalized)
-        : archiveProject(normalized);
+      const remaining = options.purgeData ? forgetProject(normalized) : archiveProject(normalized);
       if (options.purgeData) {
         forgetProjectLocation(normalized);
         setSidebarTabSelection((current) =>
@@ -6704,9 +6028,7 @@ function Workspace({
       const projectSessions = sessions.filter((session) =>
         sameProjectPath(session.cwd, normalized),
       );
-      const projectSessionIds = new Set(
-        projectSessions.map((session) => session.id),
-      );
+      const projectSessionIds = new Set(projectSessions.map((session) => session.id));
 
       if (options.purgeData) {
         const cachedOrLoading = new Set([
@@ -6719,10 +6041,7 @@ function Workspace({
         for (const session of projectSessions) {
           pendingPersist.current.delete(session.id);
           if (session.busy) {
-            turnGen.current.set(
-              session.id,
-              (turnGen.current.get(session.id) ?? 0) + 1,
-            );
+            turnGen.current.set(session.id, (turnGen.current.get(session.id) ?? 0) + 1);
             for (const id of sessionChildHarnesses(session)) {
               void cancelHarnessTurn(id, session.id);
             }
@@ -6820,9 +6139,7 @@ function Workspace({
           editorPanes: tab.editorPanes.map((pane) => ({
             ...pane,
             files: pane.files.map((file) =>
-              isFilesystemTab(file)
-                ? { ...file, path: rebasePath(file.path, from, to) }
-                : file,
+              isFilesystemTab(file) ? { ...file, path: rebasePath(file.path, from, to) } : file,
             ),
           })),
         };
@@ -6852,16 +6169,12 @@ function Workspace({
       }
       setHistory((current) =>
         current.map((session) =>
-          sameProjectPath(session.cwd, from)
-            ? { ...session, cwd: to }
-            : session,
+          sameProjectPath(session.cwd, from) ? { ...session, cwd: to } : session,
         ),
       );
       setStoredLinkedSessions((current) =>
         current.map((session) =>
-          sameProjectPath(session.cwd, from)
-            ? { ...session, cwd: to }
-            : session,
+          sameProjectPath(session.cwd, from) ? { ...session, cwd: to } : session,
         ),
       );
       setLoadedProjects((current) => {
@@ -6876,17 +6189,13 @@ function Workspace({
         setProjectCwd(to);
       }
       const nextDocks = projectTerminalsRef.current.map((dock) =>
-        sameProjectPath(dock.projectPath, from)
-          ? { ...dock, projectPath: to }
-          : dock,
+        sameProjectPath(dock.projectPath, from) ? { ...dock, projectPath: to } : dock,
       );
       projectTerminalsRef.current = nextDocks;
       setProjectTerminals(nextDocks);
       rebaseProjectData(from, to);
       setSidebarTabSelection((current) =>
-        sameProjectPath(current.project, from)
-          ? { ...current, project: pathKey(to) }
-          : current,
+        sameProjectPath(current.project, from) ? { ...current, project: pathKey(to) } : current,
       );
       setRecents(replaceProjectPath(from, to));
       onFileMoved(from, to);
@@ -6908,9 +6217,7 @@ function Workspace({
       }
     }
     setTabs((prev) =>
-      prev.map((tab) =>
-        dropOpenFiles(tab, (filePath) => isEqualOrInside(filePath, path)),
-      ),
+      prev.map((tab) => dropOpenFiles(tab, (filePath) => isEqualOrInside(filePath, path))),
     );
     if (dropped.size === 0) return;
     setDirtyFiles((prev) => {
@@ -6920,6 +6227,7 @@ function Workspace({
     });
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onOpenFile = useCallback<OpenFileFn>(
     (path, navigation, options) => {
       closeMonoView();
@@ -6928,23 +6236,13 @@ function Workspace({
         const fileProjectCwd = sidebarCwdRef.current;
         const resolved = await resolveFileOpenRequest(fileCwd, path, options);
         rememberOpenedFile(fileCwd, resolved);
-        const tab = tabsRef.current.find(
-          (entry) => entry.id === activeTabIdRef.current,
-        );
+        const tab = tabsRef.current.find((entry) => entry.id === activeTabIdRef.current);
         if (!tab) return;
-        const file = newFileTab(
-          resolved,
-          fileCwd,
-          false,
-          undefined,
-          fileProjectCwd,
-        );
+        const file = newFileTab(resolved, fileCwd, false, undefined, fileProjectCwd);
         const pin = !!options?.pin;
         if (loadFileTabMode() === "workspace") {
           // Built once: the updater may run twice in StrictMode.
-          const created = newEditorWorkspaceTab(
-            pin ? file : { ...file, preview: true },
-          );
+          const created = newEditorWorkspaceTab(pin ? file : { ...file, preview: true });
           let target: { tabId: string; paneId?: string } | undefined;
           // Select inside the updater, not from `tabsRef`: two opens resuming
           // before a render would otherwise both miss the preview and append
@@ -7005,24 +6303,15 @@ function Workspace({
   const onOpenPlan = useCallback(
     (sessionId: string, blockId: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === activeTabId);
-      const session = sessionsRef.current.find(
-        (entry) => entry.id === sessionId,
-      );
+      const session = sessionsRef.current.find((entry) => entry.id === sessionId);
       const block = session?.blocks.find((entry) => entry.id === blockId);
       if (!tab || !session || !block) return;
       const file = {
-        ...newPlanTab(
-          session.id,
-          block.id,
-          planTitle(block.text),
-          sessionWorkCwd(session),
-        ),
+        ...newPlanTab(session.id, block.id, planTitle(block.text), sessionWorkCwd(session)),
         ...(session.worktreeCwd ? { projectCwd: session.cwd } : {}),
       };
       setTabs((prev) =>
-        prev.map((entry) =>
-          entry.id === tab.id ? openEditorTab(entry, file) : entry,
-        ),
+        prev.map((entry) => (entry.id === tab.id ? openEditorTab(entry, file) : entry)),
       );
       setComposerFocused(false);
     },
@@ -7052,19 +6341,17 @@ function Workspace({
   );
 
   /** The editor reports 0 as it unmounts, so closed tabs drop out on their own. */
-  const onFileErrorCountChange = useCallback(
-    (fileId: string, count: number) => {
-      setFileErrorCounts((prev) => {
-        if ((prev.get(fileId) ?? 0) === count) return prev;
-        const next = new Map(prev);
-        if (count > 0) next.set(fileId, count);
-        else next.delete(fileId);
-        return next;
-      });
-    },
-    [],
-  );
+  const onFileErrorCountChange = useCallback((fileId: string, count: number) => {
+    setFileErrorCounts((prev) => {
+      if ((prev.get(fileId) ?? 0) === count) return prev;
+      const next = new Map(prev);
+      if (count > 0) next.set(fileId, count);
+      else next.delete(fileId);
+      return next;
+    });
+  }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onSelectFileSurface = useCallback((paneId: string, fileId: string) => {
     closeMonoView();
     setTabs((prev) =>
@@ -7083,88 +6370,68 @@ function Workspace({
     setComposerFocused(false);
   }, []);
 
-  const onModelChange = useCallback(
-    (sessionId: string, harness: HarnessId, model: string) => {
-      const current = sessionsRef.current.find((s) => s.id === sessionId);
-      if (!current) return;
-      if (isPreparingHandoff(current)) return;
-      const resolved = resolveModel(harness, model);
-      saveRecentModelChoice(resolved.harness, resolved.id);
-      if (current.modelSettings) {
-        saveLastModelSettings(current.modelSettings, "fill");
-      }
-      const modelSettings = preferredModelSettings(
-        resolved,
-        current.modelSettings,
-      );
-      const plan = planComposerSwitch(current, harness);
-      const recoverLimit =
-        !current.busy &&
-        !!current.usageLimit &&
-        (current.harness !== harness || current.model !== resolved.id);
-      if (plan.kind === "empty") {
-        void forgetHarnessSession(plan.forget, sessionId);
-      }
-      setSessions((prev) =>
-        prev.map((s) => {
-          if (s.id !== sessionId) return s;
-          let next = withHarnessChoice(s, harness, resolved.id, modelSettings);
-          if (plan.kind === "arm") {
-            next = { ...next, pendingSwitch: plan.pending };
-          } else if (plan.kind === "revert") {
-            next = {
-              ...next,
-              pendingSwitch: undefined,
-              ...(plan.restoreProviderSessionId
-                ? { providerSessionId: plan.restoreProviderSessionId }
-                : { providerSessionId: undefined }),
-              ...(plan.restoreProviderAccountId
-                ? { providerAccountId: plan.restoreProviderAccountId }
-                : { providerAccountId: undefined }),
-            };
-          } else if (plan.kind === "empty") {
-            next = { ...next, pendingSwitch: undefined };
-          }
-          return recoverLimit
-            ? isMonoSession(sessionId)
-              ? resumeMonoUsageLimit(next)
-              : resumeUsageLimitedSession(next)
-            : next;
-        }),
-      );
-    },
-    [],
-  );
+  const onModelChange = useCallback((sessionId: string, harness: HarnessId, model: string) => {
+    const current = sessionsRef.current.find((s) => s.id === sessionId);
+    if (!current) return;
+    if (isPreparingHandoff(current)) return;
+    const resolved = resolveModel(harness, model);
+    saveRecentModelChoice(resolved.harness, resolved.id);
+    if (current.modelSettings) {
+      saveLastModelSettings(current.modelSettings, "fill");
+    }
+    const modelSettings = preferredModelSettings(resolved, current.modelSettings);
+    const plan = planComposerSwitch(current, harness);
+    const recoverLimit =
+      !current.busy &&
+      !!current.usageLimit &&
+      (current.harness !== harness || current.model !== resolved.id);
+    if (plan.kind === "empty") {
+      void forgetHarnessSession(plan.forget, sessionId);
+    }
+    setSessions((prev) =>
+      prev.map((s) => {
+        if (s.id !== sessionId) return s;
+        let next = withHarnessChoice(s, harness, resolved.id, modelSettings);
+        if (plan.kind === "arm") {
+          next = { ...next, pendingSwitch: plan.pending };
+        } else if (plan.kind === "revert") {
+          next = {
+            ...next,
+            pendingSwitch: undefined,
+            ...(plan.restoreProviderSessionId
+              ? { providerSessionId: plan.restoreProviderSessionId }
+              : { providerSessionId: undefined }),
+            ...(plan.restoreProviderAccountId
+              ? { providerAccountId: plan.restoreProviderAccountId }
+              : { providerAccountId: undefined }),
+          };
+        } else if (plan.kind === "empty") {
+          next = { ...next, pendingSwitch: undefined };
+        }
+        return recoverLimit
+          ? isMonoSession(sessionId)
+            ? resumeMonoUsageLimit(next)
+            : resumeUsageLimitedSession(next)
+          : next;
+      }),
+    );
+  }, []);
 
   const onModelSettingsChange = useCallback(
     (sessionId: string, modelSettings: Record<string, string>) => {
       saveLastModelSettings(modelSettings);
-      setSessions((prev) =>
-        prev.map((s) => (s.id === sessionId ? { ...s, modelSettings } : s)),
-      );
+      setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, modelSettings } : s)));
     },
     [],
   );
 
-  const onRuntimeModeChange = useCallback(
-    (sessionId: string, runtimeMode: RuntimeMode) => {
-      setSessions((prev) =>
-        prev.map((s) => (s.id === sessionId ? { ...s, runtimeMode } : s)),
-      );
-    },
-    [],
-  );
+  const onRuntimeModeChange = useCallback((sessionId: string, runtimeMode: RuntimeMode) => {
+    setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, runtimeMode } : s)));
+  }, []);
 
   const onSaveDraft = useCallback(
-    (
-      sessionId: string,
-      text: string,
-      attachments: Attachment[] = [],
-      appRequestId?: string,
-    ) => {
-      const current = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+    (sessionId: string, text: string, attachments: Attachment[] = [], appRequestId?: string) => {
+      const current = sessionsRef.current.find((session) => session.id === sessionId);
       if (current && remoteProjectFor(current.cwd))
         return !!remoteSessionActions(sessionId)?.saveDraft(text, attachments);
       if (
@@ -7213,9 +6480,7 @@ function Workspace({
 
   const onRemoveDraft = useCallback(
     (sessionId: string, draftBlockId: string) => {
-      const current = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const current = sessionsRef.current.find((session) => session.id === sessionId);
       if (!current) return false;
       const withoutDraft = removeSessionDraft(current, draftBlockId);
       if (!withoutDraft) return false;
@@ -7225,12 +6490,8 @@ function Workspace({
         lastPersisted.current.delete(sessionId);
         lastPersistedUserBlock.current.delete(sessionId);
         invalidateLoadedSession(sessionId);
-        setHistory((history) =>
-          history.filter((session) => session.id !== sessionId),
-        );
-        setStoredLinkedSessions((history) =>
-          history.filter((session) => session.id !== sessionId),
-        );
+        setHistory((history) => history.filter((session) => session.id !== sessionId));
+        setStoredLinkedSessions((history) => history.filter((session) => session.id !== sessionId));
         void discardDraftSessionRecord(sessionId).catch(() => undefined);
       }
 
@@ -7246,6 +6507,7 @@ function Workspace({
     [invalidateLoadedSession],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const submitSession = useCallback(
     (
       sessionId: string,
@@ -7253,15 +6515,9 @@ function Workspace({
       attachments: Attachment[] = [],
       options?: SubmitOptions,
     ): SubmissionAcceptance => {
-      const remote = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const remote = sessionsRef.current.find((session) => session.id === sessionId);
       if (remote && remoteProjectFor(remote.cwd))
-        return !!remoteSessionActions(sessionId)?.submit(
-          text,
-          attachments,
-          options,
-        );
+        return !!remoteSessionActions(sessionId)?.submit(text, attachments, options);
       if (editedResends.isActive(sessionId)) return false;
       // Output already received belongs before the submitted user message.
       // Flush before reading the session too, since pending errors can settle it.
@@ -7269,11 +6525,7 @@ function Workspace({
       const readOnlySubmit = options?.intent === "plan";
       const controlError =
         swarm.submissionError(sessionId, options?.managed, readOnlySubmit) ??
-        orchestrator.submissionError(
-          sessionId,
-          options?.managed,
-          readOnlySubmit,
-        );
+        orchestrator.submissionError(sessionId, options?.managed, readOnlySubmit);
       if (controlError) {
         enqueueHarnessEvent(sessionId, { type: "status", text: controlError });
         flushHarnessEvents();
@@ -7303,14 +6555,11 @@ function Workspace({
       )
         return false;
       const storedCurrent = sessionsRef.current.find((s) => s.id === sessionId);
-      if (options?.appRequestId && !options.followsUp && storedCurrent?.busy)
-        return false;
+      if (options?.appRequestId && !options.followsUp && storedCurrent?.busy) return false;
       if (
         options?.ciRepair &&
         storedCurrent &&
-        (storedCurrent.busy ||
-          storedCurrent.pendingSwitch ||
-          isPreparingHandoff(storedCurrent))
+        (storedCurrent.busy || storedCurrent.pendingSwitch || isPreparingHandoff(storedCurrent))
       )
         return false;
       if (
@@ -7323,19 +6572,14 @@ function Workspace({
         return false;
       const draftBlock = options?.draftBlockId
         ? storedCurrent.blocks.find(
-            (block) =>
-              block.id === options.draftBlockId &&
-              block.role === "user" &&
-              block.draft,
+            (block) => block.id === options.draftBlockId && block.role === "user" && block.draft,
           )
         : undefined;
       if (options?.draftBlockId && !draftBlock) return false;
       const draftCleared = draftBlock
         ? {
             ...storedCurrent,
-            blocks: storedCurrent.blocks.filter(
-              (block) => block.id !== draftBlock.id,
-            ),
+            blocks: storedCurrent.blocks.filter((block) => block.id !== draftBlock.id),
           }
         : storedCurrent;
       let current = options?.buildTarget
@@ -7355,13 +6599,8 @@ function Workspace({
         try {
           const run = orchestrator.forSession(sessionId);
           if (run && ["active", "paused"].includes(run.status))
-            throw new Error(
-              tNow("app.App.proposalStopRunFirst"),
-            );
-          if (swarm.forSession(sessionId))
-            throw new Error(
-              tNow("app.App.swarmStopRunFirst"),
-            );
+            throw new Error(tNow("app.App.proposalStopRunFirst"));
+          if (swarm.forSession(sessionId)) throw new Error(tNow("app.App.swarmStopRunFirst"));
         } catch (error) {
           enqueueHarnessEvent(sessionId, {
             type: "status",
@@ -7372,44 +6611,30 @@ function Workspace({
         }
       }
       const approvedPlan = options?.planBlockId
-        ? current.blocks.find(
-            (block) =>
-              block.id === options.planBlockId && block.role === "plan",
-          )
+        ? current.blocks.find((block) => block.id === options.planBlockId && block.role === "plan")
         : undefined;
       if (intent === "build" && !approvedPlan?.text.trim()) return false;
       if (options?.queuedMessageId) {
-        const mode =
-          options.followUpBehavior === "steer" ? "steer" : "dispatch";
+        const mode = options.followUpBehavior === "steer" ? "steer" : "dispatch";
         if (!queuedMessageForSubmit(current, options.queuedMessageId, mode)) {
           return false;
         }
       }
-      const noteCard =
-        options && "noteCard" in options ? options.noteCard : current.noteCard;
+      const noteCard = options && "noteCard" in options ? options.noteCard : current.noteCard;
       const handoffCard =
-        options && "handoffCard" in options
-          ? options.handoffCard
-          : current.handoffCard;
-      if (
-        !text.trim() &&
-        attachments.length === 0 &&
-        !noteCard &&
-        !handoffCard
-      ) {
+        options && "handoffCard" in options ? options.handoffCard : current.handoffCard;
+      if (!text.trim() && attachments.length === 0 && !noteCard && !handoffCard) {
         return false;
       }
       if (isPreparingHandoff(current)) return false;
       saveRecentModelChoice(current.harness, current.model);
       const initialWorkCwd = sessionWorkCwd(current);
-      const createDraftWorktree =
-        !current.worktreeCwd && current.workspaceMode === "worktree";
+      const createDraftWorktree = !current.worktreeCwd && current.workspaceMode === "worktree";
       const accountProvider = supportsProviderAccounts(current.harness)
         ? current.harness
         : undefined;
       const providerAccountId = accountProvider
-        ? (current.providerAccountId ??
-          selectedProviderAccountId(accountProvider, current.cwd))
+        ? (current.providerAccountId ?? selectedProviderAccountId(accountProvider, current.cwd))
         : undefined;
       if (
         accountProvider &&
@@ -7418,8 +6643,7 @@ function Workspace({
       ) {
         enqueueHarnessEvent(sessionId, {
           type: "session.error",
-          message:
-            tNow("app.App.removedProviderAccount"),
+          message: tNow("app.App.removedProviderAccount"),
         });
         flushHarnessEvents();
         return false;
@@ -7445,24 +6669,17 @@ function Workspace({
       const mono = isMonoSession(sessionId);
       const queuedMonoMessage =
         mono && options?.queuedMessageId
-          ? current.queuedMessages?.find(
-              (message) => message.id === options.queuedMessageId,
-            )
+          ? current.queuedMessages?.find((message) => message.id === options.queuedMessageId)
           : undefined;
       const operatorAccess =
-        operatorCommand.matched ||
-        mono ||
-        operatorEnabledInThread(current.blocks);
+        operatorCommand.matched || mono || operatorEnabledInThread(current.blocks);
       const monoFirstTurn =
-        mono &&
-        !current.blocks.some((block) => block.role === "user" && !block.draft);
+        mono && !current.blocks.some((block) => block.role === "user" && !block.draft);
       const promptText = operatorCommand.matched
-        ? operatorCommand.text.trim() ||
-          "Explain what you can do in Natsu with the app CLI."
+        ? operatorCommand.text.trim() || "Explain what you can do in Natsu with the app CLI."
         : submittedText;
       const rawCommand =
-        !operatorCommand.matched &&
-        isNativeCommandPrompt(submittedText, current.harness);
+        !operatorCommand.matched && isNativeCommandPrompt(submittedText, current.harness);
       const ciContext = options?.ciRepair?.prompt ?? options?.ciContext;
       const harnessText =
         options?.ciRepair?.prompt ??
@@ -7472,11 +6689,7 @@ function Workspace({
 
       // A Mono accepts consecutive messages before its provider is connected.
       // The pending head is delivered once ready; later messages cannot overtake it.
-      if (
-        mono &&
-        !options?.queuedMessageId &&
-        (current.busy || current.queuedMessages?.length)
-      ) {
+      if (mono && !options?.queuedMessageId && (current.busy || current.queuedMessages?.length)) {
         const next = sessionsRef.current.map((session) =>
           session.id === sessionId
             ? enqueueMonoMessage(
@@ -7525,13 +6738,10 @@ function Workspace({
         };
         return deliverQueuedFollowUp({
           message,
-          current: () =>
-            sessionsRef.current.find((session) => session.id === sessionId),
+          current: () => sessionsRef.current.find((session) => session.id === sessionId),
           isCurrentTurn: () => turnGen.current.get(sessionId) === gen,
           prepare: async () => {
-            const latest = sessionsRef.current.find(
-              (session) => session.id === sessionId,
-            );
+            const latest = sessionsRef.current.find((session) => session.id === sessionId);
             if (latest) await upsertSession(latest);
             return {
               attachments: await prepareAttachments(attachments),
@@ -7549,10 +6759,7 @@ function Workspace({
               cwd: initialWorkCwd,
               model: current.model,
               modelSettings: current.modelSettings,
-              text: inboxAskPrompt(
-                rawCommand ? undefined : current.inboxAsk,
-                prepared.text,
-              ),
+              text: inboxAskPrompt(rawCommand ? undefined : current.inboxAsk, prepared.text),
               attachments: prepared.attachments,
             }),
           delivered: () => {
@@ -7566,8 +6773,7 @@ function Workspace({
             );
             flushHarnessEvents();
           },
-          deferred: () =>
-            change((session) => ({ ...session, turnReady: false })),
+          deferred: () => change((session) => ({ ...session, turnReady: false })),
           failed: (error) =>
             change((session) => ({
               ...session,
@@ -7592,13 +6798,9 @@ function Workspace({
           flushHarnessEvents();
           return false;
         }
-        const steerable =
-          isLiveHarness(current.harness) && canSteerHarness(current.harness);
+        const steerable = isLiveHarness(current.harness) && canSteerHarness(current.harness);
         const followUpBehavior =
-          current.worktreePreparing ||
-          intent === "plan" ||
-          orchestrating ||
-          operatorCommand.matched
+          current.worktreePreparing || intent === "plan" || orchestrating || operatorCommand.matched
             ? "queue"
             : // The agent has yielded and only background work is left, which
               // may never end (a dev server). Queuing would park the message
@@ -7633,8 +6835,7 @@ function Workspace({
                         intent,
                       },
                     ],
-                    queueStatus:
-                      s.queueStatus === "paused" ? "paused" : "active",
+                    queueStatus: s.queueStatus === "paused" ? "paused" : "active",
                   }
                 : s,
             ),
@@ -7668,9 +6869,7 @@ function Workspace({
           }
           return appendSteerUser(next, submittedText, visible, {
             ...cards,
-            ...(options?.appRequestId
-              ? { appRequestId: options.appRequestId }
-              : {}),
+            ...(options?.appRequestId ? { appRequestId: options.appRequestId } : {}),
           });
         });
         sessionsRef.current = nextSessions;
@@ -7689,10 +6888,7 @@ function Workspace({
               cwd: initialWorkCwd,
               model: current.model,
               modelSettings: current.modelSettings,
-              text: inboxAskPrompt(
-                rawCommand ? undefined : current.inboxAsk,
-                prompt,
-              ),
+              text: inboxAskPrompt(rawCommand ? undefined : current.inboxAsk, prompt),
               attachments: prepared,
             });
           } catch (error: unknown) {
@@ -7710,11 +6906,7 @@ function Workspace({
         return true;
       }
 
-      if (
-        !options?.projectLocationReady &&
-        looksLikeProject(current.cwd) &&
-        !current.worktreeCwd
-      ) {
+      if (!options?.projectLocationReady && looksLikeProject(current.cwd) && !current.worktreeCwd) {
         const key = pathKey(current.cwd);
         let sync = projectLocationSyncs.current.get(key);
         if (!sync) {
@@ -7730,28 +6922,23 @@ function Workspace({
           sync,
           applyLocationChange: applyProjectLocationChange,
           submit: async () => {
-            const accepted = await submitAfterProjectSyncRef.current(
-              sessionId,
-              text,
-              attachments,
-              { ...options, projectLocationReady: true },
-            );
+            const accepted = await submitAfterProjectSyncRef.current(sessionId, text, attachments, {
+              ...options,
+              projectLocationReady: true,
+            });
             if (!accepted) {
               editedResend?.reject();
               options?.onSettled?.({
                 status: "failed",
                 text: "",
-                error:
-                  tNow("app.App.chatUnavailableBeforeSend"),
+                error: tNow("app.App.chatUnavailableBeforeSend"),
               });
             }
             return accepted;
           },
           onError: (error: unknown) => {
             const message =
-              error instanceof Error
-                ? error.message
-                : tNow("app.App.projectFolderOpenFailed");
+              error instanceof Error ? error.message : tNow("app.App.projectFolderOpenFailed");
             enqueueHarnessEvent(sessionId, {
               type: "session.error",
               message,
@@ -7771,22 +6958,14 @@ function Workspace({
       // once it fills most of the model's context window, this turn starts
       // a fresh one, briefed on where the conversation was.
       const monoRotationReason =
-        mono && !pendingSwitch && !editedResend
-          ? rotationReason(current)
-          : undefined;
+        mono && !pendingSwitch && !editedResend ? rotationReason(current) : undefined;
       const monoRotation = monoRotationReason
-        ? planRotation(
-            current.blocks,
-            loadMonoRotation(sessionId),
-            monoRotationReason,
-            Date.now(),
-          )
+        ? planRotation(current.blocks, loadMonoRotation(sessionId), monoRotationReason, Date.now())
         : undefined;
 
       const gen = (turnGen.current.get(sessionId) ?? 0) + 1;
       turnGen.current.set(sessionId, gen);
-      const proposalId =
-        orchestrating ? crypto.randomUUID() : undefined;
+      const proposalId = orchestrating ? crypto.randomUUID() : undefined;
       const proposalBase = {
         version: 1 as const,
         leadId: sessionId,
@@ -7820,16 +6999,10 @@ function Workspace({
             } satisfies OrchestrationProposal);
       const isFirstTurn = current.blocks.length === 0;
       const placeholderTitle =
-        canReplaceSessionTitle(
-          current.title,
-          current.harness,
-          HARNESS_LABEL[current.harness],
-        ) || !!draftBlock;
+        canReplaceSessionTitle(current.title, current.harness, HARNESS_LABEL[current.harness]) ||
+        !!draftBlock;
       const titleSeed =
-        isFirstTurn &&
-        !current.inboxCard &&
-        !current.noteCard &&
-        placeholderTitle
+        isFirstTurn && !current.inboxCard && !current.noteCard && placeholderTitle
           ? titleFromPrompt(
               operatorCommand.matched ? promptText : submittedText,
               current.harness,
@@ -7838,8 +7011,7 @@ function Workspace({
           : current.title;
       const visible = displayAttachments(attachments);
       const card =
-        options?.secondOpinion ??
-        (handoffCard ? handoffTurnCard(handoffCard) : undefined);
+        options?.secondOpinion ?? (handoffCard ? handoffTurnCard(handoffCard) : undefined);
       const visibleText = operatorCommand.matched
         ? promptText
         : card?.kind === "handoff"
@@ -7852,20 +7024,15 @@ function Workspace({
         ...(ciContext ? { ciContext } : {}),
         ...(operatorCommand.matched ? { natsu: true } : {}),
         ...(intent === "plan" || orchestrating ? { intent } : {}),
-        ...(options?.appRequestId
-          ? { appRequestId: options.appRequestId }
-          : {}),
+        ...(options?.appRequestId ? { appRequestId: options.appRequestId } : {}),
         // The orchestrator writes these turns, not the user; hide them.
-        ...(options?.managed || options?.monoSessionCompletion
-          ? { internal: true }
-          : {}),
+        ...(options?.managed || options?.monoSessionCompletion ? { internal: true } : {}),
         ...(options?.monoSessionCompletion
           ? { monoSessionCompletion: options.monoSessionCompletion }
           : {}),
       };
       const live = isLiveHarness(current.harness);
-      const queuedHandoff =
-        live && !pendingSwitch ? pendingHandoff(current) : null;
+      const queuedHandoff = live && !pendingSwitch ? pendingHandoff(current) : null;
 
       if (pendingSwitch && current.busy) {
         void cancelHarnessTurn(pendingSwitch.from, sessionId);
@@ -7879,9 +7046,7 @@ function Workspace({
             const draftRemoved = draftBlock
               ? {
                   ...s,
-                  blocks: s.blocks.filter(
-                    (block) => block.id !== draftBlock.id,
-                  ),
+                  blocks: s.blocks.filter((block) => block.id !== draftBlock.id),
                 }
               : s;
             const selected = options?.buildTarget
@@ -7892,15 +7057,10 @@ function Workspace({
               ...selected,
               providerAccountId,
               usageLimit: undefined,
-              worktreePreparing: createDraftWorktree
-                ? true
-                : selected.worktreePreparing,
-              inboxCard:
-                rawCommand || options?.ciRepair ? s.inboxCard : undefined,
-              noteCard:
-                rawCommand || options?.ciRepair ? s.noteCard : undefined,
-              handoffCard:
-                rawCommand || options?.ciRepair ? s.handoffCard : undefined,
+              worktreePreparing: createDraftWorktree ? true : selected.worktreePreparing,
+              inboxCard: rawCommand || options?.ciRepair ? s.inboxCard : undefined,
+              noteCard: rawCommand || options?.ciRepair ? s.noteCard : undefined,
+              handoffCard: rawCommand || options?.ciRepair ? s.handoffCard : undefined,
             };
             if (editedResend) {
               next = editedResend.replace(next);
@@ -7940,9 +7100,7 @@ function Workspace({
                           id: crypto.randomUUID(),
                           role: "user",
                           text: visibleText,
-                          ...(visible.length > 0
-                            ? { attachments: visible }
-                            : {}),
+                          ...(visible.length > 0 ? { attachments: visible } : {}),
                           ...cards,
                         } as Block,
                       ]),
@@ -7961,11 +7119,7 @@ function Workspace({
                 title: titled,
                 pendingSwitch: undefined,
               });
-              const prepared = appendPreparingHandoff(
-                sealed,
-                pendingSwitch.from,
-                next.harness,
-              );
+              const prepared = appendPreparingHandoff(sealed, pendingSwitch.from, next.harness);
               return queuedMonoMessage
                 ? acknowledgeMonoMessage(prepared, queuedMonoMessage, {
                     mode: "new-turn",
@@ -7976,22 +7130,13 @@ function Workspace({
                 : appendUser(prepared, visibleText, visible, cards);
             }
             return queuedMonoMessage
-              ? acknowledgeMonoMessage(
-                  { ...next, title: titled },
-                  queuedMonoMessage,
-                  {
-                    mode: "new-turn",
-                    text: visibleText,
-                    attachments: visible,
-                    cards,
-                  },
-                )
-              : appendUser(
-                  { ...next, title: titled },
-                  visibleText,
-                  visible,
+              ? acknowledgeMonoMessage({ ...next, title: titled }, queuedMonoMessage, {
+                  mode: "new-turn",
+                  text: visibleText,
+                  attachments: visible,
                   cards,
-                );
+                })
+              : appendUser({ ...next, title: titled }, visibleText, visible, cards);
           }),
         );
       };
@@ -8002,16 +7147,11 @@ function Workspace({
       const launchTitleGeneration = (workCwd: string) => {
         if (
           !live ||
-          !shouldGenerateSessionTitle(
-            isFirstTurn,
-            placeholderTitle,
-            options?.refreshTitle,
-          )
+          !shouldGenerateSessionTitle(isFirstTurn, placeholderTitle, options?.refreshTitle)
         ) {
           return;
         }
-        const titleMessage =
-          harnessText || attachments.map((file) => file.name).join(", ");
+        const titleMessage = harnessText || attachments.map((file) => file.name).join(", ");
         void generateHarnessTitle(current.harness, {
           sessionId,
           cwd: workCwd,
@@ -8019,11 +7159,7 @@ function Workspace({
           providerAccountId,
         })
           .then(async (generated) => {
-            if (
-              options?.refreshTitle &&
-              !isFirstTurn &&
-              turnGen.current.get(sessionId) !== gen
-            ) {
+            if (options?.refreshTitle && !isFirstTurn && turnGen.current.get(sessionId) !== gen) {
               return;
             }
             const linkedWorkItem = await resolveLinkedWorkItem(
@@ -8038,8 +7174,7 @@ function Workspace({
                 let next = s;
                 if (
                   generated &&
-                  (options?.refreshTitle ||
-                    canReplaceSessionTitle(s.title, s.harness, titleSeed))
+                  (options?.refreshTitle || canReplaceSessionTitle(s.title, s.harness, titleSeed))
                 ) {
                   next = {
                     ...next,
@@ -8112,8 +7247,7 @@ function Workspace({
           );
           workCwd = tree.path;
           workspacePins.current.set(sessionId, currentWorkspace(current.cwd));
-          if (proposalDraft)
-            proposalDraft = { ...proposalDraft, checkoutCwd: tree.path };
+          if (proposalDraft) proposalDraft = { ...proposalDraft, checkoutCwd: tree.path };
           setSessions((prev) =>
             prev.map((session) =>
               session.id === sessionId
@@ -8130,21 +7264,12 @@ function Workspace({
           );
           notifyReviewChanged(sessionId);
 
-          const branchMessage =
-            harnessText || attachments.map((file) => file.name).join(", ");
-          void generateHarnessBranchName(
-            pickTextHarness(current.harness),
-            workCwd,
-            branchMessage,
-          )
+          const branchMessage = harnessText || attachments.map((file) => file.name).join(", ");
+          void generateHarnessBranchName(pickTextHarness(current.harness), workCwd, branchMessage)
             .then(async (fragment) => {
               const branch = fragment ? namedWorktreeBranch(fragment) : null;
               if (!branch) return;
-              const renamed = await renameWorktreeBranch(
-                current.cwd,
-                tree.path,
-                branch,
-              );
+              const renamed = await renameWorktreeBranch(current.cwd, tree.path, branch);
               setSessions((prev) =>
                 prev.map((session) =>
                   session.id === sessionId &&
@@ -8194,10 +7319,7 @@ function Workspace({
           : queuedHandoff;
         if (pendingSwitch) {
           let agentText = "";
-          if (
-            shouldAskOutgoingAgent(current) &&
-            isLiveHarness(pendingSwitch.from)
-          ) {
+          if (shouldAskOutgoingAgent(current) && isLiveHarness(pendingSwitch.from)) {
             try {
               agentText = await requestOutgoingHandoff({
                 harness: pendingSwitch.from,
@@ -8244,9 +7366,7 @@ function Workspace({
               return null;
             }
             if (event.type === "plan") {
-              nativeProposalText = event.append
-                ? nativeProposalText + event.text
-                : event.text;
+              nativeProposalText = event.append ? nativeProposalText + event.text : event.text;
               return null;
             }
           }
@@ -8267,14 +7387,11 @@ function Workspace({
           swarm.observe(sessionId, event);
           if (options?.onSettled && event.type === "message.delta")
             controlText = (controlText + event.text).slice(-20_000);
-          if (options?.onSettled && event.type === "message.completed")
-            controlText += "\n";
-          if (event.type === "session.error")
-            controlOutcome.error = event.message;
+          if (options?.onSettled && event.type === "message.completed") controlText += "\n";
+          if (event.type === "session.error") controlOutcome.error = event.message;
           if (
             wrap &&
-            (event.type === "session.started" ||
-              event.type === "session.providerBound")
+            (event.type === "session.started" || event.type === "session.providerBound")
           ) {
             revealHandoff(wrap.text);
           }
@@ -8302,30 +7419,18 @@ function Workspace({
         const recoverEditedResend = () => {
           if (!editedResend || editedResend.isAccepted()) return;
           pendingEditedEvents.length = 0;
-          const previous = sessionsRef.current.find(
-            (session) => session.id === sessionId,
-          );
-          const recovered = previous
-            ? editedResend.recoverAfterFailure(previous)
-            : undefined;
+          const previous = sessionsRef.current.find((session) => session.id === sessionId);
+          const recovered = previous ? editedResend.recoverAfterFailure(previous) : undefined;
           flushSync(() => {
             setSessions((prev) =>
-              prev.map((session) =>
-                session.id === sessionId && recovered ? recovered : session,
-              ),
+              prev.map((session) => (session.id === sessionId && recovered ? recovered : session)),
             );
           });
         };
 
         const checkpointTurnId =
-          !current.inboxAsk &&
-          !orchestrator.forSession(sessionId) &&
-          !swarm.forSession(sessionId)
-            ? await beginSessionTurn(
-                sessionId,
-                workCwd,
-                sessionEditPaths(current.blocks),
-              )
+          !current.inboxAsk && !orchestrator.forSession(sessionId) && !swarm.forSession(sessionId)
+            ? await beginSessionTurn(sessionId, workCwd, sessionEditPaths(current.blocks))
             : undefined;
         if (turnGen.current.get(sessionId) !== gen) {
           if (checkpointTurnId) {
@@ -8356,9 +7461,7 @@ function Workspace({
             : intent === "plan" && !rawCommand
               ? planTurnPrompt(prompt)
               : prompt;
-          const earlier = queuedHandoff
-            ? userMessagesAfterHandoff(current)
-            : [];
+          const earlier = queuedHandoff ? userMessagesAfterHandoff(current) : [];
           if (editedResend && canRewindHarnessLastTurn(current.harness)) {
             try {
               await rewindHarnessLastTurn({
@@ -8376,9 +7479,7 @@ function Workspace({
                   operatorAccess ||
                   orchestrator.run(sessionId)?.status === "active" ||
                   swarm.leads(sessionId),
-                ...(editedProviderTurnId
-                  ? { providerTurnId: editedProviderTurnId }
-                  : {}),
+                ...(editedProviderTurnId ? { providerTurnId: editedProviderTurnId } : {}),
                 onEvent: (event) => {
                   if (turnGen.current.get(sessionId) !== gen) return;
                   enqueueHarnessEvent(sessionId, event);
@@ -8392,13 +7493,10 @@ function Workspace({
             editedResend.markProviderRewound();
             flushHarnessEvents();
             if (turnGen.current.get(sessionId) !== gen) {
-              const latest = sessionsRef.current.find(
-                (session) => session.id === sessionId,
-              );
+              const latest = sessionsRef.current.find((session) => session.id === sessionId);
               if (
                 !latest ||
-                (!latest.busy &&
-                  latest.providerSessionId === current.providerSessionId)
+                (!latest.busy && latest.providerSessionId === current.providerSessionId)
               ) {
                 await forgetHarnessSession(current.harness, sessionId);
                 if (latest) {
@@ -8441,20 +7539,23 @@ function Workspace({
               ...(editedResend ? { onAccepted: acceptEditedResend } : {}),
               onEvent: routeTurnEvent,
             });
-          let sendText = swarm.prompt(sessionId, orchestrator.prompt(
+          let sendText = swarm.prompt(
             sessionId,
-            inboxAskPrompt(
-              rawCommand ? undefined : current.inboxAsk,
-              wrap && !rawCommand
-                ? wrapHandoffPrompt(
-                    wrap.text,
-                    wrap.from,
-                    turnPrompt.trim() || CONTINUE_PROMPT,
-                    earlier,
-                  )
-                : turnPrompt,
+            orchestrator.prompt(
+              sessionId,
+              inboxAskPrompt(
+                rawCommand ? undefined : current.inboxAsk,
+                wrap && !rawCommand
+                  ? wrapHandoffPrompt(
+                      wrap.text,
+                      wrap.from,
+                      turnPrompt.trim() || CONTINUE_PROMPT,
+                      earlier,
+                    )
+                  : turnPrompt,
+              ),
             ),
-          ));
+          );
           if (monoRotation) {
             if (current.harness === "codex" && current.providerSessionId) {
               await migrateMonoCodexSession({
@@ -8495,11 +7596,7 @@ function Workspace({
                 .join("|")}:${MONO_PROMPT_VERSION}`,
             };
           const agentPlan = handedFiles
-            ? planAgentContext(
-                sessionId,
-                current.providerSessionId,
-                handedFiles,
-              )
+            ? planAgentContext(sessionId, current.providerSessionId, handedFiles)
             : undefined;
           const handAgent = agentPlan ? agentPlan.soul : monoFirstTurn;
           // What the app adds to the user's message rather than them.
@@ -8513,12 +7610,7 @@ function Workspace({
           if (habitPosts.length) {
             appContext.push(habitPostsContext(habitPosts));
           }
-          if (
-            agentFiles &&
-            agentLook &&
-            agentPlan &&
-            (agentPlan.soul || agentPlan.memory)
-          ) {
+          if (agentFiles && agentLook && agentPlan && (agentPlan.soul || agentPlan.memory)) {
             appContext.push(monoContext(agentLook, agentFiles, agentPlan));
           }
           if (operatorCommand.matched || handAgent) {
@@ -8530,14 +7622,13 @@ function Workspace({
           // A Mono reads who it is ahead of the message, so it never takes it
           // for something the user pasted. A command must stay first.
           if (mono && !rawCommand) sendText = monoTurn(sendText, appContext);
-          else if (appContext.length)
-            sendText += `\n\n${appContext.join("\n\n")}`;
+          else if (appContext.length) sendText += `\n\n${appContext.join("\n\n")}`;
           await sendTurn(sendText);
           if (agentFiles) {
             recordAgentContext(
               sessionId,
-              sessionsRef.current.find((session) => session.id === sessionId)
-                ?.providerSessionId ?? current.providerSessionId,
+              sessionsRef.current.find((session) => session.id === sessionId)?.providerSessionId ??
+                current.providerSessionId,
               handedFiles ?? agentFiles,
             );
           }
@@ -8551,10 +7642,7 @@ function Workspace({
                 nativeProposalText = "";
                 await sendTurn(repairPrompt, []);
                 if (providerFailureSeen)
-                  throw new Error(
-                    controlOutcome.error ??
-                      tNow("app.App.leadRepairFailed"),
-                  );
+                  throw new Error(controlOutcome.error ?? tNow("app.App.leadRepairFailed"));
                 return nativeProposalText || proposalText;
               },
               () =>
@@ -8569,9 +7657,7 @@ function Workspace({
             // recap with every later turn.
             sessionsRef.current = sessionsRef.current.map((s) => {
               if (s.id !== sessionId) return s;
-              const ready = isPreparingHandoff(s)
-                ? completeHandoff(s, wrap.text)
-                : s;
+              const ready = isPreparingHandoff(s) ? completeHandoff(s, wrap.text) : s;
               // A command owns its arguments; deliver the recap with the next chat prompt.
               return rawCommand ? ready : consumeHandoff(ready);
             });
@@ -8598,108 +7684,97 @@ function Workspace({
           // A failed provider can leave its process writing after the event
           // stream ends. Stop it before recording the final workspace state.
           if (providerFailureSeen && turnGen.current.get(sessionId) === gen) {
-            await stopHarnessSession(current.harness, sessionId).catch(
-              () => undefined,
-            );
+            await stopHarnessSession(current.harness, sessionId).catch(() => undefined);
           }
           if (checkpointTurnId) {
             await finishSessionTurn(sessionId, workCwd, {
               turnId: checkpointTurnId,
             });
           }
-          if (turnGen.current.get(sessionId) !== gen) return;
-          flushHarnessEvents();
-          controlOutcome = {
-            status:
-              providerFailureSeen ||
-              isProviderFailureText(controlText) ||
-              !buildSucceeded
-                ? "failed"
-                : "completed",
-            text: controlText.trim(),
-            ...(providerFailureSeen ? { error: controlOutcome.error } : {}),
-          };
-          await flushSessionCheckpoint(sessionId);
-          setSessions((prev) =>
-            prev.map((s) => {
-              if (s.id !== sessionId) return s;
-              const stopped = stopStreaming(s);
-              const providerFailed =
-                providerFailureSeen ||
-                isProviderFailureText(lastAssistantTextInTurn(stopped));
-              const finalized =
-                proposalDraft && proposalId
-                  ? withTeamProposal(
-                      stopped,
-                      proposalId,
-                      completedProposal && !providerFailed && buildSucceeded
-                        ? completedProposal
-                        : completeTeamProposal(
-                            proposalDraft,
-                            nativeProposalText || proposalText,
-                            providerFailed || !buildSucceeded
-                              ? (controlOutcome.error ??
-                                  tNow("app.App.leadPlanningFailed"))
-                              : undefined,
-                          ),
+          if (turnGen.current.get(sessionId) === gen) {
+            flushHarnessEvents();
+            controlOutcome = {
+              status:
+                providerFailureSeen || isProviderFailureText(controlText) || !buildSucceeded
+                  ? "failed"
+                  : "completed",
+              text: controlText.trim(),
+              ...(providerFailureSeen ? { error: controlOutcome.error } : {}),
+            };
+            await flushSessionCheckpoint(sessionId);
+            setSessions((prev) =>
+              prev.map((s) => {
+                if (s.id !== sessionId) return s;
+                const stopped = stopStreaming(s);
+                const providerFailed =
+                  providerFailureSeen || isProviderFailureText(lastAssistantTextInTurn(stopped));
+                const finalized =
+                  proposalDraft && proposalId
+                    ? withTeamProposal(
+                        stopped,
+                        proposalId,
+                        completedProposal && !providerFailed && buildSucceeded
+                          ? completedProposal
+                          : completeTeamProposal(
+                              proposalDraft,
+                              nativeProposalText || proposalText,
+                              providerFailed || !buildSucceeded
+                                ? (controlOutcome.error ?? tNow("app.App.leadPlanningFailed"))
+                                : undefined,
+                            ),
+                      )
+                    : intent === "plan" && !nativePlanSeen && !providerFailed
+                      ? promoteLastAssistantToPlan(stopped, planEventKey)
+                      : stopped;
+                return approvedPlan && intent === "build"
+                  ? withPlanStatus(
+                      finalized,
+                      approvedPlan.id,
+                      buildSucceeded && !providerFailed ? "built" : "ready",
                     )
-                  : intent === "plan" && !nativePlanSeen && !providerFailed
-                    ? promoteLastAssistantToPlan(stopped, planEventKey)
-                    : stopped;
-              return approvedPlan && intent === "build"
-                ? withPlanStatus(
-                    finalized,
-                    approvedPlan.id,
-                    buildSucceeded && !providerFailed ? "built" : "ready",
-                  )
-                : finalized;
-            }),
-          );
-          // A worktree removed outside the app fails every turn. Detach the
-          // session as an in-app removal would, so it can pick a new checkout.
-          const worktreePath = current.worktreeCwd;
-          if (providerFailureSeen && worktreePath) {
-            void worktreeDeletedExternally(worktreePath)
-              .then((deleted) => {
-                if (!deleted || switchingWorktrees.current.has(sessionId))
-                  return;
-                // Through the ref too, or a pending event flush puts it back.
-                sessionsRef.current = sessionsRef.current.map((s) =>
-                  s.id === sessionId &&
-                  !s.busy &&
-                  !s.worktreeRemoved &&
-                  s.worktreeCwd === worktreePath
-                    ? detachSessionWorktree(s, s.cwd, worktreePath)
-                    : s,
-                );
-                setSessions(sessionsRef.current);
-              })
-              .catch(() => undefined);
-          }
-          // Next tick: the flush above has rendered by then, so the banner
-          // quotes the reply's final text rather than the previous batch.
-          window.setTimeout(() => {
-            const finished = sessionsRef.current.find(
-              (s) => s.id === sessionId,
+                  : finalized;
+              }),
             );
-            const visible = sessionId === activeSessionIdRef.current;
-            // A habit's hidden run speaks through its Mono's chat instead.
-            if (finished && !isHabitRun(sessionId))
-              void announceSessionFinished(finished, visible);
-          }, 0);
-          if (proposalId && proposalDraft && isSwarmProposal(proposalDraft)) {
-            const blockId = proposalId;
-            // After the finished card has rendered into sessionsRef.
-            window.setTimeout(
-              () => autoStartSwarm.current(sessionId, blockId),
-              0,
-            );
+            // A worktree removed outside the app fails every turn. Detach the
+            // session as an in-app removal would, so it can pick a new checkout.
+            const worktreePath = current.worktreeCwd;
+            if (providerFailureSeen && worktreePath) {
+              void worktreeDeletedExternally(worktreePath)
+                .then((deleted) => {
+                  if (!deleted || switchingWorktrees.current.has(sessionId)) return;
+                  // Through the ref too, or a pending event flush puts it back.
+                  sessionsRef.current = sessionsRef.current.map((s) =>
+                    s.id === sessionId &&
+                    !s.busy &&
+                    !s.worktreeRemoved &&
+                    s.worktreeCwd === worktreePath
+                      ? detachSessionWorktree(s, s.cwd, worktreePath)
+                      : s,
+                  );
+                  setSessions(sessionsRef.current);
+                })
+                .catch(() => undefined);
+            }
+            // Next tick: the flush above has rendered by then, so the banner
+            // quotes the reply's final text rather than the previous batch.
+            window.setTimeout(() => {
+              const finished = sessionsRef.current.find((s) => s.id === sessionId);
+              const visible = sessionId === activeSessionIdRef.current;
+              // A habit's hidden run speaks through its Mono's chat instead.
+              if (finished && !isHabitRun(sessionId))
+                void announceSessionFinished(finished, visible);
+            }, 0);
+            if (proposalId && proposalDraft && isSwarmProposal(proposalDraft)) {
+              const blockId = proposalId;
+              // After the finished card has rendered into sessionsRef.
+              window.setTimeout(() => autoStartSwarm.current(sessionId, blockId), 0);
+            }
+            notifyReviewChanged(sessionId);
+            notifyGitChanged();
+            nudgeWorkspace(workCwd);
+            nudgeWatchedFiles();
+            window.setTimeout(() => nudgeWatchedFiles(), 150);
           }
-          notifyReviewChanged(sessionId);
-          notifyGitChanged();
-          nudgeWorkspace(workCwd);
-          nudgeWatchedFiles();
-          window.setTimeout(() => nudgeWatchedFiles(), 150);
         }
       })()
         .catch((error: unknown) => {
@@ -8725,11 +7800,7 @@ function Workspace({
                   ? withTeamProposal(
                       stopped,
                       proposalId,
-                      completeTeamProposal(
-                        proposalDraft,
-                        "",
-                        controlOutcome.error,
-                      ),
+                      completeTeamProposal(proposalDraft, "", controlOutcome.error),
                     )
                   : stopped;
               }),
@@ -8757,6 +7828,7 @@ function Workspace({
   submitAfterProjectSyncRef.current = submitSession;
   // Interactive callers use the immediate result to clear their composer. The
   // queued-launch receiver uses submitSession to await the actual acceptance.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onSubmit = useCallback(
     (...args: Parameters<Submit>): boolean => {
       // Reject before async preparation can make the composer clear its draft.
@@ -8772,11 +7844,7 @@ function Workspace({
 
   // onApproval is created once; it reaches the current helper through this.
   const decideMonoBlockRef = useRef<
-    (
-      monoId: string,
-      blockId: string,
-      decided: "allow" | "deny" | "cancelled",
-    ) => void
+    (monoId: string, blockId: string, decided: "allow" | "deny" | "cancelled") => void
   >(() => {});
   /** Adds a block to a Mono's chat outside any turn, once no reply is streaming. */
   const appendToMono = (
@@ -8788,10 +7856,7 @@ function Workspace({
     const mono = sessionsRef.current.find((session) => session.id === monoId);
     if (!mono) return;
     if (mono.busy && attempt < 120) {
-      window.setTimeout(
-        () => appendToMono(monoId, block, then, attempt + 1),
-        5_000,
-      );
+      window.setTimeout(() => appendToMono(monoId, block, then, attempt + 1), 5_000);
       return;
     }
     const next: Session = { ...mono, blocks: [...mono.blocks, block] };
@@ -8820,9 +7885,7 @@ function Workspace({
         : session;
     sessionsRef.current = sessionsRef.current.map(decide);
     setSessions(sessionsRef.current);
-    persistSession(
-      sessionsRef.current.find((session) => session.id === monoId),
-    );
+    persistSession(sessionsRef.current.find((session) => session.id === monoId));
   };
   decideMonoBlockRef.current = decideMonoBlock;
 
@@ -8845,14 +7908,10 @@ function Workspace({
       const open = await stopSessionForRemoval(id);
       if (open)
         await Promise.all(
-          sessionChildHarnesses(open).map((harness) =>
-            forgetHarnessSession(harness, id),
-          ),
+          sessionChildHarnesses(open).map((harness) => forgetHarnessSession(harness, id)),
         );
       await deleteSession(id, []);
-      sessionsRef.current = sessionsRef.current.filter(
-        (session) => session.id !== id,
-      );
+      sessionsRef.current = sessionsRef.current.filter((session) => session.id !== id);
       setSessions(sessionsRef.current);
     },
     post: (monoId, habit, text, name, artifacts, launches) =>
@@ -8903,6 +7962,7 @@ function Workspace({
   const automationRecoveryRef = useRef<Promise<void> | null>(null);
   const automationRecoveryCutoffRef = useRef(Date.now());
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const launchAutomation = useCallback(
     async (
       automation: Automation,
@@ -8920,8 +7980,7 @@ function Workspace({
       };
       try {
         const eventRun = run.trigger === "event";
-        const linkedWorkItem =
-          sourceWorkItem ?? linkedWorkItemFromAutomationEvent(run);
+        const linkedWorkItem = sourceWorkItem ?? linkedWorkItemFromAutomationEvent(run);
         let session =
           automation.reuseSession && automation.lastSessionId
             ? sessionsRef.current.find(
@@ -8936,8 +7995,7 @@ function Workspace({
                       !entry.worktreeCwd &&
                       pathKey(entry.cwd) === pathKey(automation.cwd)
                     : automation.workspaceMode === "existing"
-                      ? pathKey(sessionWorkCwd(entry)) ===
-                        pathKey(automation.worktreeCwd ?? "")
+                      ? pathKey(sessionWorkCwd(entry)) === pathKey(automation.worktreeCwd ?? "")
                       : false),
               )
             : undefined;
@@ -8958,8 +8016,7 @@ function Workspace({
             ...(linkedWorkItem ? { linkedWorkItem } : {}),
             ...(automation.workspaceMode === "worktree"
               ? { workspaceMode: "worktree" as const, worktreeBase: "HEAD" }
-              : automation.workspaceMode === "existing" &&
-                  automation.worktreeCwd
+              : automation.workspaceMode === "existing" && automation.worktreeCwd
                 ? { worktreeCwd: automation.worktreeCwd }
                 : {}),
           };
@@ -8998,11 +8055,10 @@ function Workspace({
         if (automation.sessionFolderId && looksLikeProject(automation.cwd)) {
           saveSessionFolders(
             automation.cwd,
-            placeSessionInFolder(
-              loadSessionFolders(automation.cwd),
-              session.id,
-              { kind: "existing", folderId: automation.sessionFolderId },
-            ),
+            placeSessionInFolder(loadSessionFolders(automation.cwd), session.id, {
+              kind: "existing",
+              folderId: automation.sessionFolderId,
+            }),
           );
         }
 
@@ -9026,8 +8082,7 @@ function Workspace({
               refreshTitle: eventRun,
               onSettled,
             }),
-          rejectionMessage:
-            tNow("app.App.selectedSessionRunFailed"),
+          rejectionMessage: tNow("app.App.selectedSessionRunFailed"),
           onSettled: (outcome) => {
             const status =
               outcome.status === "completed"
@@ -9061,20 +8116,13 @@ function Workspace({
       message: QueuedMessage,
       current: () => QueuedMessage | undefined = () => message,
     ) => {
-      if (!isMonoSession(monoId) || removingSessionIds.current.has(monoId))
-        return;
-      if (
-        !(await ensureOpenSession(monoId)) ||
-        removingSessionIds.current.has(monoId)
-      )
-        return;
+      if (!isMonoSession(monoId) || removingSessionIds.current.has(monoId)) return;
+      if (!(await ensureOpenSession(monoId)) || removingSessionIds.current.has(monoId)) return;
       setSessions((previous) => {
         const latest = current();
         return latest
           ? previous.map((session) =>
-              session.id === monoId
-                ? enqueueMonoSessionCompletion(session, latest)
-                : session,
+              session.id === monoId ? enqueueMonoSessionCompletion(session, latest) : session,
             )
           : previous;
       });
@@ -9083,13 +8131,10 @@ function Workspace({
   );
   const queueMonoSessionCompletionRef = useRef(queueMonoSessionCompletion);
   queueMonoSessionCompletionRef.current = queueMonoSessionCompletion;
-  const monoCompletionBatches = useRef<MonoSessionCompletionBatches | null>(
-    null,
-  );
+  const monoCompletionBatches = useRef<MonoSessionCompletionBatches | null>(null);
   if (!monoCompletionBatches.current) {
-    monoCompletionBatches.current = new MonoSessionCompletionBatches(
-      (monoId, message, current) =>
-        queueMonoSessionCompletionRef.current(monoId, message, current),
+    monoCompletionBatches.current = new MonoSessionCompletionBatches((monoId, message, current) =>
+      queueMonoSessionCompletionRef.current(monoId, message, current),
     );
   }
   useEffect(() => {
@@ -9099,6 +8144,7 @@ function Workspace({
     });
   }, [sessions]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const launchQuickSession = useCallback(
     (
       launch: QuickLaunch,
@@ -9126,9 +8172,7 @@ function Workspace({
               leafIds(entry.layout).includes(target.besideSessionId),
             );
             if (!anchor || !sameProjectPath(anchor.cwd, cwd) || !tab)
-              throw new Error(
-                "The target session must be open in this project",
-              );
+              throw new Error("The target session must be open in this project");
             const nextTabs = tabsRef.current.map((entry) =>
               entry.id === tab.id
                 ? {
@@ -9201,13 +8245,19 @@ function Workspace({
       )
         throw new Error("Enter a message under 100,000 characters");
       if (method === "session.start") {
-        const paths = [...loadRecents().map((project) => project.path), ...loadPinnedProjects(), ...listMonos().flatMap((mono) => mono.projects)];
+        const paths = [
+          ...loadRecents().map((project) => project.path),
+          ...loadPinnedProjects(),
+          ...listMonos().flatMap((mono) => mono.projects),
+        ];
         const cwd = paths.find((path) => mobileProjectId(path) === params.projectId);
         if (!cwd) throw new Error("Project is no longer available");
         const id = String(params.sessionId ?? "");
         if (!id) throw new Error("Missing mobile session ID");
-        const existing = sessionsRef.current.find(current => current.id === id) ?? await getSession(id);
-        if (existing?.blocks.some(block => block.appRequestId === commandId)) return { sessionId: id };
+        const existing =
+          sessionsRef.current.find((current) => current.id === id) ?? (await getSession(id));
+        if (existing?.blocks.some((block) => block.appRequestId === commandId))
+          return { sessionId: id };
         // Staged before the session exists, so a bad file leaves nothing behind.
         const attachments = await mobileAttachments(params.attachments);
         const session = existing ?? {
@@ -9217,16 +8267,21 @@ function Workspace({
         // A placeholder title, so the first send seeds and generates one as the composer does.
         session.id = id;
         if (!existing) session.title = HARNESS_LABEL[session.harness];
-        if (!sessionsRef.current.some(current => current.id === id))
+        if (!sessionsRef.current.some((current) => current.id === id))
           updateSessionState(sessionsRef, setSessions, (current) => [...current, session]);
         if (!submitSessionRef.current(session.id, text, attachments, { appRequestId: commandId }))
           throw new Error("Desktop could not start this session");
-        await upsertSession(sessionsRef.current.find((current) => current.id === session.id) ?? session);
+        await upsertSession(
+          sessionsRef.current.find((current) => current.id === session.id) ?? session,
+        );
         return { sessionId: session.id };
       }
       const conversationId = String(params.conversationId ?? "");
-      const mono = conversationId.startsWith("mono:") ? findMono(conversationId.slice(5)) : undefined;
-      if (conversationId.startsWith("mono:") && !mono) throw new Error("Mono is no longer available");
+      const mono = conversationId.startsWith("mono:")
+        ? findMono(conversationId.slice(5))
+        : undefined;
+      if (conversationId.startsWith("mono:") && !mono)
+        throw new Error("Mono is no longer available");
       if (method === "session.rename") {
         // As the sidebar's rename, which also renames a session that isn't open.
         const title = typeof params.title === "string" ? params.title.trim() : "";
@@ -9240,20 +8295,28 @@ function Workspace({
         const mode = method === "session.archive" ? "archive" : "delete";
         const verb = mode === "archive" ? "archived" : "deleted";
         const target = mono ? undefined : await ensureOpenSessionRef.current(conversationId);
-        if (!target || target.orchestrationLeadId || isMonoSession(target.id) || isHabitRun(target.id))
+        if (
+          !target ||
+          target.orchestrationLeadId ||
+          isMonoSession(target.id) ||
+          isHabitRun(target.id)
+        )
           throw new Error(`This session can't be ${verb} from the phone`);
         if (!(await onRemoveHistorySession(target.id, mode, true, "cli")))
           throw new Error(`Session could not be ${verb}; another session operation is in progress`);
         return { sessionId: target.id };
       }
-      const monoSession = mono ? await ensureMonoSession(mono.id, {
-        home: homeDir,
-        load: ensureOpenSessionRef.current,
-        create: (path) => newDefaultSession(path),
-        add: (created) => updateSessionState(sessionsRef, setSessions, (current) => [...current, created]),
-      }) : undefined;
+      const monoSession = mono
+        ? await ensureMonoSession(mono.id, {
+            home: homeDir,
+            load: ensureOpenSessionRef.current,
+            create: (path) => newDefaultSession(path),
+            add: (created) =>
+              updateSessionState(sessionsRef, setSessions, (current) => [...current, created]),
+          })
+        : undefined;
       const sessionId = monoSession?.id ?? conversationId;
-      const session = monoSession ?? await ensureOpenSessionRef.current(sessionId);
+      const session = monoSession ?? (await ensureOpenSessionRef.current(sessionId));
       if (!session) throw new Error("Session is no longer available");
       if (method === "session.resumeUsage" || method === "session.resumeUsageAtReset") {
         await recoverMobileUsage({
@@ -9275,10 +8338,17 @@ function Workspace({
         // The phone's model sheet, through the same paths as the composer's
         // pickers, so a provider switch hands off on the next send as here.
         const choice = mobileChoice(params);
-        if (choice.harness && choice.model && (choice.harness !== session.harness || choice.model !== session.model))
+        if (
+          choice.harness &&
+          choice.model &&
+          (choice.harness !== session.harness || choice.model !== session.model)
+        )
           onModelChange(session.id, choice.harness, choice.model);
         if (choice.modelSettings) {
-          const resolved = resolveModel(choice.harness ?? session.harness, choice.model ?? session.model);
+          const resolved = resolveModel(
+            choice.harness ?? session.harness,
+            choice.model ?? session.model,
+          );
           onModelSettingsChange(session.id, mergeModelSettings(resolved, choice.modelSettings));
         }
         if (choice.runtimeMode) onRuntimeModeChange(session.id, choice.runtimeMode);
@@ -9312,23 +8382,28 @@ function Workspace({
         return { sessionId: session.id };
       const attachments = await mobileAttachments(params.attachments);
       // Mid-turn it steers or queues, as a message typed in the composer would.
-      if (!submitSessionRef.current(session.id, text, attachments, { appRequestId: commandId, followsUp: true }))
-        throw new Error("Desktop could not accept the message. Wait for the current turn to finish and try again.");
-      await upsertSession(sessionsRef.current.find(current => current.id === session.id) ?? session);
+      if (
+        !submitSessionRef.current(session.id, text, attachments, {
+          appRequestId: commandId,
+          followsUp: true,
+        })
+      )
+        throw new Error(
+          "Desktop could not accept the message. Wait for the current turn to finish and try again.",
+        );
+      await upsertSession(
+        sessionsRef.current.find((current) => current.id === session.id) ?? session,
+      );
       return { sessionId: session.id };
     },
   });
 
-  const appReceipts = useRef(
-    new Map<string, { signature: string; promise: Promise<unknown> }>(),
-  );
+  const appReceipts = useRef(new Map<string, { signature: string; promise: Promise<unknown> }>());
 
   const ensureAutomationRecovery = useCallback(() => {
     if (!automationRecoveryRef.current) {
       const recovery = (async () => {
-        const pending = await recoverAutomationRuns(
-          automationRecoveryCutoffRef.current,
-        );
+        const pending = await recoverAutomationRuns(automationRecoveryCutoffRef.current);
         for (const item of pending) {
           await launchAutomation(
             item.automation,
@@ -9357,9 +8432,7 @@ function Workspace({
         const due = await claimDueAutomations();
         for (const item of due) {
           if (disposed) break;
-          void launchAutomation(item.automation, item.run).catch(
-            () => undefined,
-          );
+          void launchAutomation(item.automation, item.run).catch(() => undefined);
         }
       } catch {
         // Scheduling retries on the next tick; individual claimed runs record
@@ -9401,48 +8474,43 @@ function Workspace({
     [ensureAutomationRecovery, launchAutomation],
   );
 
-  const onUpdatePlan = useCallback(
-    (sessionId: string, blockId: string, text: string) => {
-      setSessions((prev) =>
-        prev.map((session) => {
-          if (remoteProjectFor(session.cwd)) return session;
-          if (session.id !== sessionId || session.busy) return session;
-          return {
-            ...session,
-            blocks: session.blocks.map((block) => {
-              if (
-                block.id !== blockId ||
-                block.role !== "plan" ||
-                block.plan?.status === "streaming" ||
-                block.plan?.status === "building" ||
-                block.plan?.status === "built"
-              ) {
-                return block;
-              }
-              const originalText = block.plan?.originalText ?? block.text;
-              return {
-                ...block,
-                text,
-                plan: {
-                  ...(block.plan ?? { status: "ready" as const }),
-                  status: "ready" as const,
-                  originalText,
-                  edited: text !== originalText,
-                },
-              };
-            }),
-          };
-        }),
-      );
-    },
-    [],
-  );
+  const onUpdatePlan = useCallback((sessionId: string, blockId: string, text: string) => {
+    setSessions((prev) =>
+      prev.map((session) => {
+        if (remoteProjectFor(session.cwd)) return session;
+        if (session.id !== sessionId || session.busy) return session;
+        return {
+          ...session,
+          blocks: session.blocks.map((block) => {
+            if (
+              block.id !== blockId ||
+              block.role !== "plan" ||
+              block.plan?.status === "streaming" ||
+              block.plan?.status === "building" ||
+              block.plan?.status === "built"
+            ) {
+              return block;
+            }
+            const originalText = block.plan?.originalText ?? block.text;
+            return {
+              ...block,
+              text,
+              plan: {
+                ...(block.plan ?? { status: "ready" as const }),
+                status: "ready" as const,
+                originalText,
+                edited: text !== originalText,
+              },
+            };
+          }),
+        };
+      }),
+    );
+  }, []);
 
   const onBuildPlan = useCallback(
     (sessionId: string, blockId: string, target?: PlanBuildTarget) => {
-      const session = sessionsRef.current.find(
-        (entry) => entry.id === sessionId,
-      );
+      const session = sessionsRef.current.find((entry) => entry.id === sessionId);
       if (session && remoteProjectFor(session.cwd)) {
         buildRemotePlan(sessionId, blockId, target);
         return;
@@ -9483,9 +8551,7 @@ function Workspace({
       if (!session.busy && session.queueStatus === "resuming") {
         setSessions((prev) =>
           prev.map((entry) =>
-            entry.id === session.id
-              ? { ...entry, queueStatus: "active" }
-              : entry,
+            entry.id === session.id ? { ...entry, queueStatus: "active" } : entry,
           ),
         );
         continue;
@@ -9510,9 +8576,7 @@ function Workspace({
       timers.push(
         window.setTimeout(async () => {
           scheduled.delete(session.id);
-          const latest = sessionsRef.current.find(
-            (entry) => entry.id === session.id,
-          );
+          const latest = sessionsRef.current.find((entry) => entry.id === session.id);
           const head = latest?.queuedMessages?.[0];
           if (
             !latest ||
@@ -9533,40 +8597,29 @@ function Workspace({
           if (steering)
             setSessions((prev) =>
               prev.map((entry) =>
-                entry.id === session.id
-                  ? { ...entry, sendingQueuedMessageId: head.id }
-                  : entry,
+                entry.id === session.id ? { ...entry, sendingQueuedMessageId: head.id } : entry,
               ),
             );
           try {
-            const accepted = await submitSession(
-              session.id,
-              head.text,
-              head.attachments,
-              {
-                queuedMessageId: head.id,
-                followUpBehavior: steering ? "steer" : undefined,
-                noteCard: head.noteCard,
-                handoffCard: head.handoffCard,
-                intent: head.intent,
-                ...(head.monoSessionCompletion
-                  ? {
-                      monoSessionCompletion: head.monoSessionCompletion,
-                      appRequestId: head.id,
-                    }
-                  : {}),
-              },
-            );
+            const accepted = await submitSession(session.id, head.text, head.attachments, {
+              queuedMessageId: head.id,
+              followUpBehavior: steering ? "steer" : undefined,
+              noteCard: head.noteCard,
+              handoffCard: head.handoffCard,
+              intent: head.intent,
+              ...(head.monoSessionCompletion
+                ? {
+                    monoSessionCompletion: head.monoSessionCompletion,
+                    appRequestId: head.id,
+                  }
+                : {}),
+            });
             // A preflight rejection must not repeatedly retry or hide the message.
             if (!accepted && monoForSession(session.id)) {
-              const current = sessionsRef.current.find(
-                (entry) => entry.id === session.id,
-              );
+              const current = sessionsRef.current.find((entry) => entry.id === session.id);
               if (
                 current &&
-                (steering
-                  ? canSteerQueuedHead(current)
-                  : canDispatchQueuedHead(current)) &&
+                (steering ? canSteerQueuedHead(current) : canDispatchQueuedHead(current)) &&
                 current.queuedMessages?.[0] === head
               ) {
                 setSessions((prev) =>
@@ -9575,15 +8628,13 @@ function Workspace({
                       ? {
                           ...entry,
                           queueStatus: "paused",
-                          queuedMessages: entry.queuedMessages?.map(
-                            (message) =>
-                              message.id === head.id
-                                ? {
-                                    ...message,
-                                    error:
-                                      tNow("app.App.deliveryUnavailable"),
-                                  }
-                                : message,
+                          queuedMessages: entry.queuedMessages?.map((message) =>
+                            message.id === head.id
+                              ? {
+                                  ...message,
+                                  error: tNow("app.App.deliveryUnavailable"),
+                                }
+                              : message,
                           ),
                         }
                       : entry,
@@ -9591,8 +8642,7 @@ function Workspace({
                 );
               }
             }
-            if (accepted || steering)
-              setQueueDispatchVersion((value) => value + 1);
+            if (accepted || steering) setQueueDispatchVersion((value) => value + 1);
           } catch (error) {
             setSessions((prev) =>
               prev.map((entry) =>
@@ -9604,10 +8654,7 @@ function Workspace({
                         message.id === head.id
                           ? {
                               ...message,
-                              error:
-                                error instanceof Error
-                                  ? error.message
-                                  : String(error),
+                              error: error instanceof Error ? error.message : String(error),
                             }
                           : message,
                       ),
@@ -9620,9 +8667,7 @@ function Workspace({
             if (steering)
               setSessions((prev) =>
                 prev.map((entry) =>
-                  entry.id === session.id
-                    ? { ...entry, sendingQueuedMessageId: undefined }
-                    : entry,
+                  entry.id === session.id ? { ...entry, sendingQueuedMessageId: undefined } : entry,
                 ),
               );
           }
@@ -9635,61 +8680,42 @@ function Workspace({
     };
   }, [submitSession, sessions, queueDispatchVersion]);
 
-  const onDeleteQueuedMessage = useCallback(
-    (sessionId: string, messageId: string) => {
-      setSessions((prev) =>
-        prev.map((session) =>
-          session.id === sessionId
-            ? dequeueQueuedMessage(session, messageId)
-            : session,
-        ),
-      );
-    },
-    [],
-  );
+  const onDeleteQueuedMessage = useCallback((sessionId: string, messageId: string) => {
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === sessionId ? dequeueQueuedMessage(session, messageId) : session,
+      ),
+    );
+  }, []);
 
-  const onQueuedMessageEditingChange = useCallback(
-    (sessionId: string, messageId?: string) => {
-      setSessions((prev) =>
-        prev.map((session) =>
-          session.id === sessionId
-            ? { ...session, editingQueuedMessageId: messageId }
-            : session,
-        ),
-      );
-    },
-    [],
-  );
+  const onQueuedMessageEditingChange = useCallback((sessionId: string, messageId?: string) => {
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === sessionId ? { ...session, editingQueuedMessageId: messageId } : session,
+      ),
+    );
+  }, []);
 
-  const onEditQueuedMessage = useCallback(
-    (sessionId: string, messageId: string, text: string) => {
-      setSessions((prev) =>
-        prev.map((session) =>
-          session.id === sessionId
-            ? {
-                ...session,
-                queuedMessages: session.queuedMessages?.map((message) =>
-                  message.id === messageId
-                    ? { ...message, text, error: undefined }
-                    : message,
-                ),
-                editingQueuedMessageId: undefined,
-              }
-            : session,
-        ),
-      );
-    },
-    [],
-  );
+  const onEditQueuedMessage = useCallback((sessionId: string, messageId: string, text: string) => {
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === sessionId
+          ? {
+              ...session,
+              queuedMessages: session.queuedMessages?.map((message) =>
+                message.id === messageId ? { ...message, text, error: undefined } : message,
+              ),
+              editingQueuedMessageId: undefined,
+            }
+          : session,
+      ),
+    );
+  }, []);
 
   const onSteerQueuedMessage = useCallback(
     (sessionId: string, messageId: string) => {
-      const session = sessionsRef.current.find(
-        (entry) => entry.id === sessionId,
-      );
-      const message = session
-        ? queuedMessageForSubmit(session, messageId, "steer")
-        : undefined;
+      const session = sessionsRef.current.find((entry) => entry.id === sessionId);
+      const message = session ? queuedMessageForSubmit(session, messageId, "steer") : undefined;
       if (!session || !message) return;
       if ((message.intent === "orchestrate" || message.intent === "swarm") && session.busy) {
         enqueueHarnessEvent(sessionId, {
@@ -9716,9 +8742,7 @@ function Workspace({
 
   const onResumeQueue = useCallback(
     (sessionId: string) => {
-      const session = sessionsRef.current.find(
-        (entry) => entry.id === sessionId,
-      );
+      const session = sessionsRef.current.find((entry) => entry.id === sessionId);
       if (
         !session ||
         (session.busy && !monoForSession(sessionId)) ||
@@ -9748,9 +8772,7 @@ function Workspace({
       }
       setSessions((prev) =>
         prev.map((entry) =>
-          entry.id === sessionId
-            ? { ...entry, queueStatus: "resuming" }
-            : entry,
+          entry.id === sessionId ? { ...entry, queueStatus: "resuming" } : entry,
         ),
       );
       onSubmit(sessionId, CONTINUE_PROMPT, [], {
@@ -9770,21 +8792,18 @@ function Workspace({
     );
   }, []);
 
-  const onUsageLimitResumeAtReset = useCallback(
-    (sessionId: string, enabled: boolean) => {
-      updateSessionState(sessionsRef, setSessions, (prev) =>
-        prev.map((session) =>
-          session.id === sessionId && session.usageLimit
-            ? {
-                ...session,
-                usageLimit: { ...session.usageLimit, resumeAtReset: enabled },
-              }
-            : session,
-        ),
-      );
-    },
-    [],
-  );
+  const onUsageLimitResumeAtReset = useCallback((sessionId: string, enabled: boolean) => {
+    updateSessionState(sessionsRef, setSessions, (prev) =>
+      prev.map((session) =>
+        session.id === sessionId && session.usageLimit
+          ? {
+              ...session,
+              usageLimit: { ...session.usageLimit, resumeAtReset: enabled },
+            }
+          : session,
+      ),
+    );
+  }, []);
 
   const onUsageLimitResume = useCallback(
     async (sessionId: string): Promise<boolean> => {
@@ -9792,19 +8811,25 @@ function Workspace({
       if (!session?.usageLimit || session.busy) return false;
       if (isMonoSession(sessionId)) {
         updateSessionState(sessionsRef, setSessions, (prev) =>
-          prev.map((entry) => entry.id === sessionId ? resumeMonoUsageLimit(entry) : entry),
+          prev.map((entry) => (entry.id === sessionId ? resumeMonoUsageLimit(entry) : entry)),
         );
         return true;
       }
       onUsageLimitDismiss(sessionId);
       try {
         if (await submitSession(sessionId, CONTINUE_PROMPT)) return true;
-      } catch { /* The submission path reports its desktop error. */ }
+      } catch {
+        /* The submission path reports its desktop error. */
+      }
       // A rejected continuation previously cleared the limit entirely. Keep
       // that one-attempt scheduler behavior, but retain a manual retry notice.
-      updateSessionState(sessionsRef, setSessions, (prev) => prev.map((entry) =>
-        entry.id === sessionId && !entry.busy && !entry.usageLimit
-          ? { ...entry, usageLimit: { ...session.usageLimit!, resumeAtReset: false } } : entry));
+      updateSessionState(sessionsRef, setSessions, (prev) =>
+        prev.map((entry) =>
+          entry.id === sessionId && !entry.busy && !entry.usageLimit
+            ? { ...entry, usageLimit: { ...session.usageLimit!, resumeAtReset: false } }
+            : entry,
+        ),
+      );
       return false;
     },
     [submitSession, onUsageLimitDismiss],
@@ -9815,9 +8840,7 @@ function Workspace({
   const usageLimitSwitching = useRef(new Set<string>());
   const onUsageLimitAccountChange = useCallback(
     async (sessionId: string, accountId: string) => {
-      const session = sessionsRef.current.find(
-        (entry) => entry.id === sessionId,
-      );
+      const session = sessionsRef.current.find((entry) => entry.id === sessionId);
       if (
         !session?.usageLimit ||
         session.busy ||
@@ -9833,8 +8856,7 @@ function Workspace({
       let carried = false;
       if (
         session.providerSessionId &&
-        (session.harness === "claude" ||
-          (session.harness === "codex" && !mono))
+        (session.harness === "claude" || (session.harness === "codex" && !mono))
       ) {
         usageLimitSwitching.current.add(sessionId);
         try {
@@ -9849,43 +8871,31 @@ function Workspace({
           });
           carried = true;
         } catch (error) {
-          console.warn(
-            tNow("app.App.accountHandoffFallback"),
-            error,
-          );
+          console.warn(tNow("app.App.accountHandoffFallback"), error);
         } finally {
           usageLimitSwitching.current.delete(sessionId);
         }
-        const latest = sessionsRef.current.find(
-          (entry) => entry.id === sessionId,
-        );
+        const latest = sessionsRef.current.find((entry) => entry.id === sessionId);
         // The user moved on while the transcript was copied.
         if (
           !latest?.usageLimit ||
           latest.busy ||
           latest.providerSessionId !== session.providerSessionId ||
-          !sameProviderAccountId(
-            latest.providerAccountId,
-            session.providerAccountId,
-          )
+          !sameProviderAccountId(latest.providerAccountId, session.providerAccountId)
         )
           return;
       }
       if (mono) {
         updateSessionState(sessionsRef, setSessions, (sessions) =>
           sessions.map((entry) =>
-            entry.id === sessionId
-              ? switchMonoUsageLimitAccount(entry, accountId, carried)
-              : entry,
+            entry.id === sessionId ? switchMonoUsageLimitAccount(entry, accountId, carried) : entry,
           ),
         );
         return;
       }
       updateSessionState(sessionsRef, setSessions, (sessions) =>
         sessions.map((entry) =>
-          entry.id === sessionId
-            ? withUsageLimitAccount(entry, accountId, carried)
-            : entry,
+          entry.id === sessionId ? withUsageLimitAccount(entry, accountId, carried) : entry,
         ),
       );
       onUsageLimitResume(sessionId);
@@ -9904,10 +8914,7 @@ function Workspace({
       const limit = session.usageLimit;
       if (!limit?.resumeAtReset || limit.resetsAt == null) continue;
       if (!usageLimitResumeDue(session, now)) {
-        nextCheck = Math.min(
-          nextCheck,
-          limit.resetsAt + USAGE_LIMIT_RESUME_GRACE_MS - now,
-        );
+        nextCheck = Math.min(nextCheck, limit.resetsAt + USAGE_LIMIT_RESUME_GRACE_MS - now);
         continue;
       }
       if (usageResumingRef.current.has(session.id)) continue;
@@ -9916,9 +8923,7 @@ function Workspace({
       timers.push(
         window.setTimeout(() => {
           usageResumingRef.current.delete(session.id);
-          const latest = sessionsRef.current.find(
-            (entry) => entry.id === session.id,
-          );
+          const latest = sessionsRef.current.find((entry) => entry.id === session.id);
           if (latest && usageLimitResumeDue(latest, Date.now())) {
             onUsageLimitResume(session.id);
           }
@@ -9968,20 +8973,14 @@ function Workspace({
     }
   }, [sessions]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const openSessionBeside = useCallback(
-    (
-      sourceId: string,
-      session: Session,
-      cwd: string,
-      focusComposer = false,
-    ) => {
+    (sourceId: string, session: Session, cwd: string, focusComposer = false) => {
       const nextSessions = [...sessionsRef.current, session];
       sessionsRef.current = nextSessions;
       setSessions(nextSessions);
 
-      const tab = tabsRef.current.find((entry) =>
-        leafIds(entry.layout).includes(sourceId),
-      );
+      const tab = tabsRef.current.find((entry) => leafIds(entry.layout).includes(sourceId));
       if (tab) {
         const nextTabs = tabsRef.current.map((entry) =>
           entry.id === tab.id
@@ -10010,9 +9009,7 @@ function Workspace({
 
   const onSecondOpinion = useCallback(
     (sourceId: string, target: ModelTarget, turn: Block[]) => {
-      const source = sessionsRef.current.find(
-        (session) => session.id === sourceId,
-      );
+      const source = sessionsRef.current.find((session) => session.id === sourceId);
       if (!source || source.worktreeRemoved) return;
       const { harness, model, modelSettings } = target;
       const cwd = sessionWorkCwd(source);
@@ -10027,10 +9024,7 @@ function Workspace({
         ...newSession(harness, source.cwd, model, source.runtimeMode),
         worktreeCwd: source.worktreeCwd,
         branch: source.branch,
-        modelSettings: mergeModelSettings(
-          resolveModel(harness, model),
-          modelSettings,
-        ),
+        modelSettings: mergeModelSettings(resolveModel(harness, model), modelSettings),
         title: formatSessionTitle(harness, SECOND_OPINION_TITLE),
       };
       openSessionBeside(sourceId, session, source.cwd);
@@ -10054,9 +9048,7 @@ function Workspace({
         );
         if (blockIndex < 0) return session;
         const block = session.blocks[blockIndex];
-        const current = block.btwThreads?.find(
-          (thread) => thread.id === threadId,
-        );
+        const current = block.btwThreads?.find((thread) => thread.id === threadId);
         const nextThread = update(current);
         if (!nextThread) return session;
         const nextBlock = current
@@ -10080,11 +9072,7 @@ function Workspace({
   );
 
   const removeBtwThread = useCallback(
-    (
-      sessionId: string,
-      userBlockId: string,
-      threadId: string,
-    ): Session | undefined => {
+    (sessionId: string, userBlockId: string, threadId: string): Session | undefined => {
       const previous = sessionsRef.current;
       let updatedSession: Session | undefined;
       const next = previous.map((session) => {
@@ -10126,41 +9114,30 @@ function Workspace({
       const harness = input.harness;
       if (!supportsBtwHarness(harness)) return;
       const cwd = sessionWorkCwd(input.source);
-      const model = nativeModelId(
-        input.thread.model ?? input.source.model,
-      ).trim();
+      const model = nativeModelId(input.thread.model ?? input.source.model).trim();
       if (!cwd || cwd === "~") {
-        updateBtwThread(
-          input.sessionId,
-          input.userBlockId,
-          input.thread.id,
-          (thread) =>
-            thread
-              ? {
-                  ...thread,
-                  status: "error",
-                  updatedAt: Date.now(),
-                  error:
-                    tNow("app.App.projectCwdRequired"),
-                }
-              : undefined,
+        updateBtwThread(input.sessionId, input.userBlockId, input.thread.id, (thread) =>
+          thread
+            ? {
+                ...thread,
+                status: "error",
+                updatedAt: Date.now(),
+                error: tNow("app.App.projectCwdRequired"),
+              }
+            : undefined,
         );
         return;
       }
       if (!model && harness === "codex") {
-        updateBtwThread(
-          input.sessionId,
-          input.userBlockId,
-          input.thread.id,
-          (thread) =>
-            thread
-              ? {
-                  ...thread,
-                  status: "error",
-                  updatedAt: Date.now(),
-                  error: tNow("app.App.codexModelUnavailable"),
-                }
-              : undefined,
+        updateBtwThread(input.sessionId, input.userBlockId, input.thread.id, (thread) =>
+          thread
+            ? {
+                ...thread,
+                status: "error",
+                updatedAt: Date.now(),
+                error: tNow("app.App.codexModelUnavailable"),
+              }
+            : undefined,
         );
         return;
       }
@@ -10173,22 +9150,16 @@ function Workspace({
           cwd,
         });
       } catch (error) {
-        updateBtwThread(
-          input.sessionId,
-          input.userBlockId,
-          input.thread.id,
-          (thread) =>
-            thread
-              ? {
-                  ...thread,
-                  status: "error",
-                  updatedAt: Date.now(),
-                  error:
-                    error instanceof Error
-                      ? error.message
-                      : tNow("app.App.completedTurnMissing"),
-                }
-              : undefined,
+        updateBtwThread(input.sessionId, input.userBlockId, input.thread.id, (thread) =>
+          thread
+            ? {
+                ...thread,
+                status: "error",
+                updatedAt: Date.now(),
+                error:
+                  error instanceof Error ? error.message : tNow("app.App.completedTurnMissing"),
+              }
+            : undefined,
         );
         return;
       }
@@ -10202,8 +9173,7 @@ function Workspace({
       });
 
       const userMessageId =
-        input.thread.messages[input.thread.messages.length - 1]?.id ??
-        input.thread.id;
+        input.thread.messages[input.thread.messages.length - 1]?.id ?? input.thread.id;
       const responseModel = model || input.source.model;
 
       void runHarnessTextPrompt({
@@ -10217,40 +9187,32 @@ function Workspace({
         threadId: input.thread.providerThreadId,
         onThreadId: (providerThreadId) => {
           if (controller.signal.aborted) return;
-          updateBtwThread(
-            input.sessionId,
-            input.userBlockId,
-            input.thread.id,
-            (thread) =>
-              thread && thread.providerThreadId !== providerThreadId
-                ? {
-                    ...thread,
-                    providerThreadId,
-                    updatedAt: Date.now(),
-                  }
-                : thread,
+          updateBtwThread(input.sessionId, input.userBlockId, input.thread.id, (thread) =>
+            thread && thread.providerThreadId !== providerThreadId
+              ? {
+                  ...thread,
+                  providerThreadId,
+                  updatedAt: Date.now(),
+                }
+              : thread,
           );
         },
         onEvent: (event) => {
           if (controller.signal.aborted) return;
-          updateBtwThread(
-            input.sessionId,
-            input.userBlockId,
-            input.thread.id,
-            (thread) =>
-              thread?.status === "running"
-                ? {
-                    ...thread,
-                    updatedAt: Date.now(),
-                    pendingBlocks: applyBtwHarnessEvent(
-                      thread.pendingBlocks ?? [],
-                      event,
-                      harness,
-                      responseModel,
-                      userMessageId,
-                    ),
-                  }
-                : undefined,
+          updateBtwThread(input.sessionId, input.userBlockId, input.thread.id, (thread) =>
+            thread?.status === "running"
+              ? {
+                  ...thread,
+                  updatedAt: Date.now(),
+                  pendingBlocks: applyBtwHarnessEvent(
+                    thread.pendingBlocks ?? [],
+                    event,
+                    harness,
+                    responseModel,
+                    userMessageId,
+                  ),
+                }
+              : undefined,
           );
         },
         intent: "plan",
@@ -10261,45 +9223,33 @@ function Workspace({
           if (controller.signal.aborted) return;
           const text = output.trim();
           if (!text) {
-            throw new Error(
-              tNow("app.App.sideAnswerEmpty", { harness: HARNESS_TITLE[harness] }),
-            );
+            throw new Error(tNow("app.App.sideAnswerEmpty", { harness: HARNESS_TITLE[harness] }));
           }
-          updateBtwThread(
-            input.sessionId,
-            input.userBlockId,
-            input.thread.id,
-            (thread) => {
-              if (!thread) return undefined;
-              const pendingBlocks = thread.pendingBlocks ?? [];
-              const blocks =
-                pendingBlocks.length > 0
-                  ? sealBtwResponseBlocks(
-                      pendingBlocks,
-                      harness,
-                      responseModel,
-                      userMessageId,
-                    )
-                  : undefined;
-              return {
-                ...thread,
-                status: "ready",
-                updatedAt: Date.now(),
-                pendingBlocks: undefined,
-                messages: [
-                  ...thread.messages,
-                  {
-                    id: crypto.randomUUID(),
-                    role: "assistant",
-                    text,
-                    createdAt: Date.now(),
-                    ...(blocks?.length ? { blocks } : {}),
-                  },
-                ],
-                error: undefined,
-              };
-            },
-          );
+          updateBtwThread(input.sessionId, input.userBlockId, input.thread.id, (thread) => {
+            if (!thread) return undefined;
+            const pendingBlocks = thread.pendingBlocks ?? [];
+            const blocks =
+              pendingBlocks.length > 0
+                ? sealBtwResponseBlocks(pendingBlocks, harness, responseModel, userMessageId)
+                : undefined;
+            return {
+              ...thread,
+              status: "ready",
+              updatedAt: Date.now(),
+              pendingBlocks: undefined,
+              messages: [
+                ...thread.messages,
+                {
+                  id: crypto.randomUUID(),
+                  role: "assistant",
+                  text,
+                  createdAt: Date.now(),
+                  ...(blocks?.length ? { blocks } : {}),
+                },
+              ],
+              error: undefined,
+            };
+          });
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
@@ -10307,20 +9257,16 @@ function Workspace({
             error instanceof Error
               ? error.message
               : tNow("app.App.sideAnswerFailed", { harness: HARNESS_TITLE[harness] });
-          updateBtwThread(
-            input.sessionId,
-            input.userBlockId,
-            input.thread.id,
-            (thread) =>
-              thread
-                ? {
-                    ...thread,
-                    status: "error",
-                    updatedAt: Date.now(),
-                    pendingBlocks: undefined,
-                    error: message,
-                  }
-                : undefined,
+          updateBtwThread(input.sessionId, input.userBlockId, input.thread.id, (thread) =>
+            thread
+              ? {
+                  ...thread,
+                  status: "error",
+                  updatedAt: Date.now(),
+                  pendingBlocks: undefined,
+                  error: message,
+                }
+              : undefined,
           );
         })
         .finally(() => {
@@ -10342,27 +9288,19 @@ function Workspace({
       model?: string,
       modelSettings?: Record<string, string>,
     ) => {
-      const source = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const source = sessionsRef.current.find((session) => session.id === sessionId);
       const sourceUserId = turn.find((block) => block.role === "user")?.id;
       const sourceEndBlockId = turn[turn.length - 1]?.id;
-      const turnHarness = source
-        ? harnessForTurn(source.blocks, turn, source.harness)
-        : undefined;
-      const turnModel = turn.find((block) => block.role === "user")?.turnModel
-        ?.id;
+      const turnHarness = source ? harnessForTurn(source.blocks, turn, source.harness) : undefined;
+      const turnModel = turn.find((block) => block.role === "user")?.turnModel?.id;
       const sourceBlockEarly = source?.blocks.find(
         (block) => block.id === sourceUserId && block.role === "user",
       );
-      const existingEarly = sourceBlockEarly?.btwThreads?.find(
-        (thread) => thread.id === threadId,
-      );
+      const existingEarly = sourceBlockEarly?.btwThreads?.find((thread) => thread.id === threadId);
       const requestHarness = source
         ? supportsBtwHarness(turnHarness)
           ? turnHarness
-          : (existingEarly?.harness ??
-            btwTurnHarness(source.blocks, turn, source.harness))
+          : (existingEarly?.harness ?? btwTurnHarness(source.blocks, turn, source.harness))
         : undefined;
       if (
         !source ||
@@ -10377,10 +9315,7 @@ function Workspace({
       if (!sourceBlock) return false;
       const existing = existingEarly;
       const selectedModel =
-        model?.trim() ||
-        existing?.model ||
-        turnModel ||
-        nativeModelId(source.model).trim();
+        model?.trim() || existing?.model || turnModel || nativeModelId(source.model).trim();
       const selectedModelSettings =
         modelSettings ??
         existing?.modelSettings ??
@@ -10403,10 +9338,7 @@ function Workspace({
             updatedAt: now,
             error: undefined,
             pendingBlocks: [],
-            messages: [
-              ...existing.messages,
-              { id: messageId, role: "user", text, createdAt: now },
-            ],
+            messages: [...existing.messages, { id: messageId, role: "user", text, createdAt: now }],
           }
         : {
             id: threadId,
@@ -10420,12 +9352,7 @@ function Workspace({
             modelSettings: selectedModelSettings,
             messages: [{ id: messageId, role: "user", text, createdAt: now }],
           };
-      const updated = updateBtwThread(
-        sessionId,
-        sourceUserId,
-        threadId,
-        () => thread,
-      );
+      const updated = updateBtwThread(sessionId, sourceUserId, threadId, () => thread);
       if (!updated) return false;
       runBtwRequest({
         sessionId,
@@ -10447,20 +9374,15 @@ function Workspace({
       model: string,
       modelSettings: Record<string, string>,
     ) => {
-      const source = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const source = sessionsRef.current.find((session) => session.id === sessionId);
       const sourceUserId = turn.find((block) => block.role === "user")?.id;
-      const turnHarness = source
-        ? harnessForTurn(source.blocks, turn, source.harness)
-        : undefined;
+      const turnHarness = source ? harnessForTurn(source.blocks, turn, source.harness) : undefined;
       const nextModel = model.trim();
       const sourceBlock = source?.blocks.find(
         (block) => block.id === sourceUserId && block.role === "user",
       );
       const threadHarness = source
-        ? (sourceBlock?.btwThreads?.find((thread) => thread.id === threadId)
-            ?.harness ??
+        ? (sourceBlock?.btwThreads?.find((thread) => thread.id === threadId)?.harness ??
           btwTurnHarness(source.blocks, turn, source.harness) ??
           turnHarness)
         : undefined;
@@ -10489,19 +9411,14 @@ function Workspace({
 
   const onBtwDelete = useCallback(
     (sessionId: string, turn: Block[], threadId: string) => {
-      const source = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const source = sessionsRef.current.find((session) => session.id === sessionId);
       const sourceUserId = turn.find((block) => block.role === "user")?.id;
-      const turnHarness = source
-        ? harnessForTurn(source.blocks, turn, source.harness)
-        : undefined;
+      const turnHarness = source ? harnessForTurn(source.blocks, turn, source.harness) : undefined;
       const sourceBlock = source?.blocks.find(
         (block) => block.id === sourceUserId && block.role === "user",
       );
       const threadHarness = source
-        ? (sourceBlock?.btwThreads?.find((thread) => thread.id === threadId)
-            ?.harness ??
+        ? (sourceBlock?.btwThreads?.find((thread) => thread.id === threadId)?.harness ??
           btwTurnHarness(source.blocks, turn, source.harness) ??
           turnHarness)
         : undefined;
@@ -10533,17 +9450,11 @@ function Workspace({
       updateBtwThread(sessionId, sourceUserId, threadId, (thread) => {
         if (!thread || thread.status !== "running") return thread;
         const harness = thread.harness;
-        const userMessageId =
-          thread.messages[thread.messages.length - 1]?.id ?? thread.id;
+        const userMessageId = thread.messages[thread.messages.length - 1]?.id ?? thread.id;
         const pending = thread.pendingBlocks ?? [];
         const blocks =
           pending.length > 0 && harness
-            ? sealBtwResponseBlocks(
-                pending,
-                harness,
-                thread.model ?? "",
-                userMessageId,
-              )
+            ? sealBtwResponseBlocks(pending, harness, thread.model ?? "", userMessageId)
             : [];
         const text = blocks
           .filter((block) => block.role === "assistant")
@@ -10577,23 +9488,15 @@ function Workspace({
 
   const onBtwRetry = useCallback(
     (sessionId: string, turn: Block[], threadId: string) => {
-      const source = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const source = sessionsRef.current.find((session) => session.id === sessionId);
       const sourceUserId = turn.find((block) => block.role === "user")?.id;
-      const turnHarness = source
-        ? harnessForTurn(source.blocks, turn, source.harness)
-        : undefined;
+      const turnHarness = source ? harnessForTurn(source.blocks, turn, source.harness) : undefined;
       const sourceBlock = source?.blocks.find(
         (block) => block.id === sourceUserId && block.role === "user",
       );
-      const existing = sourceBlock?.btwThreads?.find(
-        (thread) => thread.id === threadId,
-      );
+      const existing = sourceBlock?.btwThreads?.find((thread) => thread.id === threadId);
       const threadHarness = source
-        ? (existing?.harness ??
-          btwTurnHarness(source.blocks, turn, source.harness) ??
-          turnHarness)
+        ? (existing?.harness ?? btwTurnHarness(source.blocks, turn, source.harness) ?? turnHarness)
         : undefined;
       if (
         !source ||
@@ -10611,12 +9514,7 @@ function Workspace({
         error: undefined,
         pendingBlocks: [],
       };
-      const updated = updateBtwThread(
-        sessionId,
-        sourceUserId,
-        threadId,
-        () => thread,
-      );
+      const updated = updateBtwThread(sessionId, sourceUserId, threadId, () => thread);
       if (!updated) return;
       runBtwRequest({
         sessionId,
@@ -10631,9 +9529,7 @@ function Workspace({
 
   const onHandoff = useCallback(
     (sourceId: string, target: ModelTarget, turn: Block[]) => {
-      const source = sessionsRef.current.find(
-        (session) => session.id === sourceId,
-      );
+      const source = sessionsRef.current.find((session) => session.id === sourceId);
       if (!source || source.worktreeRemoved) return;
       const { harness, model, modelSettings } = target;
       const cwd = sessionWorkCwd(source);
@@ -10646,14 +9542,8 @@ function Workspace({
         ...newSession(harness, source.cwd, model, source.runtimeMode),
         worktreeCwd: source.worktreeCwd,
         branch: source.branch,
-        modelSettings: mergeModelSettings(
-          resolveModel(harness, model),
-          modelSettings,
-        ),
-        title: formatSessionTitle(
-          harness,
-          display === "New session" ? HANDOFF_TITLE : display,
-        ),
+        modelSettings: mergeModelSettings(resolveModel(harness, model), modelSettings),
+        title: formatSessionTitle(harness, display === "New session" ? HANDOFF_TITLE : display),
         handoffCard: buildHandoffComposerCard({
           from,
           to: harness,
@@ -10668,9 +9558,7 @@ function Workspace({
   );
 
   const autoContinueKey = sessions
-    .filter(
-      (session) => canAutoContinue(session) && isLiveHarness(session.harness),
-    )
+    .filter((session) => canAutoContinue(session) && isLiveHarness(session.harness))
     .map((session) => session.id)
     .join("\n");
 
@@ -10682,11 +9570,7 @@ function Workspace({
     const timer = window.setTimeout(() => {
       for (const id of ids) {
         const session = sessionsRef.current.find((entry) => entry.id === id);
-        if (
-          !session ||
-          !canAutoContinue(session) ||
-          !isLiveHarness(session.harness)
-        ) {
+        if (!session || !canAutoContinue(session) || !isLiveHarness(session.harness)) {
           continue;
         }
         onSubmit(id, CONTINUE_PROMPT);
@@ -10697,9 +9581,7 @@ function Workspace({
 
   const onCompactContext = useCallback(
     (sessionId: string) => {
-      const current = sessionsRef.current.find(
-        (session) => session.id === sessionId,
-      );
+      const current = sessionsRef.current.find((session) => session.id === sessionId);
       if (current && remoteProjectFor(current.cwd))
         return remoteSessionActions(sessionId)?.compact() ?? false;
       if (!current || current.busy || current.worktreeRemoved) return false;
@@ -10708,7 +9590,9 @@ function Workspace({
           session.id === sessionId
             ? applyHarnessEvent(session, {
                 type: "status",
-                text: tNow("app.App.compactUnsupported", { harness: HARNESS_TITLE[current.harness] }),
+                text: tNow("app.App.compactUnsupported", {
+                  harness: HARNESS_TITLE[current.harness],
+                }),
               })
             : session,
         );
@@ -10774,14 +9658,15 @@ function Workspace({
                 : tNow("app.App.compactFailed", { harness: current.harness }),
           });
         } finally {
-          if (turnGen.current.get(sessionId) !== gen) return;
-          flushHarnessEvents();
-          const finished = sessionsRef.current.map((session) =>
-            session.id === sessionId ? { ...session, busy: false } : session,
-          );
-          sessionsRef.current = finished;
-          syncDockBadge(finished);
-          setSessions(finished);
+          if (turnGen.current.get(sessionId) === gen) {
+            flushHarnessEvents();
+            const finished = sessionsRef.current.map((session) =>
+              session.id === sessionId ? { ...session, busy: false } : session,
+            );
+            sessionsRef.current = finished;
+            syncDockBadge(finished);
+            setSessions(finished);
+          }
         }
       })();
       return true;
@@ -10831,9 +9716,7 @@ function Workspace({
             ? completeHandoff(stopped, buildDeterministicHandoff(stopped))
             : stopped;
           const ready = { ...completed, worktreePreparing: undefined };
-          return ready.queuedMessages?.length
-            ? { ...ready, queueStatus: "paused" }
-            : ready;
+          return ready.queuedMessages?.length ? { ...ready, queueStatus: "paused" } : ready;
         }),
       );
       if (session) {
@@ -10855,8 +9738,7 @@ function Workspace({
       const focusedBusySessionId = () => {
         const agentId = monoViewIdRef.current;
         if (agentId) {
-          return sessionsRef.current.find((session) => session.id === agentId)
-            ?.busy
+          return sessionsRef.current.find((session) => session.id === agentId)?.busy
             ? agentId
             : undefined;
         }
@@ -10886,10 +9768,7 @@ function Workspace({
       // has had a chance to preventDefault, then verify focus did not move.
       deferUnhandledEscape(event, () => {
         const stillFocusedSessionId = focusedBusySessionId();
-        if (
-          activeTabIdRef.current !== activeTabId ||
-          stillFocusedSessionId !== sessionId
-        ) {
+        if (activeTabIdRef.current !== activeTabId || stillFocusedSessionId !== sessionId) {
           return;
         }
         onStop(sessionId);
@@ -10911,24 +9790,12 @@ function Workspace({
         );
         if (asked) {
           const relay = takeRelayedApproval(sessionId, requestId);
-          const run = relay
-            ? sessionsRef.current.find((s) => s.id === relay.runId)
-            : undefined;
-          if (relay && run)
-            respondHarnessApproval(
-              run.harness,
-              run.id,
-              relay.requestId,
-              decision,
-            );
+          const run = relay ? sessionsRef.current.find((s) => s.id === relay.runId) : undefined;
+          if (relay && run) respondHarnessApproval(run.harness, run.id, relay.requestId, decision);
           decideMonoBlockRef.current(
             sessionId,
             asked.id,
-            relay && run
-              ? decision === "deny"
-                ? "deny"
-                : "allow"
-              : "cancelled",
+            relay && run ? (decision === "deny" ? "deny" : "allow") : "cancelled",
           );
           return;
         }
@@ -10955,21 +9822,17 @@ function Workspace({
     [],
   );
 
-  const onQuestionInteraction = useCallback(
-    (sessionId: string, requestId: number) => {
-      const session = sessionsRef.current.find((s) => s.id === sessionId);
-      if (session && remoteProjectFor(session.cwd)) return;
-      if (session && !session.worktreeRemoved)
-        keepHarnessQuestionOpen(session.harness, sessionId, requestId);
-    },
-    [],
-  );
+  const onQuestionInteraction = useCallback((sessionId: string, requestId: number) => {
+    const session = sessionsRef.current.find((s) => s.id === sessionId);
+    if (session && remoteProjectFor(session.cwd)) return;
+    if (session && !session.worktreeRemoved)
+      keepHarnessQuestionOpen(session.harness, sessionId, requestId);
+  }, []);
 
   const onOpenApprovalSession = useCallback(
     (sessionId: string) => {
       const parentId =
-        sessionsRef.current.find((session) => session.id === sessionId)
-          ?.orchestrationLeadId ??
+        sessionsRef.current.find((session) => session.id === sessionId)?.orchestrationLeadId ??
         swarm.forSession(sessionId)?.leadId ??
         orchestrator.forSession(sessionId)?.leadId;
       if (parentId && parentId !== sessionId) {
@@ -10986,12 +9849,9 @@ function Workspace({
     setSessions((prev) => attachOrchestrationWorkers(prev, orchestrationRuns));
   }, [orchestrationRuns]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
-    const next = consolidateOrchestrationTabs(
-      tabs,
-      activeTabId,
-      orchestrationRuns,
-    );
+    const next = consolidateOrchestrationTabs(tabs, activeTabId, orchestrationRuns);
     if (next.tabs !== tabs) setTabs(next.tabs);
     if (next.activeTabId !== activeTabId) setActiveTabId(next.activeTabId);
   }, [tabs, activeTabId, orchestrationRuns]);
@@ -11001,80 +9861,53 @@ function Workspace({
     const prepareWorker = async (task: WorkerSpec): Promise<WorkerPreparation> => {
       const projectCwd = task.projectCwd;
       const leadCheckoutCwd = task.leadCheckoutCwd;
-      const lead = sessionsRef.current.find(
-        (session) => session.id === task.leadId,
-      );
+      const lead = sessionsRef.current.find((session) => session.id === task.leadId);
       if (!lead) throw new Error(tNow("app.App.leadSessionMissing"));
-      const workspace =
-        task.shared
-          ? workspaceIdentity(projectCwd, leadCheckoutCwd)
-          : task.workspace
-            ? await listWorktrees(leadCheckoutCwd).then((listed) => {
-                const tree = listed.worktrees.find(
-                  (entry) =>
-                    pathKey(entry.path) ===
-                    pathKey(task.workspace!.checkoutCwd),
-                );
-                if (!tree)
-                  throw new Error(
-                    tNow("app.App.workerWorktreeMissing"),
-                  );
-                return workspaceIdentity(
-                  projectCwd,
-                  tree.path,
-                  tree.branch ?? task.workspace!.branch,
-                );
-              })
-            : await createOrchestrationWorktree(
-                leadCheckoutCwd,
-                task.branch,
-              ).then(async (tree) => {
-                const created = workspaceIdentity(
-                  projectCwd,
-                  tree.path,
-                  tree.branch ?? undefined,
-                );
-                // The baseline every later change in this checkout is
-                // measured against: without it nothing can be integrated.
-                await forgetSessionCheckpoint(task.sessionId);
-                await ensureSessionCheckpoint(
-                  task.sessionId,
-                  created.checkoutCwd,
-                );
-                return created;
-              });
+      const workspace = task.shared
+        ? workspaceIdentity(projectCwd, leadCheckoutCwd)
+        : task.workspace
+          ? await listWorktrees(leadCheckoutCwd).then((listed) => {
+              const tree = listed.worktrees.find(
+                (entry) => pathKey(entry.path) === pathKey(task.workspace!.checkoutCwd),
+              );
+              if (!tree) throw new Error(tNow("app.App.workerWorktreeMissing"));
+              return workspaceIdentity(
+                projectCwd,
+                tree.path,
+                tree.branch ?? task.workspace!.branch,
+              );
+            })
+          : await createOrchestrationWorktree(leadCheckoutCwd, task.branch).then(async (tree) => {
+              const created = workspaceIdentity(projectCwd, tree.path, tree.branch ?? undefined);
+              // The baseline every later change in this checkout is
+              // measured against: without it nothing can be integrated.
+              await forgetSessionCheckpoint(task.sessionId);
+              await ensureSessionCheckpoint(task.sessionId, created.checkoutCwd);
+              return created;
+            });
       const checkoutCwd = workspace.checkoutCwd;
       const scratchDir = await invoke<string>("control_attach_worker", {
         leadId: task.leadId,
         sessionId: task.sessionId,
         ...(task.shared ? {} : { cwd: checkoutCwd }),
       });
-      const existing = sessionsRef.current.find(
-        (session) => session.id === task.sessionId,
-      );
+      const existing = sessionsRef.current.find((session) => session.id === task.sessionId);
       if (existing) {
-        const checkoutChanged = !sameProjectPath(
-          sessionWorkCwd(existing),
-          checkoutCwd,
-        );
+        const checkoutChanged = !sameProjectPath(sessionWorkCwd(existing), checkoutCwd);
         if (
           existing.harness !== task.harness ||
           existing.model !== task.model ||
           !sameProjectPath(existing.cwd, projectCwd) ||
           (checkoutChanged && !existing.worktreeRemoved && Boolean(task.workspace))
         )
-          throw new Error(
-            tNow("app.App.workerConfigChanged"),
-          );
+          throw new Error(tNow("app.App.workerConfigChanged"));
         if (checkoutChanged && !existing.worktreeRemoved) {
           await Promise.allSettled(
             sessionChildHarnesses(existing).map((harness) =>
               stopHarnessSession(harness, task.sessionId),
             ),
           );
-          await invoke("harness_kill", { sessionId: task.sessionId }).catch(
-            () => undefined,
-          );
+          await invoke("harness_kill", { sessionId: task.sessionId }).catch(() => undefined);
           await Promise.allSettled(
             sessionChildHarnesses(existing).map((harness) =>
               forgetHarnessSession(harness, task.sessionId),
@@ -11086,15 +9919,9 @@ function Workspace({
         const synced = {
           ...existing,
           cwd: projectCwd,
-          worktreeCwd: sameProjectPath(projectCwd, checkoutCwd)
-            ? undefined
-            : checkoutCwd,
-          branch: sameProjectPath(projectCwd, checkoutCwd)
-            ? undefined
-            : workspace.branch,
-          ...(checkoutChanged
-            ? { providerSessionId: undefined, context: undefined }
-            : {}),
+          worktreeCwd: sameProjectPath(projectCwd, checkoutCwd) ? undefined : checkoutCwd,
+          branch: sameProjectPath(projectCwd, checkoutCwd) ? undefined : workspace.branch,
+          ...(checkoutChanged ? { providerSessionId: undefined, context: undefined } : {}),
           worktreeRemoved: false,
           runtimeMode: lead.runtimeMode,
           orchestrationLeadId: task.leadId,
@@ -11108,13 +9935,8 @@ function Workspace({
         return { scratchDir, workspace };
       }
       const restored = await getSession(task.sessionId);
-      if (
-        restored &&
-        (restored.harness !== task.harness || restored.model !== task.model)
-      )
-        throw new Error(
-          tNow("app.App.workerModelMismatch"),
-        );
+      if (restored && (restored.harness !== task.harness || restored.model !== task.model))
+        throw new Error(tNow("app.App.workerModelMismatch"));
       const fresh = {
         ...newSession(task.harness, projectCwd, task.model, lead.runtimeMode),
         ...(sameProjectPath(projectCwd, checkoutCwd)
@@ -11134,12 +9956,8 @@ function Workspace({
             ...restored,
             busy: false,
             cwd: projectCwd,
-            worktreeCwd: sameProjectPath(projectCwd, checkoutCwd)
-              ? undefined
-              : checkoutCwd,
-            branch: sameProjectPath(projectCwd, checkoutCwd)
-              ? undefined
-              : workspace.branch,
+            worktreeCwd: sameProjectPath(projectCwd, checkoutCwd) ? undefined : checkoutCwd,
+            branch: sameProjectPath(projectCwd, checkoutCwd) ? undefined : workspace.branch,
             worktreeRemoved: false,
             runtimeMode: lead.runtimeMode,
           }
@@ -11168,11 +9986,8 @@ function Workspace({
 
     const integrateWorker = async (task: WorkerSpec) => {
       const fromCwd = task.workspace?.checkoutCwd;
-      if (!fromCwd)
-        throw new Error(tNow("app.App.workerCheckoutMissing"));
-      const session = sessionsRef.current.find(
-        (entry) => entry.id === task.sessionId,
-      );
+      if (!fromCwd) throw new Error(tNow("app.App.workerCheckoutMissing"));
+      const session = sessionsRef.current.find((entry) => entry.id === task.sessionId);
       if (session)
         await Promise.all(
           sessionChildHarnesses(session).map((harness) =>
@@ -11183,16 +9998,11 @@ function Workspace({
       await invoke("control_turn_finished", { sessionId: task.sessionId });
       await flushSessionCheckpoint(task.sessionId);
       const listed = await listWorktrees(task.leadCheckoutCwd);
-      const workerTree = listed.worktrees.find((tree) =>
-        sameProjectPath(tree.path, fromCwd),
-      );
+      const workerTree = listed.worktrees.find((tree) => sameProjectPath(tree.path, fromCwd));
       const leadTree = listed.worktrees.find((tree) =>
         sameProjectPath(tree.path, task.leadCheckoutCwd),
       );
-      if (!workerTree || !leadTree)
-        throw new Error(
-          tNow("app.App.workerCheckoutUnregistered"),
-        );
+      if (!workerTree || !leadTree) throw new Error(tNow("app.App.workerCheckoutUnregistered"));
       // The checkout is this agent's alone: record all of it, whichever tool
       // or shell command wrote it, and let only its own files through.
       // Rust verifies the worker's own HEAD never moved, while allowing the
@@ -11209,11 +10019,7 @@ function Workspace({
             files: outside.slice(0, 8).join(", "),
           }),
         );
-      return applySessionCheckpoint(
-        task.sessionId,
-        fromCwd,
-        task.leadCheckoutCwd,
-      );
+      return applySessionCheckpoint(task.sessionId, fromCwd, task.leadCheckoutCwd);
     };
 
     const cleanupWorker = async (task: WorkerSpec, onlyIfUnchanged: boolean) => {
@@ -11222,45 +10028,30 @@ function Workspace({
       const path = workspace.checkoutCwd;
       await flushSessionCheckpoint(task.sessionId);
       const listed = await listWorktrees(task.leadCheckoutCwd);
-      const exists = listed.worktrees.some(
-        (tree) => pathKey(tree.path) === pathKey(path),
-      );
+      const exists = listed.worktrees.some((tree) => pathKey(tree.path) === pathKey(path));
       if (!exists && onlyIfUnchanged) return false;
-      const workerTree = listed.worktrees.find(
-        (tree) => pathKey(tree.path) === pathKey(path),
-      );
+      const workerTree = listed.worktrees.find((tree) => pathKey(tree.path) === pathKey(path));
       const leadTree = listed.worktrees.find((tree) =>
         sameProjectPath(tree.path, task.leadCheckoutCwd),
       );
       if (exists && (!workerTree || !leadTree)) {
         if (onlyIfUnchanged) return false;
-        throw new Error(
-          tNow("app.App.workerCheckoutUnregistered"),
-        );
+        throw new Error(tNow("app.App.workerCheckoutUnregistered"));
       }
       if (onlyIfUnchanged) {
         // A failed sync leaves the checkpoint unverifiable, which keeps it.
-        if (exists)
-          await syncWorkerCheckpoint(task.sessionId, path).catch(
-            () => undefined,
-          );
+        if (exists) await syncWorkerCheckpoint(task.sessionId, path).catch(() => undefined);
         const safe = await sessionCheckpointCleanupSafe(task.sessionId, path);
         if (!safe) return false;
       } else if (exists) {
         // Re-verify immediately before destructive cleanup. The operation is
         // idempotent, so this also finishes a partially applied integration.
-        await applySessionCheckpoint(
-          task.sessionId,
-          path,
-          task.leadCheckoutCwd,
-        );
+        await applySessionCheckpoint(task.sessionId, path, task.leadCheckoutCwd);
       }
 
       if (exists) {
         onStop(task.sessionId, true);
-        const session = sessionsRef.current.find(
-          (entry) => entry.id === task.sessionId,
-        );
+        const session = sessionsRef.current.find((entry) => entry.id === task.sessionId);
         if (session) {
           await Promise.all(
             sessionChildHarnesses(session).map((harness) =>
@@ -11274,10 +10065,7 @@ function Workspace({
         });
         await flushSessionWrites();
         checkOpenWorktreeFiles(path);
-        const removed = await removeOrchestrationWorktree(
-          task.leadCheckoutCwd,
-          path,
-        );
+        const removed = await removeOrchestrationWorktree(task.leadCheckoutCwd, path);
         await invoke("control_release_worker_checkout", {
           leadId: task.leadId,
           sessionId: task.sessionId,
@@ -11290,9 +10078,7 @@ function Workspace({
         );
         setSessions(sessionsRef.current);
         const detachSummary = (entry: SessionSummary) =>
-          affected.has(entry.id)
-            ? detachSessionWorktree(entry, removed.projectCwd, path)
-            : entry;
+          affected.has(entry.id) ? detachSessionWorktree(entry, removed.projectCwd, path) : entry;
         setHistory((current) => current.map(detachSummary));
         setStoredLinkedSessions((current) => current.map(detachSummary));
         if (session)
@@ -11302,15 +10088,9 @@ function Workspace({
             ),
           );
       } else {
-        const detached = sessionsRef.current.find(
-          (entry) => entry.id === task.sessionId,
-        );
+        const detached = sessionsRef.current.find((entry) => entry.id === task.sessionId);
         if (detached && !detached.worktreeRemoved) {
-          const next = detachSessionWorktree(
-            detached,
-            task.projectCwd,
-            path,
-          );
+          const next = detachSessionWorktree(detached, task.projectCwd, path);
           sessionsRef.current = sessionsRef.current.map((entry) =>
             entry.id === task.sessionId ? next : entry,
           );
@@ -11318,11 +10098,7 @@ function Workspace({
           if (shouldPersistSession(next)) await upsertSession(next);
         }
       }
-      if (workspace.branch)
-        await removeOrchestrationBranch(
-          task.leadCheckoutCwd,
-          workspace.branch,
-        );
+      if (workspace.branch) await removeOrchestrationBranch(task.leadCheckoutCwd, workspace.branch);
       await forgetSessionCheckpoint(task.sessionId);
       notifyReviewChanged(task.sessionId);
       return true;
@@ -11332,89 +10108,76 @@ function Workspace({
       SwarmHost,
       "submit" | "steer" | "respondApproval" | "answerQuestion" | "stop"
     > = {
-    submit: (id, text, done) => {
-      void submitWithSettlement({
-        submit: (onSettled) => {
-          let acceptance: SubmissionAcceptance = false;
-          // Commit an immediate turn before another scheduler update. A
-          // deferred submission flushes its own turn after synchronization.
-          flushSync(() => {
-            acceptance = submitSession(id, text, [], {
-              managed: true,
-              onSettled,
+      submit: (id, text, done) => {
+        void submitWithSettlement({
+          submit: (onSettled) => {
+            let acceptance: SubmissionAcceptance = false;
+            // Commit an immediate turn before another scheduler update. A
+            // deferred submission flushes its own turn after synchronization.
+            flushSync(() => {
+              acceptance = submitSession(id, text, [], {
+                managed: true,
+                onSettled,
+              });
             });
-          });
-          return acceptance;
-        },
-        onSettled: done,
-        rejectionMessage:
-          "The selected agent session could not accept this turn.",
-      }).catch(console.error);
-    },
-    steer: async (id, text) => {
-      flushHarnessEvents();
-      const session = sessionsRef.current.find((entry) => entry.id === id);
-      if (!session) throw new Error("This agent is no longer available");
-      if (!session.busy)
-        throw new Error(
-          "This agent is not running a turn; send it a fresh one with message.",
-        );
-      if (
-        !isLiveHarness(session.harness) ||
-        !canSteerHarness(session.harness)
-      )
-        throw new Error(
-          `${session.harness} cannot take guidance mid-turn. Wait for the turn to finish, then use message.`,
-        );
-      // Record it on the worker before dispatch, so its own transcript shows
-      // why it changed course even if the harness call then fails.
-      const next = sessionsRef.current.map((entry) =>
-        entry.id === id ? appendSteerUser(entry, text) : entry,
-      );
-      sessionsRef.current = next;
-      setSessions(next);
-      await steerHarnessTurn({
-        harness: session.harness,
-        sessionId: id,
-        cwd: sessionWorkCwd(session),
-        model: session.model,
-        modelSettings: session.modelSettings,
-        text,
-      });
-    },
-    respondApproval: (id, requestId, decision) => {
-      const session = sessionsRef.current.find((entry) => entry.id === id);
-      if (session)
-        respondHarnessApproval(session.harness, id, requestId, decision);
-    },
-    answerQuestion: (id, requestId, reply) => {
-      const session = sessionsRef.current.find((entry) => entry.id === id);
-      if (session)
-        respondHarnessQuestion(session.harness, id, requestId, reply);
-    },
-    stop: async (id) => {
-      const session = sessionsRef.current.find((entry) => entry.id === id);
-      onStop(id, true);
-      try {
-        if (session)
-          await Promise.all(
-            sessionChildHarnesses(session).map((harness) =>
-              stopHarnessSession(harness, id),
-            ),
+            return acceptance;
+          },
+          onSettled: done,
+          rejectionMessage: "The selected agent session could not accept this turn.",
+        }).catch(console.error);
+      },
+      steer: async (id, text) => {
+        flushHarnessEvents();
+        const session = sessionsRef.current.find((entry) => entry.id === id);
+        if (!session) throw new Error("This agent is no longer available");
+        if (!session.busy)
+          throw new Error("This agent is not running a turn; send it a fresh one with message.");
+        if (!isLiveHarness(session.harness) || !canSteerHarness(session.harness))
+          throw new Error(
+            `${session.harness} cannot take guidance mid-turn. Wait for the turn to finish, then use message.`,
           );
-      } finally {
-        // Also reap processes left behind by a renderer reload, before the
-        // corresponding session has been restored in this window.
-        await invoke("harness_kill", { sessionId: id });
-        await invoke("control_turn_finished", { sessionId: id });
-      }
-    },
+        // Record it on the worker before dispatch, so its own transcript shows
+        // why it changed course even if the harness call then fails.
+        const next = sessionsRef.current.map((entry) =>
+          entry.id === id ? appendSteerUser(entry, text) : entry,
+        );
+        sessionsRef.current = next;
+        setSessions(next);
+        await steerHarnessTurn({
+          harness: session.harness,
+          sessionId: id,
+          cwd: sessionWorkCwd(session),
+          model: session.model,
+          modelSettings: session.modelSettings,
+          text,
+        });
+      },
+      respondApproval: (id, requestId, decision) => {
+        const session = sessionsRef.current.find((entry) => entry.id === id);
+        if (session) respondHarnessApproval(session.harness, id, requestId, decision);
+      },
+      answerQuestion: (id, requestId, reply) => {
+        const session = sessionsRef.current.find((entry) => entry.id === id);
+        if (session) respondHarnessQuestion(session.harness, id, requestId, reply);
+      },
+      stop: async (id) => {
+        const session = sessionsRef.current.find((entry) => entry.id === id);
+        onStop(id, true);
+        try {
+          if (session)
+            await Promise.all(
+              sessionChildHarnesses(session).map((harness) => stopHarnessSession(harness, id)),
+            );
+        } finally {
+          // Also reap processes left behind by a renderer reload, before the
+          // corresponding session has been restored in this window.
+          await invoke("harness_kill", { sessionId: id });
+          await invoke("control_turn_finished", { sessionId: id });
+        }
+      },
     };
 
-    const taskSpec = (
-      run: OrchestrationRun,
-      task: OrchestrationTask,
-    ): WorkerSpec => ({
+    const taskSpec = (run: OrchestrationRun, task: OrchestrationTask): WorkerSpec => ({
       leadId: run.leadId,
       projectCwd: orchestrationProjectCwd(run),
       leadCheckoutCwd: orchestrationCheckoutCwd(run),
@@ -11470,10 +10233,7 @@ function Workspace({
         cleanupWorker(memberSpec(run, member), onlyIfUnchanged),
       changes: async (run, member) =>
         member.workspace && !memberSpec(run, member).shared
-          ? syncWorkerCheckpoint(
-              member.sessionId,
-              member.workspace.checkoutCwd,
-            )
+          ? syncWorkerCheckpoint(member.sessionId, member.workspace.checkoutCwd)
           : [],
     });
   }, [checkOpenWorktreeFiles, submitSession, onStop, flushHarnessEvents]);
@@ -11488,6 +10248,7 @@ function Workspace({
   const removeSessionRef = useRef(onRemoveHistorySession);
   removeSessionRef.current = onRemoveHistorySession;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const listening = listen<{
       id: string;
@@ -11499,12 +10260,7 @@ function Workspace({
     }>("natsu-control-request", ({ payload }) => {
       const handle = async () => {
         if (payload.namespace === "swarm")
-          return swarm.handle(
-            payload.sessionId,
-            payload.requestId,
-            payload.action,
-            payload.input,
-          );
+          return swarm.handle(payload.sessionId, payload.requestId, payload.action, payload.input);
         if (payload.namespace === "control") {
           return orchestrator.handle(
             payload.sessionId,
@@ -11513,11 +10269,8 @@ function Workspace({
             payload.input,
           );
         }
-        if (payload.namespace !== "app")
-          throw new Error("Unknown CLI namespace");
-        const source = sessionsRef.current.find(
-          (session) => session.id === payload.sessionId,
-        );
+        if (payload.namespace !== "app") throw new Error("Unknown CLI namespace");
+        const source = sessionsRef.current.find((session) => session.id === payload.sessionId);
         if (
           !source ||
           source.inboxAsk ||
@@ -11534,14 +10287,11 @@ function Workspace({
             throw new Error("Request ID was already used with different input");
           return previous.promise;
         }
-        const sourceMono =
-          monoForSession(source.id) ?? findMono(habitRunMono(source.id) ?? "");
+        const sourceMono = monoForSession(source.id) ?? findMono(habitRunMono(source.id) ?? "");
         const canAccessProject = (cwd: string) =>
           canAccessAgentAppProject(source, cwd, sourceMono?.projects);
         const sourceTurn = turnGen.current.get(source.id) ?? 0;
-        const sourceTurns = isMonoSession(source.id)
-          ? groupMonoTurns(source.blocks)
-          : [];
+        const sourceTurns = isMonoSession(source.id) ? groupMonoTurns(source.blocks) : [];
         const sourceTurnId = sourceTurns[sourceTurns.length - 1]?.[0]?.id;
         const rememberSession = (entry: MonoSpawnedSession) => {
           // A habit run is thrown away when it ends; its launches go on the
@@ -11556,12 +10306,7 @@ function Workspace({
               ? recordMonoSpawnedSession(session, sourceTurnId, entry)
               : session,
           );
-          if (
-            next.every(
-              (session, index) => session === sessionsRef.current[index],
-            )
-          )
-            return;
+          if (next.every((session, index) => session === sessionsRef.current[index])) return;
           sessionsRef.current = next;
           setSessions(next);
         };
@@ -11587,9 +10332,7 @@ function Workspace({
                   project,
                   prompt,
                   outcome,
-                  session: sessionsRef.current.find(
-                    (session) => session.id === sessionId,
-                  ),
+                  session: sessionsRef.current.find((session) => session.id === sessionId),
                 }),
               ),
             { accept: settle.accept, discard: settle.discard },
@@ -11608,355 +10351,273 @@ function Workspace({
             ),
           );
         };
-        const promise = handleAgentApp(
-          source,
-          payload.requestId,
-          payload.action,
-          payload.input,
-          {
-            start: async (launch, id, placement, notifyMonoId) => {
-              const rememberLaunch = () => {
-                const created =
-                  sessionsRef.current.find((session) => session.id === id) ??
-                  existing;
-                rememberSession({
-                  sessionId: id,
-                  cwd: created?.cwd ?? launch.cwd,
-                  title: created?.title ?? launch.prompt.trim().slice(0, 300),
-                  harness: created?.harness ?? launch.harness,
-                  model:
-                    created?.model ??
-                    resolveModel(launch.harness, launch.model).id,
-                });
-              };
-              const open = sessionsRef.current.find(
-                (session) => session.id === id,
-              );
-              const stored = open ? null : await getSession(id);
-              const existing = open ?? stored;
-              const previous = existing?.blocks.find(
-                (block) => block.appRequestId === id,
-              );
-              if (previous) {
-                if (
-                  previous.text !== launch.prompt ||
-                  (!launch.draft && !!previous.draft)
-                )
-                  throw new Error(
-                    "Request ID was already used for another session launch",
-                  );
-                rememberLaunch();
-                return;
-              }
-              if (
-                existing?.blocks.some(
-                  (block) => block.role === "user" && !block.draft,
-                )
-              ) {
-                rememberLaunch();
-                return;
-              }
-              if (existing && sessionDraftBlock(existing))
-                throw new Error("Session ID already has a different draft");
-              const onSettled = notifyMonoId
-                ? monitorCompletion(
-                    notifyMonoId,
-                    id,
-                    id,
-                    launch.cwd,
-                    launch.prompt,
-                  )
-                : undefined;
-              try {
-                // Started sessions wait in the sidebar, under the session
-                // that started them, until the user opens one. Only an
-                // explicit split, or a reveal from a regular session, puts
-                // one in the workspace.
-                await launchQuickSessionRef.current(
-                  launch,
-                  id,
-                  placement,
-                  onSettled,
-                  !!placement || (!isMonoSession(source.id) && launch.reveal),
-                );
-                rememberLaunch();
-                onSettled?.accept();
-              } catch (error) {
-                onSettled?.discard();
-                throw error;
-              }
-            },
-            sessions: async (cwd): Promise<AppSessionListing[]> => {
-              const stored = await listSessionsByProject(cwd);
-              const byId = new Map<string, AppSessionListing>();
-              for (const session of stored) {
-                if (session.orchestrationLeadId) continue;
-                byId.set(session.id, {
-                  id: session.id,
-                  title: session.title,
-                  harness: session.harness,
-                  model: session.model,
-                  busy: false,
-                  hasDraft: !!session.draft,
-                  archived: !!session.archived,
-                });
-              }
-              for (const session of sessionsRef.current) {
-                if (
-                  session.orchestrationLeadId ||
-                  isHabitRun(session.id) ||
-                  !sameProjectPath(session.cwd, cwd)
-                )
-                  continue;
-                byId.set(session.id, {
-                  id: session.id,
-                  title: session.title,
-                  harness: session.harness,
-                  model: session.model,
-                  busy: !!session.busy,
-                  hasDraft: !!sessionDraftBlock(session),
-                  archived: byId.get(session.id)?.archived ?? false,
-                });
-              }
-              return [...byId.values()];
-            },
-            session: async (id) => {
-              const target =
-                sessionsRef.current.find((session) => session.id === id) ??
-                (await getSession(id));
-              return target &&
-                !target.orchestrationLeadId &&
-                canAccessProject(target.cwd)
-                ? target
-                : null;
-            },
-            readConversation: async (target, options) =>
-              isMonoSession(target.id)
-                ? readMonoConversation(target, options)
-                : sessionConversationPage(target, options),
-            send: async (id, prompt, requestId, notifyMonoId) => {
-              const target = await ensureOpenSessionRef.current(id);
-              if (
-                !target ||
-                target.orchestrationLeadId ||
-                !canAccessProject(target.cwd) ||
-                orchestrator.run(id) ||
-                swarm.forLead(id)
-              )
-                throw new Error("Session is unavailable in this project");
-              const rememberFollowUp = () => {
-                const current =
-                  sessionsRef.current.find((session) => session.id === id) ??
-                  target;
-                rememberSession({
-                  sessionId: id,
-                  cwd: current.cwd,
-                  title: current.title,
-                  harness: current.harness,
-                  model: current.model,
-                });
-              };
-              const previous = target.blocks.find(
-                (block) => block.appRequestId === requestId,
-              );
-              if (previous) {
-                if (previous.text !== prompt)
-                  throw new Error(
-                    "Request ID was already used with another prompt",
-                  );
-                if (previous.draft)
-                  throw new Error("Request ID belongs to an unsent draft");
-                rememberFollowUp();
-                return { alreadySubmitted: true };
-              }
-              if (target.busy)
-                throw new Error("Session is busy; try again when it finishes");
-              if (sessionDraftBlock(target))
-                throw new Error(
-                  "Session already has a draft; send or remove it first",
-                );
-              const onSettled = notifyMonoId
-                ? monitorCompletion(
-                    notifyMonoId,
-                    id,
-                    requestId,
-                    target.cwd,
-                    prompt,
-                  )
-                : undefined;
-              const accepted = onSettled
-                ? await submitWithSettlement({
-                    submit: (onSettled) =>
-                      submitSessionRef.current(id, prompt, [], {
-                        appRequestId: requestId,
-                        onSettled,
-                      }),
-                    onSettled,
-                    rejectionMessage:
-                      "The monitored follow-up could not start.",
-                  })
-                : await submitSessionRef.current(id, prompt, [], {
-                    appRequestId: requestId,
-                  });
-              if (!accepted) {
-                onSettled?.discard();
-                throw new Error("Session could not accept the follow-up");
-              }
-              rememberFollowUp();
-              onSettled?.accept();
-              return { alreadySubmitted: false };
-            },
-            draft: async (id, prompt, requestId) => {
-              const target = await ensureOpenSessionRef.current(id);
-              if (
-                !target ||
-                target.orchestrationLeadId ||
-                !canAccessProject(target.cwd) ||
-                orchestrator.run(id) ||
-                swarm.forLead(id)
-              )
-                throw new Error("Session is unavailable in this project");
-              const previous = target.blocks.find(
-                (block) => block.appRequestId === requestId,
-              );
-              if (previous) {
-                if (previous.text !== prompt)
-                  throw new Error(
-                    "Request ID was already used with another prompt",
-                  );
-                return { alreadySaved: true, draft: !!previous.draft };
-              }
-              if (target.busy)
-                throw new Error("Session is busy; try again when it finishes");
-              if (sessionDraftBlock(target))
-                throw new Error(
-                  "Session already has a draft; send or remove it first",
-                );
-              const saved = flushSync(() =>
-                saveDraftRef.current(id, prompt, [], requestId),
-              );
-              if (!saved) throw new Error("Session could not accept a draft");
-              return { alreadySaved: false, draft: true };
-            },
-            stop: async (id) => {
-              if (
-                removingSessionIds.current.has(id) ||
-                switchingWorktrees.current.has(id)
-              )
-                throw new Error(
-                  "Session is being removed or changing worktrees",
-                );
-              const target = sessionsRef.current.find(
-                (session) => session.id === id,
-              );
-              if (!target) {
-                dismissCompletion(id);
-                return;
-              }
-              if (
-                target.orchestrationLeadId ||
-                !canAccessProject(target.cwd) ||
-                isMonoSession(id) ||
-                isHabitRun(id)
-              )
-                throw new Error("Session is unavailable in this project");
-              await flushSync(() => stopSessionRef.current(id));
-              flushHarnessEvents();
-              dismissCompletion(id);
-            },
-            remove: async (id, mode) => {
-              const target = await ensureOpenSessionRef.current(id);
-              if (
-                !target ||
-                target.orchestrationLeadId ||
-                !canAccessProject(target.cwd) ||
-                isMonoSession(id) ||
-                isHabitRun(id)
-              )
-                throw new Error("Session is unavailable in this project");
-              const removed = await removeSessionRef.current(
+        const promise = handleAgentApp(source, payload.requestId, payload.action, payload.input, {
+          start: async (launch, id, placement, notifyMonoId) => {
+            const rememberLaunch = () => {
+              const created = sessionsRef.current.find((session) => session.id === id) ?? existing;
+              rememberSession({
+                sessionId: id,
+                cwd: created?.cwd ?? launch.cwd,
+                title: created?.title ?? launch.prompt.trim().slice(0, 300),
+                harness: created?.harness ?? launch.harness,
+                model: created?.model ?? resolveModel(launch.harness, launch.model).id,
+              });
+            };
+            const open = sessionsRef.current.find((session) => session.id === id);
+            const stored = open ? null : await getSession(id);
+            const existing = open ?? stored;
+            const previous = existing?.blocks.find((block) => block.appRequestId === id);
+            if (previous) {
+              if (previous.text !== launch.prompt || (!launch.draft && !!previous.draft))
+                throw new Error("Request ID was already used for another session launch");
+              rememberLaunch();
+              return;
+            }
+            if (existing?.blocks.some((block) => block.role === "user" && !block.draft)) {
+              rememberLaunch();
+              return;
+            }
+            if (existing && sessionDraftBlock(existing))
+              throw new Error("Session ID already has a different draft");
+            const onSettled = notifyMonoId
+              ? monitorCompletion(notifyMonoId, id, id, launch.cwd, launch.prompt)
+              : undefined;
+            try {
+              // Started sessions wait in the sidebar, under the session
+              // that started them, until the user opens one. Only an
+              // explicit split, or a reveal from a regular session, puts
+              // one in the workspace.
+              await launchQuickSessionRef.current(
+                launch,
                 id,
-                mode,
-                true,
-                "cli",
+                placement,
+                onSettled,
+                !!placement || (!isMonoSession(source.id) && launch.reveal),
               );
-              if (!removed)
-                throw new Error(
-                  `Session could not be ${mode === "archive" ? "archived" : "deleted"}; another session operation is in progress`,
-                );
-              dismissCompletion(id);
-            },
-            worktrees: (cwd) => listWorktrees(cwd),
-            createWorktree: (cwd, branch, base, existing) =>
-              createWorktree(cwd, branch, base, existing),
-            notes: () => invoke("notes_list"),
-            note: (id) => invoke("notes_get", { id }),
-            saveNote: async (note) => {
-              const saved = await upsertNote(note);
-              window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));
-              return saved;
-            },
-            artifacts: () => invoke("artifacts_list"),
-            artifact: getArtifact,
-            saveArtifact,
-            postArtifact: async (sessionId, card) => {
-              const latest = sessionsRef.current.find(
-                (session) => session.id === sessionId,
-              );
-              const anchor =
-                sourceTurnId ??
-                latest?.blocks
-                  .slice()
-                  .reverse()
-                  .find((block) => block.role === "user")?.id;
-              if (
-                !latest ||
-                !anchor ||
-                !latest.blocks.some((block) => block.id === anchor)
-              )
-                throw new Error(
-                  "The artifact's conversation turn is no longer available",
-                );
-              const updated = recordArtifactCard(latest, anchor, card);
-              sessionsRef.current = sessionsRef.current.map((session) =>
-                session.id === sessionId ? updated : session,
-              );
-              setSessions(sessionsRef.current);
-              if (!isHabitRun(sessionId)) await upsertSession(updated);
-            },
-            isMono: (id) => isMonoSession(id),
-            isHabitRun: (id) => isHabitRun(id),
-            monoOf: (id) => {
-              const mono =
-                monoForSession(id) ?? findMono(habitRunMono(id) ?? "");
-              return (
-                mono && {
-                  id: mono.id,
-                  projects: mono.projects,
-                  showStartedSessionsInSidebar:
-                    mono.showStartedSessionsInSidebar,
-                  ...(mono.useSidebarFolders
-                    ? {
-                        folder: {
-                          name: monoLook(mono).name,
-                          color: mono.color,
-                        },
-                      }
-                    : {}),
-                }
-              );
-            },
-            habits: { load: loadHabits, update: updateHabits },
-            agentFiles: (monoId) => loadMonoFiles(monoId),
-            readAgentFile: (monoId, path) => readAgentFile(monoId, path),
-            writeAgentFile: (monoId, path, text, hash) =>
-              writeAgentFile(monoId, path, text, hash),
+              rememberLaunch();
+              onSettled?.accept();
+            } catch (error) {
+              onSettled?.discard();
+              throw error;
+            }
           },
-        );
+          sessions: async (cwd): Promise<AppSessionListing[]> => {
+            const stored = await listSessionsByProject(cwd);
+            const byId = new Map<string, AppSessionListing>();
+            for (const session of stored) {
+              if (session.orchestrationLeadId) continue;
+              byId.set(session.id, {
+                id: session.id,
+                title: session.title,
+                harness: session.harness,
+                model: session.model,
+                busy: false,
+                hasDraft: !!session.draft,
+                archived: !!session.archived,
+              });
+            }
+            for (const session of sessionsRef.current) {
+              if (
+                session.orchestrationLeadId ||
+                isHabitRun(session.id) ||
+                !sameProjectPath(session.cwd, cwd)
+              )
+                continue;
+              byId.set(session.id, {
+                id: session.id,
+                title: session.title,
+                harness: session.harness,
+                model: session.model,
+                busy: !!session.busy,
+                hasDraft: !!sessionDraftBlock(session),
+                archived: byId.get(session.id)?.archived ?? false,
+              });
+            }
+            return [...byId.values()];
+          },
+          session: async (id) => {
+            const target =
+              sessionsRef.current.find((session) => session.id === id) ?? (await getSession(id));
+            return target && !target.orchestrationLeadId && canAccessProject(target.cwd)
+              ? target
+              : null;
+          },
+          readConversation: async (target, options) =>
+            isMonoSession(target.id)
+              ? readMonoConversation(target, options)
+              : sessionConversationPage(target, options),
+          send: async (id, prompt, requestId, notifyMonoId) => {
+            const target = await ensureOpenSessionRef.current(id);
+            if (
+              !target ||
+              target.orchestrationLeadId ||
+              !canAccessProject(target.cwd) ||
+              orchestrator.run(id) ||
+              swarm.forLead(id)
+            )
+              throw new Error("Session is unavailable in this project");
+            const rememberFollowUp = () => {
+              const current = sessionsRef.current.find((session) => session.id === id) ?? target;
+              rememberSession({
+                sessionId: id,
+                cwd: current.cwd,
+                title: current.title,
+                harness: current.harness,
+                model: current.model,
+              });
+            };
+            const previous = target.blocks.find((block) => block.appRequestId === requestId);
+            if (previous) {
+              if (previous.text !== prompt)
+                throw new Error("Request ID was already used with another prompt");
+              if (previous.draft) throw new Error("Request ID belongs to an unsent draft");
+              rememberFollowUp();
+              return { alreadySubmitted: true };
+            }
+            if (target.busy) throw new Error("Session is busy; try again when it finishes");
+            if (sessionDraftBlock(target))
+              throw new Error("Session already has a draft; send or remove it first");
+            const onSettled = notifyMonoId
+              ? monitorCompletion(notifyMonoId, id, requestId, target.cwd, prompt)
+              : undefined;
+            const accepted = onSettled
+              ? await submitWithSettlement({
+                  submit: (onSettled) =>
+                    submitSessionRef.current(id, prompt, [], {
+                      appRequestId: requestId,
+                      onSettled,
+                    }),
+                  onSettled,
+                  rejectionMessage: "The monitored follow-up could not start.",
+                })
+              : await submitSessionRef.current(id, prompt, [], {
+                  appRequestId: requestId,
+                });
+            if (!accepted) {
+              onSettled?.discard();
+              throw new Error("Session could not accept the follow-up");
+            }
+            rememberFollowUp();
+            onSettled?.accept();
+            return { alreadySubmitted: false };
+          },
+          draft: async (id, prompt, requestId) => {
+            const target = await ensureOpenSessionRef.current(id);
+            if (
+              !target ||
+              target.orchestrationLeadId ||
+              !canAccessProject(target.cwd) ||
+              orchestrator.run(id) ||
+              swarm.forLead(id)
+            )
+              throw new Error("Session is unavailable in this project");
+            const previous = target.blocks.find((block) => block.appRequestId === requestId);
+            if (previous) {
+              if (previous.text !== prompt)
+                throw new Error("Request ID was already used with another prompt");
+              return { alreadySaved: true, draft: !!previous.draft };
+            }
+            if (target.busy) throw new Error("Session is busy; try again when it finishes");
+            if (sessionDraftBlock(target))
+              throw new Error("Session already has a draft; send or remove it first");
+            const saved = flushSync(() => saveDraftRef.current(id, prompt, [], requestId));
+            if (!saved) throw new Error("Session could not accept a draft");
+            return { alreadySaved: false, draft: true };
+          },
+          stop: async (id) => {
+            if (removingSessionIds.current.has(id) || switchingWorktrees.current.has(id))
+              throw new Error("Session is being removed or changing worktrees");
+            const target = sessionsRef.current.find((session) => session.id === id);
+            if (!target) {
+              dismissCompletion(id);
+              return;
+            }
+            if (
+              target.orchestrationLeadId ||
+              !canAccessProject(target.cwd) ||
+              isMonoSession(id) ||
+              isHabitRun(id)
+            )
+              throw new Error("Session is unavailable in this project");
+            await flushSync(() => stopSessionRef.current(id));
+            flushHarnessEvents();
+            dismissCompletion(id);
+          },
+          remove: async (id, mode) => {
+            const target = await ensureOpenSessionRef.current(id);
+            if (
+              !target ||
+              target.orchestrationLeadId ||
+              !canAccessProject(target.cwd) ||
+              isMonoSession(id) ||
+              isHabitRun(id)
+            )
+              throw new Error("Session is unavailable in this project");
+            const removed = await removeSessionRef.current(id, mode, true, "cli");
+            if (!removed)
+              throw new Error(
+                `Session could not be ${mode === "archive" ? "archived" : "deleted"}; another session operation is in progress`,
+              );
+            dismissCompletion(id);
+          },
+          worktrees: (cwd) => listWorktrees(cwd),
+          createWorktree: (cwd, branch, base, existing) =>
+            createWorktree(cwd, branch, base, existing),
+          notes: () => invoke("notes_list"),
+          note: (id) => invoke("notes_get", { id }),
+          saveNote: async (note) => {
+            const saved = await upsertNote(note);
+            window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));
+            return saved;
+          },
+          artifacts: () => invoke("artifacts_list"),
+          artifact: getArtifact,
+          saveArtifact,
+          postArtifact: async (sessionId, card) => {
+            const latest = sessionsRef.current.find((session) => session.id === sessionId);
+            const anchor =
+              sourceTurnId ??
+              latest?.blocks
+                .slice()
+                .reverse()
+                .find((block) => block.role === "user")?.id;
+            if (!latest || !anchor || !latest.blocks.some((block) => block.id === anchor))
+              throw new Error("The artifact's conversation turn is no longer available");
+            const updated = recordArtifactCard(latest, anchor, card);
+            sessionsRef.current = sessionsRef.current.map((session) =>
+              session.id === sessionId ? updated : session,
+            );
+            setSessions(sessionsRef.current);
+            if (!isHabitRun(sessionId)) await upsertSession(updated);
+          },
+          isMono: (id) => isMonoSession(id),
+          isHabitRun: (id) => isHabitRun(id),
+          monoOf: (id) => {
+            const mono = monoForSession(id) ?? findMono(habitRunMono(id) ?? "");
+            return (
+              mono && {
+                id: mono.id,
+                projects: mono.projects,
+                showStartedSessionsInSidebar: mono.showStartedSessionsInSidebar,
+                ...(mono.useSidebarFolders
+                  ? {
+                      folder: {
+                        name: monoLook(mono).name,
+                        color: mono.color,
+                      },
+                    }
+                  : {}),
+              }
+            );
+          },
+          habits: { load: loadHabits, update: updateHabits },
+          agentFiles: (monoId) => loadMonoFiles(monoId),
+          readAgentFile: (monoId, path) => readAgentFile(monoId, path),
+          writeAgentFile: (monoId, path, text, hash) => writeAgentFile(monoId, path, text, hash),
+        });
         appReceipts.current.set(key, { signature, promise });
         void promise.catch(() => {
-          if (appReceipts.current.get(key)?.promise === promise)
-            appReceipts.current.delete(key);
+          if (appReceipts.current.get(key)?.promise === promise) appReceipts.current.delete(key);
         });
         if (appReceipts.current.size > 256) {
           const first = appReceipts.current.keys().next().value;
@@ -11997,8 +10658,7 @@ function Workspace({
           if (!focusOpenSession(leadId)) await onSelectHistorySession(leadId);
         },
         openWorker: ensureOpenSession,
-        hasSession: (id) =>
-          sessionsRef.current.some((session) => session.id === id),
+        hasSession: (id) => sessionsRef.current.some((session) => session.id === id),
       })
         .then((request) => {
           if (request?.workers.length) setWorkerDetailRequest(request);
@@ -12014,6 +10674,7 @@ function Workspace({
     },
     [queueWorkerPanes],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!workerDetailRequest) return;
     const { leadId, workers } = workerDetailRequest;
@@ -12032,8 +10693,7 @@ function Workspace({
     // focuses an open tab, adds to the pane already beside the lead, or splits
     // one off when there is none.
     const cwd =
-      sessionsRef.current.find((entry) => entry.id === leadId)?.cwd ??
-      projectCwdRef.current;
+      sessionsRef.current.find((entry) => entry.id === leadId)?.cwd ?? projectCwdRef.current;
     const files = workers.map((worker) =>
       newAgentTab(worker.title, cwd, {
         sessionId: worker.sessionId,
@@ -12044,10 +10704,7 @@ function Workspace({
     setTabs((prev) =>
       prev.map((entry) => {
         if (entry.id !== tab.id) return entry;
-        const opened = files.reduce(
-          (next, file) => openEditorTab(next, file),
-          entry,
-        );
+        const opened = files.reduce((next, file) => openEditorTab(next, file), entry);
         // Leave the first worker focused so View agents lands on the start
         // of the run rather than the last tab added.
         return files[0] ? openEditorTab(opened, files[0]) : opened;
@@ -12067,9 +10724,7 @@ function Workspace({
   const updateOrchestrationCard = useCallback(
     (leadId: string, blockId: string, proposal: OrchestrationProposal) => {
       const next = sessionsRef.current.map((session) =>
-        session.id === leadId
-          ? withOrchestrationProposal(session, blockId, proposal)
-          : session,
+        session.id === leadId ? withOrchestrationProposal(session, blockId, proposal) : session,
       );
       sessionsRef.current = next;
       setSessions(next);
@@ -12081,17 +10736,9 @@ function Workspace({
     () => ({
       open: onOpenApprovalSession,
       openAgents: queueWorkerPanes,
-      update: (
-        leadId: string,
-        blockId: string,
-        edited: OrchestrationProposal,
-      ) => {
-        const session = sessionsRef.current.find(
-          (entry) => entry.id === leadId,
-        );
-        const proposal = session?.blocks.find(
-          (block) => block.id === blockId,
-        )?.orchestration;
+      update: (leadId: string, blockId: string, edited: OrchestrationProposal) => {
+        const session = sessionsRef.current.find((entry) => entry.id === leadId);
+        const proposal = session?.blocks.find((block) => block.id === blockId)?.orchestration;
         if (
           !session ||
           session.busy ||
@@ -12116,23 +10763,15 @@ function Workspace({
         let proposal: OrchestrationProposal | undefined;
         try {
           await orchestrator.hydrate(leadId);
-          const session = sessionsRef.current.find(
-            (entry) => entry.id === leadId,
-          );
-          proposal = session?.blocks.find(
-            (block) => block.id === blockId,
-          )?.orchestration;
+          const session = sessionsRef.current.find((entry) => entry.id === leadId);
+          proposal = session?.blocks.find((block) => block.id === blockId)?.orchestration;
           if (!session || session.busy || proposal?.status !== "ready")
-            throw new Error(
-              tNow("app.App.proposalConfirmWait"),
-            );
+            throw new Error(tNow("app.App.proposalConfirmWait"));
           if (
             session.harness !== proposal.author.harness ||
             session.model !== proposal.author.model
           )
-            throw new Error(
-              tNow("app.App.leadModelChanged"),
-            );
+            throw new Error(tNow("app.App.leadModelChanged"));
           const starting = updateOrchestrationCard(leadId, blockId, {
             ...proposal,
             status: "starting",
@@ -12156,12 +10795,8 @@ function Workspace({
         }
       },
       retry: (leadId: string, blockId: string) => {
-        const session = sessionsRef.current.find(
-          (entry) => entry.id === leadId,
-        );
-        const proposal = session?.blocks.find(
-          (block) => block.id === blockId,
-        )?.orchestration;
+        const session = sessionsRef.current.find((entry) => entry.id === leadId);
+        const proposal = session?.blocks.find((block) => block.id === blockId)?.orchestration;
         if (!session || session.busy || !proposal) return;
         onSubmit(leadId, proposal.request, [], {
           intent: "orchestrate",
@@ -12169,12 +10804,7 @@ function Workspace({
         });
       },
     }),
-    [
-      onOpenApprovalSession,
-      queueWorkerPanes,
-      onSubmit,
-      updateOrchestrationCard,
-    ],
+    [onOpenApprovalSession, queueWorkerPanes, onSubmit, updateOrchestrationCard],
   );
   const swarmCard = (leadId: string, blockId: string) =>
     sessionsRef.current
@@ -12183,9 +10813,7 @@ function Workspace({
   const updateSwarmCard = useCallback(
     (leadId: string, blockId: string, proposal: SwarmProposal) => {
       const next = sessionsRef.current.map((session) =>
-        session.id === leadId
-          ? withTeamProposal(session, blockId, proposal)
-          : session,
+        session.id === leadId ? withTeamProposal(session, blockId, proposal) : session,
       );
       sessionsRef.current = next;
       setSessions(next);
@@ -12193,6 +10821,7 @@ function Workspace({
     },
     [],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const swarmActions = useMemo(
     () => ({
       openAgents: queueWorkerPanes,
@@ -12227,9 +10856,7 @@ function Workspace({
             session.harness !== proposal.author.harness ||
             session.model !== proposal.author.model
           )
-            throw new Error(
-              tNow("app.App.swarmLeadModelChanged"),
-            );
+            throw new Error(tNow("app.App.swarmLeadModelChanged"));
           proposal = {
             ...proposal,
             error: undefined,
@@ -12280,18 +10907,16 @@ function Workspace({
       !startsWithoutConfirmation(lead.runtimeMode, proposal.isolation)
     )
       return;
-    void swarmActions
-      .confirm(leadId, blockId, lead.runtimeMode)
-      .catch((error: unknown) => {
-        const card = swarmCard(leadId, blockId);
-        if (card?.status === "ready")
-          updateSwarmCard(leadId, blockId, {
-            ...card,
-            error: tNow("app.App.swarmAutoStartFailed", {
-              error: error instanceof Error ? error.message : String(error),
-            }),
-          });
-      });
+    void swarmActions.confirm(leadId, blockId, lead.runtimeMode).catch((error: unknown) => {
+      const card = swarmCard(leadId, blockId);
+      if (card?.status === "ready")
+        updateSwarmCard(leadId, blockId, {
+          ...card,
+          error: tNow("app.App.swarmAutoStartFailed", {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        });
+    });
   };
 
   const onSelectLiveAgent = useCallback(
@@ -12307,23 +10932,23 @@ function Workspace({
 
   const orderedTitleTabs: TitleTab[] = orderByIds(
     [
-      ...deckProjectTabs.map((tab) =>
-        toTitleTab(tab, sessions, dirtyFiles, unseenFinishedIds),
-      ),
+      ...deckProjectTabs.map((tab) => toTitleTab(tab, sessions, dirtyFiles, unseenFinishedIds)),
       ...(insetLayout
         ? openAppViews
             .filter((view) => view !== "notes" || notesEnabled)
-            .map((view): TitleTab => ({
-              id: appViewTabId(view),
-              appView: view,
-              project: "",
-              title: appViewLabel(view, t),
-              more: [],
-              sessionCount: 0,
-              harnesses: [],
-              busyHarnesses: [],
-              files: [],
-            }))
+            .map(
+              (view): TitleTab => ({
+                id: appViewTabId(view),
+                appView: view,
+                project: "",
+                title: appViewLabel(view, t),
+                more: [],
+                sessionCount: 0,
+                harnesses: [],
+                busyHarnesses: [],
+                files: [],
+              }),
+            )
         : []),
       ...shownMonoTabs.flatMap((monoId): TitleTab[] => {
         const mono = findMono(monoId);
@@ -12376,9 +11001,7 @@ function Workspace({
   const nextTitleTabs = placeholderTab
     ? orderedTitleTabs.filter((tab) => tab.id !== placeholderTab)
     : orderedTitleTabs;
-  tabProjectsRef.current = new Map(
-    nextTitleTabs.map((tab) => [tab.id, tab.project]),
-  );
+  tabProjectsRef.current = new Map(nextTitleTabs.map((tab) => [tab.id, tab.project]));
   const titleTabsRef = useRef(nextTitleTabs);
   if (!titleTabsEqual(titleTabsRef.current, nextTitleTabs)) {
     titleTabsRef.current = nextTitleTabs;
@@ -12400,27 +11023,14 @@ function Workspace({
         promptableSessions,
         sidebarCwd,
         {
-          ...(projectBranches?.current
-            ? { branch: projectBranches.current }
-            : {}),
-          ...(sidebarCwd && sidebarCwd !== "~"
-            ? { repo: projectName(sidebarCwd) }
-            : {}),
+          ...(projectBranches?.current ? { branch: projectBranches.current } : {}),
+          ...(sidebarCwd && sidebarCwd !== "~" ? { repo: projectName(sidebarCwd) } : {}),
         },
         orchestrationRuns,
       ),
-    [
-      history,
-      projectBranches,
-      promptableSessions,
-      sidebarCwd,
-      orchestrationRuns,
-    ],
+    [history, projectBranches, promptableSessions, sidebarCwd, orchestrationRuns],
   );
-  const sidebarHistory = useStableValue(
-    sidebarHistoryRows,
-    sameSessionSummaries,
-  );
+  const sidebarHistory = useStableValue(sidebarHistoryRows, sameSessionSummaries);
   const {
     unseen: inboxUnseen,
     linkedSessionUpdateIds,
@@ -12455,14 +11065,9 @@ function Workspace({
           : summary,
       );
     }
-    return [...byId.values()].sort(
-      (a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id),
-    );
+    return [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
   }, [history, sessions, storedLinkedSessions]);
-  const repairSessions = useMemo(
-    () => ciRepairSessions(history, sessions),
-    [history, sessions],
-  );
+  const repairSessions = useMemo(() => ciRepairSessions(history, sessions), [history, sessions]);
   const openProjectSessionRows = useMemo(
     () =>
       sessions
@@ -12475,20 +11080,13 @@ function Workspace({
         )
         .map((session) =>
           summaryFromSession(session, {
-            ...(projectBranches?.current
-              ? { branch: projectBranches.current }
-              : {}),
-            ...(sidebarCwd && sidebarCwd !== "~"
-              ? { repo: projectName(sidebarCwd) }
-              : {}),
+            ...(projectBranches?.current ? { branch: projectBranches.current } : {}),
+            ...(sidebarCwd && sidebarCwd !== "~" ? { repo: projectName(sidebarCwd) } : {}),
           }),
         ),
     [projectBranches, sessions, sidebarCwd],
   );
-  const openProjectSessions = useStableValue(
-    openProjectSessionRows,
-    sameSessionSummaries,
-  );
+  const openProjectSessions = useStableValue(openProjectSessionRows, sameSessionSummaries);
 
   const onToggleSessionSidebar = useCallback(() => {
     setSessionSidebarOpen((open) => {
@@ -12556,6 +11154,7 @@ function Workspace({
     })();
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onFindInProject = useCallback(() => {
     setSearchViewOpen(false);
     setInboxViewOpen(false);
@@ -12566,6 +11165,7 @@ function Workspace({
     setSearchFocusToken((token) => token + 1);
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onOpenSearch = useCallback(() => {
     workspaceNavigation.cancel();
     startTransition(() => {
@@ -12587,6 +11187,7 @@ function Workspace({
     setSearchViewOpen(false);
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onOpenInbox = useCallback(() => {
     workspaceNavigation.cancel();
     startTransition(() => {
@@ -12637,6 +11238,7 @@ function Workspace({
     setInboxViewOpen(false);
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onOpenInboxSession = useCallback(
     (sessionId: string) => {
       setInboxViewOpen(false);
@@ -12649,6 +11251,7 @@ function Workspace({
     [history, onSelectHistorySession],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onRepairChecks = useCallback(
     async (item: InboxItem, request: CiRepairRequest, sessionId?: string) => {
       const cwd = item.projectPath;
@@ -12663,13 +11266,8 @@ function Workspace({
       ) {
         throw new Error(tNow("app.App.prChooseChat"));
       }
-      if (
-        session &&
-        (session.busy || session.pendingSwitch || isPreparingHandoff(session))
-      ) {
-        throw new Error(
-          tNow("app.App.prChatBusy"),
-        );
+      if (session && (session.busy || session.pendingSwitch || isPreparingHandoff(session))) {
+        throw new Error(tNow("app.App.prChatBusy"));
       }
       if (!session) {
         session = {
@@ -12696,14 +11294,10 @@ function Workspace({
       setSidebarTab("sessions", cwd);
       await onSelectHistorySession(session.id);
     },
-    [
-      ensureOpenSession,
-      onSubmit,
-      onSelectHistorySession,
-      sessionDefaults?.runtimeMode,
-    ],
+    [ensureOpenSession, onSubmit, onSelectHistorySession, sessionDefaults?.runtimeMode],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onOpenNotes = useCallback(() => {
     workspaceNavigation.cancel();
     if (!loadNotesEnabled()) return;
@@ -12723,6 +11317,7 @@ function Workspace({
     setNotesViewOpen(false);
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onOpenAutomations = useCallback(() => {
     workspaceNavigation.cancel();
     startTransition(() => {
@@ -12741,11 +11336,11 @@ function Workspace({
     setAutomationsViewOpen(false);
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const onOpenAutomationSession = useCallback(
     async (sessionId: string) => {
       const session = await ensureOpenSession(sessionId);
-      if (!session)
-        throw new Error(tNow("app.App.conversationMissing"));
+      if (!session) throw new Error(tNow("app.App.conversationMissing"));
       setAutomationsViewOpen(false);
       setSearchViewOpen(false);
       setInboxViewOpen(false);
@@ -12760,50 +11355,46 @@ function Workspace({
     [ensureOpenSession, onSelectHistorySession],
   );
 
-  const openSettings = useCallback(
-    (section?: SettingsSectionId, anchor?: SettingsAnchor) => {
-      workspaceNavigation.cancel();
-      if (!settingsOpenRef.current) {
-        settingsReturnViewRef.current = {
-          search: searchViewOpenRef.current,
-          inbox: inboxViewOpenRef.current,
-          notes: notesViewOpenRef.current,
-          automations: automationsViewOpenRef.current,
-        };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
+  const openSettings = useCallback((section?: SettingsSectionId, anchor?: SettingsAnchor) => {
+    workspaceNavigation.cancel();
+    if (!settingsOpenRef.current) {
+      settingsReturnViewRef.current = {
+        search: searchViewOpenRef.current,
+        inbox: inboxViewOpenRef.current,
+        notes: notesViewOpenRef.current,
+        automations: automationsViewOpenRef.current,
+      };
+    }
+    startTransition(() => {
+      setFilePickerOpen(false);
+      setSearchViewOpen(false);
+      setInboxViewOpen(false);
+      setNotesViewOpen(false);
+      setAutomationsViewOpen(false);
+      if (section) {
+        setSettingsSection(section);
+        saveSettingsSection(section);
       }
-      startTransition(() => {
-        setFilePickerOpen(false);
-        setSearchViewOpen(false);
-        setInboxViewOpen(false);
-        setNotesViewOpen(false);
-        setAutomationsViewOpen(false);
-        if (section) {
-          setSettingsSection(section);
-          saveSettingsSection(section);
-        }
-        setSettingsAnchor(anchor ?? null);
-        setNotificationProjectPath(null);
-        setSettingsOpen(true);
-      });
-    },
-    [],
-  );
+      setSettingsAnchor(anchor ?? null);
+      setNotificationProjectPath(null);
+      setSettingsOpen(true);
+    });
+  }, []);
 
   const onOpenStatistics = useCallback(() => openSettings("statistics"), [openSettings]);
   const onOpenSettings = useCallback(() => openSettings(), [openSettings]);
   const swarmActionsContext = useMemo(
     () => ({
       ...swarmActions,
-      openPreferences: () =>
-        openSettings("providers", "swarm-model-preferences"),
+      openPreferences: () => openSettings("providers", "swarm-model-preferences"),
     }),
     [swarmActions, openSettings],
   );
   useEffect(() => {
     const openConnections = () => openSettings("connections");
     window.addEventListener(OPEN_CONNECTIONS_EVENT, openConnections);
-    return () =>
-      window.removeEventListener(OPEN_CONNECTIONS_EVENT, openConnections);
+    return () => window.removeEventListener(OPEN_CONNECTIONS_EVENT, openConnections);
   }, [openSettings]);
   const [remoteProjectDialogOpen, setRemoteProjectDialogOpen] = useState(false);
   useEffect(() => {
@@ -12815,8 +11406,7 @@ function Workspace({
   useEffect(() => {
     const onOpenMcp = () => openSettings("mcp");
     window.addEventListener("natsu:open-mcp-settings", onOpenMcp);
-    return () =>
-      window.removeEventListener("natsu:open-mcp-settings", onOpenMcp);
+    return () => window.removeEventListener("natsu:open-mcp-settings", onOpenMcp);
   }, [openSettings]);
 
   const onOpenNotificationSettings = useCallback(
@@ -12902,6 +11492,7 @@ function Workspace({
     onVisitForward();
   }, [onVisitForward]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (sidebarTab === "inbox") setSidebarTab("sessions");
   }, [sidebarTab]);
@@ -12926,9 +11517,7 @@ function Workspace({
   }, [tabs]);
 
   useEffect(() => {
-    void invoke("set_traffic_lights_visible", { visible: true }).catch(
-      () => {},
-    );
+    void invoke("set_traffic_lights_visible", { visible: true }).catch(() => {});
   }, []);
 
   const onSessionNavigationOrder = useCallback((ids: readonly string[]) => {
@@ -12937,25 +11526,17 @@ function Workspace({
 
   const onNavigateSessionList = useCallback(
     (delta: number, inCurrentTab = false) => {
-      const activeWorkspace = tabsRef.current.find(
-        (entry) => entry.id === activeTabIdRef.current,
-      );
+      const activeWorkspace = tabsRef.current.find((entry) => entry.id === activeTabIdRef.current);
       if (!activeWorkspace || activeWorkspace.diffFocused) return;
       const current = sessionsRef.current.find(
         (session) => session.id === activeWorkspace.focusedId,
       );
       if (!current) return;
       const remoteProject = isRemoteProjectPath(current.cwd);
-      const navigationId = remoteProject
-        ? remoteSessionFor(current.id)
-        : current.id;
+      const navigationId = remoteProject ? remoteSessionFor(current.id) : current.id;
       if (!navigationId) return;
 
-      const next = adjacentItemId(
-        sessionNavigationIdsRef.current,
-        navigationId,
-        delta,
-      );
+      const next = adjacentItemId(sessionNavigationIdsRef.current, navigationId, delta);
       if (!next || next === navigationId) return;
       if (remoteProject) {
         if (inCurrentTab) {
@@ -12969,11 +11550,7 @@ function Workspace({
       // Stepping gives no hover to warm the transcript, so load the one a
       // further step away once this switch has its own session.
       const prefetchAhead = () => {
-        const ahead = adjacentItemId(
-          sessionNavigationIdsRef.current,
-          next,
-          delta,
-        );
+        const ahead = adjacentItemId(sessionNavigationIdsRef.current, next, delta);
         if (ahead && ahead !== current.id) onPrefetchHistorySession(ahead);
       };
       if (!inCurrentTab) {
@@ -12986,14 +11563,9 @@ function Workspace({
         prefetchAhead();
         if (!session || session.inboxAsk) return;
         if (activeTabIdRef.current !== activeTabId) return;
-        const currentTab = tabsRef.current.find(
-          (tab) => tab.id === activeTabId,
-        );
+        const currentTab = tabsRef.current.find((tab) => tab.id === activeTabId);
         if (currentTab?.focusedId !== focusedId) return;
-        setTabs(
-          (prev) =>
-            switchSessionInTab(prev, activeTabId, focusedId, next) ?? prev,
-        );
+        setTabs((prev) => switchSessionInTab(prev, activeTabId, focusedId, next) ?? prev);
         setComposerFocused(true);
         const linkedUpdate = linkedSessionUpdatesRef.current.get(next);
         if (linkedUpdate) revealLinkedSessionUpdate(next, linkedUpdate);
@@ -13011,9 +11583,7 @@ function Workspace({
   const onNavigateProjectList = useCallback(
     (delta: number) => {
       const current = normalizeProjectPath(projectCwdRef.current);
-      const ids = projectRailItems(loadRecents(), current).map(
-        (project) => project.path,
-      );
+      const ids = projectRailItems(loadRecents(), current).map((project) => project.path);
       const next = adjacentItemId(ids, current, delta);
       if (!next || sameProjectPath(next, current)) return;
       noteProjectStep(next, delta);
@@ -13047,14 +11617,7 @@ function Workspace({
       setAutomationsViewOpen(false);
       activateTab(id);
     },
-    [
-      activateTab,
-      onOpenMono,
-      onOpenSearch,
-      onOpenInbox,
-      onOpenNotes,
-      onOpenAutomations,
-    ],
+    [activateTab, onOpenMono, onOpenSearch, onOpenInbox, onOpenNotes, onOpenAutomations],
   );
 
   displayedTabNavigation.current = {
@@ -13072,17 +11635,11 @@ function Workspace({
   const onCloseAppView = useCallback((view: AppView, selectNeighbor = true) => {
     const navigation = displayedTabNavigation.current;
     const nextId = selectNeighbor
-      ? nextDisplayedTabAfterClose(
-          navigation.tabs,
-          navigation.activeId,
-          appViewTabId(view),
-        )
+      ? nextDisplayedTabAfterClose(navigation.tabs, navigation.activeId, appViewTabId(view))
       : undefined;
     startTransition(() => {
       setOpenAppViews((current) => current.filter((entry) => entry !== view));
-      setTitleTabOrder((current) =>
-        current.filter((id) => id !== appViewTabId(view)),
-      );
+      setTitleTabOrder((current) => current.filter((id) => id !== appViewTabId(view)));
       if (view === "search") setSearchViewOpen(false);
       if (view === "inbox") setInboxViewOpen(false);
       if (view === "notes") setNotesViewOpen(false);
@@ -13101,9 +11658,7 @@ function Workspace({
           ? nextDisplayedTabAfterClose(navigation.tabs, navigation.activeId, id)
           : undefined;
       startTransition(() => {
-        setOpenMonoTabs((current) =>
-          current.filter((entry) => entry !== monoId),
-        );
+        setOpenMonoTabs((current) => current.filter((entry) => entry !== monoId));
         setTitleTabOrder((current) => current.filter((entry) => entry !== id));
         if (nextId) navigation.select?.(nextId);
         else if (showing) closeMonoView();
@@ -13141,10 +11696,7 @@ function Workspace({
           // this project's shown tabs that stays open; with none left, Close
           // All keeps a blank one rather than reaching into another project.
           const workspaceFallback = isViewTab(fallbackId)
-            ? [
-                activeTabIdRef.current,
-                ...navigation.tabs.map((tab) => tab.id),
-              ].find(
+            ? [activeTabIdRef.current, ...navigation.tabs.map((tab) => tab.id)].find(
                 (id) =>
                   !closing.has(id) &&
                   !isViewTab(id) &&
@@ -13211,8 +11763,7 @@ function Workspace({
             ? appViewTabId(activeAppView)
             : activeTabId;
       const index = titleTabs.findIndex((tab) => tab.id === current);
-      const next =
-        titleTabs[(index + delta + titleTabs.length) % titleTabs.length];
+      const next = titleTabs[(index + delta + titleTabs.length) % titleTabs.length];
       if (next) onSelectTitleTab(next.id);
     },
     [
@@ -13258,9 +11809,7 @@ function Workspace({
       onCloseAllTabs();
       return;
     }
-    onCloseAllDisplayedTabs(
-      displayedTabNavigation.current.tabs.map((tab) => tab.id),
-    );
+    onCloseAllDisplayedTabs(displayedTabNavigation.current.tabs.map((tab) => tab.id));
   }, [insetLayout, onCloseAllTabs, onCloseAllDisplayedTabs]);
 
   const actions = useRef({
@@ -13331,17 +11880,14 @@ function Workspace({
   const debounce = useRef({ name: "", at: 0 });
   const run = useCallback((name: string, fn: () => void) => {
     const now = performance.now();
-    if (name === debounce.current.name && now - debounce.current.at < 80)
-      return;
+    if (name === debounce.current.name && now - debounce.current.at < 80) return;
     debounce.current = { name, at: now };
     fn();
   }, []);
 
   useEffect(() => {
     if (!IS_MAC) return;
-    void invoke("autosave_set_enabled", { enabled: loadAutosave() }).catch(
-      console.error,
-    );
+    void invoke("autosave_set_enabled", { enabled: loadAutosave() }).catch(console.error);
     void invoke("keybindings_set_overrides", {
       overrides: loadKeybindingOverrides(),
     }).catch(console.error);
@@ -13353,12 +11899,7 @@ function Workspace({
       // bindings that the workspace would normally handle in capture phase.
       // It records only while focused, so check the focused element: a
       // document-wide query walked the whole DOM on every keystroke.
-      if (
-        document.activeElement?.getAttribute(
-          "data-shortcut-recorder-active",
-        ) === "true"
-      )
-        return;
+      if (document.activeElement?.getAttribute("data-shortcut-recorder-active") === "true") return;
       // Never act on a chord while an IME is composing: tabCommand and the
       // editor guards already do, and the app shortcut resolver does too, so
       // this keeps the whole handler consistent for whatever is added next.
@@ -13387,9 +11928,7 @@ function Workspace({
         }
         return;
       }
-      const cmd = customCommand
-        ? tabCommandForKeybinding(customCommand, e)
-        : tabCommand(e);
+      const cmd = customCommand ? tabCommandForKeybinding(customCommand, e) : tabCommand(e);
       if (cmd && pressed(tabCommandKeybinding(cmd), !customCommand)) {
         if (cmd === "archive-session") {
           if (e.repeat) return;
@@ -13435,16 +11974,11 @@ function Workspace({
           target?.closest(".natsu-terminal") &&
           e.ctrlKey &&
           !e.metaKey &&
-          (cmd === "back" ||
-            cmd === "forward" ||
-            /Mac|iPhone|iPad/.test(navigator.platform))
+          (cmd === "back" || cmd === "forward" || /Mac|iPhone|iPad/.test(navigator.platform))
         ) {
           return;
         }
-        if (
-          (cmd === "split-right" || cmd === "split-down") &&
-          target?.closest(".cm-editor")
-        ) {
+        if ((cmd === "split-right" || cmd === "split-down") && target?.closest(".cm-editor")) {
           return;
         }
         const inPicker =
@@ -13464,8 +11998,7 @@ function Workspace({
         e.stopPropagation();
         const a = actions.current;
         if (cmd === "new") run("new", a.onNewFocused);
-        else if (cmd === "close-others")
-          run("close-others", a.onCloseOtherTabs);
+        else if (cmd === "close-others") run("close-others", a.onCloseOtherTabs);
         else if (cmd === "close-all") run("close-all", a.onCloseAllTabs);
         else if (cmd === "close") run("close", a.onCloseFocused);
         else if (cmd === "next") run("next", a.onNext);
@@ -13474,27 +12007,19 @@ function Workspace({
         else if (cmd === "cycle-prev") run("prev", a.onPrev);
         else if (cmd === "back") run("back", a.onVisitBack);
         else if (cmd === "forward") run("forward", a.onVisitForward);
-        else if (cmd === "split-right")
-          run("split-right", () => a.onSplit("right"));
-        else if (cmd === "split-down")
-          run("split-down", () => a.onSplit("down"));
+        else if (cmd === "split-right") run("split-right", () => a.onSplit("right"));
+        else if (cmd === "split-down") run("split-down", () => a.onSplit("down"));
         else if (cmd === "new-terminal") run("new-terminal", a.onNewTerminal);
-        else if (cmd === "new-terminal-tab")
-          run("new-terminal-tab", a.onNewTerminalTab);
-        else if (cmd === "toggle-terminal")
-          run("toggle-terminal", a.onToggleProjectTerminal);
-        else if (cmd === "prev-session")
-          run("prev-session", () => a.onNavigateSessionList(-1));
-        else if (cmd === "next-session")
-          run("next-session", () => a.onNavigateSessionList(1));
+        else if (cmd === "new-terminal-tab") run("new-terminal-tab", a.onNewTerminalTab);
+        else if (cmd === "toggle-terminal") run("toggle-terminal", a.onToggleProjectTerminal);
+        else if (cmd === "prev-session") run("prev-session", () => a.onNavigateSessionList(-1));
+        else if (cmd === "next-session") run("next-session", () => a.onNavigateSessionList(1));
         else if (cmd === "prev-session-in-tab")
           run("prev-session-in-tab", () => a.onNavigateSessionList(-1, true));
         else if (cmd === "next-session-in-tab")
           run("next-session-in-tab", () => a.onNavigateSessionList(1, true));
-        else if (cmd === "prev-project")
-          run("prev-project", () => a.onNavigateProjectList(-1));
-        else if (cmd === "next-project")
-          run("next-project", () => a.onNavigateProjectList(1));
+        else if (cmd === "prev-project") run("prev-project", () => a.onNavigateProjectList(-1));
+        else if (cmd === "next-project") run("next-project", () => a.onNavigateProjectList(1));
         else if (typeof cmd === "object" && "focus" in cmd)
           run(`focus-${cmd.focus}`, () => a.onFocusDir(cmd.focus));
         else if (typeof cmd === "object" && "activate" in cmd)
@@ -13507,8 +12032,7 @@ function Workspace({
         !notesViewOpenRef.current &&
         !automationsViewOpenRef.current &&
         !(
-          e.target instanceof Element &&
-          e.target.closest("[data-session-drop], [data-agent-tab]")
+          e.target instanceof Element && e.target.closest("[data-session-drop], [data-agent-tab]")
         ) &&
         handleEditorFindKey(e)
       ) {
@@ -13529,26 +12053,19 @@ function Workspace({
         e.preventDefault();
         e.stopPropagation();
         const a = actions.current;
-        if (shortcut === "App: New Window")
-          run("new_window", () => void invoke("open_new_window"));
-        else if (shortcut === "App: Open Project")
-          run("open_project", () => void a.pickProject());
-        else if (shortcut === "App: Toggle Sidebar")
-          run("toggle_sidebar", a.onToggleSidebar);
+        if (shortcut === "App: New Window") run("new_window", () => void invoke("open_new_window"));
+        else if (shortcut === "App: Open Project") run("open_project", () => void a.pickProject());
+        else if (shortcut === "App: Toggle Sidebar") run("toggle_sidebar", a.onToggleSidebar);
         else if (shortcut === "App: Toggle Session Sidebar")
           run("toggle_session_sidebar", a.onToggleSessionSidebar);
-        else if (shortcut === "App: Toggle Mono")
-          run("toggle_mono", a.onToggleMono);
-        else if (shortcut === "App: Go to File")
-          run("go_to_file", a.onGoToFile);
+        else if (shortcut === "App: Toggle Mono") run("toggle_mono", a.onToggleMono);
+        else if (shortcut === "App: Go to File") run("go_to_file", a.onGoToFile);
         else if (shortcut === "App: Command Palette")
           run("open_command_palette", a.onOpenCommandPalette);
         else if (shortcut === "View: Reload") run("reload", a.onReload);
         else if (shortcut === "App: Search") run("open_search", a.onOpenSearch);
-        else if (shortcut === "App: Settings")
-          run("open_settings", () => a.openSettings());
-        else if (shortcut === "App: Find in Files")
-          run("find_in_project", a.onFindInProject);
+        else if (shortcut === "App: Settings") run("open_settings", () => a.openSettings());
+        else if (shortcut === "App: Find in Files") run("find_in_project", a.onFindInProject);
         return;
       }
     };
@@ -13559,12 +12076,8 @@ function Workspace({
   useEffect(() => {
     const unlisten: Array<Promise<() => void>> = [
       listen("new_tab", () => run("new", actions.current.onNewFocused)),
-      listen("close_other_tabs", () =>
-        run("close-others", actions.current.onCloseOtherTabs),
-      ),
-      listen("close_all_tabs", () =>
-        run("close-all", actions.current.onCloseAllTabs),
-      ),
+      listen("close_other_tabs", () => run("close-others", actions.current.onCloseOtherTabs)),
+      listen("close_all_tabs", () => run("close-all", actions.current.onCloseAllTabs)),
       listen("close_tab", () => run("close", actions.current.onCloseFocused)),
       listen<boolean>("toggle_autosave", ({ payload }) => {
         const saved = saveAutosave(payload);
@@ -13575,39 +12088,19 @@ function Workspace({
       listen("next_tab", () => run("next", actions.current.onNext)),
       listen("prev_tab", () => run("prev", actions.current.onPrev)),
       listen("back_tab", () => run("back", actions.current.onVisitBack)),
-      listen("forward_tab", () =>
-        run("forward", actions.current.onVisitForward),
-      ),
-      listen("split_right", () =>
-        run("split-right", () => actions.current.onSplit("right")),
-      ),
-      listen("split_down", () =>
-        run("split-down", () => actions.current.onSplit("down")),
-      ),
-      listen("new_terminal", () =>
-        run("new-terminal", actions.current.onNewTerminal),
-      ),
-      listen("new_terminal_tab", () =>
-        run("new-terminal-tab", actions.current.onNewTerminalTab),
-      ),
+      listen("forward_tab", () => run("forward", actions.current.onVisitForward)),
+      listen("split_right", () => run("split-right", () => actions.current.onSplit("right"))),
+      listen("split_down", () => run("split-down", () => actions.current.onSplit("down"))),
+      listen("new_terminal", () => run("new-terminal", actions.current.onNewTerminal)),
+      listen("new_terminal_tab", () => run("new-terminal-tab", actions.current.onNewTerminalTab)),
       listen("toggle_terminal", () =>
         run("toggle-terminal", actions.current.onToggleProjectTerminal),
       ),
-      listen("focus_left", () =>
-        run("focus-left", () => actions.current.onFocusDir("left")),
-      ),
-      listen("focus_right", () =>
-        run("focus-right", () => actions.current.onFocusDir("right")),
-      ),
-      listen("focus_up", () =>
-        run("focus-up", () => actions.current.onFocusDir("up")),
-      ),
-      listen("focus_down", () =>
-        run("focus-down", () => actions.current.onFocusDir("down")),
-      ),
-      listen("toggle_sidebar", () =>
-        run("toggle_sidebar", actions.current.onToggleSidebar),
-      ),
+      listen("focus_left", () => run("focus-left", () => actions.current.onFocusDir("left"))),
+      listen("focus_right", () => run("focus-right", () => actions.current.onFocusDir("right"))),
+      listen("focus_up", () => run("focus-up", () => actions.current.onFocusDir("up"))),
+      listen("focus_down", () => run("focus-down", () => actions.current.onFocusDir("down"))),
+      listen("toggle_sidebar", () => run("toggle_sidebar", actions.current.onToggleSidebar)),
       listen("toggle_session_sidebar", () =>
         run("toggle_session_sidebar", actions.current.onToggleSessionSidebar),
       ),
@@ -13663,17 +12156,16 @@ function Workspace({
       }),
     ];
     return () => {
-      void Promise.all(unlisten).then((fns) => fns.forEach((fn) => fn()));
+      void Promise.all(unlisten).then((fns) => {
+        for (const fn of fns) fn();
+      });
     };
   }, [run]);
 
   const dockGridRef = useRef<HTMLDivElement>(null);
   const dockDragSize = useRef<number | null>(null);
   const paintDockSize = useCallback((size: number) => {
-    const dock = findProjectTerminal(
-      projectTerminalsRef.current,
-      projectCwdRef.current,
-    );
+    const dock = findProjectTerminal(projectTerminalsRef.current, projectCwdRef.current);
     const el = dockGridRef.current;
     if (!dock || !el || monoViewIdRef.current) return;
     dockDragSize.current = size;
@@ -13687,9 +12179,7 @@ function Workspace({
     [onProjectTerminalSize],
   );
   const dockWasOpen = useRef<{ path: string; open: boolean } | null>(null);
-  const dockAnimation = useRef<{ key: string; stop: () => void } | null>(
-    null,
-  );
+  const dockAnimation = useRef<{ key: string; stop: () => void } | null>(null);
   // The project whose dock stays rendered while it slides shut.
   const [dockClosing, setDockClosing] = useState<string | null>(null);
   const dockClosingShown =
@@ -13716,21 +12206,11 @@ function Workspace({
     // Unrelated dock updates, like a terminal retitling itself, leave a
     // running slide alone.
     if (inPlace && dockAnimation.current?.key === key) return;
-    const reduceMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    const animates =
-      insetLayout && !reduceMotion && typeof el.animate === "function";
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const animates = insetLayout && !reduceMotion && typeof el.animate === "function";
     // Render the dock once more so it can slide out; the grid keeps its
     // track until then.
-    if (
-      animates &&
-      inPlace &&
-      previous.open &&
-      !open &&
-      dock &&
-      !monoCovers
-    ) {
+    if (animates && inPlace && previous.open && !open && dock && !monoCovers) {
       setDockClosing(projectCwd);
       return;
     }
@@ -13761,8 +12241,7 @@ function Workspace({
     section.style.flexShrink = "0";
     if (vertical) section.style.height = `${size}px`;
     else section.style.width = `${size}px`;
-    const track = (px: number) =>
-      leading ? `${px}px minmax(0, 1fr)` : `minmax(0, 1fr) ${px}px`;
+    const track = (px: number) => (leading ? `${px}px minmax(0, 1fr)` : `minmax(0, 1fr) ${px}px`);
     const from = reversing ? current : opening ? 0 : size;
     const endTransition = beginLayoutTransition();
     const animation = el.animate(
@@ -13794,56 +12273,41 @@ function Workspace({
     // A closed dock holds its last frame until it is no longer rendered.
     animation.onfinish = opening ? stop : () => setDockClosing(null);
     dockAnimation.current = { key, stop };
-  }, [
-    currentProjectDock,
-    dockVisible,
-    dockClosingShown,
-    monoCovers,
-    insetLayout,
-    projectCwd,
-  ]);
+  }, [currentProjectDock, dockVisible, dockClosingShown, monoCovers, insetLayout, projectCwd]);
   useEffect(() => () => dockAnimation.current?.stop(), []);
 
   const lastRemoteSnapshot = useRef(new Map<string, HostSession>());
-  const onRemoteSnapshot = useCallback(
-    (shellId: string, snapshot?: HostSession) => {
-      if (!snapshot) {
-        lastRemoteSnapshot.current.delete(shellId);
-        setSessions((current) =>
-          current.map((entry) =>
-            entry.id === shellId
-              ? {
-                  ...entry,
-                  title: "New remote session",
-                  blocks: [],
-                  busy: false,
-                }
-              : entry,
-          ),
-        );
-        return;
-      }
-      if (lastRemoteSnapshot.current.get(shellId) === snapshot) return;
-      lastRemoteSnapshot.current.set(shellId, snapshot);
-      setSessions((current) => {
-        const shell = current.find((entry) => entry.id === shellId);
-        if (!shell) return current;
-        const project = remoteProjectFor(shell.cwd);
-        if (!project) return current;
-        return current.map((entry) =>
+  const onRemoteSnapshot = useCallback((shellId: string, snapshot?: HostSession) => {
+    if (!snapshot) {
+      lastRemoteSnapshot.current.delete(shellId);
+      setSessions((current) =>
+        current.map((entry) =>
           entry.id === shellId
-            ? remoteSessionState(entry, snapshot, project)
+            ? {
+                ...entry,
+                title: "New remote session",
+                blocks: [],
+                busy: false,
+              }
             : entry,
-        );
-      });
-    },
-    [],
-  );
+        ),
+      );
+      return;
+    }
+    if (lastRemoteSnapshot.current.get(shellId) === snapshot) return;
+    lastRemoteSnapshot.current.set(shellId, snapshot);
+    setSessions((current) => {
+      const shell = current.find((entry) => entry.id === shellId);
+      if (!shell) return current;
+      const project = remoteProjectFor(shell.cwd);
+      if (!project) return current;
+      return current.map((entry) =>
+        entry.id === shellId ? remoteSessionState(entry, snapshot, project) : entry,
+      );
+    });
+  }, []);
 
-  const onManageWorktrees = useCallback(
-    () => openSettings("worktrees"),
-    [openSettings],
-  );
+  const onManageWorktrees = useCallback(() => openSettings("worktrees"), [openSettings]);
 
   useFloatingMono(sessions, monosSnap, monosEnabled, {
     open: (monoId) =>
@@ -13873,9 +12337,7 @@ function Workspace({
   });
 
   const sessionPaneProps = {
-    workspaceSwitchingSessionId: workspaceNavigation.pending
-      ? active?.id
-      : undefined,
+    workspaceSwitchingSessionId: workspaceNavigation.pending ? active?.id : undefined,
     recents,
     hideProjectPicker: true,
     onFocus: onFocusPane,
@@ -13931,35 +12393,23 @@ function Workspace({
 
   // Renames, mascot picks and new projects show up on the rail.
   const monoViewMono = monoViewId ? monoForSession(monoViewId) : undefined;
-  const selectedMonoActivity = resolveMonoActivity(
-    monoActivity,
-    monoViewSession,
-  );
+  const selectedMonoActivity = resolveMonoActivity(monoActivity, monoViewSession);
   // The chat marks the turn whose activity the overview is showing.
   const monoActivityShownTurnId =
-    monoOverviewOpen && monoOverviewTab === "activity"
-      ? selectedMonoActivity?.turnId
-      : undefined;
+    monoOverviewOpen && monoOverviewTab === "activity" ? selectedMonoActivity?.turnId : undefined;
   const monoViewBlocks = monoViewSession?.blocks;
   const monoViewBusy = !!monoViewSession?.busy;
   const monoViewCwd = monoViewSession ? sessionWorkCwd(monoViewSession) : "";
   const monoEditedPaths = useMemo(
-    () =>
-      monoViewBlocks && !monoViewBusy
-        ? sessionEditPaths(monoViewBlocks)
-        : undefined,
+    () => (monoViewBlocks && !monoViewBusy ? sessionEditPaths(monoViewBlocks) : undefined),
     [monoViewBlocks, monoViewBusy],
   );
   // The session's changes, on the overview's tab instead of under a message.
-  const monoChangeTotals = useSessionChangeTotals(
-    monoViewSession?.id ?? "",
-    monoViewCwd,
-    {
-      enabled: !monoViewSession?.worktreeRemoved,
-      busy: monoViewBusy,
-      editedPaths: monoEditedPaths,
-    },
-  );
+  const monoChangeTotals = useSessionChangeTotals(monoViewSession?.id ?? "", monoViewCwd, {
+    enabled: !monoViewSession?.worktreeRemoved,
+    busy: monoViewBusy,
+    editedPaths: monoEditedPaths,
+  });
   const monoLaunches = useMemo(
     () => (monoViewBlocks ? monoSpawnedSessions(monoViewBlocks) : []),
     [monoViewBlocks],
@@ -13978,8 +12428,7 @@ function Workspace({
         onApproval={
           monoViewSession.worktreeRemoved
             ? undefined
-            : (requestId, decision) =>
-                onApproval(monoViewSession.id, requestId, decision)
+            : (requestId, decision) => onApproval(monoViewSession.id, requestId, decision)
         }
         onOpenFile={onOpenFile}
         onOpenDiff={onOpenDiff}
@@ -13991,9 +12440,9 @@ function Workspace({
   // A card names its session as the sidebar does. One that is not open has
   // its saved title fetched, rather than the prompt it was launched with, so
   // opening it does not rename the card.
-  const [storedLaunchTitles, setStoredLaunchTitles] = useState<
-    ReadonlyMap<string, string>
-  >(() => new Map());
+  const [storedLaunchTitles, setStoredLaunchTitles] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
   const unopenedLaunchesKey = JSON.stringify(
     monoLaunches.flatMap((launch) =>
       storedLaunchTitles.has(launch.sessionId) ||
@@ -14006,18 +12455,16 @@ function Workspace({
     const ids: string[] = JSON.parse(unopenedLaunchesKey);
     if (ids.length === 0) return;
     let current = true;
-    void Promise.all(ids.map((id) => getSession(id).catch(() => null))).then(
-      (stored) => {
-        if (!current) return;
-        setStoredLaunchTitles((previous) => {
-          const next = new Map(previous);
-          stored.forEach((session, index) =>
-            next.set(ids[index], session?.title ?? ""),
-          );
-          return next;
+    void Promise.all(ids.map((id) => getSession(id).catch(() => null))).then((stored) => {
+      if (!current) return;
+      setStoredLaunchTitles((previous) => {
+        const next = new Map(previous);
+        stored.forEach((session, index) => {
+          next.set(ids[index], session?.title ?? "");
         });
-      },
-    );
+        return next;
+      });
+    });
     return () => {
       current = false;
     };
@@ -14027,38 +12474,26 @@ function Workspace({
       const live = sessions.find((entry) => entry.id === launch.sessionId);
       return live
         ? [launch.sessionId, launchedSessionState(live), live.title]
-        : [
-            launch.sessionId,
-            "done",
-            storedLaunchTitles.get(launch.sessionId) || launch.title,
-          ];
+        : [launch.sessionId, "done", storedLaunchTitles.get(launch.sessionId) || launch.title];
     }),
   );
   const monoLaunchedSessions = useMemo(
     () =>
       new Map<string, LaunchedSessionView>(
-        (
-          JSON.parse(monoLaunchesKey) as [
-            string,
-            LaunchedSessionState,
-            string,
-          ][]
-        ).map(([id, state, title]) => [id, { state, title }]),
+        (JSON.parse(monoLaunchesKey) as [string, LaunchedSessionState, string][]).map(
+          ([id, state, title]) => [id, { state, title }],
+        ),
       ),
     [monoLaunchesKey],
   );
   const monoShownSessionPane = shownMonoSessionId
     ? sessions.find((session) => session.id === shownMonoSessionId)
     : undefined;
-  const monoShownSessionActive =
-    !!monoShownSessionPane && monoShownSessionFocused;
+  const monoShownSessionActive = !!monoShownSessionPane && monoShownSessionFocused;
   const monoShownSessionView = monoShownSessionPane
     ? {
         sessionId: monoShownSessionPane.id,
-        title: sessionDisplayTitle(
-          monoShownSessionPane.title,
-          monoShownSessionPane.harness,
-        ),
+        title: sessionDisplayTitle(monoShownSessionPane.title, monoShownSessionPane.harness),
         pane: (
           <SessionPane
             {...sessionPaneProps}
@@ -14074,11 +12509,7 @@ function Workspace({
             focused={monoShownSessionActive && !projectTerminalFocused}
             inSplit={false}
             addToChatTarget={false}
-            composerFocused={
-              monoShownSessionActive &&
-              composerFocused &&
-              !projectTerminalFocused
-            }
+            composerFocused={monoShownSessionActive && composerFocused && !projectTerminalFocused}
             composerFocusToken={composerFocusToken}
           />
         ),
@@ -14108,9 +12539,7 @@ function Workspace({
         }}
         tab={monoOverviewTab}
         onTabChange={setMonoOverviewTab}
-        onOpenSession={(sessionId) =>
-          showMonoLaunchedSession(monoViewSession.id, sessionId)
-        }
+        onOpenSession={(sessionId) => showMonoLaunchedSession(monoViewSession.id, sessionId)}
         shownSession={monoShownSessionView}
         // Back lands on every session it started.
         onBackFromSession={() => {
@@ -14130,10 +12559,7 @@ function Workspace({
       />
     ) : null;
   const monoSettingsDialog =
-    monoCovers &&
-    monoViewMono &&
-    monoViewSession &&
-    monoSettingsFor === monoViewMono.id ? (
+    monoCovers && monoViewMono && monoViewSession && monoSettingsFor === monoViewMono.id ? (
       <MonoSettingsDialog
         key={monoViewMono.id}
         monoId={monoViewMono.id}
@@ -14145,15 +12571,9 @@ function Workspace({
         modelSettings={monoViewSession.modelSettings}
         runtimeMode={monoViewSession.runtimeMode}
         busy={!!monoViewSession.busy}
-        onModelChange={(harness, model) =>
-          onModelChange(monoViewSession.id, harness, model)
-        }
-        onModelSettingsChange={(settings) =>
-          onModelSettingsChange(monoViewSession.id, settings)
-        }
-        onRuntimeModeChange={(mode) =>
-          onRuntimeModeChange(monoViewSession.id, mode)
-        }
+        onModelChange={(harness, model) => onModelChange(monoViewSession.id, harness, model)}
+        onModelSettingsChange={(settings) => onModelSettingsChange(monoViewSession.id, settings)}
+        onRuntimeModeChange={(mode) => onRuntimeModeChange(monoViewSession.id, mode)}
         onReset={() => onResetMono(monoViewSession.id)}
         onClose={() => setMonoSettingsFor(null)}
       />
@@ -14166,9 +12586,7 @@ function Workspace({
         ? sessions.find((entry) => entry.id === mono.sessionId)
         : undefined;
       if (session) states.set(mono.id, monoState(session, t));
-      const count = mono.sessionId
-        ? monoReplies.counts.get(mono.sessionId)
-        : undefined;
+      const count = mono.sessionId ? monoReplies.counts.get(mono.sessionId) : undefined;
       if (count) unseen.set(mono.id, count);
     }
     return { states, unseen };
@@ -14176,14 +12594,9 @@ function Workspace({
   }, [monosSnap, sessions, monoReplies.counts, t]);
   const monoRail = useStableValue(monoRailState);
   const busyProjectPaths = useStableValue(
-    promptableSessions.flatMap((session) =>
-      session.busy && session.cwd ? [session.cwd] : [],
-    ),
+    promptableSessions.flatMap((session) => (session.busy && session.cwd ? [session.cwd] : [])),
   );
-  const onOpenRailMono = useCallback(
-    (monoId: string) => void onOpenMono(monoId),
-    [onOpenMono],
-  );
+  const onOpenRailMono = useCallback((monoId: string) => void onOpenMono(monoId), [onOpenMono]);
   const onDeleteRailMono = useCallback(
     (monoId: string) => void onDeleteMono(monoId),
     [onDeleteMono],
@@ -14201,27 +12614,15 @@ function Workspace({
             onDelete: onDeleteRailMono,
           }
         : undefined,
-    [
-      monosEnabled,
-      monoViewMono?.id,
-      monoRail,
-      onOpenRailMono,
-      onCreateMono,
-      onDeleteRailMono,
-    ],
+    [monosEnabled, monoViewMono?.id, monoRail, onOpenRailMono, onCreateMono, onDeleteRailMono],
   );
   const onDismissUpdate = useCallback(() => setUpdateNotice(null), []);
 
   const chromeSurfaceOpen =
-    searchViewOpen ||
-    settingsOpen ||
-    inboxViewOpen ||
-    notesViewOpen ||
-    automationsViewOpen;
+    searchViewOpen || settingsOpen || inboxViewOpen || notesViewOpen || automationsViewOpen;
   const compactProjectRail = collapsedProjectRailMode === "compact";
   const compactRailActive = compactProjectRail && !projectRailOpen;
-  const compactTitleNavigation =
-    IS_MAC && compactRailActive && !chromeSurfaceOpen;
+  const compactTitleNavigation = IS_MAC && compactRailActive && !chromeSurfaceOpen;
   const compactTitleBar = compactTitleNavigation && !monoCovers;
   // The inset layout keeps its tabs across the top of the window at all
   // times, with the rail and the card below them.
@@ -14238,17 +12639,15 @@ function Workspace({
   // The right panel grows from the card's edge and pushes the workspace. Its
   // own contents keep their full width and ride its edge.
   // A reversal mid-slide starts from wherever the width currently is.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useLayoutEffect(() => {
     const toggled = rightPanelWasOpen.current !== rightPanelOpen;
     rightPanelWasOpen.current = rightPanelOpen;
     const pane = rightPanelRef.current;
     const content = pane?.firstElementChild;
     if (!toggled || !pane || !(content instanceof HTMLElement)) return;
-    const reduceMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    const animate =
-      insetRightPanelShown && typeof pane.animate === "function" && !reduceMotion;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const animate = insetRightPanelShown && typeof pane.animate === "function" && !reduceMotion;
     const current = pane.getBoundingClientRect().width;
     const from = rightPanelAnimation.current || !rightPanelOpen ? current : 0;
     rightPanelAnimation.current?.cancel();
@@ -14303,8 +12702,7 @@ function Workspace({
   }, [rightPanelClosing, rightPanelOpen]);
   // The same shared stats the sidebar's Changes tab reads, so the toggle
   // that opens it can carry its dot.
-  const showRightPanelToggle =
-    insetLayout && !settingsOpen && looksLikeProject(sidebarCwd);
+  const showRightPanelToggle = insetLayout && !settingsOpen && looksLikeProject(sidebarCwd);
   rightPanelToggleRef.current =
     showRightPanelToggle && !(monoCovers && monoViewMono) && !activeAppView
       ? onToggleRightPanel
@@ -14345,13 +12743,9 @@ function Workspace({
           : undefined
       }
       // The inset layout keeps these in the Mono's pane, under its tab.
-      onToggleMonoOverview={
-        monoCovers && !insetLayout ? onToggleMonoOverview : undefined
-      }
+      onToggleMonoOverview={monoCovers && !insetLayout ? onToggleMonoOverview : undefined}
       monoOverviewOpen={monoOverviewOpen}
-      onOpenMonoSettings={
-        monoCovers && !insetLayout ? onOpenMonoViewSettings : undefined
-      }
+      onOpenMonoSettings={monoCovers && !insetLayout ? onOpenMonoViewSettings : undefined}
       hideWindowControls={monoCovers && monoOverviewOpen && !!monoOverviewPanel}
       activeId={
         monoViewSession
@@ -14368,9 +12762,7 @@ function Workspace({
       compactRail={!insetLayout && compactTitleNavigation}
       inset={insetLayout}
       rightPanelOpen={rightPanelOpen}
-      onToggleRightPanel={
-        showRightPanelToggle ? onToggleRightPanel : undefined
-      }
+      onToggleRightPanel={showRightPanelToggle ? onToggleRightPanel : undefined}
       rightPanelDot={(rightPanelChanges?.files ?? 0) > 0}
       rightPanelUnavailable={!!activeAppView}
       canGoBack={!!monoViewId || tabVisitNav.canBack}
@@ -14382,9 +12774,7 @@ function Workspace({
       onSelect={onSelectTitleTab}
       onNewTerminal={onNewTerminal}
       onNewSession={
-        insetLayout && !settingsOpen && looksLikeProject(sidebarCwd)
-          ? onNewFromTitleBar
-          : undefined
+        insetLayout && !settingsOpen && looksLikeProject(sidebarCwd) ? onNewFromTitleBar : undefined
       }
       onOpenSettings={onOpenSettings}
       onOpenInbox={onOpenInbox}
@@ -14408,9 +12798,7 @@ function Workspace({
       gitCwd={gitCwd}
       worktreeTabStats={worktreeTabStats}
       onSelectWorkspace={onSelectWorkspace}
-      workspaceSwitchPending={
-        workspaceNavigation.pending?.project === sidebarCwd
-      }
+      workspaceSwitchPending={workspaceNavigation.pending?.project === sidebarCwd}
       workspaceSwitchError={
         workspaceNavigation.error?.project === sidebarCwd
           ? workspaceNavigation.error.message
@@ -14476,9 +12864,7 @@ function Workspace({
       onOpenDiff={onOpenWorkingTreeDiff}
       onOpenAllChanges={onOpenAllChanges}
       onOpenCommit={onOpenCommit}
-      selectedDiffPath={
-        activeTab ? selectedChangePath(activeTab, gitCwd) : undefined
-      }
+      selectedDiffPath={activeTab ? selectedChangePath(activeTab, gitCwd) : undefined}
       selectedDiffKind={activeTab ? selectedChangeKind(activeTab) : undefined}
       selectedCommitSha={activeTab ? selectedCommitSha(activeTab) : undefined}
       textHarness={pickTextHarness(active?.harness)}
@@ -14542,18 +12928,12 @@ function Workspace({
         terminals={monoCovers ? undefined : runningTerminals}
         terminalOpen={!monoCovers && runningTerminalOpen}
         onToggleTerminal={onToggleRunningTerminal}
-        onNewTerminal={
-          !monoCovers && isLocalProject(projectCwd) ? onNewTerminal : undefined
-        }
+        onNewTerminal={!monoCovers && isLocalProject(projectCwd) ? onNewTerminal : undefined}
         onToggleProjectTerminal={
-          !monoCovers && isLocalProject(projectCwd)
-            ? onToggleProjectTerminal
-            : undefined
+          !monoCovers && isLocalProject(projectCwd) ? onToggleProjectTerminal : undefined
         }
         projectTerminalActive={
-          !monoCovers &&
-          !!currentProjectDock &&
-          currentProjectDock.pane.files.length > 0
+          !monoCovers && !!currentProjectDock && currentProjectDock.pane.files.length > 0
         }
         projectTerminalOpen={!monoCovers && !!currentProjectDock?.open}
         inset={insetLayout}
@@ -14562,664 +12942,586 @@ function Workspace({
 
   return (
     <SessionStateContext.Provider value={sessionState}>
-    <OrchestrationActions.Provider value={orchestrationActions}>
-    <SwarmActions.Provider value={swarmActionsContext}>
-      <OrchestrationWorkers.Provider value={orchestrationWorkers}>
-        <div
-          className={`workspace-background flex h-full flex-col text-content ${
-            insetLayout
-              ? "inset-shell inset-outer"
-              : HAS_NATIVE_GLASS
-                ? "bg-background-base/[var(--window-background-opacity)]"
-                : "bg-background-base"
-          }`}
-        >
-          {titleBarSpansWindow ? workspaceTitleBar : null}
-          <div className="flex min-h-0 min-w-0 flex-1">
-            {insetLayout ? (
-              <div
-                ref={setInsetRailHost}
-                className="inset-rail-host flex h-full shrink-0"
-              >
-                {sessionSidebar}
-              </div>
-            ) : null}
-            {/* `contents` keeps the classic layout's flat row; the inset
-                layout stacks the tabs, the card and the footer. */}
+      <OrchestrationActions.Provider value={orchestrationActions}>
+        <SwarmActions.Provider value={swarmActionsContext}>
+          <OrchestrationWorkers.Provider value={orchestrationWorkers}>
             <div
-              className={
+              className={`workspace-background flex h-full flex-col text-content ${
                 insetLayout
-                  ? "flex min-h-0 min-w-0 flex-1 flex-col"
-                  : "contents"
-              }
+                  ? "inset-shell inset-outer"
+                  : HAS_NATIVE_GLASS
+                    ? "bg-background-base/[var(--window-background-opacity)]"
+                    : "bg-background-base"
+              }`}
             >
-              <div
-                className={
-                  insetLayout
-                    ? "inset-card mr-1.5 flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-[10px] border border-stroke"
-                    : "contents"
-                }
-              >
-                {insetLayout ? null : sessionSidebar}
-
-                <div
-                  className={`flex min-h-0 min-w-0 flex-1 flex-col${
-                    insetLayout ? "" : " body-glass"
-                  }`}
-                >
+              {titleBarSpansWindow ? workspaceTitleBar : null}
+              <div className="flex min-h-0 min-w-0 flex-1">
+                {insetLayout ? (
+                  <div ref={setInsetRailHost} className="inset-rail-host flex h-full shrink-0">
+                    {sessionSidebar}
+                  </div>
+                ) : null}
+                {/* `contents` keeps the classic layout's flat row; the inset
+                layout stacks the tabs, the card and the footer. */}
+                <div className={insetLayout ? "flex min-h-0 min-w-0 flex-1 flex-col" : "contents"}>
                   <div
                     className={
-                      searchViewOpen ||
-                      settingsOpen ||
-                      inboxViewOpen ||
-                      notesViewOpen ||
-                      automationsViewOpen
-                        ? "hidden"
-                        : "flex min-h-0 min-w-0 flex-1 flex-col"
-                    }
-                    aria-hidden={
-                      searchViewOpen ||
-                      settingsOpen ||
-                      inboxViewOpen ||
-                      notesViewOpen ||
-                      automationsViewOpen
-                    }
-                    inert={
-                      searchViewOpen ||
-                      settingsOpen ||
-                      inboxViewOpen ||
-                      notesViewOpen ||
-                      automationsViewOpen ||
-                      undefined
+                      insetLayout
+                        ? "inset-card mr-1.5 flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-[10px] border border-stroke"
+                        : "contents"
                     }
                   >
-                    {!IS_MAC ? (
-                      <MenuBar
-                        onNew={onNew}
-                        onNewTerminal={onNewTerminal}
-                        onToggleTerminal={onToggleProjectTerminal}
-                        onGoToFile={onGoToFile}
-                        onToggleSidebar={onToggleSidebar}
-                        onToggleSessionSidebar={
-                          onToggleSessionSidebarShortcut
-                        }
-                        onShowSourceControl={onToggleChanges}
-                        onCloseCurrentTab={
-                          activeTabId
-                            ? () => onCloseTab(activeTabId)
-                            : undefined
-                        }
-                        onCloseOtherTabs={onCloseOtherTabs}
-                        onCloseAllTabs={onCloseAllTabs}
-                        onPickProject={pickProject}
-                        onFindInProject={onFindInProject}
-                        onSearch={onOpenSearch}
-                        onOpenInbox={onOpenInbox}
-                        onOpenNotes={notesEnabled ? onOpenNotes : undefined}
-                        onZoomIn={() => {
-                          const next = saveUiScale(
-                            zoomInUiScale(loadUiScale()),
-                          );
-                          void applyUiScale(next);
-                        }}
-                        onZoomOut={() => {
-                          const next = saveUiScale(
-                            zoomOutUiScale(loadUiScale()),
-                          );
-                          void applyUiScale(next);
-                        }}
-                        onZoomReset={() => {
-                          saveUiScale(UI_SCALE_DEFAULT);
-                          void applyUiScale(UI_SCALE_DEFAULT);
-                        }}
-                      />
-                    ) : null}
-                    <div className="flex min-h-0 min-w-0 flex-1">
-                      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                        {titleBarInBody ? workspaceTitleBar : null}
+                    {insetLayout ? null : sessionSidebar}
 
-                        <main className="relative flex min-h-0 min-w-0 flex-1">
-                          <div
-                            ref={dockGridRef}
-                            className="grid h-full min-h-0 min-w-0 flex-1"
-                          >
-                            {projectTerminals.map((dock) => {
-                              const show =
-                                (dock.open || dockClosingShown) &&
-                                !monoCovers &&
-                                sameProjectPath(dock.projectPath, projectCwd);
-                              return (
-                                <div
-                                  key={dock.projectPath}
-                                  className={
-                                    show
-                                      ? "h-full min-h-0 min-w-0 w-full overflow-hidden"
-                                      : "hidden"
-                                  }
-                                  style={
-                                    show ? { gridArea: "dock" } : undefined
-                                  }
-                                  aria-hidden={!show}
-                                  data-dock-shown={show ? "" : undefined}
-                                >
-                                  <ProjectTerminalDock
-                                    dock={dock}
-                                    focused={show && projectTerminalFocused}
-                                    onFocus={focusProjectTerminal}
-                                    onHide={onHideProjectTerminal}
-                                    onSideChange={onProjectTerminalSide}
-                                    onSizePaint={paintDockSize}
-                                    onSizeCommit={commitDockSize}
-                                    onAddTerminal={onNewTerminal}
-                                    onAddTerminalWithShell={
-                                      IS_WIN ? onNewTerminalWithShell : undefined
-                                    }
-                                    onSelectTerminal={onSelectProjectTerminal}
-                                    onCloseTerminal={onCloseProjectTerminal}
-                                    onCloseOtherTerminals={
-                                      onCloseOtherProjectTerminals
-                                    }
-                                    onReorderTerminals={
-                                      onReorderProjectTerminals
-                                    }
-                                    onTerminalMetaChange={onTerminalMetaChange}
-                                  />
-                                </div>
-                              );
-                            })}
-                            <div
-                              className="relative flex min-h-0 min-w-0 flex-row"
-                              style={{ gridArea: "main" }}
-                            >
-                              <div className="relative min-h-0 min-w-0 flex-1">
-                                {tabs.map((tab) => (
-                                  <div
-                                    key={tab.id}
-                                    data-workspace-tab={tab.id}
-                                    aria-hidden={
-                                      tab.id !== activeTabId || monoCovers
-                                    }
-                                    className={
-                                      tab.id === activeTabId && !monoCovers
-                                        ? "absolute inset-0 flex h-full min-h-0 flex-col"
-                                        : "hidden"
-                                    }
-                                  >
-                                    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-                                      <PaneTree
-                                        {...sessionPaneProps}
-                                        visible={
-                                          tab.id === activeTabId &&
-                                          !inboxViewOpen &&
-                                          !monoCovers
+                    <div
+                      className={`flex min-h-0 min-w-0 flex-1 flex-col${
+                        insetLayout ? "" : " body-glass"
+                      }`}
+                    >
+                      <div
+                        className={
+                          searchViewOpen ||
+                          settingsOpen ||
+                          inboxViewOpen ||
+                          notesViewOpen ||
+                          automationsViewOpen
+                            ? "hidden"
+                            : "flex min-h-0 min-w-0 flex-1 flex-col"
+                        }
+                        aria-hidden={
+                          searchViewOpen ||
+                          settingsOpen ||
+                          inboxViewOpen ||
+                          notesViewOpen ||
+                          automationsViewOpen
+                        }
+                        inert={
+                          searchViewOpen ||
+                          settingsOpen ||
+                          inboxViewOpen ||
+                          notesViewOpen ||
+                          automationsViewOpen ||
+                          undefined
+                        }
+                      >
+                        {!IS_MAC ? (
+                          <MenuBar
+                            onNew={onNew}
+                            onNewTerminal={onNewTerminal}
+                            onToggleTerminal={onToggleProjectTerminal}
+                            onGoToFile={onGoToFile}
+                            onToggleSidebar={onToggleSidebar}
+                            onToggleSessionSidebar={onToggleSessionSidebarShortcut}
+                            onShowSourceControl={onToggleChanges}
+                            onCloseCurrentTab={
+                              activeTabId ? () => onCloseTab(activeTabId) : undefined
+                            }
+                            onCloseOtherTabs={onCloseOtherTabs}
+                            onCloseAllTabs={onCloseAllTabs}
+                            onPickProject={pickProject}
+                            onFindInProject={onFindInProject}
+                            onSearch={onOpenSearch}
+                            onOpenInbox={onOpenInbox}
+                            onOpenNotes={notesEnabled ? onOpenNotes : undefined}
+                            onZoomIn={() => {
+                              const next = saveUiScale(zoomInUiScale(loadUiScale()));
+                              void applyUiScale(next);
+                            }}
+                            onZoomOut={() => {
+                              const next = saveUiScale(zoomOutUiScale(loadUiScale()));
+                              void applyUiScale(next);
+                            }}
+                            onZoomReset={() => {
+                              saveUiScale(UI_SCALE_DEFAULT);
+                              void applyUiScale(UI_SCALE_DEFAULT);
+                            }}
+                          />
+                        ) : null}
+                        <div className="flex min-h-0 min-w-0 flex-1">
+                          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                            {titleBarInBody ? workspaceTitleBar : null}
+
+                            <main className="relative flex min-h-0 min-w-0 flex-1">
+                              <div ref={dockGridRef} className="grid h-full min-h-0 min-w-0 flex-1">
+                                {projectTerminals.map((dock) => {
+                                  const show =
+                                    (dock.open || dockClosingShown) &&
+                                    !monoCovers &&
+                                    sameProjectPath(dock.projectPath, projectCwd);
+                                  return (
+                                    <div
+                                      key={dock.projectPath}
+                                      className={
+                                        show
+                                          ? "h-full min-h-0 min-w-0 w-full overflow-hidden"
+                                          : "hidden"
+                                      }
+                                      style={show ? { gridArea: "dock" } : undefined}
+                                      aria-hidden={!show}
+                                      data-dock-shown={show ? "" : undefined}
+                                    >
+                                      <ProjectTerminalDock
+                                        dock={dock}
+                                        focused={show && projectTerminalFocused}
+                                        onFocus={focusProjectTerminal}
+                                        onHide={onHideProjectTerminal}
+                                        onSideChange={onProjectTerminalSide}
+                                        onSizePaint={paintDockSize}
+                                        onSizeCommit={commitDockSize}
+                                        onAddTerminal={onNewTerminal}
+                                        onAddTerminalWithShell={
+                                          IS_WIN ? onNewTerminalWithShell : undefined
                                         }
-                                        layout={tab.layout}
-                                        sessions={sessions}
-                                        editorPanes={[
-                                          ...tab.editorPanes,
-                                          ...(tab.terminalPanes ?? []),
-                                        ]}
-                                        dirtyFileIds={dirtyFiles}
-                                        fileErrorCounts={fileErrorCounts}
-                                        focusedId={
-                                          tab.id === activeTabId &&
-                                          !monoViewId &&
-                                          !inboxViewOpen &&
-                                          !tab.diffFocused &&
-                                          !projectTerminalFocused
-                                            ? tab.focusedId
-                                            : ""
-                                        }
-                                        addToChatSessionId={
-                                          tab.id === activeTabId
-                                            ? active?.id
-                                            : undefined
-                                        }
-                                        composerFocused={
-                                          composerFocused &&
-                                          !projectTerminalFocused &&
-                                          !monoViewId
-                                        }
-                                        composerFocusToken={composerFocusToken}
-                                        onSelectFile={onSelectFileSurface}
-                                        onCloseFile={onCloseFile}
-                                        onCloseOtherFiles={onCloseOtherFiles}
-                                        onPinFile={onPinFile}
-                                        onReorderFiles={onReorderFiles}
-                                        onFileDirtyChange={onFileDirtyChange}
-                                        onFileErrorCountChange={
-                                          onFileErrorCountChange
-                                        }
-                                        transcriptPool={transcriptPool}
-                                        onRatio={(splitId, index, ratio) =>
-                                          onRatio(tab.id, splitId, index, ratio)
-                                        }
-                                        editorNavigation={editorNavigation}
-                                        onUpdatePlan={onUpdatePlan}
-                                        onMovePane={onMovePane}
-                                        onDetachPane={onDetachPane}
-                                        onTerminalMetaChange={
-                                          onTerminalMetaChange
-                                        }
+                                        onSelectTerminal={onSelectProjectTerminal}
+                                        onCloseTerminal={onCloseProjectTerminal}
+                                        onCloseOtherTerminals={onCloseOtherProjectTerminals}
+                                        onReorderTerminals={onReorderProjectTerminals}
+                                        onTerminalMetaChange={onTerminalMetaChange}
                                       />
                                     </div>
-                                  </div>
-                                ))}
-                                {sessions
-                                  .filter((session) =>
-                                    isMonoSession(session.id),
-                                  )
-                                  .map((session) => {
-                                    const visible = monoViewId === session.id;
-                                    return (
+                                  );
+                                })}
+                                <div
+                                  className="relative flex min-h-0 min-w-0 flex-row"
+                                  style={{ gridArea: "main" }}
+                                >
+                                  <div className="relative min-h-0 min-w-0 flex-1">
+                                    {tabs.map((tab) => (
                                       <div
-                                        key={session.id}
-                                        data-mono-view={session.id}
-                                        aria-hidden={!visible}
-                                        inert={!visible || undefined}
+                                        key={tab.id}
+                                        data-workspace-tab={tab.id}
+                                        aria-hidden={tab.id !== activeTabId || monoCovers}
                                         className={
-                                          visible
+                                          tab.id === activeTabId && !monoCovers
                                             ? "absolute inset-0 flex h-full min-h-0 flex-col"
                                             : "hidden"
                                         }
                                       >
-                                        {insetLayout &&
-                                        visible &&
-                                        monoViewMono ? (
-                                          <MonoViewActions
-                                            name={monoLook(monoViewMono).name}
-                                            overviewOpen={monoOverviewOpen}
-                                            onToggleOverview={
-                                              onToggleMonoOverview
+                                        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+                                          <PaneTree
+                                            {...sessionPaneProps}
+                                            visible={
+                                              tab.id === activeTabId &&
+                                              !inboxViewOpen &&
+                                              !monoCovers
                                             }
-                                            onOpenSettings={
-                                              onOpenMonoViewSettings
+                                            layout={tab.layout}
+                                            sessions={sessions}
+                                            editorPanes={[
+                                              ...tab.editorPanes,
+                                              ...(tab.terminalPanes ?? []),
+                                            ]}
+                                            dirtyFileIds={dirtyFiles}
+                                            fileErrorCounts={fileErrorCounts}
+                                            focusedId={
+                                              tab.id === activeTabId &&
+                                              !monoViewId &&
+                                              !inboxViewOpen &&
+                                              !tab.diffFocused &&
+                                              !projectTerminalFocused
+                                                ? tab.focusedId
+                                                : ""
                                             }
-                                            // The overview header's row, so both share a centre line.
-                                            className="absolute right-2.5 top-0 z-10 h-10"
+                                            addToChatSessionId={
+                                              tab.id === activeTabId ? active?.id : undefined
+                                            }
+                                            composerFocused={
+                                              composerFocused &&
+                                              !projectTerminalFocused &&
+                                              !monoViewId
+                                            }
+                                            composerFocusToken={composerFocusToken}
+                                            onSelectFile={onSelectFileSurface}
+                                            onCloseFile={onCloseFile}
+                                            onCloseOtherFiles={onCloseOtherFiles}
+                                            onPinFile={onPinFile}
+                                            onReorderFiles={onReorderFiles}
+                                            onFileDirtyChange={onFileDirtyChange}
+                                            onFileErrorCountChange={onFileErrorCountChange}
+                                            transcriptPool={transcriptPool}
+                                            onRatio={(splitId, index, ratio) =>
+                                              onRatio(tab.id, splitId, index, ratio)
+                                            }
+                                            editorNavigation={editorNavigation}
+                                            onUpdatePlan={onUpdatePlan}
+                                            onMovePane={onMovePane}
+                                            onDetachPane={onDetachPane}
+                                            onTerminalMetaChange={onTerminalMetaChange}
                                           />
-                                        ) : null}
-                                        <SessionPane
-                                          {...sessionPaneProps}
-                                          session={session}
-                                          visible={visible}
-                                          focused={
-                                            visible &&
-                                            !projectTerminalFocused &&
-                                            !monoShownSessionActive
-                                          }
-                                          inSplit={false}
-                                          addToChatTarget={visible}
-                                          composerFocused={
-                                            visible &&
-                                            composerFocused &&
-                                            !projectTerminalFocused &&
-                                            !monoShownSessionActive
-                                          }
-                                          composerFocusToken={
-                                            composerFocusToken
-                                          }
-                                          onShowMonoActivity={
-                                            onShowMonoActivity
-                                          }
-                                          onOpenArtifact={onOpenMonoArtifact}
-                                          onOpenDiff={onOpenMonoDiff}
-                                          onCommitChanges={onCommitMonoChanges}
-                                          monoActivityTurnId={
-                                            monoActivityShownTurnId
-                                          }
-                                          onOpenMonoSession={onOpenMonoSession}
-                                          monoLaunchedSessions={
-                                            visible
-                                              ? monoLaunchedSessions
-                                              : undefined
-                                          }
-                                          openMonoSessionId={shownMonoSessionId}
-                                          // The inset footer stays under a
-                                          // Mono and shows its usage.
-                                          monoComposerUsage={!insetLayout}
-                                        />
+                                        </div>
                                       </div>
-                                    );
-                                  })}
+                                    ))}
+                                    {sessions
+                                      .filter((session) => isMonoSession(session.id))
+                                      .map((session) => {
+                                        const visible = monoViewId === session.id;
+                                        return (
+                                          <div
+                                            key={session.id}
+                                            data-mono-view={session.id}
+                                            aria-hidden={!visible}
+                                            inert={!visible || undefined}
+                                            className={
+                                              visible
+                                                ? "absolute inset-0 flex h-full min-h-0 flex-col"
+                                                : "hidden"
+                                            }
+                                          >
+                                            {insetLayout && visible && monoViewMono ? (
+                                              <MonoViewActions
+                                                name={monoLook(monoViewMono).name}
+                                                overviewOpen={monoOverviewOpen}
+                                                onToggleOverview={onToggleMonoOverview}
+                                                onOpenSettings={onOpenMonoViewSettings}
+                                                // The overview header's row, so both share a centre line.
+                                                className="absolute right-2.5 top-0 z-10 h-10"
+                                              />
+                                            ) : null}
+                                            <SessionPane
+                                              {...sessionPaneProps}
+                                              session={session}
+                                              visible={visible}
+                                              focused={
+                                                visible &&
+                                                !projectTerminalFocused &&
+                                                !monoShownSessionActive
+                                              }
+                                              inSplit={false}
+                                              addToChatTarget={visible}
+                                              composerFocused={
+                                                visible &&
+                                                composerFocused &&
+                                                !projectTerminalFocused &&
+                                                !monoShownSessionActive
+                                              }
+                                              composerFocusToken={composerFocusToken}
+                                              onShowMonoActivity={onShowMonoActivity}
+                                              onOpenArtifact={onOpenMonoArtifact}
+                                              onOpenDiff={onOpenMonoDiff}
+                                              onCommitChanges={onCommitMonoChanges}
+                                              monoActivityTurnId={monoActivityShownTurnId}
+                                              onOpenMonoSession={onOpenMonoSession}
+                                              monoLaunchedSessions={
+                                                visible ? monoLaunchedSessions : undefined
+                                              }
+                                              openMonoSessionId={shownMonoSessionId}
+                                              // The inset footer stays under a
+                                              // Mono and shows its usage.
+                                              monoComposerUsage={!insetLayout}
+                                            />
+                                          </div>
+                                        );
+                                      })}
+                                  </div>
+                                </div>
                               </div>
-                            </div>
+                              {[...linkedWorkItemPanels.values()].map((panel) => (
+                                <LinkedWorkItemPanel
+                                  repairSessions={repairSessions}
+                                  onRepairChecks={onRepairChecks}
+                                  onOpenSession={(sessionId) => {
+                                    closeLinkedWorkItemPanel(panel.sessionId);
+                                    onOpenInboxSession(sessionId);
+                                  }}
+                                  key={panel.sessionId}
+                                  target={panel.item}
+                                  cwd={panel.cwd}
+                                  recents={recents}
+                                  visible={
+                                    !searchViewOpen &&
+                                    !settingsOpen &&
+                                    !inboxViewOpen &&
+                                    !notesViewOpen &&
+                                    !automationsViewOpen &&
+                                    !monoViewId &&
+                                    activeLinkedWorkItemPanel?.sessionId === panel.sessionId
+                                  }
+                                  onClose={() => closeLinkedWorkItemPanel(panel.sessionId)}
+                                />
+                              ))}
+                            </main>
                           </div>
-                          {[...linkedWorkItemPanels.values()].map((panel) => (
-                            <LinkedWorkItemPanel
-                              repairSessions={repairSessions}
-                              onRepairChecks={onRepairChecks}
-                              onOpenSession={(sessionId) => {
-                                closeLinkedWorkItemPanel(panel.sessionId);
-                                onOpenInboxSession(sessionId);
-                              }}
-                              key={panel.sessionId}
-                              target={panel.item}
-                              cwd={panel.cwd}
-                              recents={recents}
-                              visible={
-                                !searchViewOpen &&
-                                !settingsOpen &&
-                                !inboxViewOpen &&
-                                !notesViewOpen &&
-                                !automationsViewOpen &&
-                                !monoViewId &&
-                                activeLinkedWorkItemPanel?.sessionId ===
-                                  panel.sessionId
-                              }
-                              onClose={() =>
-                                closeLinkedWorkItemPanel(panel.sessionId)
-                              }
-                            />
-                          ))}
-                        </main>
+                          {monoCovers ? monoOverviewPanel : null}
+                          {monoSettingsDialog}
+                        </div>
                       </div>
-                      {monoCovers ? monoOverviewPanel : null}
-                      {monoSettingsDialog}
+                      {searchViewOpen || (insetLayout && openAppViews.includes("search")) ? (
+                        <AppViewSurface active={searchViewOpen}>
+                          <SearchView
+                            tabbed={insetLayout}
+                            open={searchViewOpen}
+                            cwd={gitCwd}
+                            recents={recents}
+                            history={projectHistory}
+                            sessions={sessions.filter((session) => !session.inboxAsk)}
+                            focusToken={searchViewFocusToken}
+                            besideRail={insetLayout || projectRailOpen || compactProjectRail}
+                            compactRail={!insetLayout && compactRailActive}
+                            onClose={onLeaveSearch}
+                            onToggleSidebar={onToggleSidebar}
+                            onOpenFile={onOpenFile}
+                            onOpenSession={(sessionId, blockId, query) => {
+                              if (blockId) requestTranscriptJump(sessionId, blockId, query);
+                              void onSelectHistorySession(sessionId);
+                            }}
+                            onOpenProject={onSelectProject}
+                          />
+                        </AppViewSurface>
+                      ) : null}
+                      <div className="hidden" aria-hidden>
+                        {sessions
+                          .filter((session) => session.inboxAsk)
+                          .map((session) => {
+                            const visible =
+                              inboxViewOpen && inboxAskPortal?.sessionId === session.id;
+                            return (
+                              <SessionSurface
+                                key={session.id}
+                                host={visible ? inboxAskPortal.host : undefined}
+                              >
+                                <SessionPane
+                                  {...sessionPaneProps}
+                                  session={session}
+                                  visible={visible}
+                                  focused={visible}
+                                  inSplit={false}
+                                  composerFocused={composerFocused}
+                                  composerFocusToken={composerFocusToken}
+                                />
+                              </SessionSurface>
+                            );
+                          })}
+                      </div>
+                      {inboxViewOpen || (insetLayout && openAppViews.includes("inbox")) ? (
+                        <AppViewSurface active={inboxViewOpen}>
+                          <InboxView
+                            tabbed={insetLayout}
+                            active={inboxViewOpen}
+                            cwd={sidebarCwd}
+                            scopeProject={appViewScope}
+                            recents={recents}
+                            besideRail={insetLayout || projectRailOpen || compactProjectRail}
+                            compactRail={!insetLayout && compactRailActive}
+                            onClose={onLeaveInbox}
+                            onToggleSidebar={onToggleSidebar}
+                            onStart={onStartInboxItem}
+                            onAsk={onAskInboxItem}
+                            onAskRestart={onRestartInboxAsk}
+                            onAskMount={setInboxAskPortal}
+                            sessions={inboxRelatedSessions}
+                            repairSessions={repairSessions}
+                            onRepairChecks={onRepairChecks}
+                            onOpenSession={onOpenInboxSession}
+                            onOpenIntegrations={onOpenInboxIntegrations}
+                          />
+                        </AppViewSurface>
+                      ) : null}
+                      {notesViewOpen ||
+                      (insetLayout && notesEnabled && openAppViews.includes("notes")) ? (
+                        <AppViewSurface active={notesViewOpen}>
+                          <NotesView
+                            tabbed={insetLayout}
+                            active={notesViewOpen}
+                            besideRail={insetLayout || projectRailOpen || compactProjectRail}
+                            compactRail={!insetLayout && compactRailActive}
+                            cwd={projectCwd}
+                            scopeProject={appViewScope}
+                            recents={recents}
+                            onClose={onLeaveNotes}
+                            onToggleSidebar={onToggleSidebar}
+                          />
+                        </AppViewSurface>
+                      ) : null}
+                      {automationsViewOpen ||
+                      (insetLayout && openAppViews.includes("automations")) ? (
+                        <AppViewSurface active={automationsViewOpen}>
+                          <AutomationsView
+                            tabbed={insetLayout}
+                            besideRail={insetLayout || projectRailOpen || compactProjectRail}
+                            compactRail={!insetLayout && compactRailActive}
+                            cwd={projectCwd}
+                            scopeProject={appViewScope}
+                            recents={recents}
+                            onClose={onLeaveAutomations}
+                            onToggleSidebar={onToggleSidebar}
+                            onLaunch={(automation, run) => launchAutomation(automation, run, true)}
+                            onOpenSession={onOpenAutomationSession}
+                          />
+                        </AppViewSurface>
+                      ) : null}
+                      {settingsOpen ? (
+                        <SettingsView
+                          section={settingsSection}
+                          anchor={settingsAnchor}
+                          notificationProjectPath={notificationProjectPath}
+                          notificationSettingsRequest={notificationSettingsRequest}
+                          recents={recents}
+                          cwd={sidebarCwd}
+                          sessions={sidebarHistory}
+                          liveSessions={sessions}
+                          onRemoveWorktree={onRemoveWorktree}
+                          onCheckWorktreeRemoval={onCheckWorktreeRemoval}
+                          onDeleteWorktreeSessions={onDeleteWorktreeSessions}
+                          besideRail
+                          headerHost={insetLayout ? settingsHeaderHost : undefined}
+                          onClose={onCloseSettings}
+                          onSelectSection={onSelectSettingsSection}
+                          onOpenSession={onOpenArchivedSession}
+                          onArchiveSession={onArchiveHistorySession}
+                          onDeleteSession={onDeleteHistorySession}
+                          onRestoreProject={onRestoreProject}
+                          onDeleteProject={(path) => onRemoveProject(path, { purgeData: true })}
+                          onOpenWhatsNew={onOpenWhatsNew}
+                          collapsedProjectRailMode={collapsedProjectRailMode}
+                          onCollapsedProjectRailModeChange={setCollapsedProjectRailMode}
+                        />
+                      ) : null}
+                      {insetLayout ? null : usageFooter}
                     </div>
+                    {insetLayout ? (
+                      // Part of the card: the project tools beside the
+                      // workspace, behind a hairline.
+                      <div
+                        ref={setRightPanelRef}
+                        inert={rightPanelClosing || undefined}
+                        className={
+                          insetRightPanelShown
+                            ? "relative flex h-full shrink-0 flex-col overflow-hidden border-l border-stroke"
+                            : "hidden"
+                        }
+                      >
+                        {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
+                        <div
+                          ref={setRightPanelHost}
+                          aria-label={t("app.App.projectToolsLabel")}
+                          className="flex min-h-0 flex-1 flex-col"
+                        />
+                        {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
+                        <div
+                          role="separator"
+                          aria-orientation="vertical"
+                          aria-label={t("app.App.resizeRightSidebarLabel")}
+                          aria-valuenow={rightPanelResize.width}
+                          aria-valuemin={RIGHT_PANEL_WIDTH_MIN}
+                          aria-valuemax={RIGHT_PANEL_WIDTH_MAX}
+                          className={`absolute inset-y-0 -left-px z-10 w-1.5 cursor-col-resize touch-none ${
+                            rightPanelResize.dragging ? "bg-content/15" : "hover:bg-content/10"
+                          }`}
+                          onPointerDown={rightPanelResize.onPointerDown}
+                          onDoubleClick={rightPanelResize.onDoubleClick}
+                        />
+                      </div>
+                    ) : null}
                   </div>
-                  {searchViewOpen ||
-                  (insetLayout && openAppViews.includes("search")) ? (
-                    <AppViewSurface active={searchViewOpen}>
-                      <SearchView
-                        tabbed={insetLayout}
-                        open={searchViewOpen}
-                        cwd={gitCwd}
-                        recents={recents}
-                        history={projectHistory}
-                        sessions={sessions.filter((session) => !session.inboxAsk)}
-                        focusToken={searchViewFocusToken}
-                        besideRail={
-                          insetLayout || projectRailOpen || compactProjectRail
-                        }
-                        compactRail={!insetLayout && compactRailActive}
-                        onClose={onLeaveSearch}
-                        onToggleSidebar={onToggleSidebar}
-                        onOpenFile={onOpenFile}
-                        onOpenSession={(sessionId, blockId, query) => {
-                          if (blockId)
-                            requestTranscriptJump(sessionId, blockId, query);
-                          void onSelectHistorySession(sessionId);
-                        }}
-                        onOpenProject={onSelectProject}
-                      />
-                    </AppViewSurface>
-                  ) : null}
-                  <div className="hidden" aria-hidden>
-                    {sessions
-                      .filter((session) => session.inboxAsk)
-                      .map((session) => {
-                        const visible =
-                          inboxViewOpen &&
-                          inboxAskPortal?.sessionId === session.id;
-                        return (
-                          <SessionSurface
-                            key={session.id}
-                            host={visible ? inboxAskPortal.host : undefined}
-                          >
-                            <SessionPane
-                              {...sessionPaneProps}
-                              session={session}
-                              visible={visible}
-                              focused={visible}
-                              inSplit={false}
-                              composerFocused={composerFocused}
-                              composerFocusToken={composerFocusToken}
-                            />
-                          </SessionSurface>
-                        );
-                      })}
-                  </div>
-                  {inboxViewOpen ||
-                  (insetLayout && openAppViews.includes("inbox")) ? (
-                    <AppViewSurface active={inboxViewOpen}>
-                      <InboxView
-                        tabbed={insetLayout}
-                        active={inboxViewOpen}
-                        cwd={sidebarCwd}
-                        scopeProject={appViewScope}
-                        recents={recents}
-                        besideRail={
-                          insetLayout || projectRailOpen || compactProjectRail
-                        }
-                        compactRail={!insetLayout && compactRailActive}
-                        onClose={onLeaveInbox}
-                        onToggleSidebar={onToggleSidebar}
-                        onStart={onStartInboxItem}
-                        onAsk={onAskInboxItem}
-                        onAskRestart={onRestartInboxAsk}
-                        onAskMount={setInboxAskPortal}
-                        sessions={inboxRelatedSessions}
-                        repairSessions={repairSessions}
-                        onRepairChecks={onRepairChecks}
-                        onOpenSession={onOpenInboxSession}
-                        onOpenIntegrations={onOpenInboxIntegrations}
-                      />
-                    </AppViewSurface>
-                  ) : null}
-                  {notesViewOpen ||
-                  (insetLayout && notesEnabled && openAppViews.includes("notes")) ? (
-                    <AppViewSurface active={notesViewOpen}>
-                      <NotesView
-                        tabbed={insetLayout}
-                        active={notesViewOpen}
-                        besideRail={
-                          insetLayout || projectRailOpen || compactProjectRail
-                        }
-                        compactRail={!insetLayout && compactRailActive}
-                        cwd={projectCwd}
-                        scopeProject={appViewScope}
-                        recents={recents}
-                        onClose={onLeaveNotes}
-                        onToggleSidebar={onToggleSidebar}
-                      />
-                    </AppViewSurface>
-                  ) : null}
-                  {automationsViewOpen ||
-                  (insetLayout && openAppViews.includes("automations")) ? (
-                    <AppViewSurface active={automationsViewOpen}>
-                      <AutomationsView
-                        tabbed={insetLayout}
-                        besideRail={
-                          insetLayout || projectRailOpen || compactProjectRail
-                        }
-                        compactRail={!insetLayout && compactRailActive}
-                        cwd={projectCwd}
-                        scopeProject={appViewScope}
-                        recents={recents}
-                        onClose={onLeaveAutomations}
-                        onToggleSidebar={onToggleSidebar}
-                        onLaunch={(automation, run) =>
-                          launchAutomation(automation, run, true)
-                        }
-                        onOpenSession={onOpenAutomationSession}
-                      />
-                    </AppViewSurface>
-                  ) : null}
-                  {settingsOpen ? (
-                    <SettingsView
-                      section={settingsSection}
-                      anchor={settingsAnchor}
-                      notificationProjectPath={notificationProjectPath}
-                      notificationSettingsRequest={notificationSettingsRequest}
-                      recents={recents}
-                      cwd={sidebarCwd}
-                      sessions={sidebarHistory}
-                      liveSessions={sessions}
-                      onRemoveWorktree={onRemoveWorktree}
-                      onCheckWorktreeRemoval={onCheckWorktreeRemoval}
-                      onDeleteWorktreeSessions={onDeleteWorktreeSessions}
-                      besideRail
-                      headerHost={insetLayout ? settingsHeaderHost : undefined}
-                      onClose={onCloseSettings}
-                      onSelectSection={onSelectSettingsSection}
-                      onOpenSession={onOpenArchivedSession}
-                      onArchiveSession={onArchiveHistorySession}
-                      onDeleteSession={onDeleteHistorySession}
-                      onRestoreProject={onRestoreProject}
-                      onDeleteProject={(path) =>
-                        onRemoveProject(path, { purgeData: true })
-                      }
-                      onOpenWhatsNew={onOpenWhatsNew}
-                      collapsedProjectRailMode={collapsedProjectRailMode}
-                      onCollapsedProjectRailModeChange={
-                        setCollapsedProjectRailMode
-                      }
-                    />
-                  ) : null}
-                  {insetLayout ? null : usageFooter}
+                  {insetLayout
+                    ? (usageFooter ?? (
+                        // Settings has no footer, so the card runs down to the same
+                        // gutter as its right edge.
+                        <div className={`${settingsOpen ? "h-1.5" : "h-[30px]"} shrink-0`} />
+                      ))
+                    : null}
                 </div>
-                {insetLayout ? (
-                  // Part of the card: the project tools beside the
-                  // workspace, behind a hairline.
-                  <div
-                    ref={setRightPanelRef}
-                    inert={rightPanelClosing || undefined}
-                    className={
-                      insetRightPanelShown
-                        ? "relative flex h-full shrink-0 flex-col overflow-hidden border-l border-stroke"
-                        : "hidden"
-                    }
-                  >
-                    <div
-                      ref={setRightPanelHost}
-                      aria-label={t("app.App.projectToolsLabel")}
-                      className="flex min-h-0 flex-1 flex-col"
-                    />
-                    <div
-                      role="separator"
-                      aria-orientation="vertical"
-                      aria-label={t("app.App.resizeRightSidebarLabel")}
-                      aria-valuenow={rightPanelResize.width}
-                      aria-valuemin={RIGHT_PANEL_WIDTH_MIN}
-                      aria-valuemax={RIGHT_PANEL_WIDTH_MAX}
-                      className={`absolute inset-y-0 -left-px z-10 w-1.5 cursor-col-resize touch-none ${
-                        rightPanelResize.dragging
-                          ? "bg-content/15"
-                          : "hover:bg-content/10"
-                      }`}
-                      onPointerDown={rightPanelResize.onPointerDown}
-                      onDoubleClick={rightPanelResize.onDoubleClick}
-                    />
-                  </div>
-                ) : null}
               </div>
-              {insetLayout
-                ? (usageFooter ??
-                  // Settings has no footer, so the card runs down to the same
-                  // gutter as its right edge.
-                  <div
-                    className={`${settingsOpen ? "h-1.5" : "h-[30px]"} shrink-0`}
-                  />)
-                : null}
+
+              {filePickerOpen ? (
+                <FilePicker
+                  key={filePickerResetToken}
+                  open
+                  cwd={filesCwd}
+                  openPaths={openFilePaths}
+                  initialQuery={filePickerInitialQuery}
+                  onOpenFile={onOpenFile}
+                  onRunAction={(id) => {
+                    if (id === "reload") actions.current.onReload();
+                  }}
+                  onClose={() => setFilePickerOpen(false)}
+                />
+              ) : null}
+
+              {sessionDeleteDialog && (
+                <DeleteSessionDialog
+                  title={sessionDeleteDialog.title}
+                  unusedWorktree={sessionDeleteDialog.unusedWorktree}
+                  onClose={(choice) => {
+                    sessionDeleteDialog.resolve(choice);
+                    setSessionDeleteDialog(undefined);
+                  }}
+                />
+              )}
+              <HarnessUpdateNotice
+                topOffset={12 + (reminderNoticesHeight ? reminderNoticesHeight + 8 : 0)}
+                onHeightChange={setHarnessUpdateHeight}
+              />
+              <NewLayoutNotice
+                topOffset={
+                  12 +
+                  (reminderNoticesHeight ? reminderNoticesHeight + 8 : 0) +
+                  (harnessUpdateHeight ? harnessUpdateHeight + 8 : 0)
+                }
+                onHeightChange={setNewLayoutNoticeHeight}
+              />
+              <ResourcePressureNotice
+                sessions={sessionsRef}
+                onStopAgent={(id) => onStop(id, true)}
+                onStopSession={onStop}
+                onPressureChange={transcriptPool.setResourcePressure}
+                chipHost={pressureChipHost}
+                insetChip={insetLayout}
+              />
+              <ApprovalToasts
+                notices={hiddenApprovalToasts}
+                topOffset={
+                  12 +
+                  (reminderNoticesHeight ? reminderNoticesHeight + 8 : 0) +
+                  (harnessUpdateHeight ? harnessUpdateHeight + 8 : 0) +
+                  (newLayoutNoticeHeight ? newLayoutNoticeHeight + 8 : 0)
+                }
+                onFocusSession={onOpenApprovalSession}
+                onApproval={onApproval}
+              />
+              <ReminderNotices
+                reminders={sessionReminders.due}
+                error={sessionReminders.error}
+                onOpen={sessionReminders.open}
+                onSnooze={sessionReminders.schedule}
+                onDismiss={sessionReminders.cancel}
+                onRetry={sessionReminders.refresh}
+                onOpenSettings={() => openSettings("general", "notifications")}
+                onHeightChange={setReminderNoticesHeight}
+              />
+              {whatsNewVersion ? (
+                <WhatsNewDialog
+                  version={whatsNewVersion}
+                  onClose={() => setWhatsNewVersion(null)}
+                />
+              ) : null}
+              {remoteProjectDialogOpen ? (
+                <AddRemoteProjectDialog
+                  onCancel={() => setRemoteProjectDialogOpen(false)}
+                  onOpen={(key) => {
+                    setRemoteProjectDialogOpen(false);
+                    onSelectProject(key);
+                  }}
+                />
+              ) : null}
+              {providerSignInRequest ? (
+                <ProviderSignInDialog
+                  key={providerSignInRequest.key}
+                  harness={providerSignInRequest.harness}
+                  onClose={() => setProviderSignInRequest(null)}
+                />
+              ) : null}
             </div>
-          </div>
-
-          {filePickerOpen ? (
-            <FilePicker
-              key={filePickerResetToken}
-              open
-              cwd={filesCwd}
-              openPaths={openFilePaths}
-              initialQuery={filePickerInitialQuery}
-              onOpenFile={onOpenFile}
-              onRunAction={(id) => {
-                if (id === "reload") actions.current.onReload();
-              }}
-              onClose={() => setFilePickerOpen(false)}
-            />
-          ) : null}
-
-          {sessionDeleteDialog && (
-            <DeleteSessionDialog
-              title={sessionDeleteDialog.title}
-              unusedWorktree={sessionDeleteDialog.unusedWorktree}
-              onClose={(choice) => {
-                sessionDeleteDialog.resolve(choice);
-                setSessionDeleteDialog(undefined);
-              }}
-            />
-          )}
-          <HarnessUpdateNotice
-            topOffset={
-              12 + (reminderNoticesHeight ? reminderNoticesHeight + 8 : 0)
-            }
-            onHeightChange={setHarnessUpdateHeight}
-          />
-          <NewLayoutNotice
-            topOffset={
-              12 +
-              (reminderNoticesHeight ? reminderNoticesHeight + 8 : 0) +
-              (harnessUpdateHeight ? harnessUpdateHeight + 8 : 0)
-            }
-            onHeightChange={setNewLayoutNoticeHeight}
-          />
-          <ResourcePressureNotice
-            sessions={sessionsRef}
-            onStopAgent={(id) => onStop(id, true)}
-            onStopSession={onStop}
-            onPressureChange={transcriptPool.setResourcePressure}
-            chipHost={pressureChipHost}
-            insetChip={insetLayout}
-          />
-          <ApprovalToasts
-            notices={hiddenApprovalToasts}
-            topOffset={
-              12 +
-              (reminderNoticesHeight ? reminderNoticesHeight + 8 : 0) +
-              (harnessUpdateHeight ? harnessUpdateHeight + 8 : 0) +
-              (newLayoutNoticeHeight ? newLayoutNoticeHeight + 8 : 0)
-            }
-            onFocusSession={onOpenApprovalSession}
-            onApproval={onApproval}
-          />
-          <ReminderNotices
-            reminders={sessionReminders.due}
-            error={sessionReminders.error}
-            onOpen={sessionReminders.open}
-            onSnooze={sessionReminders.schedule}
-            onDismiss={sessionReminders.cancel}
-            onRetry={sessionReminders.refresh}
-            onOpenSettings={() => openSettings("general", "notifications")}
-            onHeightChange={setReminderNoticesHeight}
-          />
-          {whatsNewVersion ? (
-            <WhatsNewDialog
-              version={whatsNewVersion}
-              onClose={() => setWhatsNewVersion(null)}
-            />
-          ) : null}
-          {remoteProjectDialogOpen ? (
-            <AddRemoteProjectDialog
-              onCancel={() => setRemoteProjectDialogOpen(false)}
-              onOpen={(key) => {
-                setRemoteProjectDialogOpen(false);
-                onSelectProject(key);
-              }}
-            />
-          ) : null}
-          {providerSignInRequest ? (
-            <ProviderSignInDialog
-              key={providerSignInRequest.key}
-              harness={providerSignInRequest.harness}
-              onClose={() => setProviderSignInRequest(null)}
-            />
-          ) : null}
-        </div>
-        <TranscriptPoolOutlet pool={transcriptPool} />
-      </OrchestrationWorkers.Provider>
-    </SwarmActions.Provider>
-    </OrchestrationActions.Provider>
+            <TranscriptPoolOutlet pool={transcriptPool} />
+          </OrchestrationWorkers.Provider>
+        </SwarmActions.Provider>
+      </OrchestrationActions.Provider>
     </SessionStateContext.Provider>
   );
 }
 function conversationTitle(session: Session): string {
-  const hostId = isRemoteProjectPath(session.cwd)
-    ? remoteSessionFor(session.id)
-    : undefined;
-  const remote = hostId
-    ? cachedRemoteSessionSummary(session.cwd, hostId)
-    : undefined;
+  const hostId = isRemoteProjectPath(session.cwd) ? remoteSessionFor(session.id) : undefined;
+  const remote = hostId ? cachedRemoteSessionSummary(session.cwd, hostId) : undefined;
   const title = sessionDisplayTitle(
     remote?.title ?? session.title,
     remote?.harness ?? session.harness,
@@ -15239,10 +13541,7 @@ function providerSignInRequestKey(session: Session): string {
   return `${session.id}:${lastUserBlockId(session) ?? lastBlockId ?? "auth"}`;
 }
 
-function selectedChangePath(
-  tab: WorkspaceTab,
-  gitCwd?: string,
-): string | undefined {
+function selectedChangePath(tab: WorkspaceTab, gitCwd?: string): string | undefined {
   const file = focusedFileTab(tab);
   if (!file || !isFilesystemTab(file) || !file.review) return undefined;
   return displayPath(file.path, gitCwd || file.cwd);
@@ -15264,8 +13563,7 @@ function selectedCommitSha(tab: WorkspaceTab): string | undefined {
 
 function isBlankWorkspaceTab(tab: WorkspaceTab, sessions: Session[]): boolean {
   if (tab.editorPanes.some((pane) => pane.files.length > 0)) return false;
-  if ((tab.terminalPanes ?? []).some((pane) => pane.files.length > 0))
-    return false;
+  if ((tab.terminalPanes ?? []).some((pane) => pane.files.length > 0)) return false;
   const ids = leafIds(tab.layout);
   if (ids.length !== 1) return false;
   if (remoteSessionFor(ids[0]) || remotePendingWorktree(ids[0])) return false;
@@ -15283,15 +13581,12 @@ function toTitleTab(
   const tabSessions = paneIds
     .map((id) => sessions.find((session) => session.id === id))
     .filter((session): session is Session => session != null);
-  const sessionFocused = tabSessions.some(
-    (session) => session.id === tab.focusedId,
-  );
+  const sessionFocused = tabSessions.some((session) => session.id === tab.focusedId);
   const fileFocused =
     !sessionFocused &&
     (tab.editorPanes.some((pane) => pane.id === tab.focusedId) ||
       (tab.terminalPanes ?? []).some((pane) => pane.id === tab.focusedId));
-  const focused =
-    sessions.find((session) => session.id === tab.focusedId) ?? tabSessions[0];
+  const focused = sessions.find((session) => session.id === tab.focusedId) ?? tabSessions[0];
 
   const seen = new Set<HarnessId>();
   const harnesses: HarnessId[] = [];
@@ -15303,11 +13598,7 @@ function toTitleTab(
     ? [focused, ...tabSessions.filter((session) => session.id !== focused.id)]
     : tabSessions;
   for (const session of ordered) {
-    if (
-      session.busy &&
-      !sessionNeedsInput(session) &&
-      !busySeen.has(session.harness)
-    ) {
+    if (session.busy && !sessionNeedsInput(session) && !busySeen.has(session.harness)) {
       busySeen.add(session.harness);
       busyHarnesses.push(session.harness);
     }
@@ -15362,9 +13653,7 @@ function toTitleTab(
     .map(conversationTitle)
     .filter(Boolean);
 
-  const hasTerminal = (tab.terminalPanes ?? []).some((pane) =>
-    pane.files.some(isTerminalTab),
-  );
+  const hasTerminal = (tab.terminalPanes ?? []).some((pane) => pane.files.some(isTerminalTab));
   const focusedFile = focusedFileTab(tab);
 
   return {
@@ -15385,9 +13674,7 @@ function toTitleTab(
     fileFocused,
     blank: isBlankWorkspaceTab(tab, sessions),
     dirty: tab.editorPanes.some((pane) =>
-      pane.files.some(
-        (file) => isFilesystemTab(file) && dirtyFiles.has(file.id),
-      ),
+      pane.files.some((file) => isFilesystemTab(file) && dirtyFiles.has(file.id)),
     ),
     terminal: hasTerminal && harnesses.length === 0,
     previewFileId: previewWorkspaceFile(tab)?.id,
@@ -15395,24 +13682,18 @@ function toTitleTab(
   };
 }
 
-function dropOpenFiles(
-  tab: WorkspaceTab,
-  shouldDrop: (path: string) => boolean,
-): WorkspaceTab {
+function dropOpenFiles(tab: WorkspaceTab, shouldDrop: (path: string) => boolean): WorkspaceTab {
   let layout = tab.layout;
   let focusedId = tab.focusedId;
   const editorPanes: EditorPane[] = [];
   for (const pane of tab.editorPanes) {
-    const files = pane.files.filter(
-      (file) => !isFilesystemTab(file) || !shouldDrop(file.path),
-    );
+    const files = pane.files.filter((file) => !isFilesystemTab(file) || !shouldDrop(file.path));
     if (files.length === 0) {
       const sibling = siblingLeafId(layout, pane.id);
       const withoutPane = removePane(layout, pane.id);
       if (withoutPane) {
         layout = withoutPane;
-        if (focusedId === pane.id)
-          focusedId = sibling ?? firstLeafId(withoutPane);
+        if (focusedId === pane.id) focusedId = sibling ?? firstLeafId(withoutPane);
       }
       continue;
     }
@@ -15427,11 +13708,7 @@ function dropOpenFiles(
   return { ...tab, layout, focusedId, editorPanes };
 }
 
-function trackSessionEdits(
-  sessionId: string,
-  cwd: string,
-  event: HarnessEvent,
-) {
+function trackSessionEdits(sessionId: string, cwd: string, event: HarnessEvent) {
   if (event.type !== "tool.started" && event.type !== "tool.updated") return;
   if (!isEditTool(event.kind, event.title, event.preview)) return;
   const paths = [
@@ -15440,8 +13717,7 @@ function trackSessionEdits(
   ].filter((path, index, all) => all.indexOf(path) === index);
   if (paths.length === 0 || cwd === "~") return;
   const completed =
-    event.type === "tool.updated" &&
-    (event.status === "completed" || event.status === "success");
+    event.type === "tool.updated" && (event.status === "completed" || event.status === "success");
   if (!completed) {
     void prepareSessionCheckpoint(sessionId, cwd, paths).catch(() => undefined);
     return;
@@ -15472,10 +13748,7 @@ function nudgeOpenEditors(event: HarnessEvent, cwd: string) {
   }
 
   if (!isEditTool(event.kind, event.title, event.preview)) return;
-  const resolved = [
-    ...(event.paths ?? []),
-    ...(event.preview?.path ? [event.preview.path] : []),
-  ]
+  const resolved = [...(event.paths ?? []), ...(event.preview?.path ? [event.preview.path] : [])]
     .map((path) => resolveWorkspacePath(path, cwd) ?? path)
     .filter((path, index, paths) => paths.indexOf(path) === index);
   if (completed) {
@@ -15486,10 +13759,7 @@ function nudgeOpenEditors(event: HarnessEvent, cwd: string) {
     nudgeWatchedFiles(resolved);
   }
   if (completed) {
-    window.setTimeout(
-      () => nudgeWatchedFiles(resolved.length > 0 ? resolved : undefined),
-      150,
-    );
+    window.setTimeout(() => nudgeWatchedFiles(resolved.length > 0 ? resolved : undefined), 150);
     notifyGitChanged();
     nudgeWorkspace(cwd);
   }

@@ -1,8 +1,6 @@
 import { buildUnifiedFile } from "./unifiedDiff";
 
-self.onmessage = ({
-  data,
-}: MessageEvent<{ id: number; original: string; current: string }>) => {
+self.onmessage = ({ data }: MessageEvent<{ id: number; original: string; current: string }>) => {
   try {
     self.postMessage({
       id: data.id,

@@ -3,12 +3,7 @@ import { useRef } from "react";
 /** Structural equality for plain data: primitives, arrays, objects, Maps and Sets. */
 export function plainEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
-  if (
-    typeof a !== "object" ||
-    typeof b !== "object" ||
-    a === null ||
-    b === null
-  ) {
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
     return false;
   }
   if (Array.isArray(a)) {

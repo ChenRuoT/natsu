@@ -52,14 +52,12 @@ export function WorktreesPage({
     };
     add({ path: cwd, openedAt: Number.MAX_SAFE_INTEGER });
     recents.forEach(add);
-    loadArchivedProjects().forEach((item) =>
-      add({ path: item.path, openedAt: item.archivedAt }),
-    );
+    loadArchivedProjects().forEach((item) => {
+      add({ path: item.path, openedAt: item.archivedAt });
+    });
     return choices;
   }, [cwd, recents]);
-  const [project, setProject] = useState(
-    cwd === "~" ? (projects[0]?.path ?? "") : cwd,
-  );
+  const [project, setProject] = useState(cwd === "~" ? (projects[0]?.path ?? "") : cwd);
   const { data, error: loadError, refresh } = useProjectWorktrees(project);
   const worktrees = data?.worktrees.filter((tree) => !tree.isMain) ?? [];
   const [error, setError] = useState<string>();
@@ -122,9 +120,7 @@ export function WorktreesPage({
         </p>
       )}
       {!project ? (
-        <p className="text-[12px] text-content/50">
-          {t("settings.worktrees.noProject")}
-        </p>
+        <p className="text-[12px] text-content/50">{t("settings.worktrees.noProject")}</p>
       ) : !data && loadError ? (
         <p role="alert" className="break-words text-[12px] text-red-400">
           {loadError}
@@ -137,12 +133,8 @@ export function WorktreesPage({
       ) : !worktrees.length ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-stroke px-4 py-8 text-center">
           <FolderTree className="size-5 text-content/35" />
-          <p className="text-[13px] font-medium">
-            {t("settings.worktrees.emptyTitle")}
-          </p>
-          <p className="text-[12px] text-content/50">
-            {t("settings.worktrees.emptyHint")}
-          </p>
+          <p className="text-[13px] font-medium">{t("settings.worktrees.emptyTitle")}</p>
+          <p className="text-[12px] text-content/50">{t("settings.worktrees.emptyHint")}</p>
         </div>
       ) : (
         <div className="divide-y divide-stroke overflow-hidden rounded-xl border border-stroke">
@@ -159,9 +151,7 @@ export function WorktreesPage({
                 <FolderTree className="mt-0.5 size-4 shrink-0 text-content/45" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[13px] font-medium">
-                      {projectName(tree.path)}
-                    </span>
+                    <span className="text-[13px] font-medium">{projectName(tree.path)}</span>
                     {pathKey(tree.path) === pathKey(project) && (
                       <span className="text-[10px] text-content/40">
                         {t("settings.worktrees.selectedFolder")}
@@ -217,9 +207,7 @@ export function WorktreesPage({
                   disabled={tree.missing}
                   aria-label={t("settings.worktrees.revealLabel", { name })}
                   title={t("settings.worktrees.revealTitle")}
-                  onClick={() =>
-                    void revealPath(tree.path).catch((e) => setError(String(e)))
-                  }
+                  onClick={() => void revealPath(tree.path).catch((e) => setError(String(e)))}
                   className="rounded-md p-1.5 text-content/40 hover:bg-content/8 hover:text-content disabled:opacity-30"
                 >
                   <FolderOpen className="size-4" />

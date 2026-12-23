@@ -38,20 +38,14 @@ it("flips the meter when another window turns on remaining usage", async () => {
   );
   const bar = () => container.querySelector('[role="progressbar"]');
   expect(bar()?.getAttribute("aria-label")).toBe("5h limit used");
-  expect(bar()?.querySelector("span")?.getAttribute("style")).toBe(
-    "width: 23%;",
-  );
+  expect(bar()?.querySelector("span")?.getAttribute("style")).toBe("width: 23%;");
 
   await act(async () => {
     localStorage.setItem("natsu.showRemainingUsage", "1");
-    window.dispatchEvent(
-      new StorageEvent("storage", { key: "natsu.showRemainingUsage" }),
-    );
+    window.dispatchEvent(new StorageEvent("storage", { key: "natsu.showRemainingUsage" }));
   });
 
   expect(bar()?.getAttribute("aria-label")).toBe("5h limit remaining");
-  expect(bar()?.querySelector("span")?.getAttribute("style")).toBe(
-    "width: 77%;",
-  );
+  expect(bar()?.querySelector("span")?.getAttribute("style")).toBe("width: 77%;");
   expect(container.textContent).toContain("77% left");
 });

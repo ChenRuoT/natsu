@@ -52,9 +52,7 @@ describe("turn celebrations", () => {
     expect(agents.every((node) => node.from === hub)).toBe(true);
     expect(children.length).toBeGreaterThan(0);
     for (const child of children) {
-      const parent = agents.find(
-        (agent) => agent.x === child.from.x && agent.y === child.from.y,
-      );
+      const parent = agents.find((agent) => agent.x === child.from.x && agent.y === child.from.y);
       expect(parent).toBeDefined();
       expect(child.delay).toBeGreaterThanOrEqual(parent!.delay + parent!.draw);
     }
@@ -73,9 +71,7 @@ describe("turn celebrations", () => {
           expect(cell.y - radius).toBeGreaterThanOrEqual(0);
           expect(cell.y + radius).toBeLessThanOrEqual(height);
           for (const other of cells.slice(index + 1)) {
-            expect(
-              Math.hypot(cell.x - other.x, cell.y - other.y),
-            ).toBeGreaterThan(radius * 2);
+            expect(Math.hypot(cell.x - other.x, cell.y - other.y)).toBeGreaterThan(radius * 2);
           }
         });
       }
@@ -87,20 +83,14 @@ describe("turn celebrations", () => {
       for (const random of RANDOMS) {
         const { cells, posts } = makeComb(width, height, random);
         const arrivals = cells.map((_, index) =>
-          posts
-            .filter((post) => post.to === index)
-            .map((post) => post.depart + post.travel),
+          posts.filter((post) => post.to === index).map((post) => post.depart + post.travel),
         );
         // A cell that speaks before any post reaches it started on its own.
-        const voices = cells.filter(
-          (cell, index) => cell.wake < Math.min(...arrivals[index]),
-        );
+        const voices = cells.filter((cell, index) => cell.wake < Math.min(...arrivals[index]));
         expect(voices.length).toBeGreaterThanOrEqual(2);
         expect(
           posts.some((post) =>
-            posts.some(
-              (other) => other.from === post.to && other.to === post.from,
-            ),
+            posts.some((other) => other.from === post.to && other.to === post.from),
           ),
         ).toBe(true);
       }
@@ -116,9 +106,7 @@ describe("turn celebrations", () => {
         cells.forEach((cell, index) => {
           expect(cell.wake).toBeGreaterThan(cell.appear);
           expect(cell.wake).toBeLessThan(liftOff);
-          expect(
-            posts.some((post) => post.from === index || post.to === index),
-          ).toBe(true);
+          expect(posts.some((post) => post.from === index || post.to === index)).toBe(true);
         });
         for (const post of posts) {
           expect(post.depart).toBeGreaterThanOrEqual(cells[post.from].wake);
@@ -132,22 +120,14 @@ describe("turn celebrations", () => {
     for (const [width, height] of BUBBLES) {
       for (const random of RANDOMS) {
         const { step, cells, ripples } = makeComb(width, height, random);
-        const away = (
-          ripple: { x: number; y: number },
-          cell: (typeof cells)[0],
-        ) => Math.hypot(ripple.x - cell.x, ripple.y - cell.y);
+        const away = (ripple: { x: number; y: number }, cell: (typeof cells)[0]) =>
+          Math.hypot(ripple.x - cell.x, ripple.y - cell.y);
         const firstWake = Math.min(...cells.map((cell) => cell.wake));
         for (const cell of cells) {
           // The cells beside it on the honeycomb light up once it is awake.
-          const beside = ripples.filter(
-            (ripple) => Math.abs(away(ripple, cell) - step) < 0.01,
-          );
+          const beside = ripples.filter((ripple) => Math.abs(away(ripple, cell) - step) < 0.01);
           expect(beside.length).toBeGreaterThan(0);
-          expect(
-            beside.some(
-              (ripple) => ripple.ring === 1 && ripple.at >= cell.wake,
-            ),
-          ).toBe(true);
+          expect(beside.some((ripple) => ripple.ring === 1 && ripple.at >= cell.wake)).toBe(true);
         }
         for (const ripple of ripples) {
           expect(ripple.at).toBeGreaterThanOrEqual(firstWake);
@@ -157,13 +137,9 @@ describe("turn celebrations", () => {
           }
         }
         const strengths = (ring: number) =>
-          ripples
-            .filter((ripple) => ripple.ring === ring)
-            .map((r) => r.strength);
+          ripples.filter((ripple) => ripple.ring === ring).map((r) => r.strength);
         expect(strengths(2).length).toBeGreaterThan(0);
-        expect(Math.max(...strengths(2))).toBeLessThan(
-          Math.min(...strengths(1)),
-        );
+        expect(Math.max(...strengths(2))).toBeLessThan(Math.min(...strengths(1)));
       }
     }
   });

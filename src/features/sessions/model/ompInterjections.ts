@@ -23,11 +23,16 @@ function chainHops(blocks: Block[]): Int32Array {
     if (block.role === "system" && !block.interjection) continue;
     const last = nextNonStatus < blocks.length ? blocks[nextNonStatus] : undefined;
     if (
-      block.role === "assistant" && block.text && !block.streaming &&
-      nextNonStatus > index + 1 && last?.role === "assistant" && last.text &&
+      block.role === "assistant" &&
+      block.text &&
+      !block.streaming &&
+      nextNonStatus > index + 1 &&
+      last?.role === "assistant" &&
+      last.text &&
       !last.streaming &&
-      Object.keys(last).every(key => ["id", "role", "text", "streaming"].includes(key))
-    ) hop[index] = nextNonStatus;
+      Object.keys(last).every((key) => ["id", "role", "text", "streaming"].includes(key))
+    )
+      hop[index] = nextNonStatus;
     nextNonStatus = index;
   }
   return hop;
@@ -67,7 +72,12 @@ function sourcePositions(source: readonly OmpAssistantText[]): Map<string, numbe
   return positions;
 }
 
-function slotAt(positions: Map<string, number[]>, text: string, from: number, limit: number): number {
+function slotAt(
+  positions: Map<string, number[]>,
+  text: string,
+  from: number,
+  limit: number,
+): number {
   const list = positions.get(text);
   if (!list) return limit;
   let lo = 0;
@@ -104,10 +114,11 @@ function mergeStatusSplits(blocks: Block[], source: readonly OmpAssistantText[])
   const width = limit + 1;
   const positions = sourcePositions(source);
   const maxText = source.reduce(
-    (max, message) => Math.max(max, message.text.length, message.concat.length), 0);
+    (max, message) => Math.max(max, message.text.length, message.concat.length),
+    0,
+  );
   const nextSlot = (text: string, from: number) => slotAt(positions, text, from, limit);
-  const bindable = (block: Block) =>
-    block.role === "assistant" && !block.streaming && !!block.text;
+  const bindable = (block: Block) => block.role === "assistant" && !block.streaming && !!block.text;
   const hop = chainHops(blocks);
   try {
     // Best continuation score for blocks[i..] against source[j..]: inert
@@ -142,9 +153,7 @@ function mergeStatusSplits(blocks: Block[], source: readonly OmpAssistantText[])
           }
           const own = nextSlot(block.text, j);
           const tail = score(i + 1, own < limit ? own + 1 : j);
-          let best: AlignmentScore = own < limit
-            ? [tail[0] + 2, tail[1] + own]
-            : tail;
+          let best: AlignmentScore = own < limit ? [tail[0] + 2, tail[1] + own] : tail;
           let combined = block.text;
           for (let f = hop[i], t = 1; f && combined.length <= maxText; f = hop[f], t++) {
             combined += blocks[f].text;
@@ -198,7 +207,7 @@ function mergeStatusSplits(blocks: Block[], source: readonly OmpAssistantText[])
           repaired ??= blocks.slice(0, index);
           repaired.push(
             { ...first, text: chosen.text },
-            ...blocks.slice(index + 1, chosen.last).filter(block => block.role === "system"),
+            ...blocks.slice(index + 1, chosen.last).filter((block) => block.role === "system"),
           );
           cursor = chosen.slot + 1;
           index = chosen.last;
@@ -255,13 +264,24 @@ export function backfillOmpInterjections(
   function rememberContinuation(text: string, occurrence: number, following?: string | null) {
     if (!following) return;
     let byOccurrence = continuations.get(text);
-    if (!byOccurrence) continuations.set(text, byOccurrence = new Map());
+    if (!byOccurrence) {
+      byOccurrence = new Map();
+      continuations.set(text, byOccurrence);
+    }
     byOccurrence.set(occurrence, following);
   }
   for (const anchor of anchors) {
-    rememberContinuation(anchor.afterAssistantText, anchor.afterOccurrence, anchor.followingAssistantText);
+    rememberContinuation(
+      anchor.afterAssistantText,
+      anchor.afterOccurrence,
+      anchor.followingAssistantText,
+    );
     if (anchor.afterAssistantTextConcat !== undefined) {
-      rememberContinuation(anchor.afterAssistantTextConcat, anchor.afterConcatOccurrence ?? anchor.afterOccurrence, anchor.followingAssistantTextConcat);
+      rememberContinuation(
+        anchor.afterAssistantTextConcat,
+        anchor.afterConcatOccurrence ?? anchor.afterOccurrence,
+        anchor.followingAssistantTextConcat,
+      );
     }
   }
   let changed = merged !== blocks;
@@ -271,7 +291,7 @@ export function backfillOmpInterjections(
     function match(text: string, occurrence: number, following?: string | null) {
       following ??= continuations.get(text)?.get(occurrence);
       const exact = positions.get(text) ?? [];
-      const combined = following ? positions.get(text + following) ?? [] : [];
+      const combined = following ? (positions.get(text + following) ?? []) : [];
       const candidates = combined.length ? [...exact, ...combined].sort(sourceOrder) : exact;
       return candidates[occurrence - 1];
     }
@@ -279,7 +299,11 @@ export function backfillOmpInterjections(
     let node = match(afterText, anchor.afterOccurrence, anchor.followingAssistantText);
     if (!node && anchor.afterAssistantTextConcat !== undefined) {
       afterText = anchor.afterAssistantTextConcat;
-      node = match(afterText, anchor.afterConcatOccurrence ?? anchor.afterOccurrence, anchor.followingAssistantTextConcat);
+      node = match(
+        afterText,
+        anchor.afterConcatOccurrence ?? anchor.afterOccurrence,
+        anchor.followingAssistantTextConcat,
+      );
     }
     if (!node || (previous && sourceOrder(node, previous) < 0)) continue;
     previous = node;
@@ -345,7 +369,10 @@ export function backfillOmpInterjections(
       // The suffix belongs to this boundary, not to an insertion's old index.
       // Index it now so later source anchors can target it in this same pass.
       end.next = continuation;
-      positions.set(text, positions.get(text)!.filter(match => match !== node));
+      positions.set(
+        text,
+        positions.get(text)!.filter((match) => match !== node),
+      );
       node.block = { ...node.block, text: afterText };
       addPosition(node);
       addPosition(continuation);

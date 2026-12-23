@@ -1,10 +1,4 @@
-import {
-  useRef,
-  useState,
-  type FocusEvent,
-  type PointerEvent,
-  type ReactNode,
-} from "react";
+import { useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { formatInteger } from "../../shared/lib/numbers";
 import type { PopoverSide } from "../../shared/lib/popover";
 import { Popover } from "../../shared/ui/Popover";
@@ -21,8 +15,7 @@ type Tip = {
 const TIP = "[data-rail-tip]";
 
 function tipFor(target: EventTarget | null): Tip | null {
-  const el =
-    target instanceof Element ? target.closest<HTMLElement>(TIP) : null;
+  const el = target instanceof Element ? target.closest<HTMLElement>(TIP) : null;
   const label = el?.dataset.railTip;
   if (!el || !label) return null;
   return {
@@ -56,10 +49,7 @@ export function useRailTooltip(side: PopoverSide = "right"): {
 
   const show = (next: Tip | null) => {
     if (next?.el !== clicked.current) clicked.current = null;
-    if (
-      next &&
-      (next.el === clicked.current || next.el.ariaExpanded === "true")
-    ) {
+    if (next && (next.el === clicked.current || next.el.ariaExpanded === "true")) {
       next = null;
     }
     setTip((prev) =>
@@ -84,10 +74,7 @@ export function useRailTooltip(side: PopoverSide = "right"): {
       setTip(null);
     },
     onFocus: (event: FocusEvent) => {
-      if (
-        event.target instanceof Element &&
-        event.target.matches(":focus-visible")
-      ) {
+      if (event.target instanceof Element && event.target.matches(":focus-visible")) {
         show(tipFor(event.target));
       }
     },
@@ -107,9 +94,7 @@ export function useRailTooltip(side: PopoverSide = "right"): {
       className="pointer-events-none whitespace-nowrap px-2.5 py-1.5 text-[12px] leading-tight"
     >
       <span className="font-medium text-content">{tip.label}</span>
-      {tip.detail ? (
-        <span className="ml-1.5 text-content/55">{tip.detail}</span>
-      ) : null}
+      {tip.detail ? <span className="ml-1.5 text-content/55">{tip.detail}</span> : null}
       {tip.additions > 0 ? (
         <span className="ml-1.5 font-semibold tabular-nums text-diff-add-fg">
           +{formatInteger(tip.additions)}

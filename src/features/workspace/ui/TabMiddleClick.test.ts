@@ -12,14 +12,8 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  document.documentElement.style.setProperty(
-    "--motion-reorder-duration",
-    "160ms",
-  );
-  document.documentElement.style.setProperty(
-    "--motion-ease-out",
-    "cubic-bezier(0.22, 1, 0.36, 1)",
-  );
+  document.documentElement.style.setProperty("--motion-reorder-duration", "160ms");
+  document.documentElement.style.setProperty("--motion-ease-out", "cubic-bezier(0.22, 1, 0.36, 1)");
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -95,10 +89,7 @@ function workspaceTab(id: string): Tab {
   };
 }
 
-function renderTabs(
-  kind: "workspace" | "file" | "terminal",
-  activeId = "first",
-) {
+function renderTabs(kind: "workspace" | "file" | "terminal", activeId = "first") {
   const onClose = vi.fn();
   const onSelect = vi.fn();
   const onReorder = vi.fn();
@@ -125,9 +116,7 @@ function renderTabs(
             id,
             path: id,
             cwd: "/project",
-            ...(kind === "terminal"
-              ? { terminal: true, foreground: "vite" }
-              : {}),
+            ...(kind === "terminal" ? { terminal: true, foreground: "vite" } : {}),
           })),
           activeFileId: activeId,
           dirtyFileIds: new Set(kind === "file" ? ["second"] : []),
@@ -145,202 +134,179 @@ function renderTabs(
   return { onClose, onSelect, onReorder, tab, closeButton };
 }
 
-describe.each(["workspace", "file", "terminal"] as const)(
-  "%s tab mouse gestures",
-  (kind) => {
-    it("moves neighboring tabs during a drag and saves the order after settling", () => {
+describe.each(["workspace", "file", "terminal"] as const)("%s tab mouse gestures", (kind) => {
+  it("moves neighboring tabs during a drag and saves the order after settling", () => {
+    vi.useFakeTimers();
+    const { tab, onReorder } = renderTabs(kind);
+    const second = tab.parentElement!;
+    const first = container.querySelector('[aria-label="Close first"]')!.parentElement!;
+    layoutTabs([first, second]);
+    try {
+      pointer(tab, "pointerdown", 150);
+      pointer(window, "pointermove", 30);
+      act(() => vi.advanceTimersByTime(32));
+      expect(first.style.transform).toBe("translate3d(100px, 0, 0)");
+      expect(second.style.transform).toBe("translate3d(-100px, 0, 0)");
+      expect(onReorder).not.toHaveBeenCalled();
+      pointer(window, "pointerup", 30);
+      expect(onReorder).not.toHaveBeenCalled();
+      act(() => vi.runAllTimers());
+      expect(onReorder).toHaveBeenCalledExactlyOnceWith(["second", "first"], "second");
+    } finally {
+      act(() => window.dispatchEvent(new Event("blur")));
+      act(() => vi.runAllTimers());
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["close button", 60],
+    ["middle click", 60],
+    ["close button", 160],
+    ["middle click", 160],
+  ] as const)(
+    "preserves the reordered tabs when closing another with %s %i ms after drop",
+    (method, delay) => {
       vi.useFakeTimers();
-      const { tab, onReorder } = renderTabs(kind);
-      const second = tab.parentElement!;
-      const first = container.querySelector(
-        '[aria-label="Close first"]',
-      )!.parentElement!;
-      layoutTabs([first, second]);
+      const onReorder = vi.fn();
+      const onClose = vi.fn();
+      // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
+      function Tabs() {
+        const [ids, setIds] = useState(["first", "second", "third"]);
+        const [activeId, setActiveId] = useState("first");
+        const reorder = (next: string[], movedId?: string) => {
+          onReorder(next, movedId);
+          setIds(next);
+        };
+        const close = (id: string) => {
+          onClose(id);
+          setIds((current) => current.filter((entry) => entry !== id));
+        };
+        return kind === "workspace"
+          ? createElement(TitleBar, {
+              tabs: ids.map(workspaceTab),
+              activeId,
+              cwd: "/project",
+              onToggleSidebar: vi.fn(),
+              onSelect: setActiveId,
+              onClose: close,
+              onCloseMany: vi.fn(),
+              onReorder: reorder,
+            })
+          : createElement(SurfaceTabs, {
+              files: ids.map((id) => ({
+                id,
+                path: id,
+                cwd: "/project",
+                ...(kind === "terminal" ? { terminal: true, foreground: "vite" } : {}),
+              })),
+              activeFileId: activeId,
+              dirtyFileIds: new Set<string>(),
+              fileErrorCounts: new Map<string, number>(),
+              onSelectFile: setActiveId,
+              onCloseFile: close,
+              onCloseOtherFiles: vi.fn(),
+              onReorder: reorder,
+            });
+      }
+
       try {
-        pointer(tab, "pointerdown", 150);
+        act(() => root.render(createElement(Tabs)));
+        const closeButtons = Array.from(
+          container.querySelectorAll<HTMLButtonElement>('button[aria-label^="Close "]'),
+        );
+        layoutTabs(closeButtons.map((button) => button.parentElement!));
+        const second = closeButtons[1].parentElement!.querySelector("button")!;
+        pointer(second, "pointerdown", 150);
         pointer(window, "pointermove", 30);
         act(() => vi.advanceTimersByTime(32));
-        expect(first.style.transform).toBe("translate3d(100px, 0, 0)");
-        expect(second.style.transform).toBe("translate3d(-100px, 0, 0)");
-        expect(onReorder).not.toHaveBeenCalled();
         pointer(window, "pointerup", 30);
         expect(onReorder).not.toHaveBeenCalled();
+        act(() => vi.advanceTimersByTime(delay));
+
+        const thirdClose = container.querySelector('[aria-label="Close third"]')!;
+        click(
+          method === "close button"
+            ? thirdClose
+            : thirdClose.parentElement!.querySelector("button")!,
+          method === "close button" ? 0 : 1,
+        );
+        expect(onClose).toHaveBeenCalledExactlyOnceWith("third");
         act(() => vi.runAllTimers());
-        expect(onReorder).toHaveBeenCalledExactlyOnceWith(
-          ["second", "first"],
-          "second",
+
+        expect(
+          Array.from(container.querySelectorAll('button[aria-label^="Close "]'), (button) =>
+            button.getAttribute("aria-label"),
+          ),
+        ).toEqual(["Close second", "Close first"]);
+        expect(onReorder).toHaveBeenCalledExactlyOnceWith(["second", "first", "third"], "second");
+        expect(onReorder.mock.invocationCallOrder[0]).toBeLessThan(
+          onClose.mock.invocationCallOrder[0],
         );
       } finally {
         act(() => window.dispatchEvent(new Event("blur")));
         act(() => vi.runAllTimers());
         vi.useRealTimers();
       }
-    });
+    },
+  );
 
-    it.each([
-      ["close button", 60],
-      ["middle click", 60],
-      ["close button", 160],
-      ["middle click", 160],
-    ] as const)(
-      "preserves the reordered tabs when closing another with %s %i ms after drop",
-      (method, delay) => {
-        vi.useFakeTimers();
-        const onReorder = vi.fn();
-        const onClose = vi.fn();
-        function Tabs() {
-          const [ids, setIds] = useState(["first", "second", "third"]);
-          const [activeId, setActiveId] = useState("first");
-          const reorder = (next: string[], movedId?: string) => {
-            onReorder(next, movedId);
-            setIds(next);
-          };
-          const close = (id: string) => {
-            onClose(id);
-            setIds((current) => current.filter((entry) => entry !== id));
-          };
-          return kind === "workspace"
-            ? createElement(TitleBar, {
-                tabs: ids.map(workspaceTab),
-                activeId,
-                cwd: "/project",
-                onToggleSidebar: vi.fn(),
-                onSelect: setActiveId,
-                onClose: close,
-                onCloseMany: vi.fn(),
-                onReorder: reorder,
-              })
-            : createElement(SurfaceTabs, {
-                files: ids.map((id) => ({
-                  id,
-                  path: id,
-                  cwd: "/project",
-                  ...(kind === "terminal"
-                    ? { terminal: true, foreground: "vite" }
-                    : {}),
-                })),
-                activeFileId: activeId,
-                dirtyFileIds: new Set<string>(),
-                fileErrorCounts: new Map<string, number>(),
-                onSelectFile: setActiveId,
-                onCloseFile: close,
-                onCloseOtherFiles: vi.fn(),
-                onReorder: reorder,
-              });
-        }
-
-        try {
-          act(() => root.render(createElement(Tabs)));
-          const closeButtons = Array.from(
-            container.querySelectorAll<HTMLButtonElement>(
-              'button[aria-label^="Close "]',
-            ),
-          );
-          layoutTabs(closeButtons.map((button) => button.parentElement!));
-          const second = closeButtons[1].parentElement!.querySelector("button")!;
-          pointer(second, "pointerdown", 150);
-          pointer(window, "pointermove", 30);
-          act(() => vi.advanceTimersByTime(32));
-          pointer(window, "pointerup", 30);
-          expect(onReorder).not.toHaveBeenCalled();
-          act(() => vi.advanceTimersByTime(delay));
-
-          const thirdClose = container.querySelector(
-            '[aria-label="Close third"]',
-          )!;
-          click(
-            method === "close button"
-              ? thirdClose
-              : thirdClose.parentElement!.querySelector("button")!,
-            method === "close button" ? 0 : 1,
-          );
-          expect(onClose).toHaveBeenCalledExactlyOnceWith("third");
-          act(() => vi.runAllTimers());
-
-          expect(
-            Array.from(
-              container.querySelectorAll('button[aria-label^="Close "]'),
-              (button) => button.getAttribute("aria-label"),
-            ),
-          ).toEqual(["Close second", "Close first"]);
-          expect(onReorder).toHaveBeenCalledExactlyOnceWith(
-            ["second", "first", "third"],
-            "second",
-          );
-          expect(onReorder.mock.invocationCallOrder[0]).toBeLessThan(
-            onClose.mock.invocationCallOrder[0],
-          );
-        } finally {
-          act(() => window.dispatchEvent(new Event("blur")));
-          act(() => vi.runAllTimers());
-          vi.useRealTimers();
-        }
-      },
-    );
-
-    it.each(["first", "second"])(
-      "closes on middle release without selecting, active tab is %s",
-      (activeId) => {
-        const { tab, onClose, onSelect, onReorder } = renderTabs(
-          kind,
-          activeId,
-        );
-        const { down, up } = click(tab, 1);
-        expect(down.defaultPrevented).toBe(true);
-        expect(up.defaultPrevented).toBe(true);
-        expect(onClose).toHaveBeenCalledExactlyOnceWith("second");
-        expect(onSelect).not.toHaveBeenCalled();
-        expect(onReorder).not.toHaveBeenCalled();
-      },
-    );
-
-    it("does not close on middle press alone", () => {
-      const { tab, onClose, onSelect } = renderTabs(kind);
-      mouse(tab, "pointerdown", 1);
-      mouse(tab, "mousedown", 1);
-      expect(onClose).not.toHaveBeenCalled();
-      expect(onSelect).not.toHaveBeenCalled();
-    });
-
-    it.each(["icon", "padding", "close button"])(
-      "accepts middle clicks on the %s",
-      (target) => {
-        const { tab, closeButton, onClose, onSelect } = renderTabs(kind);
-        const element =
-          target === "icon"
-            ? tab.firstElementChild!
-            : target === "padding"
-              ? tab.parentElement!
-              : closeButton;
-        const { down, up } = click(element, 1);
-        expect(down.defaultPrevented).toBe(true);
-        expect(up.defaultPrevented).toBe(true);
-        expect(onClose).toHaveBeenCalledExactlyOnceWith("second");
-        expect(onSelect).not.toHaveBeenCalled();
-      },
-    );
-
-    it("keeps left-click selection and the close button working", () => {
-      const { tab, closeButton, onClose, onSelect } = renderTabs(kind);
-      click(tab, 0);
-      expect(onSelect).toHaveBeenCalledWith("second");
-      expect(onClose).not.toHaveBeenCalled();
-      onSelect.mockClear();
-      click(closeButton, 0);
+  it.each(["first", "second"])(
+    "closes on middle release without selecting, active tab is %s",
+    (activeId) => {
+      const { tab, onClose, onSelect, onReorder } = renderTabs(kind, activeId);
+      const { down, up } = click(tab, 1);
+      expect(down.defaultPrevented).toBe(true);
+      expect(up.defaultPrevented).toBe(true);
       expect(onClose).toHaveBeenCalledExactlyOnceWith("second");
       expect(onSelect).not.toHaveBeenCalled();
-    });
+      expect(onReorder).not.toHaveBeenCalled();
+    },
+  );
 
-    it("does not close on right click", () => {
-      const { tab, onClose } = renderTabs(kind);
-      const { down, up } = click(tab, 2);
-      expect(down.defaultPrevented).toBe(false);
-      expect(up.defaultPrevented).toBe(false);
-      mouse(tab, "contextmenu", 2);
-      expect(onClose).not.toHaveBeenCalled();
-    });
-  },
-);
+  it("does not close on middle press alone", () => {
+    const { tab, onClose, onSelect } = renderTabs(kind);
+    mouse(tab, "pointerdown", 1);
+    mouse(tab, "mousedown", 1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it.each(["icon", "padding", "close button"])("accepts middle clicks on the %s", (target) => {
+    const { tab, closeButton, onClose, onSelect } = renderTabs(kind);
+    const element =
+      target === "icon"
+        ? tab.firstElementChild!
+        : target === "padding"
+          ? tab.parentElement!
+          : closeButton;
+    const { down, up } = click(element, 1);
+    expect(down.defaultPrevented).toBe(true);
+    expect(up.defaultPrevented).toBe(true);
+    expect(onClose).toHaveBeenCalledExactlyOnceWith("second");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("keeps left-click selection and the close button working", () => {
+    const { tab, closeButton, onClose, onSelect } = renderTabs(kind);
+    click(tab, 0);
+    expect(onSelect).toHaveBeenCalledWith("second");
+    expect(onClose).not.toHaveBeenCalled();
+    onSelect.mockClear();
+    click(closeButton, 0);
+    expect(onClose).toHaveBeenCalledExactlyOnceWith("second");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("does not close on right click", () => {
+    const { tab, onClose } = renderTabs(kind);
+    const { down, up } = click(tab, 2);
+    expect(down.defaultPrevented).toBe(false);
+    expect(up.defaultPrevented).toBe(false);
+    mouse(tab, "contextmenu", 2);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
 
 it("keeps the sole blank workspace tab open", () => {
   const onClose = vi.fn();

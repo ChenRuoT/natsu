@@ -52,10 +52,7 @@ it("separates what is still to come today from what ran and the rest", () => {
   const groups = [...container.querySelectorAll("section")].map((section) => [
     section.getAttribute("aria-label"),
     [...section.querySelectorAll("li")].map(
-      (row) =>
-        row.textContent?.match(
-          /Weekly report|Evening digest|Morning digest|Paused/,
-        )?.[0],
+      (row) => row.textContent?.match(/Weekly report|Evening digest|Morning digest|Paused/)?.[0],
     ),
   ]);
   expect(groups).toEqual([

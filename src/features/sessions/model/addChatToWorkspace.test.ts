@@ -155,10 +155,7 @@ describe("applyAddToChatRequest: file-only tab", () => {
     });
 
     expect(result).not.toBeNull();
-    expect(leafIds(result!.tabs[0].layout)).toEqual([
-      "unused",
-      result!.sessionId,
-    ]);
+    expect(leafIds(result!.tabs[0].layout)).toEqual(["unused", result!.sessionId]);
     expect(result!.tabs[0].focusedId).toBe(result!.sessionId);
     expect(result!.sessions).toHaveLength(1);
   });

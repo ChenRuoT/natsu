@@ -1,10 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from "vitest";
-import {
-  remotePath,
-  remoteProjectFor,
-  remoteSessionGitCwd,
-} from "./remoteProjects";
+import { remotePath, remoteProjectFor, remoteSessionGitCwd } from "./remoteProjects";
 
 it("finds a saved UNC project through its corrected remote path", () => {
   const legacyKey = "remote://env/server/share/repo";
@@ -46,14 +42,9 @@ it("diffs the worktree a remote tab picked before its session starts", () => {
   // sits on the `remote://` project root; the sidebar's Changes panel lists
   // the pick, so the diff must run in it too.
   const root = remotePath("env", "/home/dev/repo");
-  expect(
-    remoteSessionGitCwd(
-      gitProject,
-      root,
-      root,
-      "/home/dev/repo/.natsu/worktrees/fix",
-    ),
-  ).toBe(remotePath("env", "/home/dev/repo/.natsu/worktrees/fix"));
+  expect(remoteSessionGitCwd(gitProject, root, root, "/home/dev/repo/.natsu/worktrees/fix")).toBe(
+    remotePath("env", "/home/dev/repo/.natsu/worktrees/fix"),
+  );
 });
 
 it("keeps the tab's session checkout ahead of a stray remote git cwd", () => {

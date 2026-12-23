@@ -39,14 +39,10 @@ function idleEntry<T extends { id: string }>(item: T): TabMotionEntry<T> {
   return { id: item.id, item, closing: false, opening: false, width: 0 };
 }
 
-export function useTabCloseMotion<T extends { id: string }>(
-  items: readonly T[],
-) {
+export function useTabCloseMotion<T extends { id: string }>(items: readonly T[]) {
   const measureRef = useRef(new Map<string, number>());
   const observersRef = useRef(new Map<string, ResizeObserver>());
-  const callbacksRef = useRef(
-    new Map<string, (node: HTMLElement | null) => void>(),
-  );
+  const callbacksRef = useRef(new Map<string, (node: HTMLElement | null) => void>());
   const idsKey = items.map((item) => item.id).join("\0");
   const [trackedKey, setTrackedKey] = useState(idsKey);
   const [entries, setEntries] = useState(() => items.map(idleEntry));
@@ -60,17 +56,13 @@ export function useTabCloseMotion<T extends { id: string }>(
     const previousIds = liveEntries.map((entry) => entry.id);
     const nextIdSet = new Set(nextIds);
     const replaceAll =
-      previousIds.length > 0 &&
-      nextIds.length > 0 &&
-      previousIds.every((id) => !nextIdSet.has(id));
+      previousIds.length > 0 && nextIds.length > 0 && previousIds.every((id) => !nextIdSet.has(id));
     const skipMotion = reducedMotion() || !loadTabAnimationsEnabled();
 
     if (replaceAll || skipMotion) {
       rendered = items.map(idleEntry);
     } else {
-      const closing = entries.filter(
-        (entry) => entry.closing && !nextIdSet.has(entry.id),
-      );
+      const closing = entries.filter((entry) => entry.closing && !nextIdSet.has(entry.id));
       const closingIds = new Set(closing.map((entry) => entry.id));
       for (const entry of liveEntries) {
         if (nextIdSet.has(entry.id)) continue;
@@ -122,8 +114,7 @@ export function useTabCloseMotion<T extends { id: string }>(
     // updated, then lay it out again. The observer already supplies the size.
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
-      const width =
-        entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+      const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
       if (width > 1) measureRef.current.set(id, width);
     });
     observer.observe(node);
@@ -154,8 +145,7 @@ export function useTabCloseMotion<T extends { id: string }>(
 
   useLayoutEffect(
     () => () => {
-      for (const observer of observersRef.current.values())
-        observer.disconnect();
+      for (const observer of observersRef.current.values()) observer.disconnect();
     },
     [],
   );

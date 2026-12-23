@@ -2,14 +2,8 @@ import { useEffect, useMemo, useRef } from "react";
 import { announceSessionInput, pendingInputNotifications } from "../model/notifications";
 import type { Session } from "../../sessions/model/session";
 
-export function useInputNotifications(
-  sessions: Session[],
-  activeSessionId: string | undefined,
-) {
-  const inputNotifications = useMemo(
-    () => pendingInputNotifications(sessions),
-    [sessions],
-  );
+export function useInputNotifications(sessions: Session[], activeSessionId: string | undefined) {
+  const inputNotifications = useMemo(() => pendingInputNotifications(sessions), [sessions]);
   const notifiedInputIdsRef = useRef(new Set<string>());
   useEffect(() => {
     const notified = notifiedInputIdsRef.current;
@@ -23,11 +17,7 @@ export function useInputNotifications(
       // Coalesce this render's banners per session, but leave other requests
       // eligible for the next update (including resolution of the first one).
       notified.add(key);
-      void announceSessionInput(
-        session,
-        event,
-        session.id === activeSessionId,
-      );
+      void announceSessionInput(session, event, session.id === activeSessionId);
     }
   }, [activeSessionId, inputNotifications]);
 }

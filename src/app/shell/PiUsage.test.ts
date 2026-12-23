@@ -89,11 +89,7 @@ it("clears old usage on provider changes and ignores late responses", async () =
 });
 
 it("does not guess a provider for defaults or unsupported models", async () => {
-  for (const model of [
-    "pi:default",
-    "pi:openai/gpt-5.4",
-    "pi:openrouter/anthropic/claude",
-  ]) {
+  for (const model of ["pi:default", "pi:openai/gpt-5.4", "pi:openrouter/anthropic/claude"]) {
     await show(model);
     expect(container.textContent).toContain("pi");
     expect(container.textContent).not.toMatch(/\d+%/);
@@ -109,9 +105,7 @@ it("clears quotas on failed refresh and can recover after a Pi login", async () 
     message: "Sign in through Pi, then refresh usage.",
   });
   const refresh = () =>
-    container.querySelector<HTMLButtonElement>(
-      '[aria-label="Refresh Pi usage"]',
-    );
+    container.querySelector<HTMLButtonElement>('[aria-label="Refresh Pi usage"]');
   expect(refresh()).not.toBeNull();
   await act(async () => refresh()?.click());
   expect(container.textContent).not.toContain("24%");

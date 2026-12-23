@@ -1,11 +1,5 @@
 // @vitest-environment happy-dom
-import {
-  act,
-  createElement,
-  useEffect,
-  useState,
-  type ComponentProps,
-} from "react";
+import { act, createElement, useEffect, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
@@ -31,7 +25,7 @@ function Review({ name, visible }: { name: string; visible?: boolean }) {
   return createElement(
     "div",
     { "data-review": name, "data-visible": String(visible) },
-    createElement("button", { onClick: () => setFold("closed") }, fold),
+    createElement("button", { type: "button", onClick: () => setFold("closed") }, fold),
   );
 }
 vi.mock("../../source-control/ui/WorkingTreeDiff", () => ({
@@ -101,11 +95,7 @@ async function render() {
 it.each([
   ["working", () => newChangesTab("/repo")],
   ["working", () => newFileTab("/repo/a.ts", "/repo", true)],
-  [
-    "commit:abc",
-    () =>
-      newCommitTab("/repo", { sha: "abc", shortSha: "abc", subject: "commit" }),
-  ],
+  ["commit:abc", () => newCommitTab("/repo", { sha: "abc", shortSha: "abc", subject: "commit" })],
   ["session", () => newSessionChangesTab("/repo", "s1")],
 ] as const)(
   "preserves an open %s review across editor and workspace navigation",
@@ -169,9 +159,7 @@ it("keeps different commit tabs as separate review instances", async () => {
   await act(async () => a.querySelector("button")!.click());
   props = { ...props, pane: { ...props.pane, activeFileId: second.id } };
   await render();
-  expect(host.querySelector('[data-review="commit:b"]')!.textContent).toBe(
-    "open",
-  );
+  expect(host.querySelector('[data-review="commit:b"]')!.textContent).toBe("open");
   props = { ...props, pane: { ...props.pane, activeFileId: first.id } };
   await render();
   expect(a.textContent).toBe("closed");

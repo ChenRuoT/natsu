@@ -16,10 +16,7 @@ export function TaskListPreview({ items, explanation }: Props) {
       className="mb-2 overflow-hidden rounded-[10px] border border-content/10 bg-content/[0.035]"
     >
       <div className="flex items-start gap-2 border-b border-stroke px-2.5 py-2">
-        <ListEnd
-          className="mt-0.5 size-4 shrink-0 text-content/45"
-          strokeWidth={1.75}
-        />
+        <ListEnd className="mt-0.5 size-4 shrink-0 text-content/45" strokeWidth={1.75} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-3">
             <h3 className="font-mono text-[12px] font-medium text-content/85">
@@ -67,6 +64,7 @@ function TaskState({ status }: { status: TaskListItemStatus }) {
   const t = useT();
   if (status === "completed") {
     return (
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
       <span
         aria-label={t("sessions.taskListPreview.completed")}
         className="mt-px grid size-4 shrink-0 place-items-center rounded-full bg-emerald-400/20 text-emerald-300"
@@ -77,19 +75,18 @@ function TaskState({ status }: { status: TaskListItemStatus }) {
   }
   if (status === "in_progress") {
     return (
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
       <span
         aria-label={t("sessions.taskListPreview.inProgress")}
         className="mt-px grid size-4 shrink-0 place-items-center text-sky-300"
       >
-        <Loader
-          className="size-4 motion-safe:animate-spin"
-          strokeWidth={2}
-        />
+        <Loader className="size-4 motion-safe:animate-spin" strokeWidth={2} />
       </span>
     );
   }
   if (status === "cancelled") {
     return (
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
       <span
         aria-label={t("sessions.taskListPreview.cancelled")}
         className="mt-px grid size-4 shrink-0 place-items-center rounded-full bg-content/8 text-content/35"
@@ -99,6 +96,7 @@ function TaskState({ status }: { status: TaskListItemStatus }) {
     );
   }
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <span
       aria-label={t("sessions.taskListPreview.pending")}
       className="mt-px size-4 shrink-0 rounded-full border border-content/25 bg-content/[0.02]"

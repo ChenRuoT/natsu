@@ -66,10 +66,7 @@ describe("DocumentImage", () => {
       align: "right",
     });
 
-    expect(readProjectImage).toHaveBeenCalledWith(
-      "/repo",
-      ".github/readme/hero.png",
-    );
+    expect(readProjectImage).toHaveBeenCalledWith("/repo", ".github/readme/hero.png");
     const image = container.querySelector("img")!;
     expect(image.getAttribute("src")).toBe("blob:test/1");
     expect(image.getAttribute("alt")).toBe("Hero");
@@ -93,9 +90,7 @@ describe("DocumentImage", () => {
       image.dispatchEvent(new Event("error"));
     });
     expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector("[data-image-alt]")?.textContent).toBe(
-      "Hero",
-    );
+    expect(container.querySelector("[data-image-alt]")?.textContent).toBe("Hero");
     expect(revokeObjectURL).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:test/1");
 
@@ -110,9 +105,7 @@ describe("DocumentImage", () => {
     );
     await show("logo.svg");
 
-    expect(container.querySelector("img")?.getAttribute("src")).toBe(
-      "blob:test/1",
-    );
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:test/1");
     expect(blobs[0].type).toBe("image/svg+xml");
   });
 
@@ -128,9 +121,7 @@ describe("DocumentImage", () => {
 
     expect(container.querySelector("img")).toBeNull();
     expect(createObjectURL).not.toHaveBeenCalled();
-    expect(container.querySelector("[data-image-alt]")?.textContent).toBe(
-      "Hero",
-    );
+    expect(container.querySelector("[data-image-alt]")?.textContent).toBe("Hero");
   });
 
   it("shows alt text when the file cannot be read", async () => {
@@ -138,8 +129,6 @@ describe("DocumentImage", () => {
     await show("leak.png");
 
     expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector("[data-image-alt]")?.textContent).toBe(
-      "Hero",
-    );
+    expect(container.querySelector("[data-image-alt]")?.textContent).toBe("Hero");
   });
 });

@@ -44,12 +44,7 @@ type LoadedDiff = {
 
 const DIFF_LOAD_CONCURRENCY = 4;
 
-export function WorkingTreeDiff({
-  cwd,
-  focusPath,
-  focusKind,
-  visible = true,
-}: Props) {
+export function WorkingTreeDiff({ cwd, focusPath, focusKind, visible = true }: Props) {
   const t = useT();
   const [files, setFiles] = useState<GitChangedFile[] | null>(null);
   const [diffs, setDiffs] = useState<Map<string, LoadedDiff>>(new Map());
@@ -59,6 +54,7 @@ export function WorkingTreeDiff({
   diffsRef.current = diffs;
   const loadedScope = useRef("");
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!visible) return;
     if (!cwd || cwd === "~") {
@@ -90,22 +86,14 @@ export function WorkingTreeDiff({
           const entries = workingTreeDiffEntries(index.files, focusKind);
           const retained = new Set(entries.map((entry) => entry.id));
           setDiffs((existing) => pruneMap(existing, retained));
-          const loadOrder = prioritizeWorkingTreeDiffEntries(
-            entries,
-            focusPath,
-            focusKind,
-          );
+          const loadOrder = prioritizeWorkingTreeDiffEntries(entries, focusPath, focusKind);
           await forEachConcurrent(
             loadOrder,
             DIFF_LOAD_CONCURRENCY,
             async (entry) => {
               let loaded: LoadedDiff;
               try {
-                const diff = await gitFileDiff(
-                  cwd,
-                  entry.file.relative,
-                  entry.kind,
-                );
+                const diff = await gitFileDiff(cwd, entry.file.relative, entry.kind);
                 const previous = diffsRef.current.get(entry.id);
                 if (
                   previous &&
@@ -141,8 +129,7 @@ export function WorkingTreeDiff({
                   original: "",
                   current: "",
                   unified: null,
-                  error:
-                    caught instanceof Error ? caught.message : String(caught),
+                  error: caught instanceof Error ? caught.message : String(caught),
                 };
               }
               if (disposed || current !== generation) return;
@@ -189,10 +176,7 @@ export function WorkingTreeDiff({
   }, [cwd, focusKind, visible]);
 
   // A review opened from the Changes or Staged Changes section shows only that side.
-  const entries = useMemo(
-    () => workingTreeDiffEntries(files ?? [], focusKind),
-    [files, focusKind],
-  );
+  const entries = useMemo(() => workingTreeDiffEntries(files ?? [], focusKind), [files, focusKind]);
 
   const models = useMemo<UnifiedDiffFileModel[]>(() => {
     if (!files) return [];
@@ -201,19 +185,13 @@ export function WorkingTreeDiff({
       const loaded = diffs.get(entry.id);
       const unified = loaded?.unified ?? null;
       const unchanged =
-        unified != null &&
-        unified.additions === 0 &&
-        unified.deletions === 0 &&
-        !loaded?.binary;
-      const canUseIndexCounts =
-        loaded != null && !loaded.error && !(file.staged && file.unstaged);
+        unified != null && unified.additions === 0 && unified.deletions === 0 && !loaded?.binary;
+      const canUseIndexCounts = loaded != null && !loaded.error && !(file.staged && file.unstaged);
       return {
         id: entry.id,
         path: file.path,
         label: workingTreeDiffEntryLabelWith(entry, (side) =>
-          side === "staged"
-            ? t("scm.workingTreeDiff.staged")
-            : t("scm.workingTreeDiff.unstaged"),
+          side === "staged" ? t("scm.workingTreeDiff.staged") : t("scm.workingTreeDiff.unstaged"),
         ),
         binary: loaded?.binary,
         tooLarge: loaded?.tooLarge,
@@ -228,15 +206,12 @@ export function WorkingTreeDiff({
                   ? t("scm.workingTreeDiff.noStagedChanges")
                   : t("scm.workingTreeDiff.noUnstagedChanges")
                 : undefined,
-        additions:
-          unified?.additions ?? (canUseIndexCounts ? file.additions : 0),
-        deletions:
-          unified?.deletions ?? (canUseIndexCounts ? file.deletions : 0),
+        additions: unified?.additions ?? (canUseIndexCounts ? file.additions : 0),
+        deletions: unified?.deletions ?? (canUseIndexCounts ? file.deletions : 0),
         blocks: unchanged ? [] : (unified?.blocks ?? []),
         canStage: kind === "unstaged",
         canDiscard: kind === "unstaged",
-        canStageHunk:
-          kind === "unstaged" && !loaded?.binary && !loaded?.tooLarge,
+        canStageHunk: kind === "unstaged" && !loaded?.binary && !loaded?.tooLarge,
       };
     });
   }, [diffs, entries, files, t]);
@@ -295,13 +270,7 @@ export function WorkingTreeDiff({
       const loaded = diffsRef.current.get(id);
       if (!loaded) return;
       // Same diff the view used to produce `pos`, so the same hunk is staged.
-      const next = stageChunkText(
-        loaded.original,
-        loaded.current,
-        pos,
-        null,
-        LINE_DIFF_CONFIG,
-      );
+      const next = stageChunkText(loaded.original, loaded.current, pos, null, LINE_DIFF_CONFIG);
       if (next == null) return;
       setBusyId(id);
       try {
@@ -325,9 +294,7 @@ export function WorkingTreeDiff({
     return (
       <div className="grid h-full place-items-center p-6 text-center">
         <AlertCircle className="mx-auto mb-3 size-5 text-red-400" />
-        <p className="text-[13px] text-content">
-          {t("scm.workingTreeDiff.loadChangesFailed")}
-        </p>
+        <p className="text-[13px] text-content">{t("scm.workingTreeDiff.loadChangesFailed")}</p>
         <p className="mt-1 text-[12px] text-content/50">{error}</p>
       </div>
     );

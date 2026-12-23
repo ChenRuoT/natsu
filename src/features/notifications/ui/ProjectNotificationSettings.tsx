@@ -47,9 +47,7 @@ export function ProjectNotificationSettings({
     notificationProjectPath ?? "",
     ...recents.map((project) => project.path),
   ]);
-  const projects = [...notificationProjects.projects].sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
+  const projects = [...notificationProjects.projects].sort((a, b) => a.name.localeCompare(b.name));
   const preferences = useProjectNotificationPreferences();
   const groupLogos = useTabGroupLogos();
   const groupColors = loadTabGroupColors();
@@ -59,16 +57,12 @@ export function ProjectNotificationSettings({
   const [selected, setSelected] = useState<string[]>([]);
   const [selecting, setSelecting] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const selectedIds = selected.filter((id) =>
-    projects.some((project) => project.id === id),
-  );
+  const selectedIds = selected.filter((id) => projects.some((project) => project.id === id));
   const targetCard = useRef<HTMLFieldSetElement>(null);
   const focusedRequest = useRef<{ path: string; request: number } | null>(null);
   const targetId = notificationProjectPath
     ? projects.find((project) =>
-        project.paths.some(
-          (path) => pathKey(path) === pathKey(notificationProjectPath),
-        ),
+        project.paths.some((path) => pathKey(path) === pathKey(notificationProjectPath)),
       )?.id
     : undefined;
   useEffect(() => {
@@ -91,17 +85,11 @@ export function ProjectNotificationSettings({
     };
   }, [notificationProjectPath, notificationSettingsRequest, targetId]);
 
-  function setCategory(
-    projectId: string,
-    category: NotificationCategory,
-    enabled: boolean,
-  ) {
+  function setCategory(projectId: string, category: NotificationCategory, enabled: boolean) {
     try {
       const disabled = loadNotificationPreferences()[projectId]?.disabled ?? [];
       updateNotificationPreferences([projectId], {
-        disabled: enabled
-          ? disabled.filter((id) => id !== category)
-          : [...disabled, category],
+        disabled: enabled ? disabled.filter((id) => id !== category) : [...disabled, category],
       });
       setError(null);
     } catch {
@@ -152,10 +140,7 @@ export function ProjectNotificationSettings({
           </p>
         ) : null}
         {projects.length === 0 ? (
-          <p
-            role="status"
-            className="px-4 py-3.5 text-[12px] leading-relaxed text-content/45"
-          >
+          <p role="status" className="px-4 py-3.5 text-[12px] leading-relaxed text-content/45">
             {t("settings.notifications.emptyHint")}
           </p>
         ) : null}
@@ -163,18 +148,14 @@ export function ProjectNotificationSettings({
           <>
             {selecting ? (
               <div className="flex min-h-9 flex-wrap items-center justify-between gap-3 border-b border-content/5 px-4 py-3.5">
+                {/** biome-ignore lint/a11y/noLabelWithoutControl: baseline: pre-existing violation before Biome adoption */}
                 <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-content/55 hover:text-content/80">
                   <ProjectSelection
                     label={t("settings.notifications.selectAll")}
                     checked={selectedIds.length === projects.length}
-                    mixed={
-                      selectedIds.length > 0 &&
-                      selectedIds.length < projects.length
-                    }
+                    mixed={selectedIds.length > 0 && selectedIds.length < projects.length}
                     onChange={(checked) =>
-                      setSelected(
-                        checked ? projects.map((project) => project.id) : [],
-                      )
+                      setSelected(checked ? projects.map((project) => project.id) : [])
                     }
                   />
                   {selectedIds.length
@@ -184,10 +165,8 @@ export function ProjectNotificationSettings({
                     : t("settings.notifications.selectAll")}
                 </label>
                 {selectedIds.length ? (
-                  <div
-                    role="group"
-                    aria-label={t("settings.notifications.muteSelectedGroup")}
-                  >
+                  // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
+                  <div role="group" aria-label={t("settings.notifications.muteSelectedGroup")}>
                     <NotificationMuteControl projectIds={selectedIds} />
                   </div>
                 ) : null}
@@ -197,30 +176,22 @@ export function ProjectNotificationSettings({
               {projects.map((project) => {
                 const path =
                   project.paths.find(
-                    (path) =>
-                      pathKey(path) === pathKey(notificationProjectPath || cwd),
+                    (path) => pathKey(path) === pathKey(notificationProjectPath || cwd),
                   ) ?? project.paths[0];
                 const key = path ? projectKey(path) : null;
                 const seed = path ? projectName(path) : project.name;
-                const logoPath = key
-                  ? resolveTabGroupLogo(key, groupLogos)
-                  : null;
-                const categories = NOTIFICATION_CATEGORIES.filter(
-                  (category) => {
-                    if (project.kind === "linear" || project.kind === "jira")
-                      return category.id === "issues";
-                    if (project.kind === "local")
-                      return !["pullRequests", "issues"].includes(category.id);
-                    return true;
-                  },
-                );
+                const logoPath = key ? resolveTabGroupLogo(key, groupLogos) : null;
+                const categories = NOTIFICATION_CATEGORIES.filter((category) => {
+                  if (project.kind === "linear" || project.kind === "jira")
+                    return category.id === "issues";
+                  if (project.kind === "local")
+                    return !["pullRequests", "issues"].includes(category.id);
+                  return true;
+                });
                 const enabledCount = categories.filter(
-                  (category) =>
-                    !preferences[project.id]?.disabled.includes(category.id),
+                  (category) => !preferences[project.id]?.disabled.includes(category.id),
                 ).length;
-                const muted = isProjectMuted(
-                  preferences[project.id] ?? { disabled: [] },
-                );
+                const muted = isProjectMuted(preferences[project.id] ?? { disabled: [] });
                 const isExpanded = expanded === project.id;
                 const panelId = `notification-categories-${encodeURIComponent(project.id)}`;
                 const muteHintId = `${panelId}-mute-hint`;
@@ -251,15 +222,12 @@ export function ProjectNotificationSettings({
                         ) : null}
                         <button
                           type="button"
-                          aria-label={t(
-                            "settings.notifications.categoriesLabel",
-                            { name: project.name },
-                          )}
+                          aria-label={t("settings.notifications.categoriesLabel", {
+                            name: project.name,
+                          })}
                           aria-expanded={isExpanded}
                           aria-controls={panelId}
-                          onClick={() =>
-                            setExpanded(isExpanded ? null : project.id)
-                          }
+                          onClick={() => setExpanded(isExpanded ? null : project.id)}
                           className="group flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
                         >
                           <span className="grid size-4 shrink-0 place-items-center">
@@ -282,10 +250,7 @@ export function ProjectNotificationSettings({
                                 className="size-3"
                               />
                             ) : (
-                              <Folder
-                                className="size-4 text-content/40"
-                                aria-hidden="true"
-                              />
+                              <Folder className="size-4 text-content/40" aria-hidden="true" />
                             )}
                           </span>
                           <div className="min-w-0 flex-1">
@@ -326,9 +291,7 @@ export function ProjectNotificationSettings({
                     >
                       <div
                         className={
-                          selecting
-                            ? "@[400px]/notifications:pl-14"
-                            : "@[400px]/notifications:pl-7"
+                          selecting ? "@[400px]/notifications:pl-14" : "@[400px]/notifications:pl-7"
                         }
                       >
                         {muted ? (
@@ -349,28 +312,16 @@ export function ProjectNotificationSettings({
                             <span className="relative flex shrink-0">
                               <input
                                 type="checkbox"
+                                // biome-ignore lint/a11y/useAriaPropsForRole: baseline: pre-existing violation before Biome adoption
                                 role="switch"
-                                aria-label={t(
-                                  "settings.notifications.categorySwitch",
-                                  {
-                                    category: t(category.labelKey),
-                                    name: project.name,
-                                  },
-                                )}
-                                aria-describedby={
-                                  muted ? muteHintId : undefined
-                                }
-                                checked={
-                                  !preferences[project.id]?.disabled.includes(
-                                    category.id,
-                                  )
-                                }
+                                aria-label={t("settings.notifications.categorySwitch", {
+                                  category: t(category.labelKey),
+                                  name: project.name,
+                                })}
+                                aria-describedby={muted ? muteHintId : undefined}
+                                checked={!preferences[project.id]?.disabled.includes(category.id)}
                                 onChange={(event) =>
-                                  setCategory(
-                                    project.id,
-                                    category.id,
-                                    event.target.checked,
-                                  )
+                                  setCategory(project.id, category.id, event.target.checked)
                                 }
                                 className="peer sr-only"
                               />
@@ -422,10 +373,7 @@ function ProjectSelection({
         className="peer size-4 cursor-pointer appearance-none rounded border border-content/20 bg-transparent checked:border-accent checked:bg-accent indeterminate:border-accent indeterminate:bg-accent hover:border-content/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       />
       {mixed ? (
-        <Minus
-          className="pointer-events-none absolute size-3 text-white"
-          aria-hidden="true"
-        />
+        <Minus className="pointer-events-none absolute size-3 text-white" aria-hidden="true" />
       ) : (
         <Check
           className="pointer-events-none absolute hidden size-3 text-white peer-checked:block"

@@ -30,27 +30,12 @@ export type MentionTextPart = {
 
 const MENTION_TOKEN_RE = /(^|\s)@(\S+)/g;
 const LINE_LOCATION_RE = /^ \((?:line \d+|lines \d+[-–]\d+)\)/;
-const TRAILING_PUNCTUATION = new Set([
-  ",",
-  ";",
-  ":",
-  "!",
-  "?",
-  ")",
-  "]",
-  "}",
-  '"',
-  "'",
-  "/",
-]);
+const TRAILING_PUNCTUATION = new Set([",", ";", ":", "!", "?", ")", "]", "}", '"', "'", "/"]);
 const MAX_QUERY = 120;
 const MAX_PICKER = 30;
 
 /** Mention token that contains `cursor`, if the user is typing `@file`. */
-export function mentionTokenAt(
-  text: string,
-  cursor: number,
-): MentionToken | null {
+export function mentionTokenAt(text: string, cursor: number): MentionToken | null {
   const i = clamp(cursor, 0, text.length);
   let start = i;
   while (start > 0 && !isSpace(text[start - 1]!)) start -= 1;
@@ -66,11 +51,7 @@ export function mentionTokenAt(
   return { start, end, query: typed };
 }
 
-export function replaceMentionToken(
-  text: string,
-  token: MentionToken,
-  label: string,
-): string {
+export function replaceMentionToken(text: string, token: MentionToken, label: string): string {
   const rest = text.slice(token.end);
   const spacer = rest.startsWith(" ") ? "" : " ";
   return `${text.slice(0, token.start)}@${label}${spacer}${rest}`;
@@ -83,15 +64,13 @@ const sharedIndexes = new WeakMap<ProjectFile[], Map<string, MentionIndex>>();
  * takes tens of milliseconds to index. Build it once per listing and extras
  * (notes) instead of once per composer, hidden tabs included.
  */
-export function sharedMentionIndex(
-  files: ProjectFile[],
-  extras: ProjectFile[],
-): MentionIndex {
-  const key = extras
-    .map((file) => `${file.path}\n${file.relative}\n${file.name}`)
-    .join("\n\n");
+export function sharedMentionIndex(files: ProjectFile[], extras: ProjectFile[]): MentionIndex {
+  const key = extras.map((file) => `${file.path}\n${file.relative}\n${file.name}`).join("\n\n");
   let byExtras = sharedIndexes.get(files);
-  if (!byExtras) sharedIndexes.set(files, (byExtras = new Map()));
+  if (!byExtras) {
+    byExtras = new Map();
+    sharedIndexes.set(files, byExtras);
+  }
   let index = byExtras.get(key);
   if (!index) {
     index = buildMentionIndex(extras.length ? [...files, ...extras] : files);
@@ -124,8 +103,7 @@ export function buildMentionIndex(files: ProjectFile[]): MentionIndex {
   };
 
   for (const file of entries) {
-    const unique =
-      !file.isDir && counts.get(file.name) === 1 && isTokenSafe(file.name);
+    const unique = !file.isDir && counts.get(file.name) === 1 && isTokenSafe(file.name);
     if (unique) claim(file.name, file, true);
     if (isTokenSafe(file.relative)) claim(file.relative, file);
   }
@@ -225,10 +203,7 @@ export function fileMentionsInText(
  * which `App.tsx` the user meant. Tokens already written as a project-relative
  * path need no help.
  */
-export async function applyFileMentionsToTurn(
-  text: string,
-  cwd: string,
-): Promise<string> {
+export async function applyFileMentionsToTurn(text: string, cwd: string): Promise<string> {
   if (!looksMentioned(text)) return text;
   const files = await loadProjectFiles(cwd).catch(() => []);
   if (files.length === 0) return text;
@@ -272,15 +247,11 @@ export function withMentionDirectories(files: ProjectFile[]): ProjectFile[] {
   return extra.length === 0 ? files : [...files, ...extra];
 }
 
-function scanMentions(
-  text: string,
-  labels: ReadonlyMap<string, ProjectFile>,
-): MentionHit[] {
+function scanMentions(text: string, labels: ReadonlyMap<string, ProjectFile>): MentionHit[] {
   if (labels.size === 0) return [];
   const hits: MentionHit[] = [];
   MENTION_TOKEN_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = MENTION_TOKEN_RE.exec(text))) {
+  for (let match = MENTION_TOKEN_RE.exec(text); match; match = MENTION_TOKEN_RE.exec(text)) {
     const raw = match[2];
     if (!raw) continue;
     const start = match.index + (match[1] ?? "").length;

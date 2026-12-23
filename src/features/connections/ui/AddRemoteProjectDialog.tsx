@@ -3,11 +3,7 @@ import { createPortal } from "react-dom";
 import { LAYER } from "../../../shared/lib/layers";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { ChevronRight, Folder } from "../../../shared/ui/icons";
-import {
-  OPEN_CONNECTIONS_EVENT,
-  remoteRequest,
-  useRemoteMachines,
-} from "../model/connections";
+import { OPEN_CONNECTIONS_EVENT, remoteRequest, useRemoteMachines } from "../model/connections";
 import { rememberRemoteProject } from "../model/remoteProjects";
 import type { HostDirectory, HostProject } from "../model/protocol";
 import { useT } from "../../../shared/i18n/i18n";
@@ -26,8 +22,7 @@ export function AddRemoteProjectDialog({
   const t = useT();
   const { machines, loaded } = useRemoteMachines();
   const [machineId, setMachineId] = useState<string>();
-  const machine =
-    machines.find((entry) => entry.id === machineId) ?? machines[0];
+  const machine = machines.find((entry) => entry.id === machineId) ?? machines[0];
   const [path, setPath] = useState("");
   const [directory, setDirectory] = useState<HostDirectory>();
   const [loading, setLoading] = useState(false);
@@ -49,6 +44,7 @@ export function AddRemoteProjectDialog({
     };
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -67,21 +63,21 @@ export function AddRemoteProjectDialog({
     setOpening(false);
     setError("");
     try {
-      const value = await remoteRequest<HostDirectory>(
-        machine.id,
-        "projects.browse",
-        { path: next },
-      );
+      const value = await remoteRequest<HostDirectory>(machine.id, "projects.browse", {
+        path: next,
+      });
       if (!alive.current || version !== requestVersion.current) return;
       setDirectory(value);
       setPath(value.path);
     } catch (reason) {
-      if (alive.current && version === requestVersion.current) setError(String(reason).replace(/^Error: /, ""));
+      if (alive.current && version === requestVersion.current)
+        setError(String(reason).replace(/^Error: /, ""));
     } finally {
       if (alive.current && version === requestVersion.current) setLoading(false);
     }
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     setDirectory(undefined);
     setPath("");
@@ -95,15 +91,14 @@ export function AddRemoteProjectDialog({
     setLoading(false);
     setError("");
     try {
-      const project = await remoteRequest<HostProject>(
-        machine.id,
-        "projects.open",
-        { cwd: path.trim() },
-      );
+      const project = await remoteRequest<HostProject>(machine.id, "projects.open", {
+        cwd: path.trim(),
+      });
       if (alive.current && version === requestVersion.current)
         onOpen(rememberRemoteProject(machine.environmentId, project).key);
     } catch (reason) {
-      if (alive.current && version === requestVersion.current) setError(String(reason).replace(/^Error: /, ""));
+      if (alive.current && version === requestVersion.current)
+        setError(String(reason).replace(/^Error: /, ""));
     } finally {
       if (alive.current && version === requestVersion.current) setOpening(false);
     }
@@ -111,10 +106,8 @@ export function AddRemoteProjectDialog({
 
   return createPortal(
     <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
-      <div
-        className="dialog-scrim absolute inset-0 z-0 bg-black/30"
-        onMouseDown={cancel}
-      />
+      {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
+      <div className="dialog-scrim absolute inset-0 z-0 bg-black/30" onMouseDown={cancel} />
       <form
         role="dialog"
         aria-modal="true"
@@ -175,14 +168,9 @@ export function AddRemoteProjectDialog({
               />
             ) : (
               <p className="text-[12px] text-content/55">
-                {richText(
-                  t("connections.addRemote.onMachine", { name: machine.name }),
-                  {
-                    machine: (chunk) => (
-                      <span className="text-content/80">{chunk}</span>
-                    ),
-                  },
-                )}
+                {richText(t("connections.addRemote.onMachine", { name: machine.name }), {
+                  machine: (chunk) => <span className="text-content/80">{chunk}</span>,
+                })}
               </p>
             )}
             <input
@@ -196,16 +184,14 @@ export function AddRemoteProjectDialog({
               autoComplete="off"
               onChange={(event) => setPath(event.target.value)}
             />
+            {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
             <div
               aria-label={t("connections.addRemote.foldersLabel")}
               className="min-h-24 flex-1 overflow-y-auto overscroll-contain rounded-md border border-content/10"
             >
               <div className="p-1">
                 {directory?.parent ? (
-                  <FolderRow
-                    name=".."
-                    onOpen={() => void browse(directory.parent!)}
-                  />
+                  <FolderRow name=".." onOpen={() => void browse(directory.parent!)} />
                 ) : null}
                 {directory?.entries.map((entry) => (
                   <FolderRow
@@ -247,9 +233,7 @@ export function AddRemoteProjectDialog({
                 disabled={opening || !path.trim()}
                 className="rounded-md bg-selection px-3 py-1.5 text-[12px] font-medium hover:bg-selection-hover disabled:opacity-40"
               >
-                {opening
-                  ? t("connections.addRemote.opening")
-                  : t("connections.addRemote.open")}
+                {opening ? t("connections.addRemote.opening") : t("connections.addRemote.open")}
               </button>
             </div>
           </>
@@ -267,10 +251,7 @@ function FolderRow({ name, onOpen }: { name: string; onOpen: () => void }) {
       onClick={onOpen}
       className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-content/75 hover:bg-content/8 hover:text-content"
     >
-      <Folder
-        className="size-3.5 shrink-0 text-content/45"
-        strokeWidth={1.75}
-      />
+      <Folder className="size-3.5 shrink-0 text-content/45" strokeWidth={1.75} />
       <span className="min-w-0 flex-1 truncate">{name}</span>
       <ChevronRight className="size-3 shrink-0 text-content/30" />
     </button>

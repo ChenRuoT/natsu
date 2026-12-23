@@ -7,9 +7,7 @@ import {
 
 describe("session title metadata", () => {
   it("asks the title pass for one optional work item", () => {
-    expect(buildThreadTitlePrompt("Fix PR #42")).toContain(
-      "title and workItem",
-    );
+    expect(buildThreadTitlePrompt("Fix PR #42")).toContain("title and workItem");
   });
 
   it("accepts a referenced PR number", () => {
@@ -34,9 +32,10 @@ describe("session title metadata", () => {
   });
 
   it("keeps compatibility with a bare generated title", () => {
-    expect(parseGeneratedSessionTitle("Fix session links", "anything")).toEqual(
-      { title: "Fix session links", workItem: null },
-    );
+    expect(parseGeneratedSessionTitle("Fix session links", "anything")).toEqual({
+      title: "Fix session links",
+      workItem: null,
+    });
   });
 
   it("can refresh a generated title for an event added to an existing session", () => {

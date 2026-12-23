@@ -43,9 +43,7 @@ export function loadRecents(): RecentProject[] {
       const rec = item as { path?: unknown; openedAt?: unknown };
       if (typeof rec.path !== "string" || !rec.path) continue;
       const openedAt =
-        typeof rec.openedAt === "number" && Number.isFinite(rec.openedAt)
-          ? rec.openedAt
-          : 0;
+        typeof rec.openedAt === "number" && Number.isFinite(rec.openedAt) ? rec.openedAt : 0;
       out.push({ path: normalize(rec.path), openedAt });
     }
     return out;
@@ -67,10 +65,7 @@ export function rememberProject(path: string): RecentProject[] {
   if (normalized === "~") return loadRecents();
   dropArchived(normalized);
   const prev = loadRecents().filter((p) => !sameProjectPath(p.path, normalized));
-  const next = [{ path: normalized, openedAt: Date.now() }, ...prev].slice(
-    0,
-    MAX_RECENT_PROJECTS,
-  );
+  const next = [{ path: normalized, openedAt: Date.now() }, ...prev].slice(0, MAX_RECENT_PROJECTS);
   save(next);
   return next;
 }
@@ -145,9 +140,7 @@ function dropFromRail(path: string): RecentProject[] {
   saveProjectRailOrder(
     loadProjectRailOrder().filter((entry) => !sameProjectPath(entry, normalized)),
   );
-  savePinnedProjects(
-    loadPinnedProjects().filter((entry) => !sameProjectPath(entry, normalized)),
-  );
+  savePinnedProjects(loadPinnedProjects().filter((entry) => !sameProjectPath(entry, normalized)));
   return next;
 }
 
@@ -162,9 +155,7 @@ export function archiveProject(path: string): RecentProject[] {
   const normalized = normalize(path);
   if (!looksLikeProject(normalized)) return loadRecents();
   const recents = dropFromRail(normalized);
-  const rest = loadArchivedProjects().filter(
-    (item) => !sameProjectPath(item.path, normalized),
-  );
+  const rest = loadArchivedProjects().filter((item) => !sameProjectPath(item.path, normalized));
   saveArchived([{ path: normalized, archivedAt: Date.now() }, ...rest]);
   return recents;
 }
@@ -186,9 +177,7 @@ export function loadArchivedProjects(): ArchivedProject[] {
       if (seen.has(key) || !looksLikeProject(path)) continue;
       seen.add(key);
       const archivedAt =
-        typeof rec.archivedAt === "number" && Number.isFinite(rec.archivedAt)
-          ? rec.archivedAt
-          : 0;
+        typeof rec.archivedAt === "number" && Number.isFinite(rec.archivedAt) ? rec.archivedAt : 0;
       out.push({ path, archivedAt });
     }
     return out;
@@ -374,10 +363,7 @@ export function projectRailSections(
 }
 
 /** Recents plus the current folder when it is a project not yet remembered. */
-export function projectRailItems(
-  recents: RecentProject[],
-  currentCwd: string,
-): RecentProject[] {
+export function projectRailItems(recents: RecentProject[], currentCwd: string): RecentProject[] {
   const projects = collectRailProjects(recents, currentCwd);
   const order = syncProjectRailOrder(loadProjectRailOrder(), projects);
   const { pinned, projects: unpinned } = projectRailSections(

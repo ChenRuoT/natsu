@@ -5,8 +5,7 @@ export const OPERATOR_COMMAND: BuiltinSkill = {
   kind: "builtin",
   name: "operator",
   invocation: "operator",
-  description:
-    "Give this thread access to Natsu sessions, folders, and notes.",
+  description: "Give this thread access to Natsu sessions, folders, and notes.",
   scope: "builtin",
   source: "natsu",
 };

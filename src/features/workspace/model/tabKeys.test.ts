@@ -42,12 +42,8 @@ function key(
 
 describe("tabCommand", () => {
   it("archives with Cmd+Shift+A or Ctrl+Shift+A", () => {
-    expect(tabCommand(key({ key: "A", metaKey: true, shiftKey: true }))).toBe(
-      "archive-session",
-    );
-    expect(tabCommand(key({ key: "a", ctrlKey: true, shiftKey: true }))).toBe(
-      "archive-session",
-    );
+    expect(tabCommand(key({ key: "A", metaKey: true, shiftKey: true }))).toBe("archive-session");
+    expect(tabCommand(key({ key: "a", ctrlKey: true, shiftKey: true }))).toBe("archive-session");
   });
 
   it.each([
@@ -63,98 +59,66 @@ describe("tabCommand", () => {
   });
 
   it("opens a terminal pane with cmd-backtick", () => {
-    expect(
-      tabCommand(key({ key: "`", code: "Backquote", metaKey: true })),
-    ).toBe("new-terminal");
+    expect(tabCommand(key({ key: "`", code: "Backquote", metaKey: true }))).toBe("new-terminal");
   });
 
   it("opens a terminal workspace tab with shift-cmd-backtick", () => {
-    expect(
-      tabCommand(
-        key({ key: "~", code: "Backquote", metaKey: true, shiftKey: true }),
-      ),
-    ).toBe("new-terminal-tab");
+    expect(tabCommand(key({ key: "~", code: "Backquote", metaKey: true, shiftKey: true }))).toBe(
+      "new-terminal-tab",
+    );
   });
 
   it("closes all tabs with Cmd+Shift+W or Ctrl+Shift+W", () => {
-    expect(tabCommand(key({ key: "W", metaKey: true, shiftKey: true }))).toBe(
-      "close-all",
-    );
-    expect(tabCommand(key({ key: "w", ctrlKey: true, shiftKey: true }))).toBe(
-      "close-all",
-    );
+    expect(tabCommand(key({ key: "W", metaKey: true, shiftKey: true }))).toBe("close-all");
+    expect(tabCommand(key({ key: "w", ctrlKey: true, shiftKey: true }))).toBe("close-all");
     expect(tabCommand(key({ key: "w", metaKey: true }))).toBe("close");
   });
 
   it("keeps Ctrl+Tab separate from the adjacent tab shortcut", () => {
     expect(tabCommand(key({ key: "Tab", ctrlKey: true }))).toBe("cycle-next");
-    expect(tabCommand(key({ key: "Tab", ctrlKey: true, shiftKey: true }))).toBe(
-      "cycle-prev",
-    );
+    expect(tabCommand(key({ key: "Tab", ctrlKey: true, shiftKey: true }))).toBe("cycle-prev");
   });
 
   it("keeps existing tab chrome bindings", () => {
     expect(tabCommand(key({ key: "t", metaKey: true }))).toBe("new");
-    expect(tabCommand(key({ key: "t", metaKey: true, altKey: true }))).toBe(
-      "close-others",
-    );
-    expect(tabCommand(key({ key: "t", ctrlKey: true, altKey: true }))).toBe(
-      "close-others",
-    );
+    expect(tabCommand(key({ key: "t", metaKey: true, altKey: true }))).toBe("close-others");
+    expect(tabCommand(key({ key: "t", ctrlKey: true, altKey: true }))).toBe("close-others");
     expect(tabCommand(key({ key: "d", metaKey: true }))).toBe("split-right");
-    expect(tabCommand(key({ key: "j", metaKey: true }))).toBe(
-      "toggle-terminal",
-    );
+    expect(tabCommand(key({ key: "j", metaKey: true }))).toBe("toggle-terminal");
   });
 
   it("walks tab visit history with cmd-brackets", () => {
-    expect(
-      tabCommand(key({ key: "[", code: "BracketLeft", metaKey: true })),
-    ).toBe("back");
-    expect(
-      tabCommand(key({ key: "]", code: "BracketRight", metaKey: true })),
-    ).toBe("forward");
+    expect(tabCommand(key({ key: "[", code: "BracketLeft", metaKey: true }))).toBe("back");
+    expect(tabCommand(key({ key: "]", code: "BracketRight", metaKey: true }))).toBe("forward");
   });
 
   it("keeps shift-cmd-brackets as adjacent tab cycle", () => {
-    expect(
-      tabCommand(
-        key({ key: "{", code: "BracketLeft", metaKey: true, shiftKey: true }),
-      ),
-    ).toBe("prev");
-    expect(
-      tabCommand(
-        key({ key: "}", code: "BracketRight", metaKey: true, shiftKey: true }),
-      ),
-    ).toBe("next");
+    expect(tabCommand(key({ key: "{", code: "BracketLeft", metaKey: true, shiftKey: true }))).toBe(
+      "prev",
+    );
+    expect(tabCommand(key({ key: "}", code: "BracketRight", metaKey: true, shiftKey: true }))).toBe(
+      "next",
+    );
   });
 
   it("uses shift-mod arrows for session and project navigation", () => {
-    expect(
-      tabCommand(key({ key: "ArrowUp", metaKey: true, shiftKey: true })),
-    ).toBe("prev-session");
-    expect(
-      tabCommand(key({ key: "ArrowDown", metaKey: true, shiftKey: true })),
-    ).toBe("next-session");
-    expect(
-      tabCommand(key({ key: "ArrowLeft", metaKey: true, shiftKey: true })),
-    ).toBe("prev-project");
-    expect(
-      tabCommand(key({ key: "ArrowRight", metaKey: true, shiftKey: true })),
-    ).toBe("next-project");
+    expect(tabCommand(key({ key: "ArrowUp", metaKey: true, shiftKey: true }))).toBe("prev-session");
+    expect(tabCommand(key({ key: "ArrowDown", metaKey: true, shiftKey: true }))).toBe(
+      "next-session",
+    );
+    expect(tabCommand(key({ key: "ArrowLeft", metaKey: true, shiftKey: true }))).toBe(
+      "prev-project",
+    );
+    expect(tabCommand(key({ key: "ArrowRight", metaKey: true, shiftKey: true }))).toBe(
+      "next-project",
+    );
   });
 
   it("uses unshifted mod arrows to switch sessions in the current tab", () => {
-    expect(tabCommand(key({ key: "ArrowUp", metaKey: true }))).toBe(
-      "prev-session-in-tab",
-    );
-    expect(tabCommand(key({ key: "ArrowDown", ctrlKey: true }))).toBe(
-      "next-session-in-tab",
-    );
+    expect(tabCommand(key({ key: "ArrowUp", metaKey: true }))).toBe("prev-session-in-tab");
+    expect(tabCommand(key({ key: "ArrowDown", ctrlKey: true }))).toBe("next-session-in-tab");
     expect(
-      tabCommand(
-        key({ key: "ArrowUp", metaKey: true, altKey: true, shiftKey: true }),
-      ),
+      tabCommand(key({ key: "ArrowUp", metaKey: true, altKey: true, shiftKey: true })),
     ).toBeNull();
   });
 
@@ -168,12 +132,12 @@ describe("tabCommand", () => {
 
   it("maps custom keybinding rows back to commands", () => {
     expect(tabCommandForKeybinding("Tab: New", key({ key: "y" }))).toBe("new");
-    expect(
-      tabCommandForKeybinding("Tab: Activate 1–8", key({ code: "Digit3" })),
-    ).toEqual({ activate: 2 });
-    expect(
-      tabCommandForKeybinding("Pane: Focus Down", key({ key: "ArrowDown" })),
-    ).toEqual({ focus: "down" });
+    expect(tabCommandForKeybinding("Tab: Activate 1–8", key({ code: "Digit3" }))).toEqual({
+      activate: 2,
+    });
+    expect(tabCommandForKeybinding("Pane: Focus Down", key({ key: "ArrowDown" }))).toEqual({
+      focus: "down",
+    });
   });
 
   it("cycles ordered item ids and wraps at both ends", () => {
@@ -228,12 +192,11 @@ describe("tabCommand", () => {
 });
 
 describe("shouldStopFocusedTurnOnEscape", () => {
-  const escape = (partial: Partial<KeyboardEvent> = {}) =>
-    key({ key: "Escape", ...partial });
+  const escapeKey = (partial: Partial<KeyboardEvent> = {}) => key({ key: "Escape", ...partial });
 
   it("stops a busy focused agent turn on plain Escape", () => {
     expect(
-      shouldStopFocusedTurnOnEscape(escape(), {
+      shouldStopFocusedTurnOnEscape(escapeKey(), {
         inTerminal: false,
         focusedSessionBusy: true,
       }),
@@ -242,7 +205,7 @@ describe("shouldStopFocusedTurnOnEscape", () => {
 
   it("does not steal Escape that another surface already handled", () => {
     expect(
-      shouldStopFocusedTurnOnEscape(escape({ defaultPrevented: true }), {
+      shouldStopFocusedTurnOnEscape(escapeKey({ defaultPrevented: true }), {
         inTerminal: false,
         focusedSessionBusy: true,
       }),
@@ -251,13 +214,13 @@ describe("shouldStopFocusedTurnOnEscape", () => {
 
   it("leaves terminal Escape and idle sessions alone", () => {
     expect(
-      shouldStopFocusedTurnOnEscape(escape(), {
+      shouldStopFocusedTurnOnEscape(escapeKey(), {
         inTerminal: true,
         focusedSessionBusy: true,
       }),
     ).toBe(false);
     expect(
-      shouldStopFocusedTurnOnEscape(escape(), {
+      shouldStopFocusedTurnOnEscape(escapeKey(), {
         inTerminal: false,
         focusedSessionBusy: false,
       }),
@@ -274,7 +237,7 @@ describe("shouldStopFocusedTurnOnEscape", () => {
       { repeat: true },
     ]) {
       expect(
-        shouldStopFocusedTurnOnEscape(escape(partial), {
+        shouldStopFocusedTurnOnEscape(escapeKey(partial), {
           inTerminal: false,
           focusedSessionBusy: true,
         }),
@@ -288,22 +251,13 @@ describe("focusedBusyAgentSessionId", () => {
   const sessions = [{ id: "session-a", busy: true }];
 
   it("returns only the busy agent session in the exact active tab", () => {
-    expect(focusedBusyAgentSessionId("tab-a", tabs, sessions, false)).toBe(
-      "session-a",
-    );
-    expect(
-      focusedBusyAgentSessionId("missing", tabs, sessions, false),
-    ).toBeNull();
+    expect(focusedBusyAgentSessionId("tab-a", tabs, sessions, false)).toBe("session-a");
+    expect(focusedBusyAgentSessionId("missing", tabs, sessions, false)).toBeNull();
   });
 
   it("does not stop through diff, terminal-dock, editor, or idle focus", () => {
     expect(
-      focusedBusyAgentSessionId(
-        "tab-a",
-        [{ ...tabs[0], diffFocused: true }],
-        sessions,
-        false,
-      ),
+      focusedBusyAgentSessionId("tab-a", [{ ...tabs[0], diffFocused: true }], sessions, false),
     ).toBeNull();
     expect(focusedBusyAgentSessionId("tab-a", tabs, sessions, true)).toBeNull();
     expect(
@@ -315,24 +269,18 @@ describe("focusedBusyAgentSessionId", () => {
       ),
     ).toBeNull();
     expect(
-      focusedBusyAgentSessionId(
-        "tab-a",
-        tabs,
-        [{ id: "session-a", busy: false }],
-        false,
-      ),
+      focusedBusyAgentSessionId("tab-a", tabs, [{ id: "session-a", busy: false }], false),
     ).toBeNull();
   });
 });
 
 describe("deferUnhandledEscape", () => {
-  const escape = (partial: Partial<KeyboardEvent> = {}) =>
-    key({ key: "Escape", ...partial });
+  const escapeKey = (partial: Partial<KeyboardEvent> = {}) => key({ key: "Escape", ...partial });
 
   it("waits for later keydown handlers before stopping the session", async () => {
     vi.useFakeTimers();
     try {
-      const event = escape() as KeyboardEvent & { defaultPrevented: boolean };
+      const event = escapeKey() as KeyboardEvent & { defaultPrevented: boolean };
       const stop = vi.fn();
       deferUnhandledEscape(event, stop);
 
@@ -352,7 +300,7 @@ describe("deferUnhandledEscape", () => {
     let deferred: (() => void) | undefined;
     let stopped = false;
     deferUnhandledEscape(
-      escape(),
+      escapeKey(),
       () => {
         stopped = true;
       },
@@ -368,7 +316,7 @@ describe("deferUnhandledEscape", () => {
   it("yields to a later same-dispatch Escape handler", () => {
     let deferred: (() => void) | undefined;
     let stopped = false;
-    const event = escape() as KeyboardEvent & { defaultPrevented: boolean };
+    const event = escapeKey() as KeyboardEvent & { defaultPrevented: boolean };
     deferUnhandledEscape(
       event,
       () => {
@@ -388,8 +336,8 @@ describe("deferUnhandledEscape", () => {
     const defer = () => {
       scheduled += 1;
     };
-    deferUnhandledEscape(escape({ defaultPrevented: true }), () => {}, defer);
-    deferUnhandledEscape(escape({ repeat: true }), () => {}, defer);
+    deferUnhandledEscape(escapeKey({ defaultPrevented: true }), () => {}, defer);
+    deferUnhandledEscape(escapeKey({ repeat: true }), () => {}, defer);
     expect(scheduled).toBe(0);
   });
 });

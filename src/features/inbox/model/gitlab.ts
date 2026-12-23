@@ -90,10 +90,7 @@ export function gitlabConnected(): Promise<GitlabStatus> {
   return invoke<GitlabStatus>("gitlab_status");
 }
 
-export async function saveGitlabConfig(
-  url: string,
-  token: string,
-): Promise<GitlabStatus> {
+export async function saveGitlabConfig(url: string, token: string): Promise<GitlabStatus> {
   const status = await invoke<GitlabStatus>("gitlab_set_config", {
     url: url.trim(),
     token: token.trim(),
@@ -163,10 +160,11 @@ export async function gitlabWorkItemDetails(
   kind: GitlabKind,
   number: number,
 ): Promise<GitlabWorkItemDetails> {
-  const details = await invoke<GitlabWorkItemDetails>(
-    "gitlab_work_item_details",
-    { repo, kind, number },
-  );
+  const details = await invoke<GitlabWorkItemDetails>("gitlab_work_item_details", {
+    repo,
+    kind,
+    number,
+  });
   detailsByKey.set(itemKey(repo, kind, number), details);
   return details;
 }
@@ -227,17 +225,11 @@ export async function gitlabWorkItemComment(
   return url;
 }
 
-export function peekGitlabMrDiff(
-  repo: string,
-  number: number,
-): GitlabMrDiff | null {
+export function peekGitlabMrDiff(repo: string, number: number): GitlabMrDiff | null {
   return diffByKey.get(itemKey(repo, "pr", number)) ?? null;
 }
 
-export async function gitlabMrDiff(
-  repo: string,
-  number: number,
-): Promise<GitlabMrDiff> {
+export async function gitlabMrDiff(repo: string, number: number): Promise<GitlabMrDiff> {
   const key = itemKey(repo, "pr", number);
   const cached = diffInflight.get(key);
   if (cached) return cached;

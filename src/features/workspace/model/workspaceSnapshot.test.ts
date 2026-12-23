@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appendUser } from "../../../integrations/harness/core/apply";
-import {
-  CONTINUE_PROMPT,
-  INTERRUPT_MESSAGE,
-  canAutoContinue,
-} from "../../sessions/model/inFlight";
+import { CONTINUE_PROMPT, INTERRUPT_MESSAGE, canAutoContinue } from "../../sessions/model/inFlight";
 import {
   leaf,
   leafIds,
@@ -48,21 +44,13 @@ describe("project return snapshots", () => {
       },
     };
     const tab = newEditorWorkspaceTab(file);
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [],
-      tab.id,
-      project,
-      new Map(),
-    );
+    const snapshot = collectWorkspaceSnapshot([tab], [], tab.id, project, new Map());
     const restored = parseWorkspaceSnapshot(snapshot);
     expect(restored?.tabs[0].editorPanes[0].files[0]).toMatchObject({
       path: "remote://env/repo/src/index.ts",
       cwd: project,
     });
-    expect(restored?.tabs[0].editorPanes[0].files[0]).not.toHaveProperty(
-      "remoteFile",
-    );
+    expect(restored?.tabs[0].editorPanes[0].files[0]).not.toHaveProperty("remoteFile");
     const malformed = JSON.parse(JSON.stringify(snapshot));
     malformed.tabs[0].editorPanes[0].files[0].remoteFile = { machineId: 42 };
     expect(parseWorkspaceSnapshot(malformed)).toBeNull();
@@ -78,13 +66,7 @@ describe("project return snapshots", () => {
       },
     };
     const tab = newEditorWorkspaceTab(file);
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [],
-      tab.id,
-      project,
-      new Map(),
-    );
+    const snapshot = collectWorkspaceSnapshot([tab], [], tab.id, project, new Map());
     const restored = parseWorkspaceSnapshot(snapshot);
     expect(restored?.tabs[0].editorPanes[0].files[0]).toMatchObject({
       review: true,
@@ -113,11 +95,7 @@ describe("project return snapshots", () => {
   }
 
   it("collects and round-trips choices while rejecting stale references", () => {
-    const sessions = [
-      chat("a1", "/alpha"),
-      chat("a2", "/alpha"),
-      chat("b2", "/beta"),
-    ];
+    const sessions = [chat("a1", "/alpha"), chat("a2", "/alpha"), chat("b2", "/beta")];
     const tabs = sessions.map((session) => ({
       ...newTab(session.id),
       id: `tab-${session.id}`,
@@ -127,13 +105,7 @@ describe("project return snapshots", () => {
       ["/beta", "b2"],
       ["/gone", "missing"],
     ]);
-    const snapshot = collectWorkspaceSnapshot(
-      tabs,
-      sessions,
-      "tab-b2",
-      "/beta",
-      memory,
-    );
+    const snapshot = collectWorkspaceSnapshot(tabs, sessions, "tab-b2", "/beta", memory);
     const restored = hydrateWorkspaceSnapshot(snapshot, new Map());
     expect([...(restored?.projectReturnMemory ?? [])]).toEqual([
       ["/alpha", "a2"],
@@ -151,9 +123,7 @@ describe("project return snapshots", () => {
   it("loads old snapshots and seeds only the active project", () => {
     const { projectReturnTargets: _targets, ...old } = saved();
     const restored = hydrateWorkspaceSnapshot(old, new Map());
-    expect([...(restored?.projectReturnMemory ?? [])]).toEqual([
-      ["/beta", "b2"],
-    ]);
+    expect([...(restored?.projectReturnMemory ?? [])]).toEqual([["/beta", "b2"]]);
   });
 
   it("prunes invalid entries and uses the last valid duplicate", () => {
@@ -171,41 +141,27 @@ describe("project return snapshots", () => {
         { projectPath: "/beta", tabId: "a1" },
       ],
     });
-    expect(parsed?.projectReturnTargets).toEqual([
-      { projectPath: "/alpha", tabId: "a2" },
-    ]);
+    expect(parsed?.projectReturnTargets).toEqual([{ projectPath: "/alpha", tabId: "a2" }]);
   });
 
   it("lets the restored active tab override inconsistent saved preference", () => {
     const raw = saved();
     raw.projectReturnTargets[1].tabId = "tab-b1";
-    expect(
-      hydrateWorkspaceSnapshot(raw, new Map())?.projectReturnMemory?.get(
-        "/beta",
-      ),
-    ).toBe("b2");
+    expect(hydrateWorkspaceSnapshot(raw, new Map())?.projectReturnMemory?.get("/beta")).toBe("b2");
   });
 
-  it.each([null, "broken", {}])(
-    "ignores a malformed choice list: %j",
-    (projectReturnTargets) => {
-      const restored = hydrateWorkspaceSnapshot(
-        // Deliberately malformed: the parser must drop what is not a list.
-        { ...saved(), projectReturnTargets } as WorkspaceSnapshot,
-        new Map(),
-      );
-      expect(restored?.tabs).toHaveLength(4);
-      expect([...(restored?.projectReturnMemory ?? [])]).toEqual([
-        ["/beta", "b2"],
-      ]);
-    },
-  );
+  it.each([null, "broken", {}])("ignores a malformed choice list: %j", (projectReturnTargets) => {
+    const restored = hydrateWorkspaceSnapshot(
+      // Deliberately malformed: the parser must drop what is not a list.
+      { ...saved(), projectReturnTargets } as WorkspaceSnapshot,
+      new Map(),
+    );
+    expect(restored?.tabs).toHaveLength(4);
+    expect([...(restored?.projectReturnMemory ?? [])]).toEqual([["/beta", "b2"]]);
+  });
 
   it("rechecks project membership against loaded sessions", () => {
-    const restored = hydrateWorkspaceSnapshot(
-      saved(),
-      new Map([["a2", chat("a2", "/moved")]]),
-    );
+    const restored = hydrateWorkspaceSnapshot(saved(), new Map([["a2", chat("a2", "/moved")]]));
     expect(restored?.projectReturnMemory?.has("/alpha")).toBe(false);
     expect(restored?.projectReturnMemory?.get("/beta")).toBe("b2");
   });
@@ -223,17 +179,9 @@ describe("collectWorkspaceSnapshot", () => {
       id: "t1",
       editorPanes: [{ id: "e1", files: [file], activeFileId: file.id }],
     };
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [session],
-      "t1",
-      "/tmp/a",
-      new Map(),
-    );
+    const snapshot = collectWorkspaceSnapshot([tab], [session], "t1", "/tmp/a", new Map());
     expect(snapshot.activeTabId).toBe("t1");
-    expect(snapshot.tabs[0]?.editorPanes[0]?.files[0]?.path).toBe(
-      "/tmp/a/README.md",
-    );
+    expect(snapshot.tabs[0]?.editorPanes[0]?.files[0]?.path).toBe("/tmp/a/README.md");
     expect(snapshot.sessions).toEqual([
       expect.objectContaining({
         id: "s1",
@@ -268,20 +216,12 @@ describe("collectWorkspaceSnapshot", () => {
         { id: "e2", files: [file, mixed], activeFileId: mixed.id },
       ],
     };
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [],
-      "t1",
-      "/tmp/a",
-      new Map(),
-    );
+    const snapshot = collectWorkspaceSnapshot([tab], [], "t1", "/tmp/a", new Map());
     const panes = snapshot.tabs[0]!.editorPanes;
     // The agent-only pane is gone along with its leaf; the mixed one keeps its
     // file and falls back to it as the active tab.
     expect(panes.map((pane) => pane.id)).toEqual(["e2"]);
-    expect(panes[0]!.files.map((entry) => entry.path)).toEqual([
-      "/tmp/a/README.md",
-    ]);
+    expect(panes[0]!.files.map((entry) => entry.path)).toEqual(["/tmp/a/README.md"]);
     expect(panes[0]!.activeFileId).toBe(file.id);
     expect(leafIds(snapshot.tabs[0]!.layout)).toEqual(["s1"]);
   });
@@ -293,13 +233,7 @@ describe("collectWorkspaceSnapshot", () => {
       id: "t1",
       editorPanes: [{ id: "e1", files: [file], activeFileId: file.id }],
     };
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [],
-      "t1",
-      "/tmp/a",
-      new Map(),
-    );
+    const snapshot = collectWorkspaceSnapshot([tab], [], "t1", "/tmp/a", new Map());
     const workspace = hydrateWorkspaceSnapshot(snapshot, new Map());
     const restored = workspace?.tabs[0]?.editorPanes[0]?.files[0];
     expect(restored?.changes).toBe(true);
@@ -309,25 +243,15 @@ describe("collectWorkspaceSnapshot", () => {
   });
 
   it("round-trips a session-scoped Changes tab", () => {
-    const file = newSessionChangesTab(
-      "/tmp/a",
-      "session-a",
-      "/tmp/a/src/lib.rs",
-    );
+    const file = newSessionChangesTab("/tmp/a", "session-a", "/tmp/a/src/lib.rs");
     const tab = {
       ...newTab("s1"),
       id: "t1",
       editorPanes: [{ id: "e1", files: [file], activeFileId: file.id }],
     };
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [],
-      "t1",
-      "/tmp/a",
-      new Map(),
-    );
-    const restored = hydrateWorkspaceSnapshot(snapshot, new Map())?.tabs[0]
-      ?.editorPanes[0]?.files[0];
+    const snapshot = collectWorkspaceSnapshot([tab], [], "t1", "/tmp/a", new Map());
+    const restored = hydrateWorkspaceSnapshot(snapshot, new Map())?.tabs[0]?.editorPanes[0]
+      ?.files[0];
     expect(restored?.sessionChanges).toEqual({ sessionId: "session-a" });
     expect(restored?.review).toBe(true);
     expect(restored?.path).toBe("/tmp/a/src/lib.rs");
@@ -345,15 +269,9 @@ describe("collectWorkspaceSnapshot", () => {
       ...newTab("editor"),
       editorPanes: [{ id: "editor", files: [file], activeFileId: file.id }],
     };
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [],
-      tab.id,
-      "/repo",
-      new Map(),
-    );
-    const restored = hydrateWorkspaceSnapshot(snapshot, new Map())?.tabs[0]
-      ?.editorPanes[0]?.files[0];
+    const snapshot = collectWorkspaceSnapshot([tab], [], tab.id, "/repo", new Map());
+    const restored = hydrateWorkspaceSnapshot(snapshot, new Map())?.tabs[0]?.editorPanes[0]
+      ?.files[0];
     expect(restored).toMatchObject({
       cwd: "/repo-worktrees/feature",
       projectCwd: "/repo",
@@ -371,13 +289,7 @@ describe("collectWorkspaceSnapshot", () => {
       id: "t1",
       editorPanes: [{ id: "e1", files: [file], activeFileId: file.id }],
     };
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [],
-      "t1",
-      "/tmp/a",
-      new Map(),
-    );
+    const snapshot = collectWorkspaceSnapshot([tab], [], "t1", "/tmp/a", new Map());
     const workspace = hydrateWorkspaceSnapshot(snapshot, new Map());
     const restored = workspace?.tabs[0]?.editorPanes[0]?.files[0];
     expect(restored?.commit).toEqual({
@@ -389,13 +301,7 @@ describe("collectWorkspaceSnapshot", () => {
 
   it("round-trips a release-note descriptor", () => {
     const tab = newReleaseNotesWorkspaceTab({ version: "0.1.22" });
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [],
-      tab.id,
-      "~",
-      new Map(),
-    );
+    const snapshot = collectWorkspaceSnapshot([tab], [], tab.id, "~", new Map());
     const workspace = hydrateWorkspaceSnapshot(snapshot, new Map());
 
     expect(workspace?.tabs[0]?.editorPanes[0]?.files[0]?.releaseNotes).toEqual({
@@ -439,13 +345,8 @@ describe("collectWorkspaceSnapshot", () => {
     );
     expect(snapshot.lastDockSide).toBe("right");
     expect(
-      collectWorkspaceSnapshot(
-        [{ ...newTab("s1"), id: "t1" }],
-        [],
-        "t1",
-        "/tmp/a",
-        new Map(),
-      ).lastDockSide,
+      collectWorkspaceSnapshot([{ ...newTab("s1"), id: "t1" }], [], "t1", "/tmp/a", new Map())
+        .lastDockSide,
     ).toBeUndefined();
   });
 });
@@ -454,9 +355,7 @@ describe("parseWorkspaceSnapshot", () => {
   it("returns null for empty or invalid payloads", () => {
     expect(parseWorkspaceSnapshot(null)).toBeNull();
     expect(parseWorkspaceSnapshot({ tabs: [], activeTabId: "t1" })).toBeNull();
-    expect(
-      parseWorkspaceSnapshot({ tabs: [{}], activeTabId: "t1" }),
-    ).toBeNull();
+    expect(parseWorkspaceSnapshot({ tabs: [{}], activeTabId: "t1" })).toBeNull();
   });
 
   it("keeps a valid last dock side and drops an invalid one", () => {
@@ -543,9 +442,7 @@ describe("parseWorkspaceSnapshot", () => {
     expect(parsed?.tabs.map((tab) => tab.id)).toEqual(["valid-tab"]);
 
     const workspace = parsed && hydrateWorkspaceSnapshot(parsed, new Map());
-    expect(
-      workspace?.sessions.some((session) => session.id === invalidPaneId),
-    ).toBe(false);
+    expect(workspace?.sessions.some((session) => session.id === invalidPaneId)).toBe(false);
   });
 });
 
@@ -567,37 +464,24 @@ describe("hydrateWorkspaceSnapshot", () => {
       focusedId: "e1",
       editorPanes: [{ id: "e1", files: [file], activeFileId: file.id }],
     };
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [left, right],
-      "t1",
-      "/tmp/a",
-      new Map(),
-    );
+    const snapshot = collectWorkspaceSnapshot([tab], [left, right], "t1", "/tmp/a", new Map());
     const loaded = new Map([
       [
         "s1",
         {
           ...left,
-          blocks: [
-            ...left.blocks,
-            { id: "a1", role: "assistant" as const, text: "stored" },
-          ],
+          blocks: [...left.blocks, { id: "a1", role: "assistant" as const, text: "stored" }],
         },
       ],
     ]);
     const workspace = hydrateWorkspaceSnapshot(snapshot, loaded);
     expect(workspace?.tabs).toHaveLength(1);
     expect(workspace?.tabs[0]?.layout).toEqual(tab.layout);
-    expect(workspace?.tabs[0]?.editorPanes[0]?.files[0]?.path).toBe(
-      "/tmp/a/src/lib.rs",
+    expect(workspace?.tabs[0]?.editorPanes[0]?.files[0]?.path).toBe("/tmp/a/src/lib.rs");
+    expect(workspace?.sessions.find((session) => session.id === "s1")?.blocks).toEqual(
+      loaded.get("s1")?.blocks,
     );
-    expect(
-      workspace?.sessions.find((session) => session.id === "s1")?.blocks,
-    ).toEqual(loaded.get("s1")?.blocks);
-    expect(
-      workspace?.sessions.find((session) => session.id === "s2")?.blocks,
-    ).toEqual([]);
+    expect(workspace?.sessions.find((session) => session.id === "s2")?.blocks).toEqual([]);
   });
 
   it("marks in-flight chats interrupted and adds a tab if they were parked", () => {
@@ -622,9 +506,7 @@ describe("hydrateWorkspaceSnapshot", () => {
     expect(workspace?.tabs).toHaveLength(2);
     const resumed = workspace?.sessions.find((session) => session.id === "s2");
     expect(resumed?.busy).toBe(false);
-    expect(
-      resumed?.blocks.some((block) => block.text === INTERRUPT_MESSAGE),
-    ).toBe(true);
+    expect(resumed?.blocks.some((block) => block.text === INTERRUPT_MESSAGE)).toBe(true);
   });
 
   it("continues a Codex snapshot with its saved model and settings before discovery", () => {
@@ -635,18 +517,9 @@ describe("hydrateWorkspaceSnapshot", () => {
       modelSettings: { reasoningEffort: "high", serviceTier: "priority" },
     };
     const tab = newTab(session.id);
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [session],
-      tab.id,
-      session.cwd,
-      new Map(),
-    );
-    const restored = hydrateWorkspaceSnapshot(
-      snapshot,
-      new Map(),
-      new Set([session.id]),
-    )?.sessions[0];
+    const snapshot = collectWorkspaceSnapshot([tab], [session], tab.id, session.cwd, new Map());
+    const restored = hydrateWorkspaceSnapshot(snapshot, new Map(), new Set([session.id]))
+      ?.sessions[0];
     expect(restored).toBeDefined();
     expect(restored?.model).toBe("codex:gpt-5.6-sol");
     expect(restored?.modelSettings).toEqual(session.modelSettings);
@@ -669,13 +542,7 @@ describe("hydrateWorkspaceSnapshot", () => {
       editorPanes: [],
       terminalPanes: [{ id: "p1", files: [term], activeFileId: term.id }],
     };
-    const snapshot = collectWorkspaceSnapshot(
-      [tab],
-      [],
-      "t1",
-      "/tmp/a",
-      new Map(),
-    );
+    const snapshot = collectWorkspaceSnapshot([tab], [], "t1", "/tmp/a", new Map());
     const workspace = hydrateWorkspaceSnapshot(snapshot, new Map());
     expect(workspace?.tabs[0]?.terminalPanes[0]?.files[0]?.terminal).toBe(true);
   });
@@ -699,13 +566,8 @@ describe("hydrateWorkspaceSnapshot", () => {
       new Map(),
       [dock],
     );
-    const files = hydrateWorkspaceSnapshot(snapshot, new Map())
-      ?.projectTerminals?.[0]?.pane.files;
-    expect(files?.map((file) => file.shell)).toEqual([
-      "pwsh",
-      undefined,
-      undefined,
-    ]);
+    const files = hydrateWorkspaceSnapshot(snapshot, new Map())?.projectTerminals?.[0]?.pane.files;
+    expect(files?.map((file) => file.shell)).toEqual(["pwsh", undefined, undefined]);
   });
 
   it("restores a project terminal dock", () => {
@@ -733,12 +595,8 @@ describe("hydrateWorkspaceSnapshot", () => {
         open: false,
       }),
     ]);
-    expect(workspace?.projectTerminals?.[0]?.pane.files[0]?.terminal).toBe(
-      true,
-    );
-    expect(
-      workspace?.projectTerminals?.[0]?.pane.files[0]?.foreground,
-    ).toBeUndefined();
+    expect(workspace?.projectTerminals?.[0]?.pane.files[0]?.terminal).toBe(true);
+    expect(workspace?.projectTerminals?.[0]?.pane.files[0]?.foreground).toBeUndefined();
   });
 
   it("restores the last dock side", () => {

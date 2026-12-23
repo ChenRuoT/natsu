@@ -147,17 +147,10 @@ function isEffortSetting(setting: ModelSetting): boolean {
   return isEffortSettingId(setting.id);
 }
 
-function effortTileTone(
-  setting: ModelSetting,
-  value: string,
-): "ultra" | "max" | undefined {
+function effortTileTone(setting: ModelSetting, value: string): "ultra" | "max" | undefined {
   if (!isEffortSetting(setting)) return undefined;
   const normalized = value.toLowerCase();
-  return normalized === "ultra"
-    ? "ultra"
-    : normalized === "max"
-      ? "max"
-      : undefined;
+  return normalized === "ultra" ? "ultra" : normalized === "max" ? "max" : undefined;
 }
 
 const EFFORT_TILE_COLUMNS = 32;
@@ -166,35 +159,31 @@ const EFFORT_TILE_ROWS = 5;
 function EffortTileShimmer() {
   return (
     <span className="codex-effort-tiles" aria-hidden="true">
-      {Array.from(
-        { length: EFFORT_TILE_COLUMNS * EFFORT_TILE_ROWS },
-        (_, index) => {
-          const column = index % EFFORT_TILE_COLUMNS;
-          const row = Math.floor(index / EFFORT_TILE_COLUMNS);
-          const centerColumn = (EFFORT_TILE_COLUMNS - 1) / 2;
-          const centerRow = (EFFORT_TILE_ROWS - 1) / 2;
-          const distance = Math.hypot(
-            (column - centerColumn) / centerColumn,
-            (row - centerRow) / centerRow,
-          );
-          const filled = (index * 73 + index * index * 19 + 23) % 101 < 65;
-          return (
-            <span
-              key={index}
-              className={`codex-effort-tile${filled ? " codex-effort-tile--filled" : ""}`}
-              style={{ "--tile-distance": distance } as React.CSSProperties}
-            />
-          );
-        },
-      )}
+      {Array.from({ length: EFFORT_TILE_COLUMNS * EFFORT_TILE_ROWS }, (_, index) => {
+        const column = index % EFFORT_TILE_COLUMNS;
+        const row = Math.floor(index / EFFORT_TILE_COLUMNS);
+        const centerColumn = (EFFORT_TILE_COLUMNS - 1) / 2;
+        const centerRow = (EFFORT_TILE_ROWS - 1) / 2;
+        const distance = Math.hypot(
+          (column - centerColumn) / centerColumn,
+          (row - centerRow) / centerRow,
+        );
+        const filled = (index * 73 + index * index * 19 + 23) % 101 < 65;
+        return (
+          <span
+            // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+            key={index}
+            className={`codex-effort-tile${filled ? " codex-effort-tile--filled" : ""}`}
+            style={{ "--tile-distance": distance } as React.CSSProperties}
+          />
+        );
+      })}
     </span>
   );
 }
 
 function effortSetting(model: AgentModel): ModelSetting | undefined {
-  return model.settings?.find(
-    (setting) => setting.kind === "select" && isEffortSetting(setting),
-  );
+  return model.settings?.find((setting) => setting.kind === "select" && isEffortSetting(setting));
 }
 
 function pickerSettings(model: AgentModel): ModelSetting[] {
@@ -227,10 +216,7 @@ function settingLabel(setting: ModelSetting, t: TFunction): string {
     : settingText(setting.label, t);
 }
 
-function settingValue(
-  setting: ModelSetting,
-  values: Record<string, string>,
-): string {
+function settingValue(setting: ModelSetting, values: Record<string, string>): string {
   return values[setting.id] ?? setting.value;
 }
 
@@ -244,10 +230,7 @@ function settingValueLabel(
   return option ? settingText(option.label, t) : value;
 }
 
-function recentMenuModels(
-  current: AgentModel,
-  source: ModelSource,
-): AgentModel[] {
+function recentMenuModels(current: AgentModel, source: ModelSource): AgentModel[] {
   const models = loadRecentModelChoices().flatMap((choice) => {
     const item = source.find(choice.model);
     return item?.harness === choice.harness ? [item] : [];
@@ -270,10 +253,7 @@ function modelProvider(item: AgentModel): { id: string; name: string } {
  * Keeps each provider's models contiguous (in first-seen provider order) so
  * keyboard navigation, which walks this list, matches the grouped headings.
  */
-function inProviderOrder(
-  tab: ModelPickerTab,
-  models: AgentModel[],
-): AgentModel[] {
+function inProviderOrder(tab: ModelPickerTab, models: AgentModel[]): AgentModel[] {
   if (!groupsByProvider(tab, models)) return models;
   const groups = new Map<string, AgentModel[]>();
   for (const item of models) {
@@ -328,11 +308,7 @@ export function ModelPicker({
 }: Props) {
   const t = useT();
   const source = useModelSource();
-  const catalogVersion = useSyncExternalStore(
-    subscribeModels,
-    getModelSnapshot,
-    getModelSnapshot,
-  );
+  const catalogVersion = useSyncExternalStore(subscribeModels, getModelSnapshot, getModelSnapshot);
   const availabilityVersion = useSyncExternalStore(
     subscribeHarnessAvailability,
     getHarnessAvailabilitySnapshot,
@@ -390,16 +366,12 @@ export function ModelPicker({
     [settings],
   );
 
-  const triggerEffortSetting = hideSettings
-    ? undefined
-    : effortSetting(current);
+  const triggerEffortSetting = hideSettings ? undefined : effortSetting(current);
   const triggerEffortLabel = triggerEffortSetting
     ? settingValueLabel(triggerEffortSetting, values, t)
     : undefined;
   const triggerModelName =
-    current.harness === "claude"
-      ? current.name.replace(/^Claude /, "")
-      : current.name;
+    current.harness === "claude" ? current.name.replace(/^Claude /, "") : current.name;
   const triggerTitle = [
     HARNESS_TITLE[current.harness],
     current.provider?.name,
@@ -418,19 +390,11 @@ export function ModelPicker({
         !isProviderHidden(project, id) &&
         showProviderInModelPicker(id, source.available(id), source.probed()),
     );
-  }, [
-    source,
-    allowedHarnesses,
-    availabilityVersion,
-    visibilityVersion,
-    projectVersion,
-    project,
-  ]);
+  }, [source, allowedHarnesses, availabilityVersion, visibilityVersion, projectVersion, project]);
   const providerKey = pickerHarnesses.join(",");
-  const visibleTab = coerceModelPickerTab(tab, (id) =>
-    pickerHarnesses.includes(id),
-  );
+  const visibleTab = coerceModelPickerTab(tab, (id) => pickerHarnesses.includes(id));
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const visibleModels = useMemo(() => {
     void catalogVersion;
     const needle = query.trim().toLowerCase();
@@ -439,8 +403,7 @@ export function ModelPicker({
         ? favorites
             .map((id) => source.find(id))
             .filter(
-              (item): item is AgentModel =>
-                item != null && pickerHarnesses.includes(item.harness),
+              (item): item is AgentModel => item != null && pickerHarnesses.includes(item.harness),
             )
         : source.modelsFor(visibleTab);
     const matches = needle
@@ -495,14 +458,11 @@ export function ModelPicker({
     toggleRecentMenu();
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!open) return;
     source.refresh([current.harness]);
-    setTab(
-      coerceModelPickerTab(current.harness, (id) =>
-        pickerHarnesses.includes(id),
-      ),
-    );
+    setTab(coerceModelPickerTab(current.harness, (id) => pickerHarnesses.includes(id)));
     setActive(0);
     // Beside-picker mode leaves only the Model row; open its list directly
     // instead of making it one more hover step.
@@ -516,6 +476,7 @@ export function ModelPicker({
     setTab(visibleTab);
   }, [tab, visibleTab]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!open || submenu?.kind !== "models" || visibleTab === "favorites") {
       return;
@@ -537,12 +498,11 @@ export function ModelPicker({
   useEffect(() => {
     if (submenu?.kind !== "setting") return;
     const value = settingValue(submenu.setting, values);
-    const index = submenu.setting.options.findIndex(
-      (option) => option.value === value,
-    );
+    const index = submenu.setting.options.findIndex((option) => option.value === value);
     setActiveSetting(index >= 0 ? index : 0);
   }, [submenu, values]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const inBlockingUi = (target: EventTarget | null) => {
       if (!(target instanceof Element)) return false;
@@ -558,14 +518,8 @@ export function ModelPicker({
       if (event.isComposing) return;
       const mod = event.metaKey || event.ctrlKey;
       const defaultSwitch =
-        mod &&
-        !event.altKey &&
-        !event.shiftKey &&
-        (event.key === "." || event.code === "Period");
-      if (
-        hotkeys &&
-        keybindingPressed("App: Switch Model", event, defaultSwitch)
-      ) {
+        mod && !event.altKey && !event.shiftKey && (event.key === "." || event.code === "Period");
+      if (hotkeys && keybindingPressed("App: Switch Model", event, defaultSwitch)) {
         if (!openRef.current && inBlockingUi(event.target)) return;
         event.preventDefault();
         event.stopPropagation();
@@ -602,6 +556,7 @@ export function ModelPicker({
     dismiss(true);
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!recentMenu) return;
     const onKey = (event: KeyboardEvent) => {
@@ -611,9 +566,7 @@ export function ModelPicker({
         event.stopPropagation();
         const direction = event.key === "ArrowDown" ? 1 : -1;
         setRecentActive(
-          (index) =>
-            (index + direction + recentMenu.models.length) %
-            recentMenu.models.length,
+          (index) => (index + direction + recentMenu.models.length) % recentMenu.models.length,
         );
         return;
       }
@@ -671,13 +624,9 @@ export function ModelPicker({
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (submenu?.kind === "models") {
-        setActiveModel((index) =>
-          Math.min(visibleModels.length - 1, index + 1),
-        );
+        setActiveModel((index) => Math.min(visibleModels.length - 1, index + 1));
       } else if (submenu?.kind === "setting") {
-        setActiveSetting((index) =>
-          Math.min(submenu.setting.options.length - 1, index + 1),
-        );
+        setActiveSetting((index) => Math.min(submenu.setting.options.length - 1, index + 1));
       } else {
         moveEntry(1);
       }
@@ -872,17 +821,12 @@ export function ModelPicker({
                     }}
                     onClick={() => showEntrySubmenu(entry)}
                     className={`flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] ${
-                      highlighted
-                        ? "bg-selection text-content"
-                        : "text-content hover:bg-content/5"
+                      highlighted ? "bg-selection text-content" : "text-content hover:bg-content/5"
                     }`}
                   >
                     <span className="min-w-0 flex-1">{t("sessions.modelPicker.model")}</span>
                     <span className="flex min-w-0 max-w-36 items-center gap-1 text-content/55">
-                      <HarnessIcon
-                        harness={current.harness}
-                        className="size-3.5 shrink-0"
-                      />
+                      <HarnessIcon harness={current.harness} className="size-3.5 shrink-0" />
                       <span className="min-w-0 truncate">{current.name}</span>
                     </span>
                     <ChevronRight
@@ -897,6 +841,7 @@ export function ModelPicker({
               const value = settingValue(setting, values);
               const isToggle = setting.kind === "toggle";
               return (
+                // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
                 <button
                   key={setting.id}
                   ref={highlighted ? setActiveRow : undefined}
@@ -905,9 +850,7 @@ export function ModelPicker({
                   role={isToggle ? "menuitemcheckbox" : "menuitem"}
                   aria-checked={isToggle ? value === "true" : undefined}
                   aria-haspopup={isToggle ? undefined : "menu"}
-                  aria-expanded={
-                    !isToggle && highlighted ? showSubmenu : undefined
-                  }
+                  aria-expanded={!isToggle && highlighted ? showSubmenu : undefined}
                   title={setting.description}
                   onMouseDown={(event) => event.preventDefault()}
                   onMouseEnter={() => {
@@ -922,14 +865,10 @@ export function ModelPicker({
                     }
                   }}
                   className={`flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] ${
-                    highlighted
-                      ? "bg-selection text-content"
-                      : "text-content hover:bg-content/5"
+                    highlighted ? "bg-selection text-content" : "text-content hover:bg-content/5"
                   }`}
                 >
-                  <span className="min-w-0 flex-1">
-                    {settingLabel(setting, t)}
-                  </span>
+                  <span className="min-w-0 flex-1">{settingLabel(setting, t)}</span>
                   {isToggle ? (
                     <span
                       aria-hidden="true"
@@ -939,9 +878,7 @@ export function ModelPicker({
                     >
                       <span
                         className={`absolute top-0.5 size-4 rounded-full bg-content shadow-sm transition-transform ${
-                          value === "true"
-                            ? "translate-x-4.5"
-                            : "translate-x-0.5"
+                          value === "true" ? "translate-x-4.5" : "translate-x-0.5"
                         }`}
                       />
                     </span>
@@ -976,8 +913,7 @@ export function ModelPicker({
               className="p-1 font-sans"
             >
               {submenu.setting.options.map((option, index) => {
-                const selected =
-                  option.value === settingValue(submenu.setting, values);
+                const selected = option.value === settingValue(submenu.setting, values);
                 const highlighted = index === activeSetting;
                 const tileTone = effortTileTone(submenu.setting, option.value);
                 return (
@@ -990,21 +926,14 @@ export function ModelPicker({
                     onMouseEnter={() => setActiveSetting(index)}
                     onClick={() => pickSetting(submenu.setting, option.value)}
                     className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] ${
-                      highlighted
-                        ? "bg-selection text-content"
-                        : "text-content hover:bg-content/5"
+                      highlighted ? "bg-selection text-content" : "text-content hover:bg-content/5"
                     } ${tileTone ? "codex-effort-option" : ""}`}
                     data-effort-tone={tileTone}
                   >
                     {tileTone ? <EffortTileShimmer /> : null}
-                    <span className="min-w-0 flex-1 truncate">
-                      {settingText(option.label, t)}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate">{settingText(option.label, t)}</span>
                     {selected ? (
-                      <Check
-                        className="size-3.5 shrink-0 text-content/50"
-                        strokeWidth={2}
-                      />
+                      <Check className="size-3.5 shrink-0 text-content/50" strokeWidth={2} />
                     ) : null}
                   </button>
                 );
@@ -1061,9 +990,7 @@ export function ModelPicker({
                 role="menuitemradio"
                 aria-checked={selected}
                 disabled={disabled}
-                title={
-                  disabled ? harnessUnavailableHint(item.harness) : undefined
-                }
+                title={disabled ? harnessUnavailableHint(item.harness) : undefined}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setRecentActive(index)}
                 onClick={() => pickModel(item)}
@@ -1075,24 +1002,16 @@ export function ModelPicker({
                       : "text-content hover:bg-content/5"
                 }`}
               >
-                <HarnessIcon
-                  harness={item.harness}
-                  className="size-4 shrink-0"
-                />
+                <HarnessIcon harness={item.harness} className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] leading-4">
-                    {item.name}
-                  </span>
+                  <span className="block truncate text-[13px] leading-4">{item.name}</span>
                   <span className="block truncate text-[11px] leading-4 text-content/45">
                     {HARNESS_TITLE[item.harness]}
                     {item.provider ? ` · ${item.provider.name}` : ""}
                   </span>
                 </span>
                 {selected ? (
-                  <Check
-                    className="size-3.5 shrink-0 text-content/55"
-                    strokeWidth={2}
-                  />
+                  <Check className="size-3.5 shrink-0 text-content/55" strokeWidth={2} />
                 ) : null}
               </button>
             );
@@ -1113,29 +1032,15 @@ export function ModelControlPills({
   onClose,
 }: Pick<
   Props,
-  | "harness"
-  | "model"
-  | "values"
-  | "variant"
-  | "labelClassName"
-  | "onSettingsChange"
-  | "onClose"
+  "harness" | "model" | "values" | "variant" | "labelClassName" | "onSettingsChange" | "onClose"
 >) {
-  const catalogVersion = useSyncExternalStore(
-    subscribeModels,
-    getModelSnapshot,
-    getModelSnapshot,
-  );
+  const catalogVersion = useSyncExternalStore(subscribeModels, getModelSnapshot, getModelSnapshot);
   void catalogVersion;
   const current = useModelSource().resolve(harness, model);
   const pills = pillSettings(current);
-  const effort = pills.find(
-    (setting) => setting.kind === "select" && isEffortSetting(setting),
-  );
+  const effort = pills.find((setting) => setting.kind === "select" && isEffortSetting(setting));
   const groupedSettings = effort
-    ? pills.filter(
-        (setting) => setting.id === "fast" || setting.id === "serviceTier",
-      )
+    ? pills.filter((setting) => setting.id === "fast" || setting.id === "serviceTier")
     : [];
   if (pills.length === 0) return null;
   return (
@@ -1161,9 +1066,7 @@ export function ModelControlPills({
             labelClassName={labelClassName}
             onSettingsChange={onSettingsChange}
             onClose={onClose}
-            additionalSettings={
-              setting.id === effort?.id ? groupedSettings : undefined
-            }
+            additionalSettings={setting.id === effort?.id ? groupedSettings : undefined}
           />
         );
       })}
@@ -1174,9 +1077,7 @@ export function ModelControlPills({
 /** Trigger classes for a text-only control: a label that brightens on hover. */
 function textControlClass(open: boolean, extra = ""): string {
   return `flex h-6.5 min-w-0 items-center rounded-md px-1.5 text-[12px] transition-colors ${extra} ${
-    open
-      ? "bg-content/8 text-content"
-      : "text-content/55 hover:bg-content/8 hover:text-content"
+    open ? "bg-content/8 text-content" : "text-content/55 hover:bg-content/8 hover:text-content"
   }`;
 }
 
@@ -1188,9 +1089,7 @@ function controlClass(variant: Variant, open = false): string {
         open ? "bg-content/8" : "hover:bg-content/6"
       }`
     : `flex h-6.5 max-w-28 items-center gap-1 rounded-md px-1.5 ${
-        open
-          ? "bg-selection text-content"
-          : "bg-selection text-content hover:bg-selection-hover"
+        open ? "bg-selection text-content" : "bg-selection text-content hover:bg-selection-hover"
       }`;
 }
 
@@ -1206,18 +1105,10 @@ export function ModelSettingRows({
   onSettingsChange,
   row,
 }: Pick<Props, "harness" | "model" | "values" | "side" | "onSettingsChange"> & {
-  row: (setting: {
-    id: string;
-    label: string;
-    control: ReactNode;
-  }) => ReactNode;
+  row: (setting: { id: string; label: string; control: ReactNode }) => ReactNode;
 }) {
   const t = useT();
-  const catalogVersion = useSyncExternalStore(
-    subscribeModels,
-    getModelSnapshot,
-    getModelSnapshot,
-  );
+  const catalogVersion = useSyncExternalStore(subscribeModels, getModelSnapshot, getModelSnapshot);
   void catalogVersion;
   const current = useModelSource().resolve(harness, model);
   return (
@@ -1268,8 +1159,7 @@ function TogglePill({
     label: settingText(setting.label, t),
     state: on ? t("sessions.modelPicker.on") : t("sessions.modelPicker.off"),
   });
-  const toggle = () =>
-    onSettingsChange({ ...values, [setting.id]: on ? "false" : "true" });
+  const toggle = () => onSettingsChange({ ...values, [setting.id]: on ? "false" : "true" });
   if (variant === "plain") {
     // A compact switch, short enough to keep its row the height of the rest.
     return (
@@ -1426,10 +1316,7 @@ function SelectPill({
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               const direction = event.key === "ArrowDown" ? 1 : -1;
-              setActive(
-                (index) =>
-                  (index + direction + menuOptions.length) % menuOptions.length,
-              );
+              setActive((index) => (index + direction + menuOptions.length) % menuOptions.length);
               return;
             }
             if (event.key !== "Enter" && event.key !== " ") return;
@@ -1442,9 +1329,9 @@ function SelectPill({
         >
           {menuSettings.map((menuSetting, groupIndex) => (
             <Fragment key={menuSetting.id}>
-              {groupIndex > 0 ? (
-                <div role="separator" className="my-1 h-px bg-content/10" />
-              ) : null}
+              {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
+              {groupIndex > 0 ? <div role="separator" className="my-1 h-px bg-content/10" /> : null}
+              {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
               <div
                 role={grouped ? "group" : undefined}
                 aria-label={grouped ? settingLabel(menuSetting, t) : undefined}
@@ -1457,11 +1344,9 @@ function SelectPill({
                 {menuSetting.options.map((option) => {
                   const index = menuOptions.findIndex(
                     (item) =>
-                      item.setting.id === menuSetting.id &&
-                      item.option.value === option.value,
+                      item.setting.id === menuSetting.id && item.option.value === option.value,
                   );
-                  const selected =
-                    option.value === settingValue(menuSetting, values);
+                  const selected = option.value === settingValue(menuSetting, values);
                   const highlighted = index === active;
                   const tileTone = effortTileTone(menuSetting, option.value);
                   return (
@@ -1484,10 +1369,7 @@ function SelectPill({
                         {settingText(option.label, t)}
                       </span>
                       {selected ? (
-                        <Check
-                          className="size-3.5 shrink-0 text-content/50"
-                          strokeWidth={2}
-                        />
+                        <Check className="size-3.5 shrink-0 text-content/50" strokeWidth={2} />
                       ) : null}
                     </button>
                   );
@@ -1600,18 +1482,13 @@ function ModelFlyout({
       onKeyDown={(event) => {
         // Keyboard nav once focus leaves the search field (which stops its
         // own keys). Scoped to the list so provider tabs keep their buttons.
-        if (
-          !(event.target instanceof Element) ||
-          !event.target.closest('[role="listbox"]')
-        ) {
+        if (!(event.target instanceof Element) || !event.target.closest('[role="listbox"]')) {
           return;
         }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           const direction = event.key === "ArrowDown" ? 1 : -1;
-          onActive(
-            Math.min(models.length - 1, Math.max(0, active + direction)),
-          );
+          onActive(Math.min(models.length - 1, Math.max(0, active + direction)));
           return;
         }
         if (event.key !== "Enter") return;
@@ -1634,6 +1511,7 @@ function ModelFlyout({
       className="flex min-h-0 overflow-hidden font-sans"
     >
       <nav
+        // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: baseline: pre-existing violation before Biome adoption
         role="tablist"
         aria-label={t("sessions.modelPicker.providersLabel")}
         aria-orientation="vertical"
@@ -1695,11 +1573,8 @@ function ModelFlyout({
             </div>
           ) : (
             groups.map((group) => (
-              <div
-                key={group.id}
-                role={group.name ? "group" : undefined}
-                aria-label={group.name}
-              >
+              // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
+              <div key={group.id} role={group.name ? "group" : undefined} aria-label={group.name}>
                 {group.name ? (
                   <div className="px-2.5 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wide text-content/40">
                     {group.name}
@@ -1712,9 +1587,9 @@ function ModelFlyout({
                   const disabled = !source.available(item.harness);
                   // Favorites mix harnesses, so every row names its source.
                   // Provider first (OpenCode Go vs OpenCode), else harness.
-                  const provenance =
-                    item.provider?.name ?? HARNESS_TITLE[item.harness];
+                  const provenance = item.provider?.name ?? HARNESS_TITLE[item.harness];
                   return (
+                    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
                     <div
                       key={item.id}
                       className={`group flex h-8 items-center rounded-lg px-1 ${
@@ -1736,18 +1611,12 @@ function ModelFlyout({
                           provenance,
                         })}
                         disabled={disabled}
-                        title={
-                          disabled
-                            ? harnessUnavailableHint(item.harness)
-                            : undefined
-                        }
+                        title={disabled ? harnessUnavailableHint(item.harness) : undefined}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => onPick(item)}
                         className="flex min-w-0 flex-1 items-center gap-2 px-1.5 text-left text-[13px] disabled:cursor-not-allowed"
                       >
-                        <span className="min-w-0 flex-1 truncate">
-                          {item.name}
-                        </span>
+                        <span className="min-w-0 flex-1 truncate">{item.name}</span>
                       </button>
                       {tab === "favorites" ? (
                         <span className="max-w-24 shrink-0 truncate text-[10px] text-content/40">
@@ -1788,10 +1657,7 @@ function ModelFlyout({
                           aria-hidden="true"
                           className="grid size-6 shrink-0 place-items-center"
                         >
-                          <Check
-                            className="size-3.5 text-content/55"
-                            strokeWidth={2}
-                          />
+                          <Check className="size-3.5 text-content/55" strokeWidth={2} />
                         </span>
                       ) : null}
                     </div>

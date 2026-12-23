@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { AlertCircle, Loader } from "../../../shared/ui/icons";
 import {
   sessionCheckpointFileDiff,
@@ -88,8 +82,7 @@ export function SessionChangesDiff({
       void sessionCheckpointStatus(sessionId, cwd)
         .then(async (status) => {
           if (disposed || current !== generation) return;
-          const allowed =
-            scope == null ? null : new Set<string>(JSON.parse(scope));
+          const allowed = scope == null ? null : new Set<string>(JSON.parse(scope));
           const scoped = allowed
             ? status.files.filter((file) => allowed.has(file.path))
             : status.files;
@@ -103,11 +96,7 @@ export function SessionChangesDiff({
             async (file) => {
               let loaded: LoadedDiff;
               try {
-                const diff = await sessionCheckpointFileDiff(
-                  sessionId,
-                  cwd,
-                  file.relative,
-                );
+                const diff = await sessionCheckpointFileDiff(sessionId, cwd, file.relative);
                 const previous = diffsRef.current.get(file.relative);
                 if (
                   previous &&
@@ -141,8 +130,7 @@ export function SessionChangesDiff({
                   original: "",
                   current: "",
                   unified: null,
-                  error:
-                    caught instanceof Error ? caught.message : String(caught),
+                  error: caught instanceof Error ? caught.message : String(caught),
                 };
               }
               if (disposed || current !== generation) return;
@@ -227,9 +215,7 @@ export function SessionChangesDiff({
     return (
       <div className="grid h-full place-items-center p-6 text-center">
         <AlertCircle className="mx-auto mb-3 size-5 text-red-400" />
-        <p className="text-[13px] text-content">
-          {t("scm.sessionChangesDiff.loadChangesFailed")}
-        </p>
+        <p className="text-[13px] text-content">{t("scm.sessionChangesDiff.loadChangesFailed")}</p>
         <p className="mt-1 text-[12px] text-content/50">{error}</p>
       </div>
     );
@@ -265,9 +251,7 @@ function prioritizeFile(
   focusPath: string | undefined,
 ): CheckpointFile[] {
   if (!focusPath) return [...files];
-  const focused = files.find(
-    (file) => file.path === focusPath || file.relative === focusPath,
-  );
+  const focused = files.find((file) => file.path === focusPath || file.relative === focusPath);
   if (!focused) return [...files];
   return [focused, ...files.filter((file) => file !== focused)];
 }

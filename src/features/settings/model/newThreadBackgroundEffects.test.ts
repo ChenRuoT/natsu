@@ -35,14 +35,10 @@ describe("new-thread background effects", () => {
 
     expect(fetch).not.toHaveBeenCalled();
     expect(worker).not.toHaveBeenCalled();
-    expect(
-      document.documentElement.style.getPropertyValue(
-        "--chat-background-image",
-      ),
-    ).toContain("background.gif?v=101");
-    expect(document.documentElement.classList).toContain(
-      "chat-background-effect-ready",
+    expect(document.documentElement.style.getPropertyValue("--chat-background-image")).toContain(
+      "background.gif?v=101",
     );
+    expect(document.documentElement.classList).toContain("chat-background-effect-ready");
   });
 
   it("uses the original asset for Gradient Blur without starting the image worker", async () => {
@@ -64,17 +60,11 @@ describe("new-thread background effects", () => {
 
     expect(fetch).not.toHaveBeenCalled();
     expect(worker).not.toHaveBeenCalled();
-    expect(document.documentElement.classList).toContain(
-      "chat-background-gradient-blur",
+    expect(document.documentElement.classList).toContain("chat-background-gradient-blur");
+    expect(document.documentElement.classList).toContain("chat-background-effect-ready");
+    expect(document.documentElement.style.getPropertyValue("--chat-background-image")).toContain(
+      "background.png?v=102",
     );
-    expect(document.documentElement.classList).toContain(
-      "chat-background-effect-ready",
-    );
-    expect(
-      document.documentElement.style.getPropertyValue(
-        "--chat-background-image",
-      ),
-    ).toContain("background.png?v=102");
 
     await applyPreparedNewThreadBackground(
       "/background.png?v=102",
@@ -82,9 +72,7 @@ describe("new-thread background effects", () => {
       "none",
       false,
     );
-    expect(document.documentElement.classList).not.toContain(
-      "chat-background-gradient-blur",
-    );
+    expect(document.documentElement.classList).not.toContain("chat-background-gradient-blur");
   });
 
   it("drops rejected source promises so transient failures can retry", async () => {

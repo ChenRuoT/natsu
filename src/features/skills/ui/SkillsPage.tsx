@@ -1,21 +1,11 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Copy, Eye, FolderOpen, RefreshCw, Search, X } from "../../../shared/ui/icons";
 import { useT } from "../../../shared/i18n/i18n";
 import { richText } from "../../../shared/i18n/rich";
 import { CreateSkillForm } from "./SkillPicker";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import {
-  MarkdownModeToggle,
-  useMarkdownMode,
-} from "../../sessions/ui/MarkdownModeToggle";
+import { MarkdownModeToggle, useMarkdownMode } from "../../sessions/ui/MarkdownModeToggle";
 import { MarkdownSource } from "../../sessions/ui/AgentMarkdown";
 import { SkillDocumentPreview } from "./SkillDocumentPreview";
 import { copyText } from "../../../platform/tauri/clipboard";
@@ -29,13 +19,7 @@ import {
 } from "../model/skills";
 
 /** Inspect and manage file skills without modifying provider-owned catalogs. */
-export function SkillsPage({
-  cwd,
-  header,
-}: {
-  cwd: string;
-  header?: ReactNode;
-}): ReactNode {
+export function SkillsPage({ cwd, header }: { cwd: string; header?: ReactNode }): ReactNode {
   const t = useT();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const previewId = useId();
@@ -51,24 +35,15 @@ export function SkillsPage({
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
-  const [disabledPaths, setDisabledPaths] = useState<string[]>(() =>
-    loadDisabledSkillPaths(),
-  );
+  const [disabledPaths, setDisabledPaths] = useState<string[]>(() => loadDisabledSkillPaths());
   const [actionError, setActionError] = useState<string | null>(null);
-  const [previewSkill, setPreviewSkill] = useState<DiscoveredSkill | null>(
-    null,
-  );
+  const [previewSkill, setPreviewSkill] = useState<DiscoveredSkill | null>(null);
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [previewMode, setPreviewMode] = useMarkdownMode(
-    `skill:${previewSkill?.path ?? ""}`,
-  );
+  const [previewMode, setPreviewMode] = useMarkdownMode(`skill:${previewSkill?.path ?? ""}`);
   const previewOpen = previewSkill !== null;
 
-  const onPreview = (
-    skill: DiscoveredSkill,
-    trigger: "name" | "icon",
-  ): void => {
+  const onPreview = (skill: DiscoveredSkill, trigger: "name" | "icon"): void => {
     previewOpener.current = `${trigger}:${skill.path}`;
     if (previewSkill?.path !== skill.path) {
       setPreviewText(null);
@@ -104,6 +79,7 @@ export function SkillsPage({
     };
   }, [previewOpen]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     let cancelled = false;
     setPreviewText(null);
@@ -167,9 +143,7 @@ export function SkillsPage({
   );
 
   const onToggle = (path: string, enabled: boolean): void => {
-    const next = enabled
-      ? disabledPaths.filter((item) => item !== path)
-      : [...disabledPaths, path];
+    const next = enabled ? disabledPaths.filter((item) => item !== path) : [...disabledPaths, path];
     try {
       saveDisabledSkillPaths(next);
       setActionError(null);
@@ -219,9 +193,7 @@ export function SkillsPage({
           ref={lockOverscroll}
           className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
         >
-          <div
-            className={`mx-auto w-full max-w-5xl py-8 ${previewOpen ? "px-4" : "px-8"}`}
-          >
+          <div className={`mx-auto w-full max-w-5xl py-8 ${previewOpen ? "px-4" : "px-8"}`}>
             {header}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
               <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -267,9 +239,7 @@ export function SkillsPage({
                 <button
                   type="button"
                   aria-label={
-                    adding
-                      ? t("settings.skills.closeFormLabel")
-                      : t("settings.skills.addButton")
+                    adding ? t("settings.skills.closeFormLabel") : t("settings.skills.addButton")
                   }
                   ref={addSkillButton}
                   disabled={busy}
@@ -280,9 +250,7 @@ export function SkillsPage({
                   }}
                   title={t("settings.skills.addTitle")}
                 >
-                  {adding
-                    ? t("settings.skills.closeButton")
-                    : t("settings.skills.addButton")}
+                  {adding ? t("settings.skills.closeButton") : t("settings.skills.addButton")}
                 </button>
               </div>
             </div>
@@ -317,9 +285,7 @@ export function SkillsPage({
                 {error}
               </p>
             ) : skills == null ? (
-              <p className="text-[12px] text-content/45">
-                {t("settings.skills.loading")}
-              </p>
+              <p className="text-[12px] text-content/45">{t("settings.skills.loading")}</p>
             ) : (
               <div className="overflow-hidden rounded-lg border border-content/10">
                 {filtered.length === 0 ? (
@@ -404,11 +370,7 @@ export function SkillsPage({
                             onClick={() => onPreview(skill, "icon")}
                             className="grid size-5 shrink-0 place-items-center rounded text-content/40 hover:bg-content/10 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
-                            <Eye
-                              className="size-3"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
+                            <Eye className="size-3" strokeWidth={1.75} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
@@ -442,9 +404,7 @@ export function SkillsPage({
 
             <p className="pt-3 text-[12px] text-content/40">
               {richText(t("settings.skills.locationNote"), {
-                path: (chunk) => (
-                  <span className="font-sans">{chunk}</span>
-                ),
+                path: (chunk) => <span className="font-sans">{chunk}</span>,
               })}
             </p>
           </div>
@@ -475,28 +435,16 @@ export function SkillsPage({
                 {previewSkill.path}
               </p>
               <div className="flex justify-end">
-                <MarkdownModeToggle
-                  mode={previewMode}
-                  onChange={setPreviewMode}
-                />
+                <MarkdownModeToggle mode={previewMode} onChange={setPreviewMode} />
               </div>
             </div>
-            <div
-              key={previewSkill.path}
-              className="min-h-0 min-w-0 flex-1 select-text"
-            >
+            <div key={previewSkill.path} className="min-h-0 min-w-0 flex-1 select-text">
               {previewError ? (
-                <p
-                  role="alert"
-                  className="break-words px-4 py-5 text-[12px] text-red-400"
-                >
+                <p role="alert" className="break-words px-4 py-5 text-[12px] text-red-400">
                   {previewError}
                 </p>
               ) : previewText === null ? (
-                <p
-                  role="status"
-                  className="px-4 py-5 text-[12px] text-content/50"
-                >
+                <p role="status" className="px-4 py-5 text-[12px] text-content/50">
                   {t("settings.skills.previewLoading")}
                 </p>
               ) : previewMode === "preview" ? (

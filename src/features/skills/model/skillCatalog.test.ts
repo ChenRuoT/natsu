@@ -114,9 +114,9 @@ describe("provider-aware skill catalog", () => {
     ]);
     expect(mocks.discoverOmpCommands).toHaveBeenCalledWith(context);
     expect(mocks.listSkills).not.toHaveBeenCalled();
-    await expect(
-      applySkillsToTurn("/workflow foo /create-skill", context),
-    ).resolves.toBe("/workflow foo /create-skill");
+    await expect(applySkillsToTurn("/workflow foo /create-skill", context)).resolves.toBe(
+      "/workflow foo /create-skill",
+    );
   });
 
   it("isolates OMP sessions while retaining Pi's shared project cache", () => {
@@ -158,9 +158,7 @@ describe("provider-aware skill catalog", () => {
     ]);
     await expect(pending).resolves.toMatchObject([{ name: "new-workflow" }]);
     expect(onSkills).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({ kind: "native", name: "new-workflow" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ kind: "native", name: "new-workflow" })]),
     );
     stop();
     expect(unsubscribe).toHaveBeenCalledOnce();
@@ -170,12 +168,8 @@ describe("provider-aware skill catalog", () => {
     const context = { harness: "omp" as const, cwd: "/repo" };
     await loadSkills(context);
     vi.advanceTimersByTime(30_001);
-    mocks.discoverOmpCommands.mockRejectedValue(
-      new Error("Unsupported command"),
-    );
-    await expect(loadSkills(context)).resolves.toMatchObject([
-      { name: "workflow" },
-    ]);
+    mocks.discoverOmpCommands.mockRejectedValue(new Error("Unsupported command"));
+    await expect(loadSkills(context)).resolves.toMatchObject([{ name: "workflow" }]);
     invalidateSkills();
     await expect(loadSkills(context)).resolves.toEqual([]);
     expect(mocks.listSkills).not.toHaveBeenCalled();
@@ -217,17 +211,15 @@ describe("provider-aware skill catalog", () => {
     mocks.discoverPiSkills.mockReturnValueOnce(refresh.promise);
 
     const loading = loadSkills({ harness: "pi", cwd: "/repo" });
-    expect(peekSkills({ harness: "pi", cwd: "/repo" })?.[0]?.name).toBe(
-      "architect",
-    );
+    expect(peekSkills({ harness: "pi", cwd: "/repo" })?.[0]?.name).toBe("architect");
     refresh.resolve([piSkill("new-skill")]);
     await expect(loading).resolves.toMatchObject([{ name: "new-skill" }]);
 
     vi.advanceTimersByTime(30_001);
     mocks.discoverPiSkills.mockRejectedValueOnce(new Error("offline"));
-    await expect(
-      loadSkills({ harness: "pi", cwd: "/repo" }),
-    ).resolves.toMatchObject([{ name: "new-skill" }]);
+    await expect(loadSkills({ harness: "pi", cwd: "/repo" })).resolves.toMatchObject([
+      { name: "new-skill" },
+    ]);
     await loadSkills({ harness: "pi", cwd: "/repo" });
     expect(mocks.discoverPiSkills).toHaveBeenCalledTimes(3);
 
@@ -239,24 +231,17 @@ describe("provider-aware skill catalog", () => {
   it("does not let an invalidated request replace a newer generation", async () => {
     const old = deferred<PiSkillCommand[]>();
     const current = deferred<PiSkillCommand[]>();
-    mocks.discoverPiSkills
-      .mockReturnValueOnce(old.promise)
-      .mockReturnValueOnce(current.promise);
+    mocks.discoverPiSkills.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
 
     const oldLoad = loadSkills({ harness: "pi", cwd: "/repo" });
     invalidateSkills({ cwd: "/repo" });
-    const currentLoad = loadSkills(
-      { harness: "pi", cwd: "/repo" },
-      { refresh: true },
-    );
+    const currentLoad = loadSkills({ harness: "pi", cwd: "/repo" }, { refresh: true });
     current.resolve([piSkill("current")]);
     await currentLoad;
     old.resolve([piSkill("old")]);
 
     await expect(oldLoad).resolves.toMatchObject([{ name: "current" }]);
-    expect(peekSkills({ harness: "pi", cwd: "/repo" })).toMatchObject([
-      { name: "current" },
-    ]);
+    expect(peekSkills({ harness: "pi", cwd: "/repo" })).toMatchObject([{ name: "current" }]);
   });
 
   it("rejects completions captured before a global reset", async () => {
@@ -270,9 +255,7 @@ describe("provider-aware skill catalog", () => {
     old.resolve([piSkill("old")]);
 
     await expect(oldLoad).resolves.toMatchObject([{ name: "current" }]);
-    expect(peekSkills({ harness: "pi", cwd: "/repo" })).toMatchObject([
-      { name: "current" },
-    ]);
+    expect(peekSkills({ harness: "pi", cwd: "/repo" })).toMatchObject([{ name: "current" }]);
   });
 });
 
@@ -304,18 +287,12 @@ describe("file skill visibility preferences", () => {
   });
 
   it("removes a hidden file from a cached catalog and restores it", async (): Promise<void> => {
-    const context = { harness: "claude", cwd: "/repo" } satisfies Parameters<
-      typeof loadSkills
-    >[0];
-    expect(
-      (await loadSkills(context)).some((skill) => skill.name === "review"),
-    ).toBe(true);
+    const context = { harness: "claude", cwd: "/repo" } satisfies Parameters<typeof loadSkills>[0];
+    expect((await loadSkills(context)).some((skill) => skill.name === "review")).toBe(true);
     saveDisabledSkillPaths([path]);
     expect(await loadSkills(context)).toEqual([BUILTIN_CREATE_SKILL]);
     saveDisabledSkillPaths([]);
-    expect(
-      (await loadSkills(context)).some((skill) => skill.name === "review"),
-    ).toBe(true);
+    expect((await loadSkills(context)).some((skill) => skill.name === "review")).toBe(true);
   });
 
   it("does not inject hidden skill content into a submitted turn", async (): Promise<void> => {
@@ -345,19 +322,14 @@ describe("file skill visibility preferences", () => {
         throw new Error("quota");
       },
     });
-    expect(() => saveDisabledSkillPaths([])).toThrow(
-      "Could not save skill preferences",
-    );
+    expect(() => saveDisabledSkillPaths([])).toThrow("Could not save skill preferences");
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it("tolerates malformed and mixed stored preferences", (): void => {
     storage.set("natsu.disabledSkillPaths", "invalid json");
     expect(loadDisabledSkillPaths()).toEqual([]);
-    storage.set(
-      "natsu.disabledSkillPaths",
-      JSON.stringify([path, null, 42]),
-    );
+    storage.set("natsu.disabledSkillPaths", JSON.stringify([path, null, 42]));
     expect(loadDisabledSkillPaths()).toEqual([path]);
   });
 
@@ -381,9 +353,7 @@ describe("file skill visibility preferences", () => {
 
     const pending = deferred<DiscoveredSkill[]>();
     mocks.listSkills.mockReturnValueOnce(pending.promise);
-    const context = { harness: "claude", cwd: "/repo" } satisfies Parameters<
-      typeof loadSkills
-    >[0];
+    const context = { harness: "claude", cwd: "/repo" } satisfies Parameters<typeof loadSkills>[0];
 
     // 1. Start discovery while project skill is enabled
     const oldScan = loadSkills(context);
@@ -443,9 +413,7 @@ describe("file skill visibility preferences", () => {
   it("falls back to same-name personal skill when project skill is disabled, and injects its content", async (): Promise<void> => {
     const projectSkillPath = "/repo/.agents/skills/review/SKILL.md";
     const personalSkillPath = "/home/user/.agents/skills/review/SKILL.md";
-    const context = { harness: "claude", cwd: "/repo" } satisfies Parameters<
-      typeof loadSkills
-    >[0];
+    const context = { harness: "claude", cwd: "/repo" } satisfies Parameters<typeof loadSkills>[0];
 
     mocks.listSkills.mockImplementation(
       async (_cwd: string, disabled?: readonly string[] | null) => {

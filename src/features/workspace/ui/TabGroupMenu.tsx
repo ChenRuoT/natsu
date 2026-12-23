@@ -31,11 +31,7 @@ import { ExplorerMenu, type ExplorerMenuItem } from "../../files/ui/ExplorerMenu
 import { useT, type MessageKey } from "../../../shared/i18n/i18n";
 
 export type TabGroupMenuAction =
-  | "new-tab"
-  | "new-window"
-  | "close-group"
-  | "ungroup"
-  | "delete-group";
+  "new-tab" | "new-window" | "close-group" | "ungroup" | "delete-group";
 
 export type TabGroupMenuExtraItem = {
   id: string;
@@ -173,6 +169,7 @@ export function TabGroupMenu({
     cancelSubmenuClose();
     if (submenu) submenuCloseTimer.current = setTimeout(closeSubmenu, 180);
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => cancelSubmenuClose, [submenu]);
   const pickExtra = (id: string) => {
     if (onExtraPick?.(id) !== false) onClose();
@@ -230,6 +227,7 @@ export function TabGroupMenu({
               onHover={() => setSubmenu(null)}
               onPick={() => pickExtra(leadingAction.id)}
             />
+            {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
             <div role="separator" className="my-1 h-px bg-content/10" />
           </>
         ) : null}
@@ -328,9 +326,7 @@ export function TabGroupMenu({
         ) : null}
 
         <div className="mb-2 px-0.5">
-          <p className="mb-1 text-[11px] text-content/50">
-            {t("workspace.tabGroupMenu.mascot")}
-          </p>
+          <p className="mb-1 text-[11px] text-content/50">{t("workspace.tabGroupMenu.mascot")}</p>
           <div className="flex items-center justify-between gap-1">
             {PROJECT_MASCOTS.map((mascot) => (
               <MascotSwatch
@@ -392,6 +388,7 @@ export function TabGroupMenu({
             {extraItems.map((item) => (
               <Fragment key={item.id}>
                 {item.sepBefore ? (
+                  // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
                   <div role="separator" className="my-1 h-px bg-content/10" />
                 ) : null}
                 <MenuRow
@@ -449,9 +446,7 @@ function MascotSwatch({
       onMouseDown={(e) => e.preventDefault()}
       onClick={onPick}
       className={`grid size-5 shrink-0 place-items-center rounded-md ${
-        selected
-          ? "bg-selection-hover ring-1 ring-content/50"
-          : "hover:bg-content/8"
+        selected ? "bg-selection-hover ring-1 ring-content/50" : "hover:bg-content/8"
       }`}
     >
       {children}
@@ -513,9 +508,7 @@ function MenuRow({
         <ChevronRight className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
       ) : null}
       {item.shortcut ? (
-        <span className="shrink-0 text-[11px] text-content/40">
-          {item.shortcut}
-        </span>
+        <span className="shrink-0 text-[11px] text-content/40">{item.shortcut}</span>
       ) : null}
     </button>
   );

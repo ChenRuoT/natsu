@@ -73,13 +73,7 @@ describe.each([
     true,
     "natsu:monos-enabled-change",
   ],
-  [
-    "natsu.closeToTray",
-    settings.loadCloseToTray,
-    settings.saveCloseToTray,
-    true,
-    undefined,
-  ],
+  ["natsu.closeToTray", settings.loadCloseToTray, settings.saveCloseToTray, true, undefined],
   [
     "natsu.gridArcadeEnabled",
     settings.loadGridArcadeEnabled,
@@ -87,13 +81,7 @@ describe.each([
     true,
     "natsu:grid-arcade-enabled-change",
   ],
-  [
-    "natsu.claudeHooks",
-    settings.loadClaudeHooks,
-    settings.saveClaudeHooks,
-    true,
-    undefined,
-  ],
+  ["natsu.claudeHooks", settings.loadClaudeHooks, settings.saveClaudeHooks, true, undefined],
   [
     "natsu.bodyGlass",
     appearance.loadBodyGlass,

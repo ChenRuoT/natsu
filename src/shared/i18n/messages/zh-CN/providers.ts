@@ -4,8 +4,7 @@ export const providersZh: Record<keyof typeof providers, string> = {
   "settings.providers.common.cancelButton": "取消",
   "settings.providers.common.saveButton": "保存",
   "settings.providers.binary.invalidCodexVersion": "Codex CLI 返回的版本无效。",
-  "settings.providers.binary.invalidOpenCodeVersion":
-    "OpenCode CLI 返回的版本无效。",
+  "settings.providers.binary.invalidOpenCodeVersion": "OpenCode CLI 返回的版本无效。",
   "settings.providers.binary.openCodeTooOld":
     "OpenCode v{version} 版本过旧。请升级到 v{minimum} 或更高版本。",
   "settings.providers.binary.dshTooOld":
@@ -14,11 +13,9 @@ export const providersZh: Record<keyof typeof providers, string> = {
     "未在 DEEPSEEK_API_KEY 或 dsh 保存的设置中找到 DeepSeek API 密钥。请设置 DEEPSEEK_API_KEY 后重启 Natsu，或在 dsh web 或 DeepSeek Harness Desktop 的 Models 页面添加密钥。项目 .env 中的密钥同样有效。",
   "settings.providers.binary.saveFailed": "无法保存二进制文件路径。",
   "settings.providers.binary.toggleLabel": "显示 {provider} CLI 详情",
-  "settings.providers.binary.toggleLabelRestart":
-    "显示 {provider} CLI 详情，需要重启",
+  "settings.providers.binary.toggleLabelRestart": "显示 {provider} CLI 详情，需要重启",
   "settings.providers.binary.toggleTitle": "{provider} CLI 路径",
-  "settings.providers.binary.toggleTitleRestart":
-    "{provider} CLI 路径 — 需要重启",
+  "settings.providers.binary.toggleTitleRestart": "{provider} CLI 路径 — 需要重启",
   "settings.providers.binary.dialogLabel": "{provider} CLI 详情",
   "settings.providers.binary.heading": "{provider} CLI",
   "settings.providers.binary.globalPathBadge": "全局路径",
@@ -37,8 +34,7 @@ export const providersZh: Record<keyof typeof providers, string> = {
   "settings.providers.binary.retryToCheck": "重试以检查此 CLI",
   "settings.providers.binary.checkingVersion": "正在检查版本…",
   "settings.providers.binary.revealFailed": "无法打开 CLI 位置：{error}",
-  "settings.providers.binary.retryConfiguredLabel":
-    "重试 {provider} 已配置的路径",
+  "settings.providers.binary.retryConfiguredLabel": "重试 {provider} 已配置的路径",
   "settings.providers.binary.retryAutoLabel": "重试 {provider} 自动检测",
   "settings.providers.binary.retryConfiguredButton": "重试已配置的路径",
   "settings.providers.binary.retryAutoButton": "重试自动检测",
@@ -63,8 +59,7 @@ export const providersZh: Record<keyof typeof providers, string> = {
     "按照 Claude Code CLI 的方式运行 settings.json 文件中配置的钩子，包括 PreToolUse 命令改写、拦截、通知等。如果某个钩子出现异常并需要恢复会话，请关闭此选项。下一回合生效。",
   "settings.providers.usage.groupTitle": "用量与隐私",
   "settings.providers.usage.remainingLabel": "显示剩余用量",
-  "settings.providers.usage.remainingHelp":
-    "用量仪表显示每项限额的剩余量，而不是已使用量。",
+  "settings.providers.usage.remainingHelp": "用量仪表显示每项限额的剩余量，而不是已使用量。",
   "settings.providers.usage.maskEmailsLabel": "隐藏账号邮箱",
   "settings.providers.usage.maskEmailsHelp":
     "在设置和用量弹出层中模糊账号邮箱，点击后才会显示，避免出现在截图中。",
@@ -104,8 +99,7 @@ export const providersZh: Record<keyof typeof providers, string> = {
   "settings.providers.row.showInPicker": "在选择器中显示",
   "settings.providers.row.pickerToggleLabel": "在模型选择器中显示 {provider}",
   "settings.swarmModels.title": "Swarm 偏好模型",
-  "settings.swarmModels.description":
-    "主会话规划成员时按工作类型参考的模型。仅作引导，不强制。",
+  "settings.swarmModels.description": "主会话规划成员时按工作类型参考的模型。仅作引导，不强制。",
   "settings.swarmModels.rolesHeading": "默认角色",
   "settings.swarmModels.specialtiesHeading": "按领域覆盖",
   "settings.swarmModels.specialtiesHint": "任务匹配时优先于「执行」偏好。",
@@ -124,12 +118,9 @@ export const providersZh: Record<keyof typeof providers, string> = {
   "settings.swarmModels.leadDecides": "由主会话决定",
   "settings.swarmModels.followDefault": "沿用默认",
   "settings.swarmModels.clear": "清除",
-  "settings.swarmModels.unavailable":
-    "当前不可用，由主会话为这类工作选择。",
-  "settings.swarmModels.singleModel":
-    "只有一个可用模型，所有类型的工作都会使用它。",
-  "settings.swarmModels.noModels":
-    "未检测到可用的 Agent CLI，请先在 Agent CLI 中配置。",
+  "settings.swarmModels.unavailable": "当前不可用，由主会话为这类工作选择。",
+  "settings.swarmModels.singleModel": "只有一个可用模型，所有类型的工作都会使用它。",
+  "settings.swarmModels.noModels": "未检测到可用的 Agent CLI，请先在 Agent CLI 中配置。",
   "settings.swarmModels.openAgentClis": "查看 Agent CLI",
   "settings.swarmModels.checking": "正在检查可用模型…",
   "settings.swarmModels.effortLabel": "{kind}推理强度",

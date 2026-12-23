@@ -15,10 +15,7 @@ type Props = {
   blocks: Block[];
   visible: boolean;
   focused: boolean;
-  onNavigate: (
-    blockId: string | null,
-    query?: string,
-  ) => boolean | Promise<boolean>;
+  onNavigate: (blockId: string | null, query?: string) => boolean | Promise<boolean>;
   onSearch?: (query: string) => Promise<string[]>;
   side?: "left" | "right";
 };
@@ -38,10 +35,7 @@ export function TranscriptFind({
   const [storedMatches, setStoredMatches] = useState<string[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState(false);
-  const localMatches = useMemo(
-    () => findTranscriptBlocks(blocks, query),
-    [blocks, query],
-  );
+  const localMatches = useMemo(() => findTranscriptBlocks(blocks, query), [blocks, query]);
   const matches = useMemo(() => {
     if (!onSearch) return localMatches;
     // Search the archive once per query; streamed blocks keep matching locally.
@@ -116,18 +110,11 @@ export function TranscriptFind({
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (
-        target?.closest(
-          ".cm-editor, .natsu-terminal, [role='dialog'], [data-app-search]",
-        )
-      )
+      if (target?.closest(".cm-editor, .natsu-terminal, [role='dialog'], [data-app-search]"))
         return;
       const mod = event.metaKey || event.ctrlKey;
       const defaultFind =
-        mod &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === "f";
+        mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f";
       if (keybindingPressed("Editor: Find", event, defaultFind)) {
         event.preventDefault();
         event.stopPropagation();
@@ -137,8 +124,7 @@ export function TranscriptFind({
         event.stopPropagation();
       } else if (
         open &&
-        (event.key === "F3" ||
-          (mod && !event.altKey && event.key.toLowerCase() === "g"))
+        (event.key === "F3" || (mod && !event.altKey && event.key.toLowerCase() === "g"))
       ) {
         event.preventDefault();
         event.stopPropagation();
@@ -159,15 +145,13 @@ export function TranscriptFind({
     <div
       className={`pointer-events-none absolute top-2 z-40 ${side === "left" ? "left-3" : "right-3"}`}
     >
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div
         role="search"
         aria-label={t("sessions.transcriptFind.label")}
         className="pointer-events-auto flex w-[min(360px,calc(100cqw-24px))] items-center gap-1 rounded-lg border border-content/10 bg-content/5 p-1 shadow-lg backdrop-blur-xl"
       >
-        <Search
-          className="ml-1 size-3.5 shrink-0 text-content/50"
-          strokeWidth={1.75}
-        />
+        <Search className="ml-1 size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
         <input
           ref={input}
           type="text"
@@ -221,10 +205,7 @@ export function TranscriptFind({
         >
           <ChevronDown className="size-3.5" strokeWidth={1.75} />
         </FindButton>
-        <FindButton
-          label={t("sessions.transcriptFind.closeFind")}
-          onClick={closeFind}
-        >
+        <FindButton label={t("sessions.transcriptFind.closeFind")} onClick={closeFind}>
           <X className="size-3.5" strokeWidth={1.75} />
         </FindButton>
       </div>

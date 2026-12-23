@@ -59,11 +59,7 @@ describe("floating Mono delivery", () => {
       accept,
     );
     expect(runtime.open).toHaveBeenCalledWith("mono");
-    expect(runtime.submit).toHaveBeenCalledExactlyOnceWith(
-      session.id,
-      "hello",
-      [],
-    );
+    expect(runtime.submit).toHaveBeenCalledExactlyOnceWith(session.id, "hello", []);
     await deliverFloatingMonoRequest(
       {
         id: 2,

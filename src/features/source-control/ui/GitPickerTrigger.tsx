@@ -4,10 +4,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { FolderTree, GitBranch } from "../../../shared/ui/icons";
 import { useT } from "../../../shared/i18n/i18n";
 
-type Props = Omit<
-  ComponentPropsWithoutRef<"button">,
-  "children" | "className"
-> & {
+type Props = Omit<ComponentPropsWithoutRef<"button">, "children" | "className"> & {
   label: string;
   loading?: boolean;
   worktree?: boolean;

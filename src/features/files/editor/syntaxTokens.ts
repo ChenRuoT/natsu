@@ -1,10 +1,7 @@
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
 import { highlightCode } from "@lezer/highlight";
-import type {
-  UnifiedBlock,
-  UnifiedLine,
-} from "../../source-control/model/unifiedDiff";
+import type { UnifiedBlock, UnifiedLine } from "../../source-control/model/unifiedDiff";
 import { languageForPath, syntaxTagHighlighter } from "./editorLanguage";
 
 type DiffFile = {
@@ -22,10 +19,7 @@ export type SyntaxToken = {
 const MAX_DIFF_HIGHLIGHT_CHARS = 250_000;
 const SYNTAX_TREE_BUDGET_MS = 100;
 
-export function highlightSource(
-  text: string,
-  language: Extension | null,
-): SyntaxToken[][] {
+export function highlightSource(text: string, language: Extension | null): SyntaxToken[][] {
   if (!text) return [[]];
   if (!language) return unstyledLines(text);
 
@@ -35,8 +29,7 @@ export function highlightSource(
   });
   const code = state.doc.toString();
   const tree =
-    ensureSyntaxTree(state, state.doc.length, SYNTAX_TREE_BUDGET_MS) ??
-    syntaxTree(state);
+    ensureSyntaxTree(state, state.doc.length, SYNTAX_TREE_BUDGET_MS) ?? syntaxTree(state);
   const lines: SyntaxToken[][] = [[]];
   highlightCode(
     code,
@@ -56,9 +49,7 @@ export function highlightSource(
   return lines;
 }
 
-export async function highlightDiffFile(
-  file: DiffFile,
-): Promise<Map<UnifiedLine, SyntaxToken[]>> {
+export async function highlightDiffFile(file: DiffFile): Promise<Map<UnifiedLine, SyntaxToken[]>> {
   const map = new Map<UnifiedLine, SyntaxToken[]>();
   if (file.binary || file.tooLarge) return map;
 
@@ -78,10 +69,7 @@ export async function highlightDiffFile(
         currentChars += line.text.length + 1;
       }
       // Rendering remains complete; only decorative parsing is skipped.
-      if (
-        originalChars > MAX_DIFF_HIGHLIGHT_CHARS ||
-        currentChars > MAX_DIFF_HIGHLIGHT_CHARS
-      ) {
+      if (originalChars > MAX_DIFF_HIGHLIGHT_CHARS || currentChars > MAX_DIFF_HIGHLIGHT_CHARS) {
         return map;
       }
     }
@@ -89,20 +77,9 @@ export async function highlightDiffFile(
 
   const language = await languageForPath(file.path);
 
-  const originalTokens = highlightSource(
-    original.map((line) => line.text).join("\n"),
-    language,
-  );
-  const currentTokens = highlightSource(
-    current.map((line) => line.text).join("\n"),
-    language,
-  );
-  assignLineTokens(
-    map,
-    original,
-    originalTokens,
-    (line) => line.kind === "del",
-  );
+  const originalTokens = highlightSource(original.map((line) => line.text).join("\n"), language);
+  const currentTokens = highlightSource(current.map((line) => line.text).join("\n"), language);
+  assignLineTokens(map, original, originalTokens, (line) => line.kind === "del");
   assignLineTokens(map, current, currentTokens, (line) => line.kind !== "del");
   return map;
 }
@@ -117,10 +94,7 @@ function assignLineTokens(
     const line = lines[index];
     if (!take(line)) continue;
     const pieces = tokens[index];
-    map.set(
-      line,
-      pieces && joinText(pieces) === line.text ? pieces : [{ text: line.text }],
-    );
+    map.set(line, pieces && joinText(pieces) === line.text ? pieces : [{ text: line.text }]);
   }
 }
 

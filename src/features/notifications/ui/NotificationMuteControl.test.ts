@@ -61,11 +61,7 @@ describe("NotificationMuteControl", () => {
       disabled: ["issues"],
       mutedUntil: null,
     });
-    act(() =>
-      root.render(
-        createElement(NotificationMuteControl, { projectIds: ["private"] }),
-      ),
-    );
+    act(() => root.render(createElement(NotificationMuteControl, { projectIds: ["private"] })));
     expect(container.textContent).toContain("Muted until resumed");
     click("Resume notifications");
     expect(loadNotificationPreferences().private.disabled).toEqual(["issues"]);
@@ -75,17 +71,11 @@ describe("NotificationMuteControl", () => {
 
   it("accepts a custom future time and rejects an expired one without saving", () => {
     vi.mocked(Date.now).mockReturnValue(new Date(2030, 0, 15, 12).getTime());
-    act(() =>
-      root.render(
-        createElement(NotificationMuteControl, { projectIds: ["private"] }),
-      ),
-    );
+    act(() => root.render(createElement(NotificationMuteControl, { projectIds: ["private"] })));
     click("Mute notifications");
     click("Choose date and time");
     expect(
-      [...document.querySelectorAll("button")].some(
-        (button) => button.textContent === "1 hour",
-      ),
+      [...document.querySelectorAll("button")].some((button) => button.textContent === "1 hour"),
     ).toBe(false);
     expect(document.querySelector('input[type="datetime-local"]')).toBeNull();
     expect(document.querySelector('[role="grid"]')).not.toBeNull();
@@ -95,18 +85,11 @@ describe("NotificationMuteControl", () => {
         ?.classList.contains("primary-action"),
     ).toBe(true);
     act(() =>
-      document
-        .querySelector<HTMLButtonElement>('button[aria-label="2030-01-15"]')!
-        .click(),
+      document.querySelector<HTMLButtonElement>('button[aria-label="2030-01-15"]')!.click(),
     );
-    const input = document.querySelector<HTMLInputElement>(
-      'input[placeholder="HH:mm"]',
-    );
+    const input = document.querySelector<HTMLInputElement>('input[placeholder="HH:mm"]');
     expect(input).not.toBeNull();
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     const type = (value: string) =>
       act(() => {
         setter.call(input, value);
@@ -114,23 +97,17 @@ describe("NotificationMuteControl", () => {
       });
     type("08:00");
     click("Mute until then");
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      "future",
-    );
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("future");
     expect(loadNotificationPreferences().private).toBeUndefined();
     act(() =>
-      document
-        .querySelector<HTMLButtonElement>('button[aria-label="2030-01-16"]')!
-        .click(),
+      document.querySelector<HTMLButtonElement>('button[aria-label="2030-01-16"]')!.click(),
     );
     type("17:00");
     const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
       throw new Error("Storage full");
     });
     click("Mute until then");
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      "Could not save",
-    );
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Could not save");
     expect(input!.value).toBe("17:00");
     write.mockRestore();
     click("Mute until then");
@@ -138,8 +115,6 @@ describe("NotificationMuteControl", () => {
       new Date(2030, 0, 16, 17).getTime(),
     );
     expect(document.querySelector('[role="alert"]')).toBeNull();
-    expect(document.activeElement?.getAttribute("aria-label")).toBe(
-      "Change mute duration",
-    );
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Change mute duration");
   });
 });

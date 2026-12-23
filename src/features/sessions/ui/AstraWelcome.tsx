@@ -69,10 +69,12 @@ export function AstraWelcome({ onDone }: { onDone: () => void }) {
         <span
           className={`astra-sparkle${index % 6 === 0 ? " astra-sparkle-cross" : ""}`}
           style={style}
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           key={index}
         />
       ))}
       {STARS.map((style, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
         <div className="astra-star-flight" style={style} key={index}>
           <span className="astra-star" />
         </div>

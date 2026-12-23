@@ -38,9 +38,7 @@ async function downloadAttempt(url, fetchImpl, timeoutMs) {
   let phase = "waiting for response headers";
   // Keep this deadline active until the entire response body has been read.
   const timer = setTimeout(() => {
-    controller.abort(
-      new DOMException("Runtime download timed out", "TimeoutError"),
-    );
+    controller.abort(new DOMException("Runtime download timed out", "TimeoutError"));
   }, timeoutMs);
   try {
     const response = await fetchImpl(url, { signal: controller.signal });
@@ -48,15 +46,9 @@ async function downloadAttempt(url, fetchImpl, timeoutMs) {
     if (!response.ok) {
       // Release the failed response without waiting for its body to download.
       void response.body?.cancel().catch(() => {});
-      throw new DownloadError(
-        `HTTP ${response.status} ${response.statusText}`.trim(),
-        {
-          retryable:
-            response.status === 408 ||
-            response.status === 429 ||
-            response.status >= 500,
-        },
-      );
+      throw new DownloadError(`HTTP ${response.status} ${response.statusText}`.trim(), {
+        retryable: response.status === 408 || response.status === 429 || response.status >= 500,
+      });
     }
     return Buffer.from(await response.arrayBuffer());
   } catch (error) {
@@ -116,9 +108,7 @@ export async function ensureRuntimeArchive(
   }
   const actual = sha256(bytes);
   if (actual !== checksum) {
-    throw new Error(
-      `Node runtime checksum mismatch: ${url}; expected ${checksum}, got ${actual}`,
-    );
+    throw new Error(`Node runtime checksum mismatch: ${url}; expected ${checksum}, got ${actual}`);
   }
 
   // Publish only complete, verified archives. Interrupted writes cannot become hits.

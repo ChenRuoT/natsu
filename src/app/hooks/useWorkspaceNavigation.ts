@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  isRemoteProjectPath,
-  sameProjectPath,
-} from "../../features/projects/model/recents";
+import { isRemoteProjectPath, sameProjectPath } from "../../features/projects/model/recents";
 import { isBlankSession } from "../../features/projects/model/projectReturn";
 import type { Session } from "../../features/sessions/model/session";
 import {
@@ -26,21 +23,13 @@ type Options = {
   tabs: WorkspaceTab[];
   sessions: Session[];
   pins: Map<string, string>;
-  tabWorkspace: (
-    tab: WorkspaceTab,
-    sessions: readonly Session[],
-  ) => string | null;
-  moveSession: (
-    id: string,
-    tree: Worktree,
-    isCurrent: () => boolean,
-  ) => Promise<void>;
+  tabWorkspace: (tab: WorkspaceTab, sessions: readonly Session[]) => string | null;
+  moveSession: (id: string, tree: Worktree, isCurrent: () => boolean) => Promise<void>;
   activateTab: (id: string) => void;
   createTab: (project: string, focus?: WorktreeFocus) => string;
 };
 
-const workspaceKey = (project: string, path: string) =>
-  `${pathKey(project)}\0${pathKey(path)}`;
+const workspaceKey = (project: string, path: string) => `${pathKey(project)}\0${pathKey(path)}`;
 
 /** Workspace requests own their async completion. Ordinary tab/session opens
  * cancel them and never invoke the remembered-tab selection path. */
@@ -66,12 +55,7 @@ export function useWorkspaceNavigation(options: Options) {
   }, []);
 
   const select = useCallback((next: Request) => {
-    if (
-      !next.project ||
-      next.project === "~" ||
-      isRemoteProjectPath(next.project)
-    )
-      return;
+    if (!next.project || next.project === "~" || isRemoteProjectPath(next.project)) return;
     request.current = next;
     setError(null);
     setPending(next);
@@ -101,39 +85,29 @@ export function useWorkspaceNavigation(options: Options) {
         if (!sameProjectPath(view.project, next.project)) break;
         const tab = view.tabs.find((entry) => entry.id === view.activeTabId);
         if (!tab) break;
-        const session = view.sessions.find(
-          (entry) => entry.id === tab.focusedId,
-        );
+        const session = view.sessions.find((entry) => entry.id === tab.focusedId);
         const path = next.focus?.path ?? next.project;
         const key = workspaceKey(next.project, path);
         const isCurrent = () =>
           mounted.current &&
           request.current === next &&
           latest.current.activeTabId === tab.id &&
-          latest.current.tabs.find((entry) => entry.id === tab.id)
-            ?.focusedId === tab.focusedId &&
+          latest.current.tabs.find((entry) => entry.id === tab.id)?.focusedId === tab.focusedId &&
           sameProjectPath(latest.current.project, next.project);
         try {
           // Mixed-project split tabs keep their existing grouping when the
           // focused pane's project changes. Consume the request without
           // moving the tab or leaving an unfinished navigation behind.
-          if (
-            !sameProjectPath(
-              workspaceTabCwd(tab, view.sessions) ?? "",
-              next.project,
-            )
-          ) {
+          if (!sameProjectPath(workspaceTabCwd(tab, view.sessions) ?? "", next.project)) {
             setWorktreeFocus(next.project, next.focus);
             continue;
           }
-          const scoped = filterTabsForProject(
-            view.tabs,
-            view.sessions,
-            next.project,
-          ).filter((entry) => {
-            const workspace = view.tabWorkspace(entry, view.sessions);
-            return !workspace || sameProjectPath(workspace, path);
-          });
+          const scoped = filterTabsForProject(view.tabs, view.sessions, next.project).filter(
+            (entry) => {
+              const workspace = view.tabWorkspace(entry, view.sessions);
+              return !workspace || sameProjectPath(workspace, path);
+            },
+          );
           const workspace = view.tabWorkspace(tab, view.sessions);
           const target =
             !workspace || sameProjectPath(workspace, path)
@@ -191,8 +165,7 @@ export function useWorkspaceNavigation(options: Options) {
             // If restoring the remembered workspace fails, keep that landing
             // usable and label the workspace it actually belongs to.
             if (next.kind === "project") {
-              const landing =
-                view.tabWorkspace(tab, view.sessions) ?? next.project;
+              const landing = view.tabWorkspace(tab, view.sessions) ?? next.project;
               setWorktreeFocus(
                 next.project,
                 sameProjectPath(landing, next.project)
@@ -202,8 +175,7 @@ export function useWorkspaceNavigation(options: Options) {
             }
             setError({
               project: next.project,
-              message:
-                caught instanceof Error ? caught.message : String(caught),
+              message: caught instanceof Error ? caught.message : String(caught),
             });
           }
         } finally {
@@ -229,9 +201,7 @@ export function useWorkspaceNavigation(options: Options) {
 
   // A session opened directly joins the workspace on screen without changing
   // the session's checkout. No navigation reason survives for a future open.
-  const focusedId = options.tabs.find(
-    (tab) => tab.id === options.activeTabId,
-  )?.focusedId;
+  const focusedId = options.tabs.find((tab) => tab.id === options.activeTabId)?.focusedId;
   useEffect(() => {
     if (request.current) return;
     const view = latest.current;
@@ -249,14 +219,7 @@ export function useWorkspaceNavigation(options: Options) {
 
   useEffect(() => {
     void drain();
-  }, [
-    pending,
-    options.project,
-    options.activeTabId,
-    options.tabs,
-    options.sessions,
-    drain,
-  ]);
+  }, [pending, options.project, options.activeTabId, options.tabs, options.sessions, drain]);
 
   const isSwitching = useCallback((sessionId: string) => {
     if (moving.current.has(sessionId)) return true;
@@ -268,10 +231,7 @@ export function useWorkspaceNavigation(options: Options) {
         (tab) =>
           tab.id === view.activeTabId &&
           tab.focusedId === sessionId &&
-          sameProjectPath(
-            workspaceTabCwd(tab, view.sessions) ?? "",
-            next.project,
-          ),
+          sameProjectPath(workspaceTabCwd(tab, view.sessions) ?? "", next.project),
       )
     );
   }, []);

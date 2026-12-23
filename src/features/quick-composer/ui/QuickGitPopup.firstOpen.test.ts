@@ -74,31 +74,19 @@ it.each(["workspace", "base", "branch"] as const)(
       anchor: { x: 0, y: 0, width: 100, height: 24 },
     };
     await act(async () =>
-      root.render(
-        createElement(
-          StrictMode,
-          null,
-          createElement(QuickGitPopup, { onShown }),
-        ),
-      ),
+      root.render(createElement(StrictMode, null, createElement(QuickGitPopup, { onShown }))),
     );
     expect(container.textContent).not.toContain("Loading branches");
-    expect(container.textContent).toContain(
-      kind === "workspace" ? "New worktree" : "main",
-    );
+    expect(container.textContent).toContain(kind === "workspace" ? "New worktree" : "main");
     expect(gitBranches).toHaveBeenCalledWith(`/cold-${kind}`);
     // The carried snapshot does not disable normal Git refreshes.
     await act(async () =>
       resolveBranches({
         ...snapshot,
-        branches: [
-          ...snapshot.branches,
-          { name: "fresh-branch", current: false, remote: null },
-        ],
+        branches: [...snapshot.branches, { name: "fresh-branch", current: false, remote: null }],
       }),
     );
-    if (kind !== "workspace")
-      expect(container.textContent).toContain("fresh-branch");
+    if (kind !== "workspace") expect(container.textContent).toContain("fresh-branch");
   },
 );
 

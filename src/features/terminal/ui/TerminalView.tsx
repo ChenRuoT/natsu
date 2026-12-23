@@ -11,15 +11,8 @@ import {
   writePty,
 } from "../../../platform/tauri/pty";
 import { isOscColorQuery, oscColorReply } from "../model/terminalChrome";
-import {
-  isMacTerminalClearShortcut,
-  macTerminalShortcutData,
-} from "../model/terminalKeys";
-import {
-  defaultTerminalTitle,
-  scanOscCwd,
-  type TerminalMetaPatch,
-} from "../model/terminalTab";
+import { isMacTerminalClearShortcut, macTerminalShortcutData } from "../model/terminalKeys";
+import { defaultTerminalTitle, scanOscCwd, type TerminalMetaPatch } from "../model/terminalTab";
 import type { TerminalShell } from "../model/terminalShell";
 import { isLightScheme, SCHEME_CHANGE_EVENT } from "../../settings/model/appearance";
 import {
@@ -52,7 +45,10 @@ function cssColor(expr: string, fallback: string): string {
 function cssHexColor(expr: string, fallback: string): string {
   const color = cssColor(expr, fallback);
   if (/^#[\da-f]{6}$/i.test(color)) return color;
-  const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
+  const channels = color
+    .match(/[\d.]+/g)
+    ?.slice(0, 3)
+    .map(Number);
   if (!channels || channels.length < 3 || channels.some(Number.isNaN)) {
     return fallback;
   }
@@ -111,9 +107,7 @@ function terminalTheme(light: boolean) {
     cursor: cssColor("var(--color-accent)", light ? "#4078f2" : "#4da3f5"),
     cursorAccent: light ? "#ffffff" : "#000000",
     selectionBackground: light ? "rgba(0,0,0,0.18)" : "rgba(255,255,255,0.18)",
-    selectionInactiveBackground: light
-      ? "rgba(0,0,0,0.08)"
-      : "rgba(255,255,255,0.08)",
+    selectionInactiveBackground: light ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)",
     ...(light ? ANSI_LIGHT : ANSI_DARK),
   };
 }
@@ -135,18 +129,9 @@ const stoppingPtys = new Map<string, Promise<void>>();
 function oscColors() {
   const light = isLightScheme();
   return {
-    fg: cssHexColor(
-      "var(--color-content)",
-      light ? "#2e2e2e" : "#ebebeb",
-    ),
-    bg: cssHexColor(
-      "var(--color-background-base)",
-      light ? "#f7f7f7" : "#171717",
-    ),
-    cursor: cssHexColor(
-      "var(--color-accent)",
-      light ? "#4078f2" : "#4da3f5",
-    ),
+    fg: cssHexColor("var(--color-content)", light ? "#2e2e2e" : "#ebebeb"),
+    bg: cssHexColor("var(--color-background-base)", light ? "#f7f7f7" : "#171717"),
+    cursor: cssHexColor("var(--color-accent)", light ? "#4078f2" : "#4da3f5"),
   };
 }
 
@@ -169,6 +154,7 @@ export function TerminalView({ id, cwd, shell, active, onMetaChange }: Props) {
   onMetaChangeRef.current = onMetaChange;
   const runningProcessRef = useRef<string | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const outer = outerRef.current;
     const host = hostRef.current;
@@ -283,8 +269,7 @@ export function TerminalView({ id, cwd, shell, active, onMetaChange }: Props) {
       .catch((error) => {
         spawned.current = false;
         if (!closed) {
-          const message =
-            error instanceof Error ? error.message : String(error);
+          const message = error instanceof Error ? error.message : String(error);
           term.writeln(`\x1b[31m${message}\x1b[0m`);
         }
         throw error;
@@ -292,17 +277,13 @@ export function TerminalView({ id, cwd, shell, active, onMetaChange }: Props) {
     void starting.catch(() => undefined);
 
     const dataSub = term.onData((data) => {
-      void starting
-        .then(() => (closed ? undefined : writePty(id, data)))
-        .catch(() => undefined);
+      void starting.then(() => (closed ? undefined : writePty(id, data))).catch(() => undefined);
     });
 
     const replyOsc = (code: 10 | 11 | 12, hex: string) => {
       const reply = oscColorReply(code, hex);
       if (reply) {
-        void starting
-          .then(() => (closed ? undefined : writePty(id, reply)))
-          .catch(() => undefined);
+        void starting.then(() => (closed ? undefined : writePty(id, reply))).catch(() => undefined);
       }
       return true;
     };
@@ -459,15 +440,13 @@ export function TerminalView({ id, cwd, shell, active, onMetaChange }: Props) {
   }, [active]);
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       ref={outerRef}
       className="natsu-terminal flex h-full w-full min-h-0 min-w-0 flex-col"
       onMouseDown={() => termRef.current?.focus()}
     >
-      <div
-        ref={hostRef}
-        className="natsu-terminal-host min-h-0 min-w-0 flex-1 overflow-hidden"
-      />
+      <div ref={hostRef} className="natsu-terminal-host min-h-0 min-w-0 flex-1 overflow-hidden" />
     </div>
   );
 }

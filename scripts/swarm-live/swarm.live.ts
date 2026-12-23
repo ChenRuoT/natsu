@@ -8,12 +8,19 @@
  * resuming its own session between turns.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "vitest";
 import { SwarmEngine, type SwarmHost } from "../../src/features/swarm/model/engine";
 import type { SwarmProposal } from "../../src/features/swarm/model/plan";
-import type { SwarmMember, SwarmRun, TurnOutcome } from "../../src/features/swarm/model/types";
+import type { SwarmRun, TurnOutcome } from "../../src/features/swarm/model/types";
 import { newSession, type Session } from "../../src/features/sessions/model/session";
 import { FIXTURE, HIDDEN_CHECKS } from "./fixture";
 
@@ -32,7 +39,16 @@ function git(cwd: string, args: string[], env: Record<string, string> = {}): str
   return out.stdout;
 }
 const commit = (cwd: string, message: string) =>
-  git(cwd, ["-c", "user.name=swarm-live", "-c", "user.email=swarm-live@localhost", "commit", "-qm", message, "--allow-empty"]);
+  git(cwd, [
+    "-c",
+    "user.name=swarm-live",
+    "-c",
+    "user.email=swarm-live@localhost",
+    "commit",
+    "-qm",
+    message,
+    "--allow-empty",
+  ]);
 
 /** Everything in a checkout that differs from HEAD, untracked files included. */
 function workingPatch(cwd: string, file: string): string {
@@ -52,15 +68,54 @@ function log(event: string, data: Record<string, unknown> = {}) {
   console.log(`[swarm-live] ${event}`, JSON.stringify(data).slice(0, 400));
 }
 
-function runCodex(cwd: string, prompt: string, thread: string | undefined, scratch: string, turn: string) {
+function runCodex(
+  cwd: string,
+  prompt: string,
+  thread: string | undefined,
+  scratch: string,
+  turn: string,
+) {
   return new Promise<{ text: string; thread?: string; error?: string }>((done) => {
     const last = join(ROOT, "turns", `${turn}.last.txt`);
     const args = thread
-      ? ["exec", "resume", thread, "-m", CODEX_MODEL, "--skip-git-repo-check", "--json", "-o", last,
-         "-c", 'sandbox_mode="workspace-write"', "-c", 'model_reasoning_effort="medium"', "-"]
-      : ["exec", "-m", CODEX_MODEL, "-s", "workspace-write", "--skip-git-repo-check", "--json", "-o", last,
-         "-C", cwd, "--add-dir", scratch, "-c", 'model_reasoning_effort="medium"', "-"];
-    const child = spawn("codex", args, { cwd, env: { ...process.env, TMP: scratch, TEMP: scratch, TMPDIR: scratch } });
+      ? [
+          "exec",
+          "resume",
+          thread,
+          "-m",
+          CODEX_MODEL,
+          "--skip-git-repo-check",
+          "--json",
+          "-o",
+          last,
+          "-c",
+          'sandbox_mode="workspace-write"',
+          "-c",
+          'model_reasoning_effort="medium"',
+          "-",
+        ]
+      : [
+          "exec",
+          "-m",
+          CODEX_MODEL,
+          "-s",
+          "workspace-write",
+          "--skip-git-repo-check",
+          "--json",
+          "-o",
+          last,
+          "-C",
+          cwd,
+          "--add-dir",
+          scratch,
+          "-c",
+          'model_reasoning_effort="medium"',
+          "-",
+        ];
+    const child = spawn("codex", args, {
+      cwd,
+      env: { ...process.env, TMP: scratch, TEMP: scratch, TMPDIR: scratch },
+    });
     let out = "";
     let err = "";
     child.stdout.on("data", (chunk) => (out += chunk));
@@ -72,7 +127,11 @@ function runCodex(cwd: string, prompt: string, thread: string | undefined, scrat
       writeFileSync(join(ROOT, "turns", `${turn}.events.jsonl`), out);
       const started = /"thread_id":"([^"]+)"/.exec(out)?.[1];
       const text = existsSync(last) ? readFileSync(last, "utf8") : "";
-      done(code === 0 && text ? { text, thread: started ?? thread } : { text, thread: started ?? thread, error: `codex exited ${code}: ${err.slice(-1500)}` });
+      done(
+        code === 0 && text
+          ? { text, thread: started ?? thread }
+          : { text, thread: started ?? thread, error: `codex exited ${code}: ${err.slice(-1500)}` },
+      );
     });
   });
 }
@@ -88,21 +147,56 @@ function claudeEnv(scratch: string): NodeJS.ProcessEnv {
   claudeToken ??=
     process.env.CLAUDE_CODE_OAUTH_TOKEN ||
     (process.platform === "win32"
-      ? spawnSync("powershell", ["-NoProfile", "-Command", "[Environment]::GetEnvironmentVariable('CLAUDE_CODE_OAUTH_TOKEN','User')"], { encoding: "utf8" }).stdout.trim()
+      ? spawnSync(
+          "powershell",
+          [
+            "-NoProfile",
+            "-Command",
+            "[Environment]::GetEnvironmentVariable('CLAUDE_CODE_OAUTH_TOKEN','User')",
+          ],
+          { encoding: "utf8" },
+        ).stdout.trim()
       : "") ||
     undefined;
   // Drop the parent agent session's variables so this runs as its own session.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^CLAUDE/i.test(key)));
-  return { ...env, ...(claudeToken ? { CLAUDE_CODE_OAUTH_TOKEN: claudeToken } : {}), TMP: scratch, TEMP: scratch, TMPDIR: scratch };
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^CLAUDE/i.test(key)),
+  );
+  return {
+    ...env,
+    ...(claudeToken ? { CLAUDE_CODE_OAUTH_TOKEN: claudeToken } : {}),
+    TMP: scratch,
+    TEMP: scratch,
+    TMPDIR: scratch,
+  };
 }
 
-function runClaude(cwd: string, prompt: string, session: string, resume: boolean, scratch: string, turn: string) {
+function runClaude(
+  cwd: string,
+  prompt: string,
+  session: string,
+  resume: boolean,
+  scratch: string,
+  turn: string,
+) {
   return new Promise<{ text: string; error?: string }>((done) => {
     const args = [
-      "-p", "--model", CLAUDE_MODEL, "--output-format", "json",
-      "--permission-mode", "acceptEdits",
-      "--allowedTools", "Bash(node:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(ls:*)",
-      "--add-dir", scratch, "--add-dir", join(ROOT, "worktrees"),
+      "-p",
+      "--model",
+      CLAUDE_MODEL,
+      "--output-format",
+      "json",
+      "--permission-mode",
+      "acceptEdits",
+      "--allowedTools",
+      "Bash(node:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(ls:*)",
+      "--add-dir",
+      scratch,
+      "--add-dir",
+      join(ROOT, "worktrees"),
       ...(resume ? ["--resume", session] : ["--session-id", session]),
     ];
     const child = spawn("claude", args, { cwd, env: claudeEnv(scratch) });
@@ -117,9 +211,14 @@ function runClaude(cwd: string, prompt: string, session: string, resume: boolean
       writeFileSync(join(ROOT, "turns", `${turn}.claude.json`), out);
       try {
         const result = JSON.parse(out) as { result?: string; is_error?: boolean };
-        done(code === 0 && !result.is_error && result.result
-          ? { text: result.result }
-          : { text: result.result ?? "", error: `claude exited ${code}: ${(result.result ?? err).slice(-1500)}` });
+        done(
+          code === 0 && !result.is_error && result.result
+            ? { text: result.result }
+            : {
+                text: result.result ?? "",
+                error: `claude exited ${code}: ${(result.result ?? err).slice(-1500)}`,
+              },
+        );
       } catch {
         done({ text: "", error: `claude exited ${code}: ${(err || out).slice(-1500)}` });
       }
@@ -149,12 +248,14 @@ function plan(cwd: string): SwarmProposal {
     limits: { active: 3, turns: 40 },
     status: "ready",
     title: "Durations",
-    summary: "Two authors implement the two functions in parallel; a read-only verifier watches both and checks them against SPEC.md.",
+    summary:
+      "Two authors implement the two functions in parallel; a read-only verifier watches both and checks them against SPEC.md.",
     members: [
       {
         name: "parser",
         role: "Implements parseDuration",
-        brief: "Implement parseDuration in src/duration.js exactly as SPEC.md specifies, every invalid case included, and cover the spec with node:test cases in test/duration.test.js. @formatter implements formatDuration in parallel; the round-trip contract in SPEC.md binds you both. Run `node --test` in your checkout before you reply, and say what passed.",
+        brief:
+          "Implement parseDuration in src/duration.js exactly as SPEC.md specifies, every invalid case included, and cover the spec with node:test cases in test/duration.test.js. @formatter implements formatDuration in parallel; the round-trip contract in SPEC.md binds you both. Run `node --test` in your checkout before you reply, and say what passed.",
         harness: parser.harness,
         model: parser.model,
         files: ["src/duration.js", "test/duration.test.js"],
@@ -164,7 +265,8 @@ function plan(cwd: string): SwarmProposal {
       {
         name: "formatter",
         role: "Implements formatDuration",
-        brief: "Implement formatDuration in src/format.js exactly as SPEC.md specifies and cover it with node:test cases in test/format.test.js. @parser implements parseDuration in parallel; the round-trip contract in SPEC.md binds you both. Run `node --test test/format.test.js` before you reply, and say what passed.",
+        brief:
+          "Implement formatDuration in src/format.js exactly as SPEC.md specifies and cover it with node:test cases in test/format.test.js. @parser implements parseDuration in parallel; the round-trip contract in SPEC.md binds you both. Run `node --test test/format.test.js` before you reply, and say what passed.",
         harness: "codex",
         model: CODEX_MODEL,
         files: ["src/format.js", "test/format.test.js"],
@@ -230,12 +332,17 @@ test("a real Swarm implements and verifies the durations spec", async () => {
   async function leadTurn(body: string) {
     wakes++;
     log("lead.wake", { wakes, body: body.slice(0, 3000) });
-    const board = (await call("board", { after: 0 })) as { posts: { n: number; from: string; to: string[]; text: string }[] };
+    const board = (await call("board", { after: 0 })) as {
+      posts: { n: number; from: string; to: string[]; text: string }[];
+    };
     // The verifier's verdict is its latest PASS or FAIL to the lead; later
     // posts may just refer back to it. The merge guard decides if it is fresh.
     const verdict = [...board.posts]
       .reverse()
-      .find((post) => post.from === "verifier" && post.to.includes("lead") && /\b(PASS|FAIL)\b/.test(post.text));
+      .find(
+        (post) =>
+          post.from === "verifier" && post.to.includes("lead") && /\b(PASS|FAIL)\b/.test(post.text),
+      );
     if (verdict && /\bPASS\b/.test(verdict.text) && !/\bFAIL\b/.test(verdict.text)) {
       for (const name of ["parser", "formatter"]) {
         try {
@@ -248,7 +355,10 @@ test("a real Swarm implements and verifies the durations spec", async () => {
       log("lead.finished", { result: await call("finish") });
       finished!();
     } else if (wakes >= MAX_WAKES) {
-      log("lead.giving-up", { wakes, members: swarm().members.map((entry) => [entry.name, entry.state, entry.turns]) });
+      log("lead.giving-up", {
+        wakes,
+        members: swarm().members.map((entry) => [entry.name, entry.state, entry.turns]),
+      });
       await engine.stop(swarm().id);
       finished!();
     }
@@ -263,7 +373,11 @@ test("a real Swarm implements and verifies the durations spec", async () => {
     ],
     async prepare(run, member) {
       if (!sessions.some((session) => session.id === member.sessionId))
-        sessions.push({ ...newSession(member.harness, slash(repo)), id: member.sessionId, busy: false });
+        sessions.push({
+          ...newSession(member.harness, slash(repo)),
+          id: member.sessionId,
+          busy: false,
+        });
       const scratch = join(ROOT, "scratch", member.name);
       mkdirSync(scratch, { recursive: true });
       if (!member.files.length || run.isolation === "shared")
@@ -271,20 +385,39 @@ test("a real Swarm implements and verifies the durations spec", async () => {
       if (member.workspace) return { scratchDir: slash(scratch), workspace: member.workspace };
       // Like the app: a new checkout starts from the lead's working state.
       const checkout = join(ROOT, "worktrees", `${member.name}-${member.turns}`);
-      git(repo, ["worktree", "add", "-q", "-b", `natsu/swarm-live-${member.name}-${member.turns}`, checkout, "HEAD"]);
+      git(repo, [
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        `natsu/swarm-live-${member.name}-${member.turns}`,
+        checkout,
+        "HEAD",
+      ]);
       const seed = workingPatch(repo, `${member.name}-${member.turns}.seed.patch`);
-      if (seed.trim()) git(checkout, ["apply", "--whitespace=nowarn", join(ROOT, `${member.name}-${member.turns}.seed.patch`)]);
+      if (seed.trim())
+        git(checkout, [
+          "apply",
+          "--whitespace=nowarn",
+          join(ROOT, `${member.name}-${member.turns}.seed.patch`),
+        ]);
       git(checkout, ["add", "-A"]);
       commit(checkout, "seed");
       return {
         scratchDir: slash(scratch),
-        workspace: { id: `checkout:${slash(checkout)}`, projectCwd: slash(repo), checkoutCwd: slash(checkout), kind: "worktree" },
+        workspace: {
+          id: `checkout:${slash(checkout)}`,
+          projectCwd: slash(repo),
+          checkoutCwd: slash(checkout),
+          kind: "worktree",
+        },
       };
     },
     async merge(_run, member) {
       const from = member.workspace!.checkoutCwd;
       const file = `${member.name}.merge.patch`;
-      if (workingPatch(from, file).trim()) git(repo, ["apply", "--whitespace=nowarn", join(ROOT, file)]);
+      if (workingPatch(from, file).trim())
+        git(repo, ["apply", "--whitespace=nowarn", join(ROOT, file)]);
       return { files: changedFiles(repo) };
     },
     async changes(_run, member) {
@@ -326,20 +459,38 @@ test("a real Swarm implements and verifies the durations spec", async () => {
           if (member.harness === "codex") {
             const result = await runCodex(cwd, text, threads.get(id), member.scratchDir!, turn);
             if (result.thread) threads.set(id, result.thread);
-            outcome = result.error ? { status: "failed", text: result.text, error: result.error } : { status: "completed", text: result.text };
+            outcome = result.error
+              ? { status: "failed", text: result.text, error: result.error }
+              : { status: "completed", text: result.text };
           } else {
             const resume = threads.has(id);
             if (!resume) threads.set(id, crypto.randomUUID());
-            const result = await runClaude(cwd, text, threads.get(id)!, resume, member.scratchDir!, turn);
-            outcome = result.error ? { status: "failed", text: result.text, error: result.error } : { status: "completed", text: result.text };
+            const result = await runClaude(
+              cwd,
+              text,
+              threads.get(id)!,
+              resume,
+              member.scratchDir!,
+              turn,
+            );
+            outcome = result.error
+              ? { status: "failed", text: result.text, error: result.error }
+              : { status: "completed", text: result.text };
           }
           writeFileSync(join(ROOT, "turns", `${turn}.response.md`), outcome.text);
           // The app checks writes as tools report them; here, after the turn.
           const escaped = (shared ? [] : changedFiles(cwd)).filter(
-            (path) => !before.includes(path) && !member.files.some((scope) => path === scope || path.startsWith(scope + "/")),
+            (path) =>
+              !before.includes(path) &&
+              !member.files.some((scope) => path === scope || path.startsWith(scope + "/")),
           );
           if (escaped.length) log("scope.violation", { turn, escaped });
-          log("turn.end", { turn, status: outcome.status, error: outcome.error, tail: outcome.text.slice(-600) });
+          log("turn.end", {
+            turn,
+            status: outcome.status,
+            error: outcome.error,
+            tail: outcome.text.slice(-600),
+          });
           finish(outcome);
         } catch (error) {
           finish({ status: "failed", text: "", error: String(error) });
@@ -356,7 +507,13 @@ test("a real Swarm implements and verifies the durations spec", async () => {
   engine.subscribe(() => {
     const run = engine.run("live");
     for (const post of run?.posts.slice(lastPost) ?? [])
-      log("board.post", { n: post.n, from: post.from, to: post.to, quiet: post.quiet, text: post.text.slice(0, 1500) });
+      log("board.post", {
+        n: post.n,
+        from: post.from,
+        to: post.to,
+        quiet: post.quiet,
+        text: post.text.slice(0, 1500),
+      });
     lastPost = run?.posts.length ?? 0;
     // The engine wakes the lead only when it is idle; a scripted lead
     // returns at once, so re-check after every change.
@@ -369,7 +526,9 @@ test("a real Swarm implements and verifies the durations spec", async () => {
   const idle = setInterval(() => {
     const run = engine.run("live");
     if (!run || run.status !== "active") return;
-    const working = run.members.some((entry) => entry.state === "running" || entry.state === "stopping") || lead.busy;
+    const working =
+      run.members.some((entry) => entry.state === "running" || entry.state === "stopping") ||
+      lead.busy;
     if (!working && run.leadSeen >= run.posts.length) {
       log("lead.idle", { posts: run.posts.length, turns: run.turns });
       void engine.stop(run.id).finally(() => finished!());
@@ -385,10 +544,23 @@ test("a real Swarm implements and verifies the durations spec", async () => {
     status: run.status,
     turns: run.turns,
     wakes,
-    posts: run.posts.map((post) => ({ n: post.n, from: post.from, to: post.to, quiet: post.quiet, chars: post.text.length })),
-    members: run.members.map((entry) => ({ name: entry.name, state: entry.state, turns: entry.turns, stoppedBy: entry.stoppedBy })),
+    posts: run.posts.map((post) => ({
+      n: post.n,
+      from: post.from,
+      to: post.to,
+      quiet: post.quiet,
+      chars: post.text.length,
+    })),
+    members: run.members.map((entry) => ({
+      name: entry.name,
+      state: entry.state,
+      turns: entry.turns,
+      stoppedBy: entry.stoppedBy,
+    })),
     nodeTest: { status: tests.status, tail: (tests.stdout + tests.stderr).slice(-1500) },
-    hidden: hidden.stdout.trim() ? JSON.parse(hidden.stdout.trim().split(/\r?\n/).pop()!) : hidden.stderr.slice(-1500),
+    hidden: hidden.stdout.trim()
+      ? JSON.parse(hidden.stdout.trim().split(/\r?\n/).pop()!)
+      : hidden.stderr.slice(-1500),
   };
   writeFileSync(join(ROOT, "summary.json"), JSON.stringify(summary, null, 2));
   log("summary", { ...summary, isolation: run.isolation });

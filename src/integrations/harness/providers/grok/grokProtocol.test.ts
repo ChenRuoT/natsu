@@ -99,11 +99,7 @@ describe("grok protocol", () => {
   it("never authenticates with the browser grok.com method", () => {
     expect(
       grokAuthMethodId({
-        authMethods: [
-          { id: "grok.com" },
-          { id: "cached_token" },
-          { id: "xai.api_key" },
-        ],
+        authMethods: [{ id: "grok.com" }, { id: "cached_token" }, { id: "xai.api_key" }],
         _meta: { defaultAuthMethodId: "grok.com" },
       }),
     ).toBe("xai.api_key");
@@ -119,22 +115,14 @@ describe("grok protocol", () => {
   it("parks supervised permissions and auto-allows full access", () => {
     const options = ["allow-once", "reject-once"];
     expect(pickAutoOption("supervised", "execute", options)).toBeNull();
-    expect(pickAutoOption("auto-accept-edits", "edit", options)).toBe(
-      "allow-once",
-    );
+    expect(pickAutoOption("auto-accept-edits", "edit", options)).toBe("allow-once");
     expect(pickAutoOption("auto-accept-edits", "execute", options)).toBeNull();
-    expect(pickAutoOption("full-access", "execute", options)).toBe(
-      "allow-once",
-    );
+    expect(pickAutoOption("full-access", "execute", options)).toBe("allow-once");
   });
 
   it("picks allow/reject option ids from ACP permission options", () => {
-    expect(permissionOptionId("allow", ["allow_once", "reject_once"])).toBe(
-      "allow_once",
-    );
-    expect(permissionOptionId("deny", ["allow-once", "reject-once"])).toBe(
-      "reject-once",
-    );
+    expect(permissionOptionId("allow", ["allow_once", "reject_once"])).toBe("allow_once");
+    expect(permissionOptionId("deny", ["allow-once", "reject-once"])).toBe("reject-once");
   });
 
   it("reads grok tool metadata from permission payloads", () => {
@@ -250,9 +238,9 @@ describe("grok protocol", () => {
         ],
       },
     ]);
-    expect(
-      eventsFromAcpUpdate({ sessionUpdate: "plan", text: "# Approach" }),
-    ).toEqual([{ type: "plan", text: "# Approach" }]);
+    expect(eventsFromAcpUpdate({ sessionUpdate: "plan", text: "# Approach" })).toEqual([
+      { type: "plan", text: "# Approach" },
+    ]);
   });
 
   it("parses initialize and session/new model catalogs", () => {
@@ -309,10 +297,7 @@ describe("grok protocol", () => {
     const models = modelsFromGrokModelsOutput(
       "You are not authenticated.\n\nDefault model: grok-4.6\n\nAvailable models:\n  * grok-4.6 (default)\n  - grok-4.5\n",
     );
-    expect(models.map((model) => model.nativeId)).toEqual([
-      "grok-4.6",
-      "grok-4.5",
-    ]);
+    expect(models.map((model) => model.nativeId)).toEqual(["grok-4.6", "grok-4.5"]);
   });
 
   it("ships a grok-4.6 fallback catalog", () => {

@@ -3,12 +3,10 @@ import type { mobile } from "../en/mobile";
 export const mobileZh: Record<keyof typeof mobile, string> = {
   "settings.mobile.title": "你的手机",
   "settings.mobile.betaBadge": "仅限受邀测试",
-  "settings.mobile.intro":
-    "在 Natsu 手机应用中查看项目和对话。手机会直接连接到此桌面端。",
+  "settings.mobile.intro": "在 Natsu 手机应用中查看项目和对话。手机会直接连接到此桌面端。",
   "settings.mobile.testFlight": "iPhone 版应用目前需要 TestFlight 邀请。",
   "settings.mobile.pairButton": "配对手机",
-  "settings.mobile.reconnectNotice":
-    "此桌面端当前未接受连接，因此你的手机无法连接。",
+  "settings.mobile.reconnectNotice": "此桌面端当前未接受连接，因此你的手机无法连接。",
   "settings.mobile.reconnect": "重新连接",
   "settings.mobile.removeLabel": "移除 {name}",
   "settings.mobile.removeTitle": "移除手机…",

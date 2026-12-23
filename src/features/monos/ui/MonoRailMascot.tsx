@@ -22,11 +22,7 @@ export function MonoRailMascot({
         still={status === "idle"}
         className="size-full"
       />
-      <MonoStatusDot
-        status={status}
-        color={color}
-        className="-top-0.5 -right-0.5 size-1.5"
-      />
+      <MonoStatusDot status={status} color={color} className="-top-0.5 -right-0.5 size-1.5" />
     </span>
   );
 }

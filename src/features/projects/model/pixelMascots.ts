@@ -133,8 +133,7 @@ const FIGURES: Record<string, Figure> = {
       [3, 2],
       [4, 2],
     ]),
-    material: (_x, y, base) =>
-      y >= 6 ? parse("#f9c081") : y === 5 ? tone(base, -0.25) : base,
+    material: (_x, y, base) => (y >= 6 ? parse("#f9c081") : y === 5 ? tone(base, -0.25) : base),
   },
   dino: {
     eyes: same([[5, 1]]),
@@ -155,13 +154,9 @@ const FIGURES: Record<string, Figure> = {
   },
 };
 
-const SPRITES = Object.fromEntries(
-  PROJECT_MASCOTS.map((mascot) => [mascot.name, mascot]),
-);
+const SPRITES = Object.fromEntries(PROJECT_MASCOTS.map((mascot) => [mascot.name, mascot]));
 
-export const PIXEL_MASCOT_NAMES: readonly string[] = PROJECT_MASCOTS.map(
-  (mascot) => mascot.name,
-);
+export const PIXEL_MASCOT_NAMES: readonly string[] = PROJECT_MASCOTS.map((mascot) => mascot.name);
 
 /** The 8×8 front rows for a mascot, `#` filled; unknown names get the ghost. */
 export function pixelSprite(name: string, talking = false): readonly string[] {
@@ -182,30 +177,21 @@ export function pixelEyes(name: string, talking = false): readonly Cell[] {
 const FALLBACK: Hsl = [280, 60, 66];
 
 function parse(color: string): Hsl {
-  const hslMatch = color.match(
-    /hsl\(\s*([\d.]+)[\s,]+([\d.]+)%[\s,]+([\d.]+)%/,
-  );
+  const hslMatch = color.match(/hsl\(\s*([\d.]+)[\s,]+([\d.]+)%[\s,]+([\d.]+)%/);
   if (hslMatch) {
     return [Number(hslMatch[1]), Number(hslMatch[2]), Number(hslMatch[3])];
   }
   const hex = color.match(/^#([0-9a-f]{6})$/i);
   if (!hex) return FALLBACK;
   const n = parseInt(hex[1], 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(
-    (v) => v / 255,
-  );
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255);
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   const l = (max + min) / 2;
   const d = max - min;
   if (d === 0) return [0, 0, l * 100];
   const s = d / (1 - Math.abs(2 * l - 1));
-  const h =
-    max === r
-      ? ((g - b) / d) % 6
-      : max === g
-        ? (b - r) / d + 2
-        : (r - g) / d + 4;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return [h * 60, s * 100, l * 100];
 }
 
@@ -248,13 +234,7 @@ export type PixelLayers = {
   closed: PixelRect[];
 };
 
-const rect = (
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  fill: string,
-): PixelRect => ({
+const rect = (x: number, y: number, w: number, h: number, fill: string): PixelRect => ({
   x: INSET + x * CELL,
   y: INSET + y * CELL,
   w: w * CELL,
@@ -268,11 +248,7 @@ const cache = new Map<string, PixelLayers>();
  * Pixel rects for one mascot frame. `talking` swaps in the project mascot's
  * talk frame — mouths chew, legs shuffle — while its agent is mid-turn.
  */
-export function pixelLayers(
-  name: string,
-  color: string,
-  talking = false,
-): PixelLayers {
+export function pixelLayers(name: string, color: string, talking = false): PixelLayers {
   const key = `${name}|${color}|${talking}`;
   const hit = cache.get(key);
   if (hit) return hit;
@@ -297,18 +273,14 @@ export function pixelLayers(
   // Extruded edge: the silhouette again, nudged down-right in shade.
   const depth = 0.14;
   for (const [x, y] of cells) {
-    body.push(
-      rect(x + depth, y + depth * 0.66, 1, 1, css(tone(material(x, y), -0.32))),
-    );
+    body.push(rect(x + depth, y + depth * 0.66, 1, 1, css(tone(material(x, y), -0.32))));
   }
   for (const [x, y] of cells) {
     body.push(rect(x, y, 1, 1, css(material(x, y))));
     if (!filled(x, y - 1)) body.push(rect(x, y, 1, 0.08, TOP_LIGHT));
     if (!filled(x - 1, y)) body.push(rect(x, y, 0.06, 1, LEFT_LIGHT));
   }
-  for (const [x, y, w, h, fill] of (talking
-    ? fig.details?.talk
-    : fig.details?.rest) ?? []) {
+  for (const [x, y, w, h, fill] of (talking ? fig.details?.talk : fig.details?.rest) ?? []) {
     body.push(rect(x, y, w, h, fill));
   }
 
@@ -317,9 +289,7 @@ export function pixelLayers(
   const closed: PixelRect[] = [];
   for (const [x, y] of pixelEyes(known, talking)) {
     open.push(rect(x, y, 1, 1, rocket ? WINDOW : EYE));
-    open.push(
-      rect(x + 0.15, y + 0.15, 0.25, 0.25, rocket ? WINDOW_GLINT : GLINT),
-    );
+    open.push(rect(x + 0.15, y + 0.15, 0.25, 0.25, rocket ? WINDOW_GLINT : GLINT));
     if (rocket) open.push(rect(x + 0.13, y + 0.69, 0.56, 0.11, WINDOW_SILL));
     // The lid takes the face's color, with the lash line along the bottom.
     closed.push(rect(x, y, 1, 1, css(material(x, y))));

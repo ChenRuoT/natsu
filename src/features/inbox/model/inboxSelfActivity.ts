@@ -42,35 +42,21 @@ function matches(activity: PendingActivity, item: InboxSelfActivityItem) {
   if (activity.repo && normalized(activity.repo) !== normalized(item.repo)) {
     return false;
   }
-  if (
-    activity.projectPath &&
-    !sameProjectPath(activity.projectPath, item.projectPath)
-  ) {
+  if (activity.projectPath && !sameProjectPath(activity.projectPath, item.projectPath)) {
     return false;
   }
-  return Boolean(
-    activity.id ||
-    activity.repo ||
-    activity.number != null ||
-    activity.projectPath,
-  );
+  return Boolean(activity.id || activity.repo || activity.number != null || activity.projectPath);
 }
 
 /** Remember a successful mutation so its resulting remote revision is not announced back to its author. */
-export function recordInboxSelfActivity(
-  target: InboxSelfActivityTarget,
-  now = Date.now(),
-) {
+export function recordInboxSelfActivity(target: InboxSelfActivityTarget, now = Date.now()) {
   prune(now);
   pending.push({ ...target, recordedAt: now });
   for (const listener of listeners) listener();
 }
 
 /** Consume all coalesced mutations for this revision. A later revision can notify normally. */
-export function consumeInboxSelfActivity(
-  item: InboxSelfActivityItem,
-  now = Date.now(),
-): boolean {
+export function consumeInboxSelfActivity(item: InboxSelfActivityItem, now = Date.now()): boolean {
   prune(now);
   let consumed = false;
   for (let index = pending.length - 1; index >= 0; index -= 1) {

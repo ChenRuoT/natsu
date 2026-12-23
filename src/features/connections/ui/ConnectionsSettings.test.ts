@@ -4,11 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { ConnectionsSettings } from "./ConnectionsSettings";
-import {
-  REMOTE_PROVIDERS,
-  type RemoteMachine,
-  type SshSetup,
-} from "../model/protocol";
+import { REMOTE_PROVIDERS, type RemoteMachine, type SshSetup } from "../model/protocol";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 let container: HTMLDivElement;
@@ -30,17 +26,14 @@ beforeEach(() => {
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === "remote_machines") return [...machines];
-    if (command === "remote_ssh_begin" || command === "remote_ssh_reconnect")
-      return "setup";
+    if (command === "remote_ssh_begin" || command === "remote_ssh_reconnect") return "setup";
     if (command === "remote_ssh_poll") return { ...state };
-    if (command === "remote_request")
-      return { environmentId: "env", providers: ["codex"] };
+    if (command === "remote_request") return { environmentId: "env", providers: ["codex"] };
     if (command === "remote_disconnect") {
       machines = [];
       return;
     }
-    if (command === "remote_ssh_cancel" || command === "remote_ssh_answer")
-      return;
+    if (command === "remote_ssh_cancel" || command === "remote_ssh_answer") return;
     throw new Error(`Unexpected command ${command}`);
   });
   container = document.createElement("div");
@@ -54,29 +47,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const button = (name: string) =>
-  [...container.querySelectorAll("button")].find(
-    (button) => button.textContent?.trim() === name,
-  )!;
+  [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === name)!;
 async function render() {
   await act(async () => root.render(createElement(ConnectionsSettings)));
 }
 async function fill(selector: string, value: string) {
   const input = container.querySelector<HTMLInputElement>(selector)!;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(input, value);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 async function start() {
   await render();
   await act(async () => button("Add machine").click());
-  await fill(
-    'input[placeholder="user@my-mac-mini or an SSH alias"]',
-    "me@home",
-  );
+  await fill('input[placeholder="user@my-mac-mini or an SSH alias"]', "me@home");
   await act(async () => button("Connect").click());
 }
 async function poll() {
@@ -99,9 +84,7 @@ it("starts SSH setup from Settings and makes the machine available after native 
   expect(container.textContent).toContain("Home Mac is connected");
   expect(container.textContent).toContain("SSH · me@home");
   expect(
-    container.querySelector(
-      'input[placeholder="user@my-mac-mini or an SSH alias"]',
-    ),
+    container.querySelector('input[placeholder="user@my-mac-mini or an SSH alias"]'),
   ).toBeNull();
 });
 
@@ -112,10 +95,7 @@ it("requires an explicit host trust answer and forwards secrets only to the nati
     confirm: true,
   };
   await start();
-  expect(invoke).not.toHaveBeenCalledWith(
-    "remote_ssh_answer",
-    expect.anything(),
-  );
+  expect(invoke).not.toHaveBeenCalledWith("remote_ssh_answer", expect.anything());
   await act(async () => button("Trust host and continue").click());
   expect(invoke).toHaveBeenCalledWith("remote_ssh_answer", {
     jobId: "setup",
@@ -127,10 +107,7 @@ it("requires an explicit host trust answer and forwards secrets only to the nati
     prompt: { id: "password", message: "Password:", confirm: false },
   };
   await poll();
-  await fill(
-    'input[aria-label="SSH password or passphrase"]',
-    "secret-for-this-prompt",
-  );
+  await fill('input[aria-label="SSH password or passphrase"]', "secret-for-this-prompt");
   await act(async () => button("Continue").click());
   expect(invoke).toHaveBeenCalledWith("remote_ssh_answer", {
     jobId: "setup",
@@ -138,9 +115,8 @@ it("requires an explicit host trust answer and forwards secrets only to the nati
     answer: "secret-for-this-prompt",
   });
   expect(
-    container.querySelector<HTMLInputElement>(
-      'input[aria-label="SSH password or passphrase"]',
-    )!.value,
+    container.querySelector<HTMLInputElement>('input[aria-label="SSH password or passphrase"]')!
+      .value,
   ).toBe("");
 });
 
@@ -164,18 +140,14 @@ async function openRemove() {
   machines = [machine];
   await render();
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Remove Home Mac"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Remove Home Mac"]')!.click(),
   );
 }
 
 it("offers an explicit host update for an SSH machine missing workspace methods", async () => {
   machines = [machine];
   await render();
-  expect(container.textContent).toContain(
-    "host update needed for Explorer and Changes",
-  );
+  expect(container.textContent).toContain("host update needed for Explorer and Changes");
   expect(container.textContent).toContain("interrupts active agent turns");
   await act(async () => button("Update Host").click());
   expect(invoke).toHaveBeenCalledWith("remote_ssh_reconnect", {
@@ -198,8 +170,7 @@ const requested = (method: string) =>
     .mocked(invoke)
     .mock.calls.some(
       ([command, params]) =>
-        command === "remote_request" &&
-        (params as { method: string }).method === method,
+        command === "remote_request" && (params as { method: string }).method === method,
     );
 
 it("explains removal and removes the saved connection without stopping or revoking", async () => {
@@ -208,12 +179,8 @@ it("explains removal and removes the saved connection without stopping or revoki
     machineId: "machine",
   });
   expect(container.textContent).toContain("It does not stop the host");
-  expect(container.textContent).toContain(
-    "leaves this desktop’s credential valid",
-  );
-  expect(container.textContent).toContain(
-    "~/.natsu-host/bin/natsu-host service uninstall",
-  );
+  expect(container.textContent).toContain("leaves this desktop’s credential valid");
+  expect(container.textContent).toContain("~/.natsu-host/bin/natsu-host service uninstall");
   await act(async () => button("Remove from this desktop only").click());
   expect(invoke).toHaveBeenCalledWith("remote_disconnect", {
     machineId: "machine",
@@ -222,9 +189,7 @@ it("explains removal and removes the saved connection without stopping or revoki
   expect(
     vi
       .mocked(invoke)
-      .mock.calls.some(([, params]) =>
-        JSON.stringify(params ?? {}).includes('"stop"'),
-      ),
+      .mock.calls.some(([, params]) => JSON.stringify(params ?? {}).includes('"stop"')),
   ).toBe(false);
 });
 
@@ -234,14 +199,10 @@ it("revokes this desktop's credential before removing the connection", async () 
   const calls = vi
     .mocked(invoke)
     .mock.calls.map(([command, params]) =>
-      command === "remote_request"
-        ? (params as { method: string }).method
-        : command,
+      command === "remote_request" ? (params as { method: string }).method : command,
     );
   expect(calls.indexOf("devices.revokeSelf")).toBeGreaterThanOrEqual(0);
-  expect(calls.indexOf("remote_disconnect")).toBeGreaterThan(
-    calls.indexOf("devices.revokeSelf"),
-  );
+  expect(calls.indexOf("remote_disconnect")).toBeGreaterThan(calls.indexOf("devices.revokeSelf"));
   expect(container.textContent).toContain("access was revoked");
 });
 

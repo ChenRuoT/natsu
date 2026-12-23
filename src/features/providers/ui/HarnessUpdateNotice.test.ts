@@ -35,23 +35,22 @@ vi.mock("../../sessions/model/models", () => ({
 }));
 const refreshHarnessCatalogs = vi.fn(async () => undefined);
 vi.mock("../../../integrations/harness/core/registry", () => ({
-  refreshHarnessCatalogs: (...args: unknown[]) =>
-    refreshHarnessCatalogs(...(args as [])),
+  refreshHarnessCatalogs: (...args: unknown[]) => refreshHarnessCatalogs(...(args as [])),
 }));
 const eventListeners = new Set<(event: { payload: unknown }) => void>();
 const emit = vi.fn(async (_event: string, payload: unknown) => {
-  eventListeners.forEach((listener) => listener({ payload }));
+  eventListeners.forEach((listener) => {
+    listener({ payload });
+  });
 });
 vi.mock("@tauri-apps/api/event", () => ({
   emit: (event: string, payload: unknown) => emit(event, payload),
-  listen: vi.fn(
-    async (_event: string, listener: (event: { payload: unknown }) => void) => {
-      eventListeners.add(listener);
-      return () => {
-        eventListeners.delete(listener);
-      };
-    },
-  ),
+  listen: vi.fn(async (_event: string, listener: (event: { payload: unknown }) => void) => {
+    eventListeners.add(listener);
+    return () => {
+      eventListeners.delete(listener);
+    };
+  }),
 }));
 vi.mock("../../sessions/ui/HarnessIcon", () => ({ HarnessIcon: () => null }));
 
@@ -63,17 +62,13 @@ describe("HarnessUpdateNotice", () => {
     const container = document.createElement("div");
     const root = createRoot(container);
     await act(async () => {
-      root.render(
-        createElement(StrictMode, null, createElement(HarnessUpdateNotice)),
-      );
+      root.render(createElement(StrictMode, null, createElement(HarnessUpdateNotice)));
     });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    const notice = document.body.querySelector(
-      '[aria-label="Harness updates"]',
-    );
+    const notice = document.body.querySelector('[aria-label="Harness updates"]');
     expect(notice?.textContent).toContain("Claude Code");
     expect(notice?.textContent).toContain("2.1.284 → 2.1.285");
 

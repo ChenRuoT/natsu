@@ -4,9 +4,7 @@ import type { HighlightOptions, HighlightResult } from "@streamdown/code";
 class TestWorker {
   static instances: TestWorker[] = [];
   sent: { id: number; options: HighlightOptions }[] = [];
-  onmessage?: (event: {
-    data: { id: number; result: HighlightResult };
-  }) => void;
+  onmessage?: (event: { data: { id: number; result: HighlightResult } }) => void;
   onerror?: () => void;
   terminate = vi.fn();
   constructor() {
@@ -119,10 +117,7 @@ it("retains a streaming checkpoint until its replacement also loses its readers"
   const cancel = requestCodeHighlight(options("const value ="), obsolete);
   const worker = TestWorker.instances[0];
   cancel();
-  const cancelReplacement = requestCodeHighlight(
-    options("const value = 1;"),
-    vi.fn(),
-  );
+  const cancelReplacement = requestCodeHighlight(options("const value = 1;"), vi.fn());
   await Promise.resolve();
   expect(worker.terminate).not.toHaveBeenCalled();
   expect(worker.sent).toHaveLength(1);

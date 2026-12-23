@@ -54,8 +54,7 @@ export function attachProjectSwipe(
     }
     const { cwd, projects, onSelectProject } = current();
     if (axis === "reserved" || !onSelectProject || projects.length < 2) return;
-    const scale =
-      event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? root.clientWidth : 1;
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? root.clientWidth : 1;
     x += event.deltaX * scale;
     y += event.deltaY * scale;
     if (axis === "pending") {
@@ -78,10 +77,7 @@ export function attachProjectSwipe(
 }
 
 /** Keep the gesture listener attached across project switches, using committed options. */
-export function useProjectSwipe(
-  enabled: boolean,
-  options: ProjectSwipeOptions,
-) {
+export function useProjectSwipe(enabled: boolean, options: ProjectSwipeOptions) {
   const latest = useRef(options);
   useLayoutEffect(() => {
     latest.current = options;
@@ -90,8 +86,7 @@ export function useProjectSwipe(
   return useCallback(
     (root: HTMLElement | null) => {
       detach.current?.();
-      detach.current =
-        enabled && root ? attachProjectSwipe(root, () => latest.current) : null;
+      detach.current = enabled && root ? attachProjectSwipe(root, () => latest.current) : null;
     },
     [enabled],
   );

@@ -47,10 +47,7 @@ export function resizeComposer(el: Resizable, maxHeight = COMPOSER_MAX_HEIGHT) {
   } finally {
     if (wrapper) wrapper.style.minHeight = minHeight;
   }
-  if (
-    typeof HTMLTextAreaElement !== "undefined" &&
-    el instanceof HTMLTextAreaElement
-  ) {
+  if (typeof HTMLTextAreaElement !== "undefined" && el instanceof HTMLTextAreaElement) {
     measured.set(el, measurementKey(el));
   }
 }

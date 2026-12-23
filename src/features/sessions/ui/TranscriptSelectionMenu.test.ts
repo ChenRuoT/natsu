@@ -46,16 +46,12 @@ describe("TranscriptSelectionMenu", () => {
         }),
       ),
     );
-    const button = document.querySelector<HTMLButtonElement>(
-      '[role="toolbar"] button',
-    )!;
+    const button = document.querySelector<HTMLButtonElement>('[role="toolbar"] button')!;
     await act(async () => button.click());
     expect(onDismiss).not.toHaveBeenCalled();
     expect(button.disabled).toBe(true);
     await act(async () => rejectSave(new Error("Disk full")));
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      "Disk full",
-    );
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Disk full");
     expect(button.disabled).toBe(false);
     onAddToNotes.mockResolvedValue();
     await act(async () => button.click());
@@ -80,14 +76,12 @@ describe("TranscriptSelectionMenu", () => {
       ),
     );
 
-    const toolbar = document.querySelector(
-      '[role="toolbar"][aria-label="Selected text actions"]',
-    );
+    const toolbar = document.querySelector('[role="toolbar"][aria-label="Selected text actions"]');
     expect(toolbar?.textContent).toContain("Add to chat");
     expect(toolbar?.textContent).toContain("Add to notes");
 
-    const notes = Array.from(toolbar?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.includes("Add to notes"),
+    const notes = Array.from(toolbar?.querySelectorAll("button") ?? []).find((button) =>
+      button.textContent?.includes("Add to notes"),
     );
     act(() => notes?.click());
 

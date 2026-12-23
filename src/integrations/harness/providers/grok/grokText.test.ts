@@ -13,11 +13,7 @@ vi.mock("../../core/child", () => ({
   spawnChild: async () => undefined,
   killChild,
   unwatchChild: () => undefined,
-  watchChild: (
-    _id: string,
-    line: (value: string) => void,
-    exit: () => void,
-  ) => {
+  watchChild: (_id: string, line: (value: string) => void, exit: () => void) => {
     onLine = line;
     onExit = exit;
   },
@@ -26,8 +22,7 @@ vi.mock("../../core/child", () => ({
   },
 }));
 
-const { runGrokTextPrompt, stopGrokTextPrompt, warmupGrokText } =
-  await import("./grokText");
+const { runGrokTextPrompt, stopGrokTextPrompt, warmupGrokText } = await import("./grokText");
 
 function messages() {
   return sent.map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -106,12 +101,7 @@ it("forwards Grok text deltas without duplicating snapshots", async () => {
   await expect(result).resolves.toBe("Hello");
   expect(execChild).toHaveBeenCalledWith(
     "/fake/grok",
-    [
-      "--no-auto-update",
-      "sessions",
-      "delete",
-      "550e8400-e29b-41d4-a716-446655440000",
-    ],
+    ["--no-auto-update", "sessions", "delete", "550e8400-e29b-41d4-a716-446655440000"],
     "/repo",
     "grok",
   );
@@ -124,9 +114,7 @@ it("forwards Grok text deltas without duplicating snapshots", async () => {
   ]);
 });
 
-async function openTextSession(
-  sessionId = "550e8400-e29b-41d4-a716-446655440000",
-) {
+async function openTextSession(sessionId = "550e8400-e29b-41d4-a716-446655440000") {
   await waitFor(() => !!outbound("initialize"), "initialize");
   reply("initialize", {});
   await waitFor(() => !!outbound("session/new"), "session/new");
@@ -155,12 +143,7 @@ it("deletes only the temporary session when generation fails", async () => {
   expect(execChild).toHaveBeenCalledTimes(1);
   expect(execChild).toHaveBeenCalledWith(
     "/fake/grok",
-    [
-      "--no-auto-update",
-      "sessions",
-      "delete",
-      "550e8400-e29b-41d4-a716-446655440000",
-    ],
+    ["--no-auto-update", "sessions", "delete", "550e8400-e29b-41d4-a716-446655440000"],
     "/repo",
     "grok",
   );
@@ -179,12 +162,7 @@ it("deletes the temporary session when generation is cancelled", async () => {
   await expect(result).rejects.toThrow("By-the-way request cancelled");
   expect(execChild).toHaveBeenCalledWith(
     "/fake/grok",
-    [
-      "--no-auto-update",
-      "sessions",
-      "delete",
-      "550e8400-e29b-41d4-a716-446655440000",
-    ],
+    ["--no-auto-update", "sessions", "delete", "550e8400-e29b-41d4-a716-446655440000"],
     "/repo",
     "grok",
   );
@@ -204,12 +182,7 @@ it("cleans up warmup sessions before starting with a different model", async () 
   await openTextSession();
   expect(execChild).toHaveBeenCalledWith(
     "/fake/grok",
-    [
-      "--no-auto-update",
-      "sessions",
-      "delete",
-      "550e8400-e29b-41d4-a716-446655440001",
-    ],
+    ["--no-auto-update", "sessions", "delete", "550e8400-e29b-41d4-a716-446655440001"],
     "/repo",
     "grok",
   );
@@ -227,12 +200,7 @@ it("cleans up its session even if the provider exits before teardown", async () 
   await stopGrokTextPrompt();
   expect(execChild).toHaveBeenCalledWith(
     "/fake/grok",
-    [
-      "--no-auto-update",
-      "sessions",
-      "delete",
-      "550e8400-e29b-41d4-a716-446655440000",
-    ],
+    ["--no-auto-update", "sessions", "delete", "550e8400-e29b-41d4-a716-446655440000"],
     "/repo",
     "grok",
   );

@@ -77,9 +77,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 const commit = async (visible = true, sha = "abc", cwd = "/repo") => {
-  await act(async () =>
-    root.render(createElement(CommitDiff, { cwd, sha, visible })),
-  );
+  await act(async () => root.render(createElement(CommitDiff, { cwd, sha, visible })));
 };
 const session = async (visible = true) => {
   await act(async () =>
@@ -113,14 +111,10 @@ it("loads a commit on first activation and retains the prepared snapshot on retu
 });
 
 it("resumes a partially loaded commit without rereading completed files and retries errors", async () => {
-  native.commits.mockResolvedValue([
-    file,
-    { ...file, path: "/repo/b.ts", relative: "b.ts" },
-  ]);
+  native.commits.mockResolvedValue([file, { ...file, path: "/repo/b.ts", relative: "b.ts" }]);
   let attempts = 0;
   native.commitFile.mockImplementation(async (_cwd, _sha, path) => {
-    if (path === "b.ts" && attempts++ === 0)
-      throw new Error("temporarily unavailable");
+    if (path === "b.ts" && attempts++ === 0) throw new Error("temporarily unavailable");
     return snapshot;
   });
   await commit();
@@ -128,12 +122,8 @@ it("resumes a partially loaded commit without rereading completed files and retr
   const first = native.models[0].blocks;
   await commit(false);
   await commit();
-  expect(
-    native.commitFile.mock.calls.filter((call) => call[2] === "a.ts"),
-  ).toHaveLength(1);
-  expect(
-    native.commitFile.mock.calls.filter((call) => call[2] === "b.ts"),
-  ).toHaveLength(2);
+  expect(native.commitFile.mock.calls.filter((call) => call[2] === "a.ts")).toHaveLength(1);
+  expect(native.commitFile.mock.calls.filter((call) => call[2] === "b.ts")).toHaveLength(2);
   expect(native.models[0].blocks).toBe(first);
   expect(native.models[1].emptyMessage).toBeUndefined();
   await commit(false);

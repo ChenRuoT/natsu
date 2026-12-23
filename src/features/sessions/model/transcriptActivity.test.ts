@@ -32,11 +32,7 @@ import {
   workSummaryLine,
 } from "./transcriptActivity";
 
-function shell(
-  id: string,
-  status = "completed",
-  approval?: Block["approval"],
-): Block {
+function shell(id: string, status = "completed", approval?: Block["approval"]): Block {
   return {
     id,
     role: "tool",
@@ -138,9 +134,7 @@ describe("groupMonoChatTurns", () => {
     expect(turns.map((turn) => turn.map((block) => block.id))).toEqual([
       ["thanks", "welcome", "review", "cancelled", "tests", "tests-done"],
     ]);
-    expect(
-      monoTurnRuns(turns[0]).map((run) => run.map((block) => block.id)),
-    ).toEqual([
+    expect(monoTurnRuns(turns[0]).map((run) => run.map((block) => block.id))).toEqual([
       ["thanks", "welcome"],
       ["review", "cancelled"],
       ["tests", "tests-done"],
@@ -223,23 +217,14 @@ describe("groupMonoTurnItems", () => {
       const items = groupMonoTurnItems(blocks, { live });
       expect(
         items.flatMap((item) =>
-          item.type === "block" && item.block.role === "assistant"
-            ? [item.block.text]
-            : [],
+          item.type === "block" && item.block.role === "assistant" ? [item.block.text] : [],
         ),
-      ).toEqual([
-        "I am checking browser security.",
-        "Stopping the background review now.",
-      ]);
+      ).toEqual(["I am checking browser security.", "Stopping the background review now."]);
     }
   });
 
   it("keeps live narration compact until the turn settles", () => {
-    const blocks = [
-      note("intro", "Checking."),
-      shell("first"),
-      note("reply", "The result."),
-    ];
+    const blocks = [note("intro", "Checking."), shell("first"), note("reply", "The result.")];
     expect(groupMonoTurnItems(blocks, { live: true })).toMatchObject([
       {
         type: "activity",
@@ -266,12 +251,7 @@ describe("groupMonoTurnItems", () => {
       { type: "block", block: { id: "user" } },
       {
         type: "activity",
-        blocks: [
-          { id: "intro" },
-          { id: "first" },
-          { id: "progress" },
-          { id: "second" },
-        ],
+        blocks: [{ id: "intro" }, { id: "first" }, { id: "progress" }, { id: "second" }],
       },
       { type: "block", block: { id: "answer" } },
       { type: "block", block: { id: "answer-more" } },
@@ -296,25 +276,14 @@ describe("groupMonoTurnItems", () => {
   });
 
   it("absorbs the latest narration when more tools arrive", () => {
-    const blocks = [
-      note("intro", "Checking."),
-      shell("first"),
-      note("progress", "Checking more."),
-    ];
+    const blocks = [note("intro", "Checking."), shell("first"), note("progress", "Checking more.")];
     expect(groupMonoTurnItems(blocks).at(-1)).toMatchObject({
       type: "block",
       block: { id: "progress" },
     });
-    expect(
-      groupMonoTurnItems([...blocks, shell("second", "in_progress")]).at(-1),
-    ).toMatchObject({
+    expect(groupMonoTurnItems([...blocks, shell("second", "in_progress")]).at(-1)).toMatchObject({
       type: "activity",
-      blocks: [
-        { id: "intro" },
-        { id: "first" },
-        { id: "progress" },
-        { id: "second" },
-      ],
+      blocks: [{ id: "intro" }, { id: "first" }, { id: "progress" }, { id: "second" }],
     });
   });
 
@@ -370,9 +339,9 @@ describe("groupMonoTurnItems", () => {
     expect(groupMonoTurnItems([note("answer", "Hello.")])).toMatchObject([
       { type: "block", block: { id: "answer" } },
     ]);
-    expect(
-      groupMonoTurnItems([note("answer", "Hello.")], { live: true }),
-    ).toMatchObject([{ type: "activity", blocks: [{ id: "answer" }] }]);
+    expect(groupMonoTurnItems([note("answer", "Hello.")], { live: true })).toMatchObject([
+      { type: "activity", blocks: [{ id: "answer" }] },
+    ]);
   });
 
   it("keeps a final answer visible when a status ping arrives after it", () => {
@@ -415,11 +384,7 @@ describe("groupMonoTurnItems", () => {
 
 describe("groupTurnItems", () => {
   it("keeps consecutive shell calls in one activity stack", () => {
-    const items = groupTurnItems([
-      shell("a"),
-      shell("b"),
-      shell("c", "pending"),
-    ]);
+    const items = groupTurnItems([shell("a"), shell("b"), shell("c", "pending")]);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       type: "activity",
@@ -535,11 +500,7 @@ describe("groupTurnItems", () => {
       { id: "a1", role: "assistant", text: "Half" },
       { id: "a2", role: "assistant", text: "Done", streaming: true },
     ]);
-    expect(items.map((item) => item.type)).toEqual([
-      "activity",
-      "block",
-      "block",
-    ]);
+    expect(items.map((item) => item.type)).toEqual(["activity", "block", "block"]);
   });
 
   it("keeps prose standalone when the turn ends on a tool call", () => {
@@ -723,9 +684,9 @@ describe("joinedTurnStart", () => {
       { id: "s2", role: "user", text: "and this", sentAt: 6_000 },
       { id: "a2", role: "assistant", text: "on it" },
     ]);
-    expect(
-      turns.map((turn) => joinedTurnStart(turns, turns.indexOf(turn))),
-    ).toEqual([1_000, 1_000, 1_000]);
+    expect(turns.map((turn) => joinedTurnStart(turns, turns.indexOf(turn)))).toEqual([
+      1_000, 1_000, 1_000,
+    ]);
   });
 
   it("does not reach across a handoff or into a turn without a start", () => {
@@ -798,11 +759,7 @@ describe("buildActivityPhases", () => {
       kind: "research",
       headline: { id: "n1" },
     });
-    expect(phases[0].steps.map((block) => block.id)).toEqual([
-      "s1",
-      "r1",
-      "r2",
-    ]);
+    expect(phases[0].steps.map((block) => block.id)).toEqual(["s1", "r1", "r2"]);
     expect(phases[1]).toMatchObject({ kind: "edit", headline: { id: "n2" } });
     expect(phases[1].steps.map((block) => block.id)).toEqual(["e1", "e2"]);
   });
@@ -817,13 +774,7 @@ describe("buildActivityPhases", () => {
     ]);
     expect(phases).toHaveLength(1);
     expect(phases[0].kind).toBe("edit");
-    expect(phases[0].steps.map((block) => block.id)).toEqual([
-      "r1",
-      "r2",
-      "e1",
-      "e2",
-      "c1",
-    ]);
+    expect(phases[0].steps.map((block) => block.id)).toEqual(["r1", "r2", "e1", "e2", "c1"]);
   });
 
   it("folds a lone uninvited call into the group before it", () => {
@@ -834,29 +785,17 @@ describe("buildActivityPhases", () => {
     ]);
     expect(phases).toHaveLength(1);
     expect(phases[0].kind).toBe("edit");
-    expect(phases[0].steps.map((block) => block.id)).toEqual([
-      "e1",
-      "r1",
-      "e2",
-    ]);
+    expect(phases[0].steps.map((block) => block.id)).toEqual(["e1", "r1", "e2"]);
   });
 
   it("keeps a group the agent announced out of that fold", () => {
-    const phases = buildActivityPhases([
-      read("r1"),
-      note("n1", "Now the edit."),
-      edit("e1"),
-    ]);
+    const phases = buildActivityPhases([read("r1"), note("n1", "Now the edit."), edit("e1")]);
     expect(phases).toHaveLength(2);
     expect(phases[1]).toMatchObject({ kind: "edit", headline: { id: "n1" } });
   });
 
   it("keeps a second paragraph as a step rather than a group of its own", () => {
-    const phases = buildActivityPhases([
-      note("n1", "First."),
-      note("n2", "Second."),
-      read("r1"),
-    ]);
+    const phases = buildActivityPhases([note("n1", "First."), note("n2", "Second."), read("r1")]);
     expect(phases).toHaveLength(1);
     expect(phases[0]).toMatchObject({
       kind: "research",
@@ -873,20 +812,10 @@ describe("buildActivityPhases", () => {
   });
 
   it("keeps reasoning inside the group instead of titling it", () => {
-    const phases = buildActivityPhases([
-      thought("t1"),
-      search("s1"),
-      thought("t2"),
-      search("s2"),
-    ]);
+    const phases = buildActivityPhases([thought("t1"), search("s1"), thought("t2"), search("s2")]);
     expect(phases).toHaveLength(1);
     expect(phases[0]).toMatchObject({ kind: "research", headline: undefined });
-    expect(phases[0].steps.map((block) => block.id)).toEqual([
-      "t1",
-      "s1",
-      "t2",
-      "s2",
-    ]);
+    expect(phases[0].steps.map((block) => block.id)).toEqual(["t1", "s1", "t2", "s2"]);
   });
 
   it("keeps a thought between two kinds of work inside the group", () => {
@@ -898,13 +827,7 @@ describe("buildActivityPhases", () => {
       edit("e2", "b.ts"),
     ]);
     expect(phases).toHaveLength(1);
-    expect(phases[0].steps.map((block) => block.id)).toEqual([
-      "r1",
-      "r2",
-      "t1",
-      "e1",
-      "e2",
-    ]);
+    expect(phases[0].steps.map((block) => block.id)).toEqual(["r1", "r2", "t1", "e1", "e2"]);
   });
 
   it("lets the agent's own words title a group that opened on a thought", () => {
@@ -929,10 +852,7 @@ describe("activityPhaseTitle", () => {
 
   it("uses the agent's own line when it wrote one", () => {
     expect(
-      title([
-        note("n1", "**Found it** — the tokens live in `globals.css`."),
-        read("r1"),
-      ]),
+      title([note("n1", "**Found it** — the tokens live in `globals.css`."), read("r1")]),
     ).toBe("Found it — the tokens live in globals.css.");
   });
 
@@ -942,18 +862,12 @@ describe("activityPhaseTitle", () => {
   });
 
   it("says what the calls add up to, in the tense of the moment", () => {
-    expect(title([read("r1", "a.ts"), read("r2", "b.ts")], true)).toBe(
-      "Reading 2 files",
-    );
-    expect(title([read("r1", "a.ts"), read("r2", "b.ts")])).toBe(
-      "Read 2 files",
-    );
+    expect(title([read("r1", "a.ts"), read("r2", "b.ts")], true)).toBe("Reading 2 files");
+    expect(title([read("r1", "a.ts"), read("r2", "b.ts")])).toBe("Read 2 files");
     expect(title([read("r1", "src/index.css")])).toBe("Read index.css");
     expect(title([search("s1"), search("s2")])).toBe("Searched the project");
     expect(title([search("s1"), read("r1")])).toBe("Explored the project");
-    expect(title([edit("e1", "a.ts"), edit("e2", "b.ts")])).toBe(
-      "Edited 2 files",
-    );
+    expect(title([edit("e1", "a.ts"), edit("e2", "b.ts")])).toBe("Edited 2 files");
     expect(title([shell("a"), shell("b")])).toBe("Ran 2 commands");
     expect(title([shell("a")], true)).toBe("Running a command");
   });
@@ -986,19 +900,16 @@ describe("activityPhaseTitle", () => {
           `/bin/zsh -lc "sed -n '1,120p' src/lib/paths.ts
 sed -n '330,430p' src/lib/harness/codexProtocol.test.ts"`,
         ),
-        storedCodexTool(
-          "r2",
-          `/bin/zsh -lc "nl -ba src/lib/harness/apply.ts | sed -n '520,620p'"`,
-        ),
+        storedCodexTool("r2", `/bin/zsh -lc "nl -ba src/lib/harness/apply.ts | sed -n '520,620p'"`),
         storedCodexTool("run", "/bin/zsh -lc 'npm test'"),
       ]),
     ).toBe("Read 2 files · Ran a command");
   });
 
   it("puts only the call in flight in the present tense", () => {
-    expect(
-      title([edit("e1", "a.ts"), edit("e2", "b.ts"), shell("c1")], true),
-    ).toBe("Edited 2 files · Running a command");
+    expect(title([edit("e1", "a.ts"), edit("e2", "b.ts"), shell("c1")], true)).toBe(
+      "Edited 2 files · Running a command",
+    );
   });
 
   it("still names the shapes of work on their own", () => {
@@ -1033,30 +944,22 @@ describe("running subagents", () => {
   it("counts a subagent in the group it ran in", () => {
     const phases = buildActivityPhases([read("r1"), agent("ag")]);
     expect(phases).toHaveLength(1);
-    expect(activityPhaseTitle(phases[0], true)).toBe(
-      "Read App.tsx · Running a subagent",
-    );
+    expect(activityPhaseTitle(phases[0], true)).toBe("Read App.tsx · Running a subagent");
   });
 
   it("surfaces failed subagents in activity summaries", () => {
-    expect(subagentFailureSummary([agent("one", "failed")])).toBe(
+    expect(subagentFailureSummary([agent("one", "failed")])).toBe("Subagent failed");
+    expect(subagentFailureSummary([agent("one", "failed"), agent("two", "error")])).toBe(
+      "2 subagents failed",
+    );
+    expect(activityPhaseTitle(buildActivityPhases([agent("one", "failed")])[0])).toBe(
       "Subagent failed",
     );
-    expect(
-      subagentFailureSummary([agent("one", "failed"), agent("two", "error")]),
-    ).toBe("2 subagents failed");
-    expect(
-      activityPhaseTitle(buildActivityPhases([agent("one", "failed")])[0]),
-    ).toBe("Subagent failed");
   });
 });
 
 describe("the subagent stack", () => {
-  const agent = (
-    id: string,
-    name = "Correctness review",
-    status = "in_progress",
-  ): Block => ({
+  const agent = (id: string, name = "Correctness review", status = "in_progress"): Block => ({
     id,
     role: "tool",
     text: name,
@@ -1071,11 +974,7 @@ describe("the subagent stack", () => {
       shell("s1"),
     ]);
 
-    expect(items.map((item) => item.type)).toEqual([
-      "block",
-      "subagents",
-      "activity",
-    ]);
+    expect(items.map((item) => item.type)).toEqual(["block", "subagents", "activity"]);
     const stack = items[1];
     expect(stack.type === "subagents" && stack.blocks).toHaveLength(2);
   });
@@ -1087,11 +986,7 @@ describe("the subagent stack", () => {
       agent("a2", "Quality review"),
     ]);
 
-    expect(items.map((item) => item.type)).toEqual([
-      "subagents",
-      "block",
-      "subagents",
-    ]);
+    expect(items.map((item) => item.type)).toEqual(["subagents", "block", "subagents"]);
   });
 
   it("folds across a stack, so the turn's status line stays at the top", () => {
@@ -1114,10 +1009,7 @@ describe("the subagent stack", () => {
     ]);
     // The stack keeps its own rows, so it is not part of what the fold
     // collapses or summarises.
-    expect(foldedBlocks(items, fold!).map((block) => block.id)).toEqual([
-      "lead",
-      "s1",
-    ]);
+    expect(foldedBlocks(items, fold!).map((block) => block.id)).toEqual(["lead", "s1"]);
   });
 
   it("shortens a run named with its whole brief, keeping the brief intact", () => {
@@ -1134,9 +1026,7 @@ describe("the subagent stack", () => {
   });
 
   it("names a run from its description, without the tool's own prefix", () => {
-    expect(subagentName(agent("a1", "Task: Correctness review"))).toBe(
-      "Correctness review",
-    );
+    expect(subagentName(agent("a1", "Task: Correctness review"))).toBe("Correctness review");
     expect(
       subagentName({
         ...agent("a1", "Explore"),
@@ -1158,10 +1048,7 @@ describe("the settled work trail", () => {
 
   it("keeps a status row inside the surrounding work, live or settled", () => {
     for (const options of [undefined, { settled: false }, { settled: true }]) {
-      const items = groupTurnItems(
-        [shell("a"), status("st"), shell("b")],
-        options,
-      );
+      const items = groupTurnItems([shell("a"), status("st"), shell("b")], options);
       expect(items).toHaveLength(1);
       expect(items[0]).toMatchObject({
         type: "activity",
@@ -1196,9 +1083,7 @@ describe("the settled work trail", () => {
     expect(items).toHaveLength(1);
     if (items[0]?.type !== "activity") throw new Error("expected activity");
     expect(items[0].blocks.map((block) => block.id)).toEqual(["a", "ag", "b"]);
-    expect(workSummaryLine(items[0].blocks)).toBe(
-      "Ran 2 commands · Ran a subagent",
-    );
+    expect(workSummaryLine(items[0].blocks)).toBe("Ran 2 commands · Ran a subagent");
   });
 
   it("keeps a failed run on its own row once settled, outside the fold", () => {
@@ -1230,11 +1115,7 @@ describe("the settled work trail", () => {
     // stays one click away, exactly as it was while live.
     const fold = foldableWork(items)!;
     expect(fold).toEqual({ start: 1, end: 3 });
-    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual([
-      "t1",
-      "ag",
-      "t2",
-    ]);
+    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual(["t1", "ag", "t2"]);
   });
 
   it("spans the whole trail once settled, status rows and notes included", () => {
@@ -1254,14 +1135,7 @@ describe("the settled work trail", () => {
     const fold = foldableWork(items);
     expect(fold).toEqual({ start: 1, end: 1 });
     const folded = foldedBlocks(items, fold!);
-    expect(folded.map((block) => block.id)).toEqual([
-      "t1",
-      "st",
-      "t2",
-      "i1",
-      "i2",
-      "t3",
-    ]);
+    expect(folded.map((block) => block.id)).toEqual(["t1", "st", "t2", "i1", "i2", "t3"]);
     const summary = workSummaryLine(folded);
     expect(summary).toBe("Ran 3 commands · 2 notes");
     expect(summary).not.toContain("Advisor reviewed");
@@ -1278,12 +1152,7 @@ describe("the settled work trail", () => {
       ],
       { settled: true },
     );
-    expect(items.map((item) => item.type)).toEqual([
-      "block",
-      "activity",
-      "block",
-      "activity",
-    ]);
+    expect(items.map((item) => item.type)).toEqual(["block", "activity", "block", "activity"]);
     // The fold covers the work the answer answered for; the answer itself and
     // the notes after it stay out.
     expect(foldableWork(items)).toEqual({ start: 1, end: 1 });
@@ -1323,11 +1192,7 @@ describe("the settled work trail", () => {
       { settled: true },
     );
     const fold = foldableWork(items)!;
-    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual([
-      "t1",
-      "note",
-      "t2",
-    ]);
+    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual(["t1", "note", "t2"]);
     expect(items.slice(fold.end + 1).map((item) => item.type)).toEqual([
       "block",
       "activity",
@@ -1350,9 +1215,7 @@ describe("the settled work trail", () => {
       { settled: true },
     );
     const fold = foldableWork(items)!;
-    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual([
-      "before",
-    ]);
+    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual(["before"]);
     expect(items.slice(fold.end + 1).map((item) => item.type)).toEqual([
       "block",
       "activity",
@@ -1375,22 +1238,13 @@ describe("the settled work trail", () => {
     const items = groupTurnItems(turn, { settled: true });
     const fold = foldableWork(items)!;
     expect(fold).toEqual({ start: 1, end: 3 });
-    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual([
-      "t1",
-      "mid",
-      "i1",
-      "t2",
-    ]);
+    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual(["t1", "mid", "i1", "t2"]);
   });
 
   it("never counts a status row as running work", () => {
     expect(activityStillRunning([status("st")])).toBe(false);
     expect(
-      activityStillRunning([
-        shell("done"),
-        status("st"),
-        status("st2", "Working on it"),
-      ]),
+      activityStillRunning([shell("done"), status("st"), status("st2", "Working on it")]),
     ).toBe(false);
   });
 
@@ -1408,17 +1262,14 @@ describe("the settled work trail", () => {
     ];
     for (const options of [undefined, { settled: false }, { settled: true }]) {
       const items = groupTurnItems(turn, options);
-      expect(items.map((item) => item.type)).toEqual([
+      expect(items.map((item) => item.type)).toEqual(["block", "activity", "block", "block"]);
+      expect(items[2]).toMatchObject({ type: "block", block: { id: "e1" } });
+      // And on the bare sequence — user, done call, error — all the same.
+      expect(groupTurnItems(turn.slice(0, 3), options).map((item) => item.type)).toEqual([
         "block",
         "activity",
         "block",
-        "block",
       ]);
-      expect(items[2]).toMatchObject({ type: "block", block: { id: "e1" } });
-      // And on the bare sequence — user, done call, error — all the same.
-      expect(
-        groupTurnItems(turn.slice(0, 3), options).map((item) => item.type),
-      ).toEqual(["block", "activity", "block"]);
     }
     // And the fold the answer puts away stops short of the error's row.
     const items = groupTurnItems(turn, { settled: true });
@@ -1428,18 +1279,10 @@ describe("the settled work trail", () => {
 
   it("keeps a persisted interrupt outside the trail even without the tag", () => {
     const items = groupTurnItems(
-      [
-        shell("a"),
-        { id: "int", role: "system", text: INTERRUPT_MESSAGE },
-        shell("b"),
-      ],
+      [shell("a"), { id: "int", role: "system", text: INTERRUPT_MESSAGE }, shell("b")],
       { settled: true },
     );
-    expect(items.map((item) => item.type)).toEqual([
-      "activity",
-      "block",
-      "activity",
-    ]);
+    expect(items.map((item) => item.type)).toEqual(["activity", "block", "activity"]);
   });
 
   it("labels a group that only reported status", () => {
@@ -1466,11 +1309,7 @@ describe("foldableWork", () => {
     ]);
     const fold = foldableWork(turn);
     expect(fold).toEqual({ start: 1, end: 3 });
-    expect(foldedBlocks(turn, fold!).map((block) => block.id)).toEqual([
-      "c1",
-      "n1",
-      "c2",
-    ]);
+    expect(foldedBlocks(turn, fold!).map((block) => block.id)).toEqual(["c1", "n1", "c2"]);
   });
 
   it("leaves work the agent has not answered for alone", () => {
@@ -1525,9 +1364,7 @@ describe("foldableWork", () => {
     const fold = foldableWork(turn)!;
 
     expect(fold).toEqual({ start: 3, end: 3 });
-    expect(foldedBlocks(turn, fold).map((block) => block.id)).toEqual([
-      "after",
-    ]);
+    expect(foldedBlocks(turn, fold).map((block) => block.id)).toEqual(["after"]);
   });
 
   it("leaves an approval attached to earlier work outside the fold", () => {
@@ -1546,10 +1383,7 @@ describe("foldableWork", () => {
       note("n2", "That check passed."),
     ]);
     const fold = foldableWork(turn)!;
-    expect(foldedBlocks(turn, fold).map((block) => block.id)).toEqual([
-      "n1",
-      "finished",
-    ]);
+    expect(foldedBlocks(turn, fold).map((block) => block.id)).toEqual(["n1", "finished"]);
   });
 
   it("folds work normally once its approval has been resolved", () => {
@@ -1564,9 +1398,7 @@ describe("foldableWork", () => {
     const turn = items([{ id: "u", role: "user", text: "go" }, shell("c1")]);
     expect(foldableWork(turn)).toBeUndefined();
     expect(firstFoldableIndex(turn)).toBe(1);
-    expect(
-      firstFoldableIndex(items([{ id: "u", role: "user", text: "go" }])),
-    ).toBe(-1);
+    expect(firstFoldableIndex(items([{ id: "u", role: "user", text: "go" }]))).toBe(-1);
   });
 
   it("has nothing to fold in a turn that only answered", () => {
@@ -1594,11 +1426,9 @@ describe("lastActivityIndex", () => {
   });
 
   it("returns -1 for a turn that ran no tools", () => {
-    expect(
-      lastActivityIndex(
-        groupTurnItems([{ id: "a", role: "assistant", text: "Hi." }]),
-      ),
-    ).toBe(-1);
+    expect(lastActivityIndex(groupTurnItems([{ id: "a", role: "assistant", text: "Hi." }]))).toBe(
+      -1,
+    );
   });
 });
 
@@ -1700,21 +1530,13 @@ describe("resolveToolCallDisplay", () => {
       path: "/Users/dev/project/src/App.tsx",
       fileName: "App.tsx",
     };
-    const result = resolveToolCallDisplay(
-      "Read",
-      preview,
-      "/Users/dev/project",
-    );
+    const result = resolveToolCallDisplay("Read", preview, "/Users/dev/project");
     expect(result.target).toBe("src/App.tsx");
     expect(result.filePath).toBe("/Users/dev/project/src/App.tsx");
   });
 
   it("falls back to the raw label when there is no recognisable action", () => {
-    const result = resolveToolCallDisplay(
-      "Thinking",
-      undefined,
-      "/Users/dev/project",
-    );
+    const result = resolveToolCallDisplay("Thinking", undefined, "/Users/dev/project");
     expect(result.action).toBeUndefined();
     expect(result.target).toBeUndefined();
   });
@@ -1752,11 +1574,7 @@ describe("resolveToolCallDisplay", () => {
       path: "/Users/dev/project/src/App.tsx",
       fileName: "App.tsx",
     };
-    const result = resolveToolCallDisplay(
-      "Write",
-      preview,
-      "/Users/dev/project",
-    );
+    const result = resolveToolCallDisplay("Write", preview, "/Users/dev/project");
     expect(result.previewMatchesFile).toBe(true);
   });
 
@@ -1841,10 +1659,7 @@ describe("nestedScrollAbsorbsWheel", () => {
 
   it("lets the parent handle the wheel when the list does not overflow", () => {
     expect(
-      nestedScrollAbsorbsWheel(
-        { scrollTop: 0, scrollHeight: 80, clientHeight: 80 },
-        -20,
-      ),
+      nestedScrollAbsorbsWheel({ scrollTop: 0, scrollHeight: 80, clientHeight: 80 }, -20),
     ).toBe(false);
   });
 
@@ -1854,28 +1669,20 @@ describe("nestedScrollAbsorbsWheel", () => {
   });
 
   it("releases the wheel at the edges so the transcript can take over", () => {
-    expect(
-      nestedScrollAbsorbsWheel({ ...overflowing, scrollTop: 0 }, -20),
-    ).toBe(false);
-    expect(
-      nestedScrollAbsorbsWheel({ ...overflowing, scrollTop: 120 }, 20),
-    ).toBe(false);
+    expect(nestedScrollAbsorbsWheel({ ...overflowing, scrollTop: 0 }, -20)).toBe(false);
+    expect(nestedScrollAbsorbsWheel({ ...overflowing, scrollTop: 120 }, 20)).toBe(false);
   });
 });
 
 describe("proseSummary", () => {
   it("reduces a paragraph to one plain line", () => {
-    expect(
-      proseSummary(
-        "**Full checks pass** — `cargo fmt` and 134 tests.\n\nBumping:",
-      ),
-    ).toBe("Full checks pass — cargo fmt and 134 tests.");
+    expect(proseSummary("**Full checks pass** — `cargo fmt` and 134 tests.\n\nBumping:")).toBe(
+      "Full checks pass — cargo fmt and 134 tests.",
+    );
   });
 
   it("skips fenced code and list markers", () => {
-    expect(
-      proseSummary("```ts\nconst a = 1;\n```\n\n- Ran [checks](x.md)"),
-    ).toBe("Ran checks");
+    expect(proseSummary("```ts\nconst a = 1;\n```\n\n- Ran [checks](x.md)")).toBe("Ran checks");
   });
 });
 

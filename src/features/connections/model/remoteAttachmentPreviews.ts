@@ -9,11 +9,7 @@ export async function withRemoteAttachmentPreviews(
   machineId: string,
   snapshot: HostSession,
   known: HostSession | undefined,
-  read: (params: {
-    sessionId: string;
-    id: string;
-    offset: number;
-  }) => Promise<Chunk>,
+  read: (params: { sessionId: string; id: string; offset: number }) => Promise<Chunk>,
 ): Promise<HostSession> {
   const previous = new Map(
     (known?.session.id === snapshot.session.id ? known.session.blocks : [])
@@ -26,21 +22,12 @@ export async function withRemoteAttachmentPreviews(
       if (!block.attachments?.length) return block;
       const attachments = await Promise.all(
         block.attachments.map(async (file) => {
-          if (
-            file.kind !== "image" ||
-            file.data ||
-            file.previewUrl ||
-            file.size > 20 * 1024 * 1024
-          )
+          if (file.kind !== "image" || file.data || file.previewUrl || file.size > 20 * 1024 * 1024)
             return file;
           try {
             let data = previous.get(file.id)?.data;
             if (data === undefined) {
-              const key = JSON.stringify([
-                machineId,
-                snapshot.session.id,
-                file.id,
-              ]);
+              const key = JSON.stringify([machineId, snapshot.session.id, file.id]);
               let download = downloads.get(key);
               if (!download) {
                 download = (async () => {
@@ -57,8 +44,7 @@ export async function withRemoteAttachmentPreviews(
                       chunk.offset <= offset ||
                       chunk.offset > file.size ||
                       atob(chunk.data).length !== chunk.offset - offset ||
-                      (chunk.offset < file.size &&
-                        (chunk.offset - offset) % 3 !== 0)
+                      (chunk.offset < file.size && (chunk.offset - offset) % 3 !== 0)
                     )
                       throw new Error("Invalid image transfer");
                     pieces.push(chunk.data);
@@ -77,15 +63,10 @@ export async function withRemoteAttachmentPreviews(
           }
         }),
       );
-      if (
-        attachments.every((file, index) => file === block.attachments![index])
-      )
-        return block;
+      if (attachments.every((file, index) => file === block.attachments![index])) return block;
       changed = true;
       return { ...block, attachments };
     }),
   );
-  return changed
-    ? { ...snapshot, session: { ...snapshot.session, blocks } }
-    : snapshot;
+  return changed ? { ...snapshot, session: { ...snapshot.session, blocks } } : snapshot;
 }

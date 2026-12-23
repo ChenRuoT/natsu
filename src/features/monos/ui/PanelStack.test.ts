@@ -23,6 +23,7 @@ const render = (keys: string[]) =>
     root.render(
       createElement(PanelStack, {
         pages: keys.map((key) => ({ key, node: createElement("p", null, key) })),
+        // biome-ignore lint/correctness/noChildrenProp: createElement in .ts test requires children in props
         children: createElement("p", null, "panel"),
       }),
     ),

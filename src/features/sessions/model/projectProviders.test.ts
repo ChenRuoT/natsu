@@ -74,9 +74,7 @@ describe("project provider settings", () => {
     setProjectProviderHidden("/repo/a", "codex", true);
     rebaseProjectProviders("/repo/a", "/repo/renamed");
     expect(loadProjectProviderSettings("/repo/a")).toEqual({});
-    expect(loadProjectProviderSettings("/repo/renamed").hidden).toEqual([
-      "codex",
-    ]);
+    expect(loadProjectProviderSettings("/repo/renamed").hidden).toEqual(["codex"]);
   });
 
   it("ignores malformed storage", () => {

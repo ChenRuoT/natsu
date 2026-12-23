@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { submitWithSettlement } from "../../../app/model/managedSubmission";
-import {
-  canDispatchQueuedHead,
-  canSteerQueuedHead,
-} from "../../sessions/model/messageQueue";
+import { canDispatchQueuedHead, canSteerQueuedHead } from "../../sessions/model/messageQueue";
 import { newSession, type Session } from "../../sessions/model/session";
 import {
   enqueueMonoSessionCompletion,
@@ -12,10 +9,7 @@ import {
 } from "./monoSessionCompletion";
 
 const origin = { monoId: "mono", turn: 1 };
-function result(
-  id: string,
-  status: "completed" | "failed" | "cancelled" = "completed",
-) {
+function result(id: string, status: "completed" | "failed" | "cancelled" = "completed") {
   return monoSessionCompletionResult({
     requestId: id,
     sessionId: id,
@@ -51,12 +45,13 @@ describe("Mono completion batches", () => {
       status: "completed",
     });
     const payload = JSON.parse(message.text.split("\n\n")[1]);
-    expect(
-      payload.sessions.map((entry: { sessionId: string }) => entry.sessionId),
-    ).toEqual(["a", "b", "c"]);
+    expect(payload.sessions.map((entry: { sessionId: string }) => entry.sessionId)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
     expect(message.text).toContain("one consolidated update");
-    for (const id of ["a", "b", "c"])
-      expect(message.text).toContain(`Result ${id}`);
+    for (const id of ["a", "b", "c"]) expect(message.text).toContain(`Result ${id}`);
     a(result("a"));
     b(result("b"));
     batches.closeInactive(() => false);
@@ -104,10 +99,7 @@ describe("Mono completion batches", () => {
     batches.closeInactive(() => false);
     later(result("later"));
     other(result("other"));
-    expect(ready.mock.calls.map(([monoId]) => monoId)).toEqual([
-      "mono",
-      "another",
-    ]);
+    expect(ready.mock.calls.map(([monoId]) => monoId)).toEqual(["mono", "another"]);
     slow(result("slow"));
     expect(ready).toHaveBeenCalledTimes(2);
   });
@@ -117,9 +109,7 @@ describe("Mono completion batches", () => {
       ...newSession("codex", "/code/project"),
       busy: true,
       turnReady: true,
-      queuedMessages: [
-        { id: "chat", text: "Another question", attachments: [] },
-      ],
+      queuedMessages: [{ id: "chat", text: "Another question", attachments: [] }],
     };
     const batches = new MonoSessionCompletionBatches((_, message) => {
       mono = enqueueMonoSessionCompletion(mono, message);
@@ -156,9 +146,7 @@ describe("Mono completion batches", () => {
         status: "completed",
       },
     });
-    expect(ready.mock.calls[0][1].monoSessionCompletion).not.toHaveProperty(
-      "sessionCount",
-    );
+    expect(ready.mock.calls[0][1].monoSessionCompletion).not.toHaveProperty("sessionCount");
   });
 
   it("waits for a retry of a rejected launch and ignores its old settlement callback", () => {
@@ -172,9 +160,7 @@ describe("Mono completion batches", () => {
     expect(ready).not.toHaveBeenCalled();
     retry(result("worker"));
     expect(ready).toHaveBeenCalledOnce();
-    expect(ready.mock.calls[0][1].monoSessionCompletion.status).toBe(
-      "completed",
-    );
+    expect(ready.mock.calls[0][1].monoSessionCompletion.status).toBe("completed");
   });
 
   it("dismisses the calling Mono's pending cancellation without losing other session results", () => {
@@ -200,43 +186,26 @@ describe("Mono completion batches", () => {
     const ready = vi.fn();
     const batches = new MonoSessionCompletionBatches(ready);
     const cancelled = batches.watch(origin, "request", "worker");
-    const other = batches.watch(
-      { monoId: "another", turn: 1 },
-      "other",
-      "worker",
-    );
+    const other = batches.watch({ monoId: "another", turn: 1 }, "other", "worker");
     batches.closeInactive(() => false);
     batches.dismissSession(origin.monoId, "worker");
     cancelled(result("worker", "cancelled"));
     other(result("worker", "cancelled"));
     expect(ready.mock.calls.map(([monoId]) => monoId)).toEqual(["another"]);
 
-    const followUp = batches.watch(
-      { ...origin, turn: 2 },
-      "follow-up",
-      "worker",
-    );
+    const followUp = batches.watch({ ...origin, turn: 2 }, "follow-up", "worker");
     batches.closeInactive(() => false);
     cancelled(result("worker", "cancelled"));
     expect(ready).toHaveBeenCalledOnce();
     followUp(result("worker"));
-    expect(ready.mock.calls.map(([monoId]) => monoId)).toEqual([
-      "another",
-      "mono",
-    ]);
-    expect(ready.mock.calls[1][1].monoSessionCompletion.status).toBe(
-      "completed",
-    );
+    expect(ready.mock.calls.map(([monoId]) => monoId)).toEqual(["another", "mono"]);
+    expect(ready.mock.calls[1][1].monoSessionCompletion.status).toBe("completed");
   });
 
   it("does not repeat a rejected launch after the successfully launched session is archived", async () => {
     const ready = vi.fn();
     const batches = new MonoSessionCompletionBatches(ready);
-    const rejected = batches.watch(
-      origin,
-      "rejected-request",
-      "failed-session",
-    );
+    const rejected = batches.watch(origin, "rejected-request", "failed-session");
     const accepted = await submitWithSettlement({
       submit: () => false,
       onSettled: (outcome) =>
@@ -333,9 +302,7 @@ describe("Mono completion batches", () => {
     expect(ready).not.toHaveBeenCalled();
     rejected.discard();
     expect(ready).toHaveBeenCalledOnce();
-    expect(ready.mock.calls[0][1].monoSessionCompletion.sessionId).toBe(
-      "accepted",
-    );
+    expect(ready.mock.calls[0][1].monoSessionCompletion.sessionId).toBe("accepted");
     expect(ready.mock.calls[0][1].text).not.toContain('"sessionId":"rejected"');
   });
 
@@ -351,9 +318,7 @@ describe("Mono completion batches", () => {
     expect(ready).not.toHaveBeenCalled();
     retry(result("worker"));
     expect(ready).toHaveBeenCalledOnce();
-    expect(ready.mock.calls[0][1].monoSessionCompletion.status).toBe(
-      "completed",
-    );
+    expect(ready.mock.calls[0][1].monoSessionCompletion.status).toBe("completed");
   });
 
   it.each([false, true])(
@@ -364,13 +329,11 @@ describe("Mono completion batches", () => {
         resume = resolve;
       });
       const delivered = vi.fn();
-      const batches = new MonoSessionCompletionBatches(
-        async (_, _message, current) => {
-          await waiting;
-          const message = current();
-          if (message) delivered(message);
-        },
-      );
+      const batches = new MonoSessionCompletionBatches(async (_, _message, current) => {
+        await waiting;
+        const message = current();
+        if (message) delivered(message);
+      });
       batches.watch(origin, "request", "worker")(result("worker", "cancelled"));
       if (retainOther) batches.watch(origin, "other", "other")(result("other"));
       batches.closeInactive(() => false);
@@ -384,9 +347,7 @@ describe("Mono completion batches", () => {
           title: "Agent session",
           status: "completed",
         });
-        expect(delivered.mock.calls[0][0].text).not.toContain(
-          '"sessionId":"worker"',
-        );
+        expect(delivered.mock.calls[0][0].text).not.toContain('"sessionId":"worker"');
       } else {
         expect(delivered).not.toHaveBeenCalled();
       }
@@ -411,11 +372,7 @@ describe("Mono completion batches", () => {
     const message = ready.mock.calls[0][1];
     const payload = JSON.parse(message.text.split("\n\n")[1]);
     expect(payload.sessions).toHaveLength(40);
-    expect(
-      payload.sessions.every(
-        (entry: { truncated: boolean }) => entry.truncated,
-      ),
-    ).toBe(true);
+    expect(payload.sessions.every((entry: { truncated: boolean }) => entry.truncated)).toBe(true);
     expect(message.text.length).toBeLessThan(60_000);
   });
 });

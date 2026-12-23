@@ -8,11 +8,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { isLocalProject } from "../../projects/model/recents";
-import {
-  isValidSkillName,
-  slugSkillName,
-  type Skill,
-} from "../model/skills";
+import { isValidSkillName, slugSkillName, type Skill } from "../model/skills";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { useT, type TFunction } from "../../../shared/i18n/i18n";
 import { commandDescription } from "../model/builtinText";
@@ -146,9 +142,7 @@ function SkillList({
   if (skills.length === 0) {
     return (
       <p className="px-3 py-2.5 text-[12px] text-content/50">
-        {query.trim()
-          ? t("skills.skillPicker.noMatches")
-          : t("skills.skillPicker.noCommands")}
+        {query.trim() ? t("skills.skillPicker.noMatches") : t("skills.skillPicker.noCommands")}
       </p>
     );
   }
@@ -175,14 +169,10 @@ function SkillList({
             onClick={() => onPick(skill)}
             className={`flex w-full rounded-md px-2 text-left ${
               compact ? "h-8 items-center" : "flex-col gap-0.5 py-1.5"
-            } ${
-              highlighted ? "bg-content/10 text-content" : "text-content"
-            }`}
+            } ${highlighted ? "bg-content/10 text-content" : "text-content"}`}
           >
             <span className="flex min-w-0 w-full items-baseline gap-2">
-              <span className="truncate text-[13px]">
-                /{skill.invocation}
-              </span>
+              <span className="truncate text-[13px]">/{skill.invocation}</span>
               <span className="shrink-0 text-[10px] uppercase tracking-wide text-content/40">
                 {scopeLabel(skill, t)}
               </span>
@@ -192,9 +182,12 @@ function SkillList({
                 {commandDescription(skill, t)}
               </span>
             ) : null}
-            {!compact && skill.kind === "native" && (skill.inputHint || skill.subcommands?.length) ? (
+            {!compact &&
+            skill.kind === "native" &&
+            (skill.inputHint || skill.subcommands?.length) ? (
               <span className="line-clamp-2 text-[11px] text-content/40">
-                {skill.inputHint || skill.subcommands?.map((sub) => sub.usage || sub.name).join(" · ")}
+                {skill.inputHint ||
+                  skill.subcommands?.map((sub) => sub.usage || sub.name).join(" · ")}
               </span>
             ) : null}
           </button>
@@ -226,9 +219,7 @@ export function CreateSkillForm({
   const input = useRef<HTMLInputElement>(null);
   const project = isLocalProject(cwd);
   const [name, setName] = useState(() => slugSkillName(query));
-  const [scope, setScope] = useState<"project" | "user">(
-    project ? "project" : "user",
-  );
+  const [scope, setScope] = useState<"project" | "user">(project ? "project" : "user");
 
   useEffect(() => {
     input.current?.focus();
@@ -254,9 +245,7 @@ export function CreateSkillForm({
       }}
       className="px-2.5 py-2"
     >
-      <p className="mb-2 text-[11px] text-content/50">
-        {t("skills.skillPicker.createHint")}
-      </p>
+      <p className="mb-2 text-[11px] text-content/50">{t("skills.skillPicker.createHint")}</p>
       <input
         ref={input}
         value={name}
@@ -288,9 +277,7 @@ export function CreateSkillForm({
       {error ? (
         <p className="mb-2 text-[12px] text-content/70">{error}</p>
       ) : !name.trim() || valid ? null : (
-        <p className="mb-2 text-[12px] text-content/50">
-          {t("skills.skillPicker.nameHint")}
-        </p>
+        <p className="mb-2 text-[12px] text-content/50">{t("skills.skillPicker.nameHint")}</p>
       )}
       <div className="flex items-center justify-end gap-1">
         <button
@@ -334,9 +321,7 @@ function ScopeButton({
       disabled={disabled}
       onClick={onClick}
       className={`flex min-w-0 flex-1 flex-col rounded-md px-2 py-1.5 text-left ${
-        selected
-          ? "bg-selection-emphasis text-content"
-          : "bg-selection text-content/70"
+        selected ? "bg-selection-emphasis text-content" : "bg-selection text-content/70"
       } disabled:opacity-40`}
     >
       <span className="text-[12px]">{label}</span>

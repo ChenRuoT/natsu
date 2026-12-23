@@ -35,8 +35,6 @@ describe("second opinion with only one harness installed", () => {
 
     // The button stays enabled when the same harness has another model.
     expect(markup).toContain('aria-label="Second opinion"');
-    expect(markup).not.toContain(
-      'aria-label="No different model available for a second opinion"',
-    );
+    expect(markup).not.toContain('aria-label="No different model available for a second opinion"');
   });
 });

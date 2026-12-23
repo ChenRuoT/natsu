@@ -171,10 +171,7 @@ export async function jiraIssueThread(
   const generation = cacheGeneration;
   const promise = invoke<JiraIssueThread>("jira_issue_thread", { key })
     .then((thread) => {
-      if (
-        generation === cacheGeneration &&
-        threadInflight.get(key) === promise
-      ) {
+      if (generation === cacheGeneration && threadInflight.get(key) === promise) {
         threadByKey.set(key, thread);
       }
       return thread;
@@ -206,9 +203,7 @@ export function loadHiddenJiraProjectIds(): string[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (id): id is string => typeof id === "string" && id.length > 0,
-    );
+    return parsed.filter((id): id is string => typeof id === "string" && id.length > 0);
   } catch {
     return [];
   }

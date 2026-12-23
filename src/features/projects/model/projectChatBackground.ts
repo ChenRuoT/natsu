@@ -13,8 +13,7 @@ import {
 
 const KEY = "natsu:project-chat-backgrounds";
 
-export const PROJECT_CHAT_BACKGROUND_CHANGED =
-  "natsu:project-chat-background-changed";
+export const PROJECT_CHAT_BACKGROUND_CHANGED = "natsu:project-chat-background-changed";
 
 export type ProjectChatBackground = {
   path: string;
@@ -40,10 +39,7 @@ let revision = Date.now();
 let imageRevision = revision;
 
 function clampOpacity(value: number): number {
-  return Math.min(
-    CHAT_BACKGROUND_OPACITY_MAX,
-    Math.max(CHAT_BACKGROUND_OPACITY_MIN, value),
-  );
+  return Math.min(CHAT_BACKGROUND_OPACITY_MAX, Math.max(CHAT_BACKGROUND_OPACITY_MIN, value));
 }
 
 function read(): Record<string, StoredProjectChatBackground> {
@@ -72,15 +68,11 @@ function validScope(value: unknown): value is ChatBackgroundScope {
 }
 
 function validEffect(value: unknown): value is NewThreadBackgroundEffect {
-  return NEW_THREAD_BACKGROUND_EFFECTS.includes(
-    value as NewThreadBackgroundEffect,
-  );
+  return NEW_THREAD_BACKGROUND_EFFECTS.includes(value as NewThreadBackgroundEffect);
 }
 
 function storedOpacity(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value)
-    ? clampOpacity(value)
-    : fallback;
+  return typeof value === "number" && Number.isFinite(value) ? clampOpacity(value) : fallback;
 }
 
 export function loadProjectChatBackgroundSettings(
@@ -89,15 +81,10 @@ export function loadProjectChatBackgroundSettings(
   const stored = read()[project];
   const path = typeof stored?.path === "string" ? stored.path.trim() : "";
   if (!path) return null;
-  const legacyOpacity = storedOpacity(
-    stored.opacity,
-    loadChatBackgroundEmptyOpacity(),
-  );
-  const hasStoredOpacity =
-    typeof stored.opacity === "number" && Number.isFinite(stored.opacity);
+  const legacyOpacity = storedOpacity(stored.opacity, loadChatBackgroundEmptyOpacity());
+  const hasStoredOpacity = typeof stored.opacity === "number" && Number.isFinite(stored.opacity);
   const hasStoredEmptyOpacity =
-    typeof stored.emptyOpacity === "number" &&
-    Number.isFinite(stored.emptyOpacity);
+    typeof stored.emptyOpacity === "number" && Number.isFinite(stored.emptyOpacity);
   return {
     path,
     emptyOpacity: storedOpacity(stored.emptyOpacity, legacyOpacity),
@@ -110,9 +97,7 @@ export function loadProjectChatBackgroundSettings(
           : loadChatBackgroundSessionOpacity(),
     ),
     scope: validScope(stored.scope) ? stored.scope : loadChatBackgroundScope(),
-    effect: validEffect(stored.effect)
-      ? stored.effect
-      : NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
+    effect: validEffect(stored.effect) ? stored.effect : NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
   };
 }
 
@@ -128,20 +113,14 @@ export function saveProjectChatBackgroundSettings(
     path,
     emptyOpacity: clampOpacity(value.emptyOpacity),
     sessionOpacity: clampOpacity(value.sessionOpacity),
-    scope: validScope(value.scope)
-      ? value.scope
-      : CHAT_BACKGROUND_SCOPE_DEFAULT,
-    effect: validEffect(value.effect)
-      ? value.effect
-      : NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
+    scope: validScope(value.scope) ? value.scope : CHAT_BACKGROUND_SCOPE_DEFAULT,
+    effect: validEffect(value.effect) ? value.effect : NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
   };
   write(next);
   notifyProjectChatBackgroundChanged(imageChanged);
 }
 
-export function loadProjectChatBackground(
-  project: string,
-): ProjectChatBackground | null {
+export function loadProjectChatBackground(project: string): ProjectChatBackground | null {
   const settings = loadProjectChatBackgroundSettings(project);
   if (!settings) return null;
   return {
@@ -151,19 +130,14 @@ export function loadProjectChatBackground(
   };
 }
 
-export function saveProjectChatBackground(
-  project: string,
-  value: ProjectChatBackground,
-) {
+export function saveProjectChatBackground(project: string, value: ProjectChatBackground) {
   const path = value.path.trim();
   if (!project || !path) return;
   const next = read();
   next[project] = {
     path,
     opacity: clampOpacity(value.opacity),
-    scope: validScope(value.scope)
-      ? value.scope
-      : CHAT_BACKGROUND_SCOPE_DEFAULT,
+    scope: validScope(value.scope) ? value.scope : CHAT_BACKGROUND_SCOPE_DEFAULT,
   };
   write(next);
   notifyProjectChatBackgroundChanged();
@@ -203,6 +177,5 @@ export function projectChatBackgroundImageRevision(): number {
 
 export function subscribeProjectChatBackground(listener: () => void) {
   window.addEventListener(PROJECT_CHAT_BACKGROUND_CHANGED, listener);
-  return () =>
-    window.removeEventListener(PROJECT_CHAT_BACKGROUND_CHANGED, listener);
+  return () => window.removeEventListener(PROJECT_CHAT_BACKGROUND_CHANGED, listener);
 }

@@ -20,7 +20,7 @@ async function fixture(t) {
   await copyFile(guard, join(root, "dependency_guard.rs"));
   await writeFile(
     join(root, "build.rs"),
-    "mod dependency_guard;\nfn main() {\n    dependency_guard::check(std::path::Path::new(env!(\"CARGO_MANIFEST_DIR\")));\n}\n",
+    'mod dependency_guard;\nfn main() {\n    dependency_guard::check(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));\n}\n',
   );
   const manifest = `[package]
 name = "dependency-guard-fixture"
@@ -45,15 +45,21 @@ edition = "2024"
     await mkdir(join(root, "capture/src"), { recursive: true });
     // A harmless local fixture; no code or license from zed-scap is copied.
     await writeFile(join(root, "capture/src/lib.rs"), "");
-    await writeFile(join(root, "capture/Cargo.toml"), `[package]
+    await writeFile(
+      join(root, "capture/Cargo.toml"),
+      `[package]
 name = "zed-scap"
 version = "9.9.9"
 edition = "2024"
-`);
-    await writeFile(join(root, "Cargo.toml"), `${manifest}
+`,
+    );
+    await writeFile(
+      join(root, "Cargo.toml"),
+      `${manifest}
 [dependencies]
 capture = { package = "zed-scap", path = "capture", optional = ${optional} }
-`);
+`,
+    );
   };
   return { root, manifest, cargo, addDependency };
 }
@@ -84,10 +90,19 @@ test("native build rejects a renamed active dependency at a different version", 
 
 test("GPUI refuses to enable screen capture before compiling its implementation", async (t) => {
   const f = await fixture(t);
-  const result = spawnSync("rustc", [
-    fileURLToPath(new URL("../vendor/gpui-pre/build.rs", import.meta.url)),
-    "--edition", "2024", "--cfg", 'feature="screen-capture"', "--out-dir", f.root,
-  ], { encoding: "utf8", timeout: 60_000 });
+  const result = spawnSync(
+    "rustc",
+    [
+      fileURLToPath(new URL("../vendor/gpui-pre/build.rs", import.meta.url)),
+      "--edition",
+      "2024",
+      "--cfg",
+      'feature="screen-capture"',
+      "--out-dir",
+      f.root,
+    ],
+    { encoding: "utf8", timeout: 60_000 },
+  );
   assert.ifError(result.error);
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stderr, /Screen capture is disabled in Monocode/);

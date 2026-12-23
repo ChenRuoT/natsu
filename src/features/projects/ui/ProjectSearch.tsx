@@ -146,12 +146,7 @@ export function ProjectSearch({
 
   const openMatch = (match: ProjectSearchMatch, pin = false) => {
     if (onOpenMatch) onOpenMatch(match, pin);
-    else
-      onOpenFile?.(
-        match.path,
-        { line: match.line, column: match.column },
-        { exact: true, pin },
-      );
+    else onOpenFile?.(match.path, { line: match.line, column: match.column }, { exact: true, pin });
   };
 
   const onQueryKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -270,17 +265,12 @@ export function ProjectSearch({
           <section key={group.path} className="border-b border-stroke">
             <div className="flex items-center gap-1.5 px-2 py-1.5">
               <FileTypeIcon name={group.name} isDir={false} size={16} />
-              <span className="min-w-0 flex-1 truncate text-[12px] text-content">
-                {group.name}
-              </span>
+              <span className="min-w-0 flex-1 truncate text-[12px] text-content">{group.name}</span>
               <span className="rounded-full bg-accent/20 px-1.5 py-0.5 text-[10px] tabular-nums text-accent">
                 {group.matches.length}
               </span>
             </div>
-            <p
-              className="truncate px-2 pb-1 text-[10px] text-content/40"
-              title={group.relative}
-            >
+            <p className="truncate px-2 pb-1 text-[10px] text-content/40" title={group.relative}>
               {group.relative}
             </p>
             <ul>
@@ -402,9 +392,7 @@ function MatchPreview({
       return (
         <>
           {preview.slice(0, start)}
-          <mark className="rounded-sm bg-accent/35 text-content">
-            {preview.slice(start, end)}
-          </mark>
+          <mark className="rounded-sm bg-accent/35 text-content">{preview.slice(start, end)}</mark>
           {preview.slice(end)}
         </>
       );
@@ -421,9 +409,7 @@ function MatchPreview({
   return (
     <>
       {preview.slice(0, index)}
-      <mark className="rounded-sm bg-accent/35 text-content">
-        {preview.slice(index, end)}
-      </mark>
+      <mark className="rounded-sm bg-accent/35 text-content">{preview.slice(index, end)}</mark>
       {preview.slice(end)}
     </>
   );

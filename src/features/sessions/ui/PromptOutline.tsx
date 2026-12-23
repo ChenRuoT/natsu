@@ -86,17 +86,11 @@ export function PromptOutline({
     const viewport = scroller.getBoundingClientRect();
     // A hidden tab has zero-size boxes. The rule would then select the last prompt.
     if (viewport.height === 0) return;
-    setStackBudget(
-      Math.min(
-        BAR_STACK_MAX_PX,
-        Math.floor(viewport.height * BAR_STACK_PANE_SHARE),
-      ),
-    );
+    setStackBudget(Math.min(BAR_STACK_MAX_PX, Math.floor(viewport.height * BAR_STACK_PANE_SHARE)));
     // Streaming re-measures on every frame, and it almost always lands here:
     // pinned to the end, where the last prompt wins whatever the anchors say.
     // Answer from the block list and skip the walk.
-    const distanceToEnd =
-      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    const distanceToEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
     if (distanceToEnd <= NEAR_END_PX) {
       setActiveId(lastPromptId.current);
       return;
@@ -107,11 +101,7 @@ export function PromptOutline({
       if (id) anchors.push({ id, ...promptBand(el, viewport) });
     }
     setActiveId(
-      activePromptId(
-        { top: viewport.top, bottom: viewport.bottom },
-        anchors,
-        distanceToEnd,
-      ),
+      activePromptId({ top: viewport.top, bottom: viewport.bottom }, anchors, distanceToEnd),
     );
   }, [scope]);
 
@@ -131,15 +121,13 @@ export function PromptOutline({
 
   useEffect(() => {
     if (!visible) return;
-    const scroller =
-      mountedScroller ?? scope.current?.querySelector<HTMLElement>(SCROLLER);
+    const scroller = mountedScroller ?? scope.current?.querySelector<HTMLElement>(SCROLLER);
     if (!scroller) return;
     scroller.addEventListener("scroll", schedule, { passive: true });
     const observer = new ResizeObserver(schedule);
     observer.observe(scroller);
     // Content growth moves the anchors without a scroll event.
-    if (scroller.firstElementChild)
-      observer.observe(scroller.firstElementChild);
+    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
     schedule();
     return () => {
       scroller.removeEventListener("scroll", schedule);
@@ -164,6 +152,7 @@ export function PromptOutline({
     window.clearTimeout(openTimer.current);
     openTimer.current = null;
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => cancelOpen, []);
 
   /** The ripple follows the pointer at once. The card waits out a pass-through. */
@@ -228,9 +217,7 @@ export function PromptOutline({
     );
     const align = () => {
       const delta =
-        target.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top -
-        inset;
+        target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - inset;
       if (Math.abs(delta) > 2) scroller.scrollTop += delta;
     };
     align();
@@ -242,30 +229,21 @@ export function PromptOutline({
   if (prompts.length < MIN_PROMPTS) return null;
 
   const activeIndex = prompts.findIndex((prompt) => prompt.id === activeId);
-  const stack = barStack(
-    prompts.length,
-    activeIndex >= 0 ? activeIndex : null,
-    stackBudget,
-  );
+  const stack = barStack(prompts.length, activeIndex >= 0 ? activeIndex : null, stackBudget);
   const bars = prompts.slice(stack.start, stack.end);
   const hoverIndex = hover ? bars.findIndex((bar) => bar.id === hover.id) : -1;
   // One tab stop for the whole rail. Arrow keys walk it from there.
-  const tabId =
-    [focusId, activeId].find((id) => bars.some((bar) => bar.id === id)) ??
-    bars[0].id;
+  const tabId = [focusId, activeId].find((id) => bars.some((bar) => bar.id === id)) ?? bars[0].id;
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const step =
-      event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (step === 0) return;
     event.preventDefault();
     const from = bars.findIndex((bar) => bar.id === tabId);
     const next = bars[from + step];
     if (!next) return;
     setFocusId(next.id);
-    rail.current
-      ?.querySelector<HTMLElement>(`[data-prompt-bar="${CSS.escape(next.id)}"]`)
-      ?.focus();
+    rail.current?.querySelector<HTMLElement>(`[data-prompt-bar="${CSS.escape(next.id)}"]`)?.focus();
   };
 
   return (
@@ -292,8 +270,7 @@ export function PromptOutline({
           const distance = hoverIndex < 0 ? 0 : Math.abs(index - hoverIndex);
           // The pointer owns the fill while it is on the rail. Off the rail, the
           // fill goes back to marking the scroll position.
-          const lit =
-            hoverIndex >= 0 ? index === hoverIndex : prompt.id === activeId;
+          const lit = hoverIndex >= 0 ? index === hoverIndex : prompt.id === activeId;
           return (
             <button
               key={prompt.id}
@@ -319,8 +296,7 @@ export function PromptOutline({
                 aria-hidden="true"
                 style={{
                   height: BAR_HEIGHT_PX,
-                  width:
-                    BAR_WIDTH_PX + (BAR_WIDTH_LIFTED_PX - BAR_WIDTH_PX) * lift,
+                  width: BAR_WIDTH_PX + (BAR_WIDTH_LIFTED_PX - BAR_WIDTH_PX) * lift,
                   opacity: lit ? BAR_OPACITY_LIT : BAR_OPACITY_IDLE,
                   // The wave reaches the outer bars a beat after the hovered one.
                   transitionDelay: `${Math.min(distance, RIPPLE_SPAN) * RIPPLE_STEP_MS}ms`,
@@ -341,13 +317,9 @@ export function PromptOutline({
             aria-label={t("sessions.promptOutline.previewLabel")}
             className="pointer-events-none flex flex-col gap-1.5 p-3 font-sans"
           >
-            <p className="line-clamp-2 text-sm leading-snug text-content">
-              {preview.title}
-            </p>
+            <p className="line-clamp-2 text-sm leading-snug text-content">{preview.title}</p>
             {preview.reply ? (
-              <p className="line-clamp-2 text-sm leading-snug text-content/45">
-                {preview.reply}
-              </p>
+              <p className="line-clamp-2 text-sm leading-snug text-content/45">{preview.reply}</p>
             ) : null}
             {preview.detail ? (
               <p className="line-clamp-2 border-l-2 border-content/15 pl-3 text-sm leading-snug text-content/35">
@@ -364,11 +336,7 @@ export function PromptOutline({
 /** Clicking a bar focuses it as well. Only a keyboard focus holds the card open. */
 function keyboardFocused(rail: HTMLElement | null): boolean {
   const el = document.activeElement;
-  return (
-    el instanceof HTMLElement &&
-    !!rail?.contains(el) &&
-    el.matches(":focus-visible")
-  );
+  return el instanceof HTMLElement && !!rail?.contains(el) && el.matches(":focus-visible");
 }
 
 /**
@@ -379,29 +347,21 @@ function keyboardFocused(rail: HTMLElement | null): boolean {
 function promptBand(anchor: HTMLElement, viewport: DOMRect): OutlineBand {
   const turn = anchor.closest<HTMLElement>(TURN) ?? anchor;
   const turnBox = turn.getBoundingClientRect();
-  const onScreen =
-    turnBox.bottom > viewport.top && turnBox.top < viewport.bottom;
-  const box =
-    turn !== anchor && onScreen ? anchor.getBoundingClientRect() : turnBox;
+  const onScreen = turnBox.bottom > viewport.top && turnBox.top < viewport.bottom;
+  const box = turn !== anchor && onScreen ? anchor.getBoundingClientRect() : turnBox;
   return { top: box.top, bottom: box.bottom };
 }
 
 /** One bar per prompt while the bars fit the budget. The gap shrinks first. Past that, a window slides. */
 function barStack(count: number, activeIndex: number | null, budget: number) {
-  const fit = Math.max(
-    1,
-    Math.floor((budget + BAR_GAP_MIN_PX) / (BAR_HEIGHT_PX + BAR_GAP_MIN_PX)),
-  );
+  const fit = Math.max(1, Math.floor((budget + BAR_GAP_MIN_PX) / (BAR_HEIGHT_PX + BAR_GAP_MIN_PX)));
   const window_ = barWindow(count, activeIndex, fit);
   const shown = window_.end - window_.start;
   const gap =
     shown > 1
       ? Math.min(
           BAR_GAP_PX,
-          Math.max(
-            BAR_GAP_MIN_PX,
-            Math.floor((budget - shown * BAR_HEIGHT_PX) / (shown - 1)),
-          ),
+          Math.max(BAR_GAP_MIN_PX, Math.floor((budget - shown * BAR_HEIGHT_PX) / (shown - 1))),
         )
       : 0;
   return { ...window_, gap };

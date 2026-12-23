@@ -35,9 +35,7 @@ describe("releaseNotesForVersion", () => {
     const release = releaseNotesForVersion("0.1.2", fixture);
 
     expect(release?.source).toEqual({ version: "0.1.2" });
-    expect(releaseNotesTitle(release!.source.version)).toBe(
-      "What's new in Natsu 0.1.2",
-    );
+    expect(releaseNotesTitle(release!.source.version)).toBe("What's new in Natsu 0.1.2");
     expect(release?.markdown).toContain("## [0.1.2]");
     expect(release?.markdown).not.toContain("## [0.1.3]");
     expect(release?.markdown).not.toContain("## [0.1.1]");
@@ -58,9 +56,7 @@ describe("releaseNotesForVersion", () => {
   it.each(["## [0.1.2]\n\nUndated.", "## [0.1.2] - 2026-08-31\n\nDated."])(
     "accepts supported heading %j",
     (changelog) => {
-      expect(releaseNotesForVersion("0.1.2", changelog)?.markdown).toBe(
-        changelog,
-      );
+      expect(releaseNotesForVersion("0.1.2", changelog)?.markdown).toBe(changelog);
     },
   );
 
@@ -70,9 +66,7 @@ describe("releaseNotesForVersion", () => {
   });
 
   it("escapes the requested version before matching", () => {
-    expect(
-      releaseNotesForVersion("0.1.2+test", "## [0.1.2+test]\n\nExact."),
-    ).toEqual({
+    expect(releaseNotesForVersion("0.1.2+test", "## [0.1.2+test]\n\nExact.")).toEqual({
       source: { version: "0.1.2+test" },
       markdown: "## [0.1.2+test]\n\nExact.",
     });
@@ -82,9 +76,7 @@ describe("releaseNotesForVersion", () => {
 describe("releaseNotesMarkdown", () => {
   it("resolves a stored source against the bundled changelog shape", () => {
     const release = releaseNotesForVersion("0.1.2", fixture);
-    expect(releaseNotesMarkdown(release!.source, fixture)).toBe(
-      release?.markdown,
-    );
+    expect(releaseNotesMarkdown(release!.source, fixture)).toBe(release?.markdown);
   });
 });
 
@@ -115,10 +107,7 @@ describe("formatReleaseDate", () => {
     expect(formatReleaseDate("2026-09-01")).toBe("1 Sep 2026");
   });
 
-  it.each(["soon", "2026-13-01", "2026-09-1"])(
-    "leaves invalid date %j alone",
-    (value) => {
-      expect(formatReleaseDate(value)).toBe(value);
-    },
-  );
+  it.each(["soon", "2026-13-01", "2026-09-1"])("leaves invalid date %j alone", (value) => {
+    expect(formatReleaseDate(value)).toBe(value);
+  });
 });

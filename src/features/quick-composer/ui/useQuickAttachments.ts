@@ -17,38 +17,23 @@ import {
   revokeAttachment,
 } from "../../sessions/model/attachments";
 import type { Attachment } from "../../sessions/model/session";
-import {
-  isFileReferenceText,
-  nativeClipboardAttachments,
-} from "../../../platform/tauri/clipboard";
+import { isFileReferenceText, nativeClipboardAttachments } from "../../../platform/tauri/clipboard";
 import { storeQuickAttachments } from "../model/quickAttachments";
 import { t as tNow } from "../../../shared/i18n/i18n";
-import {
-  captureDraft,
-  dropPastedText,
-  insertRestoredText,
-} from "../../../shared/lib/draftRestore";
+import { captureDraft, dropPastedText, insertRestoredText } from "../../../shared/lib/draftRestore";
 
 function releaseCaptures(files: Attachment[]) {
   const paths = files.flatMap((file) => (file.path ? [file.path] : []));
-  if (paths.length)
-    void invoke("quick_composer_release_capture", { paths }).catch(
-      () => undefined,
-    );
+  if (paths.length) void invoke("quick_composer_release_capture", { paths }).catch(() => undefined);
 }
 
-type CapturedClipboardPaste =
-  | { files: Attachment[]; warning?: string }
-  | { error: unknown };
+type CapturedClipboardPaste = { files: Attachment[]; warning?: string } | { error: unknown };
 
 function discardCapturedPaste(paste: CapturedClipboardPaste) {
   if ("files" in paste) paste.files.forEach(revokeAttachment);
 }
 
-export function useQuickAttachments(
-  supported: boolean,
-  onError: (message: string | null) => void,
-) {
+export function useQuickAttachments(supported: boolean, onError: (message: string | null) => void) {
   const [files, setFiles] = useState<Attachment[]>([]);
   const [loading, setLoading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -74,10 +59,7 @@ export function useQuickAttachments(
   }, []);
 
   /** `collect` bails on the same conditions, so a paste must ask first. */
-  const canCollect = useCallback(
-    () => supportedRef.current && !loadingRef.current,
-    [],
-  );
+  const canCollect = useCallback(() => supportedRef.current && !loadingRef.current, []);
 
   const collect = useCallback(
     async (read: () => Promise<Attachment[]>) => {
@@ -94,8 +76,7 @@ export function useQuickAttachments(
           if (
             next.length + accepted.length >= MAX_ATTACHMENTS ||
             [...next, ...accepted].some(
-              (item) =>
-                item.id === file.id || (item.path && item.path === file.path),
+              (item) => item.id === file.id || (item.path && item.path === file.path),
             )
           ) {
             revokeAttachment(file);
@@ -103,10 +84,7 @@ export function useQuickAttachments(
           }
           accepted.push(file);
         }
-        if (
-          incoming.length > accepted.length &&
-          next.length + accepted.length >= MAX_ATTACHMENTS
-        )
+        if (incoming.length > accepted.length && next.length + accepted.length >= MAX_ATTACHMENTS)
           onError(
             tNow("quickComposer.attachments.maxFiles", {
               count: MAX_ATTACHMENTS,
@@ -122,8 +100,7 @@ export function useQuickAttachments(
         setFiles(filesRef.current);
       } catch (reason) {
         incoming.forEach(revokeAttachment);
-        if (alive.current)
-          onError(reason instanceof Error ? reason.message : String(reason));
+        if (alive.current) onError(reason instanceof Error ? reason.message : String(reason));
       } finally {
         loadingRef.current = false;
         if (alive.current) setLoading(false);
@@ -203,9 +180,7 @@ export function useQuickAttachments(
       // text at all the paste carried an image the webview cannot see.
       event.preventDefault();
       // Captured before the read crosses an IPC hop.
-      const captured = isFileReferenceText(text)
-        ? captureDraft(event.target)
-        : null;
+      const captured = isFileReferenceText(text) ? captureDraft(event.target) : null;
       void collect(async () => {
         const { files, warning } = await nativeClipboardAttachments(text);
         if (warning) onError(warning);
@@ -229,10 +204,7 @@ export function useQuickAttachments(
     setDragging(supported && !loading);
   };
   const onDragLeave = (event: DragEvent) => {
-    if (
-      event.relatedTarget instanceof Node &&
-      event.currentTarget.contains(event.relatedTarget)
-    )
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
       return;
     setDragging(false);
   };
@@ -279,10 +251,7 @@ export function useQuickAttachments(
         });
       } finally {
         // Inspection, capacity checks, and unmounting can reject a new capture.
-        if (
-          captured &&
-          !filesRef.current.some((file) => file.path === captured)
-        ) {
+        if (captured && !filesRef.current.some((file) => file.path === captured)) {
           await invoke("quick_composer_release_capture", {
             paths: [captured],
           }).catch(() => undefined);

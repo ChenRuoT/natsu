@@ -42,9 +42,7 @@ afterEach(() => {
 });
 
 function render(onRemove?: () => void) {
-  act(() =>
-    root.render(createElement(AttachmentChip, { attachment, onRemove })),
-  );
+  act(() => root.render(createElement(AttachmentChip, { attachment, onRemove })));
 }
 
 describe("AttachmentChip image preview", () => {
@@ -58,21 +56,11 @@ describe("AttachmentChip image preview", () => {
     act(() => trigger.click());
 
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    expect(dialog?.getAttribute("aria-label")).toBe(
-      "Image preview: diagram.png",
-    );
-    expect(dialog?.querySelector("img")?.getAttribute("src")).toBe(
-      attachment.previewUrl,
-    );
-    expect(document.activeElement?.getAttribute("aria-label")).toBe(
-      "Close image preview",
-    );
+    expect(dialog?.getAttribute("aria-label")).toBe("Image preview: diagram.png");
+    expect(dialog?.querySelector("img")?.getAttribute("src")).toBe(attachment.previewUrl);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Close image preview");
 
-    act(() =>
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      ),
-    );
+    act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
 
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
@@ -116,9 +104,7 @@ describe("AttachmentChip image preview", () => {
     render(onRemove);
 
     act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Remove diagram.png"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Remove diagram.png"]')!.click(),
     );
 
     expect(onRemove).toHaveBeenCalledOnce();

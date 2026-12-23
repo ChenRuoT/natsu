@@ -20,11 +20,7 @@ describe("findTranscriptBlocks", () => {
   ];
 
   it("finds matching transcript blocks in reading order, including tool previews", () => {
-    expect(findTranscriptBlocks(blocks, "SIDEBAR chip")).toEqual([
-      "user",
-      "tool",
-      "assistant",
-    ]);
+    expect(findTranscriptBlocks(blocks, "SIDEBAR chip")).toEqual(["user", "tool", "assistant"]);
   });
 
   it("ignores empty queries and hidden reasoning", () => {

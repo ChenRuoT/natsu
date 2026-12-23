@@ -3,11 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useProjectWorktrees } from "../hooks/useProjectWorktrees";
-import {
-  setWorktreeFocus,
-  worktreeFocus,
-  type WorktreeFocus,
-} from "../model/worktreeFocus";
+import { setWorktreeFocus, worktreeFocus, type WorktreeFocus } from "../model/worktreeFocus";
 import { createWorktree, type Worktree } from "../model/worktrees";
 import { SidebarWorktreeSwitcher } from "./SidebarWorktreeSwitcher";
 
@@ -18,11 +14,7 @@ vi.mock("../model/worktrees", async (original) => ({
   ...(await original<typeof import("../model/worktrees")>()),
   createWorktree: vi.fn(),
 }));
-const tree = (
-  path: string,
-  branch: string | null,
-  isMain = false,
-): Worktree => ({
+const tree = (path: string, branch: string | null, isMain = false): Worktree => ({
   path,
   branch,
   isMain,
@@ -51,36 +43,26 @@ const render = async (pending = false, switchError?: string) => {
   );
 };
 const trigger = () =>
-  container.querySelector<HTMLButtonElement>(
-    '[aria-label="Switch working copy"]',
-  )!;
+  container.querySelector<HTMLButtonElement>('[aria-label="Switch working copy"]')!;
 const option = (name: string) =>
-  [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
-    (button) => button.textContent?.includes(name),
+  [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((button) =>
+    button.textContent?.includes(name),
   )!;
 const search = () =>
-  document.querySelector<HTMLInputElement>(
-    'input[placeholder="Search or create a worktree..."]',
-  )!;
+  document.querySelector<HTMLInputElement>('input[placeholder="Search or create a worktree..."]')!;
 const typeQuery = async (value: string) => {
   await act(async () => {
     const input = search();
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(input, value);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 };
 const press = async (key: string, target: HTMLElement = search()) => {
   await act(async () =>
-    target.dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-    ),
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
   );
 };
-const createButton = () =>
-  document.querySelector<HTMLButtonElement>('[title^="Create worktree "]');
+const createButton = () => document.querySelector<HTMLButtonElement>('[title^="Create worktree "]');
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -202,20 +184,13 @@ it.each(["click", "Enter"])(
     await act(async () => trigger().click());
     await typeQuery("  feature/new  ");
     expect(document.querySelectorAll('[role="option"]')).toHaveLength(0);
-    expect(createButton()?.textContent).toContain(
-      "Create worktree feature/new",
-    );
+    expect(createButton()?.textContent).toContain("Create worktree feature/new");
     if (action === "click") {
       await act(async () => createButton()!.click());
     } else {
       await press("Enter");
     }
-    expect(createWorktree).toHaveBeenCalledExactlyOnceWith(
-      "/picker",
-      "feature/new",
-      "HEAD",
-      false,
-    );
+    expect(createWorktree).toHaveBeenCalledExactlyOnceWith("/picker", "feature/new", "HEAD", false);
     expect(refresh).toHaveBeenCalledTimes(2);
     expect(select).toHaveBeenCalledExactlyOnceWith({
       path: created.path,
@@ -250,33 +225,22 @@ it("creates from the focused working copy's current commit", async () => {
   await act(async () => trigger().click());
   await typeQuery("new");
   await press("Enter");
-  expect(createWorktree).toHaveBeenCalledExactlyOnceWith(
-    "/picker-a",
-    "new",
-    "HEAD",
-    false,
-  );
+  expect(createWorktree).toHaveBeenCalledExactlyOnceWith("/picker-a", "new", "HEAD", false);
 });
 
 it("shows creation errors and allows correcting the name before retrying", async () => {
-  vi.mocked(createWorktree).mockRejectedValueOnce(
-    new Error("Enter a valid branch name"),
-  );
+  vi.mocked(createWorktree).mockRejectedValueOnce(new Error("Enter a valid branch name"));
   await render();
   await act(async () => trigger().click());
   await typeQuery("invalid name");
   await press("Enter");
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe(
-    "Enter a valid branch name",
-  );
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe("Enter a valid branch name");
   expect(trigger().getAttribute("aria-expanded")).toBe("true");
   expect(search().value).toBe("invalid name");
   expect(search().disabled).toBe(false);
   expect(select).not.toHaveBeenCalled();
 
-  vi.mocked(createWorktree).mockResolvedValue(
-    tree("/picker-new", "valid-name"),
-  );
+  vi.mocked(createWorktree).mockResolvedValue(tree("/picker-new", "valid-name"));
   await typeQuery("valid-name");
   expect(document.querySelector('[role="alert"]')).toBeNull();
   await press("Enter");

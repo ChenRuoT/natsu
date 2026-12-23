@@ -3,18 +3,13 @@ import { listen } from "@tauri-apps/api/event";
 import { message } from "@tauri-apps/plugin-dialog";
 import { t as tNow } from "../../../shared/i18n/i18n";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import {
-  loadNotificationsEnabled,
-  NOTIFICATIONS_CHANGE_EVENT,
-} from "../model/notifications";
+import { loadNotificationsEnabled, NOTIFICATIONS_CHANGE_EVENT } from "../model/notifications";
 import { loadSoundsEnabled, SOUNDS_CHANGE_EVENT } from "../../settings/model/sounds";
 import {
   getProjectNotificationRule,
   subscribeNotificationPreferences,
 } from "../model/notificationPreferences";
-import {
-  knownNotificationProject,
-} from "../model/notificationProjects";
+import { knownNotificationProject } from "../model/notificationProjects";
 import {
   clearReminders,
   listReminders,
@@ -58,12 +53,7 @@ export function useSessionReminders(
               remindersRef.current.flatMap((reminder) => {
                 const project = knownNotificationProject(reminder.cwd);
                 return project
-                  ? [
-                      [
-                        reminder.sessionId,
-                        getProjectNotificationRule(project.id, "reminders"),
-                      ],
-                    ]
+                  ? [[reminder.sessionId, getProjectNotificationRule(project.id, "reminders")]]
                   : [];
               }),
             ),
@@ -100,6 +90,7 @@ export function useSessionReminders(
     });
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const schedule = useCallback(
     async (ids: readonly string[], dueAt: number) => {
       try {
@@ -113,6 +104,7 @@ export function useSessionReminders(
     [refresh],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const cancel = useCallback(
     async (ids: readonly string[], expectedDueAt?: number) => {
       try {
@@ -136,6 +128,7 @@ export function useSessionReminders(
     [cancel],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const openHere = useCallback(
     async (reminder: ReminderTarget) => {
       try {
@@ -162,9 +155,7 @@ export function useSessionReminders(
     const takeOpen = async () => {
       if (disposed) return;
       try {
-        const request = await invoke<ReminderTarget | null>(
-          "reminder_take_open",
-        );
+        const request = await invoke<ReminderTarget | null>("reminder_take_open");
         if (request && !disposed) await openHere(request);
       } catch (error) {
         if (!disposed) setError(String(error));
@@ -209,14 +200,15 @@ export function useSessionReminders(
     window.addEventListener(NOTIFICATIONS_CHANGE_EVENT, configureCurrent);
     window.addEventListener(SOUNDS_CHANGE_EVENT, configureCurrent);
     window.addEventListener("storage", configureCurrent);
-    const unsubscribePreferences =
-      subscribeNotificationPreferences(configureCurrent);
+    const unsubscribePreferences = subscribeNotificationPreferences(configureCurrent);
     return () => {
       disposed = true;
       unsubscribePreferences();
       revision.current++;
       configurationRevision.current++;
-      subscriptions.forEach((unlisten) => unlisten());
+      subscriptions.forEach((unlisten) => {
+        unlisten();
+      });
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
@@ -233,6 +225,7 @@ export function useSessionReminders(
     }).catch((error) => setError(String(error)));
   }, [sessionIdsKey]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const open = useCallback(async (reminder: ReminderTarget) => {
     try {
       await invoke("reminder_open", {

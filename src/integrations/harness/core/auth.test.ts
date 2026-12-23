@@ -62,10 +62,7 @@ describe("harness login", () => {
     };
     expect(latestTurnNeedsHarnessLogin([error])).toBe(true);
     expect(
-      latestTurnNeedsHarnessLogin([
-        error,
-        { role: "user", text: "Retry this", notice: undefined },
-      ]),
+      latestTurnNeedsHarnessLogin([error, { role: "user", text: "Retry this", notice: undefined }]),
     ).toBe(false);
   });
 
@@ -82,7 +79,8 @@ describe("harness login", () => {
     );
 
     const onExit = child.watchChild.mock.calls[0]?.[2] as
-      ((code: number | null) => void) | undefined;
+      | ((code: number | null) => void)
+      | undefined;
     onExit?.(0);
     await expect(login).resolves.toBeUndefined();
   });
@@ -113,7 +111,8 @@ describe("harness login", () => {
     await vi.waitFor(() => expect(child.watchChild).toHaveBeenCalledOnce());
 
     const onExit = child.watchChild.mock.calls[0]?.[2] as
-      ((code: number | null) => void) | undefined;
+      | ((code: number | null) => void)
+      | undefined;
     onExit?.(0);
     await first;
     expect(child.spawnChild).toHaveBeenCalledOnce();

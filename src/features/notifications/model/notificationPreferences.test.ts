@@ -16,30 +16,16 @@ it("temporarily silences the whole project and restores only its selected catego
     disabled: ["issues", "agentFinished", "agentInput"],
   });
   updateNotificationPreferences(["private"], { mutedUntil: 5000 });
-  expect(
-    allowsProjectNotification(
-      { projectId: "private", category: "pullRequests" },
-      4999,
-    ),
-  ).toBe(false);
-  expect(
-    allowsProjectNotification(
-      { projectId: "work", category: "pullRequests" },
-      4999,
-    ),
-  ).toBe(true);
-  expect(
-    allowsProjectNotification(
-      { projectId: "private", category: "pullRequests" },
-      5000,
-    ),
-  ).toBe(true);
-  expect(
-    allowsProjectNotification(
-      { projectId: "private", category: "issues" },
-      5000,
-    ),
-  ).toBe(false);
+  expect(allowsProjectNotification({ projectId: "private", category: "pullRequests" }, 4999)).toBe(
+    false,
+  );
+  expect(allowsProjectNotification({ projectId: "work", category: "pullRequests" }, 4999)).toBe(
+    true,
+  );
+  expect(allowsProjectNotification({ projectId: "private", category: "pullRequests" }, 5000)).toBe(
+    true,
+  );
+  expect(allowsProjectNotification({ projectId: "private", category: "issues" }, 5000)).toBe(false);
 });
 
 it("allows an event scheduled exactly at the mute deadline", () => {
@@ -66,9 +52,7 @@ it("provides native delivery with the same category and time rule without depend
     after: 4999,
   });
   updateNotificationPreferences(["private"], { mutedUntil: null });
-  expect(getProjectNotificationRule("private", "reminders").enabled).toBe(
-    false,
-  );
+  expect(getProjectNotificationRule("private", "reminders").enabled).toBe(false);
 });
 
 it("re-enabling one category resumes new events without replaying its delayed history", () => {
@@ -151,9 +135,7 @@ it("notifies mounted controls at expiry without a reload and synchronizes change
     expect(listener).toHaveBeenCalled();
     expect(notificationPreferencesSnapshot()).not.toBe(muted);
     listener.mockClear();
-    window.dispatchEvent(
-      new StorageEvent("storage", { key: "natsu.projectNotifications.v1" }),
-    );
+    window.dispatchEvent(new StorageEvent("storage", { key: "natsu.projectNotifications.v1" }));
     expect(listener).toHaveBeenCalled();
   } finally {
     unsubscribe();
@@ -175,20 +157,14 @@ it("ignores malformed persisted entries without losing valid project choices", (
   expect(loadNotificationPreferences()).toEqual({
     private: { disabled: ["issues"] },
   });
-  expect(
-    allowsProjectNotification({ projectId: "broken", category: "issues" }),
-  ).toBe(true);
+  expect(allowsProjectNotification({ projectId: "broken", category: "issues" })).toBe(true);
 });
 
 it("names every notification category in Chinese as well as English", async () => {
   const { NOTIFICATION_CATEGORIES } = await import("./notificationPreferences");
   const { translate } = await import("../../../shared/i18n/i18n");
   for (const category of NOTIFICATION_CATEGORIES) {
-    expect(translate("en", category.labelKey), category.id).toBe(
-      category.label,
-    );
-    expect(translate("zh-CN", category.labelKey), category.id).not.toBe(
-      category.label,
-    );
+    expect(translate("en", category.labelKey), category.id).toBe(category.label);
+    expect(translate("zh-CN", category.labelKey), category.id).not.toBe(category.label);
   }
 });

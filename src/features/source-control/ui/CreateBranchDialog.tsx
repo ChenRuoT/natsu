@@ -81,9 +81,7 @@ export function CreateBranchDialog({ busy, error, onCreate, onCancel }: Props) {
             disabled={!trimmed || busy}
             className="inline-flex items-center gap-1.5 rounded-md bg-content px-3 py-1.5 text-[12px] font-medium text-background-base hover:bg-content/80 disabled:opacity-40"
           >
-            {busy ? (
-              <Loader className="size-3.5 animate-spin" strokeWidth={1.75} />
-            ) : null}
+            {busy ? <Loader className="size-3.5 animate-spin" strokeWidth={1.75} /> : null}
             {t("scm.createBranchDialog.create")}
           </button>
         </div>

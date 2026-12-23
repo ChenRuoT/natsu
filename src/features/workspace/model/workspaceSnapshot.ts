@@ -1,7 +1,4 @@
-import {
-  markTurnInterrupted,
-  type ResumedWorkspace,
-} from "../../sessions/model/inFlight";
+import { markTurnInterrupted, type ResumedWorkspace } from "../../sessions/model/inFlight";
 import {
   closeLeaf,
   isAgentTab,
@@ -137,8 +134,7 @@ function parseProjectReturnTargets(raw: unknown): ProjectReturnMemory {
     if (typeof projectPath !== "string" || !projectPath.trim()) continue;
 
     const remembered =
-      (entry as { paneId?: unknown }).paneId ??
-      (entry as { tabId?: unknown }).tabId;
+      (entry as { paneId?: unknown }).paneId ?? (entry as { tabId?: unknown }).tabId;
     if (typeof remembered !== "string" || !remembered.trim()) continue;
 
     memory.set(pathKey(projectPath), remembered.trim());
@@ -153,8 +149,7 @@ function parseProjectReturnTargets(raw: unknown): ProjectReturnMemory {
  */
 function withoutAgentTabs(tabs: WorkspaceTab[]): WorkspaceTab[] {
   return tabs.flatMap((tab) => {
-    if (!tab.editorPanes.some((pane) => pane.files.some(isAgentTab)))
-      return [tab];
+    if (!tab.editorPanes.some((pane) => pane.files.some(isAgentTab))) return [tab];
     let remaining: WorkspaceTab | null = tab;
     const panes: EditorPane[] = [];
     for (const pane of tab.editorPanes) {
@@ -215,30 +210,22 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
   if (!Array.isArray(value.tabs) || typeof value.activeTabId !== "string") {
     return null;
   }
-  const tabs = value.tabs
-    .map(sanitizeTab)
-    .filter((tab): tab is WorkspaceTab => tab != null);
+  const tabs = value.tabs.map(sanitizeTab).filter((tab): tab is WorkspaceTab => tab != null);
   if (tabs.length === 0) return null;
   const sessions = Array.isArray(value.sessions)
-    ? value.sessions
-        .map(sanitizeStub)
-        .filter((stub): stub is WorkspaceSessionStub => stub != null)
+    ? value.sessions.map(sanitizeStub).filter((stub): stub is WorkspaceSessionStub => stub != null)
     : [];
   const activeTabId = tabs.some((tab) => tab.id === value.activeTabId)
     ? value.activeTabId
     : tabs[0].id;
   const projectCwd =
-    typeof value.projectCwd === "string" && value.projectCwd.trim()
-      ? value.projectCwd.trim()
-      : "~";
+    typeof value.projectCwd === "string" && value.projectCwd.trim() ? value.projectCwd.trim() : "~";
   const projectTerminals = Array.isArray(value.projectTerminals)
     ? value.projectTerminals
         .map(sanitizeProjectTerminal)
         .filter((dock): dock is ProjectTerminalDock => dock != null)
     : [];
-  const lastDockSide = isDockSide(value.lastDockSide)
-    ? value.lastDockSide
-    : undefined;
+  const lastDockSide = isDockSide(value.lastDockSide) ? value.lastDockSide : undefined;
   const snapshot = withoutInboxSessions({
     tabs,
     sessions,
@@ -248,10 +235,7 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
     lastDockSide,
   });
   return snapshot.tabs.length > 0
-    ? withProjectReturnTargets(
-        snapshot,
-        parseProjectReturnTargets(value.projectReturnTargets),
-      )
+    ? withProjectReturnTargets(snapshot, parseProjectReturnTargets(value.projectReturnTargets))
     : null;
 }
 
@@ -288,9 +272,7 @@ export function hydrateWorkspaceSnapshot(
     const stub = stubs.get(id);
     const base = record ?? (stub ? sessionFromStub(stub) : null);
     if (!base || base.inboxAsk) return null;
-    const next = interruptedIds.has(id)
-      ? markTurnInterrupted(base)
-      : { ...base, busy: false };
+    const next = interruptedIds.has(id) ? markTurnInterrupted(base) : { ...base, busy: false };
     sessions.set(id, next);
     return next;
   };
@@ -329,9 +311,7 @@ export function hydrateWorkspaceSnapshot(
     ? parsed.activeTabId
     : tabs[0].id;
   const projectCwd =
-    parsed.projectCwd !== "~"
-      ? parsed.projectCwd
-      : (sessions.values().next().value?.cwd ?? "~");
+    parsed.projectCwd !== "~" ? parsed.projectCwd : (sessions.values().next().value?.cwd ?? "~");
 
   return {
     tabs,
@@ -360,12 +340,8 @@ function sessionStub(session: Session): WorkspaceSessionStub | null {
     runtimeMode: session.runtimeMode,
     title: session.title,
     ...(session.inboxAsk ? { inboxAsk: session.inboxAsk } : {}),
-    ...(session.providerSessionId
-      ? { providerSessionId: session.providerSessionId }
-      : {}),
-    ...(session.providerAccountId
-      ? { providerAccountId: session.providerAccountId }
-      : {}),
+    ...(session.providerSessionId ? { providerSessionId: session.providerSessionId } : {}),
+    ...(session.providerAccountId ? { providerAccountId: session.providerAccountId } : {}),
     ...(session.branch ? { branch: session.branch } : {}),
     ...(session.worktreeCwd ? { worktreeCwd: session.worktreeCwd } : {}),
     ...(session.worktreeRemoved ? { worktreeRemoved: true } : {}),
@@ -389,12 +365,8 @@ function sessionFromStub(stub: WorkspaceSessionStub): Session {
     modelSettings: { ...stub.modelSettings },
     title: stub.title,
     ...(stub.inboxAsk ? { inboxAsk: stub.inboxAsk } : {}),
-    ...(stub.providerSessionId
-      ? { providerSessionId: stub.providerSessionId }
-      : {}),
-    ...(stub.providerAccountId
-      ? { providerAccountId: stub.providerAccountId }
-      : {}),
+    ...(stub.providerSessionId ? { providerSessionId: stub.providerSessionId } : {}),
+    ...(stub.providerAccountId ? { providerAccountId: stub.providerAccountId } : {}),
     ...(stub.branch ? { branch: stub.branch } : {}),
     ...(stub.worktreeCwd ? { worktreeCwd: stub.worktreeCwd } : {}),
     ...(stub.worktreeRemoved ? { worktreeRemoved: true } : {}),
@@ -420,10 +392,7 @@ function sanitizeStub(raw: unknown): WorkspaceSessionStub | null {
       : {};
   return {
     id: value.id,
-    cwd:
-      typeof value.cwd === "string" && value.cwd.trim()
-        ? value.cwd.trim()
-        : "~",
+    cwd: typeof value.cwd === "string" && value.cwd.trim() ? value.cwd.trim() : "~",
     harness,
     model: typeof value.model === "string" ? value.model : "",
     modelSettings,
@@ -457,17 +426,12 @@ function sanitizeTab(raw: unknown): WorkspaceTab | null {
   if (!layout) return null;
   const editorResult = sanitizePanes(value.editorPanes);
   const terminalResult = sanitizePanes(value.terminalPanes);
-  const invalidPaneIds = new Set([
-    ...editorResult.invalidIds,
-    ...terminalResult.invalidIds,
-  ]);
+  const invalidPaneIds = new Set([...editorResult.invalidIds, ...terminalResult.invalidIds]);
   if (leafIds(layout).some((id) => invalidPaneIds.has(id))) return null;
   const editorPanes = editorResult.panes;
   const terminalPanes = terminalResult.panes;
   const focusedId =
-    typeof value.focusedId === "string" && value.focusedId
-      ? value.focusedId
-      : leafIds(layout)[0];
+    typeof value.focusedId === "string" && value.focusedId ? value.focusedId : leafIds(layout)[0];
   if (!focusedId) return null;
   return {
     kind: "session",
@@ -478,9 +442,7 @@ function sanitizeTab(raw: unknown): WorkspaceTab | null {
     terminalPanes,
     ...(value.diffOpen === true ? { diffOpen: true } : {}),
     ...(value.diffFocused === true ? { diffFocused: true } : {}),
-    ...(typeof value.groupId === "string" && value.groupId
-      ? { groupId: value.groupId }
-      : {}),
+    ...(typeof value.groupId === "string" && value.groupId ? { groupId: value.groupId } : {}),
   };
 }
 
@@ -488,15 +450,12 @@ function sanitizeLayout(raw: unknown): LayoutNode | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
   if (value.type === "leaf") {
-    return typeof value.id === "string" && value.id
-      ? { type: "leaf", id: value.id }
-      : null;
+    return typeof value.id === "string" && value.id ? { type: "leaf", id: value.id } : null;
   }
   if (value.type !== "split" || typeof value.id !== "string" || !value.id) {
     return null;
   }
-  const dir =
-    value.dir === "down" ? "down" : value.dir === "right" ? "right" : null;
+  const dir = value.dir === "down" ? "down" : value.dir === "right" ? "right" : null;
   if (!dir || !Array.isArray(value.children) || value.children.length < 2) {
     return null;
   }
@@ -506,14 +465,11 @@ function sanitizeLayout(raw: unknown): LayoutNode | null {
   if (children.length < 2) return null;
   const sizes = Array.isArray(value.sizes)
     ? value.sizes.filter(
-        (size): size is number =>
-          typeof size === "number" && Number.isFinite(size),
+        (size): size is number => typeof size === "number" && Number.isFinite(size),
       )
     : [];
   const normalized =
-    sizes.length === children.length
-      ? sizes
-      : children.map(() => 1 / children.length);
+    sizes.length === children.length ? sizes : children.map(() => 1 / children.length);
   return { type: "split", id: value.id, dir, children, sizes: normalized };
 }
 
@@ -542,13 +498,10 @@ function sanitizePane(raw: unknown): EditorPane | null {
   const value = raw as Record<string, unknown>;
   if (typeof value.id !== "string" || !value.id) return null;
   if (!Array.isArray(value.files)) return null;
-  const files = value.files
-    .map(sanitizeFile)
-    .filter((file): file is FilePaneTab => file != null);
+  const files = value.files.map(sanitizeFile).filter((file): file is FilePaneTab => file != null);
   if (files.length === 0) return null;
   const activeFileId =
-    typeof value.activeFileId === "string" &&
-    files.some((file) => file.id === value.activeFileId)
+    typeof value.activeFileId === "string" && files.some((file) => file.id === value.activeFileId)
       ? value.activeFileId
       : files[0].id;
   return { id: value.id, files, activeFileId };
@@ -580,11 +533,7 @@ function sanitizeFile(raw: unknown): FilePaneTab | null {
   if (remoteFile && !remoteOwner) return null;
   if (
     remoteFile &&
-    (value.plan != null ||
-      releaseNotes ||
-      commit ||
-      sessionChanges ||
-      value.terminal === true)
+    (value.plan != null || releaseNotes || commit || sessionChanges || value.terminal === true)
   )
     return null;
   if (
@@ -642,7 +591,9 @@ function sanitizeFile(raw: unknown): FilePaneTab | null {
   };
 }
 
-function sanitizeRemoteFile(raw: unknown): { machineId: string; projectId: string; relativePath: string } | null {
+function sanitizeRemoteFile(
+  raw: unknown,
+): { machineId: string; projectId: string; relativePath: string } | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
   if (
@@ -661,9 +612,7 @@ function sanitizeRemoteFile(raw: unknown): { machineId: string; projectId: strin
   };
 }
 
-function sanitizeSessionChanges(
-  raw: unknown,
-): SessionChangesSource | undefined {
+function sanitizeSessionChanges(raw: unknown): SessionChangesSource | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const sessionId = (raw as Record<string, unknown>).sessionId;
   return typeof sessionId === "string" && sessionId.trim()
@@ -736,8 +685,7 @@ function asHarness(value: unknown): HarnessId | null {
 }
 
 function asRuntimeMode(value: unknown): RuntimeMode | null {
-  return typeof value === "string" &&
-    (RUNTIME_MODES as string[]).includes(value)
+  return typeof value === "string" && (RUNTIME_MODES as string[]).includes(value)
     ? (value as RuntimeMode)
     : null;
 }

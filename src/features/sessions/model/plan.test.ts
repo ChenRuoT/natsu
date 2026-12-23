@@ -33,17 +33,11 @@ describe("plan mode prompts", () => {
   it("rejects provider blockers and ordinary commentary as fallback plans", () => {
     expect(isProviderFailureText("Upgrade your plan to continue")).toBe(true);
     expect(isReviewablePlan("Upgrade your plan to continue")).toBe(false);
-    expect(isReviewablePlan("I checked the repository and found the issue.")).toBe(
-      false,
-    );
+    expect(isReviewablePlan("I checked the repository and found the issue.")).toBe(false);
   });
 
   it("accepts structured markdown fallback plans", () => {
-    expect(
-      isReviewablePlan("# Plan\n\nInspect the flow and update the adapter."),
-    ).toBe(true);
-    expect(isReviewablePlan("1. Inspect the flow\n2. Update the adapter")).toBe(
-      true,
-    );
+    expect(isReviewablePlan("# Plan\n\nInspect the flow and update the adapter.")).toBe(true);
+    expect(isReviewablePlan("1. Inspect the flow\n2. Update the adapter")).toBe(true);
   });
 });

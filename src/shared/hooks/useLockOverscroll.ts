@@ -2,12 +2,7 @@ import { useCallback, useRef } from "react";
 
 type Edges = Pick<
   HTMLElement,
-  | "scrollTop"
-  | "scrollLeft"
-  | "clientHeight"
-  | "clientWidth"
-  | "scrollHeight"
-  | "scrollWidth"
+  "scrollTop" | "scrollLeft" | "clientHeight" | "clientWidth" | "scrollHeight" | "scrollWidth"
 >;
 type Delta = Pick<WheelEvent, "deltaX" | "deltaY">;
 
@@ -17,14 +12,10 @@ export function atScrollEdge(el: Edges, e: Delta): boolean {
   const canScrollY = el.scrollHeight > el.clientHeight + 1;
   const atTop = canScrollY && el.scrollTop <= 0 && e.deltaY < 0;
   const atBottom =
-    canScrollY &&
-    el.scrollTop + el.clientHeight >= el.scrollHeight - 1 &&
-    e.deltaY > 0;
+    canScrollY && el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && e.deltaY > 0;
   const atLeft = canScrollX && el.scrollLeft <= 0 && e.deltaX < 0;
   const atRight =
-    canScrollX &&
-    el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 &&
-    e.deltaX > 0;
+    canScrollX && el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && e.deltaX > 0;
   return atTop || atBottom || atLeft || atRight;
 }
 
@@ -59,12 +50,7 @@ export function innerScrollerTakes(
   while (node && node !== el) {
     // Geometry first: it is free, and it rules out most of the ancestry
     // before anything has to resolve style.
-    if (
-      node instanceof HTMLElement &&
-      hasScrollRoom(node, e) &&
-      scrollable(node, e)
-    )
-      return true;
+    if (node instanceof HTMLElement && hasScrollRoom(node, e) && scrollable(node, e)) return true;
     node = node.parentElement;
   }
   return false;
@@ -74,10 +60,7 @@ export function innerScrollerTakes(
  * Stop macOS rubber-band bounce when a gesture has no room left. Returns the
  * detach, and stands alone from the hook so it can be exercised directly.
  */
-export function lockOverscroll(
-  el: HTMLElement,
-  axis: "both" | "horizontal" = "both",
-): () => void {
+export function lockOverscroll(el: HTMLElement, axis: "both" | "horizontal" = "both"): () => void {
   const onWheel = (e: WheelEvent) => {
     if (axis === "horizontal") {
       // Let vertical gestures chain to the review's outer scroller, even if

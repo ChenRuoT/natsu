@@ -66,15 +66,9 @@ afterEach(() => {
 
 describe("GitHub work item link preview", () => {
   it("loads a rich keyboard-accessible popover when the chip receives focus", async () => {
-    act(() =>
-      root.render(
-        createElement(UserLinkPreview, { link, cwd: "/workspace/widgets" }),
-      ),
-    );
+    act(() => root.render(createElement(UserLinkPreview, { link, cwd: "/workspace/widgets" })));
 
-    const chip = container.querySelector<HTMLAnchorElement>(
-      '[data-github-work-item-chip="pr"]',
-    )!;
+    const chip = container.querySelector<HTMLAnchorElement>('[data-github-work-item-chip="pr"]')!;
     expect(chip.textContent).toContain("PR");
     expect(chip.textContent).toContain("#73");
     expect(chip.textContent).toBe("PR #73");
@@ -85,27 +79,16 @@ describe("GitHub work item link preview", () => {
       await Promise.resolve();
     });
 
-    const popover = document.querySelector<HTMLElement>(
-      "[data-github-work-item-popover]",
-    )!;
+    const popover = document.querySelector<HTMLElement>("[data-github-work-item-popover]")!;
     expect(popover.getAttribute("role")).toBe("tooltip");
-    expect(popover.textContent).toContain(
-      "Make work item links easier to scan",
-    );
-    expect(popover.textContent).toContain(
-      "Adds compact chips and a useful hover preview.",
-    );
+    expect(popover.textContent).toContain("Make work item links easier to scan");
+    expect(popover.textContent).toContain("Adds compact chips and a useful hover preview.");
     expect(popover.textContent).toContain("ada");
     expect(popover.textContent).toContain("main ← link-chips");
     expect(popover.textContent).toContain("enhancement");
     expect(popover.textContent).toContain("Updated 2 hours ago");
     expect(chip.getAttribute("aria-describedby")).toBe(popover.id);
-    expect(githubWorkItem).toHaveBeenCalledWith(
-      "/workspace/widgets",
-      "acme/widgets",
-      "pr",
-      73,
-    );
+    expect(githubWorkItem).toHaveBeenCalledWith("/workspace/widgets", "acme/widgets", "pr", 73);
     expect(githubWorkItemDetails).toHaveBeenCalledWith(
       "/workspace/widgets",
       "acme/widgets",
@@ -117,17 +100,11 @@ describe("GitHub work item link preview", () => {
   it("opens after a short hover delay", async () => {
     vi.useFakeTimers();
     act(() => root.render(createElement(UserLinkPreview, { link })));
-    const chip = container.querySelector<HTMLAnchorElement>(
-      '[data-github-work-item-chip="pr"]',
-    )!;
+    const chip = container.querySelector<HTMLAnchorElement>('[data-github-work-item-chip="pr"]')!;
 
-    act(() =>
-      chip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })),
-    );
+    act(() => chip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
     act(() => vi.advanceTimersByTime(219));
-    expect(
-      document.querySelector("[data-github-work-item-popover]"),
-    ).toBeNull();
+    expect(document.querySelector("[data-github-work-item-popover]")).toBeNull();
 
     await act(async () => {
       vi.advanceTimersByTime(1);
@@ -135,16 +112,12 @@ describe("GitHub work item link preview", () => {
       await Promise.resolve();
     });
 
-    expect(
-      document.querySelector("[data-github-work-item-popover]"),
-    ).not.toBeNull();
+    expect(document.querySelector("[data-github-work-item-popover]")).not.toBeNull();
   });
 
   it("keeps the chip clickable and opens the original URL", () => {
     act(() => root.render(createElement(UserLinkPreview, { link })));
-    const chip = container.querySelector<HTMLAnchorElement>(
-      '[data-github-work-item-chip="pr"]',
-    )!;
+    const chip = container.querySelector<HTMLAnchorElement>('[data-github-work-item-chip="pr"]')!;
 
     act(() => chip.click());
 
@@ -152,12 +125,8 @@ describe("GitHub work item link preview", () => {
   });
 
   it("uses a compact treatment centered with inline message text", () => {
-    act(() =>
-      root.render(createElement(UserLinkPreview, { link, compact: true })),
-    );
-    const chip = container.querySelector<HTMLAnchorElement>(
-      '[data-github-work-item-chip="pr"]',
-    )!;
+    act(() => root.render(createElement(UserLinkPreview, { link, compact: true })));
+    const chip = container.querySelector<HTMLAnchorElement>('[data-github-work-item-chip="pr"]')!;
 
     expect(chip.getAttribute("data-compact")).toBe("true");
     expect(chip.className).toContain("text-xs");

@@ -13,10 +13,7 @@ export function sameProviderAccountId(
   left: string | undefined,
   right: string | undefined,
 ): boolean {
-  return (
-    (left ?? DEFAULT_PROVIDER_ACCOUNT_ID) ===
-    (right ?? DEFAULT_PROVIDER_ACCOUNT_ID)
-  );
+  return (left ?? DEFAULT_PROVIDER_ACCOUNT_ID) === (right ?? DEFAULT_PROVIDER_ACCOUNT_ID);
 }
 
 /** Providers listed under Accounts, each with at least its CLI's own login. */
@@ -26,12 +23,9 @@ export const PROVIDER_ACCOUNT_PROVIDERS = [
   "devin",
 ] as const satisfies readonly HarnessId[];
 
-export type ProviderAccountProvider =
-  (typeof PROVIDER_ACCOUNT_PROVIDERS)[number];
+export type ProviderAccountProvider = (typeof PROVIDER_ACCOUNT_PROVIDERS)[number];
 
-export function supportsProviderAccounts(
-  provider: HarnessId,
-): provider is ProviderAccountProvider {
+export function supportsProviderAccounts(provider: HarnessId): provider is ProviderAccountProvider {
   return PROVIDER_ACCOUNT_PROVIDERS.some((candidate) => candidate === provider);
 }
 
@@ -39,16 +33,11 @@ export function supportsProviderAccounts(
  * Providers whose CLIs can keep isolated, locally named profiles. Devin has
  * no config-dir override on Windows, so it offers only its default login.
  */
-const PROFILE_PROVIDERS = [
-  "claude",
-  "codex",
-] as const satisfies readonly ProviderAccountProvider[];
+const PROFILE_PROVIDERS = ["claude", "codex"] as const satisfies readonly ProviderAccountProvider[];
 
 export type ProfileAccountProvider = (typeof PROFILE_PROVIDERS)[number];
 
-export function supportsAccountProfiles(
-  provider: HarnessId,
-): provider is ProfileAccountProvider {
+export function supportsAccountProfiles(provider: HarnessId): provider is ProfileAccountProvider {
   return PROFILE_PROVIDERS.some((candidate) => candidate === provider);
 }
 
@@ -59,17 +48,10 @@ export type ProviderAccount = {
   isDefault?: boolean;
 };
 
-type StoredAccounts = Partial<
-  Record<ProviderAccountProvider, ProviderAccount[]>
->;
-type StoredSelections = Record<
-  string,
-  Partial<Record<ProviderAccountProvider, string>>
->;
+type StoredAccounts = Partial<Record<ProviderAccountProvider, ProviderAccount[]>>;
+type StoredSelections = Record<string, Partial<Record<ProviderAccountProvider, string>>>;
 
-export function providerAccounts(
-  provider: ProviderAccountProvider,
-): ProviderAccount[] {
+export function providerAccounts(provider: ProviderAccountProvider): ProviderAccount[] {
   const stored = readRecord<StoredAccounts>(ACCOUNTS_KEY);
   const seen = new Set<string>([DEFAULT_PROVIDER_ACCOUNT_ID]);
   const accounts = Array.isArray(stored[provider]) ? stored[provider] : [];
@@ -109,8 +91,7 @@ export function newProviderAccount(
   return {
     id: `account-${crypto.randomUUID()}`,
     provider,
-    label:
-      cleanLabel(label) || `Account ${providerAccounts(provider).length + 1}`,
+    label: cleanLabel(label) || `Account ${providerAccounts(provider).length + 1}`,
   };
 }
 
@@ -125,9 +106,7 @@ export function saveProviderAccount(account: ProviderAccount): void {
   const label = cleanLabel(account.label);
   if (!label) return;
   const stored = readRecord<StoredAccounts>(ACCOUNTS_KEY);
-  const next = providerAccounts(account.provider).filter(
-    (entry) => entry.id !== account.id,
-  );
+  const next = providerAccounts(account.provider).filter((entry) => entry.id !== account.id);
   stored[account.provider] = serializeProviderAccounts([
     ...next,
     { id: account.id, provider: account.provider, label },
@@ -186,16 +165,11 @@ export function removeProviderAccount(
   return true;
 }
 
-function serializeProviderAccounts(
-  accounts: ProviderAccount[],
-): ProviderAccount[] {
+function serializeProviderAccounts(accounts: ProviderAccount[]): ProviderAccount[] {
   return accounts.flatMap((account) => {
     const label = cleanLabel(account.label);
     if (!label) return [];
-    if (
-      account.id === DEFAULT_PROVIDER_ACCOUNT_ID &&
-      label === DEFAULT_PROVIDER_ACCOUNT_LABEL
-    ) {
+    if (account.id === DEFAULT_PROVIDER_ACCOUNT_ID && label === DEFAULT_PROVIDER_ACCOUNT_LABEL) {
       return [];
     }
     return [{ id: account.id, provider: account.provider, label }];
@@ -253,9 +227,7 @@ function selectionKey(project: string | undefined): string {
 }
 
 function cleanLabel(value: unknown): string {
-  return typeof value === "string"
-    ? value.replace(/\s+/g, " ").trim().slice(0, 48)
-    : "";
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 48) : "";
 }
 
 function validAccountId(value: unknown): value is string {

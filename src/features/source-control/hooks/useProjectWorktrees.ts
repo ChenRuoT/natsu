@@ -101,10 +101,7 @@ export function useProjectWorktrees(cwd: string, enabled = true) {
     },
     [active, cwd],
   );
-  const getSnapshot = useCallback(
-    () => (active ? entryFor(cwd).snapshot : EMPTY),
-    [active, cwd],
-  );
+  const getSnapshot = useCallback(() => (active ? entryFor(cwd).snapshot : EMPTY), [active, cwd]);
   const refresh = useCallback(() => {
     return active ? load(entryFor(cwd), true) : Promise.resolve(false);
   }, [active, cwd]);

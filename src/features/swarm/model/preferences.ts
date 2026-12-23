@@ -1,11 +1,5 @@
-import {
-  HARNESSES,
-  type HarnessId,
-} from "../../sessions/model/session";
-import {
-  mergeModelSettings,
-  modelsFor,
-} from "../../sessions/model/models";
+import { HARNESSES, type HarnessId } from "../../sessions/model/session";
+import { mergeModelSettings, modelsFor } from "../../sessions/model/models";
 import type { OrchestrationChoice } from "../../orchestration/model/orchestrationPlan";
 
 export const SWARM_WORK_KINDS = ["decide", "investigate", "execute"] as const;
@@ -14,10 +8,7 @@ export type SwarmWorkKind = (typeof SWARM_WORK_KINDS)[number];
 export const SWARM_SPECIALTY_KINDS = ["frontend", "backend", "text"] as const;
 export type SwarmSpecialtyKind = (typeof SWARM_SPECIALTY_KINDS)[number];
 
-export const SWARM_PREFERENCE_KINDS = [
-  ...SWARM_WORK_KINDS,
-  ...SWARM_SPECIALTY_KINDS,
-] as const;
+export const SWARM_PREFERENCE_KINDS = [...SWARM_WORK_KINDS, ...SWARM_SPECIALTY_KINDS] as const;
 export type SwarmPreferenceKind = (typeof SWARM_PREFERENCE_KINDS)[number];
 
 /** Preferred harness, model and optional model settings for one kind of Swarm work. */
@@ -36,15 +27,9 @@ export type SwarmModelPreferences = {
 
 /** Preferences resolved against the catalog when planning a Swarm. */
 export type SwarmPreferenceSnapshot = {
-  kinds: Partial<
-    Record<SwarmWorkKind, SwarmModelPreference & { name: string }>
-  >;
-  specialties?: Partial<
-    Record<SwarmSpecialtyKind, SwarmModelPreference & { name: string }>
-  >;
-  unavailable?: Partial<
-    Record<SwarmPreferenceKind, { harness: HarnessId; model: string }>
-  >;
+  kinds: Partial<Record<SwarmWorkKind, SwarmModelPreference & { name: string }>>;
+  specialties?: Partial<Record<SwarmSpecialtyKind, SwarmModelPreference & { name: string }>>;
+  unavailable?: Partial<Record<SwarmPreferenceKind, { harness: HarnessId; model: string }>>;
 };
 
 export type ResolvedSwarmModelPreference =
@@ -73,9 +58,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function parseModelSettings(
-  value: unknown,
-): Record<string, string> | undefined {
+function parseModelSettings(value: unknown): Record<string, string> | undefined {
   if (!isRecord(value)) return undefined;
   const entries = Object.entries(value);
   if (entries.length === 0 || entries.length > 32) return undefined;
@@ -178,9 +161,7 @@ export function saveSwarmModelPreferences(next: SwarmModelPreferences): void {
   const sanitized = parseSwarmModelPreferences(next);
   const hasAny =
     SWARM_WORK_KINDS.some((kind) => sanitized.kinds[kind] != null) ||
-    SWARM_SPECIALTY_KINDS.some(
-      (specialty) => sanitized.specialties?.[specialty] != null,
-    );
+    SWARM_SPECIALTY_KINDS.some((specialty) => sanitized.specialties?.[specialty] != null);
   try {
     if (typeof localStorage !== "undefined") {
       if (hasAny) {
@@ -238,9 +219,7 @@ export function setSwarmSpecialtyPreference(
   pref: SwarmModelPreference | null,
 ): void {
   const current = loadSwarmModelPreferences();
-  const nextSpecialties: Partial<
-    Record<SwarmSpecialtyKind, SwarmModelPreference>
-  > = {
+  const nextSpecialties: Partial<Record<SwarmSpecialtyKind, SwarmModelPreference>> = {
     ...current.specialties,
   };
   if (pref == null) {
@@ -256,16 +235,12 @@ export function setSwarmSpecialtyPreference(
   saveSwarmModelPreferences({
     version: 1,
     kinds: current.kinds,
-    ...(Object.keys(nextSpecialties).length > 0
-      ? { specialties: nextSpecialties }
-      : {}),
+    ...(Object.keys(nextSpecialties).length > 0 ? { specialties: nextSpecialties } : {}),
   });
 }
 
 /** Subscribe to Swarm model preference changes in this window or other windows. */
-export function subscribeSwarmModelPreferences(
-  onStoreChange: () => void,
-): () => void {
+export function subscribeSwarmModelPreferences(onStoreChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const onStorage = (event: StorageEvent) => {
     if (event.key !== SWARM_MODEL_PREFERENCES_KEY && event.key !== null) return;
@@ -288,9 +263,7 @@ function normalizeSettingsForChoice(
   saved: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
   if (!saved || Object.keys(saved).length === 0) return undefined;
-  const catalogModel = modelsFor(choice.harness).find(
-    (entry) => entry.id === choice.model,
-  );
+  const catalogModel = modelsFor(choice.harness).find((entry) => entry.id === choice.model);
   if (!catalogModel?.settings?.length) return { ...saved };
   const merged = mergeModelSettings(catalogModel, saved);
   return Object.keys(merged).length > 0 ? merged : undefined;
@@ -342,9 +315,7 @@ export function resolveSwarmPreferences(
         harness: resolved.choice.harness,
         model: resolved.choice.model,
         name: resolved.choice.name,
-        ...(resolved.modelSettings
-          ? { modelSettings: resolved.modelSettings }
-          : {}),
+        ...(resolved.modelSettings ? { modelSettings: resolved.modelSettings } : {}),
       };
       hasAvailableKind = true;
     } else if (resolved.status === "unavailable") {
@@ -362,9 +333,7 @@ export function resolveSwarmPreferences(
         harness: resolved.choice.harness,
         model: resolved.choice.model,
         name: resolved.choice.name,
-        ...(resolved.modelSettings
-          ? { modelSettings: resolved.modelSettings }
-          : {}),
+        ...(resolved.modelSettings ? { modelSettings: resolved.modelSettings } : {}),
       };
       hasAvailableSpecialty = true;
     } else if (resolved.status === "unavailable") {

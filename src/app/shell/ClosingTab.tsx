@@ -1,9 +1,4 @@
-import {
-  useLayoutEffect,
-  useRef,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { tabCloseDuration } from "../../shared/lib/motion";
 
 type Props = {
@@ -15,12 +10,7 @@ type Props = {
 
 type TabStyle = CSSProperties & { "--tab-slot-width"?: string };
 
-export function TabWidthMotion({
-  phase,
-  width = 0,
-  onFinish,
-  children,
-}: Props) {
+export function TabWidthMotion({ phase, width = 0, onFinish, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const onFinishRef = useRef(onFinish);
   onFinishRef.current = onFinish;
@@ -50,9 +40,7 @@ export function TabWidthMotion({
   }, [phase]);
 
   const style: TabStyle | undefined =
-    phase === "closing"
-      ? { "--tab-slot-width": width > 1 ? `${width}px` : "14rem" }
-      : undefined;
+    phase === "closing" ? { "--tab-slot-width": width > 1 ? `${width}px` : "14rem" } : undefined;
 
   return (
     <div

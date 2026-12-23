@@ -3,10 +3,7 @@ import type { SettingsGroupId, SettingsSectionId } from "./settings";
 /** Simplified Chinese text for the Settings rail, page headers and search. English stays inline in settings.ts. */
 export const SETTINGS_TEXT_ZH: {
   groups: Record<SettingsGroupId, string>;
-  sections: Record<
-    SettingsSectionId,
-    { label: string; description: string; keywords: string }
-  >;
+  sections: Record<SettingsSectionId, { label: string; description: string; keywords: string }>;
   /** Keyed by SETTINGS_INDEX `id`. */
   entries: Record<string, { label: string; keywords: string }>;
 } = {
@@ -43,14 +40,12 @@ export const SETTINGS_TEXT_ZH: {
     },
     chat: {
       label: "对话",
-      description:
-        "对话记录的呈现方式、输入框对后续消息的处理、文件保存方式以及差异的打开方式。",
+      description: "对话记录的呈现方式、输入框对后续消息的处理、文件保存方式以及差异的打开方式。",
       keywords: "聊天 消息 输入框 提示词 差异 保存 编辑器 格式化",
     },
     providers: {
       label: "提供方",
-      description:
-        "提供方账号、Natsu 可驱动的 Agent CLI，以及新会话默认使用的模型。",
+      description: "提供方账号、Natsu 可驱动的 Agent CLI，以及新会话默认使用的模型。",
       keywords: "账号 登录 模型 命令行 默认 钩子 用量 Claude Codex",
     },
     mcp: {

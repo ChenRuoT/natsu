@@ -107,19 +107,14 @@ describe("projectRailSections", () => {
       ["/tmp/older", { path: "/tmp/older", openedAt: 1 }],
       ["/tmp/new", { path: "/tmp/new", openedAt: 3 }],
     ]);
-    expect(syncProjectRailOrder(["/tmp/older"], projects)).toEqual([
-      "/tmp/older",
-      "/tmp/new",
-    ]);
+    expect(syncProjectRailOrder(["/tmp/older"], projects)).toEqual(["/tmp/older", "/tmp/new"]);
   });
 });
 
 describe("projectRailItems", () => {
   it("ignores home as a current folder", () => {
     expect(
-      projectRailItems([{ path: "/tmp/app", openedAt: 1 }], "/Users/me").map(
-        (item) => item.path,
-      ),
+      projectRailItems([{ path: "/tmp/app", openedAt: 1 }], "/Users/me").map((item) => item.path),
     ).toEqual(["/tmp/app"]);
   });
 });
@@ -139,9 +134,7 @@ describe("forgetProject", () => {
     saveProjectRailOrder(["/tmp/keep", "/tmp/gone"]);
     savePinnedProjects(["/tmp/gone"]);
 
-    expect(forgetProject("/tmp/gone").map((item) => item.path)).toEqual([
-      "/tmp/keep",
-    ]);
+    expect(forgetProject("/tmp/gone").map((item) => item.path)).toEqual(["/tmp/keep"]);
     expect(loadRecents().map((item) => item.path)).toEqual(["/tmp/keep"]);
     expect(loadProjectRailOrder()).toEqual(["/tmp/keep"]);
     expect(loadPinnedProjects()).toEqual([]);
@@ -150,9 +143,7 @@ describe("forgetProject", () => {
   it("treats differently-cased Windows paths as one project", () => {
     rememberProject("C:/Users/me/Code/App");
     rememberProject("c:/users/ME/code/app");
-    expect(loadRecents().map((item) => item.path)).toEqual([
-      "c:/users/ME/code/app",
-    ]);
+    expect(loadRecents().map((item) => item.path)).toEqual(["c:/users/ME/code/app"]);
   });
 });
 
@@ -168,14 +159,9 @@ describe("replaceProjectPath", () => {
     savePinnedProjects(["/work/natsu"]);
 
     expect(
-      replaceProjectPath("/work/natsu", "/work/natsu-personal").map(
-        (item) => item.path,
-      ),
+      replaceProjectPath("/work/natsu", "/work/natsu-personal").map((item) => item.path),
     ).toEqual(["/work/natsu-personal", "/work/other"]);
-    expect(loadProjectRailOrder()).toEqual([
-      "/work/other",
-      "/work/natsu-personal",
-    ]);
+    expect(loadProjectRailOrder()).toEqual(["/work/other", "/work/natsu-personal"]);
     expect(loadPinnedProjects()).toEqual(["/work/natsu-personal"]);
   });
 });
@@ -194,12 +180,8 @@ describe("archiveProject", () => {
     rememberProject("/tmp/gone");
     savePinnedProjects(["/tmp/gone"]);
 
-    expect(archiveProject("/tmp/gone").map((item) => item.path)).toEqual([
-      "/tmp/keep",
-    ]);
-    expect(loadArchivedProjects().map((item) => item.path)).toEqual([
-      "/tmp/gone",
-    ]);
+    expect(archiveProject("/tmp/gone").map((item) => item.path)).toEqual(["/tmp/keep"]);
+    expect(loadArchivedProjects().map((item) => item.path)).toEqual(["/tmp/gone"]);
     expect(loadPinnedProjects()).toEqual([]);
     expect(loadRecents().map((item) => item.path)).toEqual(["/tmp/keep"]);
   });

@@ -32,9 +32,7 @@ export function codexMcpConfirmation(params: unknown): {
   if (
     !Array.isArray(required) ||
     required.some(
-      (key) =>
-        typeof key !== "string" ||
-        !Object.prototype.hasOwnProperty.call(properties, key),
+      (key) => typeof key !== "string" || !Object.prototype.hasOwnProperty.call(properties, key),
     ) ||
     entries.length > 1
   )
@@ -47,15 +45,10 @@ export function codexMcpConfirmation(params: unknown): {
     const field = asRecord(value);
     if (
       field?.type !== "boolean" ||
-      Object.keys(field).some(
-        (name) => !["type", "title", "description", "default"].includes(name),
-      )
+      Object.keys(field).some((name) => !["type", "title", "description", "default"].includes(name))
     )
       return null;
-    detail = [
-      stringField(field, "title") ?? key,
-      stringField(field, "description"),
-    ]
+    detail = [stringField(field, "title") ?? key, stringField(field, "description")]
       .filter(Boolean)
       .join(" — ");
     content = { [key]: true };

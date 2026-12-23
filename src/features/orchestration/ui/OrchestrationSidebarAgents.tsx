@@ -1,22 +1,11 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { findModel } from "../../sessions/model/models";
 import { orchestrator } from "../model/orchestration";
-import {
-  orchestrationTaskLabel,
-  type OrchestrationSummary,
-} from "../model/orchestrationSummary";
+import { orchestrationTaskLabel, type OrchestrationSummary } from "../model/orchestrationSummary";
 import { HARNESS_TITLE } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
-import {
-  OrchestrationActions,
-  OrchestrationWorkers,
-} from "./OrchestrationActions";
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  CircleAlert,
-} from "../../../shared/ui/icons";
+import { OrchestrationActions, OrchestrationWorkers } from "./OrchestrationActions";
+import { Check, ChevronDown, ChevronRight, CircleAlert } from "../../../shared/ui/icons";
 import { TerminalSpinner } from "../../sessions/ui/TerminalSpinner";
 import { useT } from "../../../shared/i18n/i18n";
 
@@ -45,16 +34,12 @@ export function OrchestrationSidebarAgents({
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   // Rows expand independently, so several agents can be watched side by side.
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   // Revealing a worker from its toast opens that row without closing others.
   const revealed = workers.selectedId;
   useEffect(() => {
     if (revealed)
-      setExpanded((current) =>
-        current.has(revealed) ? current : new Set(current).add(revealed),
-      );
+      setExpanded((current) => (current.has(revealed) ? current : new Set(current).add(revealed)));
   }, [revealed]);
   const toggle = (sessionId: string, isOpen: boolean) => {
     setExpanded((current) => {
@@ -70,10 +55,8 @@ export function OrchestrationSidebarAgents({
   const stopping = !!run?.tasks.some(
     (task) => task.status === "running" || task.status === "cancelling",
   );
-  const resumeBlocker =
-    run?.status === "paused" ? orchestrator.resumeBlocker(leadId) : undefined;
-  const leadBusy =
-    run?.status === "paused" && orchestrator.resumeLeadBusy(leadId);
+  const resumeBlocker = run?.status === "paused" ? orchestrator.resumeBlocker(leadId) : undefined;
+  const leadBusy = run?.status === "paused" && orchestrator.resumeLeadBusy(leadId);
   const perform = async (operation: () => Promise<void>) => {
     setPending(true);
     setError(undefined);
@@ -85,9 +68,7 @@ export function OrchestrationSidebarAgents({
       setPending(false);
     }
   };
-  const done = summary.tasks.filter(
-    (task) => task.status === "completed",
-  ).length;
+  const done = summary.tasks.filter((task) => task.status === "completed").length;
   const action =
     "rounded px-1.5 py-0.5 text-[11px] text-content/55 hover:bg-content/10 hover:text-content disabled:opacity-35";
   // Sits inside an already-lit row, so it needs its own surface to read as a
@@ -124,6 +105,9 @@ export function OrchestrationSidebarAgents({
         expanded, and the sidebar it sits in does the only scrolling. Nesting
         a second scroll region here made rows clip mid-line.
       */}
+      {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
+      {/** biome-ignore lint/a11y/useKeyWithClickEvents: baseline: pre-existing violation before Biome adoption */}
+      {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
       <div
         aria-label={t(
           summary.swarm
@@ -137,12 +121,9 @@ export function OrchestrationSidebarAgents({
         {summary.tasks.map((task) => {
           // Something waiting on an answer opens itself; it cannot be missed.
           const open = expanded.has(task.sessionId) || !!task.needsInput;
-          const live = run?.tasks.find(
-            (entry) => entry.sessionId === task.sessionId,
-          );
+          const live = run?.tasks.find((entry) => entry.sessionId === task.sessionId);
           const label = orchestrationTaskLabel(task, summary, t);
-          const working =
-            summary.live && task.status === "running" && !task.needsInput;
+          const working = summary.live && task.status === "running" && !task.needsInput;
           // A saved provider model may not be in this window's catalog yet.
           // Keep its identity instead of substituting the harness default.
           const model = findModel(task.model)?.name ?? task.model;
@@ -182,10 +163,7 @@ export function OrchestrationSidebarAgents({
                     rail the mark stays: the curve already shows the nesting. */}
                 <span className="grid size-3.5 shrink-0 place-items-center text-content/45">
                   {tree ? (
-                    <HarnessIcon
-                      harness={task.harness}
-                      className="size-3.5 opacity-75"
-                    />
+                    <HarnessIcon harness={task.harness} className="size-3.5 opacity-75" />
                   ) : open ? (
                     <ChevronDown className="size-3" strokeWidth={1.75} />
                   ) : (
@@ -240,22 +218,15 @@ export function OrchestrationSidebarAgents({
               </button>
               {/* Indented to the title's column: the icon slot and its gap. */}
               {open && (
-                <div
-                  className={`space-y-2 pb-3 pr-2 ${tree ? "pl-1.5 pt-1.5" : "pl-6.5"}`}
-                >
+                <div className={`space-y-2 pb-3 pr-2 ${tree ? "pl-1.5 pt-1.5" : "pl-6.5"}`}>
                   <p
                     className="flex min-w-0 items-center gap-1.5 text-[11px] text-content/45"
                     title={`${model} · ${HARNESS_TITLE[task.harness]}`}
                   >
-                    <HarnessIcon
-                      harness={task.harness}
-                      className="size-3.5 shrink-0"
-                    />
+                    <HarnessIcon harness={task.harness} className="size-3.5 shrink-0" />
                     <span className="min-w-0 truncate">{model}</span>
                   </p>
-                  {live?.error && (
-                    <p className="text-[11px] text-red-400">{live.error}</p>
-                  )}
+                  {live?.error && <p className="text-[11px] text-red-400">{live.error}</p>}
                   <div className="flex flex-wrap items-center gap-1">
                     {workers.openDetails && (
                       <button
@@ -283,11 +254,7 @@ export function OrchestrationSidebarAgents({
                         type="button"
                         className={solidAction}
                         disabled={pending}
-                        onClick={() =>
-                          void perform(() =>
-                            orchestrator.cancelTask(leadId, live.id),
-                          )
-                        }
+                        onClick={() => void perform(() => orchestrator.cancelTask(leadId, live.id))}
                       >
                         {t("orchestration.sidebarAgents.cancelTask")}
                       </button>
@@ -318,12 +285,12 @@ export function OrchestrationSidebarAgents({
           {resumeBlocker && (
             <p className="px-0.5 text-[11px] leading-relaxed text-amber-400">
               {t("orchestration.sidebarAgents.blockerRunning", {
-                name:
-                  resumeBlocker.title ||
-                  t("orchestration.sidebarAgents.anotherConversation"),
+                name: resumeBlocker.title || t("orchestration.sidebarAgents.anotherConversation"),
               })}
             </p>
           )}
+          {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
+          {/** biome-ignore lint/a11y/useKeyWithClickEvents: baseline: pre-existing violation before Biome adoption */}
           <div
             className="-mr-1.5 flex items-center justify-end gap-1"
             // The draggable session card captures pointers outside the agent list.
@@ -358,13 +325,7 @@ export function OrchestrationSidebarAgents({
                       : t("orchestration.sidebarAgents.continueWork")
               }
               onClick={() =>
-                void perform(() =>
-                  orchestrator.start(
-                    leadId,
-                    run.allowedHarnesses,
-                    run.maxWorkers,
-                  ),
-                )
+                void perform(() => orchestrator.start(leadId, run.allowedHarnesses, run.maxWorkers))
               }
             >
               {pending

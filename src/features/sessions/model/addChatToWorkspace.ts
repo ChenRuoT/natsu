@@ -1,11 +1,6 @@
 import { composerSeedForAddToChat, type AddToChatMode } from "./quoteDraft";
 import { newDefaultSession, newSessionLike, type Session } from "./session";
-import {
-  focusedFileTab,
-  leafIds,
-  newTab,
-  type WorkspaceTab,
-} from "../../workspace/model/layout";
+import { focusedFileTab, leafIds, newTab, type WorkspaceTab } from "../../workspace/model/layout";
 import {
   focusedWorkspaceTabCwd,
   openAddToChatSessionPane,
@@ -62,8 +57,7 @@ export function applyAddToChatRequest({
 
   let currentSessions = sessions;
   let currentTabs = tabs;
-  let tab =
-    currentTabs.find((entry) => entry.id === activeTabId) ?? currentTabs[0];
+  let tab = currentTabs.find((entry) => entry.id === activeTabId) ?? currentTabs[0];
   let createdSession: Session | undefined;
 
   if (!tab) {
@@ -79,22 +73,14 @@ export function applyAddToChatRequest({
     currentTabs = [...currentTabs, tab];
   }
 
-  const mountedSessionIds = new Set(
-    currentSessions.map((session) => session.id),
-  );
+  const mountedSessionIds = new Set(currentSessions.map((session) => session.id));
   // The fallback tab wraps the just-seeded session, so its only leaf is
   // "mounted" by construction; the guard below must not reject it.
-  if (
-    !createdSession &&
-    leafIds(tab.layout).some((id) => mountedSessionIds.has(id))
-  ) {
+  if (!createdSession && leafIds(tab.layout).some((id) => mountedSessionIds.has(id))) {
     return null;
   }
 
-  const cwd =
-    focusedWorkspaceTabCwd(tab, currentSessions) ??
-    fallbackCwd ??
-    projectCwd;
+  const cwd = focusedWorkspaceTabCwd(tab, currentSessions) ?? fallbackCwd ?? projectCwd;
   const file = focusedFileTab(tab);
   const session = createdSession ?? {
     ...newDefaultSession(cwd, defaultRuntimeMode),
@@ -119,9 +105,7 @@ export function applyAddToChatRequest({
   }
 
   return {
-    sessions: createdSession
-      ? [...currentSessions]
-      : [...currentSessions, session],
+    sessions: createdSession ? [...currentSessions] : [...currentSessions, session],
     tabs: createdSession
       ? [...currentTabs]
       : currentTabs.map((entry) => (entry.id === tab!.id ? nextTab : entry)),

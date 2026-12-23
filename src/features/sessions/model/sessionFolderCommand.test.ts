@@ -13,16 +13,12 @@ describe("session folder command", () => {
 
   it("does not consume ordinary prompt text", () => {
     expect(isSessionFolderCommand("/add-to-folder project")).toBe(false);
-    expect(isSessionFolderCommand("mention /add-to-folder in docs")).toBe(
-      false,
-    );
+    expect(isSessionFolderCommand("mention /add-to-folder in docs")).toBe(false);
     expect(isSessionFolderCommand("/add-to-folder-later")).toBe(false);
   });
 
   it("removes the leading command and keeps the agent prompt", () => {
-    expect(
-      consumeSessionFolderCommand("/add-to-folder   Build the settings screen"),
-    ).toEqual({
+    expect(consumeSessionFolderCommand("/add-to-folder   Build the settings screen")).toEqual({
       text: "Build the settings screen",
       matched: true,
     });

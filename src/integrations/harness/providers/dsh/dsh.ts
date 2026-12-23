@@ -1,12 +1,6 @@
 import { acpApprovalRequest, acpToolInput } from "../../core/approvalRequest";
-import {
-  nativeModelId,
-  setHarnessModels,
-} from "../../../../features/sessions/model/models";
-import type {
-  Attachment,
-  RuntimeMode,
-} from "../../../../features/sessions/model/session";
+import { nativeModelId, setHarnessModels } from "../../../../features/sessions/model/models";
+import type { Attachment, RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpClient, type AcpHandlers } from "../../core/acp";
 import { AcpSubagents } from "../../core/acpSubagents";
 import {
@@ -125,10 +119,7 @@ const sessionEpoch = new Map<string, number>();
 const lifecycleByThread = new Map<string, Promise<void>>();
 // A startup that has spawned but not yet published its Live: cancel/stop must
 // be able to unwind it without waiting on the session-request timeout.
-const pendingSetupByThread = new Map<
-  string,
-  { acp: AcpClient; childKey: string }
->();
+const pendingSetupByThread = new Map<string, { acp: AcpClient; childKey: string }>();
 // Turns serialize per thread, so a recycled transport never runs two at once.
 const turnsByThread = new Map<string, Promise<void>>();
 let childSeq = 0;
@@ -216,9 +207,7 @@ export async function cancelDshTurn(sessionId: string): Promise<void> {
   live.approvals.clear();
   // Unwind the local turn first; the wire notify is best-effort.
   live.acp.rejectPending(new Error("cancelled"));
-  void live.acp
-    .notify("session/cancel", { sessionId: live.acpSessionId })
-    .catch(() => undefined);
+  void live.acp.notify("session/cancel", { sessionId: live.acpSessionId }).catch(() => undefined);
 }
 
 /** Tear down exactly this generation, without bumping user-intent epochs. */
@@ -252,11 +241,7 @@ export async function forgetDshSession(sessionId: string): Promise<void> {
   await stopDshSession(sessionId);
 }
 
-export function bindDshSession(
-  threadId: string,
-  acpSessionId: string,
-  cwd: string,
-): void {
+export function bindDshSession(threadId: string, acpSessionId: string, cwd: string): void {
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
   resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
@@ -454,9 +439,11 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
         }
       }
       if (!acpSessionId) {
-        throw new Error(missing
-          ? "DeepSeek Harness could not find the saved conversation. Start a new DeepSeek Harness chat to continue."
-          : "This dsh version could not reopen the saved conversation. Update dsh and retry.");
+        throw new Error(
+          missing
+            ? "DeepSeek Harness could not find the saved conversation. Start a new DeepSeek Harness chat to continue."
+            : "This dsh version could not reopen the saved conversation. Update dsh and retry.",
+        );
       }
     }
 
@@ -507,10 +494,7 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
     acp.close(error instanceof Error ? error : new Error(String(error)));
     unwatchChild(childKey);
     await killChild(childKey).catch(() => undefined);
-    if (
-      liveRef.current != null &&
-      liveByThread.get(input.sessionId) === liveRef.current
-    ) {
+    if (liveRef.current != null && liveByThread.get(input.sessionId) === liveRef.current) {
       liveByThread.delete(input.sessionId);
     }
     throw dshError(error);
@@ -527,7 +511,9 @@ async function applyModelSelection(live: Live, input: SendTurnInput): Promise<vo
     const option = live.configOptions.find((item) => item.id === modelConfigId);
     const value = dshModelValue(base, option?.choices);
     if (option?.choices && !option.choices.includes(value) && option.currentValue !== value) {
-      throw new Error(`DeepSeek Harness does not offer model "${base}". Pick a model from its current list and retry.`);
+      throw new Error(
+        `DeepSeek Harness does not offer model "${base}". Pick a model from its current list and retry.`,
+      );
     }
     await setConfigOption(live, modelConfigId, value);
   }
@@ -632,10 +618,7 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
 function handleNotification(live: Live, method: string, params: unknown) {
   if (method !== "session/update") return;
   const update = asRecord(asRecord(params)?.update);
-  if (
-    update?.sessionUpdate === "config_option_update" &&
-    Array.isArray(update.configOptions)
-  ) {
+  if (update?.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
     live.configOptions = readConfigOptions(update.configOptions);
     live.modelConfigId = extractModelConfigId(live.configOptions);
   }

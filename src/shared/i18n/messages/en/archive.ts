@@ -10,9 +10,7 @@ export const archive = {
   "settings.archive.showArchivedLabel": "Show archived in the sidebar",
   "settings.archive.showArchivedDescription":
     "Keep archived conversations listed alongside the active ones.",
-  "settings.archive.openProjectHint":
-    "Open a project to see its archived conversations.",
-  "settings.archive.noConversations":
-    "No archived conversations in this project.",
+  "settings.archive.openProjectHint": "Open a project to see its archived conversations.",
+  "settings.archive.noConversations": "No archived conversations in this project.",
   "settings.archive.unarchiveButton": "Unarchive",
 } as const;

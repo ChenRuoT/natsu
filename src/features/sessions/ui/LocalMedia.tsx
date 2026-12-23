@@ -2,11 +2,7 @@ import { useT } from "../../../shared/i18n/i18n";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { readBinaryFile, REMOTE_PATH_PREFIX } from "../../../platform/tauri/fs";
-import {
-  isImagePath,
-  sniffImageMime,
-  videoMimeForPath,
-} from "../../files/model/filePreview";
+import { isImagePath, sniffImageMime, videoMimeForPath } from "../../files/model/filePreview";
 
 /** Whether a path names a file `LocalMedia` can show. */
 export function isLocalMediaPath(path: string): boolean {
@@ -70,8 +66,7 @@ export function LocalMedia({
     };
     if (videoMimeForPath(path) && !path.startsWith(REMOTE_PATH_PREFIX)) {
       invoke<string>("allow_video_stream", { path }).then((allowed) => {
-        if (!cancelled)
-          setMedia({ url: convertFileSrc(allowed), kind: "video" });
+        if (!cancelled) setMedia({ url: convertFileSrc(allowed), kind: "video" });
       }, fail);
       return () => {
         cancelled = true;
@@ -112,8 +107,11 @@ export function LocalMedia({
           aria-label={label}
           className="block size-full bg-black object-contain"
           onError={() => setFailed(true)}
-        />
+        >
+          <track kind="captions" />
+        </video>
       ) : (
+        // biome-ignore lint/a11y/useKeyWithClickEvents: baseline: pre-existing violation before Biome adoption
         <img
           src={media.url}
           alt={label}

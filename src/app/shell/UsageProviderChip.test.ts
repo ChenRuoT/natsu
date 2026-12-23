@@ -8,10 +8,7 @@ import type { ProviderRateLimits } from "../../features/providers/model/rateLimi
 import { projectKey } from "../../shared/lib/paths";
 import { saveTabGroupMascot } from "../../features/workspace/model/tabGroups";
 import { needsProviderLogin, UsageProviderChip } from "./UsageProviderChip";
-import {
-  saveMaskEmails,
-  saveShowRemainingUsage,
-} from "../../features/settings/model/displayPrefs";
+import { saveMaskEmails, saveShowRemainingUsage } from "../../features/settings/model/displayPrefs";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => null),
@@ -81,9 +78,7 @@ afterEach(async () => {
 });
 
 function button(label: string): HTMLButtonElement {
-  const result = [
-    ...document.querySelectorAll<HTMLButtonElement>("button"),
-  ].find(
+  const result = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (item) => (item.getAttribute("aria-label") ?? item.textContent) === label,
   );
   expect(result, label).toBeDefined();
@@ -93,11 +88,17 @@ function button(label: string): HTMLButtonElement {
 describe("UsageProviderChip", () => {
   it("shows a token login while waiting for its first CLI usage event", async () => {
     const limits: ProviderRateLimits = {
-      ...codexLimits(), provider: "claude", session: null, weekly: null,
-      resetCredits: null, claudeAuthMethod: "oauth_token",
+      ...codexLimits(),
+      provider: "claude",
+      session: null,
+      weekly: null,
+      resetCredits: null,
+      claudeAuthMethod: "oauth_token",
     };
     act(() => root.render(createElement(UsageProviderChip, { limits, now, onReconnect: vi.fn() })));
-    expect(button("Claude Code usage details").textContent).toContain("Signed in with Claude token");
+    expect(button("Claude Code usage details").textContent).toContain(
+      "Signed in with Claude token",
+    );
     await act(async () => button("Claude Code usage details").click());
     expect(document.body.textContent).toContain("Waiting for usage from a Claude session");
     expect(document.body.textContent).not.toContain("Sign in to Claude Code");
@@ -115,11 +116,7 @@ describe("UsageProviderChip", () => {
       status: "error",
     };
     const onReconnect = vi.fn(async () => undefined);
-    act(() =>
-      root.render(
-        createElement(UsageProviderChip, { limits, now, onReconnect }),
-      ),
-    );
+    act(() => root.render(createElement(UsageProviderChip, { limits, now, onReconnect })));
 
     await act(async () => button("Claude Code usage details").click());
     expect(document.querySelector(".size-9")).not.toBeNull();
@@ -145,21 +142,13 @@ describe("UsageProviderChip", () => {
 
   it("opens a column of detailed progress bars", async () => {
     saveShowRemainingUsage(true);
-    act(() =>
-      root.render(
-        createElement(UsageProviderChip, { limits: codexLimits(), now }),
-      ),
-    );
+    act(() => root.render(createElement(UsageProviderChip, { limits: codexLimits(), now })));
 
     const trigger = button("Codex usage details");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(trigger.textContent).toBe("58% 2h·19% 2d 23h");
-    expect(trigger.title).toBe(
-      "58% remaining · Resets in 2h · 19% remaining · Resets in 2d 23h",
-    );
-    expect(trigger.querySelector(".w-8 > span")?.getAttribute("style")).toBe(
-      "width: 19%;",
-    );
+    expect(trigger.title).toBe("58% remaining · Resets in 2h · 19% remaining · Resets in 2d 23h");
+    expect(trigger.querySelector(".w-8 > span")?.getAttribute("style")).toBe("width: 19%;");
     await act(async () => trigger.click());
 
     const dialog = document.querySelector('[role="dialog"]');
@@ -169,60 +158,35 @@ describe("UsageProviderChip", () => {
     expect(dialog?.textContent).toContain("58% remaining");
     expect(dialog?.textContent).toContain("19% remaining");
     expect(
-      dialog?.querySelector("section")?.querySelector("h3")?.nextElementSibling
-        ?.textContent,
+      dialog?.querySelector("section")?.querySelector("h3")?.nextElementSibling?.textContent,
     ).toBe("58% remaining");
     expect(dialog?.querySelectorAll('[role="progressbar"]')).toHaveLength(2);
-    const sessionBar = dialog?.querySelector(
-      '[aria-label="5-hour limit remaining"]',
-    );
-    const weeklyBar = dialog?.querySelector(
-      '[aria-label="Weekly limit remaining"]',
-    );
+    const sessionBar = dialog?.querySelector('[aria-label="5-hour limit remaining"]');
+    const weeklyBar = dialog?.querySelector('[aria-label="Weekly limit remaining"]');
     expect(sessionBar?.getAttribute("aria-valuenow")).toBe("58");
-    expect(sessionBar?.querySelector("span")?.getAttribute("style")).toBe(
-      "width: 58%;",
-    );
+    expect(sessionBar?.querySelector("span")?.getAttribute("style")).toBe("width: 58%;");
     expect(weeklyBar?.getAttribute("aria-valuenow")).toBe("19");
-    expect(weeklyBar?.querySelector("span")?.getAttribute("style")).toBe(
-      "width: 19%;",
-    );
+    expect(weeklyBar?.querySelector("span")?.getAttribute("style")).toBe("width: 19%;");
   });
 
   it("fills bars with used capacity by default", async () => {
-    act(() =>
-      root.render(
-        createElement(UsageProviderChip, { limits: codexLimits(), now }),
-      ),
-    );
+    act(() => root.render(createElement(UsageProviderChip, { limits: codexLimits(), now })));
 
     const trigger = button("Codex usage details");
     expect(trigger.textContent).toBe("42% 2h·81% 2d 23h");
-    expect(trigger.title).toBe(
-      "42% used · Resets in 2h · 81% used · Resets in 2d 23h",
-    );
-    expect(trigger.querySelector(".w-8 > span")?.getAttribute("style")).toBe(
-      "width: 81%;",
-    );
+    expect(trigger.title).toBe("42% used · Resets in 2h · 81% used · Resets in 2d 23h");
+    expect(trigger.querySelector(".w-8 > span")?.getAttribute("style")).toBe("width: 81%;");
     await act(async () => trigger.click());
 
-    const weeklyBar = document.querySelector(
-      '[role="dialog"] [aria-label="Weekly limit used"]',
-    );
+    const weeklyBar = document.querySelector('[role="dialog"] [aria-label="Weekly limit used"]');
     expect(weeklyBar?.getAttribute("aria-valuenow")).toBe("81");
-    expect(weeklyBar?.querySelector("span")?.getAttribute("style")).toBe(
-      "width: 81%;",
-    );
+    expect(weeklyBar?.querySelector("span")?.getAttribute("style")).toBe("width: 81%;");
   });
 
   it.each(["this window", "another window"])(
     "updates the footer and open popover when the preference changes in %s",
     async (source) => {
-      act(() =>
-        root.render(
-          createElement(UsageProviderChip, { limits: codexLimits(), now }),
-        ),
-      );
+      act(() => root.render(createElement(UsageProviderChip, { limits: codexLimits(), now })));
       const trigger = button("Codex usage details");
       await act(async () => trigger.click());
       const changePreference = async (remaining: boolean) => {
@@ -230,10 +194,7 @@ describe("UsageProviderChip", () => {
           if (source === "this window") {
             saveShowRemainingUsage(remaining);
           } else {
-            localStorage.setItem(
-              "natsu.showRemainingUsage",
-              remaining ? "1" : "0",
-            );
+            localStorage.setItem("natsu.showRemainingUsage", remaining ? "1" : "0");
             window.dispatchEvent(
               new StorageEvent("storage", {
                 key: "natsu.showRemainingUsage",
@@ -246,30 +207,18 @@ describe("UsageProviderChip", () => {
       await changePreference(true);
       expect(trigger.textContent).toBe("58% 2h·19% 2d 23h");
       expect(trigger.title).toContain("19% remaining");
-      expect(trigger.querySelector(".w-8 > span")?.getAttribute("style")).toBe(
-        "width: 19%;",
-      );
-      const remainingBar = document.querySelector(
-        '[aria-label="Weekly limit remaining"]',
-      );
+      expect(trigger.querySelector(".w-8 > span")?.getAttribute("style")).toBe("width: 19%;");
+      const remainingBar = document.querySelector('[aria-label="Weekly limit remaining"]');
       expect(remainingBar?.getAttribute("aria-valuenow")).toBe("19");
-      expect(remainingBar?.previousElementSibling?.textContent).toBe(
-        "Weekly limit19% remaining",
-      );
+      expect(remainingBar?.previousElementSibling?.textContent).toBe("Weekly limit19% remaining");
 
       await changePreference(false);
       expect(trigger.textContent).toBe("42% 2h·81% 2d 23h");
       expect(trigger.title).toContain("81% used");
-      expect(trigger.querySelector(".w-8 > span")?.getAttribute("style")).toBe(
-        "width: 81%;",
-      );
-      const usedBar = document.querySelector(
-        '[aria-label="Weekly limit used"]',
-      );
+      expect(trigger.querySelector(".w-8 > span")?.getAttribute("style")).toBe("width: 81%;");
+      const usedBar = document.querySelector('[aria-label="Weekly limit used"]');
       expect(usedBar?.getAttribute("aria-valuenow")).toBe("81");
-      expect(usedBar?.previousElementSibling?.textContent).toBe(
-        "Weekly limit81% used",
-      );
+      expect(usedBar?.previousElementSibling?.textContent).toBe("Weekly limit81% used");
     },
   );
 
@@ -280,28 +229,18 @@ describe("UsageProviderChip", () => {
     limits.weekly!.usedPercent = 100;
     act(() => root.render(createElement(UsageProviderChip, { limits, now })));
 
-    expect(
-      button("Codex usage details")
-        .querySelector(".w-8 > span")
-        ?.getAttribute("style"),
-    ).toBe("width: 0%;");
+    expect(button("Codex usage details").querySelector(".w-8 > span")?.getAttribute("style")).toBe(
+      "width: 0%;",
+    );
     await act(async () => button("Codex usage details").click());
 
     const dialog = document.querySelector('[role="dialog"]');
-    const sessionBar = dialog?.querySelector(
-      '[aria-label="5-hour limit remaining"]',
-    );
-    const weeklyBar = dialog?.querySelector(
-      '[aria-label="Weekly limit remaining"]',
-    );
+    const sessionBar = dialog?.querySelector('[aria-label="5-hour limit remaining"]');
+    const weeklyBar = dialog?.querySelector('[aria-label="Weekly limit remaining"]');
     expect(sessionBar?.getAttribute("aria-valuenow")).toBe("100");
-    expect(sessionBar?.querySelector("span")?.getAttribute("style")).toBe(
-      "width: 100%;",
-    );
+    expect(sessionBar?.querySelector("span")?.getAttribute("style")).toBe("width: 100%;");
     expect(weeklyBar?.getAttribute("aria-valuenow")).toBe("0");
-    expect(weeklyBar?.querySelector("span")?.getAttribute("style")).toBe(
-      "width: 0%;",
-    );
+    expect(weeklyBar?.querySelector("span")?.getAttribute("style")).toBe("width: 0%;");
   });
 
   it("switches between named accounts from the usage popover", async () => {
@@ -333,14 +272,10 @@ describe("UsageProviderChip", () => {
     expect(document.body.textContent).toContain("Codex accounts");
     expect(document.body.textContent).toContain("Default account");
     const accountRow = button("Default account").parentElement!;
-    const accountBar = accountRow.querySelector(
-      '[aria-label="5h limit remaining"]',
-    );
+    const accountBar = accountRow.querySelector('[aria-label="5h limit remaining"]');
     expect(accountRow.textContent).toContain("58% left");
     expect(accountBar?.getAttribute("aria-valuenow")).toBe("58");
-    expect(accountBar?.querySelector("span")?.getAttribute("style")).toBe(
-      "width: 58%;",
-    );
+    expect(accountBar?.querySelector("span")?.getAttribute("style")).toBe("width: 58%;");
     await act(async () => button("Work").click());
 
     expect(onSelectAccount).toHaveBeenCalledWith("account-work");
@@ -350,9 +285,7 @@ describe("UsageProviderChip", () => {
   it("applies email masking live, reveals independently of account switching and hides on reopening", async () => {
     saveMaskEmails(false);
     vi.mocked(invoke).mockImplementation(async (command) =>
-      command === "provider_account_identity"
-        ? { email: "user@example.com", plan: "Pro" }
-        : null,
+      command === "provider_account_identity" ? { email: "user@example.com", plan: "Pro" } : null,
     );
     const onSelectAccount = vi.fn();
     await act(async () =>
@@ -382,14 +315,10 @@ describe("UsageProviderChip", () => {
 
     const email = button("Reveal email");
     expect(email.querySelector("span")?.className).toContain("blur-[5px]");
-    expect(email.querySelector("span")?.getAttribute("aria-hidden")).toBe(
-      "true",
-    );
+    expect(email.querySelector("span")?.getAttribute("aria-hidden")).toBe("true");
     expect(document.body.textContent).toContain("Pro");
     await act(async () => email.click());
-    expect(button("Hide email").querySelector("span")?.className).not.toContain(
-      "blur",
-    );
+    expect(button("Hide email").querySelector("span")?.className).not.toContain("blur");
     expect(document.body.textContent).toContain("Codex usage");
     expect(document.body.textContent).not.toContain("Codex accounts");
     expect(onSelectAccount).not.toHaveBeenCalled();
@@ -402,16 +331,13 @@ describe("UsageProviderChip", () => {
     expect(button("Reveal email").getAttribute("aria-pressed")).toBe("false");
 
     await act(async () => button("Switch Codex account").click());
-    expect(button("Reveal email").querySelector("span")?.className).toContain(
-      "blur-[5px]",
-    );
+    expect(button("Reveal email").querySelector("span")?.className).toContain("blur-[5px]");
     expect(document.querySelector("button button")).toBeNull();
     expect(
       [...document.querySelectorAll("[title], [aria-label]")].some((element) =>
-        [
-          element.getAttribute("title"),
-          element.getAttribute("aria-label"),
-        ].some((label) => label?.includes("user@example.com")),
+        [element.getAttribute("title"), element.getAttribute("aria-label")].some((label) =>
+          label?.includes("user@example.com"),
+        ),
       ),
     ).toBe(false);
     await act(async () => button("Reveal email").click());
@@ -466,20 +392,16 @@ describe("UsageProviderChip", () => {
 
     await act(async () => button("Codex usage details").click());
     expect(document.body.textContent).toContain("2 resets available");
-    expect(
-      document.querySelector('[data-reset-mascot-mood="happy"]'),
-    ).not.toBeNull();
+    expect(document.querySelector('[data-reset-mascot-mood="happy"]')).not.toBeNull();
     expect(document.body.textContent).toContain("Referral reward");
     expect(document.body.textContent).toContain("Backup reset");
     expect(document.body.textContent).toContain("Expires in 12d");
 
-    const list = document.querySelector(
-      '[aria-label="Available banked resets"]',
-    );
+    const list = document.querySelector('[aria-label="Available banked resets"]');
     expect(list?.classList.contains("overflow-y-auto")).toBe(true);
-    const useButtons = [
-      ...document.querySelectorAll<HTMLButtonElement>("button"),
-    ].filter((item) => item.textContent === "Use reset");
+    const useButtons = [...document.querySelectorAll<HTMLButtonElement>("button")].filter(
+      (item) => item.textContent === "Use reset",
+    );
     expect(useButtons).toHaveLength(2);
     act(() => useButtons[1]?.click());
     expect(document.body.textContent).toContain("Spend this reset now?");
@@ -515,9 +437,7 @@ describe("UsageProviderChip", () => {
     await act(async () => button("Codex usage details").click());
     expect(document.body.textContent).not.toContain("Banked resets");
     expect(document.querySelector(".reset-mascot-scene")).toBeNull();
-    expect(
-      document.querySelector('[aria-label="Available banked resets"]'),
-    ).toBeNull();
+    expect(document.querySelector('[aria-label="Available banked resets"]')).toBeNull();
   });
 
   it("keeps aggregate-only resets visible as claimable rows", async () => {
@@ -540,9 +460,9 @@ describe("UsageProviderChip", () => {
     await act(async () => button("Codex usage details").click());
     expect(document.body.textContent).toContain("Referral reward");
     expect(document.body.textContent).toContain("Banked reset 2");
-    const useButtons = [
-      ...document.querySelectorAll<HTMLButtonElement>("button"),
-    ].filter((item) => item.textContent === "Use reset");
+    const useButtons = [...document.querySelectorAll<HTMLButtonElement>("button")].filter(
+      (item) => item.textContent === "Use reset",
+    );
     expect(useButtons).toHaveLength(2);
   });
 });

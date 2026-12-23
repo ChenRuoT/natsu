@@ -159,12 +159,7 @@ async function promptOnLive(input: {
   input.signal?.throwIfAborted();
   const model = pickTextModel(input.model);
   const settings = textSettings(model, input.modelSettings, input.intent);
-  const session = await ensureLive(
-    input.cwd,
-    input.providerAccountId,
-    model,
-    settings,
-  );
+  const session = await ensureLive(input.cwd, input.providerAccountId, model, settings);
   input.signal?.throwIfAborted();
   session.output = "";
   session.collecting = true;
@@ -204,10 +199,7 @@ async function promptOnLive(input: {
     await Promise.race([
       turnPromise,
       new Promise<void>((_, reject) => {
-        setTimeout(
-          () => reject(new Error("Claude text generation timed out")),
-          timeoutMs,
-        );
+        setTimeout(() => reject(new Error("Claude text generation timed out")), timeoutMs);
       }),
       ...(abortPromise ? [abortPromise] : []),
     ]);
@@ -336,8 +328,7 @@ function handleLine(session: LiveText, line: string): void {
   const type = stringField(rec, "type");
   if (
     type === "system" &&
-    (stringField(rec, "subtype") === "init" ||
-      stringField(rec, "subtype") === "initialized")
+    (stringField(rec, "subtype") === "init" || stringField(rec, "subtype") === "initialized")
   ) {
     session.ready = true;
     session.readyDone?.();
@@ -365,10 +356,7 @@ function handleLine(session: LiveText, line: string): void {
   }
 }
 
-function handleStreamEvent(
-  session: LiveText,
-  rec: Record<string, unknown>,
-): void {
+function handleStreamEvent(session: LiveText, rec: Record<string, unknown>): void {
   const delta = streamDeltaFromEvent(rec);
   if (delta) {
     if (delta.kind === "assistant") {

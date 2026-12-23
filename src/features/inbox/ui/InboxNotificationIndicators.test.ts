@@ -47,10 +47,18 @@ afterEach(() => {
 
 it("reports a failed mark-all write in Inbox and clears the error after retry", async () => {
   const item: InboxItem = {
-    provider: "github", kind: "issue", repo: "acme/app", number: 42,
-    title: "Unread issue", url: "https://github.com/acme/app/issues/42",
-    state: "open", updatedAt: "2030-01-15T11:59:00Z",
-    labels: [], assignees: [], draft: false, projectPath: "/tmp/app",
+    provider: "github",
+    kind: "issue",
+    repo: "acme/app",
+    number: 42,
+    title: "Unread issue",
+    url: "https://github.com/acme/app/issues/42",
+    state: "open",
+    updatedAt: "2030-01-15T11:59:00Z",
+    labels: [],
+    assignees: [],
+    draft: false,
+    projectPath: "/tmp/app",
   };
   const entry = { key: inboxItemKey(item), updatedAt: item.updatedAt };
   seedInboxSeenIfNeeded([{ ...entry, updatedAt: "2030-01-14T12:00:00Z" }]);
@@ -63,16 +71,28 @@ it("reports a failed mark-all write in Inbox and clears the error after retry", 
   });
   saveInboxSource("github");
   listInboxItems.mockResolvedValue({ items: [item], errors: {} });
-  await act(async () => root.render(createElement(InboxView, {
-    cwd: "/tmp/app", recents: [], onAsk: async () => "", onAskRestart: async () => "",
-    onAskMount: () => {}, onOpenIntegrations: () => {},
-  })));
-  const markAll = container.querySelector<HTMLButtonElement>('button[aria-label="Mark all as read"]')!;
+  await act(async () =>
+    root.render(
+      createElement(InboxView, {
+        cwd: "/tmp/app",
+        recents: [],
+        onAsk: async () => "",
+        onAskRestart: async () => "",
+        onAskMount: () => {},
+        onOpenIntegrations: () => {},
+      }),
+    ),
+  );
+  const markAll = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Mark all as read"]',
+  )!;
   const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
     throw new Error("Storage full");
   });
   act(() => markAll.click());
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Could not save read status");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Could not save read status",
+  );
   expect(isInboxEntryUnseen(entry)).toBe(true);
   expect(markAll.disabled).toBe(false);
   write.mockRestore();
@@ -83,20 +103,8 @@ it("reports a failed mark-all write in Inbox and clears the error after retry", 
 });
 
 it.each([
-  [
-    "github",
-    "issue",
-    "issues",
-    "https://github.com/acme/app/issues/42",
-    "local:/tmp/app",
-  ],
-  [
-    "github",
-    "pr",
-    "pullRequests",
-    "https://github.com/acme/app/pull/42",
-    "local:/tmp/app",
-  ],
+  ["github", "issue", "issues", "https://github.com/acme/app/issues/42", "local:/tmp/app"],
+  ["github", "pr", "pullRequests", "https://github.com/acme/app/pull/42", "local:/tmp/app"],
   [
     "gitlab",
     "issue",
@@ -111,13 +119,7 @@ it.each([
     "https://gitlab.example.com/acme/app/-/merge_requests/42",
     "local:/tmp/app",
   ],
-  [
-    "linear",
-    "linear",
-    "issues",
-    "https://linear.app/acme/issue/ENG-42",
-    "linear:project:roadmap",
-  ],
+  ["linear", "linear", "issues", "https://linear.app/acme/issue/ENG-42", "linear:project:roadmap"],
 ] as const)(
   "keeps the %s %s visibly unread until opened even with its category off or project muted",
   async (provider, kind, category, url, projectId) => {

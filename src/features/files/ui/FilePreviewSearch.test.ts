@@ -29,18 +29,16 @@ describe("FilePreviewSearch", () => {
     saveKeybindingOverride("Editor: Find", { shortcut: "Control+Shift+KeyM" });
     await act(async () =>
       root.render(
-        createElement(
-          FilePreviewSearch,
-          {
-            active: true,
-            contentVersion: "Alpha",
-            children: createElement(
-              "div",
-              { className: "markdown-preview", "aria-label": "Markdown preview" },
-              createElement("p", null, "Alpha"),
-            ),
-          },
-        ),
+        createElement(FilePreviewSearch, {
+          active: true,
+          contentVersion: "Alpha",
+          // biome-ignore lint/correctness/noChildrenProp: createElement in .ts test requires children in props
+          children: createElement(
+            "div",
+            { className: "markdown-preview", "aria-label": "Markdown preview" },
+            createElement("p", null, "Alpha"),
+          ),
+        }),
       ),
     );
 
@@ -55,9 +53,7 @@ describe("FilePreviewSearch", () => {
       expect(handleEditorFindKey(custom)).toBe(true);
     });
     expect(custom.defaultPrevented).toBe(true);
-    expect(
-      container.querySelector("[data-file-preview-search-open]"),
-    ).not.toBeNull();
+    expect(container.querySelector("[data-file-preview-search-open]")).not.toBeNull();
 
     await act(async () => {
       handleEditorFindKey(
@@ -78,32 +74,23 @@ describe("FilePreviewSearch", () => {
         }),
       );
     });
-    expect(
-      container.querySelector("[data-file-preview-search-open]"),
-    ).toBeNull();
+    expect(container.querySelector("[data-file-preview-search-open]")).toBeNull();
   });
 
   it("opens from the find shortcut and navigates rendered matches", async () => {
     await act(async () =>
       root.render(
-        createElement(
-          FilePreviewSearch,
-          {
-            active: true,
-            contentVersion: "Alpha beta alpha",
-            children: createElement(
-              "div",
-              { className: "markdown-preview", "aria-label": "Markdown preview" },
-              createElement(
-                "p",
-                null,
-                "Alpha ",
-                createElement("strong", null, "beta"),
-              ),
-              createElement("p", null, "alpha"),
-            ),
-          },
-        ),
+        createElement(FilePreviewSearch, {
+          active: true,
+          contentVersion: "Alpha beta alpha",
+          // biome-ignore lint/correctness/noChildrenProp: createElement in .ts test requires children in props
+          children: createElement(
+            "div",
+            { className: "markdown-preview", "aria-label": "Markdown preview" },
+            createElement("p", null, "Alpha ", createElement("strong", null, "beta")),
+            createElement("p", null, "alpha"),
+          ),
+        }),
       ),
     );
 
@@ -116,27 +103,23 @@ describe("FilePreviewSearch", () => {
       expect(handleEditorFindKey(shortcut)).toBe(true);
     });
     expect(shortcut.defaultPrevented).toBe(true);
-    expect(
-      container.querySelector("[data-file-preview-search-open]"),
-    ).not.toBeNull();
+    expect(container.querySelector("[data-file-preview-search-open]")).not.toBeNull();
 
-    const input = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Find"]',
-    )!;
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Find"]')!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      )!.set!.call(input, "Alpha beta");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "Alpha beta",
+      );
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(container.textContent).toContain("1 of 1");
 
     await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      )!.set!.call(input, "alpha");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "alpha",
+      );
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(container.textContent).toContain("1 of 2");
@@ -154,14 +137,10 @@ describe("FilePreviewSearch", () => {
 
     await act(async () => {
       expect(
-        handleEditorFindKey(
-          new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
-        ),
+        handleEditorFindKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })),
       ).toBe(true);
     });
     expect(container.querySelector('[role="search"]')).toBeNull();
-    expect(
-      container.querySelector("[data-file-preview-search-open]"),
-    ).toBeNull();
+    expect(container.querySelector("[data-file-preview-search-open]")).toBeNull();
   });
 });

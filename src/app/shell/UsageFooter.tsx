@@ -1,11 +1,5 @@
 import { RefreshCw, Terminal } from "../../shared/ui/icons";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import { Popover, type PopoverDismissReason } from "../../shared/ui/Popover";
 import { consumeCodexRateLimitResetCredit } from "../../features/providers/model/rateLimitsFetch";
@@ -25,10 +19,7 @@ import {
   HARNESS_TITLE,
   type HarnessId,
 } from "../../features/sessions/model/session";
-import {
-  loginHarness,
-  supportsHarnessLogin,
-} from "../../integrations/harness/core/auth";
+import { loginHarness, supportsHarnessLogin } from "../../integrations/harness/core/auth";
 import {
   runningTerminalChipLabel,
   type RunningTerminal,
@@ -107,10 +98,7 @@ export function UsageFooter({
   onToggleProjectTerminal?: () => void;
   projectTerminalActive?: boolean;
   projectTerminalOpen?: boolean;
-  onSelectAccount?: (
-    provider: ProviderAccountProvider,
-    accountId: string,
-  ) => void;
+  onSelectAccount?: (provider: ProviderAccountProvider, accountId: string) => void;
   onManageAccounts?: (provider: ProviderAccountProvider) => void;
   /** Sits on the inset layout's outer glass, below the card. */
   inset?: boolean;
@@ -124,33 +112,31 @@ export function UsageFooter({
     providers.some((provider) => provider !== "opencode") ||
     (providers.includes("opencode") && opencode.status !== "unavailable");
   const showTerminals = terminals.length > 0;
-  const showTerminalButton = Boolean(
-    onNewTerminal || onToggleProjectTerminal,
-  );
+  const showTerminalButton = Boolean(onNewTerminal || onToggleProjectTerminal);
   const terminalLabel = projectTerminalActive
     ? t("shell.usageFooter.terminal")
     : t("shell.usageFooter.newTerminal", { shortcut: `${MOD}\`` });
   const onTerminalClick = projectTerminalActive
     ? (onToggleProjectTerminal ?? onNewTerminal)
     : (onNewTerminal ?? onToggleProjectTerminal);
-  const ariaLabel = showUsage || session?.harness === "pi"
-    ? t("shell.usageFooter.providerUsageRegion")
-    : showTerminals || showTerminalButton
-      ? t("shell.usageFooter.terminalsRegion")
-      : session
-        ? t("shell.usageFooter.sessionRegion")
-        : undefined;
+  const ariaLabel =
+    showUsage || session?.harness === "pi"
+      ? t("shell.usageFooter.providerUsageRegion")
+      : showTerminals || showTerminalButton
+        ? t("shell.usageFooter.terminalsRegion")
+        : session
+          ? t("shell.usageFooter.sessionRegion")
+          : undefined;
 
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <footer
       aria-label={ariaLabel}
       // Inset: the card's edge above reads as part of the gap, so a little
       // room below keeps the chips optically centred. The pills line up with
       // the card's edges, which carry their own padding.
       className={`flex shrink-0 items-center gap-1.5 overflow-x-auto text-[11px] text-content/55${
-        inset
-          ? " inset-footer mr-1.5 h-[30px] pb-0.5"
-          : " h-7 border-t border-stroke px-3"
+        inset ? " inset-footer mr-1.5 h-[30px] pb-0.5" : " h-7 border-t border-stroke px-3"
       }`}
     >
       <UsageChips
@@ -162,21 +148,14 @@ export function UsageFooter({
         variant={inset ? "inset" : "footer"}
         fallback={
           session ? (
-            <SessionChip
-              key={session.id ?? session.harness}
-              session={session}
-              inset={inset}
-            />
+            <SessionChip key={session.id ?? session.harness} session={session} inset={inset} />
           ) : null
         }
       />
       {showTerminals || showTerminalButton || pressureSlot ? (
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {pressureSlot ? (
-            <span
-              ref={pressureSlot}
-              className="flex items-center empty:hidden"
-            />
+            <span ref={pressureSlot} className="flex items-center empty:hidden" />
           ) : null}
           {showTerminals ? (
             <RunningTerminalChip
@@ -190,11 +169,7 @@ export function UsageFooter({
               type="button"
               className={`inline-flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap hover:bg-content/10 ${
                 inset ? "rounded-full px-2" : "rounded-md px-1.5"
-              } ${
-                projectTerminalOpen
-                  ? "text-accent"
-                  : "text-content/40 hover:text-content"
-              }`}
+              } ${projectTerminalOpen ? "text-accent" : "text-content/40 hover:text-content"}`}
               aria-label={terminalLabel}
               aria-pressed={projectTerminalOpen}
               title={terminalLabel}
@@ -230,10 +205,7 @@ export function UsageChips({
   providers: RateLimitProvider[];
   session?: UsageFooterSession;
   project?: string;
-  onSelectAccount?: (
-    provider: ProviderAccountProvider,
-    accountId: string,
-  ) => void;
+  onSelectAccount?: (provider: ProviderAccountProvider, accountId: string) => void;
   onManageAccounts?: (provider: ProviderAccountProvider) => void;
   accountPicker?: boolean;
   /** Shown when there is no usage to show. */
@@ -261,10 +233,7 @@ export function UsageChips({
       : selectedProviderAccountId("codex", project);
   const claudeAccounts = providerAccounts("claude");
   const codexAccounts = providerAccounts("codex");
-  const claudeAccountAvailable = providerAccountExists(
-    "claude",
-    claudeAccountId,
-  );
+  const claudeAccountAvailable = providerAccountExists("claude", claudeAccountId);
   const codexAccountAvailable = providerAccountExists("codex", codexAccountId);
   const cachedClaude = useCachedRateLimits("claude", claudeAccountId);
   const cachedCodex = useCachedRateLimits("codex", codexAccountId);
@@ -278,19 +247,13 @@ export function UsageChips({
     ? cachedCodex
     : unavailableRateLimits("codex", t("shell.usageFooter.removedAccount"));
 
-  useEffect(
-    () =>
-      subscribeProviderAccounts(() => setAccountsVersion((value) => value + 1)),
-    [],
-  );
+  useEffect(() => subscribeProviderAccounts(() => setAccountsVersion((value) => value + 1)), []);
 
   // New accounts load once. Returning from Settings or focusing the window
   // reads the shared snapshot without starting another provider request.
   useEffect(() => {
-    if (wantClaude && claudeAccountAvailable)
-      void loadRateLimits("claude", claudeAccountId);
-    if (wantCodex && codexAccountAvailable)
-      void loadRateLimits("codex", codexAccountId);
+    if (wantClaude && claudeAccountAvailable) void loadRateLimits("claude", claudeAccountId);
+    if (wantCodex && codexAccountAvailable) void loadRateLimits("codex", codexAccountId);
     if (wantOpencode) void loadRateLimits("opencode");
     if (wantDevin) void loadRateLimits("devin");
     if (wantAntigravity) void loadRateLimits("antigravity");
@@ -316,8 +279,7 @@ export function UsageChips({
       jobs.push(loadRateLimits("codex", codexAccountId, true));
     if (wantOpencode) jobs.push(loadRateLimits("opencode", "default", true));
     if (wantDevin) jobs.push(loadRateLimits("devin", "default", true));
-    if (wantAntigravity)
-      jobs.push(loadRateLimits("antigravity", "default", true));
+    if (wantAntigravity) jobs.push(loadRateLimits("antigravity", "default", true));
     const run = Promise.allSettled(jobs)
       .then(() => undefined)
       .finally(() => {
@@ -350,10 +312,7 @@ export function UsageChips({
       let outcome: Awaited<ReturnType<typeof consumeCodexRateLimitResetCredit>>;
       const operation = (async () => {
         try {
-          outcome = await consumeCodexRateLimitResetCredit(
-            creditId,
-            codexAccountId,
-          );
+          outcome = await consumeCodexRateLimitResetCredit(creditId, codexAccountId);
           await loadRateLimits("codex", codexAccountId, true);
         } catch (error) {
           const message =
@@ -363,11 +322,7 @@ export function UsageChips({
           setCachedRateLimits(
             "codex",
             codexAccountId,
-            errorRateLimits(
-              "codex",
-              message,
-              getCachedRateLimits("codex", codexAccountId),
-            ),
+            errorRateLimits("codex", message, getCachedRateLimits("codex", codexAccountId)),
           );
           throw error;
         }
@@ -383,50 +338,41 @@ export function UsageChips({
     [codexAccountId],
   );
 
-  const reconnectProvider = useCallback(
-    async (provider: RateLimitProvider, accountId: string) => {
-      while (inflight.current) await inflight.current;
-      setRefreshing(true);
-      const operation = (async () => {
-        try {
-          await (accountId === "default"
-            ? loginHarness(provider)
-            : loginHarness(provider, accountId));
-          const value = await loadRateLimits(provider, accountId, true);
-          if (value.status !== "ok") {
-            throw new Error(
-              value.error ||
-                translateNow("shell.usageFooter.signInNotVerified", {
-                  provider: HARNESS_TITLE[provider],
-                }),
-            );
-          }
-        } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : translateNow("shell.usageFooter.signInFailed");
-          setCachedRateLimits(
-            provider,
-            accountId,
-            errorRateLimits(
-              provider,
-              message,
-              getCachedRateLimits(provider, accountId),
-            ),
+  const reconnectProvider = useCallback(async (provider: RateLimitProvider, accountId: string) => {
+    while (inflight.current) await inflight.current;
+    setRefreshing(true);
+    const operation = (async () => {
+      try {
+        await (accountId === "default"
+          ? loginHarness(provider)
+          : loginHarness(provider, accountId));
+        const value = await loadRateLimits(provider, accountId, true);
+        if (value.status !== "ok") {
+          throw new Error(
+            value.error ||
+              translateNow("shell.usageFooter.signInNotVerified", {
+                provider: HARNESS_TITLE[provider],
+              }),
           );
-          throw error;
         }
-      })();
-      const tracked = operation.finally(() => {
-        inflight.current = null;
-        setRefreshing(false);
-      });
-      inflight.current = tracked.catch(() => undefined);
-      await tracked;
-    },
-    [],
-  );
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : translateNow("shell.usageFooter.signInFailed");
+        setCachedRateLimits(
+          provider,
+          accountId,
+          errorRateLimits(provider, message, getCachedRateLimits(provider, accountId)),
+        );
+        throw error;
+      }
+    })();
+    const tracked = operation.finally(() => {
+      inflight.current = null;
+      setRefreshing(false);
+    });
+    inflight.current = tracked.catch(() => undefined);
+    await tracked;
+  }, []);
 
   const reconnectClaude = useCallback(
     () => reconnectProvider("claude", claudeAccountId),
@@ -463,30 +409,23 @@ export function UsageChips({
   );
 
   const showOpencodeChip = wantOpencode && opencode.status !== "unavailable";
-  const showUsage =
-    wantClaude || wantCodex || showOpencodeChip || wantDevin || wantAntigravity;
+  const showUsage = wantClaude || wantCodex || showOpencodeChip || wantDevin || wantAntigravity;
   const claudeAccountProps = accountPicker
     ? {
         accounts: claudeAccounts,
         accountId: claudeAccountId,
-        onSelectAccount: (accountId: string) =>
-          selectAccount("claude", accountId),
+        onSelectAccount: (accountId: string) => selectAccount("claude", accountId),
         onAddAccount: (label: string) => addAccount("claude", label),
-        onManageAccounts: onManageAccounts
-          ? () => onManageAccounts("claude")
-          : undefined,
+        onManageAccounts: onManageAccounts ? () => onManageAccounts("claude") : undefined,
       }
     : {};
   const codexAccountProps = accountPicker
     ? {
         accounts: codexAccounts,
         accountId: codexAccountId,
-        onSelectAccount: (accountId: string) =>
-          selectAccount("codex", accountId),
+        onSelectAccount: (accountId: string) => selectAccount("codex", accountId),
         onAddAccount: (label: string) => addAccount("codex", label),
-        onManageAccounts: onManageAccounts
-          ? () => onManageAccounts("codex")
-          : undefined,
+        onManageAccounts: onManageAccounts ? () => onManageAccounts("codex") : undefined,
       }
     : {};
 
@@ -524,12 +463,7 @@ export function UsageChips({
         />
       ) : null}
       {showOpencodeChip ? (
-        <UsageProviderChip
-          limits={opencode}
-          now={now}
-          project={project}
-          variant={variant}
-        />
+        <UsageProviderChip limits={opencode} now={now} project={project} variant={variant} />
       ) : null}
       {wantDevin ? (
         // Devin has one login per machine, so there is no account picker.
@@ -543,12 +477,7 @@ export function UsageChips({
       ) : null}
       {wantAntigravity ? (
         // One `agy` login per machine, so there is no account picker either.
-        <UsageProviderChip
-          limits={antigravity}
-          now={now}
-          project={project}
-          variant={variant}
-        />
+        <UsageProviderChip limits={antigravity} now={now} project={project} variant={variant} />
       ) : null}
       <button
         type="button"
@@ -578,21 +507,13 @@ function TerminalLiveMark() {
   );
 }
 
-function SessionChip({
-  session,
-  inset,
-}: {
-  session: UsageFooterSession;
-  inset: boolean;
-}) {
+function SessionChip({ session, inset }: { session: UsageFooterSession; inset: boolean }) {
   const t = useT();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [loginState, setLoginState] = useState<ProviderSignInState>("idle");
   const [loginError, setLoginError] = useState<string | null>(null);
-  const authRequired = Boolean(
-    session.authRequired && loginState !== "complete",
-  );
+  const authRequired = Boolean(session.authRequired && loginState !== "complete");
   const canLogin = authRequired && supportsHarnessLogin(session.harness);
 
   useEffect(() => {
@@ -617,9 +538,7 @@ function SessionChip({
       setLoginState("complete");
     } catch (error) {
       setLoginError(
-        error instanceof Error
-          ? error.message
-          : translateNow("shell.usageFooter.signInFailed"),
+        error instanceof Error ? error.message : translateNow("shell.usageFooter.signInFailed"),
       );
       setLoginState("error");
     }
@@ -756,9 +675,7 @@ function RunningTerminalChip({
         }}
       >
         <TerminalLiveMark />
-        <span className="truncate font-mono text-[10px] tabular-nums">
-          {label}
-        </span>
+        <span className="truncate font-mono text-[10px] tabular-nums">{label}</span>
       </button>
       {menuOpen && many && !panelOpen ? (
         <Popover
@@ -780,9 +697,7 @@ function RunningTerminalChip({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => toggle(terminal.id)}
             >
-              <span className="min-w-0 flex-1 truncate">
-                {terminal.process}
-              </span>
+              <span className="min-w-0 flex-1 truncate">{terminal.process}</span>
               <span className="max-w-[7rem] shrink-0 truncate text-[11px] text-content/40">
                 {terminal.label}
               </span>

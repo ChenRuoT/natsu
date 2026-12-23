@@ -4,11 +4,7 @@ import { copyMessage } from "../../../platform/tauri/clipboard";
 import { IconButton } from "../../../app/shell/TitleBar";
 import { MonoSidebarHeader } from "../../monos/ui/MonoSidebar";
 import { PageHeader } from "../../monos/ui/monoPanelParts";
-import {
-  ARTIFACT_NOUN_KEYS,
-  artifactLabel,
-  deleteArtifact,
-} from "../artifacts";
+import { ARTIFACT_NOUN_KEYS, artifactLabel, deleteArtifact } from "../artifacts";
 import { ArtifactContent, useArtifact } from "./ArtifactContent";
 import { t as tNow, useT } from "../../../shared/i18n/i18n";
 
@@ -41,29 +37,23 @@ export function ArtifactReader({
   }, []);
   useEffect(() => setCopied(false), [id]);
   useEffect(() => {
-    const escape = (event: KeyboardEvent) => {
+    const onEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
         leave();
       }
     };
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
   }, [leave]);
 
-  const label = artifact
-    ? artifactLabel(artifact.kind, t)
-    : t("artifacts.label.document");
-  const noun = t(
-    artifact ? ARTIFACT_NOUN_KEYS[artifact.kind] : "artifacts.noun.document",
-  );
+  const label = artifact ? artifactLabel(artifact.kind, t) : t("artifacts.label.document");
+  const noun = t(artifact ? ARTIFACT_NOUN_KEYS[artifact.kind] : "artifacts.noun.document");
   const onDelete = async () => {
     if (
       !artifact ||
       deleting ||
-      !window.confirm(
-        tNow("artifacts.panel.confirmDelete", { title: artifact.title }),
-      )
+      !window.confirm(tNow("artifacts.panel.confirmDelete", { title: artifact.title }))
     )
       return;
     setDeleting(true);
@@ -87,11 +77,7 @@ export function ArtifactReader({
         <Trash2 className="size-3.5" />
       </IconButton>
       <IconButton
-        label={
-          copied
-            ? t("artifacts.panel.copied")
-            : t("artifacts.panel.copyLabel", { noun })
-        }
+        label={copied ? t("artifacts.panel.copied") : t("artifacts.panel.copyLabel", { noun })}
         onClick={() =>
           void copyMessage(artifact.body).then(
             () => setCopied(true),
@@ -108,11 +94,7 @@ export function ArtifactReader({
       {onBack ? (
         <PageHeader title={artifact?.title ?? label} onBack={onBack}>
           {actions}
-          <IconButton
-            label={t("artifacts.panel.hideOverview")}
-            active
-            onClick={onClose}
-          >
+          <IconButton label={t("artifacts.panel.hideOverview")} active onClick={onClose}>
             <PanelRightToggle className="size-3.5" strokeWidth={1.75} />
           </IconButton>
         </PageHeader>

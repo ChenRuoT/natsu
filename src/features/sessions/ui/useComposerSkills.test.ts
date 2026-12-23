@@ -36,21 +36,11 @@ const cachedSkill: Skill = {
 
 describe("composer skill catalog policies", () => {
   it("uses loaded rows only for their owning context", () => {
+    expect(visibleComposerSkills({ key: "pi\0/a", skills: [piSkill] }, "pi\0/a", null, [])).toEqual(
+      [piSkill],
+    );
     expect(
-      visibleComposerSkills(
-        { key: "pi\0/a", skills: [piSkill] },
-        "pi\0/a",
-        null,
-        [],
-      ),
-    ).toEqual([piSkill]);
-    expect(
-      visibleComposerSkills(
-        { key: "pi\0/a", skills: [piSkill] },
-        "pi\0/b",
-        [cachedSkill],
-        [],
-      ),
+      visibleComposerSkills({ key: "pi\0/a", skills: [piSkill] }, "pi\0/b", [cachedSkill], []),
     ).toEqual([cachedSkill]);
   });
 

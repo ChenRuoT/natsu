@@ -1,9 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  EmojiPicker as Picker,
-  type EmojiPickerListComponents,
-  type SkinTone,
-} from "frimousse";
+import { EmojiPicker as Picker, type EmojiPickerListComponents, type SkinTone } from "frimousse";
 import { useT } from "../i18n/i18n";
 import { Search } from "./icons";
 import { Popover, type PopoverAnchor } from "./Popover";
@@ -21,16 +17,12 @@ const COLUMNS = 8;
 /** One face per Emojibase group, for the bar that jumps to it. */
 const CATEGORY_ICONS = ["😀", "👋", "🐻", "🍔", "🚗", "⚽", "💡", "🔣", "🏳️"];
 
-const CELL =
-  "grid size-8 place-items-center rounded-md text-[20px] leading-none outline-none";
+const CELL = "grid size-8 place-items-center rounded-md text-[20px] leading-none outline-none";
 
 // Module-level, so the list's memoized rows keep their components.
 const LIST_COMPONENTS: EmojiPickerListComponents = {
   CategoryHeader: ({ category, ...props }) => (
-    <div
-      {...props}
-      className="px-1 pt-2 pb-1 text-[11px] font-medium text-content/45"
-    >
+    <div {...props} className="px-1 pt-2 pb-1 text-[11px] font-medium text-content/45">
       {category.label}
     </div>
   ),
@@ -83,9 +75,9 @@ export function EmojiPickerPopover({
   const jumpTo = (index: number) => {
     const el = viewport.current;
     // The list keeps a hidden copy of a category to measure; skip it.
-    const category = [
-      ...(el?.querySelectorAll<HTMLElement>("[frimousse-category]") ?? []),
-    ].filter((entry) => !entry.closest("[aria-hidden]"))[index];
+    const category = [...(el?.querySelectorAll<HTMLElement>("[frimousse-category]") ?? [])].filter(
+      (entry) => !entry.closest("[aria-hidden]"),
+    )[index];
     if (el && category) el.scrollTo({ top: category.offsetTop });
   };
 
@@ -108,6 +100,7 @@ export function EmojiPickerPopover({
         className="flex h-96 flex-col font-sans"
       >
         <div className="p-2 pb-1">
+          {/** biome-ignore lint/a11y/noLabelWithoutControl: baseline: pre-existing violation before Biome adoption */}
           <label className="flex h-8 items-center gap-2 rounded-md border border-content/10 bg-content/5 px-2 focus-within:border-accent/60">
             <Search className="size-3.5 shrink-0 text-content/45" />
             <Picker.Search
@@ -141,20 +134,14 @@ export function EmojiPickerPopover({
             </div>
           </div>
         ) : null}
-        <Picker.Viewport
-          ref={viewport}
-          className="relative min-h-0 flex-1 px-2 outline-none"
-        >
+        <Picker.Viewport ref={viewport} className="relative min-h-0 flex-1 px-2 outline-none">
           <Picker.Loading className="absolute inset-0 grid place-items-center text-[12px] text-content/45">
             {t("ui.emojiPicker.loading")}
           </Picker.Loading>
           <Picker.Empty className="absolute inset-0 grid place-items-center text-[12px] text-content/45">
             {t("ui.emojiPicker.empty")}
           </Picker.Empty>
-          <Picker.List
-            className="select-none pb-1"
-            components={LIST_COMPONENTS}
-          />
+          <Picker.List className="select-none pb-1" components={LIST_COMPONENTS} />
         </Picker.Viewport>
         <div className="flex h-10 shrink-0 items-center gap-1 border-t border-content/10 px-2">
           {search ? (
@@ -189,8 +176,7 @@ export function EmojiPickerPopover({
                 (variation) => variation.skinTone === skinTone,
               );
               const next: SkinTone =
-                skinToneVariations[(index + 1) % skinToneVariations.length]
-                  .skinTone;
+                skinToneVariations[(index + 1) % skinToneVariations.length].skinTone;
               return (
                 <button
                   type="button"

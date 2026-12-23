@@ -17,10 +17,7 @@ export type SessionGitHint = {
   branch?: string;
 };
 
-export function compareSessionSummaries(
-  a: SessionSummary,
-  b: SessionSummary,
-): number {
+export function compareSessionSummaries(a: SessionSummary, b: SessionSummary): number {
   const pin = Number(!!b.pinned) - Number(!!a.pinned);
   if (pin !== 0) return pin;
   return b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
@@ -36,8 +33,7 @@ export function mergeHistorySummary(
     archived: summary.archived ?? previous?.archived,
     pinned: summary.pinned ?? previous?.pinned,
     orchestration: summary.orchestration ?? previous?.orchestration,
-    orchestrationLeadId:
-      summary.orchestrationLeadId ?? previous?.orchestrationLeadId,
+    orchestrationLeadId: summary.orchestrationLeadId ?? previous?.orchestrationLeadId,
     automationId: summary.automationId ?? previous?.automationId,
   };
   return [next, ...current.filter((entry) => entry.id !== summary.id)].sort(
@@ -85,10 +81,7 @@ export function filterSessionsByArchive(
   return rows.filter((row) => !!row.archived === showArchived);
 }
 
-export function filterSessionsByQuery(
-  rows: SessionSummary[],
-  query: string,
-): SessionSummary[] {
+export function filterSessionsByQuery(rows: SessionSummary[], query: string): SessionSummary[] {
   const needle = query.trim();
   if (!needle) return rows;
   return rows.filter((row) => sessionSearchHit(row, needle));
@@ -101,10 +94,7 @@ function sessionSearchHit(row: SessionSummary, query: string): boolean {
   return fields.some((field) => field && fuzzyMatch(query, field) != null);
 }
 
-export function summaryFromSession(
-  session: Session,
-  git?: SessionGitHint,
-): SessionSummary {
+export function summaryFromSession(session: Session, git?: SessionGitHint): SessionSummary {
   return {
     id: session.id,
     orchestrationLeadId: session.orchestrationLeadId,
@@ -118,9 +108,7 @@ export function summaryFromSession(
     providerSessionId: session.providerSessionId,
     worktreeCwd: session.worktreeCwd,
     worktreeRemoved: session.worktreeRemoved,
-    ...(session.linkedWorkItem
-      ? { linkedWorkItem: session.linkedWorkItem }
-      : {}),
+    ...(session.linkedWorkItem ? { linkedWorkItem: session.linkedWorkItem } : {}),
     ...(session.automationId ? { automationId: session.automationId } : {}),
     ...(!session.worktreeRemoved && (session.branch || git?.branch)
       ? { branch: session.branch || git?.branch }
@@ -144,20 +132,13 @@ export function sameSessionSummaries(
   return previous.every((row, i) => {
     const other = next[i];
     if (row === other) return true;
-    if (
-      !other ||
-      Math.abs(row.updatedAt - other.updatedAt) >= LIVE_SUMMARY_STALE_MS
-    )
-      return false;
+    if (!other || Math.abs(row.updatedAt - other.updatedAt) >= LIVE_SUMMARY_STALE_MS) return false;
     return plainEqual({ ...row, updatedAt: 0 }, { ...other, updatedAt: 0 });
   });
 }
 
 /** Prefer the project's persisted origin name, then the overlay / folder name. */
-export function projectGitHint(
-  rows: SessionSummary[],
-  overlay?: SessionGitHint,
-): SessionGitHint {
+export function projectGitHint(rows: SessionSummary[], overlay?: SessionGitHint): SessionGitHint {
   const repo = rows.find((row) => row.repo)?.repo ?? overlay?.repo;
   const branch = overlay?.branch ?? rows.find((row) => row.branch)?.branch;
   return {
@@ -182,12 +163,8 @@ export function historyWithLiveSessions(
   runs: readonly AgentTeam[] = [],
 ): SessionSummary[] {
   const workerIds = new Set([
-    ...sessions
-      .filter((session) => session.orchestrationLeadId)
-      .map((session) => session.id),
-    ...history.flatMap(
-      (row) => row.orchestration?.tasks.map((task) => task.sessionId) ?? [],
-    ),
+    ...sessions.filter((session) => session.orchestrationLeadId).map((session) => session.id),
+    ...history.flatMap((row) => row.orchestration?.tasks.map((task) => task.sessionId) ?? []),
     ...runs.flatMap((run) => run.tasks.map((task) => task.sessionId)),
   ]);
   const inboxIds = new Set(
@@ -203,8 +180,7 @@ export function historyWithLiveSessions(
   const hint = projectGitHint(rows, gitOverlayForCwd(cwd, git));
   for (const session of sessions) {
     // Ephemeral sessions are never chats of the project, even while busy.
-    if (session.ephemeral || session.inboxAsk || workerIds.has(session.id))
-      continue;
+    if (session.ephemeral || session.inboxAsk || workerIds.has(session.id)) continue;
     if (!sameProjectPath(session.cwd, cwd)) continue;
     const live = session.busy || sessionNeedsInput(session);
     if (!shouldPersistSession(session) && !live) continue;
@@ -243,9 +219,7 @@ export function historyWithLiveSessions(
   return rows
     .map((row) => {
       const run = byLead.get(row.id);
-      return run
-        ? { ...row, orchestration: summarizeOrchestration(run, sessions) }
-        : row;
+      return run ? { ...row, orchestration: summarizeOrchestration(run, sessions) } : row;
     })
     .sort(compareSessionSummaries);
 }

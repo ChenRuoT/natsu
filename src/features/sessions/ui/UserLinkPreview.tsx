@@ -1,12 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type MouseEvent,
-} from "react";
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import {
   CircleDot,
   CircleX,
@@ -104,9 +97,7 @@ function GenericLinkPreview({ link }: { link: UserLink }) {
           link.host.charAt(0)
         )}
       </span>
-      <span className="user-link-preview-title font-medium group-hover:underline">
-        {title}
-      </span>
+      <span className="user-link-preview-title font-medium group-hover:underline">{title}</span>
     </a>
   );
 }
@@ -138,9 +129,9 @@ function GithubWorkItemPreview({
   const [details, setDetails] = useState<GithubWorkItemDetails | null>(() =>
     peekGithubWorkItemDetails(workItem.repo, workItem.kind, workItem.number),
   );
-  const [loadState, setLoadState] = useState<
-    "idle" | "loading" | "ready" | "unavailable"
-  >(item || details ? "ready" : "idle");
+  const [loadState, setLoadState] = useState<"idle" | "loading" | "ready" | "unavailable">(
+    item || details ? "ready" : "idle",
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -154,30 +145,18 @@ function GithubWorkItemPreview({
   const load = useCallback(() => {
     if (requestStarted.current) return;
     requestStarted.current = true;
-    const cachedItem =
-      item ?? peekGithubWorkItem(workItem.repo, workItem.kind, workItem.number);
+    const cachedItem = item ?? peekGithubWorkItem(workItem.repo, workItem.kind, workItem.number);
     const cachedDetails =
-      details ??
-      peekGithubWorkItemDetails(workItem.repo, workItem.kind, workItem.number);
+      details ?? peekGithubWorkItemDetails(workItem.repo, workItem.kind, workItem.number);
     if (!cachedItem || !cachedDetails) setLoadState("loading");
 
     void Promise.allSettled([
       cachedItem
         ? Promise.resolve(cachedItem)
-        : githubWorkItem(
-            cwd || ".",
-            workItem.repo,
-            workItem.kind,
-            workItem.number,
-          ),
+        : githubWorkItem(cwd || ".", workItem.repo, workItem.kind, workItem.number),
       cachedDetails
         ? Promise.resolve(cachedDetails)
-        : githubWorkItemDetails(
-            cwd || ".",
-            workItem.repo,
-            workItem.kind,
-            workItem.number,
-          ),
+        : githubWorkItemDetails(cwd || ".", workItem.repo, workItem.kind, workItem.number),
     ]).then(([itemResult, detailsResult]) => {
       if (!mounted.current) return;
       if (itemResult.status === "fulfilled") setItem(itemResult.value);
@@ -185,8 +164,7 @@ function GithubWorkItemPreview({
         setDetails(detailsResult.value);
       }
       setLoadState(
-        itemResult.status === "fulfilled" ||
-          detailsResult.status === "fulfilled"
+        itemResult.status === "fulfilled" || detailsResult.status === "fulfilled"
           ? "ready"
           : "unavailable",
       );
@@ -237,8 +215,7 @@ function GithubWorkItemPreview({
     workItem.kind === "pr"
       ? t("sessions.userLinkPreview.pullRequest")
       : t("sessions.userLinkPreview.issue");
-  const compactKind =
-    workItem.kind === "pr" ? "PR" : t("sessions.userLinkPreview.issue");
+  const compactKind = workItem.kind === "pr" ? "PR" : t("sessions.userLinkPreview.issue");
   const itemTitle = item?.title.trim();
 
   return (
@@ -265,9 +242,7 @@ function GithubWorkItemPreview({
         }
         aria-describedby={open ? tooltipId : undefined}
         className={`group mx-px inline-flex max-w-full items-center gap-1 rounded-md border-0 bg-transparent p-0 text-content/70 no-underline shadow-none outline-none transition-[color,transform] duration-[140ms] ease-[var(--motion-ease-out)] hover:text-content focus-visible:ring-2 focus-visible:ring-accent/60 active:scale-[0.98] motion-reduce:transition-none pb-px ${
-          compact
-            ? "align-middle text-xs leading-4"
-            : "align-[-0.25em] text-[11px] leading-4"
+          compact ? "align-middle text-xs leading-4" : "align-[-0.25em] text-[11px] leading-4"
         }`}
         onMouseEnter={showAfterDelay}
         onMouseLeave={hideAfterDelay}
@@ -280,9 +255,7 @@ function GithubWorkItemPreview({
       >
         <span
           className={` inline-flex shrink-0 items-center font-medium ${
-            compact
-              ? "h-[18px] gap-0.5 rounded-[6px] px-1.5"
-              : "h-5 gap-1 rounded-[5px] px-1.5"
+            compact ? "h-[18px] gap-0.5 rounded-[6px] px-1.5" : "h-5 gap-1 rounded-[5px] px-1.5"
           } ${
             workItem.kind === "pr"
               ? "bg-violet-400/10 text-violet-400/90"
@@ -290,15 +263,9 @@ function GithubWorkItemPreview({
           }`}
         >
           {workItem.kind === "pr" ? (
-            <GitPullRequest
-              className={compact ? "size-3" : "size-3.5"}
-              aria-hidden="true"
-            />
+            <GitPullRequest className={compact ? "size-3" : "size-3.5"} aria-hidden="true" />
           ) : (
-            <CircleDot
-              className={compact ? "size-3" : "size-3.5"}
-              aria-hidden="true"
-            />
+            <CircleDot className={compact ? "size-3" : "size-3.5"} aria-hidden="true" />
           )}
           {compactKind} #{workItem.number}
         </span>
@@ -348,23 +315,15 @@ function GithubWorkItemCard({
   const updated = item?.updatedAt ? formatRelativeTime(item.updatedAt) : "";
   const assignees = item?.assignees ?? [];
   const labels = item?.labels ?? [];
-  const hasBranches =
-    parsed.kind === "pr" && details?.baseRefName && details?.headRefName;
+  const hasBranches = parsed.kind === "pr" && details?.baseRefName && details?.headRefName;
 
   return (
     <div className="min-w-0 text-left">
       <div className="flex min-w-0 items-center gap-2 text-[11px]">
-        <status.Icon
-          className={`size-4 shrink-0 ${status.className}`}
-          aria-hidden="true"
-        />
-        <span className="min-w-0 truncate font-medium text-content/65">
-          {parsed.repo}
-        </span>
+        <status.Icon className={`size-4 shrink-0 ${status.className}`} aria-hidden="true" />
+        <span className="min-w-0 truncate font-medium text-content/65">{parsed.repo}</span>
         <span className="shrink-0 text-content/35">·</span>
-        <span className="shrink-0 font-mono tabular-nums text-content/50">
-          #{parsed.number}
-        </span>
+        <span className="shrink-0 font-mono tabular-nums text-content/50">#{parsed.number}</span>
         <span
           className={`ml-auto shrink-0 rounded-full bg-content/[0.07] px-2 py-0.5 font-medium ${status.className}`}
         >
@@ -408,10 +367,7 @@ function GithubWorkItemCard({
       {details?.author || updated ? (
         <div className="mt-2.5 flex min-w-0 items-center gap-1.5 text-[10px] text-content/45">
           {details?.author ? (
-            <GithubPerson
-              name={details.author}
-              avatarUrl={details.authorAvatarUrl}
-            />
+            <GithubPerson name={details.author} avatarUrl={details.authorAvatarUrl} />
           ) : null}
           {details?.author && updated ? <span aria-hidden>·</span> : null}
           {updated ? <span className="shrink-0">Updated {updated}</span> : null}
@@ -444,12 +400,11 @@ function GithubWorkItemCard({
               </span>
             ))}
             {labels.length > 3 ? (
-              <span className="px-1 text-[9px] text-content/35">
-                +{labels.length - 3}
-              </span>
+              <span className="px-1 text-[9px] text-content/35">+{labels.length - 3}</span>
             ) : null}
           </div>
           {assignees.length > 0 ? (
+            // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
             <div
               className="flex shrink-0 -space-x-1"
               aria-label={t("sessions.userLinkPreview.assignedTo", {
@@ -480,10 +435,8 @@ function GithubWorkItemCard({
 function GithubWorkItemCardSkeleton() {
   const t = useT();
   return (
-    <div
-      aria-label={t("sessions.userLinkPreview.loadingDetails")}
-      className="mt-2.5 space-y-2"
-    >
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
+    <div aria-label={t("sessions.userLinkPreview.loadingDetails")} className="mt-2.5 space-y-2">
       <div className="h-3 w-4/5 rounded bg-content/10 motion-safe:animate-pulse" />
       <div className="h-2 w-full rounded bg-content/[0.07] motion-safe:animate-pulse" />
       <div className="h-2 w-2/3 rounded bg-content/[0.07] motion-safe:animate-pulse" />
@@ -491,19 +444,11 @@ function GithubWorkItemCardSkeleton() {
   );
 }
 
-function GithubPerson({
-  name,
-  avatarUrl,
-}: {
-  name: string;
-  avatarUrl?: string;
-}) {
+function GithubPerson({ name, avatarUrl }: { name: string; avatarUrl?: string }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <GithubAvatar name={name} avatarUrl={avatarUrl} size={16} />
-      <span className="min-w-0 truncate font-medium text-content/55">
-        {name}
-      </span>
+      <span className="min-w-0 truncate font-medium text-content/55">{name}</span>
     </span>
   );
 }
@@ -602,9 +547,7 @@ function plainTextSummary(value: string): string {
 }
 
 function labelColor(value: string): string {
-  return /^[\da-f]{6}$/i.test(value.trim())
-    ? `#${value.trim()}`
-    : "currentColor";
+  return /^[\da-f]{6}$/i.test(value.trim()) ? `#${value.trim()}` : "currentColor";
 }
 
 function openExternalLink(event: MouseEvent<HTMLAnchorElement>, url: string) {

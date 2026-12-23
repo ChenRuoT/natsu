@@ -67,14 +67,14 @@ it("applies a path-based project mute without discovery", async () => {
 });
 
 async function mount() {
-  await act(async () =>
-    root.render(createElement(StrictMode, null, createElement(Harness))),
-  );
+  await act(async () => root.render(createElement(StrictMode, null, createElement(Harness))));
 }
 
 async function emit(event: string) {
   await act(async () => {
-    listeners.get(event)?.forEach((listener) => listener());
+    listeners.get(event)?.forEach((listener) => {
+      listener();
+    });
   });
 }
 
@@ -87,45 +87,38 @@ beforeEach(() => {
   onOpen.mockReset().mockResolvedValue(undefined);
   ensureSaved.mockReset().mockResolvedValue(undefined);
   message.mockReset();
-  invoke
-    .mockReset()
-    .mockImplementation(
-      async (command: string, args: Record<string, any> = {}) => {
-        if (command === "reminder_list")
-          return stored.map((item) => ({ ...item }));
-        if (command === "reminder_take_open") {
-          const request = pending;
-          pending = null;
-          return request;
-        }
-        if (command === "reminder_open") {
-          pending = { sessionId: args.sessionId, dueAt: args.dueAt };
-          return;
-        }
-        if (command === "reminder_set") {
-          stored = args.sessionIds.map((id: string) => ({
-            ...reminder,
-            sessionId: id,
-            dueAt: args.dueAt,
-            firedAt: null,
-          }));
-        }
-        if (command === "reminder_clear") {
-          stored = stored.filter(
-            (item) =>
-              !args.sessionIds.includes(item.sessionId) ||
-              (args.expectedDueAt != null && item.dueAt !== args.expectedDueAt),
-          );
-        }
-      },
-    );
-  listen
-    .mockReset()
-    .mockImplementation(async (event: string, handler: () => void) => {
-      if (!listeners.has(event)) listeners.set(event, new Set());
-      listeners.get(event)!.add(handler);
-      return () => listeners.get(event)?.delete(handler);
-    });
+  invoke.mockReset().mockImplementation(async (command: string, args: Record<string, any> = {}) => {
+    if (command === "reminder_list") return stored.map((item) => ({ ...item }));
+    if (command === "reminder_take_open") {
+      const request = pending;
+      pending = null;
+      return request;
+    }
+    if (command === "reminder_open") {
+      pending = { sessionId: args.sessionId, dueAt: args.dueAt };
+      return;
+    }
+    if (command === "reminder_set") {
+      stored = args.sessionIds.map((id: string) => ({
+        ...reminder,
+        sessionId: id,
+        dueAt: args.dueAt,
+        firedAt: null,
+      }));
+    }
+    if (command === "reminder_clear") {
+      stored = stored.filter(
+        (item) =>
+          !args.sessionIds.includes(item.sessionId) ||
+          (args.expectedDueAt != null && item.dueAt !== args.expectedDueAt),
+      );
+    }
+  });
+  listen.mockReset().mockImplementation(async (event: string, handler: () => void) => {
+    if (!listeners.has(event)) listeners.set(event, new Set());
+    listeners.get(event)!.add(handler);
+    return () => listeners.get(event)?.delete(handler);
+  });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -170,17 +163,15 @@ describe("saved session reminders", () => {
     const configurations: Array<{
       projectRules: Record<string, { enabled: boolean }>;
     }> = [];
-    invoke.mockImplementation(
-      (command: string, args: Record<string, any> = {}) => {
-        if (command !== "reminder_configure") return original(command, args);
-        configurations.push(args.preferences);
-        if (configurations.length === 1)
-          return new Promise<void>((resolve) => {
-            release = resolve;
-          });
-        return Promise.resolve();
-      },
-    );
+    invoke.mockImplementation((command: string, args: Record<string, any> = {}) => {
+      if (command !== "reminder_configure") return original(command, args);
+      configurations.push(args.preferences);
+      if (configurations.length === 1)
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      return Promise.resolve();
+    });
     await mount();
     await act(async () =>
       updateNotificationPreferences(["local:/another-project"], {
@@ -190,9 +181,7 @@ describe("saved session reminders", () => {
     expect(configurations).toHaveLength(1);
     await act(async () => release());
     expect(configurations).toHaveLength(2);
-    expect(configurations[1].projectRules[reminder.sessionId].enabled).toBe(
-      false,
-    );
+    expect(configurations[1].projectRules[reminder.sessionId].enabled).toBe(false);
   });
 
   it("applies reminder category changes immediately without replaying an old due reminder on resume", async () => {
@@ -207,9 +196,7 @@ describe("saved session reminders", () => {
     const disabled = invoke.mock.calls
       .filter(([command]) => command === "reminder_configure")
       .at(-1)?.[1];
-    expect(disabled.preferences.projectRules[reminder.sessionId].enabled).toBe(
-      false,
-    );
+    expect(disabled.preferences.projectRules[reminder.sessionId].enabled).toBe(false);
     await act(async () =>
       updateNotificationPreferences(["local:/another-project"], {
         disabled: [],
@@ -219,12 +206,10 @@ describe("saved session reminders", () => {
     const resumed = invoke.mock.calls
       .filter(([command]) => command === "reminder_configure")
       .at(-1)?.[1];
-    expect(resumed.preferences.projectRules[reminder.sessionId].enabled).toBe(
-      true,
+    expect(resumed.preferences.projectRules[reminder.sessionId].enabled).toBe(true);
+    expect(resumed.preferences.projectRules[reminder.sessionId].after).toBeGreaterThan(
+      reminder.dueAt,
     );
-    expect(
-      resumed.preferences.projectRules[reminder.sessionId].after,
-    ).toBeGreaterThan(reminder.dueAt);
   });
 
   it("suppresses a muted project's reminders in both native delivery and in-app notices while retaining sidebar data", async () => {
@@ -260,20 +245,11 @@ describe("saved session reminders", () => {
     await mount();
     const failure = new Error("Save failed");
     ensureSaved.mockRejectedValueOnce(failure);
-    await act(async () =>
-      api.schedule([reminder.sessionId], Date.now() + 60_000),
-    );
-    expect(
-      invoke.mock.calls.some(([command]) => command === "reminder_set"),
-    ).toBe(false);
-    expect(message).toHaveBeenCalledWith(
-      "Error: Save failed",
-      expect.anything(),
-    );
+    await act(async () => api.schedule([reminder.sessionId], Date.now() + 60_000));
+    expect(invoke.mock.calls.some(([command]) => command === "reminder_set")).toBe(false);
+    expect(message).toHaveBeenCalledWith("Error: Save failed", expect.anything());
     expect(api.reminders).toEqual([reminder]);
-    await act(async () =>
-      api.schedule([reminder.sessionId], Date.now() + 60_000),
-    );
+    await act(async () => api.schedule([reminder.sessionId], Date.now() + 60_000));
     expect(api.due).toEqual([]);
     expect(ensureSaved).toHaveBeenCalledWith([reminder.sessionId]);
   });
@@ -306,9 +282,7 @@ describe("saved session reminders", () => {
     await mount();
     invoke.mockClear();
     await act(async () => api.dismissDue(reminder.sessionId));
-    expect(
-      invoke.mock.calls.some(([command]) => command === "reminder_clear"),
-    ).toBe(false);
+    expect(invoke.mock.calls.some(([command]) => command === "reminder_clear")).toBe(false);
     expect(api.reminders).toEqual(stored);
   });
 
@@ -324,9 +298,7 @@ describe("saved session reminders", () => {
     pending = reminder;
     await mount();
     expect(api.due).toEqual([reminder]);
-    expect(
-      invoke.mock.calls.some(([command]) => command === "reminder_clear"),
-    ).toBe(false);
+    expect(invoke.mock.calls.some(([command]) => command === "reminder_clear")).toBe(false);
   });
 
   it("updates when another window cancels and removes subscriptions on unmount", async () => {

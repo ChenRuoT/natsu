@@ -1,11 +1,9 @@
 import { asRecord } from "../../../integrations/harness/providers/codex/codexProtocol";
 import { t as tNow, type TFunction } from "../../../shared/i18n/i18n";
 
-export type RateLimitProvider =
-  "claude" | "codex" | "opencode" | "devin" | "antigravity";
+export type RateLimitProvider = "claude" | "codex" | "opencode" | "devin" | "antigravity";
 
-export type RateLimitStatus =
-  "idle" | "fetching" | "ok" | "error" | "unavailable";
+export type RateLimitStatus = "idle" | "fetching" | "ok" | "error" | "unavailable";
 
 export type RateLimitWindow = {
   /** Percentage of the window consumed (0–100). */
@@ -71,11 +69,16 @@ export function claudeAuthLabel(
   t: TFunction = tNow,
 ): string | undefined {
   switch (method) {
-    case "oauth_token": return t("providers.claudeAuth.oauthToken");
-    case "api_key": return t("providers.claudeAuth.apiKey");
-    case "api_key_helper": return t("providers.claudeAuth.apiKeyHelper");
-    case "third_party": return t("providers.claudeAuth.thirdParty");
-    case "external": return t("providers.claudeAuth.external");
+    case "oauth_token":
+      return t("providers.claudeAuth.oauthToken");
+    case "api_key":
+      return t("providers.claudeAuth.apiKey");
+    case "api_key_helper":
+      return t("providers.claudeAuth.apiKeyHelper");
+    case "third_party":
+      return t("providers.claudeAuth.thirdParty");
+    case "external":
+      return t("providers.claudeAuth.external");
   }
 }
 
@@ -88,9 +91,7 @@ export const RATE_LIMIT_MIN_REFETCH_MS = 5 * 60_000;
 
 const WINDOW_DURATION_TOLERANCE_MINUTES = 1;
 
-export function idleRateLimits(
-  provider: RateLimitProvider,
-): ProviderRateLimits {
+export function idleRateLimits(provider: RateLimitProvider): ProviderRateLimits {
   return {
     provider,
     session: null,
@@ -109,7 +110,8 @@ export function fetchingRateLimits(
 ): ProviderRateLimits {
   if (
     previous &&
-    (previous.claudeAuthMethod || previous.session ||
+    (previous.claudeAuthMethod ||
+      previous.session ||
       previous.weekly ||
       previous.monthly ||
       previous.resetCredits ||
@@ -236,10 +238,7 @@ export function formatResetCountdown(ms: number, t: TFunction = tNow): string {
  * Status-bar chip label. Prefer remaining time when resetsAt is known;
  * fall back to the fixed window size otherwise.
  */
-export function formatRateLimitWindowChipLabel(
-  window: RateLimitWindow,
-  now = Date.now(),
-): string {
+export function formatRateLimitWindowChipLabel(window: RateLimitWindow, now = Date.now()): string {
   if (window.resetsAt != null) {
     return formatResetDuration(window.resetsAt - now);
   }
@@ -273,13 +272,10 @@ export function rateLimitWindowTooltip(
 }
 
 /** When a used-up window resets; the later one when several are spent. */
-export function exhaustedWindowResetAt(
-  limits: ProviderRateLimits,
-): number | null {
+export function exhaustedWindowResetAt(limits: ProviderRateLimits): number | null {
   let latest: number | null = null;
   for (const window of [limits.session, limits.weekly, limits.monthly]) {
-    if (!window || window.usedPercent < 100 || window.resetsAt == null)
-      continue;
+    if (!window || window.usedPercent < 100 || window.resetsAt == null) continue;
     latest = Math.max(latest ?? 0, window.resetsAt);
   }
   return latest;
@@ -304,10 +300,7 @@ function normalizeEpochMs(value: number): number | null {
   return value > 10_000_000_000 ? value : value * 1000;
 }
 
-export function mapUsageWindow(
-  raw: unknown,
-  windowMinutes: number,
-): RateLimitWindow | null {
+export function mapUsageWindow(raw: unknown, windowMinutes: number): RateLimitWindow | null {
   const rec = asRecord(raw);
   if (!rec) return null;
   const usedPercent = usedPercentFrom(rec);
@@ -315,10 +308,7 @@ export function mapUsageWindow(
   return {
     usedPercent: clampUsedPercent(usedPercent),
     windowMinutes,
-    resetsAt:
-      parseResetTimestamp(rec.resets_at) ??
-      parseResetTimestamp(rec.resetsAt) ??
-      null,
+    resetsAt: parseResetTimestamp(rec.resets_at) ?? parseResetTimestamp(rec.resetsAt) ?? null,
   };
 }
 
@@ -372,9 +362,7 @@ export function parseCodexRateLimits(result: unknown): ProviderRateLimits {
     session: mapCodexSnapshot(classified.session, SESSION_WINDOW_MINUTES),
     weekly: mapCodexSnapshot(classified.weekly, WEEKLY_WINDOW_MINUTES),
     monthly: mapCodexSnapshot(classified.monthly, MONTHLY_WINDOW_MINUTES),
-    resetCredits: parseResetCredits(
-      rec?.rateLimitResetCredits ?? rec?.rate_limit_reset_credits,
-    ),
+    resetCredits: parseResetCredits(rec?.rateLimitResetCredits ?? rec?.rate_limit_reset_credits),
     updatedAt: Date.now(),
     error: null,
     status: "ok",
@@ -522,32 +510,26 @@ export function parseOpencodeGoUsage(result: unknown): ProviderRateLimits {
   };
 }
 
-function mapOpencodeGoWindow(
-  raw: unknown,
-  windowMinutes: number,
-): RateLimitWindow | null {
+function mapOpencodeGoWindow(raw: unknown, windowMinutes: number): RateLimitWindow | null {
   const rec = asRecord(raw);
   if (!rec) return null;
   // Require an explicit valid status; unknown shapes are dropped so the
   // caller can treat a fully empty payload as an error, not a snapshot.
   const status = rec.status;
   if (status !== "ok" && status !== "rate-limited") return null;
-  const usedPercent =
-    numberField(rec, "percent") ?? numberField(rec, "usedPercent");
+  const usedPercent = numberField(rec, "percent") ?? numberField(rec, "usedPercent");
   if (usedPercent == null) return null;
   return {
     usedPercent: clampUsedPercent(usedPercent),
     windowMinutes,
-    resetsAt:
-      parseResetTimestamp(rec.resetsAt) ?? parseResetTimestamp(rec.resets_at),
+    resetsAt: parseResetTimestamp(rec.resetsAt) ?? parseResetTimestamp(rec.resets_at),
   };
 }
 
 function parseResetCredits(raw: unknown): RateLimitResetCredits | null {
   const rec = asRecord(raw);
   if (!rec) return null;
-  const count =
-    numberField(rec, "availableCount") ?? numberField(rec, "available_count");
+  const count = numberField(rec, "availableCount") ?? numberField(rec, "available_count");
   if (count == null) return null;
   const rawCredits = rec.credits;
   const credits = Array.isArray(rawCredits)
@@ -566,12 +548,9 @@ function parseResetCredit(raw: unknown): RateLimitResetCredit | null {
   if (!rec || typeof rec.id !== "string" || rec.id.trim() === "") {
     return null;
   }
-  const resetType =
-    rec.resetType === "codexRateLimits" ? "codexRateLimits" : "unknown";
+  const resetType = rec.resetType === "codexRateLimits" ? "codexRateLimits" : "unknown";
   const status =
-    rec.status === "available" ||
-    rec.status === "redeeming" ||
-    rec.status === "redeemed"
+    rec.status === "available" || rec.status === "redeeming" || rec.status === "redeemed"
       ? rec.status
       : "unknown";
   return {
@@ -585,9 +564,7 @@ function parseResetCredit(raw: unknown): RateLimitResetCredit | null {
   };
 }
 
-function snapshotFrom(
-  rec: Record<string, unknown> | null,
-): CodexWindowSnapshot | null {
+function snapshotFrom(rec: Record<string, unknown> | null): CodexWindowSnapshot | null {
   if (!rec) return null;
   const usedPercent =
     numberField(rec, "usedPercent") ??
@@ -597,9 +574,7 @@ function snapshotFrom(
   return {
     usedPercent,
     windowDurationMins:
-      numberField(rec, "windowDurationMins") ??
-      numberField(rec, "window_duration_mins") ??
-      null,
+      numberField(rec, "windowDurationMins") ?? numberField(rec, "window_duration_mins") ?? null,
     resetsAt: rec.resetsAt ?? rec.resets_at,
   };
 }
@@ -639,27 +614,16 @@ function classifyCodexWindows(input: {
   return { session, weekly, monthly };
 }
 
-function classifyWindowDuration(
-  duration: number | null,
-): "session" | "weekly" | "monthly" | null {
+function classifyWindowDuration(duration: number | null): "session" | "weekly" | "monthly" | null {
   if (duration == null || !Number.isFinite(duration)) return null;
-  if (
-    Math.abs(duration - SESSION_WINDOW_MINUTES) <=
-    WINDOW_DURATION_TOLERANCE_MINUTES
-  ) {
+  if (Math.abs(duration - SESSION_WINDOW_MINUTES) <= WINDOW_DURATION_TOLERANCE_MINUTES) {
     return "session";
   }
-  if (
-    Math.abs(duration - WEEKLY_WINDOW_MINUTES) <=
-    WINDOW_DURATION_TOLERANCE_MINUTES
-  ) {
+  if (Math.abs(duration - WEEKLY_WINDOW_MINUTES) <= WINDOW_DURATION_TOLERANCE_MINUTES) {
     return "weekly";
   }
   // Free plans get a single 30-day window.
-  if (
-    Math.abs(duration - MONTHLY_WINDOW_MINUTES) <=
-    WINDOW_DURATION_TOLERANCE_MINUTES
-  ) {
+  if (Math.abs(duration - MONTHLY_WINDOW_MINUTES) <= WINDOW_DURATION_TOLERANCE_MINUTES) {
     return "monthly";
   }
   return null;

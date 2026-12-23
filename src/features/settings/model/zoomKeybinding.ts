@@ -1,9 +1,5 @@
 import { uiScaleCommand } from "./uiScale";
-import {
-  keybindingPressed,
-  matchCustomKeybinding,
-  type ShortcutEvent,
-} from "./settings";
+import { keybindingPressed, matchCustomKeybinding, type ShortcutEvent } from "./settings";
 
 export type ZoomAction = "zoom-in" | "zoom-out" | "zoom-reset";
 
@@ -33,14 +29,10 @@ function defaultZoomAction(event: ZoomKeyEvent): ZoomAction | null {
  */
 export function resolveZoomKeybinding(event: ZoomKeyEvent): ZoomAction | null {
   const customCommand = event.isComposing ? null : matchCustomKeybinding(event);
-  const customZoom = customCommand
-    ? (ZOOM_BY_COMMAND[customCommand] ?? null)
-    : null;
+  const customZoom = customCommand ? (ZOOM_BY_COMMAND[customCommand] ?? null) : null;
   const defaultZoom = customZoom ? null : defaultZoomAction(event);
   const zoom = customZoom ?? defaultZoom;
   if (!zoom) return null;
   const binding = ZOOM_BY_ACTION.get(zoom);
-  return binding && keybindingPressed(binding, event, zoom === defaultZoom)
-    ? zoom
-    : null;
+  return binding && keybindingPressed(binding, event, zoom === defaultZoom) ? zoom : null;
 }

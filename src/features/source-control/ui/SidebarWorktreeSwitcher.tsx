@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useT } from "../../../shared/i18n/i18n";
 import { useProjectWorktrees } from "../hooks/useProjectWorktrees";
 import { useWorktreeFocus, type WorktreeFocus } from "../model/worktreeFocus";
@@ -99,8 +93,7 @@ export function SidebarWorktreeSwitcher({
   // The project folder is the default, unfocused entry; missing worktrees
   // cannot be opened, so they are left out.
   const main = data?.worktrees.find((tree) => tree.isMain);
-  const worktrees =
-    data?.worktrees.filter((tree) => !tree.isMain && !tree.missing) ?? [];
+  const worktrees = data?.worktrees.filter((tree) => !tree.isMain && !tree.missing) ?? [];
   const createName = query.trim();
   const normalizedQuery = createName.toLocaleLowerCase();
   const rows = [
@@ -123,9 +116,7 @@ export function SidebarWorktreeSwitcher({
       detail: prettyCwd(tree.path),
     })),
   ].filter((tree) =>
-    `${tree.label}\n${tree.detail}\n${tree.path}`
-      .toLocaleLowerCase()
-      .includes(normalizedQuery),
+    `${tree.label}\n${tree.detail}\n${tree.path}`.toLocaleLowerCase().includes(normalizedQuery),
   );
   const activeIndex = Math.min(active, Math.max(0, rows.length - 1));
   const activePath = rows[activeIndex]?.path;
@@ -176,9 +167,7 @@ export function SidebarWorktreeSwitcher({
 
   const pick = (tree: (typeof rows)[number]) => {
     if (creating) return;
-    onSelect?.(
-      tree.isMain ? undefined : { path: tree.path, branch: tree.branch },
-    );
+    onSelect?.(tree.isMain ? undefined : { path: tree.path, branch: tree.branch });
     closePicker();
   };
 
@@ -187,12 +176,7 @@ export function SidebarWorktreeSwitcher({
     setCreating(true);
     setCreationError(undefined);
     try {
-      const tree = await createWorktree(
-        focus?.path ?? cwd,
-        createName,
-        "HEAD",
-        false,
-      );
+      const tree = await createWorktree(focus?.path ?? cwd, createName, "HEAD", false);
       await refresh();
       onSelect?.({ path: tree.path, branch: tree.branch });
       closePicker();
@@ -211,10 +195,7 @@ export function SidebarWorktreeSwitcher({
       !switchError &&
       data &&
       !data.worktrees.some(
-        (tree) =>
-          !tree.isMain &&
-          !tree.missing &&
-          pathKey(tree.path) === pathKey(focus.path),
+        (tree) => !tree.isMain && !tree.missing && pathKey(tree.path) === pathKey(focus.path),
       )
     )
       onSelect?.(undefined);
@@ -226,13 +207,9 @@ export function SidebarWorktreeSwitcher({
     if (project) setMenuOpen(true);
   }, [switchError, project]);
 
-  const focused =
-    focus &&
-    worktrees.find((tree) => pathKey(tree.path) === pathKey(focus.path));
+  const focused = focus && worktrees.find((tree) => pathKey(tree.path) === pathKey(focus.path));
   const title = focus
-    ? (focused?.branch ??
-      focus.branch ??
-      t("scm.sidebarWorktreeSwitcher.detachedWorktree"))
+    ? (focused?.branch ?? focus.branch ?? t("scm.sidebarWorktreeSwitcher.detachedWorktree"))
     : t("scm.sidebarWorktreeSwitcher.workspace");
   const worktreeTitle = focus
     ? `${focus.branch ?? t("scm.sidebarWorktreeSwitcher.detachedLower")}\n${prettyCwd(focus.path)}`
@@ -274,19 +251,14 @@ export function SidebarWorktreeSwitcher({
                   event.stopPropagation();
                   event.currentTarget.focus();
                   closePicker();
-                  project.onContextMenu?.(
-                    event.clientX,
-                    event.clientY,
-                    event.currentTarget,
-                  );
+                  project.onContextMenu?.(event.clientX, event.clientY, event.currentTarget);
                 }
               : undefined
           }
           onKeyDown={(event) => {
             if (
               project.onContextMenu &&
-              (event.key === "ContextMenu" ||
-                (event.shiftKey && event.key === "F10"))
+              (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))
             ) {
               event.preventDefault();
               event.stopPropagation();
@@ -305,16 +277,11 @@ export function SidebarWorktreeSwitcher({
           <span className="min-w-0 truncate">{project.name}</span>
           {focus ? (
             <span className="min-w-0 shrink-[2] truncate font-normal text-content/45">
-              {focused?.branch ??
-                focus.branch ??
-                t("scm.sidebarWorktreeSwitcher.detachedLower")}
+              {focused?.branch ?? focus.branch ?? t("scm.sidebarWorktreeSwitcher.detachedLower")}
             </span>
           ) : null}
           {busyIcon ?? (
-            <ChevronDown
-              className="size-3.5 shrink-0 text-content/45"
-              strokeWidth={1.75}
-            />
+            <ChevronDown className="size-3.5 shrink-0 text-content/45" strokeWidth={1.75} />
           )}
         </button>
       ) : null}
@@ -364,10 +331,7 @@ export function SidebarWorktreeSwitcher({
                 open ? "bg-content/8" : ""
               }`}
             >
-              <FolderTree
-                className="size-4 shrink-0 text-content/55"
-                strokeWidth={1.75}
-              />
+              <FolderTree className="size-4 shrink-0 text-content/55" strokeWidth={1.75} />
               <span className="min-w-0 flex-1 truncate">
                 {t("scm.sidebarWorktreeSwitcher.switchWorktree")}
               </span>
@@ -378,10 +342,7 @@ export function SidebarWorktreeSwitcher({
                     t("scm.sidebarWorktreeSwitcher.detachedLower"))
                   : (main?.branch ?? "")}
               </span>
-              <ChevronRight
-                className="size-3.5 shrink-0 text-content/40"
-                strokeWidth={1.75}
-              />
+              <ChevronRight className="size-3.5 shrink-0 text-content/40" strokeWidth={1.75} />
             </button>
           ) : null}
           {/* The project's own rows sit together under the worktree. */}
@@ -419,17 +380,11 @@ export function SidebarWorktreeSwitcher({
                 projectPickerOpen ? "bg-content/8" : ""
               }`}
             >
-              <Folder
-                className="size-4 shrink-0 text-content/55"
-                strokeWidth={1.75}
-              />
+              <Folder className="size-4 shrink-0 text-content/55" strokeWidth={1.75} />
               <span className="min-w-0 flex-1 truncate">
                 {t("scm.sidebarWorktreeSwitcher.switchProject")}
               </span>
-              <ChevronRight
-                className="size-3.5 shrink-0 text-content/40"
-                strokeWidth={1.75}
-              />
+              <ChevronRight className="size-3.5 shrink-0 text-content/40" strokeWidth={1.75} />
             </button>
           ) : null}
           {project.onOpenProjectSettings ? (
@@ -451,17 +406,11 @@ export function SidebarWorktreeSwitcher({
                   project.projectSettingsOpen ? "bg-content/8" : ""
                 }`}
               >
-                <SlidersHorizontal
-                  className="size-4 shrink-0 text-content/55"
-                  strokeWidth={1.75}
-                />
+                <SlidersHorizontal className="size-4 shrink-0 text-content/55" strokeWidth={1.75} />
                 <span className="min-w-0 flex-1 truncate">
                   {t("scm.sidebarWorktreeSwitcher.projectSettings")}
                 </span>
-                <ChevronRight
-                  className="size-3.5 shrink-0 text-content/40"
-                  strokeWidth={1.75}
-                />
+                <ChevronRight className="size-3.5 shrink-0 text-content/40" strokeWidth={1.75} />
               </button>
             </>
           ) : null}
@@ -481,10 +430,7 @@ export function SidebarWorktreeSwitcher({
                 }}
                 className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] hover:bg-content/8"
               >
-                <Settings
-                  className="size-4 shrink-0 text-content/55"
-                  strokeWidth={1.75}
-                />
+                <Settings className="size-4 shrink-0 text-content/55" strokeWidth={1.75} />
                 <span className="min-w-0 flex-1 truncate">
                   {t("scm.sidebarWorktreeSwitcher.settings")}
                 </span>
@@ -529,9 +475,7 @@ export function SidebarWorktreeSwitcher({
           className="-ml-1.5 flex h-6.5 min-w-0 max-w-full items-center gap-2 rounded-md px-1.5 text-sm font-medium leading-tight hover:bg-content/8 aria-expanded:bg-content/8"
         >
           <span className="min-w-0 truncate">{title}</span>
-          {busyIcon ?? (
-            <ChevronsUpDown className="size-3.5 shrink-0 text-content/45" />
-          )}
+          {busyIcon ?? <ChevronsUpDown className="size-3.5 shrink-0 text-content/45" />}
         </button>
       )}
       {open && (!project || menuOpen) ? (
@@ -558,9 +502,7 @@ export function SidebarWorktreeSwitcher({
         >
           <label className="flex h-11 shrink-0 items-center gap-2.5 border-b border-stroke px-3 text-content/45 focus-within:text-content/70">
             <Search className="size-4 shrink-0" strokeWidth={1.75} />
-            <span className="sr-only">
-              {t("scm.sidebarWorktreeSwitcher.searchWorkingCopies")}
-            </span>
+            <span className="sr-only">{t("scm.sidebarWorktreeSwitcher.searchWorkingCopies")}</span>
             <input
               ref={search}
               value={query}
@@ -579,10 +521,7 @@ export function SidebarWorktreeSwitcher({
                   setActive(
                     Math.max(
                       0,
-                      Math.min(
-                        rows.length - 1,
-                        activeIndex + (event.key === "ArrowDown" ? 1 : -1),
-                      ),
+                      Math.min(rows.length - 1, activeIndex + (event.key === "ArrowDown" ? 1 : -1)),
                     ),
                   );
                 }
@@ -623,9 +562,7 @@ export function SidebarWorktreeSwitcher({
                   onMouseEnter={() => setActive(index)}
                   onClick={() => pick(tree)}
                   className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left disabled:opacity-40 ${
-                    index === activeIndex
-                      ? "bg-selection"
-                      : "hover:bg-content/5"
+                    index === activeIndex ? "bg-selection" : "hover:bg-content/5"
                   }`}
                 >
                   {tree.isMain ? (
@@ -634,9 +571,7 @@ export function SidebarWorktreeSwitcher({
                     <FolderTree className="size-3.5 shrink-0 text-content/50" />
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12px]">
-                      {tree.label}
-                    </span>
+                    <span className="block truncate text-[12px]">{tree.label}</span>
                     <span className="block truncate text-[10px] text-content/40">
                       {tree.detail}
                     </span>
@@ -705,14 +640,13 @@ function OpenTabs({ stats }: { stats?: { tabs: number; busy: boolean } }) {
         { count: stats.tabs },
       );
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <span
       title={label}
       aria-label={label}
       className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-content/40"
     >
-      {stats.busy ? (
-        <span className="size-1.5 animate-pulse rounded-full bg-accent" />
-      ) : null}
+      {stats.busy ? <span className="size-1.5 animate-pulse rounded-full bg-accent" /> : null}
       {stats.tabs}
     </span>
   );

@@ -9,12 +9,7 @@ import {
   PanelTop,
   Plus,
 } from "../../../shared/ui/icons";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
 import { SurfaceTabs } from "../../workspace/ui/SurfaceTabs";
 import { IconButton } from "../../../app/shell/TitleBar";
@@ -23,14 +18,11 @@ import {
   defaultDockSize,
   isVerticalDock,
   type DockSide,
-  type ProjectTerminalDock,
+  type ProjectTerminalDock as ProjectTerminalDockState,
 } from "../../projects/model/projectTerminal";
 import { MOD } from "../../../platform/tauri/platform";
 import type { TerminalMetaPatch } from "../model/terminalTab";
-import {
-  loadDefaultTerminalShell,
-  type TerminalShell,
-} from "../model/terminalShell";
+import { loadDefaultTerminalShell, type TerminalShell } from "../model/terminalShell";
 import { TerminalShellMenu } from "./TerminalShellMenu";
 import { useT, type MessageKey } from "../../../shared/i18n/i18n";
 import { lazySurface } from "../../../shared/ui/lazySurface";
@@ -41,7 +33,7 @@ const TerminalView = lazySurface(async () => {
 });
 
 type Props = {
-  dock: ProjectTerminalDock;
+  dock: ProjectTerminalDockState;
   focused: boolean;
   onFocus: () => void;
   onHide: () => void;
@@ -171,8 +163,7 @@ export function ProjectTerminalDock({
     if (!drag.current) return;
     const point = vertical ? event.clientY : event.clientX;
     const delta = point - drag.current.start;
-    const signed =
-      dock.side === "bottom" || dock.side === "right" ? -delta : delta;
+    const signed = dock.side === "bottom" || dock.side === "right" ? -delta : delta;
     paint(clampDockSize(dock.side, drag.current.size + signed, viewport()));
   };
 
@@ -196,6 +187,7 @@ export function ProjectTerminalDock({
           : "absolute inset-y-0 -left-px z-10 w-1.5 cursor-col-resize touch-none";
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <section
       data-project-terminal-dock=""
       className={`relative flex h-full min-h-0 min-w-0 flex-col bg-transparent ${
@@ -210,6 +202,7 @@ export function ProjectTerminalDock({
       onMouseDown={onFocus}
       onFocus={onFocus}
     >
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div
         role="separator"
         aria-orientation={vertical ? "horizontal" : "vertical"}
@@ -255,16 +248,16 @@ export function ProjectTerminalDock({
               <Plus className="size-3.5" strokeWidth={1.75} />
             </IconButton>
             <div ref={sideButton}>
-            <IconButton
-              label={t("terminal.dock.moveTerminal")}
-              onClick={() => {
-                const rect = sideButton.current?.getBoundingClientRect();
-                if (!rect) return;
-                setMenu({ x: rect.left, y: rect.bottom + 4 });
-              }}
-            >
-              <SideIcon className="size-3.5" strokeWidth={1.75} />
-            </IconButton>
+              <IconButton
+                label={t("terminal.dock.moveTerminal")}
+                onClick={() => {
+                  const rect = sideButton.current?.getBoundingClientRect();
+                  if (!rect) return;
+                  setMenu({ x: rect.left, y: rect.bottom + 4 });
+                }}
+              >
+                <SideIcon className="size-3.5" strokeWidth={1.75} />
+              </IconButton>
             </div>
             <IconButton
               label={t("terminal.dock.hideTerminal", { shortcut: `${MOD}J` })}
@@ -280,11 +273,7 @@ export function ProjectTerminalDock({
           <div
             key={file.id}
             aria-hidden={file.id !== dock.pane.activeFileId}
-            className={
-              file.id === dock.pane.activeFileId
-                ? "absolute inset-0 h-full"
-                : "hidden"
-            }
+            className={file.id === dock.pane.activeFileId ? "absolute inset-0 h-full" : "hidden"}
           >
             <TerminalView
               id={file.id}

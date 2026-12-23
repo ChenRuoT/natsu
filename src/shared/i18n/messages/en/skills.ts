@@ -1,7 +1,6 @@
 export const skills = {
   "settings.skills.previewReadFailed": "Could not read SKILL.md. {error}",
-  "settings.skills.savePreferenceFailed":
-    "Could not save the skill preference. Try again.",
+  "settings.skills.savePreferenceFailed": "Could not save the skill preference. Try again.",
   "settings.skills.openFolderFailed": "Could not open the folder: {error}",
   "settings.skills.copyPathFailed": "Could not copy the path to the clipboard.",
   "settings.skills.count.one": "{count} skill",
@@ -15,8 +14,7 @@ export const skills = {
   "settings.skills.addTitle": "Create a starter SKILL.md you can edit",
   "settings.skills.closeButton": "Close",
   "settings.skills.loading": "Loading skills…",
-  "settings.skills.emptyHint":
-    "No skills yet. Add skill creates a starter SKILL.md.",
+  "settings.skills.emptyHint": "No skills yet. Add skill creates a starter SKILL.md.",
   "settings.skills.noMatches": "No matching skills",
   "settings.skills.previewNameTitle": "Preview {name}",
   "settings.skills.scopePersonal": "Personal",

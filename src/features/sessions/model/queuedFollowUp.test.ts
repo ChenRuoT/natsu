@@ -76,9 +76,7 @@ describe("pending Mono follow-up delivery", () => {
     expect(d.options.steer).not.toHaveBeenCalled();
     expect(await deliverQueuedFollowUp(d.options)).toBe(true);
     expect(d.options.steer).toHaveBeenCalledWith("Use TypeScript");
-    expect(d.session().queuedMessages?.map((message) => message.id)).toEqual([
-      "second",
-    ]);
+    expect(d.session().queuedMessages?.map((message) => message.id)).toEqual(["second"]);
   });
 
   it("keeps the message pending until the provider acknowledges delivery", async () => {
@@ -105,8 +103,7 @@ describe("pending Mono follow-up delivery", () => {
         d.patch({ queuedMessages: [{ ...d.options.message, text: "Edited" }] });
       if (action === "delete") d.patch({ queuedMessages: [] });
       if (action === "stop") d.stop();
-      if (action === "question")
-        d.patch({ pendingQuestion: { requestId: 1, questions: [] } });
+      if (action === "question") d.patch({ pendingQuestion: { requestId: 1, questions: [] } });
       if (action === "switch")
         d.patch({
           pendingSwitch: {
@@ -126,10 +123,9 @@ describe("pending Mono follow-up delivery", () => {
     "retains a failed %s without settling the original turn",
     async (failure) => {
       const d = delivery();
-      (failure === "preparation"
-        ? d.options.prepare
-        : d.options.steer
-      ).mockRejectedValueOnce(new Error("Connection lost"));
+      (failure === "preparation" ? d.options.prepare : d.options.steer).mockRejectedValueOnce(
+        new Error("Connection lost"),
+      );
       expect(await deliverQueuedFollowUp(d.options)).toBe(false);
       expect(d.session()).toMatchObject({ busy: true, queueStatus: "paused" });
       expect(d.session().queuedMessages?.[0]).toMatchObject({

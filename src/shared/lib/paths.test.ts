@@ -22,41 +22,23 @@ describe("workspace file references", () => {
     [".gitignore:2", "/repo", "/repo/.gitignore", { line: 2 }],
     ["Dockerfile:4", "/repo", "/repo/Dockerfile", { line: 4 }],
     ["src/main.ts:12:3", "/repo", "/repo/src/main.ts", { line: 12, column: 3 }],
-    [
-      "./docs/My%20Guide.md#L7-L9",
-      "/repo",
-      "/repo/docs/My Guide.md",
-      { line: 7 },
-    ],
+    ["./docs/My%20Guide.md#L7-L9", "/repo", "/repo/docs/My Guide.md", { line: 7 }],
     ["C:\\repo\\main.ts:4", "C:/repo", "C:/repo/main.ts", { line: 4 }],
-    [
-      "file:///C:/My%20Project/main.ts#L2",
-      "C:/repo",
-      "C:/My Project/main.ts",
-      { line: 2 },
-    ],
+    ["file:///C:/My%20Project/main.ts#L2", "C:/repo", "C:/My Project/main.ts", { line: 2 }],
     ["file://localhost/repo/main.ts:2", "/repo", "/repo/main.ts", { line: 2 }],
     ["report%23L2.md", "/repo", "/repo/report#L2.md", undefined],
     ["docs/guide.md#installation", "/repo", "/repo/docs/guide.md", undefined],
-    [
-      "docs/guide.md#installation:12",
-      "/repo",
-      "/repo/docs/guide.md",
-      undefined,
-    ],
+    ["docs/guide.md#installation:12", "/repo", "/repo/docs/guide.md", undefined],
     ["report%23L2.md#installation", "/repo", "/repo/report#L2.md", undefined],
     ["progress%done.md", "/repo", "/repo/progress%done.md", undefined],
     ["Dockerfile", "/repo", "/repo/Dockerfile", undefined],
     ["src/main.ts:0", "/repo", "/repo/src/main.ts", undefined],
-  ] as const)(
-    "resolves %s with its source location",
-    (href, cwd, path, navigation) => {
-      expect(resolveWorkspaceFileReference(href, cwd)).toEqual({
-        path,
-        navigation,
-      });
-    },
-  );
+  ] as const)("resolves %s with its source location", (href, cwd, path, navigation) => {
+    expect(resolveWorkspaceFileReference(href, cwd)).toEqual({
+      path,
+      navigation,
+    });
+  });
 
   it.each([
     "https://example.com/src/main.ts",
@@ -77,19 +59,14 @@ describe("workspace file references", () => {
   });
 
   it("does not decode a literal percent sequence again in an already-resolved filesystem path", () => {
-    const file = resolveWorkspaceFileReference(
-      "/repo/progress%2520.md",
-      "/repo",
-    )!;
+    const file = resolveWorkspaceFileReference("/repo/progress%2520.md", "/repo")!;
     expect(file.path).toBe("/repo/progress%20.md");
     expect(resolveWorkspacePath(file.path, "/repo")).toBe(file.path);
   });
 
   it("resolves bare file locations without decoding native filesystem names", () => {
     expect(resolveWorkspacePath("main.ts:12:3", "/repo")).toBe("/repo/main.ts");
-    expect(resolveWorkspacePath("/%2Fhost/share/file.md", "/repo")).toBe(
-      "/%2Fhost/share/file.md",
-    );
+    expect(resolveWorkspacePath("/%2Fhost/share/file.md", "/repo")).toBe("/%2Fhost/share/file.md");
   });
 
   it("keeps remote Markdown file links on their machine", () => {
@@ -101,9 +78,7 @@ describe("workspace file references", () => {
     expect(resolveWorkspacePath("/home/dev/repo/src/app.ts", cwd)).toBe(
       "remote://env/home/dev/repo/src/app.ts",
     );
-    expect(resolveWorkspacePath("~/notes.md", cwd)).toBe(
-      "remote://env/home/dev/notes.md",
-    );
+    expect(resolveWorkspacePath("~/notes.md", cwd)).toBe("remote://env/home/dev/notes.md");
     expect(resolveWorkspacePath("remote://env/home/dev/repo/src/app.ts", cwd)).toBe(
       "remote://env/home/dev/repo/src/app.ts",
     );
@@ -128,49 +103,40 @@ describe("workspace file references", () => {
   });
 
   it("expands a leading ~/ to the home directory recognised in cwd, not a path relative to cwd", () => {
-    expect(
-      resolveWorkspacePath(
-        "~/.codex/skills/zuse/SKILL.md",
-        "/Users/dev/project",
-      ),
-    ).toBe("/Users/dev/.codex/skills/zuse/SKILL.md");
-    expect(resolveWorkspacePath("~", "/Users/dev/project")).toBe(
-      "/Users/dev",
+    expect(resolveWorkspacePath("~/.codex/skills/zuse/SKILL.md", "/Users/dev/project")).toBe(
+      "/Users/dev/.codex/skills/zuse/SKILL.md",
     );
-    expect(
-      resolveWorkspacePath("~/skills/SKILL.md", "C:/Users/dev/project"),
-    ).toBe("C:/Users/dev/skills/SKILL.md");
+    expect(resolveWorkspacePath("~", "/Users/dev/project")).toBe("/Users/dev");
+    expect(resolveWorkspacePath("~/skills/SKILL.md", "C:/Users/dev/project")).toBe(
+      "C:/Users/dev/skills/SKILL.md",
+    );
   });
 
   it("recognises a Windows home directory regardless of the Users segment's case", () => {
     // A cwd like "C:/users/dev/project" (lowercase "users") is just as valid
     // a Windows home shape as "C:/Users/dev/project" - the OS itself is not
     // case-sensitive here, so cwd-based inference should not be either.
-    expect(
-      resolveWorkspacePath("~/notes.md", "c:/users/dev/project"),
-    ).toBe("c:/users/dev/notes.md");
+    expect(resolveWorkspacePath("~/notes.md", "c:/users/dev/project")).toBe(
+      "c:/users/dev/notes.md",
+    );
   });
 
   it("leaves a ~/ reference unresolved when cwd has no recognisable home directory", () => {
-    expect(
-      resolveWorkspacePath("~/.codex/skills/zuse/SKILL.md", "/data/project"),
-    ).toBeUndefined();
-    expect(
-      resolveWorkspacePath("~/.codex/skills/zuse/SKILL.md", undefined),
-    ).toBeUndefined();
+    expect(resolveWorkspacePath("~/.codex/skills/zuse/SKILL.md", "/data/project")).toBeUndefined();
+    expect(resolveWorkspacePath("~/.codex/skills/zuse/SKILL.md", undefined)).toBeUndefined();
   });
 
   it("prefers a primed real home directory over inferring one from cwd", () => {
     setHomeDir("/opt/ci-runner-home");
     try {
-      expect(
-        resolveWorkspacePath("~/.codex/skills/zuse/SKILL.md", "/data/project"),
-      ).toBe("/opt/ci-runner-home/.codex/skills/zuse/SKILL.md");
+      expect(resolveWorkspacePath("~/.codex/skills/zuse/SKILL.md", "/data/project")).toBe(
+        "/opt/ci-runner-home/.codex/skills/zuse/SKILL.md",
+      );
       // Wins even when cwd itself would resolve to a different home - it is
       // the real OS home directory, not a guess.
-      expect(
-        resolveWorkspacePath("~/notes.md", "/Users/dev/project"),
-      ).toBe("/opt/ci-runner-home/notes.md");
+      expect(resolveWorkspacePath("~/notes.md", "/Users/dev/project")).toBe(
+        "/opt/ci-runner-home/notes.md",
+      );
     } finally {
       setHomeDir(undefined);
     }
@@ -179,9 +145,7 @@ describe("workspace file references", () => {
   it("falls back to cwd inference once the primed home directory is cleared", () => {
     setHomeDir("/opt/ci-runner-home");
     setHomeDir(undefined);
-    expect(
-      resolveWorkspacePath("~/.codex/skills/zuse/SKILL.md", "/data/project"),
-    ).toBeUndefined();
+    expect(resolveWorkspacePath("~/.codex/skills/zuse/SKILL.md", "/data/project")).toBeUndefined();
   });
 });
 
@@ -222,29 +186,19 @@ describe("parentPath and joinPath", () => {
 
 describe("path relations", () => {
   it("treats backslash and slash as the same path", () => {
-    expect(isEqualOrInside("C:\\Users\\me\\app\\src", "C:/Users/me/app")).toBe(
-      true,
-    );
+    expect(isEqualOrInside("C:\\Users\\me\\app\\src", "C:/Users/me/app")).toBe(true);
     expect(isEqualOrInside("C:/Users/me", "C:/")).toBe(true);
-    expect(
-      rebasePath("C:\\Users\\me\\app\\src\\a.ts", "C:/Users/me/app", "D:/x"),
-    ).toBe("D:/x/src/a.ts");
-    expect(
-      displayPath("C:\\Users\\me\\app\\src\\a.ts", "C:/Users/me/app"),
-    ).toBe("src/a.ts");
+    expect(rebasePath("C:\\Users\\me\\app\\src\\a.ts", "C:/Users/me/app", "D:/x")).toBe(
+      "D:/x/src/a.ts",
+    );
+    expect(displayPath("C:\\Users\\me\\app\\src\\a.ts", "C:/Users/me/app")).toBe("src/a.ts");
     expect(projectName("C:\\Users\\me\\app")).toBe("app");
   });
 
   it("compares Windows paths without case", () => {
-    expect(isEqualOrInside("c:/USERS/me/App/src", "C:/Users/ME/app")).toBe(
-      true,
-    );
-    expect(
-      rebasePath("c:/USERS/me/App/src/a.ts", "C:/Users/ME/app", "D:/x"),
-    ).toBe("D:/x/src/a.ts");
-    expect(displayPath("c:/USERS/me/App/src/a.ts", "C:/Users/ME/app")).toBe(
-      "src/a.ts",
-    );
+    expect(isEqualOrInside("c:/USERS/me/App/src", "C:/Users/ME/app")).toBe(true);
+    expect(rebasePath("c:/USERS/me/App/src/a.ts", "C:/Users/ME/app", "D:/x")).toBe("D:/x/src/a.ts");
+    expect(displayPath("c:/USERS/me/App/src/a.ts", "C:/Users/ME/app")).toBe("src/a.ts");
   });
 });
 
@@ -301,24 +255,20 @@ describe("document images", () => {
   });
 
   it("refuses images beside a document outside the project", () => {
-    expect(
-      resolveDocumentImage("a.png", "/elsewhere/README.md", "/repo"),
-    ).toBeUndefined();
-    expect(
-      resolveDocumentImage("a.png", "/repo-other/README.md", "/repo"),
-    ).toBeUndefined();
+    expect(resolveDocumentImage("a.png", "/elsewhere/README.md", "/repo")).toBeUndefined();
+    expect(resolveDocumentImage("a.png", "/repo-other/README.md", "/repo")).toBeUndefined();
   });
 
   it("resolves Windows projects without case or separator differences", () => {
-    expect(
-      resolveDocumentImage("../img/a.png", "C:\\Repo\\docs\\guide.md", "c:/repo"),
-    ).toEqual({ path: "C:/Repo/img/a.png", relative: "img/a.png" });
-    expect(
-      resolveDocumentImage("/a.png", "C:\\Repo\\README.md", "C:\\Repo\\"),
-    ).toEqual({ path: "C:/Repo/a.png", relative: "a.png" });
-    expect(
-      resolveDocumentImage("../../a.png", "C:/Repo/docs/guide.md", "C:/Repo"),
-    ).toBeUndefined();
+    expect(resolveDocumentImage("../img/a.png", "C:\\Repo\\docs\\guide.md", "c:/repo")).toEqual({
+      path: "C:/Repo/img/a.png",
+      relative: "img/a.png",
+    });
+    expect(resolveDocumentImage("/a.png", "C:\\Repo\\README.md", "C:\\Repo\\")).toEqual({
+      path: "C:/Repo/a.png",
+      relative: "a.png",
+    });
+    expect(resolveDocumentImage("../../a.png", "C:/Repo/docs/guide.md", "C:/Repo")).toBeUndefined();
   });
 
   it("resolves projects on a connected machine", () => {

@@ -27,8 +27,7 @@ export const sidebar = {
   "shell.projectRail.pinProject": "Pin project",
   "shell.projectRail.unpinProject": "Unpin project",
   "shell.projectRail.anotherMachine": "another machine",
-  "shell.projectRail.machineNotConnected":
-    "Machine not connected on this computer",
+  "shell.projectRail.machineNotConnected": "Machine not connected on this computer",
   "shell.projectRail.connecting": "Connecting",
   "shell.projectRail.connected": "Connected",
   "shell.projectRail.reconnecting": "Reconnecting",
@@ -56,8 +55,7 @@ export const sidebar = {
   "shell.projectMenu.notificationSettings": "Notification settings…",
   "shell.projectMenu.archive": "Archive",
   "shell.projectMenu.delete": "Delete",
-  "shell.projectMenu.saveFailed":
-    "Could not save notification preferences. Please try again.",
+  "shell.projectMenu.saveFailed": "Could not save notification preferences. Please try again.",
   "shell.projectMenu.groupActionsAria": "Project group actions",
   "shell.projectMenu.deleteGroup": "Delete group",
   "shell.projectMenu.deleteGroupDescription": "Projects will become ungrouped",
@@ -90,14 +88,12 @@ export const sidebar = {
   "shell.usageChip.updatedMinutes": "Updated {minutes}m ago",
   "shell.usageChip.updatedHours": "Updated {hours}h ago",
   "shell.usageChip.rateLimitDetails": "Rate-limit details",
-  "shell.usageChip.staleRefresh":
-    "Couldn’t refresh. Showing the last available snapshot.",
+  "shell.usageChip.staleRefresh": "Couldn’t refresh. Showing the last available snapshot.",
   "shell.usageChip.extraUsageBalance": "Extra usage balance",
   "shell.usageChip.switchAccountAria": "Switch {provider} account",
   "shell.usageChip.removedAccount": "Removed account",
   "shell.usageChip.backToUsageAria": "Back to usage",
-  "shell.usageChip.accountsIntro":
-    "Each conversation stays pinned to the account that started it.",
+  "shell.usageChip.accountsIntro": "Each conversation stays pinned to the account that started it.",
   "shell.usageChip.addAccount": "Add account",
   "shell.usageChip.manageAccounts": "Manage accounts…",
   "shell.usageChip.outOfUsageSwitch": "Out of usage · switch to",
@@ -148,18 +144,12 @@ export const sidebar = {
   "shell.sidebar.tab.files": "Explorer",
   "shell.sidebar.tab.changes": "Changes",
   "shell.sidebar.tab.graph": "History",
-  "shell.sidebar.remoteConnectToChange":
-    "Connect this project's machine to change its sessions.",
-  "shell.sidebar.remoteUpdateFailed":
-    "Could not update this session.\n\n{error}",
-  "shell.sidebar.remoteConnectToDelete":
-    "Connect this project's machine to delete its sessions.",
-  "shell.sidebar.deleteConfirm.one":
-    "Delete this conversation? This can’t be undone.",
-  "shell.sidebar.deleteConfirm.other":
-    "Delete {count} conversations? This can’t be undone.",
-  "shell.sidebar.remoteDeleteFailed":
-    "Could not delete this session.\n\n{error}",
+  "shell.sidebar.remoteConnectToChange": "Connect this project's machine to change its sessions.",
+  "shell.sidebar.remoteUpdateFailed": "Could not update this session.\n\n{error}",
+  "shell.sidebar.remoteConnectToDelete": "Connect this project's machine to delete its sessions.",
+  "shell.sidebar.deleteConfirm.one": "Delete this conversation? This can’t be undone.",
+  "shell.sidebar.deleteConfirm.other": "Delete {count} conversations? This can’t be undone.",
+  "shell.sidebar.remoteDeleteFailed": "Could not delete this session.\n\n{error}",
   "shell.sidebar.folderMenu.rename": "Rename",
   "shell.sidebar.folderMenu.ungroup": "Ungroup",
   "shell.sidebar.sessionMenu.cancelReminder": "Cancel reminder",
@@ -193,8 +183,7 @@ export const sidebar = {
   "shell.sidebar.loadSessionsFailed": "Couldn’t load sessions",
   "shell.sidebar.noMatchingSessions": "No matching sessions",
   "shell.sidebar.noFilterMatches": "No sessions match these filters",
-  "shell.sidebar.remoteNotConnected":
-    "This project’s machine isn’t connected on this computer.",
+  "shell.sidebar.remoteNotConnected": "This project’s machine isn’t connected on this computer.",
   "shell.sidebar.sessionsEmptyMessage": "Sessions you start will show up here",
   "shell.sidebar.reminders": "Reminders",
   "shell.sidebar.pinned": "Pinned",
@@ -252,10 +241,8 @@ export const sidebar = {
   "shell.sidebar.openIssueAria": "Open issue #{number}",
   "shell.sidebar.archiveAria": "{action} {title}",
   "shell.sidebar.automationStarted": "Started by an automation",
-  "shell.sidebar.orchestratorIconAria.one":
-    "Orchestrator, {count} subagent, {done} done",
-  "shell.sidebar.orchestratorIconAria.other":
-    "Orchestrator, {count} subagents, {done} done",
+  "shell.sidebar.orchestratorIconAria.one": "Orchestrator, {count} subagent, {done} done",
+  "shell.sidebar.orchestratorIconAria.other": "Orchestrator, {count} subagents, {done} done",
   "shell.sidebar.subagents": "Subagents",
   "shell.sidebar.subagentsDone": "{done}/{total} done",
   "shell.sidebar.expandProjects": "Expand projects",

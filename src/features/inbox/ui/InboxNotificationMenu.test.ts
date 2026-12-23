@@ -58,8 +58,9 @@ afterEach(() => {
 
 function button(label: string) {
   const result = [...document.querySelectorAll("button")].find(
-    (item) => item.textContent === label
-      || (/^\d+ hours?$/.test(label) && item.textContent?.startsWith(`${label} (`)),
+    (item) =>
+      item.textContent === label ||
+      (/^\d+ hours?$/.test(label) && item.textContent?.startsWith(`${label} (`)),
   );
   expect(result, label).toBeDefined();
   return result!;
@@ -77,9 +78,7 @@ async function openInboxMenu() {
       }),
     ),
   );
-  const inbox = container.querySelector<HTMLElement>(
-    'button[aria-label="Inbox"]',
-  )!;
+  const inbox = container.querySelector<HTMLElement>('button[aria-label="Inbox"]')!;
   inbox.focus();
   await act(async () =>
     inbox.dispatchEvent(
@@ -95,26 +94,43 @@ async function openInboxMenu() {
 
 it("uses already loaded Inbox activity immediately even when the provider stops responding", async () => {
   const item: InboxItem = {
-    provider: "github", kind: "issue", repo: "company/work", number: 1,
-    title: "Inbox update", url: "https://github.com/company/work/issues/1",
-    state: "open", updatedAt: "2026-09-16T10:00:00Z",
-    labels: [], assignees: [], draft: false, projectPath: "/repos/work",
+    provider: "github",
+    kind: "issue",
+    repo: "company/work",
+    number: 1,
+    title: "Inbox update",
+    url: "https://github.com/company/work/issues/1",
+    state: "open",
+    updatedAt: "2026-09-16T10:00:00Z",
+    labels: [],
+    assignees: [],
+    draft: false,
+    projectPath: "/repos/work",
   };
   const entry = { key: inboxItemKey(item), updatedAt: item.updatedAt };
   seedInboxSeenIfNeeded([{ ...entry, updatedAt: "2026-09-15T10:00:00Z" }]);
   vi.mocked(listInboxItems).mockResolvedValue({ items: [item], errors: {} });
   const recents = [{ path: "/repos/work", openedAt: 1 }];
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Harness() {
     const activity = useInboxActivity(recents, "/repos/work", []);
     return createElement(ProjectRail, {
-      cwd: "/repos/work", recents, inboxUnseen: activity.unseen,
-      onSelectProject: vi.fn(), onOpenProject: vi.fn(), onOpenInbox: vi.fn(),
+      cwd: "/repos/work",
+      recents,
+      inboxUnseen: activity.unseen,
+      onSelectProject: vi.fn(),
+      onOpenProject: vi.fn(),
+      onOpenInbox: vi.fn(),
     });
   }
   await act(async () => root.render(createElement(Harness)));
-  vi.mocked(listInboxItems).mockClear().mockImplementation(() => new Promise(() => {}));
+  vi.mocked(listInboxItems)
+    .mockClear()
+    .mockImplementation(() => new Promise(() => {}));
   const inbox = container.querySelector<HTMLElement>('button[aria-label="Inbox, new items"]')!;
-  act(() => inbox.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true })));
+  act(() =>
+    inbox.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true })),
+  );
   expect(button("Mark all as read").disabled).toBe(false);
   act(() => button("Mark all as read").click());
   expect(isInboxEntryUnseen(entry)).toBe(false);
@@ -127,7 +143,9 @@ it("reopens known Inbox actions without a disabled loading frame", async () => {
   const inbox = await openInboxMenu();
   expect(button("Mute all projects").disabled).toBe(false);
   act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-  act(() => inbox.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true })));
+  act(() =>
+    inbox.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true })),
+  );
   expect(button("Mute all projects").disabled).toBe(false);
   await act(async () => {});
   expect(document.querySelector('[role="status"]')?.textContent).toContain("2 projects");
@@ -142,7 +160,9 @@ it("keeps unread items and the menu open when marking read fails, then allows re
     throw new Error("Storage full");
   });
   act(() => button("Mark all as read").click());
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Could not save read status");
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "Could not save read status",
+  );
   expect(isInboxEntryUnseen(entry)).toBe(true);
   expect(button("Mark all as read").disabled).toBe(false);
   write.mockRestore();
@@ -154,18 +174,30 @@ it("keeps unread items and the menu open when marking read fails, then allows re
 
 it("marks all Inbox providers as read from the rail, including muted projects", async () => {
   const items: InboxItem[] = (["github", "gitlab", "linear"] as const).map((provider) => ({
-    provider, kind: "issue", repo: "company/work", number: 1,
-    title: "Inbox update", url: `https://${provider}.com/company/work/1`,
-    state: "open", updatedAt: "2026-09-16T10:00:00Z",
-    labels: [], assignees: [], draft: false, projectPath: "/repos/work",
+    provider,
+    kind: "issue",
+    repo: "company/work",
+    number: 1,
+    title: "Inbox update",
+    url: `https://${provider}.com/company/work/1`,
+    state: "open",
+    updatedAt: "2026-09-16T10:00:00Z",
+    labels: [],
+    assignees: [],
+    draft: false,
+    projectPath: "/repos/work",
   }));
   const entries = items.map((item) => ({ key: inboxItemKey(item), updatedAt: item.updatedAt }));
   seedInboxSeenIfNeeded(entries.map((entry) => ({ ...entry, updatedAt: "2026-09-15T10:00:00Z" })));
   updateNotificationPreferences(["local:/repos/work"], { mutedUntil: null });
   vi.mocked(listInboxItems).mockResolvedValue({ items, errors: {} });
-  rememberInboxItems(items.map((item) => ({
-    key: inboxItemKey(item), updatedAt: item.updatedAt, projectPath: item.projectPath,
-  })));
+  rememberInboxItems(
+    items.map((item) => ({
+      key: inboxItemKey(item),
+      updatedAt: item.updatedAt,
+      projectPath: item.projectPath,
+    })),
+  );
   const inbox = await openInboxMenu();
   expect(entries.every(isInboxEntryUnseen)).toBe(true);
   await act(async () => button("Mark all as read").click());
@@ -179,10 +211,18 @@ it("marks all Inbox providers as read from the rail, including muted projects", 
 
 it("disables mark all as read for read items and reacts when unread items are read elsewhere", async () => {
   const item: InboxItem = {
-    provider: "github", kind: "issue", repo: "company/work", number: 1,
-    title: "Inbox update", url: "https://github.com/company/work/issues/1",
-    state: "open", updatedAt: "2026-09-16T10:00:00Z",
-    labels: [], assignees: [], draft: false, projectPath: "/repos/work",
+    provider: "github",
+    kind: "issue",
+    repo: "company/work",
+    number: 1,
+    title: "Inbox update",
+    url: "https://github.com/company/work/issues/1",
+    state: "open",
+    updatedAt: "2026-09-16T10:00:00Z",
+    labels: [],
+    assignees: [],
+    draft: false,
+    projectPath: "/repos/work",
   };
   const entry = { key: inboxItemKey(item), updatedAt: item.updatedAt };
   seedInboxSeenIfNeeded([entry]);
@@ -231,9 +271,7 @@ it("mutes all rail and known Inbox projects for one hour directly from Inbox", a
     expect(preference.mutedUntil).toBeGreaterThanOrEqual(start + 3_600_000);
     expect(preference.mutedUntil).toBeLessThanOrEqual(Date.now() + 3_600_000);
   }
-  expect(
-    document.querySelector('[role="menu"][aria-label="Inbox actions"]'),
-  ).toBeNull();
+  expect(document.querySelector('[role="menu"][aria-label="Inbox actions"]')).toBeNull();
   expect(document.activeElement).toBe(inbox);
 });
 
@@ -292,15 +330,14 @@ it("opens custom timing from the duration submenu for all projects", async () =>
   act(() => button("Mute all projects").click());
   act(() => button("Choose date and time").click());
   expect(document.querySelector('input[type="datetime-local"]')).toBeNull();
-  expect([...document.querySelectorAll("button")].some(item => item.textContent === "1 hour")).toBe(false);
+  expect(
+    [...document.querySelectorAll("button")].some((item) => item.textContent === "1 hour"),
+  ).toBe(false);
   act(() => document.querySelector<HTMLButtonElement>('button[aria-label="2030-01-16"]')!.click());
   const input = document.querySelector<HTMLInputElement>('input[placeholder="HH:mm"]');
   expect(input).not.toBeNull();
   act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(input, "12:00");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "12:00");
     input!.dispatchEvent(new Event("input", { bubbles: true }));
   });
   act(() => button("Mute until then").click());
@@ -324,19 +361,13 @@ it("keeps the menu open and reports failed persistence so the action can be retr
     throw new Error("Storage full");
   });
   act(() => button("4 hours").click());
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-    "Could not save",
-  );
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Could not save");
   expect(loadNotificationPreferences()).toEqual({});
-  expect(
-    document.querySelector('[role="menu"][aria-label="Inbox actions"]'),
-  ).not.toBeNull();
+  expect(document.querySelector('[role="menu"][aria-label="Inbox actions"]')).not.toBeNull();
   write.mockRestore();
   act(() => button("4 hours").click());
   expect(Object.keys(loadNotificationPreferences())).toHaveLength(2);
-  expect(
-    document.querySelector('[role="menu"][aria-label="Inbox actions"]'),
-  ).toBeNull();
+  expect(document.querySelector('[role="menu"][aria-label="Inbox actions"]')).toBeNull();
 });
 
 it("keeps every rail path actionable without checking the filesystem", async () => {
@@ -354,8 +385,6 @@ it("keeps every rail path actionable without checking the filesystem", async () 
     "local:/repos/work": { disabled: [], mutedUntil: null },
   });
   expect(
-    vi.mocked(invoke).mock.calls.some(([command]) =>
-      command === "git_notification_context"
-    ),
+    vi.mocked(invoke).mock.calls.some(([command]) => command === "git_notification_context"),
   ).toBe(false);
 });

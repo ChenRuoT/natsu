@@ -95,12 +95,8 @@ it("keeps expanded details on the same check when checks share a URL", async () 
   await show([first, second]);
   await act(async () => buttonByLabel("build details")!.click());
   await show([second, first]);
-  expect(buttonByLabel("build details")?.getAttribute("aria-expanded")).toBe(
-    "true",
-  );
-  expect(buttonByLabel("lint details")?.getAttribute("aria-expanded")).toBe(
-    "false",
-  );
+  expect(buttonByLabel("build details")?.getAttribute("aria-expanded")).toBe("true");
+  expect(buttonByLabel("lint details")?.getAttribute("aria-expanded")).toBe("false");
 });
 
 it("filters attention checks without hiding cancelled or unknown outcomes", () => {
@@ -130,14 +126,7 @@ it("filters attention checks without hiding cancelled or unknown outcomes", () =
       .map((el) => el.textContent);
   expect(visibleNames()).toEqual(["Tests", "Build", "Deploy", "External scan"]);
   act(() => buttonByLabel("All checks: 6")?.click());
-  expect(visibleNames()).toEqual([
-    "Tests",
-    "Build",
-    "Deploy",
-    "External scan",
-    "Lint",
-    "Publish",
-  ]);
+  expect(visibleNames()).toEqual(["Tests", "Build", "Deploy", "External scan", "Lint", "Publish"]);
   act(() => attention?.click());
   expect(visibleNames()).toEqual(["Tests", "Build", "Deploy", "External scan"]);
 });
@@ -160,8 +149,7 @@ it("shows annotation source from the checked commit and links to that same revis
       };
     if (command === "git_commit_file_diff")
       return {
-        current:
-          "const status = response.status;\nexpect(status).toBe(200);\nfinish();",
+        current: "const status = response.status;\nexpect(status).toBe(200);\nfinish();",
         original: "",
         binary: false,
         tooLarge: false,
@@ -195,9 +183,7 @@ it("shows annotation source from the checked commit and links to that same revis
   });
   expect(container.textContent).toContain("expect(status).toBe(200);");
   expect(container.textContent).toContain("Received: 500");
-  await act(async () =>
-    buttonByLabel("View src/preview test.ts:2 on GitHub")?.click(),
-  );
+  await act(async () => buttonByLabel("View src/preview test.ts:2 on GitHub")?.click());
   expect(openUrl).toHaveBeenCalledWith(
     `https://github.com/acme/web/blob/${headOid}/src/preview%20test.ts#L2`,
   );
@@ -265,9 +251,7 @@ it("opens the only failed Actions job and shows its failed step and error", asyn
 
 it("keeps expanded evidence while polling a pending job and shows new steps", async () => {
   const details: GithubCheckDetails = {
-    steps: [
-      { name: "Install", state: "pass", startedAt: null, completedAt: null },
-    ],
+    steps: [{ name: "Install", state: "pass", startedAt: null, completedAt: null }],
     annotations: Array.from({ length: 6 }, (_, index) => ({
       path: "src/app.ts",
       line: 1,
@@ -280,10 +264,7 @@ it("keeps expanded evidence while polling a pending job and shows new steps", as
   const refreshed = new Promise<GithubCheckDetails>((resolve) => {
     finishRefresh = resolve;
   });
-  const loadDetails = vi
-    .fn()
-    .mockResolvedValueOnce(details)
-    .mockReturnValue(refreshed);
+  const loadDetails = vi.fn().mockResolvedValueOnce(details).mockReturnValue(refreshed);
   invoke.mockImplementation((command) => {
     if (command === "git_github_check_details") return loadDetails();
     if (command === "git_commit_file_diff")
@@ -315,9 +296,7 @@ it("keeps expanded evidence while polling a pending job and shows new steps", as
   await act(async () => buttonByLabel("Windows details")!.click());
   await act(async () =>
     Array.from(container.querySelectorAll("button"))
-      .find((button) =>
-        button.textContent?.includes("Show 1 more annotations"),
-      )!
+      .find((button) => button.textContent?.includes("Show 1 more annotations"))!
       .click(),
   );
   const steps = container.querySelector<HTMLDetailsElement>("details")!;
@@ -345,9 +324,9 @@ it("keeps expanded evidence while polling a pending job and shows new steps", as
   expect(container.textContent).toContain("Run tests");
   expect(container.textContent).toContain("Annotation 6");
   expect(container.querySelector("details")?.open).toBe(true);
-  expect(
-    invoke.mock.calls.filter(([command]) => command === "git_commit_file_diff"),
-  ).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "git_commit_file_diff")).toHaveLength(
+    1,
+  );
 });
 
 it("clears the old failed step when a collapsed job is refreshed", async () => {
@@ -387,9 +366,7 @@ it("clears the old failed step when a collapsed job is refreshed", async () => {
     }),
   );
   expect(container.textContent).not.toContain("Old failure");
-  expect(buttonByLabel("Windows details")?.getAttribute("aria-expanded")).toBe(
-    "false",
-  );
+  expect(buttonByLabel("Windows details")?.getAttribute("aria-expanded")).toBe("false");
 });
 
 it("opens a job that fails during polling and lets the user retry unavailable details", async () => {
@@ -417,14 +394,10 @@ it("opens a job that fails during polling and lets the user retry unavailable de
     }),
   );
   await act(async () => {});
-  expect(buttonByLabel("Linux details")?.getAttribute("aria-expanded")).toBe(
-    "true",
-  );
+  expect(buttonByLabel("Linux details")?.getAttribute("aria-expanded")).toBe("true");
   expect(container.textContent).toContain("Could not load job details.");
   invoke.mockResolvedValueOnce({
-    steps: [
-      { name: "Build", state: "fail", startedAt: null, completedAt: null },
-    ],
+    steps: [{ name: "Build", state: "fail", startedAt: null, completedAt: null }],
     annotations: [],
     notice: null,
   });
@@ -479,9 +452,7 @@ it("renders grouped rows with workflow, status, duration and an opener link", as
   await act(async () => {
     linkedRow?.click();
   });
-  expect(openUrl).toHaveBeenCalledWith(
-    "https://github.com/acme/web/actions/runs/9",
-  );
+  expect(openUrl).toHaveBeenCalledWith("https://github.com/acme/web/actions/runs/9");
 });
 
 it("keeps rows without a valid HTTP(S) URL unlinked", async () => {
@@ -534,9 +505,7 @@ it("offers a retry after a load error and refreshes on demand", async () => {
       onRefresh,
     }),
   );
-  expect(failed.querySelector('[role="alert"]')?.textContent).toBe(
-    "rate limited",
-  );
+  expect(failed.querySelector('[role="alert"]')?.textContent).toBe("rate limited");
   const retry = buttonByLabel("Retry loading checks");
   expect(retry).not.toBeNull();
   await act(async () => {
@@ -557,9 +526,7 @@ it("marks kept results as out of date after a failed refresh", () => {
       onRefresh: () => {},
     }),
   );
-  expect(kept.querySelector('[role="status"]')?.textContent).toContain(
-    "out of date",
-  );
+  expect(kept.querySelector('[role="status"]')?.textContent).toContain("out of date");
   expect(kept.textContent).toContain("ci/build");
 });
 
@@ -589,9 +556,9 @@ it("names the per-state counts on the tab for color-blind-safe reading", () => {
       onSelect: () => {},
     }),
   );
-  expect(
-    neutral.querySelector('button[role="tab"]')?.getAttribute("aria-label"),
-  ).toBe("Checks: 3 skipped");
+  expect(neutral.querySelector('button[role="tab"]')?.getAttribute("aria-label")).toBe(
+    "Checks: 3 skipped",
+  );
 
   const loading = render(
     createElement(PrChecksTab, {
@@ -600,9 +567,9 @@ it("names the per-state counts on the tab for color-blind-safe reading", () => {
       onSelect: () => {},
     }),
   );
-  expect(
-    loading.querySelector('button[role="tab"]')?.getAttribute("aria-label"),
-  ).toBe("Checks: Loading checks");
+  expect(loading.querySelector('button[role="tab"]')?.getAttribute("aria-label")).toBe(
+    "Checks: Loading checks",
+  );
 });
 
 it("keeps rows compact enough for a 360 px panel", () => {
@@ -660,17 +627,15 @@ const checksAnswer = {
 };
 
 function mockBackend() {
-  invoke.mockImplementation(
-    (command: string) => {
-      if (command === "git_github_pr_checks") {
-        return Promise.resolve(checksAnswer);
-      }
-      if (command === "git_github_work_item") {
-        return Promise.resolve(prItem);
-      }
-      return Promise.reject(new Error("No native bridge"));
-    },
-  );
+  invoke.mockImplementation((command: string) => {
+    if (command === "git_github_pr_checks") {
+      return Promise.resolve(checksAnswer);
+    }
+    if (command === "git_github_work_item") {
+      return Promise.resolve(prItem);
+    }
+    return Promise.reject(new Error("No native bridge"));
+  });
 }
 
 const flush = () => act(async () => {});
@@ -684,9 +649,7 @@ describe("Checks tab user behavior", () => {
   it("loads checks on open in the inbox even while Summary is active", async () => {
     mockBackend();
     const checksCalls = () =>
-      invoke.mock.calls.filter(
-        ([command]) => command === "git_github_pr_checks",
-      );
+      invoke.mock.calls.filter(([command]) => command === "git_github_pr_checks");
     render(
       createElement(InboxDetail, {
         item: { ...prItem, projectPath: "/tmp/web", provider: "github" },
@@ -725,9 +688,7 @@ describe("Checks tab user behavior", () => {
     await act(async () => {
       row?.click();
     });
-    expect(openUrl).toHaveBeenCalledWith(
-      "https://github.com/acme/web/actions/runs/9",
-    );
+    expect(openUrl).toHaveBeenCalledWith("https://github.com/acme/web/actions/runs/9");
 
     // An inbox revision change revalidates the same PR.
     render(
@@ -768,9 +729,7 @@ describe("Checks tab user behavior", () => {
       number: 157,
     });
     expect(
-      container.querySelector(
-        'button[role="tab"][aria-label="Checks: 1 passed"]',
-      ),
+      container.querySelector('button[role="tab"][aria-label="Checks: 1 passed"]'),
     ).not.toBeNull();
     await act(async () => {
       (

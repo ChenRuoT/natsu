@@ -80,10 +80,7 @@ it("opens a native picker without adding a menu or spacer to the composer", asyn
   });
   expect(onOpenChange).toHaveBeenLastCalledWith(true);
   expect(container.querySelector('[role="dialog"]')).toBeNull();
-  expect(invoke).not.toHaveBeenCalledWith(
-    "quick_composer_fit",
-    expect.anything(),
-  );
+  expect(invoke).not.toHaveBeenCalledWith("quick_composer_fit", expect.anything());
   const id = request().request.id;
   act(() =>
     bridge.result({
@@ -117,9 +114,7 @@ it("ignores results from a picker replaced by a newer request", async () => {
     }),
   );
   expect(onChange).not.toHaveBeenCalled();
-  expect(
-    button("Workspace Current checkout").getAttribute("aria-expanded"),
-  ).toBe("true");
+  expect(button("Workspace Current checkout").getAttribute("aria-expanded")).toBe("true");
 });
 
 it("does not steal focus after clicking outside the popup", async () => {
@@ -147,20 +142,12 @@ it("recovers from failure to open a popup and disables controls outside reposito
 it("keeps a trigger toggle closed when blur arrives between mousedown and click", async () => {
   await act(async () => button("Choose branch").click());
   const id = request().request.id;
-  act(() =>
-    button("Choose branch").dispatchEvent(
-      new MouseEvent("mousedown", { bubbles: true }),
-    ),
-  );
+  act(() => button("Choose branch").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
   act(() => bridge.result({ payload: { id, restoreFocus: false } }));
   await act(async () => button("Choose branch").click());
-  expect(
-    vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "quick_git_open"),
-  ).toHaveLength(1);
+  expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "quick_git_open")).toHaveLength(1);
   await act(async () => button("Choose branch").click());
-  expect(
-    vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "quick_git_open"),
-  ).toHaveLength(2);
+  expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "quick_git_open")).toHaveLength(2);
 });
 
 it("handles native blur before DOM mousedown and still allows switching pickers", async () => {
@@ -174,15 +161,9 @@ it("handles native blur before DOM mousedown and still allows switching pickers"
       },
     }),
   );
-  act(() =>
-    button("Choose branch").dispatchEvent(
-      new MouseEvent("mousedown", { bubbles: true }),
-    ),
-  );
+  act(() => button("Choose branch").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
   await act(async () => button("Choose branch").click());
-  expect(
-    vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "quick_git_open"),
-  ).toHaveLength(1);
+  expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "quick_git_open")).toHaveLength(1);
   await act(async () => button("Choose branch").click());
   act(() =>
     button("Workspace Current checkout").dispatchEvent(

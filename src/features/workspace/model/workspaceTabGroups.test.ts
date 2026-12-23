@@ -47,9 +47,10 @@ describe("focusedWorkspaceTabCwd", () => {
     "keeps a worktree-only %s tab under its owning project",
     (kind) => {
       const cwd = "/repo-worktrees/feature";
-      const file = kind === "editor"
-        ? newFileTab(`${cwd}/readme.md`, cwd, false, undefined, "/repo")
-        : newTerminalFile(cwd, undefined, "/repo");
+      const file =
+        kind === "editor"
+          ? newFileTab(`${cwd}/readme.md`, cwd, false, undefined, "/repo")
+          : newTerminalFile(cwd, undefined, "/repo");
       const pane = { id: "surface", files: [file], activeFileId: file.id };
       const worktreeTab = {
         ...tab("tree-tab", pane.id),
@@ -58,10 +59,15 @@ describe("focusedWorkspaceTabCwd", () => {
       };
       expect(workspaceTabCwd(worktreeTab, [])).toBe("/repo");
       expect(focusedWorkspaceTabCwd(worktreeTab, [])).toBe("/repo");
-      expect(planProjectReturn({
-        tabs: [worktreeTab], sessions: [], memory: new Map(),
-        activeTabId: "elsewhere", projectPath: "/repo",
-      })).toMatchObject({ action: "activate", tabId: "tree-tab" });
+      expect(
+        planProjectReturn({
+          tabs: [worktreeTab],
+          sessions: [],
+          memory: new Map(),
+          activeTabId: "elsewhere",
+          projectPath: "/repo",
+        }),
+      ).toMatchObject({ action: "activate", tabId: "tree-tab" });
     },
   );
 
@@ -70,9 +76,7 @@ describe("focusedWorkspaceTabCwd", () => {
     (kind) => {
       const sessions = [session("chat", "/alpha")];
       const file =
-        kind === "editor"
-          ? newFileTab("/beta/readme.md", "/beta")
-          : newTerminalFile("/beta");
+        kind === "editor" ? newFileTab("/beta/readme.md", "/beta") : newTerminalFile("/beta");
       const pane = { id: "surface", files: [file], activeFileId: file.id };
       const mixed: WorkspaceTab = {
         ...tab("mixed", "chat"),
@@ -109,18 +113,13 @@ describe("focusedWorkspaceTabCwd", () => {
       focusedId: "second",
     };
     expect(
-      focusedWorkspaceTabCwd(mixed, [
-        session("first", "/alpha"),
-        session("second", "/beta"),
-      ]),
+      focusedWorkspaceTabCwd(mixed, [session("first", "/alpha"), session("second", "/beta")]),
     ).toBe("/beta");
   });
 
   it("retains the tab fallback when the focused pane has no cwd", () => {
     const mixed = { ...tab("mixed", "chat"), focusedId: "missing" };
-    expect(focusedWorkspaceTabCwd(mixed, [session("chat", "/alpha")])).toBe(
-      "/alpha",
-    );
+    expect(focusedWorkspaceTabCwd(mixed, [session("chat", "/alpha")])).toBe("/alpha");
     expect(focusedWorkspaceTabCwd(mixed, [])).toBeNull();
   });
 });
@@ -130,11 +129,7 @@ describe("findOpenSessionTab", () => {
     const ghost = tab("ghost-tab", "parked-session");
     expect(findOpenSessionTab([ghost], [], "parked-session")).toBeUndefined();
     expect(
-      findOpenSessionTab(
-        [ghost],
-        [session("parked-session", "/workspace")],
-        "parked-session",
-      ),
+      findOpenSessionTab([ghost], [session("parked-session", "/workspace")], "parked-session"),
     ).toBe(ghost);
   });
 });
@@ -164,25 +159,15 @@ describe("switchSessionInTab", () => {
   it("swaps sessions across tabs instead of mounting one twice", () => {
     const current = tab("current-tab", "current");
     const other = tab("other-tab", "target");
-    const next = switchSessionInTab(
-      [current, other],
-      current.id,
-      "current",
-      "target",
-    )!;
+    const next = switchSessionInTab([current, other], current.id, "current", "target")!;
     expect(next.map((entry) => entry.id)).toEqual(["current-tab", "other-tab"]);
-    expect(next.map((entry) => leafIds(entry.layout))).toEqual([
-      ["target"],
-      ["current"],
-    ]);
+    expect(next.map((entry) => leafIds(entry.layout))).toEqual([["target"], ["current"]]);
     expect(next.map((entry) => entry.focusedId)).toEqual(["target", "current"]);
   });
 
   it("ignores a switch after the focused session has changed", () => {
     const current = tab("current-tab", "new-focus");
-    expect(
-      switchSessionInTab([current], current.id, "old-focus", "target"),
-    ).toBeNull();
+    expect(switchSessionInTab([current], current.id, "old-focus", "target")).toBeNull();
   });
 });
 
@@ -242,9 +227,10 @@ describe("filterTabsForProject", () => {
       session("s2", "/tmp/beta"),
       session("s3", "/tmp/beta"),
     ];
-    expect(
-      filterTabsForProject(tabs, sessions, "/tmp/beta").map((tab) => tab.id),
-    ).toEqual(["t2", "t3"]);
+    expect(filterTabsForProject(tabs, sessions, "/tmp/beta").map((tab) => tab.id)).toEqual([
+      "t2",
+      "t3",
+    ]);
   });
 });
 
@@ -312,11 +298,7 @@ describe("planWorkspaceTabClose", () => {
   });
 
   it("uses the global neighbor for a projectless tab", () => {
-    const projectlessSessions = [
-      ...sessions,
-      session("blank1", "~"),
-      session("blank2", "~"),
-    ];
+    const projectlessSessions = [...sessions, session("blank1", "~"), session("blank2", "~")];
     expect(
       planWorkspaceTabClose({
         tabs: [tab("projectless", "blank1"), tabs[1]],
@@ -395,11 +377,7 @@ describe("applyPlaceSessionOnPane", () => {
       createReplacement: replacementFrom,
     });
     expect(leafIds(next!.tabs[0]!.layout)).toEqual(["m2"]);
-    expect(next?.sessions.map((entry) => entry.id)).toEqual([
-      "m1",
-      "m2",
-      "r1",
-    ]);
+    expect(next?.sessions.map((entry) => entry.id)).toEqual(["m1", "m2", "r1"]);
   });
 
   it("relocates a session from another tab and closes that tab", () => {
@@ -458,10 +436,7 @@ describe("applyPlaceTabOnPane", () => {
   });
 
   it("keeps every pane and the nested layout of the dragged tab", () => {
-    const file = newFileTab(
-      "/projects/natsu/readme.md",
-      "/projects/natsu",
-    );
+    const file = newFileTab("/projects/natsu/readme.md", "/projects/natsu");
     const pane = { id: "editor", files: [file], activeFileId: file.id };
     const source: WorkspaceTab = {
       ...tab("source-tab", "source"),
@@ -478,11 +453,7 @@ describe("applyPlaceTabOnPane", () => {
       replaceTarget: false,
     });
 
-    expect(leafIds(next!.tabs[0]!.layout)).toEqual([
-      "target",
-      "source",
-      "editor",
-    ]);
+    expect(leafIds(next!.tabs[0]!.layout)).toEqual(["target", "source", "editor"]);
     expect(next?.tabs[0]?.layout).toMatchObject({
       type: "split",
       dir: "right",
@@ -567,12 +538,8 @@ describe("applyDetachPaneToTab", () => {
       ]);
       expect(next?.tabs[0]?.editorPanes).toEqual([]);
       expect(next?.tabs[0]?.terminalPanes).toEqual([]);
-      expect(next?.tabs[2]?.editorPanes).toEqual(
-        kind === "editor" ? [pane] : [],
-      );
-      expect(next?.tabs[2]?.terminalPanes).toEqual(
-        kind === "terminal" ? [pane] : [],
-      );
+      expect(next?.tabs[2]?.editorPanes).toEqual(kind === "editor" ? [pane] : []);
+      expect(next?.tabs[2]?.terminalPanes).toEqual(kind === "terminal" ? [pane] : []);
     },
   );
 
@@ -606,9 +573,7 @@ describe("worktree tab scope", () => {
 
   it("places a session tab in its working copy", () => {
     expect(workspaceTabWorktree(tab("t1", "main"), sessions)).toBe("/repo");
-    expect(workspaceTabWorktree(tab("t2", "feature"), sessions)).toBe(
-      "/trees/a",
-    );
+    expect(workspaceTabWorktree(tab("t2", "feature"), sessions)).toBe("/trees/a");
   });
 });
 
@@ -619,9 +584,7 @@ describe("workspaceTabWorktree", () => {
 
   it("uses the session's working copy", () => {
     expect(workspaceTabWorktree(tab("t1", "main"), sessions)).toBe("/repo");
-    expect(workspaceTabWorktree(tab("t2", "feature"), sessions)).toBe(
-      "/trees/a",
-    );
+    expect(workspaceTabWorktree(tab("t2", "feature"), sessions)).toBe("/trees/a");
   });
 
   it("closes to a tab in the same worktree, or keeps the last one", () => {

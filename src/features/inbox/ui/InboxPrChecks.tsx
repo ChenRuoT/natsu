@@ -41,8 +41,7 @@ import {
   type GithubCheckDetails,
 } from "../model/githubPrChecks";
 
-const TAB =
-  "relative flex h-9 items-center gap-1.5 text-[12px] leading-none select-none";
+const TAB = "relative flex h-9 items-center gap-1.5 text-[12px] leading-none select-none";
 
 function overallMark(overall: GithubPrChecksOverall): {
   Icon: IconComponent;
@@ -102,8 +101,7 @@ export function PrChecksTab({
   const label = t("inbox.prChecks.tab.label", {
     description: overall.description,
   });
-  const failClass =
-    mark.className.split(" ").find((entry) => entry.startsWith("text-")) ?? "";
+  const failClass = mark.className.split(" ").find((entry) => entry.startsWith("text-")) ?? "";
   return (
     <button
       type="button"
@@ -115,18 +113,11 @@ export function PrChecksTab({
       className={`${TAB} ${selected ? "text-content" : "text-content/50 hover:text-content"}`}
     >
       <span className="leading-none">{t("inbox.prChecks.tab.name")}</span>
-      <mark.Icon
-        className={`size-3.5 shrink-0 ${mark.className}`}
-        strokeWidth={1.75}
-      />
+      <mark.Icon className={`size-3.5 shrink-0 ${mark.className}`} strokeWidth={1.75} />
       {overall.kind === "fail" ? (
-        <span className={`tabular-nums leading-none ${failClass}`}>
-          {overall.failed}
-        </span>
+        <span className={`tabular-nums leading-none ${failClass}`}>{overall.failed}</span>
       ) : null}
-      {selected ? (
-        <span className="absolute inset-x-0 bottom-0 h-0.5 bg-content" />
-      ) : null}
+      {selected ? <span className="absolute inset-x-0 bottom-0 h-0.5 bg-content" /> : null}
     </button>
   );
 }
@@ -198,14 +189,11 @@ function PrCheckRow({
     const scroller = row.closest<HTMLElement>("[data-inbox-detail-scroll]");
     if (!scroller) return;
     const bounds = scroller.getBoundingClientRect();
-    const scaleY = scroller.offsetHeight
-      ? bounds.height / scroller.offsetHeight
-      : 1;
+    const scaleY = scroller.offsetHeight ? bounds.height / scroller.offsetHeight : 1;
     // scrollIntoView also scrolls hidden ancestors, including the desktop shell.
     // Move only the PR viewport, accounting for browser preview zoom.
     scroller.scrollTop +=
-      (row.getBoundingClientRect().top - bounds.top) / (scaleY || 1) -
-      scroller.clientTop;
+      (row.getBoundingClientRect().top - bounds.top) / (scaleY || 1) - scroller.clientTop;
   }, [revealToken, expandable]);
   const [details, setDetails] = useState<GithubCheckDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -239,8 +227,7 @@ function PrCheckRow({
           if (active) setDetails(result);
         },
         (reason: unknown) => {
-          if (active)
-            setError(reason instanceof Error ? reason.message : String(reason));
+          if (active) setError(reason instanceof Error ? reason.message : String(reason));
         },
       )
       .finally(() => {
@@ -265,9 +252,7 @@ function PrCheckRow({
     .find((line) => line.trim());
   const subtitle =
     failureMessage ||
-    (failedStep
-      ? t("inbox.prChecks.row.failedAt", { step: failedStep })
-      : status);
+    (failedStep ? t("inbox.prChecks.row.failedAt", { step: failedStep }) : status);
   const title = duration
     ? workflow
       ? t("inbox.prChecks.row.titleBoth", {
@@ -327,8 +312,7 @@ function PrCheckRow({
       </span>
     </>
   );
-  const className =
-    "flex w-full min-w-0 flex-1 items-center gap-2.5 rounded-md text-left";
+  const className = "flex w-full min-w-0 flex-1 items-center gap-2.5 rounded-md text-left";
   return (
     <li
       ref={rowRef}
@@ -370,9 +354,7 @@ function PrCheckRow({
           {repairItem ? (
             <CheckRepairStatus item={repairItem} />
           ) : (
-            <span
-              className={`text-[11px] ${mark.className.replace("animate-spin", "")}`}
-            >
+            <span className={`text-[11px] ${mark.className.replace("animate-spin", "")}`}>
               {status}
             </span>
           )}
@@ -438,14 +420,8 @@ function PrCheckRow({
           className="min-w-0 space-y-3 py-3 pl-10 pr-3 text-[12px] @max-[420px]/checks:pl-3"
         >
           {loading && !details ? (
-            <p
-              role="status"
-              className="flex items-center gap-2 px-2 py-1 text-content/50"
-            >
-              <LoaderCircle
-                className="size-4 shrink-0 animate-spin"
-                strokeWidth={1.75}
-              />
+            <p role="status" className="flex items-center gap-2 px-2 py-1 text-content/50">
+              <LoaderCircle className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
               {t("inbox.prChecks.row.loadingSteps")}
             </p>
           ) : null}
@@ -491,6 +467,7 @@ function PrCheckRow({
                       const stepMark = checkMark(step.state);
                       return (
                         <li
+                          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
                           key={index}
                           className={`flex items-center gap-2 rounded px-2 py-1 ${step.state === "fail" ? "bg-rose-400/5" : ""}`}
                         >
@@ -515,16 +492,10 @@ function PrCheckRow({
                   </ol>
                 </details>
               ) : (
-                <p className="text-content/50">
-                  {t("inbox.prChecks.row.noSteps")}
-                </p>
+                <p className="text-content/50">{t("inbox.prChecks.row.noSteps")}</p>
               )}
-              {check.state === "fail" &&
-              !details.annotations.length &&
-              !details.notice ? (
-                <p className="mt-3 text-content/50">
-                  {t("inbox.prChecks.row.noAnnotations")}
-                </p>
+              {check.state === "fail" && !details.annotations.length && !details.notice ? (
+                <p className="mt-3 text-content/50">{t("inbox.prChecks.row.noAnnotations")}</p>
               ) : null}
               {details.notice ? (
                 <p role="status" className="mt-3 text-content/50">
@@ -560,12 +531,7 @@ export function InboxPrChecks({
   const t = useT();
   const { checks, loading, refreshing, error, stale } = view;
   const repairGroups = useCheckRepairs(cwd, repo, repair?.number, view);
-  const revealScope = JSON.stringify([
-    cwd,
-    repo,
-    repair?.number,
-    checks?.headOid,
-  ]);
+  const revealScope = JSON.stringify([cwd, repo, repair?.number, checks?.headOid]);
   const [revealed, setRevealed] = useState<{
     name: string;
     workflow: string;
@@ -617,16 +583,13 @@ export function InboxPrChecks({
   }
   const rows = checks ? sortChecks(checks.checks) : [];
   const counts = countChecks(rows);
-  const attention =
-    counts.fail + counts.pending + counts.cancel + counts.unknown;
+  const attention = counts.fail + counts.pending + counts.cancel + counts.unknown;
   const activeFilter = attention ? filter : "all";
   const groups = CHECK_STATES.map((state) => ({
     state,
     rows: rows.filter((row) => row.state === state),
     hidden:
-      activeFilter === "attention" &&
-      !showOthers &&
-      (state === "pass" || state === "skipping"),
+      activeFilter === "attention" && !showOthers && (state === "pass" || state === "skipping"),
   }));
   const headline = counts.fail
     ? counts.fail === 1
@@ -685,9 +648,7 @@ export function InboxPrChecks({
               }
               aria-haspopup="dialog"
               aria-label={t("inbox.prChecks.fixAll")}
-              aria-expanded={Boolean(
-                selection && selection.anchor === allFixRef.current,
-              )}
+              aria-expanded={Boolean(selection && selection.anchor === allFixRef.current)}
               className="primary-action inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium focus-visible:outline focus-visible:outline-1 focus-visible:outline-content/50"
             >
               <Sparkles className="size-3.5" strokeWidth={1.75} />
@@ -709,10 +670,7 @@ export function InboxPrChecks({
             className={REFRESH_BUTTON}
           >
             {refreshing ? (
-              <LoaderCircle
-                className="size-3.5 animate-spin"
-                strokeWidth={1.75}
-              />
+              <LoaderCircle className="size-3.5 animate-spin" strokeWidth={1.75} />
             ) : (
               <RefreshCw className="size-3.5" strokeWidth={1.75} />
             )}
@@ -757,6 +715,7 @@ export function InboxPrChecks({
       ) : null}
       {rows.length > 0 ? (
         <div className="flex items-center justify-between gap-3 py-2">
+          {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
           <div
             className="inline-flex gap-0.5 rounded-lg border border-stroke bg-content/[0.02] p-0.5"
             aria-label={t("inbox.prChecks.filterLabel")}
@@ -794,23 +753,15 @@ export function InboxPrChecks({
         </div>
       ) : null}
       {rows.length === 0 ? (
-        <p className="text-[13px] text-content/45">
-          {t("inbox.prChecks.noChecks")}
-        </p>
+        <p className="text-[13px] text-content/45">{t("inbox.prChecks.noChecks")}</p>
       ) : (
         <>
           {groups.map((group) =>
             group.rows.length ? (
-              <div
-                key={group.state}
-                hidden={group.hidden}
-                className={group.hidden ? "hidden" : ""}
-              >
+              <div key={group.state} hidden={group.hidden} className={group.hidden ? "hidden" : ""}>
                 <h3 className="mb-1.5 mt-3 flex items-center gap-2 px-2 text-[12px] font-normal text-content/55">
                   {checkStateLabel(group.state, t)}
-                  <span className="text-[10px] text-content/35">
-                    {group.rows.length}
-                  </span>
+                  <span className="text-[10px] text-content/35">{group.rows.length}</span>
                 </h3>
                 <ul className="flex flex-col gap-0.5">
                   {group.rows.map((check, index) => (
@@ -841,14 +792,9 @@ export function InboxPrChecks({
                           ? revealed.token
                           : undefined
                       }
-                      repairItem={
-                        checks
-                          ? findCheckRepair(repairGroups, check, checks)
-                          : undefined
-                      }
+                      repairItem={checks ? findCheckRepair(repairGroups, check, checks) : undefined}
                       onFix={
-                        repair &&
-                        check.state === "fail"
+                        repair && check.state === "fail"
                           ? (anchor) =>
                               setSelection({
                                 checks: [check],
@@ -880,9 +826,7 @@ export function InboxPrChecks({
               onClick={() => setShowOthers(!showOthers)}
               className="mt-3 flex items-center gap-2 border-t border-stroke px-2 pt-4 text-left text-[11px] text-content/50 hover:text-content"
             >
-              <ChevronRight
-                className={`size-3 ${showOthers ? "rotate-90" : ""}`}
-              />
+              <ChevronRight className={`size-3 ${showOthers ? "rotate-90" : ""}`} />
               {describeCheckCounts(
                 {
                   ...countChecks([]),

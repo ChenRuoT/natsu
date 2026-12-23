@@ -96,6 +96,7 @@ export function QuickWorkspaceControls({
         }).catch(() => undefined);
     };
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!enabled) cancel();
   }, [enabled]);
@@ -193,10 +194,7 @@ export function QuickWorkspaceControls({
           beginClick(value.mode === "worktree" ? "base" : "branch");
         }}
         onClick={(event) =>
-          void show(
-            value.mode === "worktree" ? "base" : "branch",
-            event.currentTarget,
-          )
+          void show(value.mode === "worktree" ? "base" : "branch", event.currentTarget)
         }
       />
     </div>

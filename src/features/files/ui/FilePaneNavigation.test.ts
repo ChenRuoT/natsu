@@ -82,15 +82,16 @@ describe("file pane source navigation", { timeout: 30_000 }, () => {
     await act(async () => root.render(createElement(FilePane, paneProps)));
     // The editor loads lazily; a cold import in a busy parallel run can take
     // several seconds.
-    await vi.waitFor(async () => {
-      await act(async () => {
-        await vi.dynamicImportSettled();
-      });
-      expect(container.querySelector(".cm-editor")).not.toBeNull();
-    }, { timeout: 15_000 });
-    return EditorView.findFromDOM(
-      container.querySelector<HTMLElement>(".cm-editor")!,
-    )!;
+    await vi.waitFor(
+      async () => {
+        await act(async () => {
+          await vi.dynamicImportSettled();
+        });
+        expect(container.querySelector(".cm-editor")).not.toBeNull();
+      },
+      { timeout: 15_000 },
+    );
+    return EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-editor")!)!;
   }
 
   async function reload(path: string, view: EditorView, content: string) {
@@ -110,20 +111,15 @@ describe("file pane source navigation", { timeout: 30_000 }, () => {
 
   it("shows Markdown source and navigates to its referenced line", async () => {
     const view = await render("/repo/navigation.md", 2);
-    await act(async () =>
-      vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)),
-    );
+    await act(async () => vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)));
     expect(
-      container.querySelector(
-        '[aria-label="Markdown view"] [role="tab"][aria-selected="true"]',
-      )?.textContent,
+      container.querySelector('[aria-label="Markdown view"] [role="tab"][aria-selected="true"]')
+        ?.textContent,
     ).toBe("Source");
-    expect(view.state.doc.toString()).toBe(
-      "first line\nsecond line\nthird line",
-    );
-    const preview = [
-      ...container.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-    ].find((tab) => tab.textContent === "Preview")!;
+    expect(view.state.doc.toString()).toBe("first line\nsecond line\nthird line");
+    const preview = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (tab) => tab.textContent === "Preview",
+    )!;
     await act(async () => preview.click());
     expect(preview.getAttribute("aria-selected")).toBe("true");
   });
@@ -132,9 +128,7 @@ describe("file pane source navigation", { timeout: 30_000 }, () => {
     const view = await render("/repo/short.txt", 999);
     await act(async () =>
       vi.waitFor(() =>
-        expect(
-          view.state.doc.lineAt(view.state.selection.main.head).number,
-        ).toBe(3),
+        expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(3),
       ),
     );
   });
@@ -158,12 +152,8 @@ describe("file pane source navigation", { timeout: 30_000 }, () => {
     await act(async () =>
       vi.waitFor(() => {
         expect(view.state.doc.lines).toBe(3);
-        expect(
-          view.state.doc.lineAt(view.state.selection.main.head).number,
-        ).toBe(3);
-        expect(view.state.selection.main.head).toBe(
-          view.state.doc.line(3).from + 1,
-        );
+        expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(3);
+        expect(view.state.selection.main.head).toBe(view.state.doc.line(3).from + 1);
       }),
     );
   });
@@ -182,9 +172,7 @@ describe("file pane source navigation", { timeout: 30_000 }, () => {
   it("preserves a manually moved selection and external focus after a reload", async () => {
     const path = "/repo/moved.txt";
     const view = await render(path, 2);
-    await act(async () =>
-      vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)),
-    );
+    await act(async () => vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)));
     const anchor = view.state.doc.line(3).from;
     const button = document.createElement("button");
     container.append(button);
@@ -204,9 +192,7 @@ describe("file pane source navigation", { timeout: 30_000 }, () => {
   it("does not replay completed navigation even when the user has not moved", async () => {
     const path = "/repo/completed.txt";
     const view = await render(path, 2);
-    await act(async () =>
-      vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)),
-    );
+    await act(async () => vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)));
     const focus = vi.spyOn(view, "focus");
 
     await reload(path, view, `${view.state.doc}\nfourth line`);
@@ -231,8 +217,7 @@ describe("file pane source navigation", { timeout: 30_000 }, () => {
       const button = document.createElement("button");
       container.append(button);
       await act(async () => {
-        if (interaction === "selection")
-          view.dispatch({ selection: { anchor: 0 } });
+        if (interaction === "selection") view.dispatch({ selection: { anchor: 0 } });
         else {
           view.focus();
           button.focus();
@@ -242,9 +227,7 @@ describe("file pane source navigation", { timeout: 30_000 }, () => {
 
       await reload(path, view, "first line\nsecond line\nthird line");
 
-      expect(view.state.selection.main.head).toBe(
-        interaction === "selection" ? 0 : 1,
-      );
+      expect(view.state.selection.main.head).toBe(interaction === "selection" ? 0 : 1);
       expect(focus).not.toHaveBeenCalled();
       if (interaction === "blur") expect(document.activeElement).toBe(button);
     },
@@ -253,9 +236,7 @@ describe("file pane source navigation", { timeout: 30_000 }, () => {
   it("allows a new navigation token to revisit the same location", async () => {
     const path = "/repo/revisit.txt";
     const view = await render(path, 2);
-    await act(async () =>
-      vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)),
-    );
+    await act(async () => vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)));
     await act(async () => view.dispatch({ selection: { anchor: 0 } }));
     await act(async () =>
       root.render(
@@ -265,8 +246,6 @@ describe("file pane source navigation", { timeout: 30_000 }, () => {
         }),
       ),
     );
-    await act(async () =>
-      vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)),
-    );
+    await act(async () => vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)));
   });
 });

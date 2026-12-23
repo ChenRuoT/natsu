@@ -19,19 +19,13 @@ const BLOCK_ELEMENTS = new Set([
 
 let highlightOwner: symbol | null = null;
 
-function transcriptSearchPattern(
-  query: string,
-  flags: string,
-): RegExp | null {
+function transcriptSearchPattern(query: string, flags: string): RegExp | null {
   const needle = query.trim();
   if (!needle) return null;
   return new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
 }
 
-export function transcriptMutationNeedsRepaint(
-  records: MutationRecord[],
-  query: string,
-): boolean {
+export function transcriptMutationNeedsRepaint(records: MutationRecord[], query: string): boolean {
   const pattern = transcriptSearchPattern(query, "iu");
   if (!pattern) return false;
   const seen = new Set<HTMLElement>();
@@ -62,27 +56,17 @@ export function transcriptWordRanges(
   const matches: Range[] = [];
   let current: Range | null = null;
 
-  for (const item of root.querySelectorAll<HTMLElement>(
-    "[data-transcript-search-item]",
-  )) {
-    const content = item.querySelectorAll<HTMLElement>(
-      "[data-selectable-agent-response]",
-    );
+  for (const item of root.querySelectorAll<HTMLElement>("[data-transcript-search-item]")) {
+    const content = item.querySelectorAll<HTMLElement>("[data-selectable-agent-response]");
     const roots = content.length ? [...content] : [item];
     for (const contentRoot of roots) {
       for (const run of textRuns(contentRoot)) {
         for (const hit of run.text.matchAll(pattern)) {
           if (hit.index === undefined || !hit[0]) continue;
-          const range = toRange(
-            run,
-            hit.index,
-            hit.index + hit[0].length,
-            root.ownerDocument,
-          );
+          const range = toRange(run, hit.index, hit.index + hit[0].length, root.ownerDocument);
           if (!range) continue;
           matches.push(range);
-          if (!current && item.dataset.transcriptSearchCurrent === "true")
-            current = range;
+          if (!current && item.dataset.transcriptSearchCurrent === "true") current = range;
           if (matches.length >= MATCH_CAP) return { matches, current };
         }
       }
@@ -120,18 +104,12 @@ type Segment = { node: Text; from: number; to: number };
 type TextRun = { text: string; segments: Segment[]; key: Element };
 
 function textRuns(root: HTMLElement): TextRun[] {
-  const walker = root.ownerDocument.createTreeWalker(
-    root,
-    NodeFilter.SHOW_TEXT,
-  );
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const runs: TextRun[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!(node instanceof Text) || !node.data) continue;
     const parent = node.parentElement;
-    if (
-      !parent ||
-      parent.closest("script, style, noscript, [hidden], [aria-hidden='true']")
-    )
+    if (!parent || parent.closest("script, style, noscript, [hidden], [aria-hidden='true']"))
       continue;
     const key = blockContainer(parent, root);
     let run = runs[runs.length - 1];
@@ -147,30 +125,16 @@ function textRuns(root: HTMLElement): TextRun[] {
 }
 
 function blockContainer(element: Element, root: HTMLElement): Element {
-  for (
-    let current: Element | null = element;
-    current;
-    current = current.parentElement
-  ) {
-    if (current === root || BLOCK_ELEMENTS.has(current.localName))
-      return current;
+  for (let current: Element | null = element; current; current = current.parentElement) {
+    if (current === root || BLOCK_ELEMENTS.has(current.localName)) return current;
   }
   return root;
 }
 
-function toRange(
-  run: TextRun,
-  from: number,
-  to: number,
-  document: Document,
-): Range | null {
-  const start = run.segments.find(
-    (segment) => from >= segment.from && from < segment.to,
-  );
+function toRange(run: TextRun, from: number, to: number, document: Document): Range | null {
+  const start = run.segments.find((segment) => from >= segment.from && from < segment.to);
   const endOffset = to - 1;
-  const end = run.segments.find(
-    (segment) => endOffset >= segment.from && endOffset < segment.to,
-  );
+  const end = run.segments.find((segment) => endOffset >= segment.from && endOffset < segment.to);
   if (!start || !end) return null;
   const range = document.createRange();
   range.setStart(start.node, from - start.from);

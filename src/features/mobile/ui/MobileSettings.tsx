@@ -23,8 +23,7 @@ const input =
   "w-full rounded-lg border border-content/15 bg-content/3 px-3 py-2 text-[13px] outline-none focus:border-content/35";
 const button =
   "rounded-lg bg-selection px-3 py-2 text-[13px] font-medium hover:bg-selection-hover disabled:opacity-40";
-const quiet =
-  "px-3 py-2 text-[13px] text-content/50 hover:text-content disabled:opacity-40";
+const quiet = "px-3 py-2 text-[13px] text-content/50 hover:text-content disabled:opacity-40";
 
 export function MobileSettings() {
   const t = useT();
@@ -46,8 +45,7 @@ export function MobileSettings() {
     const load = async () => {
       try {
         const next = await invoke<Status>("mobile_status");
-        if (!next)
-          throw new Error(tNow("settings.mobile.serviceUnavailable"));
+        if (!next) throw new Error(tNow("settings.mobile.serviceUnavailable"));
         if (!disposed) {
           if (initial) setRemote(next.remoteAddress);
           initial = false;
@@ -69,9 +67,7 @@ export function MobileSettings() {
   // A phone that appears while the code is showing just paired with it.
   useEffect(() => {
     if (!invite || !status || !known.current) return;
-    const paired = status.devices.find(
-      (device) => !known.current!.has(device.id),
-    );
+    const paired = status.devices.find((device) => !known.current!.has(device.id));
     if (!paired) return;
     known.current = null;
     setInvite(null);
@@ -125,8 +121,7 @@ export function MobileSettings() {
   const stopListening = () => configure(false, status?.openRouter ?? false);
   const pair = () =>
     act(async () => {
-      if (!status?.enabled || !status.listening)
-        await configure(true, status?.openRouter ?? false);
+      if (!status?.enabled || !status.listening) await configure(true, status?.openRouter ?? false);
       known.current = new Set(status?.devices.map((device) => device.id));
       setInvite(await invoke<Invite>("mobile_invite"));
     });
@@ -149,9 +144,7 @@ export function MobileSettings() {
       <div className="flex items-end justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[13px] font-semibold text-content">
-              {t("settings.mobile.title")}
-            </h2>
+            <h2 className="text-[13px] font-semibold text-content">{t("settings.mobile.title")}</h2>
             <span className="rounded-md border border-content/10 bg-content/5 px-1.5 py-0.5 text-[10px] font-medium text-content/60">
               {t("settings.mobile.betaBadge")}
             </span>
@@ -164,6 +157,7 @@ export function MobileSettings() {
           </p>
         </div>
         <button
+          type="button"
           className={`${button} flex shrink-0 items-center gap-2`}
           disabled={!status || busy || invite !== null}
           onClick={() => void pair()}
@@ -188,6 +182,7 @@ export function MobileSettings() {
         <div className="flex items-center justify-between gap-4 rounded-lg bg-amber-500/5 px-4 py-3 text-[12px] text-amber-500">
           {t("settings.mobile.reconnectNotice")}
           <button
+            type="button"
             className={`${button} shrink-0 text-content`}
             disabled={busy}
             onClick={() => void act(() => configure(true, status.openRouter))}
@@ -204,14 +199,13 @@ export function MobileSettings() {
               <div className="flex items-center gap-3 px-4 py-4">
                 <SmartPhone className="size-5 shrink-0 text-content/45" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-medium">
-                    {device.name}
-                  </div>
+                  <div className="truncate text-[13px] font-medium">{device.name}</div>
                   <div className="mt-1 text-[12px] text-content/50">
                     {t("settings.mobile.paired")}
                   </div>
                 </div>
                 <button
+                  type="button"
                   disabled={busy}
                   className="rounded p-2 text-content/40 hover:bg-selection hover:text-content disabled:opacity-40"
                   aria-label={t("settings.mobile.removeLabel", {
@@ -227,6 +221,7 @@ export function MobileSettings() {
                 </button>
               </div>
               {removing === device.id && (
+                // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
                 <div
                   role="group"
                   aria-label={t("settings.mobile.confirmRemoveLabel", {
@@ -242,6 +237,7 @@ export function MobileSettings() {
                   <p>{t("settings.mobile.confirmRemoveBody")}</p>
                   <div className="flex gap-2">
                     <button
+                      type="button"
                       className={button}
                       disabled={busy}
                       onClick={() =>
@@ -249,8 +245,7 @@ export function MobileSettings() {
                           await invoke("mobile_revoke", {
                             deviceId: device.id,
                           });
-                          if (devices.length === 1 && !invite)
-                            await stopListening();
+                          if (devices.length === 1 && !invite) await stopListening();
                           setRemoving(undefined);
                           setNotice(
                             t("settings.mobile.removedNotice", {
@@ -263,6 +258,7 @@ export function MobileSettings() {
                       {t("settings.mobile.confirmRemoveButton")}
                     </button>
                     <button
+                      type="button"
                       className={quiet}
                       disabled={busy}
                       onClick={() => setRemoving(undefined)}
@@ -297,9 +293,7 @@ export function MobileSettings() {
 
       {status ? (
         <details className="text-[12px] text-content/45">
-          <summary className="cursor-pointer">
-            {t("settings.mobile.remoteSummary")}
-          </summary>
+          <summary className="cursor-pointer">{t("settings.mobile.remoteSummary")}</summary>
           <div className="mt-4 flex flex-col gap-3 leading-relaxed">
             <p>{t("settings.mobile.remoteIntro")}</p>
             <label className="flex items-center gap-2 text-[13px] text-content/70">
@@ -308,9 +302,7 @@ export function MobileSettings() {
                 checked={status.openRouter}
                 disabled={busy}
                 onChange={(event) =>
-                  void act(() =>
-                    configure(status.enabled, event.target.checked),
-                  )
+                  void act(() => configure(status.enabled, event.target.checked))
                 }
               />
               {t("settings.mobile.openRouter")}
@@ -330,11 +322,10 @@ export function MobileSettings() {
                   spellCheck={false}
                 />
                 <button
+                  type="button"
                   className={`${button} shrink-0`}
                   disabled={busy || remote.trim() === status.remoteAddress}
-                  onClick={() =>
-                    void act(() => configure(status.enabled, status.openRouter))
-                  }
+                  onClick={() => void act(() => configure(status.enabled, status.openRouter))}
                 >
                   {t("settings.mobile.save")}
                 </button>

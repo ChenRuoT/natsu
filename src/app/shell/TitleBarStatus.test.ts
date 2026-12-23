@@ -60,21 +60,15 @@ describe("title tab response status", () => {
     render([tab("done", { doneHarnesses: ["codex"] }), tab("active")]);
 
     const doneTab = container.querySelector('[data-title-tab-id="done"]')!;
-    expect(
-      doneTab.querySelector('[data-harness-status="done"]'),
-    ).not.toBeNull();
-    expect(
-      doneTab.querySelector("svg")?.classList.contains("text-teal-400"),
-    ).toBe(true);
-    expect(
-      doneTab.querySelector("button")?.getAttribute("aria-label"),
-    ).toContain("Response complete");
+    expect(doneTab.querySelector('[data-harness-status="done"]')).not.toBeNull();
+    expect(doneTab.querySelector("svg")?.classList.contains("text-teal-400")).toBe(true);
+    expect(doneTab.querySelector("button")?.getAttribute("aria-label")).toContain(
+      "Response complete",
+    );
 
     render([tab("done"), tab("active")]);
     expect(
-      container.querySelector(
-        '[data-title-tab-id="done"] [data-harness-status="idle"]',
-      ),
+      container.querySelector('[data-title-tab-id="done"] [data-harness-status="idle"]'),
     ).not.toBeNull();
   });
 
@@ -88,9 +82,7 @@ describe("title tab response status", () => {
     ]);
 
     expect(
-      container.querySelector(
-        '[data-title-tab-id="working"] [data-harness-status="busy"]',
-      ),
+      container.querySelector('[data-title-tab-id="working"] [data-harness-status="busy"]'),
     ).not.toBeNull();
   });
 });

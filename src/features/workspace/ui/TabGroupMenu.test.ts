@@ -35,9 +35,7 @@ function button(label: string): HTMLButtonElement {
 }
 
 function hover(label: string) {
-  act(() =>
-    button(label).dispatchEvent(new MouseEvent("mouseover", { bubbles: true })),
-  );
+  act(() => button(label).dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
 }
 
 function renderMenu(onExtraPick = vi.fn()) {
@@ -97,14 +95,10 @@ it("closes the mute submenu when the pointer enters the leading action", () => {
   renderMenu();
 
   hover("Mute notifications");
-  expect(
-    document.querySelector('[role="menu"][aria-label="Mute notifications"]'),
-  ).not.toBeNull();
+  expect(document.querySelector('[role="menu"][aria-label="Mute notifications"]')).not.toBeNull();
 
   hover("Resume notifications");
-  expect(
-    document.querySelector('[role="menu"][aria-label="Mute notifications"]'),
-  ).toBeNull();
+  expect(document.querySelector('[role="menu"][aria-label="Mute notifications"]')).toBeNull();
 });
 
 it("closes the mute submenu on a standard action and allows reopening it", () => {
@@ -112,14 +106,10 @@ it("closes the mute submenu on a standard action and allows reopening it", () =>
 
   hover("Mute notifications");
   hover("New tab in group");
-  expect(
-    document.querySelector('[role="menu"][aria-label="Mute notifications"]'),
-  ).toBeNull();
+  expect(document.querySelector('[role="menu"][aria-label="Mute notifications"]')).toBeNull();
 
   hover("Mute notifications");
-  expect(
-    document.querySelector('[role="menu"][aria-label="Mute notifications"]'),
-  ).not.toBeNull();
+  expect(document.querySelector('[role="menu"][aria-label="Mute notifications"]')).not.toBeNull();
   act(() => button("8 hours").click());
   expect(onExtraPick).toHaveBeenCalledWith("mute:8");
 });
@@ -133,18 +123,24 @@ it.each(["Tab group actions", "Mute notifications"])(
 
     const main = document.querySelector('[role="menu"][aria-label="Tab group actions"]')!;
     const submenu = document.querySelector('[role="menu"][aria-label="Mute notifications"]')!;
-    const leave = (panel: Element) => act(() => {
-      panel.dispatchEvent(new MouseEvent("mouseout", {
-        bubbles: true,
-        relatedTarget: document.body,
-      }));
-    });
-    const enter = (panel: Element) => act(() => {
-      panel.dispatchEvent(new MouseEvent("mouseover", {
-        bubbles: true,
-        relatedTarget: document.body,
-      }));
-    });
+    const leave = (panel: Element) =>
+      act(() => {
+        panel.dispatchEvent(
+          new MouseEvent("mouseout", {
+            bubbles: true,
+            relatedTarget: document.body,
+          }),
+        );
+      });
+    const enter = (panel: Element) =>
+      act(() => {
+        panel.dispatchEvent(
+          new MouseEvent("mouseover", {
+            bubbles: true,
+            relatedTarget: document.body,
+          }),
+        );
+      });
 
     leave(main);
     act(() => vi.advanceTimersByTime(100));

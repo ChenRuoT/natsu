@@ -24,19 +24,13 @@ const THEME_ROOT = resolve(process.cwd(), "node_modules/tailwindcss");
 
 let utilities: (candidates: string[]) => string;
 
-const ready = compile(
-  '@import "tailwindcss/theme.css" layer(theme);\n@tailwind utilities;',
-  {
-    loadStylesheet: async (id, base) => ({
-      path: id,
-      base,
-      content: readFileSync(
-        resolve(THEME_ROOT, id.replace(/^tailwindcss\//, "")),
-        "utf8",
-      ),
-    }),
-  },
-).then((compiler) => {
+const ready = compile('@import "tailwindcss/theme.css" layer(theme);\n@tailwind utilities;', {
+  loadStylesheet: async (id, base) => ({
+    path: id,
+    base,
+    content: readFileSync(resolve(THEME_ROOT, id.replace(/^tailwindcss\//, "")), "utf8"),
+  }),
+}).then((compiler) => {
   utilities = compiler.build.bind(compiler);
 });
 
@@ -48,10 +42,7 @@ function declarations(body: string): Map<string, string> {
   for (const declaration of body.split(";")) {
     const separator = declaration.indexOf(":");
     if (separator === -1) continue;
-    parsed.set(
-      declaration.slice(0, separator).trim(),
-      declaration.slice(separator + 1).trim(),
-    );
+    parsed.set(declaration.slice(0, separator).trim(), declaration.slice(separator + 1).trim());
   }
   return parsed;
 }
@@ -63,21 +54,14 @@ function declarations(body: string): Map<string, string> {
  * `classList`, and only unescaped commas separate a selector list.
  */
 function rules(css: string): Rule[] {
-  return [
-    ...css
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .matchAll(/([^{}]+)\{([^{}]*)\}/g),
-  ].map(([, selectorList, body]) => ({
-    selectors: selectorList
-      .split(/(?<!\\),/)
-      .map((selector) =>
-        selector
-          .trim()
-          .replace(/\\(.)/g, "$1")
-          .replace(/^\./, ""),
-      ),
-    body,
-  }));
+  return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(
+    ([, selectorList, body]) => ({
+      selectors: selectorList
+        .split(/(?<!\\),/)
+        .map((selector) => selector.trim().replace(/\\(.)/g, "$1").replace(/^\./, "")),
+      body,
+    }),
+  );
 }
 
 function splitArguments(value: string): string[] {
@@ -99,11 +83,7 @@ function splitArguments(value: string): string[] {
 }
 
 /** The px value of a CSS length, with percentages taken against `containing`. */
-function resolveLength(
-  value: string,
-  containing: number,
-  theme: Map<string, string>,
-): number {
+function resolveLength(value: string, containing: number, theme: Map<string, string>): number {
   const trimmed = value.trim();
   const variable = trimmed.match(/^var\(--([\w-]+)\)$/);
   if (variable) {
@@ -114,9 +94,7 @@ function resolveLength(
   const shortest = trimmed.match(/^min\((.+)\)$/);
   if (shortest) {
     return Math.min(
-      ...splitArguments(shortest[1]).map((term) =>
-        resolveLength(term, containing, theme),
-      ),
+      ...splitArguments(shortest[1]).map((term) => resolveLength(term, containing, theme)),
     );
   }
   if (trimmed.endsWith("%")) {
@@ -144,9 +122,7 @@ function maxWidth(element: Element, containing: number): number {
     const cap = body.get("max-width");
     if (cap) declared = cap;
   }
-  return declared === null
-    ? Number.POSITIVE_INFINITY
-    : resolveLength(declared, containing, theme);
+  return declared === null ? Number.POSITIVE_INFINITY : resolveLength(declared, containing, theme);
 }
 
 let container: HTMLDivElement;

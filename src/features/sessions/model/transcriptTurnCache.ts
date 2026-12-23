@@ -18,11 +18,7 @@ export class TranscriptTurnCache {
   private items = new WeakMap<Block[], Map<string, TurnItem[]>>();
 
   group(blocks: Block[], managed = false, inlineWork = false): Block[][] {
-    if (
-      this.blocks === blocks &&
-      this.managed === managed &&
-      this.inlineWork === inlineWork
-    )
+    if (this.blocks === blocks && this.managed === managed && this.inlineWork === inlineWork)
       return this.turns;
     // Providers replace the live tail immutably. Check the prefix for edits,
     // but don't allocate and regroup every historical turn on every token.
@@ -36,14 +32,9 @@ export class TranscriptTurnCache {
     const prefix = reusePrefix ? this.turns.slice(0, -1) : [];
     const source = reusePrefix ? blocks.slice(this.tailStart) : blocks;
     const previous = new Map(
-      (reusePrefix ? this.turns.slice(-1) : this.turns).map((turn) => [
-        turn[0].id,
-        turn,
-      ]),
+      (reusePrefix ? this.turns.slice(-1) : this.turns).map((turn) => [turn[0].id, turn]),
     );
-    const grouped = inlineWork
-      ? groupMonoChatTurns(source, managed)
-      : groupTurns(source, managed);
+    const grouped = inlineWork ? groupMonoChatTurns(source, managed) : groupTurns(source, managed);
     const next = prefix.concat(
       grouped.map((turn) => {
         const before = previous.get(turn[0].id);
@@ -57,10 +48,7 @@ export class TranscriptTurnCache {
     this.blocks = blocks;
     this.managed = managed;
     this.inlineWork = inlineWork;
-    if (
-      next.length !== this.turns.length ||
-      next.some((turn, index) => turn !== this.turns[index])
-    )
+    if (next.length !== this.turns.length || next.some((turn, index) => turn !== this.turns[index]))
       this.turns = next;
     const last = this.turns[this.turns.length - 1];
     this.tailStart = last ? blocks.indexOf(last[0]) : 0;
@@ -83,17 +71,14 @@ export class TranscriptTurnCache {
     let variants = this.items.get(turn);
     const undelivered =
       inlineWork && undeliveredMessageIds?.size
-        ? turn
-            .filter((block) => undeliveredMessageIds?.has(block.id))
-            .map((block) => block.id)
+        ? turn.filter((block) => undeliveredMessageIds?.has(block.id)).map((block) => block.id)
         : [];
     const key = JSON.stringify([settled, managed, inlineWork, undelivered]);
     const previous = variants?.get(key);
     if (previous) return previous;
     const visible = (blocks: Block[]) =>
       blocks.filter(
-        (block) =>
-          !block.orchestration && !block.swarm && (managed || !block.internal),
+        (block) => !block.orchestration && !block.swarm && (managed || !block.internal),
       );
     // Each run in a merged Mono turn folds on its own: an earlier answer is
     // not narration for the work that the next run went on to do.

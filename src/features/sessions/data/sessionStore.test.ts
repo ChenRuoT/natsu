@@ -1,16 +1,8 @@
-import {
-  appendUser,
-  applyHarnessEvents,
-} from "../../../integrations/harness/core/apply";
+import { appendUser, applyHarnessEvents } from "../../../integrations/harness/core/apply";
 import { describe, expect, it } from "vitest";
 import { mapCodexNotification } from "../../../integrations/harness/providers/codex/codexProtocol";
 import { toolCallLabel } from "../model/transcriptActivity";
-import {
-  newSession,
-  type Block,
-  type BtwThread,
-  type Session,
-} from "../model/session";
+import { newSession, type Block, type BtwThread, type Session } from "../model/session";
 import {
   backfillAntigravityTurnMetrics,
   backfillClaudeShellCommands,
@@ -42,12 +34,8 @@ it("fingerprints queued message edits, ordering, errors and pause state", () => 
       queuedMessages: [...session.queuedMessages],
     }),
   ).toBe(original);
-  expect(persistFingerprint({ ...session, queueStatus: "paused" })).not.toBe(
-    original,
-  );
-  expect(
-    persistFingerprint({ ...session, queuedMessages: [second, first] }),
-  ).not.toBe(original);
+  expect(persistFingerprint({ ...session, queueStatus: "paused" })).not.toBe(original);
+  expect(persistFingerprint({ ...session, queuedMessages: [second, first] })).not.toBe(original);
   expect(
     persistFingerprint({
       ...session,
@@ -60,9 +48,7 @@ it("fingerprints queued message edits, ordering, errors and pause state", () => 
       queuedMessages: [{ ...first, text: "Edited" }, second],
     }),
   ).not.toBe(original);
-  expect(persistFingerprint({ ...session, queuedMessages: [second] })).not.toBe(
-    original,
-  );
+  expect(persistFingerprint({ ...session, queuedMessages: [second] })).not.toBe(original);
 });
 
 it("keeps host-owned transcripts out of local session storage", () => {
@@ -228,10 +214,7 @@ describe("Codex Shell row recovery", () => {
       ],
     };
     let live = newSession("codex", "/home/me/proj");
-    live = applyHarnessEvents(
-      live,
-      mapCodexNotification("item/started", { item }).events,
-    );
+    live = applyHarnessEvents(live, mapCodexNotification("item/started", { item }).events);
     const liveRow = live.blocks[0];
 
     // The same row as the buggy build saved it. No recovered map: the command
@@ -249,9 +232,7 @@ describe("Codex Shell row recovery", () => {
     expect(recovered.text).not.toBe("Shell");
     expect(recovered.text).toBe(liveRow.text);
     expect(recovered.tool?.title).toBe(liveRow.tool?.title);
-    expect(toolCallLabel(recovered, "/home/me/proj")).toBe(
-      toolCallLabel(liveRow, "/home/me/proj"),
-    );
+    expect(toolCallLabel(recovered, "/home/me/proj")).toBe(toolCallLabel(liveRow, "/home/me/proj"));
   });
 });
 
@@ -262,9 +243,7 @@ describe("isPersistableId", () => {
   });
 
   it("rejects filesystem paths", () => {
-    expect(isPersistableId("/Users/me/.pi/agent/sessions/abc.jsonl")).toBe(
-      false,
-    );
+    expect(isPersistableId("/Users/me/.pi/agent/sessions/abc.jsonl")).toBe(false);
   });
 });
 
@@ -375,14 +354,9 @@ describe("sanitizeSessionForPersist", () => {
     ).toEqual(saved.blocks);
   });
   it("keeps the stripped /operator turn marker for later turns", () => {
-    const submitted = appendUser(
-      newSession("codex", "/repo"),
-      "list notes",
-      [],
-      {
-        natsu: true,
-      },
-    );
+    const submitted = appendUser(newSession("codex", "/repo"), "list notes", [], {
+      natsu: true,
+    });
     expect(sanitizeSessionForPersist(submitted).blocks[0]).toMatchObject({
       role: "user",
       text: "list notes",
@@ -565,13 +539,9 @@ describe("sanitizeSessionForPersist", () => {
         serviceTier: "fast",
       },
     };
-    session.blocks = [
-      { id: "u1", role: "user", text: "Explain this", btwThreads: [thread] },
-    ];
+    session.blocks = [{ id: "u1", role: "user", text: "Explain this", btwThreads: [thread] }];
 
-    expect(sanitizeSessionForPersist(session).blocks[0]?.btwThreads).toEqual([
-      thread,
-    ]);
+    expect(sanitizeSessionForPersist(session).blocks[0]?.btwThreads).toEqual([thread]);
   });
 
   it("persists provider metrics recorded on a user turn", () => {
@@ -620,9 +590,7 @@ describe("sanitizeSessionForPersist", () => {
     const session = newSession("codex", "/tmp/project");
     session.blocks = [{ id: "u1", role: "user", text: "review PRs" }];
     session.automationId = "automation-1";
-    expect(sanitizeSessionForPersist(session).automationId).toBe(
-      "automation-1",
-    );
+    expect(sanitizeSessionForPersist(session).automationId).toBe("automation-1");
   });
 
   it("omits a path-like provider session id so upsert can still snapshot git", () => {
@@ -630,9 +598,7 @@ describe("sanitizeSessionForPersist", () => {
     session.providerSessionId = "/Users/me/.pi/agent/sessions/abc.jsonl";
     session.blocks = [{ id: "u1", role: "user", text: "hey" }];
 
-    expect(
-      sanitizeSessionForPersist(session).providerSessionId,
-    ).toBeUndefined();
+    expect(sanitizeSessionForPersist(session).providerSessionId).toBeUndefined();
   });
 
   it("keeps a UUID provider session id", () => {
@@ -870,9 +836,7 @@ describe("sanitizeSessionForPersist", () => {
         },
       },
     ];
-    expect(sanitizeSessionForPersist(session).blocks[1]).toEqual(
-      session.blocks[1],
-    );
+    expect(sanitizeSessionForPersist(session).blocks[1]).toEqual(session.blocks[1]);
   });
 });
 
@@ -894,16 +858,14 @@ describe("persistFingerprint", () => {
 
   it("matches a copy holding the same blocks", () => {
     const session = base();
-    expect(persistFingerprint({ ...session })).toBe(
-      persistFingerprint(session),
-    );
+    expect(persistFingerprint({ ...session })).toBe(persistFingerprint(session));
   });
 
   it("changes when an automation origin is stamped", () => {
     const before = base();
-    expect(
-      persistFingerprint({ ...before, automationId: "automation-1" }),
-    ).not.toBe(persistFingerprint(before));
+    expect(persistFingerprint({ ...before, automationId: "automation-1" })).not.toBe(
+      persistFingerprint(before),
+    );
   });
 
   it("changes when a block in the middle is replaced", () => {
@@ -931,10 +893,7 @@ describe("persistFingerprint", () => {
     const before = base([user, approval]);
     const after = {
       ...before,
-      blocks: [
-        user,
-        { ...approval, approval: { requestId: 1, decided: "allow" as const } },
-      ],
+      blocks: [user, { ...approval, approval: { requestId: 1, decided: "allow" as const } }],
     };
     expect(persistFingerprint(after)).not.toBe(persistFingerprint(before));
   });
@@ -955,9 +914,7 @@ describe("persistFingerprint", () => {
 
   it("ignores state that is never written", () => {
     const before = base();
-    expect(persistFingerprint({ ...before, busy: true })).toBe(
-      persistFingerprint(before),
-    );
+    expect(persistFingerprint({ ...before, busy: true })).toBe(persistFingerprint(before));
   });
 
   it("treats a path-like provider session id as absent", () => {
@@ -972,9 +929,9 @@ describe("persistFingerprint", () => {
 
   it("matches persist for a zero context window", () => {
     const session = base();
-    expect(
-      persistFingerprint({ ...session, context: { used: 10, window: 0 } }),
-    ).toBe(persistFingerprint({ ...session, context: { used: 10 } }));
+    expect(persistFingerprint({ ...session, context: { used: 10, window: 0 } })).toBe(
+      persistFingerprint({ ...session, context: { used: 10 } }),
+    );
   });
 });
 it("saves the exact CI context alongside the compact user message", () => {

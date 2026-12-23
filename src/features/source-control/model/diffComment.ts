@@ -10,15 +10,11 @@ export function diffCommentLocation({ path, line }: DiffCommentTarget): string {
   return number == null ? path : `${path}:${number}`;
 }
 
-export function formatDiffComment(
-  target: DiffCommentTarget,
-  comment: string,
-): string {
+export function formatDiffComment(target: DiffCommentTarget, comment: string): string {
   const body = comment.replace(/\r\n?/g, "\n").trim();
   if (!body) return "";
 
-  const marker =
-    target.line.kind === "add" ? "+" : target.line.kind === "del" ? "-" : " ";
+  const marker = target.line.kind === "add" ? "+" : target.line.kind === "del" ? "-" : " ";
   const deleted = target.line.kind === "del" ? " (deleted line)" : "";
   const location = diffCommentLocation(target).replace(/`/g, "\\`");
 

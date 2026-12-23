@@ -1,13 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { projectKey } from "../../../shared/lib/paths";
-import {
-  loadSessionFolders,
-  saveSessionFolders,
-} from "../../sessions/model/sessionFolders";
-import {
-  loadTabGroupLabels,
-  saveTabGroupLabel,
-} from "../../workspace/model/tabGroups";
+import { loadSessionFolders, saveSessionFolders } from "../../sessions/model/sessionFolders";
+import { loadTabGroupLabels, saveTabGroupLabel } from "../../workspace/model/tabGroups";
 import {
   loadProjectChatBackgroundSettings,
   saveProjectChatBackgroundSettings,
@@ -78,9 +72,7 @@ describe("rebaseProjectData", () => {
     expect(loadTabGroupLabels()).toEqual({ [newKey]: "My Natsu" });
     expect(loadProjectGroupAssignments()).toEqual({ [to]: "personal" });
     expect(loadProjectChatBackgroundSettings(oldKey)).toBeNull();
-    expect(loadProjectChatBackgroundSettings(newKey)?.path).toBe(
-      "/images/background.png",
-    );
+    expect(loadProjectChatBackgroundSettings(newKey)?.path).toBe("/images/background.png");
     expect(loadProjectChatBackgroundSettings(newKey)?.effect).toBe("dither");
     expect(loadSessionFolders(from)).toEqual([]);
     expect(loadSessionFolders(to)[0]?.name).toBe("Active");

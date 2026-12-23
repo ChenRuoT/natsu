@@ -9,8 +9,7 @@ import { ArtifactReader } from "./ArtifactPanel";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../../sessions/ui/AgentMarkdown", () => ({
-  AgentMarkdown: ({ text }: { text: string }) =>
-    createElement("div", null, text),
+  AgentMarkdown: ({ text }: { text: string }) => createElement("div", null, text),
 }));
 vi.mock("../../../platform/tauri/clipboard", () => ({
   copyMessage: vi.fn().mockResolvedValue(undefined),
@@ -44,27 +43,15 @@ afterEach(() => {
 it("loads document artifacts through their own command and closes with Escape", async () => {
   vi.mocked(invoke).mockResolvedValue(report);
   const onClose = vi.fn();
-  await act(async () =>
-    root.render(
-      createElement(ArtifactReader, { id: report.id, onClose }),
-    ),
-  );
+  await act(async () => root.render(createElement(ArtifactReader, { id: report.id, onClose })));
   expect(invoke).toHaveBeenCalledWith("artifacts_get", { id: report.id });
   expect(container.textContent).toContain(report.body);
-  const copy = container.querySelector<HTMLButtonElement>(
-    'header [aria-label="Copy document"]',
-  )!;
-  expect(copy.nextElementSibling?.getAttribute("aria-label")).toBe(
-    "Hide document",
-  );
-  expect(
-    container.querySelector('article [aria-label="Copy document"]'),
-  ).toBeNull();
+  const copy = container.querySelector<HTMLButtonElement>('header [aria-label="Copy document"]')!;
+  expect(copy.nextElementSibling?.getAttribute("aria-label")).toBe("Hide document");
+  expect(container.querySelector('article [aria-label="Copy document"]')).toBeNull();
   await act(async () => copy.click());
   expect(copyMessage).toHaveBeenCalledWith(report.body);
-  act(() =>
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })),
-  );
+  act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
   expect(onClose).toHaveBeenCalledOnce();
 });
 
@@ -85,9 +72,7 @@ it("keeps a revised document when an older read finishes after refresh", async (
     ),
   );
   vi.mocked(invoke).mockResolvedValue({ ...report, body: "Revised report" });
-  await act(async () =>
-    window.dispatchEvent(new Event(ARTIFACTS_CHANGED_EVENT)),
-  );
+  await act(async () => window.dispatchEvent(new Event(ARTIFACTS_CHANGED_EVENT)));
   await act(async () => finish(report));
   expect(container.textContent).toContain("Revised report");
   expect(container.textContent).not.toContain("Detailed report");

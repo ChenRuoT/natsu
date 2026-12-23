@@ -4,11 +4,7 @@ import { rememberProject } from "../../features/projects/model/recents";
 import { ProjectNotFoundError } from "../../features/projects/model/projectLocationError";
 import { launchReceiver } from "../../features/quick-composer/model/launchDelivery";
 import type { QuickLaunch } from "../../features/quick-composer/model/quickComposer";
-import {
-  newSession,
-  type Attachment,
-  type Session,
-} from "../../features/sessions/model/session";
+import { newSession, type Attachment, type Session } from "../../features/sessions/model/session";
 import {
   leafIds,
   newTab,
@@ -17,10 +13,7 @@ import {
 } from "../../features/workspace/model/layout";
 import { filterTabsForProject } from "../../features/workspace/model/workspaceTabGroups";
 import { acceptQuickLaunch } from "./quickLaunchSession";
-import {
-  submitAfterProjectSync,
-  type SubmissionAcceptance,
-} from "./submissionAcceptance";
+import { submitAfterProjectSync, type SubmissionAcceptance } from "./submissionAcceptance";
 
 const storedValues = new Map<string, string>();
 vi.stubGlobal("localStorage", {
@@ -55,25 +48,19 @@ function setup(reveal = false) {
     prompt: "hello from the floating composer",
     reveal,
   };
-  const commit = vi.fn(
-    (id: string, text: string, _attachments: Attachment[]) => {
-      state.sessions = state.sessions.map((session) =>
-        session.id === id
-          ? {
-              ...session,
-              blocks: [
-                ...session.blocks,
-                { id: "user-turn", role: "user" as const, text },
-              ],
-            }
-          : session,
-      );
-      return true;
-    },
-  );
+  const commit = vi.fn((id: string, text: string, _attachments: Attachment[]) => {
+    state.sessions = state.sessions.map((session) =>
+      session.id === id
+        ? {
+            ...session,
+            blocks: [...session.blocks, { id: "user-turn", role: "user" as const, text }],
+          }
+        : session,
+    );
+    return true;
+  });
   const submit = vi.fn(
-    (...args: Parameters<typeof commit>): SubmissionAcceptance =>
-      commit(...args),
+    (...args: Parameters<typeof commit>): SubmissionAcceptance => commit(...args),
   );
   const workspace = {
     getSessions: () => state.sessions,
@@ -101,33 +88,26 @@ function setup(reveal = false) {
       state.activeTabId = id;
     }),
     submit,
-    saveDraft: vi.fn(
-      (
-        id: string,
-        text: string,
-        _attachments: Attachment[],
-        requestId: string,
-      ) => {
-        state.sessions = state.sessions.map((session) =>
-          session.id === id
-            ? {
-                ...session,
-                blocks: [
-                  ...session.blocks,
-                  {
-                    id: "draft-turn",
-                    role: "user" as const,
-                    text,
-                    draft: true,
-                    appRequestId: requestId,
-                  },
-                ],
-              }
-            : session,
-        );
-        return true;
-      },
-    ),
+    saveDraft: vi.fn((id: string, text: string, _attachments: Attachment[], requestId: string) => {
+      state.sessions = state.sessions.map((session) =>
+        session.id === id
+          ? {
+              ...session,
+              blocks: [
+                ...session.blocks,
+                {
+                  id: "draft-turn",
+                  role: "user" as const,
+                  text,
+                  draft: true,
+                  appRequestId: requestId,
+                },
+              ],
+            }
+          : session,
+      );
+      return true;
+    }),
   };
   const queue = [{ id: "quick-session", request }];
   const ack = vi.fn(async () => {
@@ -148,15 +128,10 @@ it("switches project and recents before revealing a cross-project quick session"
   const { state, workspace, receive } = setup(true);
   await receive();
   expect(state.projectCwd).toBe("/new-project");
-  expect(state.recents.map((entry) => entry.path)).toEqual([
-    "/new-project",
-    "/old-project",
-  ]);
+  expect(state.recents.map((entry) => entry.path)).toEqual(["/new-project", "/old-project"]);
   expect(workspace.revealTab).toHaveBeenCalledOnce();
   expect(
-    filterTabsForProject(state.tabs, state.sessions, state.projectCwd).map(
-      (tab) => tab.id,
-    ),
+    filterTabsForProject(state.tabs, state.sessions, state.projectCwd).map((tab) => tab.id),
   ).toContain(state.activeTabId);
 });
 
@@ -186,12 +161,9 @@ it("starts the first turn in the mode picked in the floating composer", async ()
   const { request, workspace } = setup();
   request.intent = "orchestrate";
   await acceptQuickLaunch(request, "quick-session", workspace);
-  expect(workspace.submit).toHaveBeenCalledWith(
-    "quick-session",
-    request.prompt,
-    [],
-    { intent: "orchestrate" },
-  );
+  expect(workspace.submit).toHaveBeenCalledWith("quick-session", request.prompt, [], {
+    intent: "orchestrate",
+  });
 });
 
 it.each([false, true])(
@@ -201,9 +173,7 @@ it.each([false, true])(
     request.sidebarHidden = true;
     request.draft = draft;
     const expectHidden = (id: string) =>
-      expect(
-        state.sessions.find((session) => session.id === id)?.sidebarHidden,
-      ).toBe(true);
+      expect(state.sessions.find((session) => session.id === id)?.sidebarHidden).toBe(true);
     if (draft) {
       const original = workspace.saveDraft.getMockImplementation()!;
       workspace.saveDraft.mockImplementation((...args) => {
@@ -218,18 +188,16 @@ it.each([false, true])(
       });
     }
     await acceptQuickLaunch(request, "quick-session", workspace);
-    expect(
-      state.sessions.find((session) => session.id === "quick-session"),
-    ).toMatchObject({ sidebarHidden: true, quickLaunchAccepted: true });
+    expect(state.sessions.find((session) => session.id === "quick-session")).toMatchObject({
+      sidebarHidden: true,
+      quickLaunchAccepted: true,
+    });
     request.sidebarHidden = false;
     await acceptQuickLaunch(request, "quick-session", workspace);
-    expect(
-      state.sessions.find((session) => session.id === "quick-session")
-        ?.sidebarHidden,
-    ).toBe(true);
-    expect(
-      draft ? workspace.saveDraft : workspace.submit,
-    ).toHaveBeenCalledOnce();
+    expect(state.sessions.find((session) => session.id === "quick-session")?.sidebarHidden).toBe(
+      true,
+    );
+    expect(draft ? workspace.saveDraft : workspace.submit).toHaveBeenCalledOnce();
   },
 );
 
@@ -244,9 +212,7 @@ it("creates a draft-only session without submitting an agent turn", async () => 
     [],
     "quick-session",
   );
-  expect(
-    state.sessions.find((session) => session.id === "quick-session"),
-  ).toMatchObject({
+  expect(state.sessions.find((session) => session.id === "quick-session")).toMatchObject({
     quickLaunchAccepted: true,
     blocks: [
       {
@@ -277,10 +243,7 @@ it("places successive sessions in right and down splits of the same tab", async 
   request.cwd = state.sessions[0].cwd;
   request.draft = true;
   const placeSession = vi.fn(
-    (
-      sessionId: string,
-      placement: { direction: "right" | "down"; besideSessionId: string },
-    ) => {
+    (sessionId: string, placement: { direction: "right" | "down"; besideSessionId: string }) => {
       const tab = state.tabs.find((entry) =>
         leafIds(entry.layout).includes(placement.besideSessionId),
       );
@@ -351,24 +314,16 @@ it("rejects a missing pane before adding or submitting a session", async () => {
       { direction: "right", besideSessionId: "missing" },
     ),
   ).rejects.toThrow("Target pane unavailable");
-  expect(state.sessions.some((session) => session.id === "lost-session")).toBe(
-    false,
-  );
+  expect(state.sessions.some((session) => session.id === "lost-session")).toBe(false);
   expect(workspace.submit).not.toHaveBeenCalled();
 });
 
 it("does not acknowledge or mark accepted while project synchronization is pending", async () => {
   const { state, workspace, commit, ack, receive } = setup();
-  let resolveSync!: (location: {
-    path: string;
-    identity: string;
-    moved: boolean;
-  }) => void;
-  const sync = new Promise<{ path: string; identity: string; moved: boolean }>(
-    (resolve) => {
-      resolveSync = resolve;
-    },
-  );
+  let resolveSync!: (location: { path: string; identity: string; moved: boolean }) => void;
+  const sync = new Promise<{ path: string; identity: string; moved: boolean }>((resolve) => {
+    resolveSync = resolve;
+  });
   workspace.submit.mockImplementationOnce((...args) =>
     submitAfterProjectSync({
       cwd: "/new-project",
@@ -382,16 +337,12 @@ it("does not acknowledge or mark accepted while project synchronization is pendi
   await vi.waitFor(() => expect(workspace.submit).toHaveBeenCalledOnce());
   expect(ack).not.toHaveBeenCalled();
   expect(commit).not.toHaveBeenCalled();
-  expect(
-    state.sessions.find((s) => s.id === "quick-session")?.quickLaunchAccepted,
-  ).toBeUndefined();
+  expect(state.sessions.find((s) => s.id === "quick-session")?.quickLaunchAccepted).toBeUndefined();
   resolveSync({ path: "/new-project", identity: "repo", moved: false });
   await pending;
   expect(commit).toHaveBeenCalledOnce();
   expect(ack).toHaveBeenCalledOnce();
-  expect(
-    state.sessions.find((s) => s.id === "quick-session")?.quickLaunchAccepted,
-  ).toBe(true);
+  expect(state.sessions.find((s) => s.id === "quick-session")?.quickLaunchAccepted).toBe(true);
 });
 
 it.each(["sync failure", "deferred rejection", "deferred exception"])(
@@ -400,8 +351,7 @@ it.each(["sync failure", "deferred rejection", "deferred exception"])(
     const { state, workspace, commit, queue, ack, receive } = setup();
     const onError = vi.fn();
     const deferredSubmit = vi.fn(() => {
-      if (failure === "deferred exception")
-        throw new Error("submission failed");
+      if (failure === "deferred exception") throw new Error("submission failed");
       return false;
     });
     workspace.submit.mockImplementationOnce(() =>
@@ -426,24 +376,16 @@ it.each(["sync failure", "deferred rejection", "deferred exception"])(
     const session = state.sessions.find((s) => s.id === "quick-session")!;
     expect(session.quickLaunchAccepted).toBeUndefined();
     expect(session.blocks.some((block) => block.role === "user")).toBe(false);
-    expect(deferredSubmit).toHaveBeenCalledTimes(
-      failure.startsWith("deferred") ? 1 : 0,
-    );
-    expect(onError).toHaveBeenCalledTimes(
-      failure === "deferred rejection" ? 0 : 1,
-    );
+    expect(deferredSubmit).toHaveBeenCalledTimes(failure.startsWith("deferred") ? 1 : 0);
+    expect(onError).toHaveBeenCalledTimes(failure === "deferred rejection" ? 0 : 1);
 
     await vi.advanceTimersByTimeAsync(250);
     expect(queue).toHaveLength(0);
     expect(ack).toHaveBeenCalledOnce();
     expect(commit).toHaveBeenCalledOnce();
-    expect(state.sessions.filter((s) => s.id === "quick-session")).toHaveLength(
-      1,
-    );
+    expect(state.sessions.filter((s) => s.id === "quick-session")).toHaveLength(1);
     expect(workspace.appendTab).toHaveBeenCalledOnce();
-    expect(
-      state.sessions.find((s) => s.id === "quick-session")?.quickLaunchAccepted,
-    ).toBe(true);
+    expect(state.sessions.find((s) => s.id === "quick-session")?.quickLaunchAccepted).toBe(true);
   },
 );
 
@@ -455,9 +397,7 @@ it("retains a missing project's prompt without automatic retries, then accepts a
     submitAfterProjectSync({
       cwd: "/new-project",
       sync: Promise.resolve(
-        connected
-          ? { path: "/new-project", identity: "repo", moved: false }
-          : null,
+        connected ? { path: "/new-project", identity: "repo", moved: false } : null,
       ),
       applyLocationChange: vi.fn(),
       submit: () => commit(...args),
@@ -472,9 +412,7 @@ it("retains a missing project's prompt without automatic retries, then accepts a
   expect(commit).not.toHaveBeenCalled();
   expect(ack).not.toHaveBeenCalled();
   expect(queue).toHaveLength(1);
-  expect(
-    state.sessions.find((s) => s.id === "quick-session")?.quickLaunchAccepted,
-  ).toBeUndefined();
+  expect(state.sessions.find((s) => s.id === "quick-session")?.quickLaunchAccepted).toBeUndefined();
 
   connected = true;
   await receive();

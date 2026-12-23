@@ -50,12 +50,7 @@ function MonoIcon({
   viewBox?: string;
 }) {
   return (
-    <svg
-      viewBox={viewBox}
-      fill="currentColor"
-      aria-hidden
-      className={`block ${className}`}
-    >
+    <svg viewBox={viewBox} fill="currentColor" aria-hidden className={`block ${className}`}>
       {children}
     </svg>
   );
@@ -88,10 +83,7 @@ export function HarnessIcon({
   if (harness === "hermes" || harness === "devin" || harness === "dsh") {
     const mark = HARNESS_ICONS[harness];
     return (
-      <span
-        aria-hidden
-        className={`inline-flex items-center justify-center ${className}`}
-      >
+      <span aria-hidden className={`inline-flex items-center justify-center ${className}`}>
         <span
           className={`block ${harness === "hermes" ? "size-[72%]" : "size-[88%]"} bg-current`}
           style={{
@@ -120,10 +112,7 @@ export function HarnessIcon({
   if (harness === "opencode") {
     return (
       <MonoIcon className={className}>
-        <path
-          fillRule="evenodd"
-          d="M20.4 5.8H8.8V23.2H20.4V5.8ZM26.2 29H3V0H26.2V29Z"
-        />
+        <path fillRule="evenodd" d="M20.4 5.8H8.8V23.2H20.4V5.8ZM26.2 29H3V0H26.2V29Z" />
       </MonoIcon>
     );
   }

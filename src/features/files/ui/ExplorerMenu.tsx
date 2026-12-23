@@ -23,8 +23,7 @@ type MenuAction = {
   checked?: boolean;
 };
 
-export type ExplorerMenuItem =
-  { kind: "sep" } | (MenuAction & { submenu?: MenuAction[] });
+export type ExplorerMenuItem = { kind: "sep" } | (MenuAction & { submenu?: MenuAction[] });
 
 type Props = (
   | { x: number; y: number; anchor?: never }
@@ -44,11 +43,7 @@ type Props = (
 
 const MENU_WIDTH = 228;
 
-function itemIndexAt(
-  items: ExplorerMenuItem[],
-  start: number,
-  dir: 1 | -1,
-): number {
+function itemIndexAt(items: ExplorerMenuItem[], start: number, dir: 1 | -1): number {
   let i = start;
   while (i >= 0 && i < items.length) {
     const item = items[i];
@@ -86,8 +81,7 @@ export function ExplorerMenu({
   } | null>(null);
   const [submenuActive, setSubmenuActive] = useState(-1);
   const submenuItem = submenu ? items[submenu.index] : undefined;
-  const submenuItems =
-    submenuItem?.kind === "item" ? submenuItem.submenu : undefined;
+  const submenuItems = submenuItem?.kind === "item" ? submenuItem.submenu : undefined;
 
   const cancelClose = () => {
     if (closeTimer.current != null) clearTimeout(closeTimer.current);
@@ -108,14 +102,13 @@ export function ExplorerMenu({
     closeTimer.current = setTimeout(closeSubmenu, 180);
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => cancelClose, []);
 
   const ids = useMemo(
     () =>
       items.flatMap((item, index) =>
-        item.kind === "item"
-          ? [{ index, id: item.id, disabled: !!item.disabled }]
-          : [],
+        item.kind === "item" ? [{ index, id: item.id, disabled: !!item.disabled }] : [],
       ),
     [items],
   );
@@ -192,6 +185,7 @@ export function ExplorerMenu({
     const highlighted = index === (inSubmenu ? submenuActive : active);
     const hasSubmenu = !!item.submenu?.length;
     return (
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
       <button
         key={item.id}
         id={`${menuId}-${inSubmenu ? "sub-" : ""}${index}`}
@@ -201,11 +195,7 @@ export function ExplorerMenu({
         aria-checked={item.checked}
         aria-haspopup={hasSubmenu ? "menu" : undefined}
         aria-expanded={hasSubmenu ? submenu?.index === index : undefined}
-        aria-controls={
-          hasSubmenu && submenu?.index === index
-            ? `${menuId}-submenu`
-            : undefined
-        }
+        aria-controls={hasSubmenu && submenu?.index === index ? `${menuId}-submenu` : undefined}
         disabled={item.disabled}
         onMouseDown={(e) => e.preventDefault()}
         onMouseEnter={(e) => {
@@ -255,16 +245,11 @@ export function ExplorerMenu({
           ) : null}
         </span>
         {hasSubmenu ? (
-          <ChevronRight
-            className="size-3.5 shrink-0 text-content/50"
-            strokeWidth={1.75}
-          />
+          <ChevronRight className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
         ) : item.checked ? (
           <Check className="size-3.5 shrink-0" strokeWidth={2.25} />
         ) : item.shortcut ? (
-          <span className="shrink-0 text-[11px] text-content/40">
-            {item.shortcut}
-          </span>
+          <span className="shrink-0 text-[11px] text-content/40">{item.shortcut}</span>
         ) : null}
       </button>
     );
@@ -306,14 +291,19 @@ export function ExplorerMenu({
         {header ? (
           <>
             {header}
+            {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
             <div role="separator" className="my-1 h-px bg-content/10" />
           </>
         ) : null}
         {items.map((item, index) => {
           if (item.kind === "sep") {
             return (
+              // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
               <div
-                key={`sep-${index}`}
+                key={`sep-${
+                  // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+                  index
+                }`}
                 role="separator"
                 className="my-1 h-px bg-content/10"
               />
@@ -335,9 +325,7 @@ export function ExplorerMenu({
           role="menu"
           tabIndex={-1}
           aria-label={submenuItem.label}
-          aria-activedescendant={
-            submenuActive >= 0 ? `${menuId}-sub-${submenuActive}` : undefined
-          }
+          aria-activedescendant={submenuActive >= 0 ? `${menuId}-sub-${submenuActive}` : undefined}
           data-explorer-menu={menuId}
           data-menu-owner={ownerId}
           onKeyDown={onMenuKey}

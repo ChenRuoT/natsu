@@ -15,10 +15,7 @@ export function mobileProviderAccounts(project: string) {
   return {
     accounts: PROVIDERS.flatMap((provider) => providerAccounts(provider)),
     selectedAccounts: Object.fromEntries(
-      PROVIDERS.map((provider) => [
-        provider,
-        selectedProviderAccountId(provider, project),
-      ]),
+      PROVIDERS.map((provider) => [provider, selectedProviderAccountId(provider, project)]),
     ),
   };
 }
@@ -41,17 +38,13 @@ export function mobileAccountChoice(
 ): string | undefined {
   const explicit = params.providerAccountId !== undefined;
   if (!supportsAccountProfiles(harness)) {
-    if (explicit)
-      throw new Error(tNow("mobile.providerAccounts.switchingUnsupported"));
+    if (explicit) throw new Error(tNow("mobile.providerAccounts.switchingUnsupported"));
     return undefined;
   }
   const accountId = explicit
     ? params.providerAccountId
     : selectedProviderAccountId(harness, project);
-  if (
-    typeof accountId !== "string" ||
-    !providerAccountExists(harness, accountId)
-  )
+  if (typeof accountId !== "string" || !providerAccountExists(harness, accountId))
     throw new Error(tNow("mobile.providerAccounts.noLongerAvailable"));
   return accountId;
 }

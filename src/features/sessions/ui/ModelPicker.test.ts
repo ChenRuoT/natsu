@@ -111,17 +111,12 @@ function contextMenu(element: Element) {
 
 function keyDown(target: EventTarget, key: string) {
   act(() => {
-    target.dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-    );
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
 }
 
 function inputText(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
-    "value",
-  )!.set!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   act(() => {
     setter.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -144,22 +139,16 @@ describe("model picker", () => {
       ),
     );
 
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="menu"]',
-    )!;
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
     expect(trigger.textContent).toBe("Grok 4.6High");
-    expect(trigger.getAttribute("aria-label")).toBe(
-      "Grok Build Grok 4.6, effort High",
-    );
-    expect(trigger.querySelector(".text-content\\/50")?.textContent).toBe(
-      "High",
-    );
+    expect(trigger.getAttribute("aria-label")).toBe("Grok Build Grok 4.6, effort High");
+    expect(trigger.querySelector(".text-content\\/50")?.textContent).toBe("High");
     expect(trigger.querySelector("svg")).not.toBeNull();
 
     act(() => trigger.click());
-    const modelRow = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.startsWith("Model"))!;
+    const modelRow = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.startsWith("Model"),
+    )!;
     expect(modelRow.textContent).toContain("Grok 4.6");
     expect(modelRow.querySelectorAll("svg")).toHaveLength(2);
 
@@ -170,15 +159,9 @@ describe("model picker", () => {
     expect(modelFlyout.style.height).toBe("476px");
     expect(modelFlyout.dataset.minHeight).toBe("478");
     expect(modelFlyout.dataset.maxHeight).toBe("478");
-    expect(
-      container.querySelector('[role="tablist"][aria-orientation="vertical"]'),
-    ).not.toBeNull();
-    expect(
-      container.querySelector('[role="tab"][aria-label="Favorites"]'),
-    ).not.toBeNull();
-    expect(
-      container.querySelector('[role="tab"][aria-label="Antigravity"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[role="tablist"][aria-orientation="vertical"]')).not.toBeNull();
+    expect(container.querySelector('[role="tab"][aria-label="Favorites"]')).not.toBeNull();
+    expect(container.querySelector('[role="tab"][aria-label="Antigravity"]')).not.toBeNull();
     const grokTab = container.querySelector<HTMLButtonElement>(
       '[role="tab"][aria-label="Grok Build"]',
     )!;
@@ -205,20 +188,16 @@ describe("model picker", () => {
       '[role="option"][aria-selected="false"]',
     )!;
     const unselectedRow = unselectedOption.parentElement!;
-    expect(unselectedRow.lastElementChild?.getAttribute("aria-label")).toBe(
-      "Add to favorites",
-    );
-    expect(
-      container.querySelector('input[aria-label="Search models"]'),
-    ).not.toBeNull();
+    expect(unselectedRow.lastElementChild?.getAttribute("aria-label")).toBe("Add to favorites");
+    expect(container.querySelector('input[aria-label="Search models"]')).not.toBeNull();
 
-    const effortRow = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.startsWith("Effort"))!;
+    const effortRow = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.startsWith("Effort"),
+    )!;
     hover(effortRow);
-    const extraHigh = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent === "Extra High")!;
+    const extraHigh = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Extra High",
+    )!;
     act(() => extraHigh.click());
 
     expect(onSettingsChange).toHaveBeenCalledWith({ effort: "xhigh" });
@@ -227,11 +206,7 @@ describe("model picker", () => {
 
   it.each([
     ["claude:opus-5", "Claude Opus 5 (1M context)", "Opus 5 (1M context)"],
-    [
-      "claude:opus-5-5",
-      "Claude Opus 5.5 (1M context)",
-      "Opus 5.5 (1M context)",
-    ],
+    ["claude:opus-5-5", "Claude Opus 5.5 (1M context)", "Opus 5.5 (1M context)"],
     ["claude:opus-5-5", "Opus 5.5 (1M context)", "Opus 5.5 (1M context)"],
   ])("keeps %s version and context qualifier visible", (id, name, visible) => {
     setHarnessModels("claude", [{ id, harness: "claude", name }]);
@@ -247,9 +222,7 @@ describe("model picker", () => {
       ),
     );
 
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="menu"]',
-    )!;
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
     expect(trigger.querySelector("span")?.textContent).toBe(visible);
     expect(trigger.getAttribute("aria-label")).toContain(name);
     expect(trigger.title).toContain(name);
@@ -268,25 +241,21 @@ describe("model picker", () => {
       ),
     );
 
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="menu"]',
-    )!;
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
     expect(trigger.querySelector("span")?.textContent).toBe("Opus 5.5");
     expect(trigger.getAttribute("aria-label")).toContain("Claude Opus 5.5");
     expect(trigger.title).toContain("Claude Opus 5.5");
 
     act(() => trigger.click());
-    const modelRow = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.startsWith("Model"));
+    const modelRow = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.startsWith("Model"),
+    );
     if (modelRow) hover(modelRow);
     const options = [...container.querySelectorAll('[role="option"]')].map(
       (option) => option.textContent,
     );
     expect(options).toContain("Claude Opus 5.5");
-    expect(options.indexOf("Claude Opus 5.5")).toBe(
-      options.indexOf("Claude Opus 5") + 1,
-    );
+    expect(options.indexOf("Claude Opus 5.5")).toBe(options.indexOf("Claude Opus 5") + 1);
   });
 
   it("shows a saved Claude version's settings when only its alias is live", () => {
@@ -330,14 +299,10 @@ describe("model picker", () => {
       ),
     );
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
-        .click(),
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+    const rows = [...container.querySelectorAll<HTMLButtonElement>("button")].map(
+      (button) => button.textContent ?? "",
     );
-    const rows = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].map((button) => button.textContent ?? "");
     expect(rows.some((row) => row.startsWith("Effort"))).toBe(true);
     expect(rows.some((row) => row.startsWith("Fast"))).toBe(true);
   });
@@ -379,16 +344,12 @@ describe("model picker", () => {
       ),
     );
 
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="menu"]',
-    )!;
-    expect(trigger.getAttribute("aria-label")).toBe(
-      "OpenCode, OpenCode Go, GPT-5.6 Luna",
-    );
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    expect(trigger.getAttribute("aria-label")).toBe("OpenCode, OpenCode Go, GPT-5.6 Luna");
     act(() => trigger.click());
-    const modelRow = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.startsWith("Model"))!;
+    const modelRow = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.startsWith("Model"),
+    )!;
     hover(modelRow);
 
     expect(
@@ -397,23 +358,17 @@ describe("model picker", () => {
       ),
     ).toEqual(["OpenCode Go", "OpenAI"]);
     expect(
-      container.querySelector('[role="group"][aria-label="OpenCode Go"]')
-        ?.textContent,
+      container.querySelector('[role="group"][aria-label="OpenCode Go"]')?.textContent,
     ).toContain("GPT-5.6 Luna");
     expect(
-      container.querySelector(
-        '[role="option"][aria-label="GPT-5.6 Luna, OpenCode Go"]',
-      ),
+      container.querySelector('[role="option"][aria-label="GPT-5.6 Luna, OpenCode Go"]'),
     ).not.toBeNull();
-    expect(
-      container.querySelector('[role="group"][aria-label="OpenAI"]')
-        ?.textContent,
-    ).toContain("GPT-5.6 Luna Fast");
+    expect(container.querySelector('[role="group"][aria-label="OpenAI"]')?.textContent).toContain(
+      "GPT-5.6 Luna Fast",
+    );
 
     inputText(
-      container.querySelector<HTMLInputElement>(
-        'input[aria-label="Search models"]',
-      )!,
+      container.querySelector<HTMLInputElement>('input[aria-label="Search models"]')!,
       "OpenAI",
     );
     expect(
@@ -465,25 +420,19 @@ describe("model picker", () => {
     );
 
     act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click(),
     );
     expect(
       [...container.querySelectorAll('[role="group"]')].map((group) =>
         group.getAttribute("aria-label"),
       ),
     ).toEqual(["Anthropic", "GitHub Copilot"]);
-    const options = [
-      ...container.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-    ];
-    expect(options.map((option) => option.getAttribute("aria-label"))).toEqual(
-      [
-        "Claude Sonnet 5, Anthropic",
-        "Claude Opus 5, Anthropic",
-        "Claude Sonnet 5, GitHub Copilot",
-      ],
-    );
+    const options = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+    expect(options.map((option) => option.getAttribute("aria-label"))).toEqual([
+      "Claude Sonnet 5, Anthropic",
+      "Claude Opus 5, Anthropic",
+      "Claude Sonnet 5, GitHub Copilot",
+    ]);
     // The next row down is the next visible row, not the next catalog entry.
     options[0].focus();
     keyDown(options[0], "ArrowDown");
@@ -536,21 +485,19 @@ describe("model picker", () => {
       ),
     );
 
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="menu"]',
-    )!;
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
     act(() => trigger.click());
-    const modelRow = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.startsWith("Model"))!;
+    const modelRow = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.startsWith("Model"),
+    )!;
     hover(modelRow);
     const favoritesTab = container.querySelector<HTMLButtonElement>(
       '[role="tab"][aria-label="Favorites"]',
     )!;
     act(() => favoritesTab.click());
 
-    const options = [...container.querySelectorAll('[role="option"]')].map(
-      (option) => option.getAttribute("aria-label"),
+    const options = [...container.querySelectorAll('[role="option"]')].map((option) =>
+      option.getAttribute("aria-label"),
     );
     expect(options).toEqual([
       "Auto, Cursor",
@@ -590,8 +537,8 @@ describe("model picker", () => {
     expect(modelTrigger.textContent).toBe("Grok 4.6");
     act(() => modelTrigger.click());
     expect(
-      [...container.querySelectorAll<HTMLButtonElement>("button")].some(
-        (button) => button.textContent?.startsWith("Effort"),
+      [...container.querySelectorAll<HTMLButtonElement>("button")].some((button) =>
+        button.textContent?.startsWith("Effort"),
       ),
     ).toBe(false);
 
@@ -601,9 +548,7 @@ describe("model picker", () => {
     expect(effortTrigger.textContent).toBe("High");
     expect(effortTrigger.querySelector("svg")).not.toBeNull();
     act(() => effortTrigger.click());
-    const effortMenu = container.querySelector<HTMLElement>(
-      '[role="menu"][aria-label="Effort"]',
-    )!;
+    const effortMenu = container.querySelector<HTMLElement>('[role="menu"][aria-label="Effort"]')!;
     expect(effortMenu).not.toBeNull();
     keyDown(effortMenu, "ArrowUp");
     keyDown(effortMenu, "Enter");
@@ -660,13 +605,9 @@ describe("model picker", () => {
     )!;
     act(() => modelTrigger.click());
     expect(container.querySelector('[role="menu"]')).toBeNull();
-    expect(
-      container.querySelector('[role="dialog"][aria-label="Models"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[role="dialog"][aria-label="Models"]')).not.toBeNull();
 
-    const fastPill = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Fast: Off"]',
-    )!;
+    const fastPill = container.querySelector<HTMLButtonElement>('button[aria-label="Fast: Off"]')!;
     expect(fastPill.getAttribute("aria-pressed")).toBe("false");
     act(() => fastPill.click());
     expect(onSettingsChange).toHaveBeenCalledWith({ fast: "true" });
@@ -698,17 +639,15 @@ describe("model picker", () => {
       'button[aria-haspopup="menu"]',
     )!;
     act(() => modelTrigger.click());
-    const modelRow = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.startsWith("Model"))!;
+    const modelRow = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.startsWith("Model"),
+    )!;
     hover(modelRow);
 
     // Focus is deferred one frame so the popover is on screen first.
     await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 
-    const search = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Search models"]',
-    )!;
+    const search = container.querySelector<HTMLInputElement>('input[aria-label="Search models"]')!;
     expect(document.activeElement).toBe(search);
   });
 
@@ -752,54 +691,49 @@ describe("model picker", () => {
     )!;
     expect(variantPill.textContent).toBe("High");
     act(() => variantPill.click());
-    expect(
-      container.querySelector('[role="menu"][aria-label="Variant"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[role="menu"][aria-label="Variant"]')).not.toBeNull();
   });
 
-  it.each(["pi", "omp"] as const)(
-    "shows an effort icon for %s thinking levels",
-    (harness) => {
-      const model = `${harness}:gpt-5.4-mini`;
-      setHarnessModels(harness, [
-        {
-          id: model,
+  it.each(["pi", "omp"] as const)("shows an effort icon for %s thinking levels", (harness) => {
+    const model = `${harness}:gpt-5.4-mini`;
+    setHarnessModels(harness, [
+      {
+        id: model,
+        harness,
+        name: "GPT-5.4 mini",
+        nativeId: "gpt-5.4-mini",
+        settings: [
+          {
+            id: "thinking",
+            label: "Thinking",
+            kind: "select",
+            value: "xhigh",
+            options: [
+              { value: "high", label: "High" },
+              { value: "xhigh", label: "Extra High" },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    act(() =>
+      root.render(
+        createElement(ModelControlPills, {
           harness,
-          name: "GPT-5.4 mini",
-          nativeId: "gpt-5.4-mini",
-          settings: [
-            {
-              id: "thinking",
-              label: "Thinking",
-              kind: "select",
-              value: "xhigh",
-              options: [
-                { value: "high", label: "High" },
-                { value: "xhigh", label: "Extra High" },
-              ],
-            },
-          ],
-        },
-      ]);
+          model,
+          values: { thinking: "xhigh" },
+          onSettingsChange: vi.fn(),
+        }),
+      ),
+    );
 
-      act(() =>
-        root.render(
-          createElement(ModelControlPills, {
-            harness,
-            model,
-            values: { thinking: "xhigh" },
-            onSettingsChange: vi.fn(),
-          }),
-        ),
-      );
-
-      const effortPill = container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Thinking: Extra High"]',
-      )!;
-      expect(effortPill.textContent).toBe("Extra High");
-      expect(effortPill.querySelectorAll("svg")).toHaveLength(2);
-    },
-  );
+    const effortPill = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Thinking: Extra High"]',
+    )!;
+    expect(effortPill.textContent).toBe("Extra High");
+    expect(effortPill.querySelectorAll("svg")).toHaveLength(2);
+  });
 
   it("shows a speed icon on the service-tier pill", () => {
     setHarnessModels("codex", [
@@ -916,29 +850,19 @@ describe("model picker", () => {
       );
 
       act(() =>
-        container
-          .querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')
-          ?.click(),
+        container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.click(),
       );
-      const effortRow = [
-        ...container.querySelectorAll<HTMLButtonElement>("button"),
-      ].find((button) => button.textContent?.startsWith(settingLabel))!;
+      const effortRow = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.startsWith(settingLabel),
+      )!;
       hover(effortRow);
 
-      expect(
-        container.querySelectorAll('[data-effort-tone="max"]'),
-      ).toHaveLength(1);
-      expect(
-        container.querySelectorAll('[data-effort-tone="ultra"]'),
-      ).toHaveLength(1);
-      expect(
-        container.querySelector('[data-effort-tone="max"] .codex-effort-tile'),
-      ).not.toBeNull();
+      expect(container.querySelectorAll('[data-effort-tone="max"]')).toHaveLength(1);
+      expect(container.querySelectorAll('[data-effort-tone="ultra"]')).toHaveLength(1);
+      expect(container.querySelector('[data-effort-tone="max"] .codex-effort-tile')).not.toBeNull();
       if (harness === "codex") {
         expect(
-          container.querySelectorAll(
-            '[data-effort-tone="max"] .codex-effort-tile',
-          ),
+          container.querySelectorAll('[data-effort-tone="max"] .codex-effort-tile'),
         ).toHaveLength(160);
         const filledTiles = container.querySelectorAll(
           '[data-effort-tone="max"] .codex-effort-tile--filled',
@@ -947,9 +871,7 @@ describe("model picker", () => {
         expect(filledTiles.length).toBeLessThanOrEqual(112);
       }
       const high = [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          '[role="menuitemradio"]',
-        ),
+        ...container.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'),
       ].find((button) => button.textContent === "High")!;
       expect(high.classList.contains("codex-effort-option")).toBe(false);
     },
@@ -999,9 +921,7 @@ describe("model picker", () => {
       ),
     );
 
-    expect(
-      container.querySelector('button[aria-label="Service Tier: Standard"]'),
-    ).toBeNull();
+    expect(container.querySelector('button[aria-label="Service Tier: Standard"]')).toBeNull();
     const effortPill = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Reasoning: High"]',
     )!;
@@ -1011,9 +931,7 @@ describe("model picker", () => {
       '[role="menu"][aria-label="Reasoning and Service Tier"]',
     )!;
     expect(menu.querySelector('[role="separator"]')).not.toBeNull();
-    expect(
-      menu.querySelector('[role="group"][aria-label="Reasoning"]'),
-    ).not.toBeNull();
+    expect(menu.querySelector('[role="group"][aria-label="Reasoning"]')).not.toBeNull();
     const serviceTierGroup = menu.querySelector<HTMLElement>(
       '[role="group"][aria-label="Service Tier"]',
     )!;
@@ -1074,9 +992,7 @@ describe("model picker", () => {
       ),
     );
 
-    expect(
-      container.querySelector('button[aria-label="Fast: Off"]'),
-    ).toBeNull();
+    expect(container.querySelector('button[aria-label="Fast: Off"]')).toBeNull();
     const effortPill = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Effort: High"]',
     )!;
@@ -1085,9 +1001,7 @@ describe("model picker", () => {
     const menu = container.querySelector<HTMLElement>(
       '[role="menu"][aria-label="Effort and Fast"]',
     )!;
-    const fastGroup = menu.querySelector<HTMLElement>(
-      '[role="group"][aria-label="Fast"]',
-    )!;
+    const fastGroup = menu.querySelector<HTMLElement>('[role="group"][aria-label="Fast"]')!;
     expect(fastGroup.textContent).toContain("Off");
     expect(fastGroup.textContent).toContain("On");
 
@@ -1141,17 +1055,13 @@ describe("model picker", () => {
     )!;
     act(() => modelTrigger.click());
     expect(container.querySelector('[role="menu"]')).toBeNull();
-    const flyout = container.querySelector<HTMLElement>(
-      '[role="dialog"][aria-label="Models"]',
-    )!;
+    const flyout = container.querySelector<HTMLElement>('[role="dialog"][aria-label="Models"]')!;
     expect(flyout).not.toBeNull();
     expect(flyout.textContent).toContain("Composer 2.5");
 
     // Search takes focus once the flyout is on screen.
     await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    expect(document.activeElement).toBe(
-      flyout.querySelector('input[aria-label="Search models"]'),
-    );
+    expect(document.activeElement).toBe(flyout.querySelector('input[aria-label="Search models"]'));
 
     const selected = flyout.querySelector<HTMLButtonElement>(
       '[role="option"][aria-selected="true"]',
@@ -1193,9 +1103,7 @@ describe("model picker", () => {
       'button[aria-haspopup="dialog"]',
     )!;
     act(() => modelTrigger.click());
-    const options = [
-      ...container.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-    ];
+    const options = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
     expect(options).toHaveLength(2);
     // Focus stays on the first row while arrows move the highlight.
     options[0].focus();
@@ -1260,13 +1168,11 @@ describe("model picker", () => {
       ),
     );
 
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="menu"]',
-    )!;
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
     act(() => trigger.click());
-    let modelRow = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.startsWith("Model"))!;
+    let modelRow = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.startsWith("Model"),
+    )!;
     hover(modelRow);
 
     const openCodeTab = container.querySelector<HTMLButtonElement>(
@@ -1277,9 +1183,9 @@ describe("model picker", () => {
 
     act(() => trigger.click());
     act(() => trigger.click());
-    modelRow = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.startsWith("Model"))!;
+    modelRow = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.startsWith("Model"),
+    )!;
     hover(modelRow);
 
     expect(
@@ -1306,9 +1212,7 @@ describe("model picker", () => {
       ),
     );
 
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="menu"]',
-    )!;
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
     contextMenu(trigger);
 
     const recentMenu = container.querySelector<HTMLElement>(
@@ -1317,20 +1221,12 @@ describe("model picker", () => {
     expect(recentMenu.dataset.anchorElement).toBe("true");
     expect(recentMenu.dataset.side).toBe("top");
     const recentItems = [
-      ...recentMenu.querySelectorAll<HTMLButtonElement>(
-        '[role="menuitemradio"]',
-      ),
+      ...recentMenu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'),
     ];
     expect(recentItems).toHaveLength(3);
-    const grokModel = recentItems.find((item) =>
-      item.textContent?.includes("Grok 4.6"),
-    )!;
-    const claudeModel = recentItems.find((item) =>
-      item.textContent?.includes("Opus 5"),
-    )!;
-    const cursorModel = recentItems.find((item) =>
-      item.textContent?.includes("Composer 2.5"),
-    )!;
+    const grokModel = recentItems.find((item) => item.textContent?.includes("Grok 4.6"))!;
+    const claudeModel = recentItems.find((item) => item.textContent?.includes("Opus 5"))!;
+    const cursorModel = recentItems.find((item) => item.textContent?.includes("Composer 2.5"))!;
     expect(cursorModel.textContent).toContain("Cursor");
     expect(cursorModel.querySelector("svg")).not.toBeNull();
 
@@ -1347,11 +1243,7 @@ describe("model picker", () => {
 
     keyDown(trigger, "Enter");
     expect(onChange).toHaveBeenCalledWith("cursor", "cursor:composer-2.5");
-    expect(
-      container.querySelector(
-        '[role="menu"][aria-label="Recently used models"]',
-      ),
-    ).toBeNull();
+    expect(container.querySelector('[role="menu"][aria-label="Recently used models"]')).toBeNull();
 
     act(() => {
       window.dispatchEvent(
@@ -1364,12 +1256,8 @@ describe("model picker", () => {
       );
     });
     expect(
-      container.querySelector(
-        '[role="menu"][aria-label="Recently used models"]',
-      ),
+      container.querySelector('[role="menu"][aria-label="Recently used models"]'),
     ).not.toBeNull();
-    expect(
-      container.querySelector('[role="menu"][aria-label="Model and settings"]'),
-    ).toBeNull();
+    expect(container.querySelector('[role="menu"][aria-label="Model and settings"]')).toBeNull();
   });
 });

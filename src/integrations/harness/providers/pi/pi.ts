@@ -33,9 +33,7 @@ export function compactPiContext(input: CompactContextInput): Promise<void> {
   return compactContext(PI_FLAVOR, input);
 }
 
-export function rewindPiLastTurn(
-  input: RewindLastTurnInput,
-): Promise<RewindLastTurnResult> {
+export function rewindPiLastTurn(input: RewindLastTurnInput): Promise<RewindLastTurnResult> {
   return rewindLastTurn(PI_FLAVOR, input);
 }
 
@@ -63,11 +61,7 @@ export function forgetPiSession(sessionId: string): Promise<void> {
   return forgetSession(PI_FLAVOR, sessionId);
 }
 
-export function bindPiSession(
-  threadId: string,
-  providerSessionId: string,
-  cwd: string,
-): void {
+export function bindPiSession(threadId: string, providerSessionId: string, cwd: string): void {
   bindSession(PI_FLAVOR, threadId, providerSessionId, cwd);
 }
 

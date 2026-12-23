@@ -31,13 +31,37 @@ describe("Antigravity quota", () => {
   const quota = {
     status: "ok",
     groups: [
-      { name: "Gemini Models", buckets: [
-        { id: "short", name: "5-hour quota", window: "five_hour", remainingFraction: 0.9, resetTime: null },
-        { id: "weekly", name: "Weekly quota", window: "weekly", remainingFraction: 0.8, resetTime: null },
-      ] },
-      { name: "Other models", buckets: [
-        { id: "other-weekly", name: "Weekly quota", window: "weekly", remainingFraction: 0.25, resetTime: null },
-      ] },
+      {
+        name: "Gemini Models",
+        buckets: [
+          {
+            id: "short",
+            name: "5-hour quota",
+            window: "five_hour",
+            remainingFraction: 0.9,
+            resetTime: null,
+          },
+          {
+            id: "weekly",
+            name: "Weekly quota",
+            window: "weekly",
+            remainingFraction: 0.8,
+            resetTime: null,
+          },
+        ],
+      },
+      {
+        name: "Other models",
+        buckets: [
+          {
+            id: "other-weekly",
+            name: "Weekly quota",
+            window: "weekly",
+            remainingFraction: 0.25,
+            resetTime: null,
+          },
+        ],
+      },
     ],
   };
 
@@ -46,7 +70,9 @@ describe("Antigravity quota", () => {
     mockIPC((command) => invoke(command));
     root = createRoot(container);
     await act(async () =>
-      root!.render(createElement(UsageFooter, { providers: ["antigravity"], project: "/repo", session })),
+      root!.render(
+        createElement(UsageFooter, { providers: ["antigravity"], project: "/repo", session }),
+      ),
     );
     expect(invoke).toHaveBeenCalledWith("fetch_antigravity_usage");
     const chip = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
@@ -60,9 +86,13 @@ describe("Antigravity quota", () => {
   it("keeps the local account quota out of remote sessions", () => {
     const invoke = vi.fn(() => quota);
     mockIPC(invoke);
-    const markup = renderToStaticMarkup(createElement(UsageFooter, {
-      providers: ["antigravity"], project: remotePath("host", "/repo"), session,
-    }));
+    const markup = renderToStaticMarkup(
+      createElement(UsageFooter, {
+        providers: ["antigravity"],
+        project: remotePath("host", "/repo"),
+        session,
+      }),
+    );
     expect(markup).not.toContain("aria-haspopup");
     expect(markup).not.toContain("Refresh usage");
     expect(invoke).not.toHaveBeenCalled();

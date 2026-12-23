@@ -13,13 +13,11 @@ export async function recoverMobileUsage(options: {
   setAutomatic: (id: string, enabled: boolean) => void;
 }): Promise<void> {
   const { session, automatic, pending } = options;
-  if (!session || session.worktreeRemoved)
-    throw new Error(tNow("mobile.usageLimit.sessionGone"));
+  if (!session || session.worktreeRemoved) throw new Error(tNow("mobile.usageLimit.sessionGone"));
   if (automatic && typeof options.enabled !== "boolean")
     throw new Error(tNow("mobile.usageLimit.chooseResume"));
   validateMobileUsageLimit(session, options.token, automatic);
-  if (pending.has(session.id))
-    throw new Error(tNow("mobile.usageLimit.inProgress"));
+  if (pending.has(session.id)) throw new Error(tNow("mobile.usageLimit.inProgress"));
   pending.add(session.id);
   try {
     if (automatic) options.setAutomatic(session.id, options.enabled as boolean);

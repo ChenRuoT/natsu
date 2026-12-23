@@ -8,8 +8,6 @@ describe("osc color query", () => {
   });
 
   it("reports 16-bit rgb for a hex color", () => {
-    expect(oscColorReply(11, "#141b1f")).toBe(
-      "\x1b]11;rgb:1414/1b1b/1f1f\x1b\\",
-    );
+    expect(oscColorReply(11, "#141b1f")).toBe("\x1b]11;rgb:1414/1b1b/1f1f\x1b\\");
   });
 });

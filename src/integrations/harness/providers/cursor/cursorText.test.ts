@@ -17,8 +17,7 @@ vi.mock("../../core/child", () => ({
   },
 }));
 
-const { runCursorTextPrompt, stopCursorTextPrompt } =
-  await import("./cursorText");
+const { runCursorTextPrompt, stopCursorTextPrompt } = await import("./cursorText");
 
 function messages() {
   return sent.map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -69,10 +68,7 @@ it("forwards Cursor text deltas without duplicating snapshots", async () => {
   });
   await waitFor(() => !!outbound("session/set_mode"), "session/set_mode");
   reply("session/set_mode", {});
-  await waitFor(
-    () => !!outbound("session/set_config_option"),
-    "session/set_config_option",
-  );
+  await waitFor(() => !!outbound("session/set_config_option"), "session/set_config_option");
   reply("session/set_config_option", {});
   await waitFor(() => !!outbound("session/prompt"), "session/prompt");
 

@@ -93,9 +93,7 @@ export function linearTeamIdsForFetch(
 ): string[] | null {
   if (hiddenIds.length === 0) return null;
   const hidden = new Set(hiddenIds);
-  const visible = teams
-    .filter((team) => !hidden.has(team.id))
-    .map((team) => team.id);
+  const visible = teams.filter((team) => !hidden.has(team.id)).map((team) => team.id);
   if (visible.length === teams.length) return null;
   return visible;
 }
@@ -118,9 +116,7 @@ export function peekLinearIssueDetails(id: string): LinearIssueDetails | null {
   return detailsById.get(id) ?? null;
 }
 
-export async function linearIssueDetails(
-  id: string,
-): Promise<LinearIssueDetails> {
+export async function linearIssueDetails(id: string): Promise<LinearIssueDetails> {
   const details = await invoke<LinearIssueDetails>("linear_issue_details", {
     id,
   });
@@ -176,9 +172,7 @@ export function loadHiddenLinearTeamIds(): string[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (id): id is string => typeof id === "string" && id.length > 0,
-    );
+    return parsed.filter((id): id is string => typeof id === "string" && id.length > 0);
   } catch {
     return [];
   }

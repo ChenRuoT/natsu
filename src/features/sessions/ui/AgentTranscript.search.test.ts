@@ -7,9 +7,7 @@ import { AgentTranscript } from "./AgentTranscript";
 
 let container: HTMLDivElement;
 let root: Root;
-let navigate:
-  | ((blockId: string | null, query?: string) => boolean)
-  | undefined;
+let navigate: ((blockId: string | null, query?: string) => boolean) | undefined;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -56,20 +54,15 @@ it("reveals and marks a matching message in an older, unrendered turn", () => {
   act(() => {
     expect(navigate?.("answer-0")).toBe(true);
   });
-  expect(
-    container.querySelector('[data-transcript-turn="user-0"]'),
-  ).not.toBeNull();
-  expect(
-    container.querySelector('[data-transcript-search-current="true"]')
-      ?.textContent,
-  ).toContain("Answer 0");
+  expect(container.querySelector('[data-transcript-turn="user-0"]')).not.toBeNull();
+  expect(container.querySelector('[data-transcript-search-current="true"]')?.textContent).toContain(
+    "Answer 0",
+  );
 
   act(() => {
     navigate?.(null);
   });
-  expect(
-    container.querySelector('[data-transcript-search-current="true"]'),
-  ).toBeNull();
+  expect(container.querySelector('[data-transcript-search-current="true"]')).toBeNull();
 });
 
 it("opens folded work when its tool result is selected", () => {
@@ -97,19 +90,16 @@ it("opens folded work when its tool result is selected", () => {
   act(() => {
     expect(navigate?.("tool")).toBe(true);
   });
-  expect(
-    container.querySelector('[data-transcript-search-current="true"]'),
-  ).not.toBeNull();
-  expect(
-    container.querySelector('[data-transcript-search-current="true"]')
-      ?.textContent,
-  ).toContain("Inspect the search module");
+  expect(container.querySelector('[data-transcript-search-current="true"]')).not.toBeNull();
+  expect(container.querySelector('[data-transcript-search-current="true"]')?.textContent).toContain(
+    "Inspect the search module",
+  );
 });
 
 it("paints matching words and clears them when find closes", () => {
   const registry = new Map<string, { ranges: Range[] }>();
-  const escape = CSS.escape.bind(CSS);
-  vi.stubGlobal("CSS", { escape, highlights: registry });
+  const escapeCss = CSS.escape.bind(CSS);
+  vi.stubGlobal("CSS", { escape: escapeCss, highlights: registry });
   vi.stubGlobal(
     "Highlight",
     class {
@@ -137,14 +127,10 @@ it("paints matching words and clears them when find closes", () => {
     navigate?.("user", "can you");
   });
   expect(
-    registry
-      .get("natsu-transcript-search-current")
-      ?.ranges.map((range) => range.toString()),
+    registry.get("natsu-transcript-search-current")?.ranges.map((range) => range.toString()),
   ).toEqual(["can you"]);
   expect(
-    registry
-      .get("natsu-transcript-search-match")
-      ?.ranges.map((range) => range.toString()),
+    registry.get("natsu-transcript-search-match")?.ranges.map((range) => range.toString()),
   ).toEqual(["can you"]);
 
   act(() => {

@@ -26,10 +26,7 @@ export type CheckRepair = {
   onOpenSession?: (sessionId: string) => void | Promise<void>;
   number: number;
   sessions: readonly { id: string; title: string }[];
-  onStart: (
-    request: CiRepairRequest,
-    sessionId?: string,
-  ) => void | Promise<void>;
+  onStart: (request: CiRepairRequest, sessionId?: string) => void | Promise<void>;
 };
 
 export function CheckRepairForm({
@@ -80,14 +77,11 @@ export function CheckRepairForm({
     setActive((index) => Math.min(index, choices.length - 1));
   }, [choices.length]);
   useEffect(() => {
-    listRef.current
-      ?.querySelector(`[data-active="true"]`)
-      ?.scrollIntoView?.({ block: "nearest" });
+    listRef.current?.querySelector(`[data-active="true"]`)?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
   function dismiss(restoreFocus = true) {
     onClose();
-    if (restoreFocus && anchor instanceof HTMLElement && anchor.isConnected)
-      anchor.focus();
+    if (restoreFocus && anchor instanceof HTMLElement && anchor.isConnected) anchor.focus();
   }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,11 +106,12 @@ export function CheckRepairForm({
           const index = nextIndex++;
           const check = checks[index];
           const jobId = githubActionsJobId(check.url, repo);
-          let details;
+          let details:
+            | Awaited<ReturnType<typeof fetchGithubCheckDetails>>
+            | { notice: string }
+            | undefined;
           try {
-            details = jobId
-              ? await fetchGithubCheckDetails(cwd, repo, jobId)
-              : undefined;
+            details = jobId ? await fetchGithubCheckDetails(cwd, repo, jobId) : undefined;
           } catch {
             details = {
               notice: "Job details unavailable. Inspect the check URL for logs.",
@@ -126,9 +121,7 @@ export function CheckRepairForm({
           evidence[index] = { ...check, details };
         }
       };
-      await Promise.all(
-        Array.from({ length: Math.min(3, checks.length) }, () => loadNext()),
-      );
+      await Promise.all(Array.from({ length: Math.min(3, checks.length) }, () => loadNext()));
       if (!mounted.current) return;
       await repair.onStart(
         buildCiRepairRequest({
@@ -141,8 +134,7 @@ export function CheckRepairForm({
       );
       if (mounted.current) onClose();
     } catch (reason) {
-      if (mounted.current)
-        setError(reason instanceof Error ? reason.message : String(reason));
+      if (mounted.current) setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       starting.current = false;
       if (mounted.current) setBusy(false);
@@ -162,10 +154,7 @@ export function CheckRepairForm({
       className="flex min-h-0 flex-col overflow-hidden"
     >
       <div className="flex shrink-0 items-start gap-2.5 px-3.5 pb-3 pt-3.5">
-        <Sparkles
-          className="mt-0.5 size-4 shrink-0 text-content/65"
-          strokeWidth={1.75}
-        />
+        <Sparkles className="mt-0.5 size-4 shrink-0 text-content/65" strokeWidth={1.75} />
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium leading-5 text-content">
             {t("inbox.checkRepairForm.title")}
@@ -213,10 +202,7 @@ export function CheckRepairForm({
               event.preventDefault();
               setActive(
                 (index) =>
-                  (index +
-                    (event.key === "ArrowDown" ? 1 : -1) +
-                    choices.length) %
-                  choices.length,
+                  (index + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length,
               );
             } else if (event.key === "Enter") {
               event.preventDefault();
@@ -251,10 +237,7 @@ export function CheckRepairForm({
               onClick={() => setSessionId(session.id)}
               className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12px] disabled:opacity-50 ${index === active ? "bg-selection text-content" : "text-content/70 hover:bg-content/5 hover:text-content"}`}
             >
-              <Icon
-                className="size-3.5 shrink-0 text-content/50"
-                strokeWidth={1.75}
-              />
+              <Icon className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
               <span
                 className="min-w-0 flex-1 truncate"
                 title={session.title || t("inbox.checkRepairForm.untitledChat")}
@@ -262,10 +245,7 @@ export function CheckRepairForm({
                 {session.title || t("inbox.checkRepairForm.untitledChat")}
               </span>
               {selected ? (
-                <Check
-                  className="size-3.5 shrink-0 text-content/75"
-                  strokeWidth={1.75}
-                />
+                <Check className="size-3.5 shrink-0 text-content/75" strokeWidth={1.75} />
               ) : null}
             </button>
           );
@@ -277,10 +257,7 @@ export function CheckRepairForm({
         ) : null}
       </div>
       {error ? (
-        <p
-          role="alert"
-          className="px-3.5 pb-3 text-[12px] leading-4 text-rose-400"
-        >
+        <p role="alert" className="px-3.5 pb-3 text-[12px] leading-4 text-rose-400">
           {error}
         </p>
       ) : null}
@@ -302,18 +279,9 @@ export function CheckRepairForm({
           onClick={() => void start()}
           className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-selection px-2.5 text-[12px] font-medium text-content hover:bg-selection-hover disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-content/50"
         >
-          {busy ? (
-            <LoaderCircle
-              className="size-3.5 animate-spin"
-              strokeWidth={1.75}
-            />
-          ) : null}
-          {busy
-            ? t("inbox.checkRepairForm.preparing")
-            : t("inbox.checkRepairForm.startFix")}
-          {!busy ? (
-            <ChevronRight className="size-3" strokeWidth={1.75} />
-          ) : null}
+          {busy ? <LoaderCircle className="size-3.5 animate-spin" strokeWidth={1.75} /> : null}
+          {busy ? t("inbox.checkRepairForm.preparing") : t("inbox.checkRepairForm.startFix")}
+          {!busy ? <ChevronRight className="size-3" strokeWidth={1.75} /> : null}
         </button>
       </div>
     </Popover>

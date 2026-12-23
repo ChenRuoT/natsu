@@ -19,22 +19,19 @@ describe("session selection", () => {
   it("uses the whole selection when its card opens the action menu", () => {
     const selected = new Set(["three", "one"]);
 
-    expect(
-      orderedSessionActionIds("one", selected, ["one", "two", "three"]),
-    ).toEqual(["one", "three"]);
+    expect(orderedSessionActionIds("one", selected, ["one", "two", "three"])).toEqual([
+      "one",
+      "three",
+    ]);
   });
 
   it("uses only an unselected card when it opens the action menu", () => {
     const selected = new Set(["one", "three"]);
 
-    expect(
-      orderedSessionActionIds("two", selected, ["one", "two", "three"]),
-    ).toEqual(["two"]);
+    expect(orderedSessionActionIds("two", selected, ["one", "two", "three"])).toEqual(["two"]);
   });
 
   it("drops selections that are no longer available", () => {
-    expect([
-      ...pruneSessionSelection(new Set(["one", "two"]), new Set(["two"])),
-    ]).toEqual(["two"]);
+    expect([...pruneSessionSelection(new Set(["one", "two"]), new Set(["two"]))]).toEqual(["two"]);
   });
 });

@@ -3,11 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CheckpointStatus } from "../model/checkpoint";
-import {
-  SessionReview,
-  useSessionChangeTotals,
-  type SessionChangeTotals,
-} from "./SessionReview";
+import { SessionReview, useSessionChangeTotals, type SessionChangeTotals } from "./SessionReview";
 import { notifyGitChanged } from "../../../platform/tauri/fs";
 
 const probes = vi.hoisted(() => ({
@@ -20,8 +16,7 @@ vi.mock("../model/checkpoint", () => ({
   keepSessionChanges: probes.keep,
   undoSessionChanges: probes.undo,
   subscribeReviewChanged: (listener: (id: string) => void) => {
-    const handle = (event: Event) =>
-      listener((event as CustomEvent<string>).detail);
+    const handle = (event: Event) => listener((event as CustomEvent<string>).detail);
     window.addEventListener("test-review-changed", handle);
     return () => window.removeEventListener("test-review-changed", handle);
   },
@@ -110,21 +105,16 @@ it("keeps exact recorded counts visible when shared work makes Undo unavailable"
   )!;
   expect(undo.disabled).toBe(true);
   expect(
-    [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Review",
-    )!.disabled,
+    [...container.querySelectorAll("button")].find((button) => button.textContent === "Review")!
+      .disabled,
   ).toBe(false);
 });
 
 it("shows recording failures instead of implying there were no changes", async () => {
-  probes.status.mockRejectedValue(
-    new Error("Final checkpoint could not be captured"),
-  );
+  probes.status.mockRejectedValue(new Error("Final checkpoint could not be captured"));
   await render();
   expect(container.textContent).toContain("Couldn’t record changes");
-  expect(container.textContent).toContain(
-    "Final checkpoint could not be captured",
-  );
+  expect(container.textContent).toContain("Final checkpoint could not be captured");
   expect(container.querySelector("[data-session-review]")).toBeNull();
 });
 
@@ -182,9 +172,7 @@ it("reloads with persisted edit evidence when the transcript becomes available",
   await render();
   probes.status.mockResolvedValue(status("README.md", false));
   await render("s", false, ["README.md"]);
-  expect(probes.status).toHaveBeenLastCalledWith(sessionKey(), "/repo", [
-    "README.md",
-  ]);
+  expect(probes.status).toHaveBeenLastCalledWith(sessionKey(), "/repo", ["README.md"]);
   expect(container.textContent).toContain("README.md");
   await render("s", false, ["README.md"]);
   expect(probes.status).toHaveBeenCalledTimes(2);
@@ -265,9 +253,7 @@ it("ignores another thread's updates and defers a hidden live turn's refresh unt
   await render();
   await render("s", false, undefined, false);
   await act(async () => {
-    window.dispatchEvent(
-      new CustomEvent("test-review-changed", { detail: sessionKey("other") }),
-    );
+    window.dispatchEvent(new CustomEvent("test-review-changed", { detail: sessionKey("other") }));
     vi.advanceTimersByTime(200);
   });
   await render();
@@ -276,9 +262,7 @@ it("ignores another thread's updates and defers a hidden live turn's refresh unt
   await render("s", true, undefined, false);
   probes.status.mockResolvedValue(status("continued.ts"));
   await act(async () => {
-    window.dispatchEvent(
-      new CustomEvent("test-review-changed", { detail: sessionKey() }),
-    );
+    window.dispatchEvent(new CustomEvent("test-review-changed", { detail: sessionKey() }));
     notifyGitChanged();
     vi.advanceTimersByTime(200);
   });
@@ -338,9 +322,7 @@ it("keeps the card visible during a refresh and shares its cache with the change
     }),
   );
   await act(async () => {
-    window.dispatchEvent(
-      new CustomEvent("test-review-changed", { detail: sessionKey() }),
-    );
+    window.dispatchEvent(new CustomEvent("test-review-changed", { detail: sessionKey() }));
     vi.advanceTimersByTime(200);
   });
   expect(container.textContent).toContain("before.ts");
@@ -348,6 +330,7 @@ it("keeps the card visible during a refresh and shares its cache with the change
   act(() => root.unmount());
   root = createRoot(container);
   let totals: SessionChangeTotals | null = null;
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Totals() {
     totals = useSessionChangeTotals(sessionKey(), "/repo");
     return null;
@@ -360,6 +343,7 @@ it("keeps the card visible during a refresh and shares its cache with the change
 it("keeps the settled change totals while a turn runs", async () => {
   probes.status.mockResolvedValue(status("before.ts"));
   let totals: SessionChangeTotals | null = null;
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Totals({ busy }: { busy: boolean }) {
     totals = useSessionChangeTotals(sessionKey(), "/repo", { busy });
     return null;

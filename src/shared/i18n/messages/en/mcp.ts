@@ -9,8 +9,7 @@ export const mcp = {
   "settings.mcp.scopeInline.project": "project",
   "settings.mcp.scopeInline.user": "user",
   "settings.mcp.addServerTitle": "Add MCP server",
-  "settings.mcp.addServerDescription":
-    "Paste a server configuration and choose where to add it.",
+  "settings.mcp.addServerDescription": "Paste a server configuration and choose where to add it.",
   "settings.mcp.nameLabel": "Name",
   "settings.mcp.nameOptional": "(optional for an mcpServers block)",
   "settings.mcp.configLabel": "JSON configuration",
@@ -21,8 +20,7 @@ export const mcp = {
   "settings.mcp.addingButton": "Adding…",
   "settings.mcp.addButton": "Add server",
   "settings.mcp.heading": "MCP connections",
-  "settings.mcp.intro":
-    "Configured servers for the selected project and your provider accounts.",
+  "settings.mcp.intro": "Configured servers for the selected project and your provider accounts.",
   "settings.mcp.refreshButton": "Refresh",
   "settings.mcp.showAvailableProvidersLabel": "Show available providers",
   "settings.mcp.showAllProvidersLabel": "Show all providers",
@@ -31,8 +29,7 @@ export const mcp = {
   "settings.mcp.addServerLabel": "Add MCP server",
   "settings.mcp.filterGroupLabel": "Filter MCP servers by provider",
   "settings.mcp.filterAll": "All",
-  "settings.mcp.claudeStatusUnavailable":
-    "Claude connection status unavailable: {error}",
+  "settings.mcp.claudeStatusUnavailable": "Claude connection status unavailable: {error}",
   "settings.mcp.checking": "Checking servers…",
   "settings.mcp.empty": "No MCP servers configured for this provider.",
   "settings.mcp.signIn": "Sign in",

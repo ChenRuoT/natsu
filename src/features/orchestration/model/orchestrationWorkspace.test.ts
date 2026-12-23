@@ -9,23 +9,21 @@ import { leafIds, newTab, splitPane } from "../../workspace/model/layout";
 import { newSession } from "../../sessions/model/session";
 import type { OrchestrationRun, OrchestrationTask } from "./orchestration";
 
-const tasks: OrchestrationTask[] = ["worker-a", "worker-b"].map(
-  (sessionId) => ({
-    id: sessionId,
-    sessionId,
-    title: sessionId,
-    harness: "claude",
-    model: "claude:test",
-    prompt: "Work",
-    files: [sessionId],
-    scopes: [`/repo/${sessionId}`],
-    dependsOn: [],
-    status: "running",
-    accepted: false,
-    result: "",
-    delivered: false,
-  }),
-);
+const tasks: OrchestrationTask[] = ["worker-a", "worker-b"].map((sessionId) => ({
+  id: sessionId,
+  sessionId,
+  title: sessionId,
+  harness: "claude",
+  model: "claude:test",
+  prompt: "Work",
+  files: [sessionId],
+  scopes: [`/repo/${sessionId}`],
+  dependsOn: [],
+  status: "running",
+  accepted: false,
+  result: "",
+  delivered: false,
+}));
 const run: OrchestrationRun = {
   version: 1,
   leadId: "lead",
@@ -103,18 +101,13 @@ describe("orchestration workspace", () => {
   });
 
   it("folds earlier worker tabs into the lead and moves focus back to it", () => {
-    const tabs = [
-      newTab("lead"),
-      newTab("worker-a"),
-      newTab("worker-b"),
-      newTab("unrelated"),
-    ];
+    const tabs = [newTab("lead"), newTab("worker-a"), newTab("worker-b"), newTab("unrelated")];
     const result = consolidateOrchestrationTabs(tabs, tabs[1].id, [run]);
     expect(result.tabs).toEqual([tabs[0], tabs[3]]);
     expect(result.activeTabId).toBe(tabs[0].id);
-    expect(
-      consolidateOrchestrationTabs(result.tabs, result.activeTabId, [run]).tabs,
-    ).toBe(result.tabs);
+    expect(consolidateOrchestrationTabs(result.tabs, result.activeTabId, [run]).tabs).toBe(
+      result.tabs,
+    );
   });
   it("keeps unrelated panes when a worker shared a split tab", () => {
     const lead = newTab("lead");
@@ -126,9 +119,10 @@ describe("orchestration workspace", () => {
     expect(result.tabs[1].focusedId).toBe("unrelated");
   });
   it("retains worker ownership for tabless sessions and leaves other sessions intact", () => {
-    const sessions = ["lead", "worker-a", "worker-b", "unrelated"].map(
-      (id) => ({ ...newSession("claude", "/repo"), id }),
-    );
+    const sessions = ["lead", "worker-a", "worker-b", "unrelated"].map((id) => ({
+      ...newSession("claude", "/repo"),
+      id,
+    }));
     const next = attachOrchestrationWorkers(sessions, [run]);
     expect(next[0]).toBe(sessions[0]);
     expect(next[1].orchestrationLeadId).toBe("lead");

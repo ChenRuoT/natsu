@@ -71,15 +71,11 @@ function render(extra: Partial<Parameters<typeof MonoComposer>[0]> = {}) {
   );
 }
 function field() {
-  return container.querySelector<HTMLTextAreaElement>(
-    '[aria-label="Message Captain"]',
-  )!;
+  return container.querySelector<HTMLTextAreaElement>('[aria-label="Message Captain"]')!;
 }
 function type(text: string) {
   const input = field();
-  const props = Object.entries(input).find(([key]) =>
-    key.startsWith("__reactProps"),
-  )![1];
+  const props = Object.entries(input).find(([key]) => key.startsWith("__reactProps"))![1];
   act(() => props.onChange({ target: { value: text } }));
 }
 function submit() {
@@ -122,9 +118,7 @@ it("retains text and attachments if the message is rejected", async () => {
   render({ onSubmit });
   type("Keep these");
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Attach files"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Attach files"]')!.click(),
   );
   act(submit);
   expect(onSubmit).toHaveBeenCalledWith("Keep these", [file]);
@@ -143,13 +137,9 @@ it("waits for attachment reads so they cannot leak into the next message", async
   render({ onSubmit });
   type("With this file");
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Attach files"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Attach files"]')!.click(),
   );
-  expect(
-    container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.disabled,
-  ).toBe(true);
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.disabled).toBe(true);
   act(submit);
   expect(onSubmit).not.toHaveBeenCalled();
   await act(async () => accept([file]));
@@ -205,25 +195,16 @@ it("inserts a picked emoji where the cursor was, beside attach", async () => {
   render({ controls: createElement("span", null, "Model") });
   const field = container.querySelector("textarea")!;
   act(() => {
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     setter.call(field, "hi there");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   field.setSelectionRange(2, 2);
-  const button = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="Add emoji"]',
-  )!;
-  expect(button.previousElementSibling?.getAttribute("aria-label")).toBe(
-    "Attach files",
-  );
+  const button = container.querySelector<HTMLButtonElement>('button[aria-label="Add emoji"]')!;
+  expect(button.previousElementSibling?.getAttribute("aria-label")).toBe("Attach files");
   // The picker loads on first open.
   await act(async () => button.click());
-  await vi.waitFor(() =>
-    expect(container.querySelector("[data-pick]")).not.toBeNull(),
-  );
+  await vi.waitFor(() => expect(container.querySelector("[data-pick]")).not.toBeNull());
   expect(button.getAttribute("aria-expanded")).toBe("true");
   act(() => container.querySelector<HTMLButtonElement>("[data-pick]")!.click());
   expect(field.value).toBe("hi😀 there");

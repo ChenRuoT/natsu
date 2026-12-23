@@ -26,9 +26,7 @@ it("shows the user's send time next to the message actions", () => {
   const time = container.querySelector("time");
   expect(time).not.toBeNull();
   expect(time!.dateTime).toBe("2026-09-17T12:30:00.000Z");
-  expect(
-    time!.parentElement!.querySelector('[aria-label="Copy message"]'),
-  ).not.toBeNull();
+  expect(time!.parentElement!.querySelector('[aria-label="Copy message"]')).not.toBeNull();
 });
 
 beforeEach(() => {
@@ -62,9 +60,7 @@ it("copies the full user prompt and confirms success", async () => {
       }),
     ),
   );
-  const button = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="Copy message"]',
-  );
+  const button = container.querySelector<HTMLButtonElement>('button[aria-label="Copy message"]');
   expect(button).not.toBeNull();
   await act(async () => button!.click());
   expect(await navigator.clipboard.readText()).toBe(text);
@@ -88,54 +84,46 @@ it("lets keyboard users expand and collapse a truncated prompt", async () => {
     ),
   );
 
-  const button = container.querySelector<HTMLButtonElement>(
-    'button[aria-expanded="false"]',
-  );
+  const button = container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]');
   expect(button?.textContent).toBe("Show more");
 
   await act(async () => button!.click());
   expect(button!.getAttribute("aria-expanded")).toBe("true");
   expect(button!.textContent).toBe("Show less");
-  expect(container.querySelector("pre")?.classList).not.toContain(
-    "line-clamp-4",
-  );
+  expect(container.querySelector("pre")?.classList).not.toContain("line-clamp-4");
 });
 
 it("remeasures prompt corners when a pooled tab is shown at a new width", () => {
   let textWidth = 200;
   let textHeight = 20;
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
-    function (this: HTMLElement) {
-      return this.tagName === "PRE" ? textWidth : 200;
-    },
-  );
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
-    function (this: HTMLElement) {
-      return this.tagName === "PRE" ? textHeight : 200;
-    },
-  );
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
-    function (this: HTMLElement) {
-      return this.tagName === "PRE" ? textHeight : 200;
-    },
-  );
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.tagName === "PRE" ? textWidth : 200;
+  });
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.tagName === "PRE" ? textHeight : 200;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.tagName === "PRE" ? textHeight : 200;
+  });
   const getStyle = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) => {
     const style = getStyle(element);
     return element.tagName === "PRE"
       ? new Proxy(style, {
           get(target, property) {
-            return property === "lineHeight"
-              ? "20px"
-              : Reflect.get(target, property);
+            return property === "lineHeight" ? "20px" : Reflect.get(target, property);
           },
         })
       : style;
   });
 
-  const blocks = [
-    { id: "prompt", role: "user" as const, text: "A long pasted prompt" },
-  ];
+  const blocks = [{ id: "prompt", role: "user" as const, text: "A long pasted prompt" }];
   const show = (visible: boolean) =>
     act(() => root.render(createElement(AgentTranscript, { blocks, visible })));
   const bubble = () => container.querySelector(".user-message-bubble")!;
@@ -191,13 +179,9 @@ it("shows a copy error instead of success and allows retry", async () => {
       }),
     ),
   );
-  const button = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Copy message"]',
-  )!;
+  const button = container.querySelector<HTMLButtonElement>('[aria-label="Copy message"]')!;
   await act(async () => button.click());
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Clipboard unavailable",
-  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Clipboard unavailable");
   expect(button.getAttribute("aria-label")).toBe("Copy message");
   write.mockResolvedValue();
   await act(async () => button.click());
@@ -233,15 +217,11 @@ it("copies attachments even when the user message has no text", async () => {
       }),
     ),
   );
-  const button = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="Copy message"]',
-  );
+  const button = container.querySelector<HTMLButtonElement>('button[aria-label="Copy message"]');
   expect(button).not.toBeNull();
   await act(async () => button!.click());
   const html = await (await written[0].getType("text/html")).text();
-  expect(messageFilesFromClipboard({ getData: () => html })?.[0].name).toBe(
-    "picture.png",
-  );
+  expect(messageFilesFromClipboard({ getData: () => html })?.[0].name).toBe("picture.png");
 });
 
 it("saves the user prompt to Notes from the action row outside the bubble", async () => {
@@ -260,17 +240,13 @@ it("saves the user prompt to Notes from the action row outside the bubble", asyn
       }),
     ),
   );
-  const save = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="Save as note"]',
-  );
+  const save = container.querySelector<HTMLButtonElement>('button[aria-label="Save as note"]');
   expect(save).not.toBeNull();
   expect(save!.closest(".user-message-bubble")).toBeNull();
   const copy = container.querySelector('button[aria-label="Copy message"]');
   expect(copy!.closest(".user-message-bubble")).toBeNull();
   expect(save!.parentElement).toBe(copy!.parentElement);
   await act(async () => save!.click());
-  expect(onSaveNote).toHaveBeenCalledWith(
-    "Keep this prompt\nWith its formatting",
-  );
+  expect(onSaveNote).toHaveBeenCalledWith("Keep this prompt\nWith its formatting");
   expect(save!.getAttribute("aria-label")).toBe("Saved to Notes");
 });

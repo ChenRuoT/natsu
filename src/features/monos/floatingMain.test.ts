@@ -33,10 +33,7 @@ it("uses the main app's native glass settings and follows changes from other win
   theme.id = "test-floating-theme";
   theme.textContent = "html.theme-light { --background-lightness: 97%; }";
   document.head.append(theme);
-  document.documentElement.style.setProperty(
-    "--motion-feedback-duration",
-    "120ms",
-  );
+  document.documentElement.style.setProperty("--motion-feedback-duration", "120ms");
   localStorage.setItem("natsu.colorScheme", "dark");
   localStorage.setItem("natsu.sidebarOpacity", "0.5");
   localStorage.setItem("natsu.sidebarBlur", "32");
@@ -54,16 +51,12 @@ it("uses the main app's native glass settings and follows changes from other win
     opacity: 0.7,
   });
   await vi.waitFor(() =>
-    expect(
-      document.documentElement.classList.contains("has-native-glass-tint"),
-    ).toBe(true),
+    expect(document.documentElement.classList.contains("has-native-glass-tint")).toBe(true),
   );
   expect(document.documentElement.classList.contains("glass-body")).toBe(true);
 
   localStorage.setItem("natsu.sidebarOpacity", "0.6");
-  window.dispatchEvent(
-    new StorageEvent("storage", { key: "natsu.sidebarOpacity" }),
-  );
+  window.dispatchEvent(new StorageEvent("storage", { key: "natsu.sidebarOpacity" }));
   expect(native.invoke).toHaveBeenLastCalledWith("set_window_glass_enabled", {
     enabled: true,
     background: { r: 64, g: 64, b: 64 },
@@ -71,12 +64,8 @@ it("uses the main app's native glass settings and follows changes from other win
   });
 
   localStorage.setItem("natsu.colorScheme", "light");
-  window.dispatchEvent(
-    new StorageEvent("storage", { key: "natsu.colorScheme" }),
-  );
-  expect(
-    document.documentElement.classList.contains("has-native-glass-tint"),
-  ).toBe(false);
+  window.dispatchEvent(new StorageEvent("storage", { key: "natsu.colorScheme" }));
+  expect(document.documentElement.classList.contains("has-native-glass-tint")).toBe(false);
   await vi.waitFor(() =>
     expect(native.invoke).toHaveBeenLastCalledWith("set_window_glass_enabled", {
       enabled: false,

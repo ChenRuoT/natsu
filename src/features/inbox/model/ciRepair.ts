@@ -20,10 +20,7 @@ const MAX_CHECK_LIST_CHARS = 3_000;
 const EVIDENCE_SEPARATOR = "\n\nCI evidence:\n";
 
 /** The budget is soft: instructions and selected checks must survive compaction. */
-export function compactCiRepairContext(
-  context: string,
-  maxChars: number,
-): string {
+export function compactCiRepairContext(context: string, maxChars: number): string {
   if (context.length <= maxChars) return context;
   const evidenceStart = context.indexOf(EVIDENCE_SEPARATOR);
   // Saved prompts without an explicit evidence section cannot be safely shortened.
@@ -55,14 +52,9 @@ export function buildCiRepairRequest({
   const labels: string[] = [];
   let serializedLabelLength = 2;
   for (const check of evidence) {
-    const label = clip(
-      check.workflow ? `${check.workflow}/${check.name}` : check.name,
-      160,
-    );
+    const label = clip(check.workflow ? `${check.workflow}/${check.name}` : check.name, 160);
     const nextLength =
-      serializedLabelLength +
-      JSON.stringify(label).length +
-      (labels.length ? 1 : 0);
+      serializedLabelLength + JSON.stringify(label).length + (labels.length ? 1 : 0);
     if (nextLength > MAX_CHECK_LIST_CHARS) break;
     labels.push(label);
     serializedLabelLength = nextLength;
@@ -100,8 +92,7 @@ export function buildCiRepairRequest({
     `Selected checks: ${JSON.stringify(labels)}${omittedLabels ? `, and ${omittedLabels} more; inspect the PR for the full list` : ""}`,
   ].join("\n\n");
   const included: typeof failures = [];
-  const evidenceBudget =
-    MAX_PROMPT_CHARS - prefix.length - EVIDENCE_SEPARATOR.length;
+  const evidenceBudget = MAX_PROMPT_CHARS - prefix.length - EVIDENCE_SEPARATOR.length;
   for (const failure of failures) {
     const candidate = [...included, failure];
     if (

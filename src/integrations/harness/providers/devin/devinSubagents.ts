@@ -25,10 +25,7 @@ export class DevinSubagents {
   private agents = new Map<string, string>();
 
   /** Params with Devin's parent identity rewritten, and the events to route. */
-  translate(
-    params: unknown,
-    events: HarnessEvent[],
-  ): { params: unknown; events: HarnessEvent[] } {
+  translate(params: unknown, events: HarnessEvent[]): { params: unknown; events: HarnessEvent[] } {
     const envelope = asRecord(params);
     const update = asRecord(envelope?.update) ?? envelope;
     const meta = asRecord(update?._meta);
@@ -68,9 +65,7 @@ export class DevinSubagents {
 
     const context = asRecord(meta["cognition.ai/subagent_context"]);
     const parentAgentId = field(context, "parentAgentId");
-    const parent = parentAgentId
-      ? (this.agents.get(parentAgentId) ?? parentAgentId)
-      : undefined;
+    const parent = parentAgentId ? (this.agents.get(parentAgentId) ?? parentAgentId) : undefined;
     const callId = toolCallId(update);
     if (meta["cognition.ai/inferenceToolName"] === "run_subagent" && callId) {
       events = this.spawn(callId, update, parent, events);
@@ -101,8 +96,7 @@ export class DevinSubagents {
       // A background spawn returns at once; a foreground one returns with its
       // result. Either way the agent's own completion settles the row, unless
       // no agent ever started (an older CLI without subagent metadata).
-      const pending =
-        !!spawn.agentId && !spawn.settled && event.status === "completed";
+      const pending = !!spawn.agentId && !spawn.settled && event.status === "completed";
       // The call's own output is a receipt ("Background subagent started."),
       // not the agent's work; only a failed spawn has something to show.
       const title = spawn.title ?? event.title;
@@ -173,10 +167,7 @@ function withParent(params: unknown, parent: string): unknown {
   };
 }
 
-function field(
-  rec: Record<string, unknown> | null | undefined,
-  key: string,
-): string | undefined {
+function field(rec: Record<string, unknown> | null | undefined, key: string): string | undefined {
   const value = rec?.[key];
   return typeof value === "string" && value.trim() ? value : undefined;
 }

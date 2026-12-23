@@ -5,25 +5,14 @@ import {
   type TranscriptSelection,
 } from "../model/transcriptSelection";
 
-function responseForNode(
-  node: Node | null,
-  root: HTMLElement,
-): HTMLElement | null {
+function responseForNode(node: Node | null, root: HTMLElement): HTMLElement | null {
   const element = node instanceof Element ? node : node?.parentElement;
-  const response = element?.closest<HTMLElement>(
-    `[${SELECTABLE_AGENT_RESPONSE_ATTR}]`,
-  );
+  const response = element?.closest<HTMLElement>(`[${SELECTABLE_AGENT_RESPONSE_ATTR}]`);
   return response && root.contains(response) ? response : null;
 }
 
-function responseIdForNode(
-  node: Node | null,
-  root: HTMLElement,
-): string | null {
-  return (
-    responseForNode(node, root)?.getAttribute(SELECTABLE_AGENT_RESPONSE_ATTR) ??
-    null
-  );
+function responseIdForNode(node: Node | null, root: HTMLElement): string | null {
+  return responseForNode(node, root)?.getAttribute(SELECTABLE_AGENT_RESPONSE_ATTR) ?? null;
 }
 
 /**
@@ -116,10 +105,7 @@ export function useTranscriptSelection(
       if (!pointerSelecting) scheduleReport();
     };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (
-        event.key === "Shift" ||
-        (event.shiftKey && event.key.startsWith("Arrow"))
-      ) {
+      if (event.key === "Shift" || (event.shiftKey && event.key.startsWith("Arrow"))) {
         scheduleReport();
       }
     };

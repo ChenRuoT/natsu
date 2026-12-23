@@ -3,11 +3,7 @@ import { LIST_PAGE_SIZE, listWindowSize } from "../../../shared/lib/listWindow";
 import { projectName } from "../../../shared/lib/paths";
 import { IconButton } from "../../../app/shell/TitleBar";
 import { t as tNow, useT } from "../../../shared/i18n/i18n";
-import {
-  ExternalLink,
-  PanelRightToggle,
-  Search,
-} from "../../../shared/ui/icons";
+import { ExternalLink, PanelRightToggle, Search } from "../../../shared/ui/icons";
 import {
   getSession,
   listSessionsByProject,
@@ -70,9 +66,7 @@ export function MonoSessionList({
   filters?: SessionSidebarFilters;
   onOpenSession: (sessionId: string) => void | Promise<void>;
 }) {
-  const launchesKey = JSON.stringify(
-    launches.map((entry) => [entry.sessionId, entry.cwd]),
-  );
+  const launchesKey = JSON.stringify(launches.map((entry) => [entry.sessionId, entry.cwd]));
   // Refresh saved status when a launched session closes, archives or moves.
   const liveSessionsKey = JSON.stringify(
     launches.map((launch) => {
@@ -100,40 +94,38 @@ export function MonoSessionList({
     let cancelled = false;
     const refs: [string, string][] = JSON.parse(launchesKey);
     const projects = [...new Set(refs.map(([, cwd]) => cwd))];
-    void Promise.allSettled(
-      projects.map((cwd) => listSessionsByProject(cwd)),
-    ).then(async (results) => {
-      if (cancelled) return;
-      const byId = new Map<string, SessionSummary>();
-      const loaded = new Set<string>();
-      const failed = new Set<string>();
-      results.forEach((result, index) => {
-        if (result.status !== "fulfilled") {
-          failed.add(projects[index]);
-          return;
-        }
-        loaded.add(projects[index]);
-        result.value.forEach((session) => byId.set(session.id, session));
-      });
-      // Project membership can change after launch; the session id stays stable.
-      const missing = refs.filter(
-        ([id, cwd]) => !byId.has(id) && loaded.has(cwd),
-      );
-      const restored = await Promise.allSettled(
-        missing.map(([id]) => getSession(id)),
-      );
-      if (cancelled) return;
-      restored.forEach((result, index) => {
-        if (result.status === "fulfilled" && result.value) {
-          byId.set(result.value.id, summaryFromSession(result.value));
-        } else if (result.status === "rejected") {
-          loaded.delete(missing[index][1]);
-          failed.add(missing[index][1]);
-        }
-      });
-      for (const [id, summary] of byId) storedSessions.set(id, summary);
-      setStored({ byId, loaded, failed });
-    });
+    void Promise.allSettled(projects.map((cwd) => listSessionsByProject(cwd))).then(
+      async (results) => {
+        if (cancelled) return;
+        const byId = new Map<string, SessionSummary>();
+        const loaded = new Set<string>();
+        const failed = new Set<string>();
+        results.forEach((result, index) => {
+          if (result.status !== "fulfilled") {
+            failed.add(projects[index]);
+            return;
+          }
+          loaded.add(projects[index]);
+          result.value.forEach((session) => {
+            byId.set(session.id, session);
+          });
+        });
+        // Project membership can change after launch; the session id stays stable.
+        const missing = refs.filter(([id, cwd]) => !byId.has(id) && loaded.has(cwd));
+        const restored = await Promise.allSettled(missing.map(([id]) => getSession(id)));
+        if (cancelled) return;
+        restored.forEach((result, index) => {
+          if (result.status === "fulfilled" && result.value) {
+            byId.set(result.value.id, summaryFromSession(result.value));
+          } else if (result.status === "rejected") {
+            loaded.delete(missing[index][1]);
+            failed.add(missing[index][1]);
+          }
+        });
+        for (const [id, summary] of byId) storedSessions.set(id, summary);
+        setStored({ byId, loaded, failed });
+      },
+    );
     return () => {
       cancelled = true;
     };
@@ -146,26 +138,20 @@ export function MonoSessionList({
     try {
       await onOpenSession(id);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : tNow("mono.sessions.openFailed"),
-      );
+      setError(cause instanceof Error ? cause.message : tNow("mono.sessions.openFailed"));
     } finally {
       setOpening(undefined);
     }
   };
 
   const projectLabel = (cwd: string) =>
-    agent.projects.find((project) => project.path === cwd)?.name ??
-    projectName(cwd);
+    agent.projects.find((project) => project.path === cwd)?.name ?? projectName(cwd);
   // Each launch as the sidebar would list it, so its search and filters
   // apply as they do there. One not yet looked up stands in from its launch.
   const rows = launches.map((launch): SessionSummary => {
     const live = sessions.find((entry) => entry.id === launch.sessionId);
     const saved =
-      history.find((entry) => entry.id === launch.sessionId) ??
-      stored.byId.get(launch.sessionId);
+      history.find((entry) => entry.id === launch.sessionId) ?? stored.byId.get(launch.sessionId);
     if (live)
       return {
         ...saved,
@@ -213,10 +199,7 @@ export function MonoSessionList({
       filterSessionsByHarness(
         // Archived launches stay with the rest; the filter narrows to them.
         // Deleted ones are hidden unless the filter asks for just them.
-        (filters.showArchived
-          ? filterSessionsByArchive(rows, true)
-          : rows
-        ).filter(
+        (filters.showArchived ? filterSessionsByArchive(rows, true) : rows).filter(
           (row) => unavailableIds.has(row.id) === !!filters.showUnavailable,
         ),
         filters.hiddenHarnesses,
@@ -235,9 +218,7 @@ export function MonoSessionList({
     needle
       ? [
           ...filterSessionsByQuery(filtered, needle),
-          ...filtered.filter(
-            (row) => fuzzyMatch(needle, projectLabel(row.cwd)) != null,
-          ),
+          ...filtered.filter((row) => fuzzyMatch(needle, projectLabel(row.cwd)) != null),
         ].map((row) => row.id)
       : filtered.map((row) => row.id),
   );
@@ -261,8 +242,7 @@ export function MonoSessionList({
     if (!hasMore || !sentinel) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry?.isIntersecting)
-          setLimit((current) => current + LIST_PAGE_SIZE);
+        if (entry?.isIntersecting) setLimit((current) => current + LIST_PAGE_SIZE);
       },
       { root: scrollParent(sentinel), rootMargin: "240px" },
     );
@@ -311,13 +291,11 @@ export function MonoSessionList({
                   done={false}
                   linkedUpdate={false}
                   needsApproval={
-                    !!live &&
-                    (hasPendingApproval(live.blocks) || !!live.pendingQuestion)
+                    !!live && (hasPendingApproval(live.blocks) || !!live.pendingQuestion)
                   }
                   project={
-                    agent.projects.find(
-                      (project) => project.path === summary.cwd,
-                    )?.name ?? projectName(summary.cwd)
+                    agent.projects.find((project) => project.path === summary.cwd)?.name ??
+                    projectName(summary.cwd)
                   }
                   now={Date.now()}
                   onSelect={(id) => {
@@ -342,9 +320,7 @@ export function MonoSessionList({
               aria-hidden={loading || undefined}
               aria-disabled={unavailable || undefined}
               inert={loading || unavailable}
-              className={
-                loading ? "invisible" : unavailable ? "opacity-50" : ""
-              }
+              className={loading ? "invisible" : unavailable ? "opacity-50" : ""}
             >
               <SessionCard
                 session={{
@@ -426,21 +402,13 @@ export function LaunchedSessionPage({
           onClick={() => {
             setError(undefined);
             void Promise.resolve(onOpenInWorkspace()).catch((cause) =>
-              setError(
-                cause instanceof Error
-                  ? cause.message
-                  : tNow("mono.sessions.openFailed"),
-              ),
+              setError(cause instanceof Error ? cause.message : tNow("mono.sessions.openFailed")),
             );
           }}
         >
           <ExternalLink className="size-3.5" strokeWidth={1.75} />
         </IconButton>
-        <IconButton
-          label={t("mono.sessions.hideOverview")}
-          active
-          onClick={onClose}
-        >
+        <IconButton label={t("mono.sessions.hideOverview")} active onClick={onClose}>
           <PanelRightToggle className="size-3.5" strokeWidth={1.75} />
         </IconButton>
       </PageHeader>
@@ -449,10 +417,7 @@ export function LaunchedSessionPage({
           {error}
         </p>
       ) : null}
-      <div
-        data-mono-launched-session=""
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
-      >
+      <div data-mono-launched-session="" className="flex min-h-0 min-w-0 flex-1 flex-col">
         {children}
       </div>
     </>

@@ -32,11 +32,7 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import {
-  useT,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { useT, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 import { AttachmentChip } from "./AttachmentChip";
 import { GeneratedImage } from "./GeneratedImage";
 import { NatsuSparkles } from "./NatsuSparkles";
@@ -49,11 +45,7 @@ import {
   layoutTransitionActive,
   onLayoutTransitionEnd,
 } from "../../../shared/lib/layoutTransition";
-import {
-  ownStepBlock,
-  ToolDetailSession,
-  useToolDetail,
-} from "./useToolDetail";
+import { ownStepBlock, ToolDetailSession, useToolDetail } from "./useToolDetail";
 import { HistoryTurn } from "./HistoryTurn";
 import { streamMeasurement } from "../model/streamingPerformance";
 import { useReplyReflowAnchor } from "./useReplyReflowAnchor";
@@ -118,10 +110,7 @@ import {
 } from "../model/session";
 import { HarnessIcon } from "./HarnessIcon";
 import { TranscriptPacing, TranscriptVisibility } from "./transcriptVisibility";
-import {
-  innerScrollerTakes,
-  useLockOverscroll,
-} from "../../../shared/hooks/useLockOverscroll";
+import { innerScrollerTakes, useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { useTranscriptLayout } from "../hooks/useTranscriptLayout";
 import { useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import { useBottomChatMotion } from "../hooks/useBottomChatMotion";
@@ -172,15 +161,8 @@ import {
   type TurnItem,
 } from "../model/transcriptActivity";
 import { lastUserTurnBlock } from "../model/editLastTurn";
-import {
-  natsuToolCall,
-  natsuWorkSummary,
-  type NatsuToolCall,
-} from "../model/natsuToolCall";
-import {
-  isOperatorUserTurn,
-  operatorUserPrompt,
-} from "../model/operatorCommand";
+import { natsuToolCall, natsuWorkSummary, type NatsuToolCall } from "../model/natsuToolCall";
+import { isOperatorUserTurn, operatorUserPrompt } from "../model/operatorCommand";
 import {
   clearTranscriptHighlights,
   paintTranscriptHighlights,
@@ -280,9 +262,7 @@ type Props = {
   onJumpToBottomReady?: (jump: () => void) => void;
   /** Passes a function that renders the turn that holds a block. The render completes before the function returns. */
   onRevealReady?: (reveal: (blockId: string) => boolean) => void;
-  onNavigateReady?: (
-    navigate: (blockId: string | null, query?: string) => boolean,
-  ) => void;
+  onNavigateReady?: (navigate: (blockId: string | null, query?: string) => boolean) => void;
   /** Session-level output shown after the latest reply and before its action row. */
   latestTurnAccessory?: ReactNode;
   /** False while another tab is in front; local transcript state is retained. */
@@ -358,26 +338,15 @@ function AgentTranscriptComponent({
   const isMonoChat = !!agentMascot;
   const blocks = useMemo(() => {
     // A Mono's reaction sits on the message it answers, not in a bubble.
-    const chatBlocks = isMonoChat
-      ? monoReactionBlocks(sourceBlocks)
-      : sourceBlocks;
+    const chatBlocks = isMonoChat ? monoReactionBlocks(sourceBlocks) : sourceBlocks;
     if (!harness || !supportsHarnessLogin(harness)) return chatBlocks;
     const visibleBlocks = chatBlocks.filter(
       (block) =>
-        !(
-          block.role === "system" &&
-          block.notice === "error" &&
-          isHarnessAuthError(block.text)
-        ),
+        !(block.role === "system" && block.notice === "error" && isHarnessAuthError(block.text)),
     );
-    return visibleBlocks.length === chatBlocks.length
-      ? chatBlocks
-      : visibleBlocks;
+    return visibleBlocks.length === chatBlocks.length ? chatBlocks : visibleBlocks;
   }, [harness, isMonoChat, sourceBlocks]);
-  const editableUserBlockId = useMemo(
-    () => lastUserTurnBlock(blocks)?.id,
-    [blocks],
-  );
+  const editableUserBlockId = useMemo(() => lastUserTurnBlock(blocks)?.id, [blocks]);
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -389,16 +358,12 @@ function AgentTranscriptComponent({
   const pointerScrolling = useRef(false);
   const wheelHold = useRef(0);
   const prependHeight = useRef<number | null>(null);
-  const prependAnchor = useRef<{ element: HTMLElement; top: number } | null>(
-    null,
-  );
+  const prependAnchor = useRef<{ element: HTMLElement; top: number } | null>(null);
   const wasVisible = useRef(false);
   const [scrollerEl, setScrollerEl] = useState<HTMLDivElement | null>(null);
   const seenBlocks = useRef<Set<string> | null>(null);
   if (!seenBlocks.current) {
-    seenBlocks.current = new Set(
-      blocks.filter((block) => block.text).map((block) => block.id),
-    );
+    seenBlocks.current = new Set(blocks.filter((block) => block.text).map((block) => block.id));
   }
   useLayoutEffect(() => {
     for (const block of blocks) {
@@ -446,13 +411,10 @@ function AgentTranscriptComponent({
     seenUserId.current = lastUserId;
     if (lastUserId && !anchorTurn) setAnchorTurn(true);
   }
-  const currentModelName = harness
-    ? resolveModel(harness, model).name
-    : undefined;
+  const currentModelName = harness ? resolveModel(harness, model).name : undefined;
   const waitingForApproval = hasPendingApproval(blocks) || pendingQuestion;
   const preparingHandoff = blocks.some(
-    (block) =>
-      block.role === "handoff" && block.handoff?.status === "preparing",
+    (block) => block.role === "handoff" && block.handoff?.status === "preparing",
   );
 
   const historyTrimTimer = useRef(0);
@@ -490,11 +452,7 @@ function AgentTranscriptComponent({
       // queued event from a previous pin must not unpin (or re-pin) the view.
       // A taller viewport or shorter transcript can also clamp the previous
       // offset to the new bottom; that is a layout adjustment, not a scroll up.
-      stickToBottom.current = followsAfterScroll(
-        el,
-        lastScrollTop.current,
-        stickToBottom.current,
-      );
+      stickToBottom.current = followsAfterScroll(el, lastScrollTop.current, stickToBottom.current);
       lastScrollTop.current = el.scrollTop;
       distanceFromBottom.current = distance;
       if (stickToBottom.current && !wasFollowing) refreshChatMotion.current?.();
@@ -506,8 +464,7 @@ function AgentTranscriptComponent({
   const rememberScroll = useCallback((el: HTMLElement) => {
     scrollAdjustments.current = el.scrollTop;
     lastScrollTop.current = el.scrollTop;
-    distanceFromBottom.current =
-      el.scrollHeight - el.scrollTop - el.clientHeight;
+    distanceFromBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight;
   }, []);
 
   const pinTranscript = useCallback(
@@ -527,8 +484,7 @@ function AgentTranscriptComponent({
       syncPinned(el);
       // A gesture whose direction is not known yet may already be scrolling
       // off the main thread. Pinning now would snap it back to the end.
-      if (stickToBottom.current && performance.now() >= wheelHold.current)
-        pinTranscript(el);
+      if (stickToBottom.current && performance.now() >= wheelHold.current) pinTranscript(el);
     },
     [pinTranscript, syncPinned],
   );
@@ -549,8 +505,7 @@ function AgentTranscriptComponent({
       setScrollerEl(el);
       // The Mono already has overscroll-none. Prefer native scrolling where
       // supported so its first wheel event need not wait on a blocking listener.
-      const nativeOverscroll =
-        bottomAligned && CSS.supports?.("overscroll-behavior", "none");
+      const nativeOverscroll = bottomAligned && CSS.supports?.("overscroll-behavior", "none");
       lockOverscroll(nativeOverscroll ? null : el);
     },
     [bottomAligned, lockOverscroll],
@@ -573,8 +528,7 @@ function AgentTranscriptComponent({
   useEffect(() => {
     if (!visible || !scrollerEl) return;
     const onScroll = () => {
-      if (scrollerEl.isConnected && scrollerEl.clientHeight > 0)
-        syncPinned(scrollerEl);
+      if (scrollerEl.isConnected && scrollerEl.clientHeight > 0) syncPinned(scrollerEl);
     };
     let release: ReturnType<typeof setTimeout> | undefined;
     let heldScrollTop: number | undefined;
@@ -614,8 +568,7 @@ function AgentTranscriptComponent({
       if (event.target === scrollerEl) pauseFollowing();
     };
     const onPointerUp = () => {
-      if (pointerScrolling.current && scrollerEl.isConnected)
-        syncPinned(scrollerEl);
+      if (pointerScrolling.current && scrollerEl.isConnected) syncPinned(scrollerEl);
       pointerScrolling.current = false;
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -633,8 +586,7 @@ function AgentTranscriptComponent({
         !(event.key === " " && event.shiftKey)
       )
         return;
-      if (!innerScrollerTakes(scrollerEl, { target, deltaX: 0, deltaY: -1 }))
-        pauseFollowing();
+      if (!innerScrollerTakes(scrollerEl, { target, deltaX: 0, deltaY: -1 })) pauseFollowing();
     };
     let touchY: number | undefined;
     const onTouchStart = (event: TouchEvent) => {
@@ -702,9 +654,8 @@ function AgentTranscriptComponent({
   // The prompt this has already handled, so the effect running again for the
   // same one (StrictMode replays effects of a component it places) neither
   // replays the motion nor cuts it short. Undefined until the first run.
-  const introducedPrompt = useRef<{ id?: string; cancel?: () => void }>(
-    undefined,
-  );
+  const introducedPrompt = useRef<{ id?: string; cancel?: () => void }>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useLayoutEffect(() => {
     const previous = introducedPrompt.current;
     if (previous && previous.id === lastUserId) return;
@@ -724,10 +675,7 @@ function AgentTranscriptComponent({
       )
     )
       return;
-    introducedPrompt.current.cancel = riseIntoAnchor(
-      scroller.current,
-      lastUserId,
-    );
+    introducedPrompt.current.cancel = riseIntoAnchor(scroller.current, lastUserId);
     // Only a new prompt starts the motion; later renders must not replay it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastUserId]);
@@ -753,10 +701,7 @@ function AgentTranscriptComponent({
       // that reset as the reader scrolling up and lets go of the end.
       pinTranscript(el);
     } else if (restore) {
-      el.scrollTop = Math.max(
-        0,
-        el.scrollHeight - el.clientHeight - distanceFromBottom.current,
-      );
+      el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - distanceFromBottom.current);
       rememberScroll(el);
     }
     return stopSettling;
@@ -778,8 +723,7 @@ function AgentTranscriptComponent({
       if (!el.isConnected) return;
       syncTranscriptViewport(el);
       followTranscript(el);
-      if (bottomAligned && !stickToBottom.current)
-        setShowJump(!isNearBottom(el, 1));
+      if (bottomAligned && !stickToBottom.current) setShowJump(!isNearBottom(el, 1));
     };
     const observer = new ResizeObserver(onResize);
     observer.observe(inner);
@@ -793,13 +737,7 @@ function AgentTranscriptComponent({
   }, [bottomAligned, scrollerEl, followTranscript, setShowJump, visible]);
 
   useTurnScrollAnchor(scrollerEl, visible, stickToBottom, rememberScroll);
-  useReplyReflowAnchor(
-    scrollerEl,
-    visible,
-    stickToBottom,
-    rememberScroll,
-    scrollAdjustments,
-  );
+  useReplyReflowAnchor(scrollerEl, visible, stickToBottom, rememberScroll, scrollAdjustments);
 
   const [turnCache] = useState(() => new TranscriptTurnCache());
   const undeliveredMessageIds = useMemo(
@@ -809,8 +747,7 @@ function AgentTranscriptComponent({
   const turns = turnCache.group(blocks, managed, inlineWork);
   // A scheduled update can land while the chat's own turn is still running.
   const activeTurnIndex = turns.reduce(
-    (latest, turn, index) =>
-      turn[0].monoHabit || turn[0].role === "handoff" ? latest : index,
+    (latest, turn, index) => (turn[0].monoHabit || turn[0].role === "handoff" ? latest : index),
     -1,
   );
   const firstVisibleTurn = Math.max(0, turns.length - visibleTurnCount);
@@ -865,8 +802,7 @@ function AgentTranscriptComponent({
         syncTranscriptViewport(el);
         pinTranscript(el);
       } else {
-        el.scrollTop =
-          el.scrollHeight - el.clientHeight - distanceFromBottom.current;
+        el.scrollTop = el.scrollHeight - el.clientHeight - distanceFromBottom.current;
         rememberScroll(el);
       }
       return;
@@ -892,9 +828,7 @@ function AgentTranscriptComponent({
     if (!el || el.clientHeight === 0) return;
     if (visibleTurnCount >= Math.min(initialTurns, turns.length)) return;
     if (el.scrollHeight > el.clientHeight) return;
-    setVisibleTurnCount((count) =>
-      Math.min(initialTurns, count + FIRST_PAINT_TURNS),
-    );
+    setVisibleTurnCount((count) => Math.min(initialTurns, count + FIRST_PAINT_TURNS));
   }, [visibleTurnCount, turns.length, initialTurns]);
 
   useEffect(() => {
@@ -905,9 +839,7 @@ function AgentTranscriptComponent({
     const frame = requestAnimationFrame(() => {
       timer = window.setTimeout(() => {
         if (stickToBottom.current)
-          startTransition(() =>
-            setVisibleTurnCount((count) => Math.min(initialTurns, count + 1)),
-          );
+          startTransition(() => setVisibleTurnCount((count) => Math.min(initialTurns, count + 1)));
       }, 16);
     });
     return () => {
@@ -923,9 +855,7 @@ function AgentTranscriptComponent({
       prependAnchor.current = null;
       if (bottomAligned) {
         const viewportTop = el.getBoundingClientRect().top;
-        for (const turn of el.querySelectorAll<HTMLElement>(
-          ".transcript-turn",
-        )) {
+        for (const turn of el.querySelectorAll<HTMLElement>(".transcript-turn")) {
           const rect = turn.getBoundingClientRect();
           if (rect.bottom <= viewportTop) continue;
           // Content coordinates keep subsequent native scrolling independent
@@ -970,14 +900,7 @@ function AgentTranscriptComponent({
       loadEarlierPending.current = false;
       setLoadingEarlier(false);
     }
-  }, [
-    firstVisibleTurn,
-    hasEarlier,
-    onLoadEarlier,
-    pageSize,
-    prepareToPrepend,
-    turns.length,
-  ]);
+  }, [firstVisibleTurn, hasEarlier, onLoadEarlier, pageSize, prepareToPrepend, turns.length]);
 
   useEffect(() => {
     if (!loadEarlierOnScroll || !visible || !scrollerEl) return;
@@ -986,8 +909,7 @@ function AgentTranscriptComponent({
       const top = scrollerEl.scrollTop;
       const scrollingUp = top < previousTop;
       previousTop = top;
-      if (scrollingUp && top <= 160 && !stickToBottom.current)
-        void loadEarlier();
+      if (scrollingUp && top <= 160 && !stickToBottom.current) void loadEarlier();
     };
     // A short page may fit the viewport, so scrolling upward can reach the
     // boundary without changing scrollTop or firing a scroll event.
@@ -1005,9 +927,7 @@ function AgentTranscriptComponent({
   const revealBlock = useCallback(
     (blockId: string): boolean => {
       const all = turnsRef.current;
-      const index = all.findIndex((turn) =>
-        turn.some((block) => block.id === blockId),
-      );
+      const index = all.findIndex((turn) => turn.some((block) => block.id === blockId));
       if (index < 0) return false;
       const needed = all.length - index;
       if (needed > visibleTurnCountRef.current) {
@@ -1035,16 +955,12 @@ function AgentTranscriptComponent({
         setSearchQuery("");
         return true;
       }
-      const turn = turnsRef.current.find((item) =>
-        item.some((block) => block.id === blockId),
-      );
+      const turn = turnsRef.current.find((item) => item.some((block) => block.id === blockId));
       if (!turn || !revealBlock(blockId)) return false;
       const turnId = turn[0].id;
       // A result inside folded work needs its row rendered before measuring it.
       flushSync(() => {
-        setOpenWork((current) =>
-          current[turnId] ? current : { ...current, [turnId]: true },
-        );
+        setOpenWork((current) => (current[turnId] ? current : { ...current, [turnId]: true }));
         setSearchCurrent(blockId);
         setSearchQuery(query);
       });
@@ -1053,21 +969,15 @@ function AgentTranscriptComponent({
       el.dispatchEvent(new WheelEvent("wheel", { deltaY: -1 }));
       const align = () => {
         const target =
-          el.querySelector<HTMLElement>(
-            '[data-transcript-search-current="true"]',
-          ) ??
-          el.querySelector<HTMLElement>(
-            `[data-transcript-turn="${CSS.escape(turnId)}"]`,
-          );
+          el.querySelector<HTMLElement>('[data-transcript-search-current="true"]') ??
+          el.querySelector<HTMLElement>(`[data-transcript-turn="${CSS.escape(turnId)}"]`);
         if (!target) return;
         revealMeasuredTurn(target);
         const wordRect = query
           ? transcriptWordRanges(el, query).current?.getBoundingClientRect?.()
           : null;
         const targetTop =
-          wordRect && wordRect.height > 0
-            ? wordRect.top
-            : target.getBoundingClientRect().top;
+          wordRect && wordRect.height > 0 ? wordRect.top : target.getBoundingClientRect().top;
         const delta = targetTop - el.getBoundingClientRect().top - 42;
         if (Math.abs(delta) > 2) {
           el.scrollTop += delta;
@@ -1202,15 +1112,11 @@ function AgentTranscriptComponent({
           const habit = turn[0].monoHabit;
           // Older saved reports may have lost their habit tag. A Mono's
           // standalone reply still needs its identity and response actions.
-          const standaloneReply =
-            !userBlock && !!(agentName || habit) && turn.some(isProseBlock);
+          const standaloneReply = !userBlock && !!(agentName || habit) && turn.some(isProseBlock);
           const durationMs =
             runs.length > 1
               ? sumDurations(
-                  runs.map(
-                    (run) =>
-                      monoTurnUserBlock(run, messageDeliveries)?.durationMs,
-                  ),
+                  runs.map((run) => monoTurnUserBlock(run, messageDeliveries)?.durationMs),
                 )
               : userBlock?.durationMs;
           const settled = !(
@@ -1218,9 +1124,7 @@ function AgentTranscriptComponent({
             !standaloneReply &&
             firstVisibleTurn + turnIndex === activeTurnIndex
           );
-          const proposals = turn.filter(
-            (block) => block.orchestration || block.swarm,
-          );
+          const proposals = turn.filter((block) => block.orchestration || block.swarm);
           const artifacts = artifactCards(turn);
           // Proposals are turn results, like the changes card. Keep them out
           // of the live work and append them after all of the lead's output.
@@ -1247,9 +1151,7 @@ function AgentTranscriptComponent({
                 previousTurn[0].monoHabit?.at ??
                 previousTurn[0].startedAt);
           const stampAt =
-            daySeparators &&
-            startedAt != null &&
-            opensNewStretch(startedAt, previousAt)
+            daySeparators && startedAt != null && opensNewStretch(startedAt, previousAt)
               ? startedAt
               : undefined;
           // The agent starting its answer is the end of the work: fold the
@@ -1259,9 +1161,7 @@ function AgentTranscriptComponent({
             foldedAt >= 0 &&
             items
               .slice(foldedAt + 1)
-              .some(
-                (item) => item.type === "block" && isProseBlock(item.block),
-              );
+              .some((item) => item.type === "block" && isProseBlock(item.block));
           const workStillRunning = activityStillRunning(turn);
           // New turns carry immutable model provenance. Legacy turns do not,
           // so omit their model instead of rewriting history from the picker.
@@ -1291,9 +1191,7 @@ function AgentTranscriptComponent({
                   view={launchedSessions?.get(launch.sessionId)}
                   open={openSessionId === launch.sessionId}
                   onOpen={
-                    onOpenSession
-                      ? () => onOpenSession(turnId, turn, launch.sessionId)
-                      : undefined
+                    onOpenSession ? () => onOpenSession(turnId, turn, launch.sessionId) : undefined
                   }
                 />
               ))}
@@ -1302,9 +1200,7 @@ function AgentTranscriptComponent({
           const fold = inlineWork ? undefined : foldableWork(items);
           const folded = fold ? foldedBlocks(items, fold) : [];
           const summarizedWork = inlineWork
-            ? items.flatMap((item) =>
-                item.type === "block" ? [] : item.blocks,
-              )
+            ? items.flatMap((item) => (item.type === "block" ? [] : item.blocks))
             : folded;
           const workOpen = openWork[turnId] ?? false;
           // The fold line is the turn's status line from the first token to
@@ -1313,9 +1209,7 @@ function AgentTranscriptComponent({
           const live = visible && !settled && !preparingHandoff;
           // A Mono's turns are its own, whichever model ran them.
           const turnModelName =
-            agentName ??
-            turnModel?.name ??
-            (live ? currentModelName : undefined);
+            agentName ?? turnModel?.name ?? (live ? currentModelName : undefined);
           // The fold line speaks for the main agent only. A delegated run has
           // its own row, which says who is working and how it went, so saying
           // it again here would be two lines telling the same story.
@@ -1352,12 +1246,8 @@ function AgentTranscriptComponent({
           const reactedOnly =
             inlineWork &&
             !live &&
-            items.every(
-              (item) => item.type === "block" && item.block.role === "user",
-            ) &&
-            items.some(
-              (item) => item.type === "block" && !!item.block.monoReaction,
-            );
+            items.every((item) => item.type === "block" && item.block.role === "user") &&
+            items.some((item) => item.type === "block" && !!item.block.monoReaction);
           const showFoldLine =
             !reactedOnly &&
             (!!habit ||
@@ -1365,10 +1255,7 @@ function AgentTranscriptComponent({
               live ||
               durationMs != null ||
               (inlineWork
-                ? items.some(
-                    (item) =>
-                      item.type !== "block" || item.block.role !== "user",
-                  )
+                ? items.some((item) => item.type !== "block" || item.block.role !== "user")
                 : !!fold));
           // It sits where the work starts, from before there is any: the row
           // is there from the first token, so nothing shoves the answer down
@@ -1377,16 +1264,9 @@ function AgentTranscriptComponent({
             habit || standaloneReply
               ? 0
               : inlineWork
-                ? items.findIndex(
-                    (item) =>
-                      item.type !== "block" || item.block.role !== "user",
-                  )
+                ? items.findIndex((item) => item.type !== "block" || item.block.role !== "user")
                 : firstFoldableIndex(items);
-          const foldLineAt = fold
-            ? fold.start
-            : firstWork >= 0
-              ? firstWork
-              : items.length;
+          const foldLineAt = fold ? fold.start : firstWork >= 0 ? firstWork : items.length;
           const isCurrentItem = (item: TurnItem) =>
             item.type === "block"
               ? item.block.id === searchCurrent
@@ -1395,11 +1275,7 @@ function AgentTranscriptComponent({
           // turn's message stacks onto this one as if nothing came between.
           const stacksIntoNextTurn =
             reactedOnly &&
-            stacksAfterReaction(
-              turn,
-              turns[firstVisibleTurn + turnIndex + 1],
-              daySeparators,
-            );
+            stacksAfterReaction(turn, turns[firstVisibleTurn + turnIndex + 1], daySeparators);
           const stackedOnPreviousTurn =
             inlineWork &&
             !!previousTurn &&
@@ -1411,9 +1287,7 @@ function AgentTranscriptComponent({
               inlineWork &&
               item.type === "block" &&
               item.block.role === "user" &&
-              (next
-                ? next.type === "block" && next.block.role === "user"
-                : stacksIntoNextTurn)
+              (next ? next.type === "block" && next.block.role === "user" : stacksIntoNextTurn)
             );
           };
           const renderItem = (item: TurnItem, itemIndex: number) =>
@@ -1437,20 +1311,13 @@ function AgentTranscriptComponent({
                   onOpenDiff={onOpenDiff}
                 />
               ) : itemIndex === initialThinkingAt ? (
-                <InitialThinking
-                  key={item.blocks[0].id}
-                  live={visible && !settled}
-                />
+                <InitialThinking key={item.blocks[0].id} live={visible && !settled} />
               ) : (
                 <ActivityPhases
                   key={item.blocks[0].id}
                   blocks={item.blocks}
                   cwd={cwd}
-                  done={
-                    settled ||
-                    itemIndex < foldedAt ||
-                    (answering && !workStillRunning)
-                  }
+                  done={settled || itemIndex < foldedAt || (answering && !workStillRunning)}
                   onApproval={onApproval}
                   onOpenFile={onOpenFile}
                   onOpenDiff={onOpenDiff}
@@ -1525,12 +1392,8 @@ function AgentTranscriptComponent({
                 index: fold.start + offset,
               }))
             : [];
-          const foldSubagents = foldEntries.filter(
-            ({ entry }) => entry.type === "subagents",
-          );
-          const foldWork = foldEntries.filter(
-            ({ entry }) => entry.type !== "subagents",
-          );
+          const foldSubagents = foldEntries.filter(({ entry }) => entry.type === "subagents");
+          const foldWork = foldEntries.filter(({ entry }) => entry.type !== "subagents");
           const foldLineRow = (
             <TurnRow key="work-fold" folded={!showFoldLine}>
               {inlineWork ? (
@@ -1544,9 +1407,7 @@ function AgentTranscriptComponent({
                   live={live}
                   waitingForAnswers={!!pendingQuestion}
                   backgroundTasks={backgroundTasks}
-                  onShowWork={
-                    onShowWork ? () => onShowWork(turnId, turn) : undefined
-                  }
+                  onShowWork={onShowWork ? () => onShowWork(turnId, turn) : undefined}
                   workExpanded={activeWorkTurnId === turnId}
                   searchCurrent={
                     turn.some((block) => block.id === searchCurrent) &&
@@ -1554,9 +1415,7 @@ function AgentTranscriptComponent({
                       item.type === "block"
                         ? item.block.id === searchCurrent
                         : item.blocks.some(
-                            (block) =>
-                              block.id === searchCurrent &&
-                              needsApproval(block),
+                            (block) => block.id === searchCurrent && needsApproval(block),
                           ),
                     )
                   }
@@ -1594,14 +1453,9 @@ function AgentTranscriptComponent({
                 .flatMap((item, itemIndex) => {
                   // The header carries the process; only approvals need a row
                   // in the chat. The full turn remains in the activity sidebar.
-                  if (
-                    inlineWork &&
-                    item.type !== "block" &&
-                    !item.blocks.some(needsApproval)
-                  )
+                  if (inlineWork && item.type !== "block" && !item.blocks.some(needsApproval))
                     return itemIndex === foldLineAt ? [foldLineRow] : [];
-                  const inFold =
-                    !!fold && itemIndex >= fold.start && itemIndex <= fold.end;
+                  const inFold = !!fold && itemIndex >= fold.start && itemIndex <= fold.end;
                   if (inFold) {
                     if (itemIndex !== fold.start) return [];
                     return [
@@ -1612,19 +1466,14 @@ function AgentTranscriptComponent({
                             <div
                               key={turnItemKey(entry)}
                               data-transcript-search-item
-                              data-transcript-search-current={
-                                isCurrentItem(entry) || undefined
-                              }
+                              data-transcript-search-current={isCurrentItem(entry) || undefined}
                               className={`flow-root pb-1 last:pb-0 pl-5 zen-fold-rail ${
-                                offset === foldWork.length - 1
-                                  ? "zen-fold-tail"
-                                  : ""
+                                offset === foldWork.length - 1 ? "zen-fold-tail" : ""
                               }${
                                 // Prose the trail holds is the agent talking
                                 // while it works; the marker lets it read as
                                 // process, not result.
-                                entry.type === "block" &&
-                                isProseBlock(entry.block)
+                                entry.type === "block" && isProseBlock(entry.block)
                                   ? " zen-fold-prose"
                                   : ""
                               }`}
@@ -1642,9 +1491,7 @@ function AgentTranscriptComponent({
                         <div
                           key={turnItemKey(entry)}
                           data-transcript-search-item
-                          data-transcript-search-current={
-                            isCurrentItem(entry) || undefined
-                          }
+                          data-transcript-search-current={isCurrentItem(entry) || undefined}
                           className="flow-root pb-1"
                         >
                           {renderItem(entry, index)}
@@ -1656,9 +1503,7 @@ function AgentTranscriptComponent({
                     <div
                       key={turnItemKey(item)}
                       data-transcript-search-item
-                      data-transcript-search-current={
-                        isCurrentItem(item) || undefined
-                      }
+                      data-transcript-search-current={isCurrentItem(item) || undefined}
                       className={`flow-root ${isCompactFollowUp(item, itemIndex) ? "pb-0" : "pb-1"}`}
                     >
                       {renderItem(item, itemIndex)}
@@ -1674,13 +1519,7 @@ function AgentTranscriptComponent({
                     (settled ||
                       itemIndex < items.length - 1 ||
                       (item.type === "block" && !item.block.streaming))
-                      ? [
-                          renderLaunches(
-                            launches,
-                            `launches-${turnItemKey(item)}`,
-                            "pb-3",
-                          ),
-                        ]
+                      ? [renderLaunches(launches, `launches-${turnItemKey(item)}`, "pb-3")]
                       : [];
                   if (itemIndex !== foldLineAt) return [row, ...cards];
                   return [foldLineRow, row, ...cards];
@@ -1688,16 +1527,9 @@ function AgentTranscriptComponent({
                 .concat(foldLineAt >= items.length ? [foldLineRow] : [])}
               {settled &&
                 proposals
-                  .filter(
-                    (block) =>
-                      (block.orchestration ?? block.swarm)?.status !== "planning",
-                  )
+                  .filter((block) => (block.orchestration ?? block.swarm)?.status !== "planning")
                   .map((block) => (
-                    <div
-                      key={block.id}
-                      className="px-4 pt-1 pb-2"
-                      data-orchestration-result
-                    >
+                    <div key={block.id} className="px-4 pt-1 pb-2" data-orchestration-result>
                       {block.swarm ? (
                         <SwarmCard block={block} busy={!!busy} />
                       ) : (
@@ -1714,34 +1546,21 @@ function AgentTranscriptComponent({
                   )
                 : null}
               {settled && artifacts.length > 0 ? (
-                <div
-                  data-artifact-results
-                  className="flex flex-col gap-2 px-4 pt-1 pb-3"
-                >
+                <div data-artifact-results className="flex flex-col gap-2 px-4 pt-1 pb-3">
                   {artifacts.map((card) => (
-                    <ArtifactCard
-                      key={card.id}
-                      card={card}
-                      onOpen={onOpenArtifact}
-                    />
+                    <ArtifactCard key={card.id} card={card} onOpen={onOpenArtifact} />
                   ))}
                 </div>
               ) : null}
               {/* The accessory keeps the pane's props, which go stale once parked. */}
-              {isLastTurn && latestTurnAccessory && !parked
-                ? latestTurnAccessory
-                : null}
+              {isLastTurn && latestTurnAccessory && !parked ? latestTurnAccessory : null}
               {settled &&
               !reactedOnly &&
-              (durationMs != null ||
-                standaloneReply ||
-                (inlineWork && firstWork >= 0)) ? (
+              (durationMs != null || standaloneReply || (inlineWork && firstWork >= 0)) ? (
                 <TurnDuration
                   revealOnHover={inlineWork}
                   elapsedMs={durationMs ?? null}
-                  label={
-                    standaloneReply ? (agentName ?? habit?.name) : undefined
-                  }
+                  label={standaloneReply ? (agentName ?? habit?.name) : undefined}
                   metrics={hideTurnMetrics ? undefined : userBlock?.turnMetrics}
                   labelHidden={showFoldLine}
                   modelName={turnModelName}
@@ -1755,29 +1574,19 @@ function AgentTranscriptComponent({
                   }
                   copyText={turnCopyText(
                     inlineWork
-                      ? items.flatMap((item) =>
-                          item.type === "block" ? [item.block] : [],
-                        )
+                      ? items.flatMap((item) => (item.type === "block" ? [item.block] : []))
                       : turn,
                   )}
                   onSaveNote={onSaveNote}
-                  onShowWork={
-                    inlineWork && onShowWork
-                      ? () => onShowWork(turnId, turn)
-                      : undefined
-                  }
+                  onShowWork={inlineWork && onShowWork ? () => onShowWork(turnId, turn) : undefined}
                   workExpanded={activeWorkTurnId === turnId}
                   harness={turnHarness}
                   fromHarness={turnHarness}
                   fromModel={turnModel?.id}
                   onSecondOpinion={
-                    onSecondOpinion
-                      ? (target) => onSecondOpinion(target, turn)
-                      : undefined
+                    onSecondOpinion ? (target) => onSecondOpinion(target, turn) : undefined
                   }
-                  onHandoff={
-                    onHandoff ? (target) => onHandoff(target, turn) : undefined
-                  }
+                  onHandoff={onHandoff ? (target) => onHandoff(target, turn) : undefined}
                 />
               ) : null}
             </HistoryTurn>
@@ -1807,10 +1616,7 @@ function TranscriptContent({
   if (!bottomAligned) {
     return (
       <div className="mx-auto w-full min-w-0 max-w-4xl overflow-clip">
-        <div
-          data-transcript-content
-          className="flex min-w-0 flex-col gap-1 pb-8"
-        >
+        <div data-transcript-content className="flex min-w-0 flex-col gap-1 pb-8">
           {children}
         </div>
       </div>
@@ -1818,10 +1624,7 @@ function TranscriptContent({
   }
   return (
     <div className="mx-auto flex min-h-full w-full min-w-0 max-w-4xl flex-col justify-end overflow-clip pb-8">
-      <div
-        data-transcript-content
-        className="flex min-w-0 shrink-0 flex-col gap-1"
-      >
+      <div data-transcript-content className="flex min-w-0 shrink-0 flex-col gap-1">
         {children}
       </div>
     </div>
@@ -1842,11 +1645,7 @@ export const AgentTranscript = memo(
     );
   },
   (previous, next) => {
-    if (
-      previous.visible === false &&
-      next.visible === false &&
-      previous.parked === next.parked
-    )
+    if (previous.visible === false && next.visible === false && previous.parked === next.parked)
       return true;
     const keys = Object.keys(next) as (keyof Props)[];
     return (
@@ -1871,9 +1670,7 @@ export function dayStamp(at: number, now = Date.now()): [string, string] {
             weekday: "short",
             month: "short",
             day: "numeric",
-            ...(date.getFullYear() === today.getFullYear()
-              ? {}
-              : { year: "numeric" }),
+            ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }),
           }).format(at);
   return [day, formatClockTime(at)];
 }
@@ -1881,6 +1678,7 @@ export function dayStamp(at: number, now = Date.now()): [string, string] {
 function DaySeparator({ at }: { at: number }) {
   const [day, time] = dayStamp(at);
   return (
+    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
     <div
       role="separator"
       aria-label={`${day} ${time}`}
@@ -1896,13 +1694,7 @@ function DaySeparator({ at }: { at: number }) {
 }
 
 /** Placeholder for private reasoning before the first assistant text arrives. */
-function InitialThinking({
-  live,
-  embedded = false,
-}: {
-  live: boolean;
-  embedded?: boolean;
-}) {
+function InitialThinking({ live, embedded = false }: { live: boolean; embedded?: boolean }) {
   const t = useT();
   return (
     <div
@@ -2011,15 +1803,10 @@ function TurnDuration({
   revealOnHover?: boolean;
 }) {
   const t = useT();
-  const label =
-    completionLabel ?? formatWorkingDuration(elapsedMs, modelName, true, t);
-  const dot = (
-    <span
-      aria-hidden
-      className="size-[3px] shrink-0 rounded-full bg-content/25"
-    />
-  );
+  const label = completionLabel ?? formatWorkingDuration(elapsedMs, modelName, true, t);
+  const dot = <span aria-hidden className="size-[3px] shrink-0 rounded-full bg-content/25" />;
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <div
       data-turn-actions
       aria-label={label}
@@ -2029,9 +1816,7 @@ function TurnDuration({
         {output ? (
           <>
             <CopyTurnButton text={output} />
-            {onSaveNote ? (
-              <SaveNoteButton text={output} onSave={onSaveNote} />
-            ) : null}
+            {onSaveNote ? <SaveNoteButton text={output} onSave={onSaveNote} /> : null}
           </>
         ) : (
           <Check className="size-3.5" strokeWidth={1.75} />
@@ -2056,9 +1841,7 @@ function TurnDuration({
             <ListBullet className="size-3.5" strokeWidth={1.75} />
           </button>
         ) : null}
-        {fromHarness && onHandoff ? (
-          <HandoffButton from={fromHarness} onPick={onHandoff} />
-        ) : null}
+        {fromHarness && onHandoff ? <HandoffButton from={fromHarness} onPick={onHandoff} /> : null}
         {fromHarness && onSecondOpinion ? (
           <SecondOpinionButton
             from={fromHarness}
@@ -2074,9 +1857,7 @@ function TurnDuration({
         <span className="flex min-w-0 items-center gap-2.5">
           {dot}
           <span className="flex min-w-0 items-center gap-1.5">
-            {harness ? (
-              <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
-            ) : null}
+            {harness ? <HarnessIcon harness={harness} className="size-3.5 shrink-0" /> : null}
             <span className="min-w-0 truncate" title={label}>
               {label}
             </span>
@@ -2086,9 +1867,7 @@ function TurnDuration({
       {completedAt != null ? (
         <span className="flex shrink-0 items-center gap-2.5">
           {dot}
-          <span className="shrink-0 text-content/35">
-            {formatClockTime(completedAt)}
-          </span>
+          <span className="shrink-0 text-content/35">{formatClockTime(completedAt)}</span>
         </span>
       ) : null}
     </div>
@@ -2148,6 +1927,7 @@ function TurnMetricsBadge({
   const label = [headline, detail].filter(Boolean).join(". ");
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       ref={root}
       className="relative shrink-0 ml-[3px]"
@@ -2158,6 +1938,7 @@ function TurnMetricsBadge({
     >
       <span
         role="img"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: baseline: pre-existing violation before Biome adoption
         tabIndex={0}
         aria-label={t("sessions.agentTranscript.turnMetricsLabel", { label })}
         title={t("sessions.agentTranscript.turnMetrics")}
@@ -2173,11 +1954,7 @@ function TurnMetricsBadge({
           className="pointer-events-none w-max px-2.5 py-1.5"
         >
           <div className="text-[12px] leading-4 text-content">{headline}</div>
-          {detail ? (
-            <div className="text-[11px] leading-4 text-content/50">
-              {detail}
-            </div>
-          ) : null}
+          {detail ? <div className="text-[11px] leading-4 text-content/50">{detail}</div> : null}
         </Popover>
       ) : null}
     </div>
@@ -2238,16 +2015,8 @@ function CopyTurnButton({
       <button
         type="button"
         disabled={pending}
-        title={
-          copied
-            ? t("sessions.agentTranscript.copied")
-            : copyLabel
-        }
-        aria-label={
-          copied
-            ? t("sessions.agentTranscript.copied")
-            : copyLabel
-        }
+        title={copied ? t("sessions.agentTranscript.copied") : copyLabel}
+        aria-label={copied ? t("sessions.agentTranscript.copied") : copyLabel}
         className="-ml-1 rounded-md p-1 text-content/40 hover:bg-content/8 hover:text-content/70"
         onClick={(event) => {
           event.stopPropagation();
@@ -2495,10 +2264,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
     if (!block.taskList?.items.length) return null;
     return (
       <div className={embedded ? "py-1" : "px-4 py-1"}>
-        <TaskListPreview
-          items={block.taskList.items}
-          explanation={block.taskList.explanation}
-        />
+        <TaskListPreview items={block.taskList.items} explanation={block.taskList.explanation} />
       </div>
     );
   }
@@ -2524,9 +2290,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
           model={planModel}
           modelSettings={planModelSettings}
           onOpen={onOpenPlan ? () => onOpenPlan(block.id) : undefined}
-          onBuild={
-            onBuildPlan ? (target) => onBuildPlan(block.id, target) : undefined
-          }
+          onBuild={onBuildPlan ? (target) => onBuildPlan(block.id, target) : undefined}
         />
       </div>
     );
@@ -2555,9 +2319,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
     }
     return (
       <div className={`${embedded ? "" : "px-4"} py-2 text-content/50`}>
-        <pre className="min-w-0 whitespace-pre-wrap break-words">
-          {block.text}
-        </pre>
+        <pre className="min-w-0 whitespace-pre-wrap break-words">{block.text}</pre>
       </div>
     );
   }
@@ -2650,9 +2412,7 @@ function UserMessageBlock({
       ? ""
       : visibleUserPrompt(natsu ? operatorUserPrompt(block) : block.text);
   const messageLink = text ? parseUserMessageLink(text) : null;
-  const displayText = messageLink
-    ? `${messageLink.beforeText}${messageLink.afterText}`
-    : text;
+  const displayText = messageLink ? `${messageLink.beforeText}${messageLink.afterText}` : text;
   const chat = layout === "chat";
   const messageAt = block.sentAt ?? block.startedAt;
   const chatSpacing = compactFollowUp
@@ -2680,12 +2440,7 @@ function UserMessageBlock({
     !block.ciContext;
   // Images sent on their own need no bubble beneath them.
   const bubbleEmpty =
-    photos.length > 0 &&
-    !text &&
-    !bubbleAttachments?.length &&
-    !card &&
-    !note &&
-    !block.ciContext;
+    photos.length > 0 && !text && !bubbleAttachments?.length && !card && !note && !block.ciContext;
 
   // Only the chat layout rounds a single line; the document layout always uses
   // the square corners, so it never needs the measurement at all.
@@ -2711,8 +2466,7 @@ function UserMessageBlock({
       // skipped historical turn. Leave it skipped until it comes into view.
       if (
         !el.isConnected ||
-        (el.checkVisibility &&
-          !el.checkVisibility({ contentVisibilityAuto: true }))
+        (el.checkVisibility && !el.checkVisibility({ contentVisibilityAuto: true }))
       )
         return;
       if (!expanded) {
@@ -2730,9 +2484,7 @@ function UserMessageBlock({
       if (!lineHeight) {
         lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
       }
-      setSingleLine(
-        Number.isFinite(lineHeight) && el.scrollHeight <= lineHeight + 1,
-      );
+      setSingleLine(Number.isFinite(lineHeight) && el.scrollHeight <= lineHeight + 1);
     };
 
     const turn = el.closest(".transcript-turn");
@@ -2778,14 +2530,7 @@ function UserMessageBlock({
     ) : null;
   // In a Mono's chat a few emoji stand alone, like a reaction: no bubble,
   // time or actions.
-  if (
-    bubbleTail &&
-    chat &&
-    textOnly &&
-    !natsu &&
-    !messageLink &&
-    isEmojiOnlyMessage(displayText)
-  ) {
+  if (bubbleTail && chat && textOnly && !natsu && !messageLink && isEmojiOnlyMessage(displayText)) {
     return (
       <div
         data-prompt-anchor={block.id}
@@ -2818,9 +2563,7 @@ function UserMessageBlock({
       data-message-stack={compactFollowUp ? "true" : undefined}
       data-editing-last-turn={editing ? "true" : undefined}
       className={`user-message-row group/usermsg overflow-visible ${
-        chat
-          ? `flex flex-col items-end pr-4 pl-14 ${chatSpacing}`
-          : "p-1.5 pb-4"
+        chat ? `flex flex-col items-end pr-4 pl-14 ${chatSpacing}` : "p-1.5 pb-4"
       }`}
     >
       <div
@@ -2831,9 +2574,7 @@ function UserMessageBlock({
           data-chat-message={photos.length ? block.id : undefined}
           data-chat-message-role={photos.length ? "user" : undefined}
           className={
-            photos.length
-              ? "flex min-w-0 max-w-full flex-col items-end gap-1"
-              : "contents"
+            photos.length ? "flex min-w-0 max-w-full flex-col items-end gap-1" : "contents"
           }
         >
           {photos.length ? (
@@ -2861,9 +2602,7 @@ function UserMessageBlock({
               style={{ zIndex: stickyIndex }}
             >
               {bubbleAttachments?.length ? (
-                <div
-                  className={`flex flex-wrap gap-1.5 ${text || card || note ? "mb-2" : ""}`}
-                >
+                <div className={`flex flex-wrap gap-1.5 ${text || card || note ? "mb-2" : ""}`}>
                   {bubbleAttachments.map((file) => (
                     <AttachmentChip key={file.id} attachment={file} />
                   ))}
@@ -2915,6 +2654,7 @@ function UserMessageBlock({
                 </button>
               ) : null}
               {block.ciContext ? (
+                // biome-ignore lint/a11y/useKeyWithClickEvents: baseline: pre-existing violation before Biome adoption
                 <details
                   className="group/ci mt-2 min-w-0 border-t border-content/10 pt-2"
                   onClick={(event) => event.stopPropagation()}
@@ -2962,20 +2702,11 @@ function UserMessageBlock({
                 </div>
               ) : null}
               {natsu ? (
-                <NatsuSparkles
-                  blockId={block.id}
-                  startedAt={block.startedAt}
-                />
+                <NatsuSparkles blockId={block.id} startedAt={block.startedAt} />
               ) : block.intent === "plan" ? (
-                <PlanStepsBurst
-                  blockId={block.id}
-                  startedAt={block.startedAt}
-                />
+                <PlanStepsBurst blockId={block.id} startedAt={block.startedAt} />
               ) : block.intent === "orchestrate" ? (
-                <OrchestratorConstellation
-                  blockId={block.id}
-                  startedAt={block.startedAt}
-                />
+                <OrchestratorConstellation blockId={block.id} startedAt={block.startedAt} />
               ) : block.intent === "swarm" ? (
                 <SwarmComb blockId={block.id} startedAt={block.startedAt} />
               ) : null}
@@ -2989,8 +2720,7 @@ function UserMessageBlock({
           )}
         </div>
         {deliveryControl}
-        {!compactFollowUp &&
-        (text || block.attachments?.length || messageAt != null || onEdit) ? (
+        {!compactFollowUp && (text || block.attachments?.length || messageAt != null || onEdit) ? (
           <div className="user-message-actions flex items-center gap-1 px-3 pt-1">
             {text || block.attachments?.length ? (
               <CopyTurnButton
@@ -2999,12 +2729,8 @@ function UserMessageBlock({
                 label={t("sessions.agentTranscript.copyMessage")}
               />
             ) : null}
-            {onEdit ? (
-              <EditLastTurnButton onEdit={onEdit} editing={editing} />
-            ) : null}
-            {text && onSaveNote ? (
-              <SaveNoteButton text={text} onSave={onSaveNote} />
-            ) : null}
+            {onEdit ? <EditLastTurnButton onEdit={onEdit} editing={editing} /> : null}
+            {text && onSaveNote ? <SaveNoteButton text={text} onSave={onSaveNote} /> : null}
             {messageAt != null ? (
               <time
                 dateTime={new Date(messageAt).toISOString()}
@@ -3033,9 +2759,9 @@ function TurnRow({
   folded: boolean;
   children: ReactNode | (() => ReactNode);
 }) {
-  const [foldState, setFoldState] = useState<
-    "open" | "opening" | "closing" | "closed"
-  >(folded ? "closed" : "open");
+  const [foldState, setFoldState] = useState<"open" | "opening" | "closing" | "closed">(
+    folded ? "closed" : "open",
+  );
   // A fold that changes as the tab hides or comes back jumps to where it is
   // going: nobody watched the change, and opening one on return would push
   // the whole reply below it down the screen.
@@ -3080,9 +2806,7 @@ function TurnRow({
       {/* Keep padding off the Grid item itself. Otherwise its 4px bottom
        * padding survives a 0fr track and every folded row leaves a gap. */}
       <div>
-        <div className="pb-1">
-          {typeof children === "function" ? children() : children}
-        </div>
+        <div className="pb-1">{typeof children === "function" ? children() : children}</div>
       </div>
     </div>
   );
@@ -3124,10 +2848,7 @@ function WorkFoldLine({
       {open ? (
         // Open, the chevron stays put: it is the way back, and hunting for it
         // under the cursor is no way to close what you opened.
-        <ChevronRight
-          className="size-3.5 rotate-90 text-content/45"
-          strokeWidth={1.75}
-        />
+        <ChevronRight className="size-3.5 rotate-90 text-content/45" strokeWidth={1.75} />
       ) : (
         <>
           {agentMascot ? (
@@ -3143,10 +2864,7 @@ function WorkFoldLine({
               className={`size-3.5 shrink-0 ${expandable ? "group-hover:opacity-0" : ""}`}
             />
           ) : (
-            <ActivityPhaseIcon
-              kind={kind}
-              className={expandable ? "group-hover:opacity-0" : ""}
-            />
+            <ActivityPhaseIcon kind={kind} className={expandable ? "group-hover:opacity-0" : ""} />
           )}
           {expandable ? (
             <ChevronRight
@@ -3200,9 +2918,7 @@ function WorkFoldLine({
       type="button"
       aria-expanded={open}
       aria-label={
-        open
-          ? t("sessions.agentTranscript.hideTheWork")
-          : t("sessions.agentTranscript.showTheWork")
+        open ? t("sessions.agentTranscript.hideTheWork") : t("sessions.agentTranscript.showTheWork")
       }
       aria-live={live ? "polite" : undefined}
       onClick={onToggle}
@@ -3312,8 +3028,7 @@ function useTurnScrollAnchor(
       for (const turn of inner.children) {
         const entry = byTurn.get(turn);
         if (!entry) continue;
-        const height =
-          entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+        const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
         const previous = heights.get(entry.target);
         heights.set(entry.target, height);
         if (previous === undefined || stickToBottom.current) continue;
@@ -3331,8 +3046,7 @@ function useTurnScrollAnchor(
     let observed = new WeakSet<Element>();
     const observeTurns = () => {
       for (const turn of inner.children) {
-        if (observed.has(turn) || !turn.classList.contains("transcript-turn"))
-          continue;
+        if (observed.has(turn) || !turn.classList.contains("transcript-turn")) continue;
         observed.add(turn);
         resize.observe(turn);
       }
@@ -3360,22 +3074,14 @@ function useTurnScrollAnchor(
  * before paint so the window follows without a visible hitch; only a real
  * wheel away from the bottom pauses that.
  */
-function useLivePhaseScroll(
-  el: HTMLDivElement | null,
-  enabled: boolean,
-  steps: Block[],
-) {
+function useLivePhaseScroll(el: HTMLDivElement | null, enabled: boolean, steps: Block[]) {
   const stickToBottom = useRef(true);
   const lastScrollTop = useRef(0);
   const wasEnabled = useRef(false);
 
   const pin = useCallback(() => {
     if (!el) return;
-    stickToBottom.current = followsAfterScroll(
-      el,
-      lastScrollTop.current,
-      stickToBottom.current,
-    );
+    stickToBottom.current = followsAfterScroll(el, lastScrollTop.current, stickToBottom.current);
     if (stickToBottom.current) el.scrollTop = el.scrollHeight;
     lastScrollTop.current = el.scrollTop;
     markScrollEdges(el);
@@ -3398,11 +3104,7 @@ function useLivePhaseScroll(
     if (!el || !enabled) return;
 
     const onScroll = () => {
-      stickToBottom.current = followsAfterScroll(
-        el,
-        lastScrollTop.current,
-        stickToBottom.current,
-      );
+      stickToBottom.current = followsAfterScroll(el, lastScrollTop.current, stickToBottom.current);
       lastScrollTop.current = el.scrollTop;
       markScrollEdges(el);
     };
@@ -3466,10 +3168,7 @@ function MonoTurnHeader({
     () => blocks.filter((block) => !block.internal && !block.draft),
     [blocks],
   );
-  let status = useMemo(
-    () => monoWorkStatus(activity, active, t),
-    [activity, active, t],
-  );
+  let status = useMemo(() => monoWorkStatus(activity, active, t), [activity, active, t]);
   if (active && waitingForAnswers && !activity.some(needsApproval)) {
     status = {
       ...status,
@@ -3500,9 +3199,7 @@ function MonoTurnHeader({
   ) : (
     <ActivityPhaseIcon kind={status.kind} />
   );
-  const ticker = (
-    <MonoWorkTicker status={{ ...status, active: live }} showIcon={false} />
-  );
+  const ticker = <MonoWorkTicker status={{ ...status, active: live }} showIcon={false} />;
   return (
     <div
       data-mono-work
@@ -3520,9 +3217,7 @@ function MonoTurnHeader({
                 <MonoSignaturePill>
                   {mark}
                   {name ? (
-                    <span className="min-w-0 truncate font-medium text-content/80">
-                      {name}
-                    </span>
+                    <span className="min-w-0 truncate font-medium text-content/80">{name}</span>
                   ) : null}
                 </MonoSignaturePill>
               </span>
@@ -3627,11 +3322,7 @@ export function MonoActivityTrail({
       !block.draft &&
       block.role !== "user" &&
       block.role !== "handoff" &&
-      (block.text.trim() ||
-        block.tool ||
-        block.image ||
-        block.taskList ||
-        block.plan),
+      (block.text.trim() || block.tool || block.image || block.taskList || block.plan),
   );
   // What it said reads as text; the work between hangs on a short timeline.
   const segments: { prose: boolean; blocks: Block[] }[] = [];
@@ -3664,10 +3355,7 @@ export function MonoActivityTrail({
             </li>
           );
         return (
-          <li
-            key={first.id}
-            className="mono-activity-steps flex min-w-0 flex-col px-1"
-          >
+          <li key={first.id} className="mono-activity-steps flex min-w-0 flex-col px-1">
             {segment.blocks.map((block, step) => (
               <div
                 key={block.id}
@@ -3687,9 +3375,7 @@ export function MonoActivityTrail({
                   aria-hidden="true"
                   className="absolute left-0 top-[10px] size-1.5 rounded-full bg-content/25"
                 />
-                {block.role === "plan" ||
-                block.role === "tasks" ||
-                block.role === "image" ? (
+                {block.role === "plan" || block.role === "tasks" || block.role === "image" ? (
                   <TranscriptBlock
                     block={block}
                     layout="full"
@@ -3753,9 +3439,7 @@ function ActivityPhaseGroup({
   const wasVisible = useRef(visible);
   const returnedAt = useRef(-Infinity);
   const returning =
-    !visible ||
-    !wasVisible.current ||
-    performance.now() - returnedAt.current < STEP_CATCH_UP_MS;
+    !visible || !wasVisible.current || performance.now() - returnedAt.current < STEP_CATCH_UP_MS;
   useLayoutEffect(() => {
     if (visible && !wasVisible.current) returnedAt.current = performance.now();
     wasVisible.current = visible;
@@ -3786,9 +3470,7 @@ function ActivityPhaseGroup({
   if (!phase.headline && phase.steps.length === 1) {
     return (
       <div className="flex min-w-0 items-start gap-1.5">
-        {natsuPhase ? null : (
-          <ActivityPhaseIcon kind={phase.kind} className="mt-[7px]" />
-        )}
+        {natsuPhase ? null : <ActivityPhaseIcon kind={phase.kind} className="mt-[7px]" />}
         <div className="min-w-0 flex-1">
           <ActivityRow
             block={phase.steps[0]}
@@ -3846,10 +3528,7 @@ function ActivityPhaseGroup({
           {natsuPhase ? (
             <NatsuMark className="size-3.5 group-hover:opacity-0" />
           ) : (
-            <ActivityPhaseIcon
-              kind={phase.kind}
-              className="group-hover:opacity-0"
-            />
+            <ActivityPhaseIcon kind={phase.kind} className="group-hover:opacity-0" />
           )}
           <ChevronRight
             className={`absolute size-3.5 text-content/45 opacity-0 transition-transform duration-200 group-hover:opacity-100 ${
@@ -3862,19 +3541,12 @@ function ActivityPhaseGroup({
       </button>
       <div className="zen-phase-body" data-open={open}>
         {open ? (
-          <div
-            ref={setLiveScroller}
-            className={active || !open ? "zen-phase-live" : undefined}
-          >
+          <div ref={setLiveScroller} className={active || !open ? "zen-phase-live" : undefined}>
             <div className="flex min-w-0 flex-col">
               {headline ? (
                 <div className="zen-phase-step py-1">
                   <AgentMarkdown
-                    className={
-                      headline.role === "reasoning"
-                        ? "agent-reasoning"
-                        : undefined
-                    }
+                    className={headline.role === "reasoning" ? "agent-reasoning" : undefined}
                     text={headline.text}
                     cwd={cwd}
                     onOpenFile={onOpenFile}
@@ -3882,8 +3554,7 @@ function ActivityPhaseGroup({
                 </div>
               ) : null}
               {phase.steps.map((block) => {
-                const arriving =
-                  active && !returning && !settled.current?.has(block.id);
+                const arriving = active && !returning && !settled.current?.has(block.id);
                 return (
                   <PhaseStep
                     key={block.id}
@@ -3926,12 +3597,8 @@ function useStepQueue() {
       const now = performance.now();
       const start = Math.max(now, queue.current.next);
       const wait = start - now;
-      const backlog =
-        (STEP_QUEUE_MS - wait) / (STEP_QUEUE_MS - STEP_QUEUE_CALM_MS);
-      const pace = Math.max(
-        STEP_ENTRANCE_MIN_MS,
-        STEP_ENTRANCE_MS * Math.min(1, backlog),
-      );
+      const backlog = (STEP_QUEUE_MS - wait) / (STEP_QUEUE_MS - STEP_QUEUE_CALM_MS);
+      const pace = Math.max(STEP_ENTRANCE_MIN_MS, STEP_ENTRANCE_MS * Math.min(1, backlog));
       queue.current.next = start + pace;
       turn = { wait, pace };
       turns.set(id, turn);
@@ -3979,11 +3646,7 @@ function PhaseStep({
   return (
     <div
       className="zen-phase-step"
-      style={
-        turn
-          ? ({ "--step-ms": `${Math.round(turn.pace)}ms` } as CSSProperties)
-          : undefined
-      }
+      style={turn ? ({ "--step-ms": `${Math.round(turn.pace)}ms` } as CSSProperties) : undefined}
       data-live={live || undefined}
       data-waiting={stage === "waiting" || undefined}
       data-entering={stage === "entering" || undefined}
@@ -4124,18 +3787,13 @@ function SubagentPanel({
   const label = (
     <span className="flex min-w-0 flex-1 items-baseline gap-2">
       {active ? (
-        <Shimmer
-          className="min-w-0 flex-1 truncate font-sans text-sm"
-          duration={1.6}
-        >
+        <Shimmer className="min-w-0 flex-1 truncate font-sans text-sm" duration={1.6}>
           {name}
         </Shimmer>
       ) : (
         <span
           className={`min-w-0 flex-1 truncate font-sans text-sm transition-colors duration-200 ${
-            state === "rejected"
-              ? "text-red-400"
-              : "text-content/75 group-hover:text-content"
+            state === "rejected" ? "text-red-400" : "text-content/75 group-hover:text-content"
           }`}
         >
           {name}
@@ -4144,10 +3802,7 @@ function SubagentPanel({
       {model || status ? (
         <span className="flex min-w-0 max-w-[55%] shrink-0 items-baseline gap-2 font-sans text-[12px] text-content/40">
           {model ? (
-            <span
-              className="truncate"
-              title={t("sessions.agentTranscript.modelTitle", { model })}
-            >
+            <span className="truncate" title={t("sessions.agentTranscript.modelTitle", { model })}>
               {model}
             </span>
           ) : null}
@@ -4161,6 +3816,7 @@ function SubagentPanel({
   // still holds its place, so the chevron arriving does not move anything.
   if (steps.length === 0 && !report && !output.omitted) {
     return (
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
       <div
         aria-label={t("wiring.agentTranscript.subagent", { name })}
         title={brief}
@@ -4224,11 +3880,7 @@ function SubagentPanel({
                     {report}
                   </pre>
                 ) : (
-                  <AgentMarkdown
-                    text={report}
-                    cwd={cwd}
-                    onOpenFile={onOpenFile}
-                  />
+                  <AgentMarkdown text={report} cwd={cwd} onOpenFile={onOpenFile} />
                 )}
               </div>
             ) : null}
@@ -4314,9 +3966,7 @@ function subagentStatusLine(block: Block, steps: AgentStep[]): string {
   const count = tools === 1 ? "1 step" : `${tools} steps`;
   // A step that failed inside a run that went on to finish still has to say so
   // here, or the row reads clean until someone opens the trail.
-  const failed = steps.filter(
-    (step) => step.kind === "tool" && isFailedStatus(step.status),
-  ).length;
+  const failed = steps.filter((step) => step.kind === "tool" && isFailedStatus(step.status)).length;
   if (!failed) return count;
   return `${count}, ${failed === 1 ? "1 failed" : `${failed} failed`}`;
 }
@@ -4369,15 +4019,7 @@ function ActivityRow({
   onOpenDiff?: (path: string) => void;
 }) {
   if (isThinkingBlock(block)) {
-    return (
-      <ActivityThinkingRow
-        block={block}
-        cwd={cwd}
-        expandable
-        bare
-        onOpenFile={onOpenFile}
-      />
-    );
+    return <ActivityThinkingRow block={block} cwd={cwd} expandable bare onOpenFile={onOpenFile} />;
   }
   if (block.interjection) {
     return <ActivityInterjectionRow block={block} />;
@@ -4386,15 +4028,7 @@ function ActivityRow({
     return <ActivityStatusRow block={block} />;
   }
   if (isProseBlock(block)) {
-    return (
-      <ActivityNoteRow
-        block={block}
-        cwd={cwd}
-        bare
-        expandable
-        onOpenFile={onOpenFile}
-      />
-    );
+    return <ActivityNoteRow block={block} cwd={cwd} bare expandable onOpenFile={onOpenFile} />;
   }
   // Only a settled turn routes a delegated run here; live turns pin the row
   // outside the trail. Either way it is the same row, so it still opens onto
@@ -4453,10 +4087,7 @@ function ActivityInterjectionRow({ block }: { block: Block }) {
     <span className="min-w-0 flex-1 truncate font-sans text-sm">
       <span className="text-content/55">{chrome.label}</span>
       {chrome.severityText ? (
-        <span className={`text-[11px] ${chrome.severityClass}`}>
-          {" "}
-          {chrome.severityText}
-        </span>
+        <span className={`text-[11px] ${chrome.severityClass}`}> {chrome.severityText}</span>
       ) : null}
       {summary ? (
         <span className="text-content/50 transition-colors duration-200 group-hover:text-content/75">
@@ -4469,10 +4100,8 @@ function ActivityInterjectionRow({ block }: { block: Block }) {
 
   if (!block.text.trim()) {
     return (
-      <div
-        aria-label={`${chrome.label} note`}
-        className="flex min-w-0 items-center gap-1.5 py-1"
-      >
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
+      <div aria-label={`${chrome.label} note`} className="flex min-w-0 items-center gap-1.5 py-1">
         {label}
       </div>
     );
@@ -4532,16 +4161,11 @@ function ActivityThinkingRow({
   // reasoning streams in — the line itself does.
   const pulse = block.streaming ? "zen-thinking-pulse" : "";
   const icon = bare ? null : (
-    <Minus
-      className={`size-3.5 shrink-0 text-content/40 ${pulse}`}
-      strokeWidth={1.75}
-    />
+    <Minus className={`size-3.5 shrink-0 text-content/40 ${pulse}`} strokeWidth={1.75} />
   );
   const label = (
     <span
-      className={`min-w-0 flex-1 truncate font-sans text-sm text-content/50 ${
-        bare ? pulse : ""
-      }`}
+      className={`min-w-0 flex-1 truncate font-sans text-sm text-content/50 ${bare ? pulse : ""}`}
     >
       {text}
     </span>
@@ -4549,6 +4173,7 @@ function ActivityThinkingRow({
 
   if (!expandable) {
     return (
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
       <div
         aria-label={t("sessions.agentTranscript.thinkingLabel", { text })}
         className="flex min-w-0 items-center gap-1.5 py-1"
@@ -4622,14 +4247,13 @@ function ActivityNoteRow({
 
   if (!expandable) {
     return (
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
       <div
         aria-label={t("sessions.agentTranscript.agentSaid", { text })}
         className="flex min-w-0 items-center gap-1.5 py-1"
       >
         {icon}
-        <span className="min-w-0 flex-1 truncate font-sans text-sm text-content/70">
-          {text}
-        </span>
+        <span className="min-w-0 flex-1 truncate font-sans text-sm text-content/70">{text}</span>
       </div>
     );
   }
@@ -4683,9 +4307,7 @@ function ActivityToolRow({
   const output = useToolDetail(block, errorOpen);
   const appCall = natsuToolCall(block);
   if (appCall) {
-    return (
-      <NatsuCallRow block={block} call={appCall} onApproval={onApproval} />
-    );
+    return <NatsuCallRow block={block} call={appCall} onApproval={onApproval} />;
   }
   const label = toolCallLabel(block, cwd, t);
   const state = toolCallState(block);
@@ -4712,11 +4334,14 @@ function ActivityToolRow({
   return (
     <div className="flex min-w-0 flex-col">
       {errorDetail ? (
+        // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
         <div
           aria-label={t("wiring.agentTranscript.failedToolCall", { label })}
           className="group flex min-w-0 items-center gap-1.5 py-1"
         >
           {bare ? null : <ActivityToolIcon state={state} live={live} />}
+          {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
+          {/** biome-ignore lint/a11y/useKeyWithClickEvents: baseline: pre-existing violation before Biome adoption */}
           <div
             className="flex min-w-0 flex-1 cursor-pointer"
             onClick={() => setErrorOpen((value) => !value)}
@@ -4742,6 +4367,7 @@ function ActivityToolRow({
           </button>
         </div>
       ) : (
+        // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
         <div
           aria-label={t("wiring.agentTranscript.toolCall", { label })}
           className="flex min-w-0 items-center gap-1.5 py-1"
@@ -4751,9 +4377,7 @@ function ActivityToolRow({
           {pending ? null : <ToolCallStatusIcon state={state} />}
         </div>
       )}
-      {pending ? (
-        <ApprovalControls block={block} onApproval={onApproval} />
-      ) : null}
+      {pending ? <ApprovalControls block={block} onApproval={onApproval} /> : null}
       {errorOpen && errorDetail ? (
         <pre
           className={`min-w-0 whitespace-pre-wrap break-words py-1 font-mono text-[12px] leading-5 text-red-400/80 ${bare ? "" : "pl-5"}`}
@@ -4856,13 +4480,7 @@ function NatsuCallRow({
   );
 }
 
-function ActivityToolIcon({
-  state,
-  live = false,
-}: {
-  state: ToolCallState;
-  live?: boolean;
-}) {
+function ActivityToolIcon({ state, live = false }: { state: ToolCallState; live?: boolean }) {
   if (state === "pending") {
     return (
       <CircleDashed
@@ -4872,9 +4490,7 @@ function ActivityToolIcon({
     );
   }
 
-  return (
-    <Minus className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
-  );
+  return <Minus className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />;
 }
 
 /** Failure stays marked. Running and success do not get a trailing icon. */
@@ -4885,10 +4501,7 @@ function ToolCallStatusIcon({ state }: { state: ToolCallState }) {
   return null;
 }
 
-function useElapsedFrom(
-  startedAt: number | undefined,
-  paused: boolean,
-): number | null {
+function useElapsedFrom(startedAt: number | undefined, paused: boolean): number | null {
   const fallback = useRef<number | null>(null);
   const pausedMs = useRef(0);
   const pauseStarted = useRef<number | null>(null);
@@ -4901,13 +4514,13 @@ function useElapsedFrom(
     pauseStarted.current = paused ? Date.now() : null;
   }
 
-  const origin = startedAt ?? (fallback.current ??= Date.now());
-  const [elapsedMs, setElapsedMs] = useState(() =>
-    Math.max(0, Date.now() - origin),
-  );
+  if (startedAt == null && fallback.current == null) fallback.current = Date.now();
+  const origin = startedAt ?? fallback.current ?? Date.now();
+  const [elapsedMs, setElapsedMs] = useState(() => Math.max(0, Date.now() - origin));
 
   useEffect(() => {
-    const start = startedAt ?? (fallback.current ??= Date.now());
+    if (startedAt == null && fallback.current == null) fallback.current = Date.now();
+    const start = startedAt ?? fallback.current ?? Date.now();
     if (paused) {
       if (pauseStarted.current == null) pauseStarted.current = Date.now();
       return;
@@ -4916,8 +4529,7 @@ function useElapsedFrom(
       pausedMs.current += Date.now() - pauseStarted.current;
       pauseStarted.current = null;
     }
-    const tick = () =>
-      setElapsedMs(Math.max(0, Date.now() - start - pausedMs.current));
+    const tick = () => setElapsedMs(Math.max(0, Date.now() - start - pausedMs.current));
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
@@ -4996,16 +4608,10 @@ function ToolCall({
       : state === "rejected"
         ? t("sessions.agentTranscript.rejected")
         : t("sessions.agentTranscript.pending");
-  const editTool = isEditTool(
-    block.tool?.kind,
-    block.text || block.tool?.title,
-    preview,
-  );
+  const editTool = isEditTool(block.tool?.kind, block.text || block.tool?.title, preview);
   const compact =
-    isReadTool(block.tool?.kind, label, preview) ||
-    isSearchTool(block.tool?.kind, label, preview);
-  const expandable =
-    !compact && (output.omitted || (!!detail && detail !== label));
+    isReadTool(block.tool?.kind, label, preview) || isSearchTool(block.tool?.kind, label, preview);
+  const expandable = !compact && (output.omitted || (!!detail && detail !== label));
 
   const frame = embedded ? "py-0.5" : "px-4 py-1";
 
@@ -5073,6 +4679,7 @@ function ToolCall({
           />
         </button>
       ) : (
+        // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
         <div
           aria-label={`${stateLabel} tool call: ${label}`}
           className="flex w-full min-w-0 items-center gap-2"
@@ -5119,8 +4726,11 @@ function ToolCallSummary({
   failed?: boolean;
   status?: ToolCallState;
 }) {
-  const { action, target, fileName, filePath, isFile, previewMatchesFile } =
-    resolveToolCallDisplay(label, preview, cwd);
+  const { action, target, fileName, filePath, isFile, previewMatchesFile } = resolveToolCallDisplay(
+    label,
+    preview,
+    cwd,
+  );
   if (!action || !target) {
     return (
       <span
@@ -5134,28 +4744,19 @@ function ToolCallSummary({
     );
   }
   const openFile =
-    action === "Edit" || action === "Write"
-      ? (onOpenDiff ?? onOpenFile)
-      : onOpenFile;
+    action === "Edit" || action === "Write" ? (onOpenDiff ?? onOpenFile) : onOpenFile;
   const canOpen = interactive && !!openFile && !!filePath;
   const canPreview =
     interactive &&
     preview?.kind === "write" &&
     previewMatchesFile &&
-    (preview.contentOnly ||
-      preview.lines?.some((line) => line.kind !== "context"));
+    (preview.contentOnly || preview.lines?.some((line) => line.kind !== "context"));
   const actionTone = failed ? "text-red-400" : "text-content/50";
-  const targetTone = failed
-    ? "text-red-400"
-    : chip
-      ? "text-content/70"
-      : "text-content/85";
+  const targetTone = failed ? "text-red-400" : chip ? "text-content/70" : "text-content/85";
 
   return (
     <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[13px]">
-      <span className={`shrink-0 font-sans text-sm ${actionTone}`}>
-        {action}
-      </span>
+      <span className={`shrink-0 font-sans text-sm ${actionTone}`}>{action}</span>
       {isFile ? (
         canPreview ? (
           <ToolDiffPreview
@@ -5194,9 +4795,7 @@ function ToolCallSummary({
         ) : (
           <span
             className={`flex min-w-0 items-center gap-1 rounded px-1 ${
-              chip
-                ? `max-w-full bg-content/6 ${targetTone}`
-                : `flex-1 ${targetTone}`
+              chip ? `max-w-full bg-content/6 ${targetTone}` : `flex-1 ${targetTone}`
             }`}
             title={target}
           >
@@ -5221,12 +4820,7 @@ function ToolCallIcon({ state }: { state: ToolCallState }) {
     return <X className="size-3.5 shrink-0 text-red-400" strokeWidth={2} />;
   }
   if (state === "pending") {
-    return (
-      <CircleDashed
-        className="size-3.5 shrink-0 text-content/40"
-        strokeWidth={1.75}
-      />
-    );
+    return <CircleDashed className="size-3.5 shrink-0 text-content/40" strokeWidth={1.75} />;
   }
   return null;
 }
@@ -5267,14 +4861,13 @@ function HandoffDivider({ block }: { block: Block }) {
   if (!meta) return null;
 
   const preparing = meta.status === "preparing";
-  const label = preparing
-    ? t("sessions.agentTranscript.preparingHandoff")
-    : HARNESS_TITLE[meta.to];
+  const label = preparing ? t("sessions.agentTranscript.preparingHandoff") : HARNESS_TITLE[meta.to];
 
   return (
     <div className="px-4 py-5">
       <div className="flex items-center gap-3">
         <div className="h-px min-w-4 flex-1 bg-content/12" />
+        {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
         <div
           role="separator"
           aria-label={
@@ -5371,6 +4964,7 @@ function InterjectionDivider({ block }: { block: Block }) {
     <div className="px-4 py-4">
       <div className="flex items-center gap-3">
         <div className="h-px min-w-4 flex-1 bg-content/12" />
+        {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
         <div
           role="separator"
           aria-label={t("wiring.agentTranscript.interjection", { label })}
@@ -5378,19 +4972,14 @@ function InterjectionDivider({ block }: { block: Block }) {
         >
           <span>{label}</span>
           {severityText ? (
-            <span className={`text-[11px] ${severityClass}`}>
-              {severityText}
-            </span>
+            <span className={`text-[11px] ${severityClass}`}>{severityText}</span>
           ) : null}
         </div>
         <div className="h-px min-w-4 flex-1 bg-content/12" />
       </div>
       {block.text ? (
         <div className="mt-2 px-2">
-          <pre
-            ref={textRef}
-            className={`${INTERJECTION_BODY} ${expanded ? "" : "line-clamp-2"}`}
-          >
+          <pre ref={textRef} className={`${INTERJECTION_BODY} ${expanded ? "" : "line-clamp-2"}`}>
             {block.text}
           </pre>
           {overflows ? (
@@ -5454,11 +5043,7 @@ function monoTurnUserBlock(
 ): Block | undefined {
   for (let index = blocks.length - 1; index >= 0; index--) {
     const block = blocks[index];
-    if (
-      block.role === "user" &&
-      block.startedAt != null &&
-      !deliveries?.has(block.id)
-    )
+    if (block.role === "user" && block.startedAt != null && !deliveries?.has(block.id))
       return block;
   }
   return blocks.find((block) => block.role === "user");
@@ -5470,9 +5055,7 @@ function sumDurations(durations: (number | undefined)[]): number | undefined {
 }
 
 function userTurnCount(blocks: Block[], managed = false): number {
-  return blocks.filter(
-    (block) => block.role === "user" && (managed || !block.internal),
-  ).length;
+  return blocks.filter((block) => block.role === "user" && (managed || !block.internal)).length;
 }
 
 /** Whether `block` is a prompt sent so recently that its rise has not played. */
@@ -5492,18 +5075,13 @@ const PROMPT_RISE_FROM = 0.3;
 /** Fades the prompt in while sliding it from the upper viewport to its row. */
 function riseIntoAnchor(scroller: HTMLElement | null, blockId: string) {
   if (!scroller) return;
-  const row = scroller?.querySelector<HTMLElement>(
-    `[data-prompt-anchor="${CSS.escape(blockId)}"]`,
-  );
+  const row = scroller?.querySelector<HTMLElement>(`[data-prompt-anchor="${CSS.escape(blockId)}"]`);
   if (!row) {
     // Retained turns attach their portal before mounting its children. Wait
     // for that commit so the prompt keeps its existing entry animation.
     let cancel: (() => void) | undefined;
     const observer = new MutationObserver(() => {
-      if (
-        !scroller.querySelector(`[data-prompt-anchor="${CSS.escape(blockId)}"]`)
-      )
-        return;
+      if (!scroller.querySelector(`[data-prompt-anchor="${CSS.escape(blockId)}"]`)) return;
       observer.disconnect();
       cancel = riseIntoAnchor(scroller, blockId);
     });
@@ -5516,8 +5094,7 @@ function riseIntoAnchor(scroller: HTMLElement | null, blockId: string) {
   if (typeof row.animate !== "function") return;
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   const view = scroller.getBoundingClientRect();
-  const dy =
-    view.top + view.height * PROMPT_RISE_FROM - row.getBoundingClientRect().top;
+  const dy = view.top + view.height * PROMPT_RISE_FROM - row.getBoundingClientRect().top;
   if (dy <= 1) return;
   const animation = row.animate(
     [{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }],
@@ -5535,10 +5112,7 @@ function riseIntoAnchor(scroller: HTMLElement | null, blockId: string) {
   turn?.setAttribute("data-prompt-rise", "rising");
   animation.onfinish = () => {
     turn?.setAttribute("data-prompt-rise", "revealing");
-    revealTimer = setTimeout(
-      () => turn?.removeAttribute("data-prompt-rise"),
-      PROMPT_REVEAL_MS,
-    );
+    revealTimer = setTimeout(() => turn?.removeAttribute("data-prompt-rise"), PROMPT_REVEAL_MS);
   };
   return () => {
     animation.cancel();
@@ -5548,14 +5122,9 @@ function riseIntoAnchor(scroller: HTMLElement | null, blockId: string) {
   };
 }
 
-function followsAfterScroll(
-  el: HTMLElement,
-  previousTop: number,
-  following: boolean,
-): boolean {
+function followsAfterScroll(el: HTMLElement, previousTop: number, following: boolean): boolean {
   const movement = el.scrollTop - previousTop;
-  if (movement === 0 || scrollClampedToBottom(el, previousTop))
-    return following;
+  if (movement === 0 || scrollClampedToBottom(el, previousTop)) return following;
   // A small downward reversal while reading inside the bottom margin must
   // not restart following. Resume only when the reader reaches the end.
   return movement > 0 && el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
@@ -5585,25 +5154,22 @@ function syncTranscriptViewport(el: HTMLElement | null) {
   const inner = el.querySelector<HTMLElement>("[data-transcript-content]");
   const style = inner ? getComputedStyle(inner) : null;
   const pad = style
-    ? (Number.parseFloat(style.paddingBottom) || 0) +
-      (Number.parseFloat(style.paddingTop) || 0)
+    ? (Number.parseFloat(style.paddingBottom) || 0) + (Number.parseFloat(style.paddingTop) || 0)
     : 0;
   const next = `${Math.max(0, el.clientHeight - pad)}px`;
-  const anchors = inner?.querySelectorAll<HTMLElement>(
-    ":scope > .transcript-turn-anchor",
-  );
+  const anchors = inner?.querySelectorAll<HTMLElement>(":scope > .transcript-turn-anchor");
   // Changing the inherited value restyles the whole history. While a pane
   // slides, only the anchored turn follows; the rest catches up once at
   // the end.
   if (layoutTransitionActive()) {
-    anchors?.forEach((anchor) =>
-      anchor.style.setProperty("--transcript-viewport", next),
-    );
+    anchors?.forEach((anchor) => {
+      anchor.style.setProperty("--transcript-viewport", next);
+    });
     return;
   }
-  anchors?.forEach((anchor) =>
-    anchor.style.removeProperty("--transcript-viewport"),
-  );
+  anchors?.forEach((anchor) => {
+    anchor.style.removeProperty("--transcript-viewport");
+  });
   if (el.style.getPropertyValue("--transcript-viewport") === next) return;
   el.style.setProperty("--transcript-viewport", next);
 }

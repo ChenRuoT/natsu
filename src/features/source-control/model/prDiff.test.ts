@@ -116,10 +116,7 @@ diff --git a/b.ts b/b.ts
   });
 
   it("falls back to the file list when there is no patch", () => {
-    const merged = mergePrDiff(
-      [{ path: "secret.bin", additions: 0, deletions: 0 }],
-      [],
-    );
+    const merged = mergePrDiff([{ path: "secret.bin", additions: 0, deletions: 0 }], []);
     expect(merged).toEqual([
       {
         path: "secret.bin",
@@ -141,10 +138,7 @@ diff --git a/b.ts b/b.ts
       ],
       parsePrPatch(SAMPLE),
     );
-    expect(merged.map((file) => file.path)).toEqual([
-      "package.json",
-      "next.config.ts",
-    ]);
+    expect(merged.map((file) => file.path)).toEqual(["package.json", "next.config.ts"]);
     expect(merged[0].lines).toEqual([]);
     expect(merged[1].additions).toBe(4);
     expect(merged[1].lines.some((line) => line.kind === "add")).toBe(true);

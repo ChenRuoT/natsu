@@ -66,19 +66,13 @@ describe("orchestration proposals", () => {
       ],
     };
     expect(() =>
-      validateProposedTasks(
-        [{ ...task, model: "shared", harness: undefined }],
-        settings,
-      ),
+      validateProposedTasks([{ ...task, model: "shared", harness: undefined }], settings),
     ).toThrow("a harness for assignment 1 (ui)");
+    expect(() => validateProposedTasks([{ ...task, harness: "opencode" }], draft.settings)).toThrow(
+      "outside the available catalog",
+    );
     expect(() =>
-      validateProposedTasks([{ ...task, harness: "opencode" }], draft.settings),
-    ).toThrow("outside the available catalog");
-    expect(() =>
-      validateProposedTasks(
-        [{ ...task, model: "unknown", harness: undefined }],
-        settings,
-      ),
+      validateProposedTasks([{ ...task, model: "unknown", harness: undefined }], settings),
     ).toThrow("available catalog");
   });
 
@@ -88,12 +82,7 @@ describe("orchestration proposals", () => {
       tasks: [{ ...task, model: "unknown" }],
     });
     const repair = vi.fn(async (_prompt: string) => JSON.stringify(payload));
-    const result = await completeOrRepairOrchestrationProposal(
-      draft,
-      invalid,
-      repair,
-      () => true,
-    );
+    const result = await completeOrRepairOrchestrationProposal(draft, invalid, repair, () => true);
     expect(result.status).toBe("ready");
     expect(repair).toHaveBeenCalledOnce();
     const prompt = repair.mock.calls[0][0];
@@ -131,22 +120,13 @@ describe("orchestration proposals", () => {
     expect(result.status).toBe("invalid");
     expect(repair).not.toHaveBeenCalled();
     await expect(
-      completeOrRepairOrchestrationProposal(
-        draft,
-        "Invalid",
-        repair,
-        () => true,
-      ),
+      completeOrRepairOrchestrationProposal(draft, "Invalid", repair, () => true),
     ).rejects.toThrow("Provider unavailable");
     expect(repair).toHaveBeenCalledOnce();
   });
 
   it("prompts the current lead with the available model catalog and no execution authority", () => {
-    const prompt = orchestrationPlanningPrompt(
-      draft.request,
-      draft.settings,
-      draft.cwd,
-    );
+    const prompt = orchestrationPlanningPrompt(draft.request, draft.settings, draft.cwd);
     expect(prompt).toContain("do not edit files, start workers");
     expect(prompt).toContain('"model":"codex:test"');
     expect(prompt).toContain("until the user confirms");
@@ -193,14 +173,9 @@ describe("orchestration proposals", () => {
   });
   it("accepts fenced JSON and rejects prose or a model outside the available catalog", () => {
     expect(
-      completeOrchestrationProposal(
-        draft,
-        "```json\n" + JSON.stringify(payload) + "\n```",
-      ).status,
+      completeOrchestrationProposal(draft, "```json\n" + JSON.stringify(payload) + "\n```").status,
     ).toBe("ready");
-    expect(
-      completeOrchestrationProposal(draft, "I will implement it now").status,
-    ).toBe("invalid");
+    expect(completeOrchestrationProposal(draft, "I will implement it now").status).toBe("invalid");
     const invalid = completeOrchestrationProposal(
       draft,
       JSON.stringify({
@@ -214,18 +189,16 @@ describe("orchestration proposals", () => {
   });
   it("validates cycles, unknown dependencies and path escapes before execution", () => {
     const settings = draft.settings;
-    expect(() =>
-      validateProposedTasks([{ ...task, dependsOn: ["ui"] }], settings),
-    ).toThrow("cycle");
-    expect(() =>
-      validateProposedTasks([{ ...task, dependsOn: ["missing"] }], settings),
-    ).toThrow("unknown assignment");
-    expect(() =>
-      validateProposedTasks([{ ...task, files: ["../outside"] }], settings),
-    ).toThrow('Assignment "ui" has invalid file scope "../outside"');
-    expect(() => validateProposedTasks([task, task], settings)).toThrow(
-      "unique",
+    expect(() => validateProposedTasks([{ ...task, dependsOn: ["ui"] }], settings)).toThrow(
+      "cycle",
     );
+    expect(() => validateProposedTasks([{ ...task, dependsOn: ["missing"] }], settings)).toThrow(
+      "unknown assignment",
+    );
+    expect(() => validateProposedTasks([{ ...task, files: ["../outside"] }], settings)).toThrow(
+      'Assignment "ui" has invalid file scope "../outside"',
+    );
+    expect(() => validateProposedTasks([task, task], settings)).toThrow("unique");
     expect(
       validateProposedTasks(
         [
@@ -242,12 +215,7 @@ describe("orchestration proposals", () => {
         [
           {
             ...task,
-            files: [
-              "/repo/src/settings",
-              "src/settings",
-              "/repo",
-              "./src/shared",
-            ],
+            files: ["/repo/src/settings", "src/settings", "/repo", "./src/shared"],
           },
         ],
         draft.settings,
@@ -255,11 +223,7 @@ describe("orchestration proposals", () => {
       )[0].files,
     ).toEqual(["src/settings", ".", "src/shared"]);
     expect(() =>
-      validateProposedTasks(
-        [{ ...task, files: ["/repo-other/src"] }],
-        draft.settings,
-        draft.cwd,
-      ),
+      validateProposedTasks([{ ...task, files: ["/repo-other/src"] }], draft.settings, draft.cwd),
     ).toThrow(
       'Assignment "ui" uses file scope "/repo-other/src" outside the selected checkout "/repo"',
     );
@@ -298,25 +262,17 @@ describe("orchestration proposals", () => {
       )[0].modelSettings,
     ).toEqual({ reasoningEffort: "xhigh" });
     expect(() =>
-      validateProposedTasks(
-        [{ ...task, modelSettings: { reasoningEffort: 42 } }],
-        draft.settings,
-      ),
+      validateProposedTasks([{ ...task, modelSettings: { reasoningEffort: 42 } }], draft.settings),
     ).toThrow("model settings");
   });
   it("keeps model edits and assignments through persistence", () => {
-    const proposal = completeOrchestrationProposal(
-      draft,
-      JSON.stringify(payload),
-    );
+    const proposal = completeOrchestrationProposal(draft, JSON.stringify(payload));
     proposal.tasks[0].prompt = "User edited the instructions";
     const session = {
       ...newSession("claude", "/repo"),
       blocks: [proposalBlock("proposal", proposal)],
     };
-    expect(sanitizeSessionForPersist(session).blocks[0].orchestration).toEqual(
-      proposal,
-    );
+    expect(sanitizeSessionForPersist(session).blocks[0].orchestration).toEqual(proposal);
   });
   it("makes interrupted planning non-executable on stop and reload", () => {
     const session = {
@@ -324,11 +280,7 @@ describe("orchestration proposals", () => {
       busy: true,
       blocks: [proposalBlock("proposal", draft)],
     };
-    expect(stopStreaming(session).blocks[0].orchestration?.status).toBe(
-      "invalid",
-    );
-    expect(
-      sanitizeSessionForPersist(session).blocks[0].orchestration?.status,
-    ).toBe("invalid");
+    expect(stopStreaming(session).blocks[0].orchestration?.status).toBe("invalid");
+    expect(sanitizeSessionForPersist(session).blocks[0].orchestration?.status).toBe("invalid");
   });
 });

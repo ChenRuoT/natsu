@@ -43,18 +43,14 @@ describe("activityTimeline", () => {
       ],
     });
     expect(
-      entries.map((entry) =>
-        entry.kind === "comment" ? entry.comment.id : entry.commit.oid,
-      ),
+      entries.map((entry) => (entry.kind === "comment" ? entry.comment.id : entry.commit.oid)),
     ).toEqual(["opened", "c1", "c2", "c3", "review", "c4"]);
   });
 });
 
 describe("InboxComments timeline", () => {
   it("puts a push and a bare approval on the rail between comments", () => {
-    (
-      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-    ).IS_REACT_ACT_ENVIRONMENT = true;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement("div");
     const root = createRoot(container);
     act(() =>
@@ -63,10 +59,7 @@ describe("InboxComments timeline", () => {
           thread: {
             truncated: false,
             comments: [
-              comment(
-                "Can we handle concurrent retries?",
-                "2026-10-03T09:00:00Z",
-              ),
+              comment("Can we handle concurrent retries?", "2026-10-03T09:00:00Z"),
               {
                 ...comment("", "2026-10-03T12:00:00Z"),
                 id: "approval",
@@ -90,9 +83,7 @@ describe("InboxComments timeline", () => {
     const text = container.textContent ?? "";
     expect(text).toContain("Activity");
     expect(text).toContain("1 comment · 2 commits");
-    expect(text.indexOf("concurrent retries")).toBeLessThan(
-      text.indexOf("added 2 commits"),
-    );
+    expect(text.indexOf("concurrent retries")).toBeLessThan(text.indexOf("added 2 commits"));
     expect(text.indexOf("abc1234")).toBeLessThan(text.indexOf("priya"));
     expect(text).toContain("priyaapproved");
     act(() => root.unmount());

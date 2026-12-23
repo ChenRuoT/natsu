@@ -24,9 +24,7 @@ vi.mock("../data/sessionStore", async (original) => ({
   getMonoTranscriptPage: vi.fn(),
 }));
 vi.mock("../../orchestration/model/orchestration", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../orchestration/model/orchestration")
-  >()),
+  ...(await importOriginal<typeof import("../../orchestration/model/orchestration")>()),
   orchestrator: {
     subscribe: () => () => {},
     snapshot: () => probes.runs,
@@ -162,21 +160,13 @@ it("routes a Mono footer activity click to its session and selected turn", () =>
     { id: "reply", role: "assistant", text: "Done" },
   ];
   const onShowMonoActivity = vi.fn();
-  act(() =>
-    root.render(createElement(SessionPane, { ...pane, onShowMonoActivity })),
-  );
+  act(() => root.render(createElement(SessionPane, { ...pane, onShowMonoActivity })));
   act(() =>
     container
-      .querySelector<HTMLButtonElement>(
-        '[data-turn-actions] [aria-label="Show activity"]',
-      )!
+      .querySelector<HTMLButtonElement>('[data-turn-actions] [aria-label="Show activity"]')!
       .click(),
   );
-  expect(onShowMonoActivity).toHaveBeenCalledWith(
-    "chat",
-    "user",
-    pane.session.blocks,
-  );
+  expect(onShowMonoActivity).toHaveBeenCalledWith("chat", "user", pane.session.blocks);
   act(() =>
     root.render(
       createElement(SessionPane, {
@@ -220,17 +210,10 @@ it("routes a launched session's card to the Mono, its turn and the session", () 
       }),
     ),
   );
-  const card = container.querySelector<HTMLButtonElement>(
-    '[data-launched-session="app-review"]',
-  )!;
+  const card = container.querySelector<HTMLButtonElement>('[data-launched-session="app-review"]')!;
   expect(card.dataset.state).toBe("working");
   act(() => card.click());
-  expect(onOpenMonoSession).toHaveBeenCalledWith(
-    "chat",
-    "user",
-    pane.session.blocks,
-    "app-review",
-  );
+  expect(onOpenMonoSession).toHaveBeenCalledWith("chat", "user", pane.session.blocks, "app-review");
   act(() =>
     root.render(
       createElement(SessionPane, {
@@ -242,9 +225,7 @@ it("routes a launched session's card to the Mono, its turn and the session", () 
     ),
   );
   expect(
-    container
-      .querySelector('[data-launched-session="app-review"]')
-      ?.getAttribute("aria-pressed"),
+    container.querySelector('[data-launched-session="app-review"]')?.getAttribute("aria-pressed"),
   ).toBe("true");
 });
 
@@ -260,22 +241,17 @@ it("renders older replies immediately when scrolling up loads a Mono page", asyn
     hasNewer: true,
   });
   act(() => root.render(createElement(SessionPane, pane)));
-  const scroller =
-    container.querySelector<HTMLDivElement>(".agent-transcript")!;
+  const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
   await act(async () => {
     scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
   });
   expect(getMonoTranscriptPage).toHaveBeenCalledOnce();
   expect(getMonoTranscriptPage).toHaveBeenCalledWith("chat", { before: 20 });
-  const olderReply = container.querySelector(
-    '[data-chat-message="older-reply"]',
-  )!;
+  const olderReply = container.querySelector('[data-chat-message="older-reply"]')!;
   expect(olderReply.textContent).toBe("Earlier answer in full.");
   expect(olderReply.querySelector(".word-fading")).toBeNull();
   expect(olderReply.querySelector("[data-word-fade]")).toBeNull();
-  expect(
-    container.querySelector('[data-chat-message="reply"]')?.textContent,
-  ).toBe("Answer");
+  expect(container.querySelector('[data-chat-message="reply"]')?.textContent).toBe("Answer");
 });
 
 it.each([
@@ -307,19 +283,14 @@ it.each([
         ),
       ),
     );
-    const scroller =
-      container.querySelector<HTMLDivElement>(".agent-transcript")!;
-    const content = scroller.querySelector<HTMLElement>(
-      "[data-transcript-content]",
-    )!;
+    const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
+    const content = scroller.querySelector<HTMLElement>("[data-transcript-content]")!;
     content.lastElementChild!.getBoundingClientRect = () =>
       ({
         top:
           100 -
           top +
-          Number.parseFloat(
-            content.style.transform.match(/translateY\((.*)px\)/)?.[1] ?? "0",
-          ),
+          Number.parseFloat(content.style.transform.match(/translateY\((.*)px\)/)?.[1] ?? "0"),
       }) as DOMRect;
     let top = 0;
     let height = 1000;
@@ -361,11 +332,7 @@ it.each([
     expect(probes.composer).toHaveBeenCalledTimes(composerRenders);
     expect(probes.review).toHaveBeenCalledTimes(reviewRenders);
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>("[data-jump-to-bottom]")!
-        .click(),
-    );
+    act(() => container.querySelector<HTMLButtonElement>("[data-jump-to-bottom]")!.click());
     expect(top).toBe(600);
     expect(container.querySelector("[data-jump-to-bottom]")).toBeNull();
     expect(probes.composer).toHaveBeenCalledTimes(composerRenders);

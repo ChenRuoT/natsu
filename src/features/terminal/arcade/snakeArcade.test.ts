@@ -184,8 +184,7 @@ describe("snake arcade", () => {
     for (let t = 0; t < 600_000; t += FRAME_MS) {
       arcade.step(FRAME_MS);
       const bubble = arcade.speechBubble();
-      if (bubble && bubble.text !== said[said.length - 1])
-        said.push(bubble.text);
+      if (bubble && bubble.text !== said[said.length - 1]) said.push(bubble.text);
     }
 
     expect(said.length).toBeGreaterThan(20);
@@ -234,11 +233,7 @@ const IDLE_PLAY_ROWS = Math.max(8, Math.floor(ROWS * 0.62));
 /** Matches the arcade's first pellet when a player takes over. */
 const PLAYER_PELLET_AHEAD = 8;
 
-function stampHead(
-  arcade: ReturnType<typeof createSnakeArcade>,
-  cols: number,
-  rows: number,
-) {
+function stampHead(arcade: ReturnType<typeof createSnakeArcade>, cols: number, rows: number) {
   const stamp = new Float32Array(cols * rows);
   arcade.stamp(stamp, cols, rows);
   // Pellet is always the brightest cell; the head is next, even while the

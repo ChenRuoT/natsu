@@ -47,16 +47,11 @@ describe("provider accounts", () => {
     }
 
     localStorage.setItem("natsu.providerAccountSelections.v1", "null");
-    expect(selectedProviderAccountId("claude", "/repo")).toBe(
-      DEFAULT_PROVIDER_ACCOUNT_ID,
-    );
+    expect(selectedProviderAccountId("claude", "/repo")).toBe(DEFAULT_PROVIDER_ACCOUNT_ID);
   });
 
   it("replaces malformed provider storage when saving an account", () => {
-    localStorage.setItem(
-      "natsu.providerAccounts.v1",
-      JSON.stringify({ codex: "not-an-array" }),
-    );
+    localStorage.setItem("natsu.providerAccounts.v1", JSON.stringify({ codex: "not-an-array" }));
 
     expect(() =>
       saveProviderAccount({
@@ -108,9 +103,7 @@ describe("provider accounts", () => {
     selectProviderAccount("codex", "/repo/one", work.id);
 
     expect(selectedProviderAccountId("codex", "/repo/one")).toBe(work.id);
-    expect(selectedProviderAccountId("codex", "/repo/two")).toBe(
-      DEFAULT_PROVIDER_ACCOUNT_ID,
-    );
+    expect(selectedProviderAccountId("codex", "/repo/two")).toBe(DEFAULT_PROVIDER_ACCOUNT_ID);
     selectProviderAccount("codex", "/repo/one", "missing");
     expect(selectedProviderAccountId("codex", "/repo/one")).toBe(work.id);
   });
@@ -127,9 +120,7 @@ describe("provider accounts", () => {
       label: "Personal",
     });
 
-    expect(
-      renameProviderAccount("codex", "account-work", "  Work   account  "),
-    ).toEqual({
+    expect(renameProviderAccount("codex", "account-work", "  Work   account  ")).toEqual({
       id: "account-work",
       provider: "codex",
       label: "Work account",
@@ -153,12 +144,8 @@ describe("provider accounts", () => {
 
     expect(removeProviderAccount("claude", work.id)).toBe(true);
     expect(providerAccountExists("claude", work.id)).toBe(false);
-    expect(selectedProviderAccountId("claude", "/repo/one")).toBe(
-      DEFAULT_PROVIDER_ACCOUNT_ID,
-    );
-    expect(selectedProviderAccountId("claude", "/repo/two")).toBe(
-      DEFAULT_PROVIDER_ACCOUNT_ID,
-    );
+    expect(selectedProviderAccountId("claude", "/repo/one")).toBe(DEFAULT_PROVIDER_ACCOUNT_ID);
+    expect(selectedProviderAccountId("claude", "/repo/two")).toBe(DEFAULT_PROVIDER_ACCOUNT_ID);
   });
 
   it("renames but does not remove the provider-owned default account", () => {

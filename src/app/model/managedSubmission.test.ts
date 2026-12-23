@@ -30,9 +30,7 @@ it("settles a deferred false result and releases the automation reservation", as
   resolveAcceptance(false);
   await expect(accepted).resolves.toBe(false);
   expect(reservations.size).toBe(0);
-  expect(updates).toEqual([
-    { status: "failed", text: "", error: "Run could not start" },
-  ]);
+  expect(updates).toEqual([{ status: "failed", text: "", error: "Run could not start" }]);
 });
 
 it("calls the orchestration completion exactly once for a deferred false and a late callback", async () => {

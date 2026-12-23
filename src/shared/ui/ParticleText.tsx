@@ -35,12 +35,7 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, width: number) {
 }
 
 /** Rasterize `text` as `el` lays it out and scatter particles over its glyphs. */
-function sampleText(
-  text: string,
-  el: HTMLElement,
-  width: number,
-  height: number,
-): Particle[] {
+function sampleText(text: string, el: HTMLElement, width: number, height: number): Particle[] {
   const style = getComputedStyle(el);
   const scale = Math.max(1, window.devicePixelRatio || 1);
   const canvas = document.createElement("canvas");
@@ -88,8 +83,7 @@ function sampleText(
 }
 
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
-const easeInOut = (t: number) =>
-  t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
 function setMask(el: HTMLElement, mask: string) {
@@ -102,13 +96,7 @@ function setMask(el: HTMLElement, mask: string) {
  * while the old one bursts into particles at the edge. The first value
  * renders without motion.
  */
-export function ParticleText({
-  text,
-  className = "",
-}: {
-  text: string;
-  className?: string;
-}) {
+export function ParticleText({ text, className = "" }: { text: string; className?: string }) {
   const rootRef = useRef<HTMLSpanElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
   const shownRef = useRef(text);
@@ -168,13 +156,9 @@ export function ParticleText({
     root.append(ghost, canvas);
 
     const travel = width + EDGE * 2;
-    const edgeAt = (elapsed: number) =>
-      -EDGE + travel * easeInOut(clamp01(elapsed / SWEEP_MS));
+    const edgeAt = (elapsed: number) => -EDGE + travel * easeInOut(clamp01(elapsed / SWEEP_MS));
     const reveal = (edge: number) => {
-      setMask(
-        label,
-        `linear-gradient(90deg, #000 ${edge - EDGE}px, transparent ${edge}px)`,
-      );
+      setMask(label, `linear-gradient(90deg, #000 ${edge - EDGE}px, transparent ${edge}px)`);
       setMask(
         ghost,
         `linear-gradient(90deg, transparent ${edge - EDGE / 2}px, #000 ${edge + EDGE / 2}px)`,
@@ -216,12 +200,7 @@ export function ParticleText({
         const drift = easeOut(t);
         ctx.globalAlpha = Math.min(1, p.alpha * 1.2) * (1 - t) ** 1.2;
         const size = 1.8 * (1 - t * 0.5);
-        ctx.fillRect(
-          PAD + p.x + p.vx * drift,
-          PAD + p.y + p.vy * drift,
-          size,
-          size,
-        );
+        ctx.fillRect(PAD + p.x + p.vx * drift, PAD + p.y + p.vy * drift, size, size);
       });
       ctx.globalAlpha = 1;
       if (alive || elapsed < SWEEP_MS) {

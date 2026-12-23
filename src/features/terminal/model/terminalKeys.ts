@@ -1,12 +1,7 @@
-type TerminalKeyEvent = Pick<
-  KeyboardEvent,
-  "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey"
->;
+type TerminalKeyEvent = Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">;
 
 /** Translate macOS editing shortcuts into sequences understood by common shells. */
-export function macTerminalShortcutData(
-  event: TerminalKeyEvent,
-): string | null {
+export function macTerminalShortcutData(event: TerminalKeyEvent): string | null {
   if (event.ctrlKey || event.shiftKey) return null;
 
   if (event.altKey && !event.metaKey) {

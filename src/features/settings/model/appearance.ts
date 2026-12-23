@@ -43,8 +43,7 @@ const TRANSCRIPT_ANCHOR_KEY = "natsu.transcriptAnchor";
 const CHAT_BACKGROUND_PATH_KEY = "natsu.chatBackgroundPath";
 const CHAT_BACKGROUND_OPACITY_KEY = "natsu.chatBackgroundOpacity";
 const CHAT_BACKGROUND_EMPTY_OPACITY_KEY = "natsu.chatBackgroundEmptyOpacity";
-const CHAT_BACKGROUND_SESSION_OPACITY_KEY =
-  "natsu.chatBackgroundSessionOpacity";
+const CHAT_BACKGROUND_SESSION_OPACITY_KEY = "natsu.chatBackgroundSessionOpacity";
 const CHAT_BACKGROUND_SCOPE_KEY = "natsu.chatBackgroundScope";
 const NEW_THREAD_BACKGROUND_EFFECT_KEY = "natsu.newThreadBackgroundEffect";
 const CHANGES_VIEW_KEY = "natsu.changesView";
@@ -55,8 +54,7 @@ let nativeGlassReady = false;
 let glassFadeTimer: number | undefined;
 let glassSyncGeneration = 0;
 
-export const CHAT_BACKGROUND_PATH_CHANGE_EVENT =
-  "natsu:chat-background-path-change";
+export const CHAT_BACKGROUND_PATH_CHANGE_EVENT = "natsu:chat-background-path-change";
 
 export type ColorScheme = "dark" | "light";
 export type ThemePreference = ColorScheme | "system";
@@ -67,16 +65,18 @@ export type NewThreadBackgroundEffect =
 export type ChangesView = "list" | "tree";
 export type DiffPalette = "default" | "colorblind" | "high-contrast";
 
-export const NEW_THREAD_BACKGROUND_EFFECTS: readonly NewThreadBackgroundEffect[] =
-  ["none", "dither", "ascii", "halftone", "scanlines", "gradient-blur"];
+export const NEW_THREAD_BACKGROUND_EFFECTS: readonly NewThreadBackgroundEffect[] = [
+  "none",
+  "dither",
+  "ascii",
+  "halftone",
+  "scanlines",
+  "gradient-blur",
+];
 
-export const NEW_THREAD_BACKGROUND_EFFECT_DEFAULT: NewThreadBackgroundEffect =
-  "none";
+export const NEW_THREAD_BACKGROUND_EFFECT_DEFAULT: NewThreadBackgroundEffect = "none";
 
-export const NEW_THREAD_BACKGROUND_EFFECT_LABELS: Record<
-  NewThreadBackgroundEffect,
-  string
-> = {
+export const NEW_THREAD_BACKGROUND_EFFECT_LABELS: Record<NewThreadBackgroundEffect, string> = {
   none: "None",
   dither: "Dither",
   ascii: "ASCII",
@@ -106,21 +106,18 @@ export const NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTION_KEYS: Record<
   ascii: "settings.appearance.backgroundEffect.ascii.description",
   halftone: "settings.appearance.backgroundEffect.halftone.description",
   scanlines: "settings.appearance.backgroundEffect.scanlines.description",
-  "gradient-blur":
-    "settings.appearance.backgroundEffect.gradientBlur.description",
+  "gradient-blur": "settings.appearance.backgroundEffect.gradientBlur.description",
 };
 
-export const NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTIONS: Record<
-  NewThreadBackgroundEffect,
-  string
-> = {
-  none: "Shows the original artwork.",
-  dither: "Rebuilds the artwork with a dithered color palette.",
-  ascii: "Recreates the artwork with colored characters on black.",
-  halftone: "Recreates the artwork with colored print dots on black.",
-  scanlines: "Adds a pronounced horizontal display-line texture.",
-  "gradient-blur": "Blurs and fades the artwork into the background below.",
-};
+export const NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTIONS: Record<NewThreadBackgroundEffect, string> =
+  {
+    none: "Shows the original artwork.",
+    dither: "Rebuilds the artwork with a dithered color palette.",
+    ascii: "Recreates the artwork with colored characters on black.",
+    halftone: "Recreates the artwork with colored print dots on black.",
+    scanlines: "Adds a pronounced horizontal display-line texture.",
+    "gradient-blur": "Blurs and fades the artwork into the background below.",
+  };
 
 export const THEME_PREFERENCE_DEFAULT: ThemePreference = "dark";
 
@@ -146,17 +143,11 @@ export const TRANSCRIPT_LAYOUT_CHANGE_EVENT = "natsu:transcriptlayoutchange";
 export const SHOW_EXCLUDED_FILES_DEFAULT = false;
 
 /** Fired on `window` whenever the explorer excluded-files setting flips (detail: boolean). */
-export const SHOW_EXCLUDED_FILES_CHANGE_EVENT =
-  "natsu:showexcludedfileschange";
+export const SHOW_EXCLUDED_FILES_CHANGE_EVENT = "natsu:showexcludedfileschange";
 
 export type SidebarTabId = "files" | "sessions" | "changes" | "inbox";
 
-const DEFAULT_SIDEBAR_TAB_ORDER: SidebarTabId[] = [
-  "sessions",
-  "inbox",
-  "files",
-  "changes",
-];
+const DEFAULT_SIDEBAR_TAB_ORDER: SidebarTabId[] = ["sessions", "inbox", "files", "changes"];
 
 export const THEME_HUE_MIN = 0;
 export const THEME_HUE_MAX = 360;
@@ -209,10 +200,8 @@ function insetLayoutActive(): boolean {
 export const CHAT_BACKGROUND_OPACITY_MIN = 0.05;
 export const CHAT_BACKGROUND_OPACITY_MAX = 0.65;
 export const CHAT_BACKGROUND_OPACITY_DEFAULT = 0.24;
-export const CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT =
-  CHAT_BACKGROUND_OPACITY_DEFAULT;
-export const CHAT_BACKGROUND_SESSION_OPACITY_DEFAULT =
-  CHAT_BACKGROUND_OPACITY_DEFAULT;
+export const CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT = CHAT_BACKGROUND_OPACITY_DEFAULT;
+export const CHAT_BACKGROUND_SESSION_OPACITY_DEFAULT = CHAT_BACKGROUND_OPACITY_DEFAULT;
 export const CHAT_BACKGROUND_SCOPE_DEFAULT: ChatBackgroundScope = "all";
 
 function clamp(value: number, min: number, max: number) {
@@ -247,12 +236,9 @@ function normalizeAccentColor(value: unknown): string | null {
 function accentForeground(color: string): "#000000" | "#ffffff" {
   const channels = [1, 3, 5].map((offset) => {
     const value = Number.parseInt(color.slice(offset, offset + 2), 16) / 255;
-    return value <= 0.04045
-      ? value / 12.92
-      : Math.pow((value + 0.055) / 1.055, 2.4);
+    return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
   });
-  const luminance =
-    0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
   return luminance > 0.179 ? "#000000" : "#ffffff";
 }
 
@@ -283,28 +269,18 @@ export function applyAccentColor(value: string | null) {
     return next;
   }
   document.documentElement.style.setProperty("--user-accent-color", next);
-  document.documentElement.style.setProperty(
-    "--user-accent-foreground",
-    accentForeground(next),
-  );
+  document.documentElement.style.setProperty("--user-accent-foreground", accentForeground(next));
   return next;
 }
 
 export function loadThemeHue(): number {
   return Math.round(
-    clamp(
-      readNumber(THEME_HUE_KEY) ?? THEME_HUE_DEFAULT,
-      THEME_HUE_MIN,
-      THEME_HUE_MAX,
-    ),
+    clamp(readNumber(THEME_HUE_KEY) ?? THEME_HUE_DEFAULT, THEME_HUE_MIN, THEME_HUE_MAX),
   );
 }
 
 export function saveThemeHue(value: number) {
-  writeNumber(
-    THEME_HUE_KEY,
-    Math.round(clamp(value, THEME_HUE_MIN, THEME_HUE_MAX)),
-  );
+  writeNumber(THEME_HUE_KEY, Math.round(clamp(value, THEME_HUE_MIN, THEME_HUE_MAX)));
 }
 
 export function loadThemeSaturation(): number {
@@ -337,9 +313,7 @@ export function loadThemeDarkLightness(): number {
 export function saveThemeDarkLightness(value: number) {
   writeNumber(
     THEME_DARK_LIGHTNESS_KEY,
-    Math.round(
-      clamp(value, THEME_DARK_LIGHTNESS_MIN, THEME_DARK_LIGHTNESS_MAX),
-    ),
+    Math.round(clamp(value, THEME_DARK_LIGHTNESS_MIN, THEME_DARK_LIGHTNESS_MAX)),
   );
 }
 
@@ -353,9 +327,7 @@ function insetLayoutApplied(): boolean {
 }
 
 export function applyThemeDarkLightness(value: number) {
-  const next = Math.round(
-    clamp(value, THEME_DARK_LIGHTNESS_MIN, THEME_DARK_LIGHTNESS_MAX),
-  );
+  const next = Math.round(clamp(value, THEME_DARK_LIGHTNESS_MIN, THEME_DARK_LIGHTNESS_MAX));
   document.documentElement.style.setProperty(
     "--theme-dark-lightness",
     `${insetLayoutApplied() ? INSET_DARK_LIGHTNESS : next}%`,
@@ -366,9 +338,7 @@ export function applyThemeDarkLightness(value: number) {
 
 export function applyThemeTint(hue: number, saturation: number) {
   const nextHue = Math.round(clamp(hue, THEME_HUE_MIN, THEME_HUE_MAX));
-  const nextSaturation = Math.round(
-    clamp(saturation, THEME_SATURATION_MIN, THEME_SATURATION_MAX),
-  );
+  const nextSaturation = Math.round(clamp(saturation, THEME_SATURATION_MIN, THEME_SATURATION_MAX));
   const inset = insetLayoutApplied();
   document.documentElement.style.setProperty(
     "--theme-hue",
@@ -393,8 +363,7 @@ export function loadWorkspaceTheme(): WorkspaceThemeId {
 
 export function saveWorkspaceTheme(value: WorkspaceThemeId) {
   try {
-    if (value === WORKSPACE_THEME_DEFAULT)
-      localStorage.removeItem(WORKSPACE_THEME_KEY);
+    if (value === WORKSPACE_THEME_DEFAULT) localStorage.removeItem(WORKSPACE_THEME_KEY);
     else localStorage.setItem(WORKSPACE_THEME_KEY, value);
   } catch {
     // private mode / quota
@@ -414,14 +383,10 @@ export function applyWorkspaceTheme(value: WorkspaceThemeId) {
   const next = isWorkspaceThemeId(value) ? value : WORKSPACE_THEME_DEFAULT;
   appliedWorkspaceTheme = next;
   const root = document.documentElement;
-  for (const name of WORKSPACE_THEME_VARIABLE_NAMES)
-    root.style.removeProperty(name);
+  for (const name of WORKSPACE_THEME_VARIABLE_NAMES) root.style.removeProperty(name);
   for (const [name, color] of Object.entries(workspaceThemeVariables(next)))
     root.style.setProperty(name, color);
-  root.classList.toggle(
-    "has-workspace-theme",
-    next !== WORKSPACE_THEME_DEFAULT,
-  );
+  root.classList.toggle("has-workspace-theme", next !== WORKSPACE_THEME_DEFAULT);
   refreshNativeTint();
   return next;
 }
@@ -512,14 +477,9 @@ export function applyThemePreference(value: ThemePreference): ColorScheme {
   const next = resolveColorScheme(value);
   document.documentElement.classList.toggle("theme-light", next === "light");
   if (nativeGlassReady) syncNativeGlass(next);
-  window.dispatchEvent(
-    new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: next }),
-  );
+  window.dispatchEvent(new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: next }));
   const backgroundPath = loadChatBackgroundPath();
-  if (
-    backgroundPath &&
-    document.documentElement.classList.contains("has-chat-background")
-  ) {
+  if (backgroundPath && document.documentElement.classList.contains("has-chat-background")) {
     renderChatBackground(backgroundPath);
   }
   return next;
@@ -536,10 +496,7 @@ function opaqueWindowBackground(): Rgb {
     const value = Number.parseFloat(style.getPropertyValue(name));
     return Number.isFinite(value) ? value : fallback;
   };
-  const lightness = read(
-    "--background-lightness",
-    THEME_DARK_LIGHTNESS_DEFAULT,
-  );
+  const lightness = read("--background-lightness", THEME_DARK_LIGHTNESS_DEFAULT);
   return hslToRgb(
     read("--theme-hue", THEME_HUE_DEFAULT),
     read("--theme-saturation", THEME_SATURATION_DEFAULT),
@@ -553,14 +510,11 @@ function nativeWindowOpacity(): number {
   if (insetLayoutActive()) return INSET_GLASS_OPACITY;
   const style = getComputedStyle(document.documentElement);
   const glass = clamp(
-    Number.parseFloat(style.getPropertyValue("--sidebar-opacity")) ||
-      SIDEBAR_OPACITY_DEFAULT,
+    Number.parseFloat(style.getPropertyValue("--sidebar-opacity")) || SIDEBAR_OPACITY_DEFAULT,
     SIDEBAR_OPACITY_MIN,
     SIDEBAR_OPACITY_MAX,
   );
-  const storedBase = Number.parseFloat(
-    style.getPropertyValue("--window-background-opacity"),
-  );
+  const storedBase = Number.parseFloat(style.getPropertyValue("--window-background-opacity"));
   const base = Number.isFinite(storedBase) ? clamp(storedBase, 0, 1) : 0.4;
   return base + glass * (1 - base);
 }
@@ -587,10 +541,7 @@ export function syncNativeGlass(scheme: ColorScheme) {
   // arrives too: launch and theme refreshes must not fall back to classic glass.
   const inset = insetLayoutActive() || loadInsetLayout();
   const enabled =
-    scheme === "dark" &&
-    (inset
-      ? !IS_LINUX && loadInsetGlass()
-      : !IS_LINUX || loadBodyGlass());
+    scheme === "dark" && (inset ? !IS_LINUX && loadInsetGlass() : !IS_LINUX || loadBodyGlass());
   const root = document.documentElement;
   const generation = ++glassSyncGeneration;
   const setWindow = () =>
@@ -659,10 +610,7 @@ export function loadSidebarOpacity(): number {
 }
 
 export function saveSidebarOpacity(value: number) {
-  writeNumber(
-    OPACITY_KEY,
-    clamp(value, SIDEBAR_OPACITY_MIN, SIDEBAR_OPACITY_MAX),
-  );
+  writeNumber(OPACITY_KEY, clamp(value, SIDEBAR_OPACITY_MIN, SIDEBAR_OPACITY_MAX));
 }
 
 export function applySidebarOpacity(value: number) {
@@ -674,27 +622,17 @@ export function applySidebarOpacity(value: number) {
 
 export function loadSidebarBlur(): number {
   return Math.round(
-    clamp(
-      readNumber(BLUR_KEY) ?? SIDEBAR_BLUR_DEFAULT,
-      SIDEBAR_BLUR_MIN,
-      SIDEBAR_BLUR_MAX,
-    ),
+    clamp(readNumber(BLUR_KEY) ?? SIDEBAR_BLUR_DEFAULT, SIDEBAR_BLUR_MIN, SIDEBAR_BLUR_MAX),
   );
 }
 
 export function saveSidebarBlur(value: number) {
-  writeNumber(
-    BLUR_KEY,
-    Math.round(clamp(value, SIDEBAR_BLUR_MIN, SIDEBAR_BLUR_MAX)),
-  );
+  writeNumber(BLUR_KEY, Math.round(clamp(value, SIDEBAR_BLUR_MIN, SIDEBAR_BLUR_MAX)));
 }
 
 export function applySidebarBlur(value: number) {
   const next = Math.round(clamp(value, SIDEBAR_BLUR_MIN, SIDEBAR_BLUR_MAX));
-  document.documentElement.style.setProperty(
-    "--sidebar-blur-radius",
-    `${next}px`,
-  );
+  document.documentElement.style.setProperty("--sidebar-blur-radius", `${next}px`);
   void invoke("set_window_background_blur", {
     radius: insetLayoutActive() ? INSET_BLUR_RADIUS : next,
   });
@@ -729,16 +667,13 @@ export function loadInsetLayout(): boolean {
 export function saveInsetLayout(value: boolean) {
   writeFlag(INSET_LAYOUT_KEY, value);
   if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(INSET_LAYOUT_CHANGE_EVENT, { detail: value }),
-  );
+  window.dispatchEvent(new CustomEvent<boolean>(INSET_LAYOUT_CHANGE_EVENT, { detail: value }));
 }
 
 export function subscribeInsetLayout(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(INSET_LAYOUT_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(INSET_LAYOUT_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(INSET_LAYOUT_CHANGE_EVENT, onStoreChange);
 }
 
 /** Only the main window has the inset shell, so only it applies the class. */
@@ -774,11 +709,7 @@ export function saveChatBackgroundPath(value: string | null) {
 export function subscribeChatBackgroundPath(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(CHAT_BACKGROUND_PATH_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(
-      CHAT_BACKGROUND_PATH_CHANGE_EVENT,
-      onStoreChange,
-    );
+  return () => window.removeEventListener(CHAT_BACKGROUND_PATH_CHANGE_EVENT, onStoreChange);
 }
 
 export function applyChatBackground(path: string | null) {
@@ -797,28 +728,20 @@ export function chatBackgroundSrc(path: string | null): string | null {
   return path ? `${convertFileSrc(path)}?v=${chatBackgroundRevision}` : null;
 }
 
-function isNewThreadBackgroundEffect(
-  value: unknown,
-): value is NewThreadBackgroundEffect {
-  return NEW_THREAD_BACKGROUND_EFFECTS.includes(
-    value as NewThreadBackgroundEffect,
-  );
+function isNewThreadBackgroundEffect(value: unknown): value is NewThreadBackgroundEffect {
+  return NEW_THREAD_BACKGROUND_EFFECTS.includes(value as NewThreadBackgroundEffect);
 }
 
 export function loadNewThreadBackgroundEffect(): NewThreadBackgroundEffect {
   try {
     const raw = localStorage.getItem(NEW_THREAD_BACKGROUND_EFFECT_KEY);
-    return isNewThreadBackgroundEffect(raw)
-      ? raw
-      : NEW_THREAD_BACKGROUND_EFFECT_DEFAULT;
+    return isNewThreadBackgroundEffect(raw) ? raw : NEW_THREAD_BACKGROUND_EFFECT_DEFAULT;
   } catch {
     return NEW_THREAD_BACKGROUND_EFFECT_DEFAULT;
   }
 }
 
-export function saveNewThreadBackgroundEffect(
-  effect: NewThreadBackgroundEffect,
-) {
+export function saveNewThreadBackgroundEffect(effect: NewThreadBackgroundEffect) {
   try {
     localStorage.setItem(NEW_THREAD_BACKGROUND_EFFECT_KEY, effect);
   } catch {
@@ -826,10 +749,7 @@ export function saveNewThreadBackgroundEffect(
   }
 }
 
-function renderChatBackground(
-  path: string,
-  effect = loadNewThreadBackgroundEffect(),
-) {
+function renderChatBackground(path: string, effect = loadNewThreadBackgroundEffect()) {
   const src = chatBackgroundSrc(path);
   if (!src) return;
   void applyPreparedNewThreadBackground(
@@ -840,17 +760,13 @@ function renderChatBackground(
   );
 }
 
-export function applyNewThreadBackgroundEffect(
-  effect: NewThreadBackgroundEffect,
-) {
+export function applyNewThreadBackgroundEffect(effect: NewThreadBackgroundEffect) {
   const path = loadChatBackgroundPath();
   if (path) renderChatBackground(path, effect);
   return effect;
 }
 
-export function setNewThreadBackgroundEffect(
-  effect: NewThreadBackgroundEffect,
-) {
+export function setNewThreadBackgroundEffect(effect: NewThreadBackgroundEffect) {
   saveNewThreadBackgroundEffect(effect);
   applyNewThreadBackgroundEffect(effect);
   window.dispatchEvent(new Event(CHAT_BACKGROUND_PATH_CHANGE_EVENT));
@@ -861,11 +777,7 @@ export function loadChatBackgroundOpacity(): number {
 }
 
 export function saveChatBackgroundOpacity(value: number) {
-  const next = clamp(
-    value,
-    CHAT_BACKGROUND_OPACITY_MIN,
-    CHAT_BACKGROUND_OPACITY_MAX,
-  );
+  const next = clamp(value, CHAT_BACKGROUND_OPACITY_MIN, CHAT_BACKGROUND_OPACITY_MAX);
   saveChatBackgroundEmptyOpacity(next);
   saveChatBackgroundSessionOpacity(next);
   writeNumber(CHAT_BACKGROUND_OPACITY_KEY, next);
@@ -879,9 +791,7 @@ export function applyChatBackgroundOpacity(value: number) {
 
 function loadChatBackgroundOpacityValue(key: string): number {
   const next = clamp(
-    readNumber(key) ??
-      readNumber(CHAT_BACKGROUND_OPACITY_KEY) ??
-      CHAT_BACKGROUND_OPACITY_DEFAULT,
+    readNumber(key) ?? readNumber(CHAT_BACKGROUND_OPACITY_KEY) ?? CHAT_BACKGROUND_OPACITY_DEFAULT,
     CHAT_BACKGROUND_OPACITY_MIN,
     CHAT_BACKGROUND_OPACITY_MAX,
   );
@@ -889,18 +799,11 @@ function loadChatBackgroundOpacityValue(key: string): number {
 }
 
 function saveChatBackgroundOpacityValue(key: string, value: number) {
-  writeNumber(
-    key,
-    clamp(value, CHAT_BACKGROUND_OPACITY_MIN, CHAT_BACKGROUND_OPACITY_MAX),
-  );
+  writeNumber(key, clamp(value, CHAT_BACKGROUND_OPACITY_MIN, CHAT_BACKGROUND_OPACITY_MAX));
 }
 
 function applyChatBackgroundOpacityValue(variable: string, value: number) {
-  const next = clamp(
-    value,
-    CHAT_BACKGROUND_OPACITY_MIN,
-    CHAT_BACKGROUND_OPACITY_MAX,
-  );
+  const next = clamp(value, CHAT_BACKGROUND_OPACITY_MIN, CHAT_BACKGROUND_OPACITY_MAX);
   document.documentElement.style.setProperty(variable, String(next));
   return next;
 }
@@ -914,10 +817,7 @@ export function saveChatBackgroundEmptyOpacity(value: number) {
 }
 
 export function applyChatBackgroundEmptyOpacity(value: number) {
-  return applyChatBackgroundOpacityValue(
-    "--chat-background-empty-opacity",
-    value,
-  );
+  return applyChatBackgroundOpacityValue("--chat-background-empty-opacity", value);
 }
 
 export function loadChatBackgroundSessionOpacity(): number {
@@ -929,10 +829,7 @@ export function saveChatBackgroundSessionOpacity(value: number) {
 }
 
 export function applyChatBackgroundSessionOpacity(value: number) {
-  return applyChatBackgroundOpacityValue(
-    "--chat-background-session-opacity",
-    value,
-  );
+  return applyChatBackgroundOpacityValue("--chat-background-session-opacity", value);
 }
 
 function isChatBackgroundScope(value: unknown): value is ChatBackgroundScope {
@@ -957,17 +854,12 @@ export function saveChatBackgroundScope(value: ChatBackgroundScope) {
 }
 
 export function applyChatBackgroundScope(value: ChatBackgroundScope) {
-  document.documentElement.classList.toggle(
-    "chat-background-empty-only",
-    value === "empty",
-  );
+  document.documentElement.classList.toggle("chat-background-empty-only", value === "empty");
   return value;
 }
 
 function isDiffPalette(value: unknown): value is DiffPalette {
-  return (
-    value === "default" || value === "colorblind" || value === "high-contrast"
-  );
+  return value === "default" || value === "colorblind" || value === "high-contrast";
 }
 
 export function loadDiffPalette(): DiffPalette {
@@ -996,12 +888,7 @@ export function applyDiffPalette(value: DiffPalette) {
 }
 
 function isSidebarTabId(value: unknown): value is SidebarTabId {
-  return (
-    value === "files" ||
-    value === "sessions" ||
-    value === "changes" ||
-    value === "inbox"
-  );
+  return value === "files" || value === "sessions" || value === "changes" || value === "inbox";
 }
 
 export function loadProjectRailOpen(): boolean {
@@ -1055,9 +942,7 @@ export function saveRightPanelTab(value: RightPanelTab) {
 export function loadRightPanelTabOrder(): RightPanelTab[] {
   // Preserve the Explorer/Changes order from before Graph had its own tab.
   const defaults: RightPanelTab[] = [
-    ...loadSidebarTabOrder().filter(
-      (tab) => tab === "files" || tab === "changes",
-    ),
+    ...loadSidebarTabOrder().filter((tab) => tab === "files" || tab === "changes"),
     "graph",
   ];
   try {
@@ -1110,9 +995,7 @@ export function loadSidebarTabOrder(): SidebarTabId[] {
     for (const id of DEFAULT_SIDEBAR_TAB_ORDER) {
       if (!next.includes(id)) next.push(id);
     }
-    return next.length === DEFAULT_SIDEBAR_TAB_ORDER.length
-      ? next
-      : [...DEFAULT_SIDEBAR_TAB_ORDER];
+    return next.length === DEFAULT_SIDEBAR_TAB_ORDER.length ? next : [...DEFAULT_SIDEBAR_TAB_ORDER];
   } catch {
     return [...DEFAULT_SIDEBAR_TAB_ORDER];
   }
@@ -1223,6 +1106,5 @@ export function saveShowExcludedFiles(value: boolean) {
 export function subscribeShowExcludedFiles(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(SHOW_EXCLUDED_FILES_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(SHOW_EXCLUDED_FILES_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(SHOW_EXCLUDED_FILES_CHANGE_EVENT, onStoreChange);
 }

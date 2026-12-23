@@ -42,28 +42,20 @@ export function useMeasuredHistory(
   const measuredWidth = useRef(0);
   useLayoutEffect(() => {
     if (!visible || !scroller) return;
-    const inner = scroller.querySelector<HTMLElement>(
-      "[data-transcript-content]",
-    );
+    const inner = scroller.querySelector<HTMLElement>("[data-transcript-content]");
     if (!inner) return;
     const rows = () =>
       [...inner.children].filter(
         (child): child is HTMLElement =>
-          child instanceof HTMLElement &&
-          child.hasAttribute("data-transcript-turn"),
+          child instanceof HTMLElement && child.hasAttribute("data-transcript-turn"),
       );
     const width = scroller.clientWidth;
-    const changedWidth =
-      !layoutTransitionActive() && width !== measuredWidth.current;
+    const changedWidth = !layoutTransitionActive() && width !== measuredWidth.current;
     if (changedWidth) measuredWidth.current = width;
     const versions = new Map(turns.map((turn) => [turn[0].id, turn]));
     for (const row of rows()) {
       const id = row.dataset.transcriptTurn!;
-      if (
-        searching ||
-        changedWidth ||
-        previous.current.get(id) !== versions.get(id)
-      )
+      if (searching || changedWidth || previous.current.get(id) !== versions.get(id))
         revealMeasuredTurn(row);
     }
     previous.current = versions;
@@ -87,8 +79,7 @@ export function useMeasuredHistory(
       const selecting =
         selection &&
         !selection.isCollapsed &&
-        (scroller.contains(selection.anchorNode) ||
-          scroller.contains(selection.focusNode));
+        (scroller.contains(selection.anchorNode) || scroller.contains(selection.focusNode));
       if (selecting) {
         for (const row of items) revealMeasuredTurn(row);
         return;
@@ -110,15 +101,10 @@ export function useMeasuredHistory(
           resize.observe(row);
           observed.add(host);
         }
-        const outside =
-          rect.bottom < viewport.top - buffer ||
-          rect.top > viewport.bottom + buffer;
+        const outside = rect.bottom < viewport.top - buffer || rect.top > viewport.bottom + buffer;
         if (!outside || row.classList.contains("transcript-turn-live")) {
           revealMeasuredTurn(row);
-        } else if (
-          rect.height > 0 &&
-          !row.hasAttribute("data-history-height")
-        ) {
+        } else if (rect.height > 0 && !row.hasAttribute("data-history-height")) {
           row.style.height = `${rect.height}px`;
           row.setAttribute("data-history-height", "");
           if (host) {
@@ -140,14 +126,10 @@ export function useMeasuredHistory(
     const mutations = new MutationObserver((records) => {
       for (const record of records) {
         const target =
-          record.target instanceof HTMLElement
-            ? record.target
-            : record.target.parentElement;
+          record.target instanceof HTMLElement ? record.target : record.target.parentElement;
         if (target) {
           const host = target.closest<HTMLElement>("[data-history-content]");
-          const row = host
-            ? rows().find((row) => historyHosts.get(row) === host)
-            : undefined;
+          const row = host ? rows().find((row) => historyHosts.get(row) === host) : undefined;
           if (row) revealMeasuredTurn(row);
         }
       }

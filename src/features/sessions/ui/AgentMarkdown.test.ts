@@ -107,9 +107,7 @@ describe("AgentMarkdown code fence highlighting", () => {
     );
 
     expect(markup).toContain('data-language="text"');
-    expect(markup).toMatch(
-      /class="markdown-code-fallback-label"[^>]*>text<\/span>/,
-    );
+    expect(markup).toMatch(/class="markdown-code-fallback-label"[^>]*>text<\/span>/);
   });
 
   it("leaves an untagged fence without a visible language label", () => {
@@ -120,9 +118,7 @@ describe("AgentMarkdown code fence highlighting", () => {
     );
 
     expect(markup).toContain('data-language="text"');
-    expect(markup).toMatch(
-      /class="markdown-code-fallback-label"[^>]*><\/span>/,
-    );
+    expect(markup).toMatch(/class="markdown-code-fallback-label"[^>]*><\/span>/);
   });
 
   it("keeps the plaintext and txt fallbacks labeled with their own fence language", () => {
@@ -132,9 +128,7 @@ describe("AgentMarkdown code fence highlighting", () => {
       }),
     );
     expect(plaintextMarkup).toContain('data-language="text"');
-    expect(plaintextMarkup).toMatch(
-      /class="markdown-code-fallback-label"[^>]*>plaintext<\/span>/,
-    );
+    expect(plaintextMarkup).toMatch(/class="markdown-code-fallback-label"[^>]*>plaintext<\/span>/);
 
     const txtMarkup = renderToStaticMarkup(
       createElement(AgentMarkdown, {
@@ -142,9 +136,7 @@ describe("AgentMarkdown code fence highlighting", () => {
       }),
     );
     expect(txtMarkup).toContain('data-language="text"');
-    expect(txtMarkup).toMatch(
-      /class="markdown-code-fallback-label"[^>]*>txt<\/span>/,
-    );
+    expect(txtMarkup).toMatch(/class="markdown-code-fallback-label"[^>]*>txt<\/span>/);
   });
 
   it("does not add a fallback label for a real language", () => {
@@ -166,9 +158,7 @@ describe("AgentMarkdown note images", () => {
       }),
     );
 
-    expect(markup).toContain(
-      'data-note-image="/note-assets/note-1/123-diagram.png"',
-    );
+    expect(markup).toContain('data-note-image="/note-assets/note-1/123-diagram.png"');
     expect(markup).toContain('alt="Diagram"');
   });
 });
@@ -181,9 +171,7 @@ describe("AgentMarkdown local media", () => {
   ].join("\n");
 
   it("shows local images and videos in place of their links when enabled", () => {
-    const markup = renderToStaticMarkup(
-      createElement(AgentMarkdown, { text, localMedia: true }),
-    );
+    const markup = renderToStaticMarkup(createElement(AgentMarkdown, { text, localMedia: true }));
 
     expect(markup).toContain('data-local-media="/Users/me/My Clips/demo.mp4"');
     expect(markup).toContain('data-local-media="/Users/me/shot.png"');

@@ -1,15 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import {
-  transcriptMutationNeedsRepaint,
-  transcriptWordRanges,
-} from "./transcriptHighlights";
+import { transcriptMutationNeedsRepaint, transcriptWordRanges } from "./transcriptHighlights";
 
 describe("transcriptMutationNeedsRepaint", () => {
-  function record(
-    target: Node,
-    extra: Partial<MutationRecord> = {},
-  ): MutationRecord {
+  function record(target: Node, extra: Partial<MutationRecord> = {}): MutationRecord {
     return { target, removedNodes: [], ...extra } as MutationRecord;
   }
 
@@ -85,9 +79,7 @@ describe("transcriptMutationNeedsRepaint", () => {
     const root = document.createElement("div");
     root.innerHTML = `<div data-transcript-search-item><p>ſ</p></div>`;
 
-    expect(transcriptMutationNeedsRepaint([record(root.firstChild!)], "s")).toBe(
-      true,
-    );
+    expect(transcriptMutationNeedsRepaint([record(root.firstChild!)], "s")).toBe(true);
   });
 
   it("does nothing without a query", () => {
@@ -110,20 +102,15 @@ describe("transcriptWordRanges", () => {
     `;
 
     const result = transcriptWordRanges(root, "hey can you");
-    expect(result.matches.map((range) => range.toString())).toEqual([
-      "Hey can you",
-      "Hey can you",
-    ]);
+    expect(result.matches.map((range) => range.toString())).toEqual(["Hey can you", "Hey can you"]);
     expect(result.current).toBe(result.matches[1]);
   });
 
   it("treats punctuation in a query literally", () => {
     const root = document.createElement("div");
     root.innerHTML = `<div data-transcript-search-item><pre data-selectable-agent-response="one">foo.bar fooXbar</pre></div>`;
-    expect(
-      transcriptWordRanges(root, "foo.bar").matches.map((range) =>
-        range.toString(),
-      ),
-    ).toEqual(["foo.bar"]);
+    expect(transcriptWordRanges(root, "foo.bar").matches.map((range) => range.toString())).toEqual([
+      "foo.bar",
+    ]);
   });
 });

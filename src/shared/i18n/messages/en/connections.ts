@@ -9,8 +9,7 @@ export const connections = {
   "settings.connections.sshTargetPort": "SSH · {target} · port {port}",
   "settings.connections.status.checking": "Checking connection…",
   "settings.connections.status.connected": "Connected",
-  "settings.connections.status.noProvider":
-    "Connected · install a supported provider on the host",
+  "settings.connections.status.noProvider": "Connected · install a supported provider on the host",
   "settings.connections.status.updateNeeded":
     "Connected · host update needed for Explorer and Changes",
   "settings.connections.status.offline": "Offline · reconnect to check access",

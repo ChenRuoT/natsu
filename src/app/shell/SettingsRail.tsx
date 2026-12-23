@@ -52,6 +52,7 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
 
   return (
     <>
+      {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
       <div
         ref={lockOverscroll}
         aria-label={t("shell.settingsRail.ariaLabel")}
@@ -59,9 +60,7 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
       >
         {settingsSectionsByGroup().map((group) => (
           <div key={group.id} className="flex flex-col gap-px">
-            <div className="px-2 pb-1 text-xs font-semibold text-content/35">
-              {group.label}
-            </div>
+            <div className="px-2 pb-1 text-xs font-semibold text-content/35">{group.label}</div>
             {group.sections.map((item) => (
               <NavRow
                 key={item.id}
@@ -75,11 +74,7 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
         ))}
       </div>
       <div className="flex shrink-0 flex-col gap-px p-2">
-        <NavRow
-          label={t("shell.settingsRail.back")}
-          icon={ArrowLeft}
-          onClick={onClose}
-        />
+        <NavRow label={t("shell.settingsRail.back")} icon={ArrowLeft} onClick={onClose} />
       </div>
     </>
   );
@@ -108,9 +103,7 @@ function NavRow({
       }`}
     >
       <Icon className="size-4 shrink-0 opacity-70" strokeWidth={1.75} />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
-        {label}
-      </span>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">{label}</span>
     </button>
   );
 }

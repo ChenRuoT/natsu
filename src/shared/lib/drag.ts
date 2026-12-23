@@ -1,18 +1,11 @@
-export const EXPLORER_FILE_POINTER_DRAG_EVENT =
-  "natsu:explorer-file-pointer-drag";
+export const EXPLORER_FILE_POINTER_DRAG_EVENT = "natsu:explorer-file-pointer-drag";
 
 export type ExplorerFilePointerDragDetail =
-  | { type: "move" | "drop"; path: string; x: number; y: number }
-  | { type: "end"; path: string };
+  { type: "move" | "drop"; path: string; x: number; y: number } | { type: "end"; path: string };
 
-export function emitExplorerFilePointerDrag(
-  detail: ExplorerFilePointerDragDetail,
-) {
+export function emitExplorerFilePointerDrag(detail: ExplorerFilePointerDragDetail) {
   window.dispatchEvent(
-    new CustomEvent<ExplorerFilePointerDragDetail>(
-      EXPLORER_FILE_POINTER_DRAG_EVENT,
-      { detail },
-    ),
+    new CustomEvent<ExplorerFilePointerDragDetail>(EXPLORER_FILE_POINTER_DRAG_EVENT, { detail }),
   );
 }
 

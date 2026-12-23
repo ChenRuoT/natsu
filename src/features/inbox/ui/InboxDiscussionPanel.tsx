@@ -38,6 +38,7 @@ export function InboxDiscussionPanel({
     },
   });
   const key = inboxAskKey(item);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     let active = true;
     setError(null);
@@ -68,6 +69,7 @@ export function InboxDiscussionPanel({
       })}
       className="relative flex min-h-0 shrink-0 flex-col border-l border-stroke max-[1100px]:absolute max-[1100px]:inset-0 max-[1100px]:z-10 max-[1100px]:!w-auto"
     >
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div
         role="separator"
         aria-label={t("inbox.discussionPanel.resizeLabel")}
@@ -87,19 +89,16 @@ export function InboxDiscussionPanel({
             setLoading(true);
             setError(null);
             void onRestart(item)
-              .then(sessionId => {
+              .then((sessionId) => {
                 if (host.current) onMount({ sessionId, host: host.current });
               })
-              .catch(reason => setError(String(reason)))
+              .catch((reason) => setError(String(reason)))
               .finally(() => setLoading(false));
           }}
         >
           <RotateCcw className="size-3.5" />
         </IconButton>
-        <IconButton
-          label={t("inbox.discussionPanel.closeLabel")}
-          onClick={onClose}
-        >
+        <IconButton label={t("inbox.discussionPanel.closeLabel")} onClick={onClose}>
           <PanelLeft className="size-3.5" />
         </IconButton>
       </header>

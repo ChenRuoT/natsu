@@ -9,10 +9,7 @@ import { visibleUserPrompt } from "../../orchestration/model/orchestration";
 import { isEmojiOnlyMessage } from "../../sessions/model/emojiMessage";
 import { resolveModel } from "../../sessions/model/models";
 import { monoWorkStatus } from "../../sessions/model/monoWorkStatus";
-import {
-  isOperatorUserTurn,
-  operatorUserPrompt,
-} from "../../sessions/model/operatorCommand";
+import { isOperatorUserTurn, operatorUserPrompt } from "../../sessions/model/operatorCommand";
 import {
   hasPendingApproval,
   type Block,
@@ -65,8 +62,7 @@ export type MobileLaunchedSession = {
 };
 /** What an opened fold holds, in order: the agent's notes between its work. */
 export type MobileFoldEntry =
-  | { type: "prose"; id: string; text: string }
-  | ({ type: "phase" } & MobilePhase);
+  { type: "prose"; id: string; text: string } | ({ type: "phase" } & MobilePhase);
 export type MobileTurnItem =
   | {
       type: "user";
@@ -134,19 +130,13 @@ type Options = {
   range?: (turnIds: string[]) => [number, number];
 };
 
-export function mobileTranscript(
-  session: Session,
-  options: Options,
-): MobileTurn[] {
+export function mobileTranscript(session: Session, options: Options): MobileTurn[] {
   const inlineWork = !!options.mono;
-  const blocks = inlineWork
-    ? monoReactionBlocks(session.blocks)
-    : session.blocks;
+  const blocks = inlineWork ? monoReactionBlocks(session.blocks) : session.blocks;
   const cache = new TranscriptTurnCache();
   const turns = cache.group(blocks, false, inlineWork);
   const activeTurnIndex = turns.reduce(
-    (latest, turn, index) =>
-      turn[0].monoHabit || turn[0].role === "handoff" ? latest : index,
+    (latest, turn, index) => (turn[0].monoHabit || turn[0].role === "handoff" ? latest : index),
     -1,
   );
   const model = resolveModel(session.harness, session.model).name;
@@ -162,24 +152,16 @@ export function mobileTranscript(
   return turns.slice(first, end).map((turn, offset) => {
     const index = first + offset;
     const runs = inlineWork ? monoTurnRuns(turn) : [turn];
-    const userBlock = inlineWork
-      ? monoTurnUserBlock(runs[0])
-      : turnUserBlock(turn);
-    const lastRun =
-      runs.length > 1 ? monoTurnUserBlock(runs[runs.length - 1]) : userBlock;
+    const userBlock = inlineWork ? monoTurnUserBlock(runs[0]) : turnUserBlock(turn);
+    const lastRun = runs.length > 1 ? monoTurnUserBlock(runs[runs.length - 1]) : userBlock;
     const habit = turn[0].monoHabit;
     const agentName = options.mono?.name;
-    const standaloneReply =
-      !userBlock && !!(agentName || habit) && turn.some(isProseBlock);
+    const standaloneReply = !userBlock && !!(agentName || habit) && turn.some(isProseBlock);
     const durationMs =
       runs.length > 1
         ? sumDurations(runs.map((run) => monoTurnUserBlock(run)?.durationMs))
         : userBlock?.durationMs;
-    const settled = !(
-      options.busy &&
-      !standaloneReply &&
-      index === activeTurnIndex
-    );
+    const settled = !(options.busy && !standaloneReply && index === activeTurnIndex);
     const items = cache.turnItems(turn, settled, { inlineWork });
     const startedAt = userBlock?.startedAt ?? habit?.at ?? turn[0].startedAt;
     const previous = turns[index - 1];
@@ -198,18 +180,14 @@ export function mobileTranscript(
     const reactedOnly =
       inlineWork &&
       !live &&
-      items.every(
-        (item) => item.type === "block" && item.block.role === "user",
-      ) &&
+      items.every((item) => item.type === "block" && item.block.role === "user") &&
       items.some((item) => item.type === "block" && !!item.block.monoReaction);
     const fold = inlineWork ? undefined : foldableWork(items);
     const firstWork =
       habit || standaloneReply
         ? 0
         : inlineWork
-          ? items.findIndex(
-              (item) => item.type !== "block" || item.block.role !== "user",
-            )
+          ? items.findIndex((item) => item.type !== "block" || item.block.role !== "user")
           : firstFoldableIndex(items);
     const showHeader =
       !reactedOnly &&
@@ -218,11 +196,7 @@ export function mobileTranscript(
         live ||
         durationMs != null ||
         (inlineWork ? firstWork >= 0 : !!fold));
-    const headerAt = fold
-      ? fold.start
-      : firstWork >= 0
-        ? firstWork
-        : items.length;
+    const headerAt = fold ? fold.start : firstWork >= 0 ? firstWork : items.length;
 
     const header = (): MobileTurnItem => {
       const base = {
@@ -232,36 +206,30 @@ export function mobileTranscript(
         startedAt,
         durationMs,
         harness: userBlock?.turnModel?.harness ?? session.harness,
-        model:
-          agentName ?? userBlock?.turnModel?.name ?? (live ? model : undefined),
+        model: agentName ?? userBlock?.turnModel?.name ?? (live ? model : undefined),
         entries: fold
-          ? items
-              .slice(fold.start, fold.end + 1)
-              .flatMap((item): MobileFoldEntry[] =>
-                item.type === "block"
-                  ? isProseBlock(item.block)
-                    ? [
-                        {
-                          type: "prose",
-                          id: item.block.id,
-                          text: item.block.text,
-                        },
-                      ]
-                    : []
-                  : phasesOf(item.blocks, session.cwd).map((phase) => ({
-                      type: "phase",
-                      ...phase,
-                    })),
-              )
+          ? items.slice(fold.start, fold.end + 1).flatMap((item): MobileFoldEntry[] =>
+              item.type === "block"
+                ? isProseBlock(item.block)
+                  ? [
+                      {
+                        type: "prose",
+                        id: item.block.id,
+                        text: item.block.text,
+                      },
+                    ]
+                  : []
+                : phasesOf(item.blocks, session.cwd).map((phase) => ({
+                    type: "phase",
+                    ...phase,
+                  })),
+            )
           : [],
       };
-      if (habit || standaloneReply)
-        return { ...base, label: agentName ?? habit?.name };
+      if (habit || standaloneReply) return { ...base, label: agentName ?? habit?.name };
       if (inlineWork) {
         if (!live) return { ...base, label: agentName };
-        const activity = turn.filter(
-          (block) => !block.internal && !block.draft,
-        );
+        const activity = turn.filter((block) => !block.internal && !block.draft);
         let label = monoWorkStatus(activity, true).label;
         if (options.pendingQuestion && !activity.some(needsApproval))
           label = tNow("mobile.transcript.waitingAnswersEllipsis");
@@ -280,9 +248,7 @@ export function mobileTranscript(
           fold
             ? items
                 .slice(fold.start, fold.end + 1)
-                .flatMap((item) =>
-                  item.type === "activity" ? item.blocks : [],
-                )
+                .flatMap((item) => (item.type === "activity" ? item.blocks : []))
             : [],
         ),
       };
@@ -313,7 +279,9 @@ export function mobileTranscript(
             out.push({
               type: "notice",
               id: block.id,
-              text: tNow("mobile.transcript.approvalOnDesktop", { label: toolCallLabel(block, session.cwd) }),
+              text: tNow("mobile.transcript.approvalOnDesktop", {
+                label: toolCallLabel(block, session.cwd),
+              }),
             });
           return;
         }
@@ -329,19 +297,13 @@ export function mobileTranscript(
       const converted = blockItem(item.block, session.cwd);
       if (converted) out.push(converted);
       if (settled || itemIndex < items.length - 1 || !item.block.streaming)
-        out.push(
-          ...launches(
-            `${item.block.id}:launches`,
-            launchCards?.afterItem.get(itemIndex),
-          ),
-        );
+        out.push(...launches(`${item.block.id}:launches`, launchCards?.afterItem.get(itemIndex)));
     });
     if (showHeader && headerAt >= items.length) out.push(header());
     if (settled) out.push(...launches(`${turn[0].id}:launches`, launchCards?.atEnd));
     // Messages stacked one after another share the last one's time.
     out.forEach((entry, at) => {
-      if (entry.type === "user" && out[at + 1]?.type === "user")
-        entry.compact = true;
+      if (entry.type === "user" && out[at + 1]?.type === "user") entry.compact = true;
     });
 
     const footer =
@@ -365,15 +327,11 @@ export function mobileTranscript(
             completedAt,
             copyText: turnCopyText(
               inlineWork
-                ? items.flatMap((item) =>
-                    item.type === "block" ? [item.block] : [],
-                  )
+                ? items.flatMap((item) => (item.type === "block" ? [item.block] : []))
                 : turn,
             ),
             ...(durationMs != null ? { durationMs } : {}),
-            ...(!inlineWork && userBlock?.turnMetrics
-              ? { metrics: userBlock.turnMetrics }
-              : {}),
+            ...(!inlineWork && userBlock?.turnMetrics ? { metrics: userBlock.turnMetrics } : {}),
           }
         : {}),
     };
@@ -393,9 +351,7 @@ function blockItem(block: Block, cwd: string): MobileTurnItem | null {
       at: block.sentAt ?? block.startedAt,
       ...(block.monoReaction ? { reaction: block.monoReaction } : {}),
       ...(text && isEmojiOnlyMessage(text) ? { emojiOnly: true } : {}),
-      ...(block.attachments?.length
-        ? { attachments: block.attachments.length }
-        : {}),
+      ...(block.attachments?.length ? { attachments: block.attachments.length } : {}),
     };
   }
   if (isProseBlock(block))
@@ -412,10 +368,7 @@ function blockItem(block: Block, cwd: string): MobileTurnItem | null {
       type: "text",
       id: block.id,
       text: block.taskList.items
-        .map(
-          (task) =>
-            `- ${task.status === "completed" ? "~~" + task.text + "~~" : task.text}`,
-        )
+        .map((task) => `- ${task.status === "completed" ? "~~" + task.text + "~~" : task.text}`)
         .join("\n"),
     };
   if (isToolBlock(block))
@@ -427,15 +380,17 @@ function blockItem(block: Block, cwd: string): MobileTurnItem | null {
         : toolCallLabel(block, cwd),
     };
   if (block.role === "handoff")
-    return { type: "notice", id: block.id, text: block.text || tNow("mobile.transcript.handedOff") };
+    return {
+      type: "notice",
+      id: block.id,
+      text: block.text || tNow("mobile.transcript.handedOff"),
+    };
   if (block.role === "system" && block.text.trim())
     return {
       type: "notice",
       id: block.id,
       text: block.text,
-      ...(isNoticeBlock(block) && block.notice === "error"
-        ? { error: true }
-        : {}),
+      ...(isNoticeBlock(block) && block.notice === "error" ? { error: true } : {}),
     };
   return null;
 }
@@ -452,9 +407,7 @@ function phasesOf(blocks: Block[], cwd: string, live = false): MobilePhase[] {
       label: isToolBlock(step)
         ? toolCallLabel(step, cwd)
         : proseSummary(step.text) || tNow("mobile.transcript.thinking"),
-      ...(isToolBlock(step) && toolCallState(step) === "rejected"
-        ? { failed: true }
-        : {}),
+      ...(isToolBlock(step) && toolCallState(step) === "rejected" ? { failed: true } : {}),
     }));
     // As ActivityPhaseGroup: a lone call the agent never introduced is not a
     // group, just its own row.
@@ -476,24 +429,18 @@ function phasesOf(blocks: Block[], cwd: string, live = false): MobilePhase[] {
 
 /** As AgentTranscript: the turn's own prompt, past any app-written ones. */
 function turnUserBlock(blocks: Block[]): Block | undefined {
-  return [...blocks]
-    .reverse()
-    .find((block) => block.role === "user" && !block.internal);
+  return [...blocks].reverse().find((block) => block.role === "user" && !block.internal);
 }
 
 /** As AgentTranscript: the run's latest started prompt, hidden ones included. */
 function monoTurnUserBlock(blocks: Block[]): Block | undefined {
   return (
-    [...blocks]
-      .reverse()
-      .find((block) => block.role === "user" && block.startedAt != null) ??
+    [...blocks].reverse().find((block) => block.role === "user" && block.startedAt != null) ??
     blocks.find((block) => block.role === "user")
   );
 }
 
 function sumDurations(durations: (number | undefined)[]): number | undefined {
   const known = durations.filter((value): value is number => value != null);
-  return known.length
-    ? known.reduce((sum, value) => sum + value, 0)
-    : undefined;
+  return known.length ? known.reduce((sum, value) => sum + value, 0) : undefined;
 }

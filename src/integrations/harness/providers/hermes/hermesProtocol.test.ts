@@ -54,10 +54,7 @@ describe("Hermes ACP protocol", () => {
                   status: "dispatched",
                   mode: "background",
                   delegation_id: "deleg_1234",
-                  live_transcripts: [
-                    "/tmp/deleg_1234/task-0.log",
-                    "/tmp/deleg_1234/task-1.log",
-                  ],
+                  live_transcripts: ["/tmp/deleg_1234/task-0.log", "/tmp/deleg_1234/task-1.log"],
                 }),
               },
             },

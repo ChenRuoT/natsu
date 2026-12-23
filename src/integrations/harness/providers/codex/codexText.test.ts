@@ -12,9 +12,7 @@ let output = "Generated text";
 let threadCount = 0;
 let failTurn = false;
 let missingResume = false;
-const spawnChild = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => undefined),
-);
+const spawnChild = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined));
 const prepareCodexMonoContext = vi.hoisted(() =>
   vi.fn(async (_input: unknown) => ({
     config: { sqlite_home: "/private/mono" },
@@ -93,14 +91,10 @@ vi.mock("../../../../platform/tauri/fs", () => ({
   }),
 }));
 
-const { runCodexTextPrompt, stopCodexTextPrompt, warmupCodexText } =
-  await import("./codexText");
+const { runCodexTextPrompt, stopCodexTextPrompt, warmupCodexText } = await import("./codexText");
 const { generateCodexSessionTitle } = await import("./codexTitle");
-const {
-  generateCodexCommitMessage,
-  generateCodexBranchName,
-  generateCodexPrContent,
-} = await import("./codexGit");
+const { generateCodexCommitMessage, generateCodexBranchName, generateCodexPrContent } =
+  await import("./codexGit");
 
 function threadStarts() {
   return sent.filter((request) => request.method === "thread/start");
@@ -159,18 +153,13 @@ it.each([
       head: "helpers",
     },
   },
-])(
-  "generates $name without saving a Codex conversation",
-  async ({ response, run, expected }) => {
-    output = JSON.stringify(response);
-    await expect(run()).resolves.toEqual(expected);
-    expect(threadStarts()).toHaveLength(1);
-    expect(threadStarts()[0].params).toMatchObject({ ephemeral: true });
-    expect(sent.some((request) => request.method === "thread/resume")).toBe(
-      false,
-    );
-  },
-);
+])("generates $name without saving a Codex conversation", async ({ response, run, expected }) => {
+  output = JSON.stringify(response);
+  await expect(run()).resolves.toEqual(expected);
+  expect(threadStarts()).toHaveLength(1);
+  expect(threadStarts()[0].params).toMatchObject({ ephemeral: true });
+  expect(sent.some((request) => request.method === "thread/resume")).toBe(false);
+});
 
 it("keeps warmup and subsequent prompts unsaved across model changes", async () => {
   await warmupCodexText("/repo");
@@ -181,13 +170,11 @@ it("keeps warmup and subsequent prompts unsaved across model changes", async () 
       prompt: "Generate text",
     }),
   ).resolves.toBe(output);
-  await expect(
-    runCodexTextPrompt({ cwd: "/repo", prompt: "Generate more text" }),
-  ).resolves.toBe(output);
+  await expect(runCodexTextPrompt({ cwd: "/repo", prompt: "Generate more text" })).resolves.toBe(
+    output,
+  );
   expect(threadStarts()).toHaveLength(3);
-  expect(
-    threadStarts().every((request) => request.params?.ephemeral === true),
-  ).toBe(true);
+  expect(threadStarts().every((request) => request.params?.ephemeral === true)).toBe(true);
 });
 
 it("does not resume a stored thread for an unsaved text request", async () => {
@@ -196,9 +183,7 @@ it("does not resume a stored thread for an unsaved text request", async () => {
     threadId: "stored_thread",
     prompt: "Generate text",
   });
-  expect(sent.some((request) => request.method === "thread/resume")).toBe(
-    false,
-  );
+  expect(sent.some((request) => request.method === "thread/resume")).toBe(false);
   expect(threadStarts()[0].params).toMatchObject({ ephemeral: true });
 });
 
@@ -222,9 +207,9 @@ it("allows side questions to explicitly retain and resume their thread", async (
     threadId: "thread_2",
     prompt: "Follow-up",
   });
-  expect(
-    sent.find((request) => request.method === "thread/resume")?.params,
-  ).toMatchObject({ threadId: "thread_2" });
+  expect(sent.find((request) => request.method === "thread/resume")?.params).toMatchObject({
+    threadId: "thread_2",
+  });
   expect(threadStarts()).toHaveLength(2);
 });
 
@@ -242,17 +227,13 @@ it("retains resumable behavior when a side question's saved thread is missing", 
 
 it("keeps a failed generation and its retry unsaved", async () => {
   failTurn = true;
-  await expect(
-    runCodexTextPrompt({ cwd: "/repo", prompt: "Generate text" }),
-  ).rejects.toThrow("Generation failed");
+  await expect(runCodexTextPrompt({ cwd: "/repo", prompt: "Generate text" })).rejects.toThrow(
+    "Generation failed",
+  );
   failTurn = false;
-  await expect(
-    runCodexTextPrompt({ cwd: "/repo", prompt: "Retry" }),
-  ).resolves.toBe(output);
+  await expect(runCodexTextPrompt({ cwd: "/repo", prompt: "Retry" })).resolves.toBe(output);
   expect(threadStarts()).toHaveLength(2);
-  expect(
-    threadStarts().every((request) => request.params?.ephemeral === true),
-  ).toBe(true);
+  expect(threadStarts().every((request) => request.params?.ephemeral === true)).toBe(true);
 });
 
 it("isolates Mono side questions from regular Codex threads and resumes them after restart", async () => {

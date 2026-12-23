@@ -1,7 +1,4 @@
-import {
-  isRemoteProjectPath,
-  REMOTE_PROJECT_PREFIX,
-} from "../../projects/model/recents";
+import { isRemoteProjectPath, REMOTE_PROJECT_PREFIX } from "../../projects/model/recents";
 import type { HostProject } from "./protocol";
 
 /** A rail project whose folder lives on another machine. */
@@ -50,9 +47,7 @@ export function parseRemotePath(
 function readAll(): Record<string, RemoteProject> {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    return value && typeof value === "object"
-      ? (value as Record<string, RemoteProject>)
-      : {};
+    return value && typeof value === "object" ? (value as Record<string, RemoteProject>) : {};
   } catch {
     return {};
   }
@@ -73,29 +68,24 @@ export function remoteSessionGitCwd(
   tabCwd?: string,
 ): string {
   if (tabCwd)
-    return isRemoteProjectPath(tabCwd)
-      ? tabCwd
-      : remotePath(project.environmentId, tabCwd);
+    return isRemoteProjectPath(tabCwd) ? tabCwd : remotePath(project.environmentId, tabCwd);
   if (gitCwd && isRemoteProjectPath(gitCwd)) return gitCwd;
-  return remotePath(
-    project.environmentId,
-    gitCwd && gitCwd !== projectRoot ? gitCwd : project.cwd,
-  );
+  return remotePath(project.environmentId, gitCwd && gitCwd !== projectRoot ? gitCwd : project.cwd);
 }
 
 export function remoteProjectFor(path: string): RemoteProject | undefined {
   if (!isRemoteProjectPath(path)) return undefined;
   const key = slashed(path).replace(/\/+$/, "");
   const projects = readAll();
-  return projects[key] ?? Object.values(projects).find(
-    (project) => remoteProjectKey(project.environmentId, project.cwd) === key,
+  return (
+    projects[key] ??
+    Object.values(projects).find(
+      (project) => remoteProjectKey(project.environmentId, project.cwd) === key,
+    )
   );
 }
 
-export function rememberRemoteProject(
-  environmentId: string,
-  project: HostProject,
-): RemoteProject {
+export function rememberRemoteProject(environmentId: string, project: HostProject): RemoteProject {
   const remote: RemoteProject = {
     key: remoteProjectKey(environmentId, project.cwd),
     environmentId,
@@ -103,10 +93,7 @@ export function rememberRemoteProject(
     cwd: project.cwd,
   };
   try {
-    localStorage.setItem(
-      KEY,
-      JSON.stringify({ ...readAll(), [remote.key]: remote }),
-    );
+    localStorage.setItem(KEY, JSON.stringify({ ...readAll(), [remote.key]: remote }));
   } catch {
     /* the rail entry still works for this session */
   }
@@ -115,7 +102,5 @@ export function rememberRemoteProject(
 }
 
 export function remoteProjectsOn(environmentId: string): RemoteProject[] {
-  return Object.values(readAll()).filter(
-    (project) => project.environmentId === environmentId,
-  );
+  return Object.values(readAll()).filter((project) => project.environmentId === environmentId);
 }

@@ -26,8 +26,7 @@ beforeEach(() => {
   saveFailure = undefined;
   invoke.mockReset().mockImplementation(async (command, args) => {
     if (command === "mono_read") return { text: memory, hash: String(version) };
-    if (command !== "mono_save")
-      throw new Error(`Unexpected command: ${command}`);
+    if (command !== "mono_save") throw new Error(`Unexpected command: ${command}`);
     beforeSave?.();
     if (saveFailure) throw saveFailure;
     if (args.expectedHash !== String(version)) throw "conflict";
@@ -66,14 +65,9 @@ function render(text = initialMemory) {
 }
 
 function typeFact(label: string, text: string) {
-  const input = container.querySelector<HTMLTextAreaElement>(
-    `[aria-label="${label}"]`,
-  )!;
+  const input = container.querySelector<HTMLTextAreaElement>(`[aria-label="${label}"]`)!;
   act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!.call(input, text);
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, text);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   return input;
@@ -81,18 +75,12 @@ function typeFact(label: string, text: string) {
 
 async function enter(input: HTMLTextAreaElement) {
   await act(async () => {
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-    );
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
 }
 
 function add() {
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Add memory"]')!
-      .click(),
-  );
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Add memory"]')!.click());
 }
 
 it("reapplies additions after a conflict and retains rapid additions before a reload", async () => {
@@ -106,9 +94,7 @@ it("reapplies additions after a conflict and retains rapid additions before a re
   await enter(typeFact("New memory", "User learned this"));
   expect(memory).toContain("Agent learned this");
   expect(memory).toContain("User learned this");
-  expect(container.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe(
-    "",
-  );
+  expect(container.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe("");
   await enter(typeFact("New memory", "Another user fact"));
   expect(memory).toContain(initialMemory);
   expect(memory).toContain("Agent learned this");
@@ -121,32 +107,22 @@ it("forgets the selected fact after another writer inserts a row", async () => {
   memory = `Inserted by agent\n${memory}`;
   version++;
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Forget: First fact"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Forget: First fact"]')!.click(),
   );
   expect(memory).toBe("Inserted by agent\n- 2026-10-04 · Second fact\n");
 });
 
 it("keeps an editing draft on reload and edits its original fact after rows move", async () => {
   render();
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>("[data-memory-line='0'] button")!
-      .click(),
-  );
+  act(() => container.querySelector<HTMLButtonElement>("[data-memory-line='0'] button")!.click());
   typeFact("Edit memory", "Updated first fact");
   memory = `Inserted by agent\n${memory}`;
   version++;
   render(memory);
-  const input = container.querySelector<HTMLTextAreaElement>(
-    '[aria-label="Edit memory"]',
-  )!;
+  const input = container.querySelector<HTMLTextAreaElement>('[aria-label="Edit memory"]')!;
   expect(input.value).toBe("Updated first fact");
   await enter(input);
-  expect(memory).toBe(
-    "Inserted by agent\nUpdated first fact\n- 2026-10-04 · Second fact\n",
-  );
+  expect(memory).toBe("Inserted by agent\nUpdated first fact\n- 2026-10-04 · Second fact\n");
 });
 
 it("shows repeated conflicts, preserves the draft, and allows a successful retry", async () => {
@@ -155,12 +131,8 @@ it("shows repeated conflicts, preserves the draft, and allows a successful retry
   saveFailure = "conflict";
   const input = typeFact("New memory", "Keep my draft");
   await enter(input);
-  expect(
-    invoke.mock.calls.filter(([command]) => command === "mono_save"),
-  ).toHaveLength(3);
-  expect(container.querySelector('[role="alert"]')!.textContent).toContain(
-    "not saved",
-  );
+  expect(invoke.mock.calls.filter(([command]) => command === "mono_save")).toHaveLength(3);
+  expect(container.querySelector('[role="alert"]')!.textContent).toContain("not saved");
   expect(input.value).toBe("Keep my draft");
   expect(memory).toBe(initialMemory);
   saveFailure = undefined;
@@ -172,28 +144,18 @@ it("shows repeated conflicts, preserves the draft, and allows a successful retry
 
 it("keeps a draft and reports when its original fact changed during editing", async () => {
   render();
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>("[data-memory-line='0'] button")!
-      .click(),
-  );
+  act(() => container.querySelector<HTMLButtonElement>("[data-memory-line='0'] button")!.click());
   typeFact("Edit memory", "My revision");
   memory = "Agent revised first fact\n- 2026-10-04 · Second fact\n";
   version++;
   render(memory);
-  const input = container.querySelector<HTMLTextAreaElement>(
-    '[aria-label="Edit memory"]',
-  )!;
+  const input = container.querySelector<HTMLTextAreaElement>('[aria-label="Edit memory"]')!;
   expect(input.value).toBe("My revision");
   await enter(input);
-  expect(container.querySelector('[role="alert"]')!.textContent).toContain(
-    "memory changed",
-  );
+  expect(container.querySelector('[role="alert"]')!.textContent).toContain("memory changed");
   expect(input.value).toBe("My revision");
   expect(memory).toBe("Agent revised first fact\n- 2026-10-04 · Second fact\n");
-  expect(invoke.mock.calls.some(([command]) => command === "mono_save")).toBe(
-    false,
-  );
+  expect(invoke.mock.calls.some(([command]) => command === "mono_save")).toBe(false);
 });
 
 it("keeps a newly selected editor when an earlier blurred editor finishes saving", async () => {
@@ -207,27 +169,16 @@ it("keeps a newly selected editor when an earlier blurred editor finishes saving
       });
     return native(command, args);
   });
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>("[data-memory-line='0'] button")!
-      .click(),
-  );
+  act(() => container.querySelector<HTMLButtonElement>("[data-memory-line='0'] button")!.click());
   const input = typeFact("Edit memory", "Updated first fact");
-  await act(async () =>
-    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })),
-  );
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>("[data-memory-line='1'] button")!
-      .click(),
-  );
+  await act(async () => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  act(() => container.querySelector<HTMLButtonElement>("[data-memory-line='1'] button")!.click());
   typeFact("Edit memory", "Second draft");
   await act(async () => finishSave());
   expect(memory).toContain("Updated first fact");
-  expect(
-    container.querySelector<HTMLTextAreaElement>('[aria-label="Edit memory"]')!
-      .value,
-  ).toBe("Second draft");
+  expect(container.querySelector<HTMLTextAreaElement>('[aria-label="Edit memory"]')!.value).toBe(
+    "Second draft",
+  );
 });
 
 it("closes an add field blurred during a pending save without saving twice", async () => {
@@ -248,9 +199,7 @@ it("closes an add field blurred during a pending save without saving twice", asy
   await act(async () => finishSave());
   expect(memory).toContain("New fact");
   expect(container.querySelector("textarea")).toBeNull();
-  expect(
-    invoke.mock.calls.filter(([command]) => command === "mono_save"),
-  ).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "mono_save")).toHaveLength(1);
 });
 
 it("shows storage failures and retains the unsaved text", async () => {
@@ -259,11 +208,7 @@ it("shows storage failures and retains the unsaved text", async () => {
   saveFailure = "Storage unavailable";
   const input = typeFact("New memory", "Unsaved fact");
   await enter(input);
-  expect(container.querySelector('[role="alert"]')!.textContent).toBe(
-    "Storage unavailable",
-  );
+  expect(container.querySelector('[role="alert"]')!.textContent).toBe("Storage unavailable");
   expect(input.value).toBe("Unsaved fact");
-  expect(
-    invoke.mock.calls.filter(([command]) => command === "mono_save"),
-  ).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "mono_save")).toHaveLength(1);
 });

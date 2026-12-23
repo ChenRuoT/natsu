@@ -92,9 +92,7 @@ export function useDragResize({
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        apply(
-          clamp(startW + (pendingX - startX) * (direction === "left" ? -1 : 1)),
-        );
+        apply(clamp(startW + (pendingX - startX) * (direction === "left" ? -1 : 1)));
       });
     };
 
@@ -136,6 +134,7 @@ export function useDragResize({
   };
 
   /** Takes a width set elsewhere, without reporting it back as a commit. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const setPaneWidth = useCallback(
     (next: number) => {
       const value = clamp(next);

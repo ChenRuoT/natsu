@@ -181,22 +181,15 @@ describe("pac-man arcade", () => {
 
       const column = (x: number) =>
         Array.from({ length: ROWS }, (_, y) => y).some((y) => lit(x, y));
-      const row = (y: number) =>
-        Array.from({ length: COLS }, (_, x) => x).some((x) => lit(x, y));
+      const row = (y: number) => Array.from({ length: COLS }, (_, x) => x).some((x) => lit(x, y));
 
       // The border ring hangs off the pane, so the edge lands mid-maze — a
       // tile's worth of corridor is as much dead margin as there should be.
       const margin = 4;
-      expect(Array.from({ length: margin }, (_, x) => column(x))).toContain(
-        true,
-      );
-      expect(
-        Array.from({ length: margin }, (_, x) => column(COLS - 1 - x)),
-      ).toContain(true);
+      expect(Array.from({ length: margin }, (_, x) => column(x))).toContain(true);
+      expect(Array.from({ length: margin }, (_, x) => column(COLS - 1 - x))).toContain(true);
       expect(Array.from({ length: margin }, (_, y) => row(y))).toContain(true);
-      expect(
-        Array.from({ length: margin }, (_, y) => row(ROWS - 1 - y)),
-      ).toContain(true);
+      expect(Array.from({ length: margin }, (_, y) => row(ROWS - 1 - y))).toContain(true);
     }
   });
 

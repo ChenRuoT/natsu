@@ -1,14 +1,12 @@
 export const appearance = {
   "settings.language.title": "Language",
-  "settings.language.description":
-    "Choose the language used across the Natsu interface.",
+  "settings.language.description": "Choose the language used across the Natsu interface.",
   "settings.language.label": "Interface language",
   "settings.language.rowDescription":
     "Applies immediately. Screens that are not translated yet stay in English.",
 
   "settings.theme.title": "Theme",
-  "settings.theme.descriptionInset":
-    "Each workspace theme has its own dark and light palette.",
+  "settings.theme.descriptionInset": "Each workspace theme has its own dark and light palette.",
   "settings.theme.descriptionClassic":
     "Dark and light share the same tint, so the color settings below apply to both.",
   "settings.theme.description": "System follows the OS appearance.",
@@ -20,8 +18,7 @@ export const appearance = {
   "settings.appearance.workspaceTheme.description":
     "Colors for the inset workspace's shell, card, text and accent. Each theme has a dark and a light palette.",
   "settings.appearance.transparentWindow.label": "Transparent window",
-  "settings.appearance.transparentWindow.descriptionLinux":
-    "The window stays opaque on Linux.",
+  "settings.appearance.transparentWindow.descriptionLinux": "The window stays opaque on Linux.",
   "settings.appearance.transparentWindow.descriptionLightMode":
     "Light mode keeps the window opaque. Your dark-mode choice is remembered.",
   "settings.appearance.transparentWindow.description":
@@ -46,8 +43,7 @@ export const appearance = {
   "settings.appearance.color.description":
     "Hue and saturation tint every surface. Lightness only moves the dark theme.",
   "settings.appearance.hue.label": "Hue",
-  "settings.appearance.hue.description":
-    "Base hue for accents and tinted surfaces.",
+  "settings.appearance.hue.description": "Base hue for accents and tinted surfaces.",
   "settings.appearance.saturation.label": "Saturation",
   "settings.appearance.saturation.description":
     "How strongly the hue tints the interface. Zero keeps it neutral.",
@@ -94,8 +90,7 @@ export const appearance = {
   "settings.appearance.chatBackground.title": "Chat background",
   "settings.appearance.chatBackground.description":
     "An image behind your chat panes. It stays on this device.",
-  "settings.appearance.chatBackground.preview":
-    "Empty chat preview at {percent}%",
+  "settings.appearance.chatBackground.preview": "Empty chat preview at {percent}%",
   "settings.appearance.chatBackground.choose": "Choose an image",
   "settings.appearance.chatBackground.change": "Change",
   "settings.appearance.chatBackground.remove": "Remove",
@@ -106,21 +101,18 @@ export const appearance = {
   "settings.appearance.chatBackground.scope.ariaLabel": "Show background on",
   "settings.appearance.chatBackground.scope.empty": "Empty only",
   "settings.appearance.chatBackground.scope.all": "All sessions",
-  "settings.appearance.chatBackground.emptyVisibility.label":
-    "Empty chat visibility",
+  "settings.appearance.chatBackground.emptyVisibility.label": "Empty chat visibility",
   "settings.appearance.chatBackground.emptyVisibility.description":
     "Background strength before a chat has messages.",
   "settings.appearance.chatBackground.emptyVisibility.sliderLabel":
     "Empty chat background visibility",
-  "settings.appearance.chatBackground.sessionVisibility.label":
-    "Session visibility",
+  "settings.appearance.chatBackground.sessionVisibility.label": "Session visibility",
   "settings.appearance.chatBackground.sessionVisibility.description":
     "Background strength once the conversation has messages.",
   "settings.appearance.chatBackground.sessionVisibility.sliderLabel":
     "Session background visibility",
   "settings.appearance.backgroundEffect.none.label": "None",
-  "settings.appearance.backgroundEffect.none.description":
-    "Shows the original artwork.",
+  "settings.appearance.backgroundEffect.none.description": "Shows the original artwork.",
   "settings.appearance.backgroundEffect.dither.label": "Dither",
   "settings.appearance.backgroundEffect.dither.description":
     "Rebuilds the artwork with a dithered color palette.",

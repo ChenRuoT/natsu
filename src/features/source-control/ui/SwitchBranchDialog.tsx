@@ -78,11 +78,7 @@ export function SwitchBranchDialog({
     generateAbortRef.current = controller;
     setGenerating(true);
     try {
-      const generated = await generateCommitMessage(
-        cwd,
-        undefined,
-        controller.signal,
-      );
+      const generated = await generateCommitMessage(cwd, undefined, controller.signal);
       if (!controller.signal.aborted) setMessage(generated);
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -105,10 +101,8 @@ export function SwitchBranchDialog({
   };
 
   return createPortal(
-    <div
-      className={host ? "relative" : "fixed inset-0"}
-      style={{ zIndex: LAYER.dialog }}
-    >
+    <div className={host ? "relative" : "fixed inset-0"} style={{ zIndex: LAYER.dialog }}>
+      {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
       <div
         className="dialog-scrim absolute inset-0 z-0 bg-black/30"
         onMouseDown={() => {
@@ -151,11 +145,7 @@ export function SwitchBranchDialog({
             className="max-h-40 w-full resize-none overflow-y-auto rounded-md bg-content/10 py-1 pr-8 pl-2 text-[13px] leading-5 text-content outline-none placeholder:text-content/35 disabled:opacity-40"
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={(event) => {
-              if (
-                (event.metaKey || event.ctrlKey) &&
-                event.key === "Enter" &&
-                canCommit
-              ) {
+              if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canCommit) {
                 event.preventDefault();
                 onCommit(trimmed);
               }
@@ -195,9 +185,7 @@ export function SwitchBranchDialog({
         </div>
 
         {error ? (
-          <p className="whitespace-pre-wrap text-[11px] leading-4 text-red-400/90">
-            {error}
-          </p>
+          <p className="whitespace-pre-wrap text-[11px] leading-4 text-red-400/90">{error}</p>
         ) : null}
 
         <div className="flex flex-wrap justify-end gap-2">

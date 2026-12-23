@@ -5,11 +5,13 @@ import type {
   ToolPreview,
   TurnMetrics,
 } from "../../../../features/sessions/model/session";
+import { attachmentPathText, promptText } from "../../../../features/sessions/model/attachments";
 import {
-  attachmentPathText,
-  promptText,
-} from "../../../../features/sessions/model/attachments";
-import { parseResetTimestamp, SESSION_WINDOW_MINUTES, WEEKLY_WINDOW_MINUTES, type RateLimitWindow } from "../../../../features/providers/model/rateLimits";
+  parseResetTimestamp,
+  SESSION_WINDOW_MINUTES,
+  WEEKLY_WINDOW_MINUTES,
+  type RateLimitWindow,
+} from "../../../../features/providers/model/rateLimits";
 import {
   isTaskListToolName,
   normalizeTaskListStatus,
@@ -21,11 +23,7 @@ import {
   selectedAnswerLabels,
   type UserQuestionReply,
 } from "../../../../features/sessions/model/userQuestion";
-import {
-  extractToolPreview,
-  isAgentToolName,
-  titleFromToolInput,
-} from "../../core/preview";
+import { extractToolPreview, isAgentToolName, titleFromToolInput } from "../../core/preview";
 import { streamTextDelta } from "../../core/streamText";
 import type { ApprovalDecision, HarnessEvent } from "../../core/types";
 
@@ -112,9 +110,7 @@ export function compareSemver(left: string, right: string): number {
  * so a session the picker called Supervised could silently run as `auto`.
  * `default` is the value that asks; `manual` is its alias but needs CLI 2.1.200.
  */
-export function runtimeModeToPermission(
-  mode: RuntimeMode,
-): ClaudePermissionMode {
+export function runtimeModeToPermission(mode: RuntimeMode): ClaudePermissionMode {
   switch (mode) {
     case "auto-accept-edits":
       return "acceptEdits";
@@ -156,9 +152,7 @@ export function normalizeClaudeCliEffort(
   return effort;
 }
 
-export function isClaudeUltracodeEffort(
-  effort: string | null | undefined,
-): boolean {
+export function isClaudeUltracodeEffort(effort: string | null | undefined): boolean {
   return effort === "ultracode";
 }
 
@@ -171,10 +165,7 @@ export function applyClaudePromptEffortPrefix(
   return `Ultrathink:\n${text}`;
 }
 
-export function resolveClaudeApiModelId(
-  model: string,
-  context?: string | null,
-): string {
+export function resolveClaudeApiModelId(model: string, context?: string | null): string {
   if (context === "1m") return `${model}[1m]`;
   return model;
 }
@@ -219,9 +210,7 @@ export function buildClaudeUserMessage(input: {
   };
 }
 
-function imageContentBlock(
-  attachment: Attachment,
-): Record<string, unknown> | null {
+function imageContentBlock(attachment: Attachment): Record<string, unknown> | null {
   if (attachment.kind !== "image" || !attachment.data) return null;
   const mime = normalizeImageMime(attachment.mimeType);
   if (!SUPPORTED_CLAUDE_IMAGE_MIME_TYPES.has(mime)) return null;
@@ -251,13 +240,7 @@ export function buildClaudeSpawnArgs(input: {
   maxTurns?: number;
   isolated?: boolean;
 }): string[] {
-  const args = [
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    "--input-format",
-    "stream-json",
-  ];
+  const args = ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json"];
   if (!input.isolated) {
     args.push("--permission-prompt-tool", "stdio");
   }
@@ -326,13 +309,10 @@ export type ClaudeControlResponse = {
   error?: string;
 };
 
-export function parseControlResponse(
-  rec: Record<string, unknown>,
-): ClaudeControlResponse | null {
+export function parseControlResponse(rec: Record<string, unknown>): ClaudeControlResponse | null {
   if (stringField(rec, "type") !== "control_response") return null;
   const nested = asRecord(rec.response);
-  const requestId =
-    stringField(nested, "request_id") ?? stringField(rec, "request_id") ?? "";
+  const requestId = stringField(nested, "request_id") ?? stringField(rec, "request_id") ?? "";
   if (!requestId) return null;
   const subtype = stringField(nested, "subtype") ?? "";
   if (subtype === "error") {
@@ -381,24 +361,17 @@ export function toClaudePermissionResult(
   };
 }
 
-export function parseControlRequest(
-  rec: Record<string, unknown>,
-): ClaudeControlRequest | null {
+export function parseControlRequest(rec: Record<string, unknown>): ClaudeControlRequest | null {
   const type = stringField(rec, "type");
   if (type !== "control_request" && type !== "sdk_control_request") {
     return null;
   }
   const nested = asRecord(rec.request);
-  const requestId =
-    stringField(rec, "request_id") ?? stringField(nested, "request_id") ?? "";
-  const subtype =
-    stringField(nested, "subtype") ?? stringField(rec, "subtype") ?? "";
+  const requestId = stringField(rec, "request_id") ?? stringField(nested, "request_id") ?? "";
+  const subtype = stringField(nested, "subtype") ?? stringField(rec, "subtype") ?? "";
   if (!requestId || !subtype) return null;
   const input =
-    asRecord(nested?.input) ??
-    asRecord(nested?.tool_input) ??
-    asRecord(rec.input) ??
-    {};
+    asRecord(nested?.input) ?? asRecord(nested?.tool_input) ?? asRecord(rec.input) ?? {};
   return {
     requestId,
     subtype,
@@ -411,19 +384,12 @@ export function parseControlRequest(
   };
 }
 
-export function parseControlCancelId(
-  rec: Record<string, unknown>,
-): string | undefined {
+export function parseControlCancelId(rec: Record<string, unknown>): string | undefined {
   if (stringField(rec, "type") !== "control_cancel_request") return undefined;
-  return (
-    stringField(rec, "request_id") ??
-    stringField(asRecord(rec.request), "request_id")
-  );
+  return stringField(rec, "request_id") ?? stringField(asRecord(rec.request), "request_id");
 }
 
-export function sessionIdFromMessage(
-  rec: Record<string, unknown>,
-): string | undefined {
+export function sessionIdFromMessage(rec: Record<string, unknown>): string | undefined {
   const type = stringField(rec, "type");
   const subtype = stringField(rec, "subtype");
   if (type === "system" && subtype?.startsWith("hook_")) return undefined;
@@ -461,17 +427,14 @@ const LIFECYCLE_STATUSES = new Set([
   "compact",
 ]);
 
-export function statusTextFromSystem(
-  rec: Record<string, unknown>,
-): string | undefined {
+export function statusTextFromSystem(rec: Record<string, unknown>): string | undefined {
   if (stringField(rec, "type") !== "system") return undefined;
   const subtype = stringField(rec, "subtype") ?? "";
   const compact = subtype.startsWith("compact");
   if (subtype !== "status" && !compact) return undefined;
   // Prose lives in `message`; `status` carries the bare lifecycle token.
   const text = (stringField(rec, "message") ?? "").trim();
-  const notable =
-    text && !LIFECYCLE_STATUSES.has(text.toLowerCase().replace(/[\s.…]+$/, ""));
+  const notable = text && !LIFECYCLE_STATUSES.has(text.toLowerCase().replace(/[\s.…]+$/, ""));
   if (notable) return text;
   // Compaction is worth one row even when the CLI sends no prose with it.
   return compact ? "Compacted context" : undefined;
@@ -512,8 +475,13 @@ export function claudeUsageWindows(rec: Record<string, unknown>): ClaudeUsageWin
   ] as const) {
     const window = asRecord(unified?.[type]) ?? (info?.rateLimitType === type ? info : null);
     const fraction = window?.utilization;
-    if (typeof fraction !== "number" || !Number.isFinite(fraction) || fraction < 0 || fraction > 1) continue;
-    windows[key] = { windowMinutes, usedPercent: fraction * 100, resetsAt: parseResetTimestamp(window?.resetsAt) };
+    if (typeof fraction !== "number" || !Number.isFinite(fraction) || fraction < 0 || fraction > 1)
+      continue;
+    windows[key] = {
+      windowMinutes,
+      usedPercent: fraction * 100,
+      resetsAt: parseResetTimestamp(window?.resetsAt),
+    };
   }
   return windows;
 }
@@ -544,9 +512,7 @@ export function isUsageLimitResult(rec: Record<string, unknown>): boolean {
   const errors = Array.isArray(rec.errors)
     ? rec.errors.filter((item): item is string => typeof item === "string")
     : [];
-  return [stringField(rec, "result") ?? "", ...errors].some((text) =>
-    USAGE_LIMIT_TEXT.test(text),
-  );
+  return [stringField(rec, "result") ?? "", ...errors].some((text) => USAGE_LIMIT_TEXT.test(text));
 }
 
 export function streamDeltaFromEvent(
@@ -582,11 +548,7 @@ export function toolStartFromEvent(rec: Record<string, unknown>): {
   const block = asRecord(event.content_block);
   if (!block) return null;
   const blockType = stringField(block, "type") ?? "";
-  if (
-    blockType !== "tool_use" &&
-    blockType !== "server_tool_use" &&
-    blockType !== "mcp_tool_use"
-  ) {
+  if (blockType !== "tool_use" && blockType !== "server_tool_use" && blockType !== "mcp_tool_use") {
     return null;
   }
   const id = stringField(block, "id");
@@ -610,8 +572,7 @@ export function inputJsonDeltaFromEvent(
   }
   const delta = asRecord(event.delta);
   if (stringField(delta, "type") !== "input_json_delta") return null;
-  const partial =
-    typeof delta?.partial_json === "string" ? delta.partial_json : "";
+  const partial = typeof delta?.partial_json === "string" ? delta.partial_json : "";
   if (!partial) return null;
   const index = typeof event.index === "number" ? event.index : -1;
   return { index, partial };
@@ -628,13 +589,8 @@ export function isSubagentMessage(rec: Record<string, unknown>): boolean {
  * and answers each with an empty, zero-turn result. That result belongs to
  * no turn, so it must not end the one Natsu is waiting on.
  */
-export function isReplayedTaskNotificationResult(
-  rec: Record<string, unknown>,
-): boolean {
-  return (
-    stringField(asRecord(rec.origin), "kind") === "task-notification" &&
-    rec.num_turns === 0
-  );
+export function isReplayedTaskNotificationResult(rec: Record<string, unknown>): boolean {
+  return stringField(asRecord(rec.origin), "kind") === "task-notification" && rec.num_turns === 0;
 }
 
 export function isAgentTaskType(taskType: string | undefined): boolean {
@@ -651,13 +607,8 @@ export type ClaudeAgentTaskStarted = {
   ambient: boolean;
 };
 
-export function parseTaskStarted(
-  rec: Record<string, unknown>,
-): ClaudeAgentTaskStarted | null {
-  if (
-    stringField(rec, "type") !== "system" ||
-    stringField(rec, "subtype") !== "task_started"
-  ) {
+export function parseTaskStarted(rec: Record<string, unknown>): ClaudeAgentTaskStarted | null {
+  if (stringField(rec, "type") !== "system" || stringField(rec, "subtype") !== "task_started") {
     return null;
   }
   const taskId = stringField(rec, "task_id");
@@ -681,13 +632,8 @@ export type ClaudeAgentTaskProgress = {
   summary?: string;
 };
 
-export function parseTaskProgress(
-  rec: Record<string, unknown>,
-): ClaudeAgentTaskProgress | null {
-  if (
-    stringField(rec, "type") !== "system" ||
-    stringField(rec, "subtype") !== "task_progress"
-  ) {
+export function parseTaskProgress(rec: Record<string, unknown>): ClaudeAgentTaskProgress | null {
+  if (stringField(rec, "type") !== "system" || stringField(rec, "subtype") !== "task_progress") {
     return null;
   }
   const taskId = stringField(rec, "task_id");
@@ -710,24 +656,15 @@ export type ClaudeAgentTaskUpdated = {
   backgrounded?: boolean;
 };
 
-export function parseTaskUpdated(
-  rec: Record<string, unknown>,
-): ClaudeAgentTaskUpdated | null {
-  if (
-    stringField(rec, "type") !== "system" ||
-    stringField(rec, "subtype") !== "task_updated"
-  ) {
+export function parseTaskUpdated(rec: Record<string, unknown>): ClaudeAgentTaskUpdated | null {
+  if (stringField(rec, "type") !== "system" || stringField(rec, "subtype") !== "task_updated") {
     return null;
   }
   const taskId = stringField(rec, "task_id");
   const patch = asRecord(rec.patch) ?? {};
   if (!taskId) return null;
   const backgrounded =
-    patch.is_backgrounded === true
-      ? true
-      : patch.is_backgrounded === false
-        ? false
-        : undefined;
+    patch.is_backgrounded === true ? true : patch.is_backgrounded === false ? false : undefined;
   return {
     taskId,
     status: stringField(patch, "status"),
@@ -772,9 +709,7 @@ export type ClaudeBackgroundTask = {
 };
 
 /** Every task Claude is running for the session: subagents, shells, monitors. */
-export function parseBackgroundTasks(
-  rec: Record<string, unknown>,
-): ClaudeBackgroundTask[] | null {
+export function parseBackgroundTasks(rec: Record<string, unknown>): ClaudeBackgroundTask[] | null {
   if (
     stringField(rec, "type") !== "system" ||
     stringField(rec, "subtype") !== "background_tasks_changed"
@@ -805,9 +740,7 @@ export type ClaudeToolProgress = {
   subagentType?: string;
 };
 
-export function parseToolProgress(
-  rec: Record<string, unknown>,
-): ClaudeToolProgress | null {
+export function parseToolProgress(rec: Record<string, unknown>): ClaudeToolProgress | null {
   if (stringField(rec, "type") !== "tool_progress") return null;
   const toolUseId = stringField(rec, "tool_use_id");
   if (!toolUseId) return null;
@@ -822,12 +755,7 @@ export function parseToolProgress(
 
 export function isTerminalAgentTaskStatus(status: string | undefined): boolean {
   const key = (status ?? "").toLowerCase();
-  return (
-    key === "completed" ||
-    key === "failed" ||
-    key === "killed" ||
-    key === "stopped"
-  );
+  return key === "completed" || key === "failed" || key === "killed" || key === "stopped";
 }
 
 export function assistantTextBlocks(rec: Record<string, unknown>): string[] {
@@ -856,9 +784,7 @@ export function assistantThinkingBlocks(rec: Record<string, unknown>): string[] 
 }
 
 /** Provider id of an assistant message, for keying steps mirrored from it. */
-export function assistantMessageId(
-  rec: Record<string, unknown>,
-): string | undefined {
+export function assistantMessageId(rec: Record<string, unknown>): string | undefined {
   return stringField(asRecord(rec.message), "id");
 }
 
@@ -880,9 +806,7 @@ export function assistantToolUses(rec: Record<string, unknown>): Array<{
   });
 }
 
-export function toolResultsFromUserMessage(
-  rec: Record<string, unknown>,
-): Array<{
+export function toolResultsFromUserMessage(rec: Record<string, unknown>): Array<{
   toolUseId: string;
   isError: boolean;
   text: string;
@@ -913,10 +837,7 @@ function toolResultText(value: unknown): string {
     .flatMap((block) => {
       if (typeof block === "string") return [block];
       const row = asRecord(block);
-      if (
-        stringField(row, "type") === "text" &&
-        typeof row?.text === "string"
-      ) {
+      if (stringField(row, "type") === "text" && typeof row?.text === "string") {
         return [row.text];
       }
       return [];
@@ -930,9 +851,7 @@ export function extractExitPlanModePlan(value: unknown): string | undefined {
   return plan;
 }
 
-export function extractAskUserQuestionTitle(
-  input: Record<string, unknown>,
-): string {
+export function extractAskUserQuestionTitle(input: Record<string, unknown>): string {
   return questionPromptTitle(questionsFromUnknown(input)) || "Claude question";
 }
 
@@ -946,17 +865,13 @@ export function askUserQuestionAllowInput(
     for (const question of questions) {
       const labels = selectedAnswerLabels(question, reply);
       if (labels.length === 0) continue;
-      answers[question.prompt] = question.multiSelect
-        ? labels.join(", ")
-        : (labels[0] ?? "");
+      answers[question.prompt] = question.multiSelect ? labels.join(", ") : (labels[0] ?? "");
     }
   }
   return { questions: input.questions, answers };
 }
 
-export function tryParseJsonRecord(
-  value: string,
-): Record<string, unknown> | undefined {
+export function tryParseJsonRecord(value: string): Record<string, unknown> | undefined {
   try {
     return asRecord(JSON.parse(value)) ?? undefined;
   } catch {
@@ -964,9 +879,7 @@ export function tryParseJsonRecord(
   }
 }
 
-export function taskListFromTodos(
-  input: Record<string, unknown>,
-): TaskListItem[] | null {
+export function taskListFromTodos(input: Record<string, unknown>): TaskListItem[] | null {
   return taskListFromToolInput("TodoWrite", input);
 }
 
@@ -979,9 +892,7 @@ export function isTodoTool(toolName: string): boolean {
  * TaskCreate adds one item and TaskUpdate changes one item by id.
  */
 export function isClaudeTaskTool(toolName: string): boolean {
-  return ["TaskCreate", "TaskUpdate", "TaskList", "TaskGet"].includes(
-    toolName.trim(),
-  );
+  return ["TaskCreate", "TaskUpdate", "TaskList", "TaskGet"].includes(toolName.trim());
 }
 
 /**
@@ -998,10 +909,7 @@ export function applyClaudeTaskTool(
   const name = toolName.trim();
   if (name === "TaskCreate") {
     const text = [input.subject, input.activeForm, input.description]
-      .find(
-        (value): value is string =>
-          typeof value === "string" && !!value.trim(),
-      )
+      .find((value): value is string => typeof value === "string" && !!value.trim())
       ?.trim();
     const id = resultText.match(/Task #([^\s:]+)/)?.[1];
     if (!text || !id) return false;
@@ -1068,10 +976,7 @@ export function toolKindFromName(toolName: string): string {
   return toolName;
 }
 
-export function toolTitle(
-  name: string,
-  input: Record<string, unknown>,
-): string {
+export function toolTitle(name: string, input: Record<string, unknown>): string {
   return titleFromToolInput(name, toolKindFromName(name), input);
 }
 
@@ -1099,10 +1004,7 @@ export function previewFromTool(
   );
 }
 
-export function summarizeToolRequest(
-  toolName: string,
-  input: Record<string, unknown>,
-): string {
+export function summarizeToolRequest(toolName: string, input: Record<string, unknown>): string {
   const command = stringField(input, "command") ?? stringField(input, "cmd");
   if (command) return `${toolName}: ${command.slice(0, 400)}`;
   const description = stringField(input, "description");
@@ -1136,10 +1038,7 @@ export function claudeSettingsKey(input: {
   ].join("|");
 }
 
-function numberField(
-  rec: Record<string, unknown> | null | undefined,
-  key: string,
-): number {
+function numberField(rec: Record<string, unknown> | null | undefined, key: string): number {
   const value = rec?.[key];
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
@@ -1161,9 +1060,7 @@ function contextUsedFromUsage(usage: Record<string, unknown> | null): number {
 }
 
 /** Aggregate token accounting for the completed Claude turn. */
-export function turnMetricsFromResult(
-  rec: Record<string, unknown>,
-): TurnMetrics | undefined {
+export function turnMetricsFromResult(rec: Record<string, unknown>): TurnMetrics | undefined {
   const usage = asRecord(rec.usage);
   if (!usage) return undefined;
   const inputTokens = numberField(usage, "input_tokens");
@@ -1171,8 +1068,7 @@ export function turnMetricsFromResult(
   const cacheReadTokens = numberField(usage, "cache_read_input_tokens");
   const cacheWriteTokens = numberField(usage, "cache_creation_input_tokens");
   const cacheReported =
-    "cache_read_input_tokens" in usage ||
-    "cache_creation_input_tokens" in usage;
+    "cache_read_input_tokens" in usage || "cache_creation_input_tokens" in usage;
   const cacheableInput = inputTokens + cacheReadTokens + cacheWriteTokens;
   if (!inputTokens && !outputTokens && !cacheableInput) return undefined;
   return {
@@ -1190,9 +1086,7 @@ export function turnMetricsFromResult(
  * Context level from an `assistant` message. Callers must skip subagent
  * messages — subagents run their own window and would make the reading jump.
  */
-export function contextUsedFromAssistant(
-  rec: Record<string, unknown>,
-): number | undefined {
+export function contextUsedFromAssistant(rec: Record<string, unknown>): number | undefined {
   const usage = asRecord(asRecord(rec.message)?.usage);
   if (!usage) return undefined;
   const used = contextUsedFromUsage(usage);

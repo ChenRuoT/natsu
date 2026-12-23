@@ -1,18 +1,18 @@
 // @vitest-environment happy-dom
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { newSession } from "../../sessions/model/session";
-import {
-  resetHarnessModelOverlays,
-  setHarnessModels,
-} from "../../sessions/model/models";
-import {
-  loadSessionFolders,
-  saveSessionFolders,
-} from "../../sessions/model/sessionFolders";
+import { resetHarnessModelOverlays, setHarnessModels } from "../../sessions/model/models";
+import { loadSessionFolders, saveSessionFolders } from "../../sessions/model/sessionFolders";
 import type { Note } from "../../notes";
 import type { Artifact } from "../../artifacts/artifacts";
 import type { Worktree } from "../../source-control/model/worktrees";
-import { handleAgentApp, notePreview, canAccessAgentAppProject, type AgentAppHost, type AppSessionListing } from "./agentApp";
+import {
+  handleAgentApp,
+  notePreview,
+  canAccessAgentAppProject,
+  type AgentAppHost,
+  type AppSessionListing,
+} from "./agentApp";
 
 vi.mock("../../../integrations/harness/core/availability", () => ({
   isHarnessAvailable: (id: string) => id === "codex",
@@ -89,17 +89,19 @@ function fixture() {
   source.id = "lead";
   const host: AgentAppHost = {
     start: vi.fn(async () => {}),
-    sessions: vi.fn(async (): Promise<AppSessionListing[]> => [
-      {
-        id: "other",
-        title: "Other",
-        harness: "codex",
-        model: "codex:test",
-        busy: false,
-        hasDraft: false,
-        archived: false,
-      },
-    ]),
+    sessions: vi.fn(
+      async (): Promise<AppSessionListing[]> => [
+        {
+          id: "other",
+          title: "Other",
+          harness: "codex",
+          model: "codex:test",
+          busy: false,
+          hasDraft: false,
+          archived: false,
+        },
+      ],
+    ),
     session: vi.fn(async (id) =>
       id === "other" ? { ...newSession("codex", source.cwd), id } : null,
     ),
@@ -145,25 +147,35 @@ describe("agent app commands", () => {
         showStartedSessionsInSidebar,
       });
       for (const draft of [false, true]) {
-        await handleAgentApp(source, `launch-${draft}`, "sessions.start", {
-          prompt: "Review the project",
-          draft,
-          notifyOnComplete: false,
-        }, host);
-        const launch = vi.mocked(host.start).mock.calls.at(-1)![0];
-        expect(launch.sidebarHidden).toBe(
-          showStartedSessionsInSidebar === true ? undefined : true,
+        await handleAgentApp(
+          source,
+          `launch-${draft}`,
+          "sessions.start",
+          {
+            prompt: "Review the project",
+            draft,
+            notifyOnComplete: false,
+          },
+          host,
         );
+        const launch = vi.mocked(host.start).mock.calls.at(-1)![0];
+        expect(launch.sidebarHidden).toBe(showStartedSessionsInSidebar === true ? undefined : true);
       }
     },
   );
 
   it("keeps sessions a regular /operator thread starts in the sidebar", async () => {
     const { source, host } = fixture();
-    await handleAgentApp(source, "operator-launch", "sessions.start", {
-      prompt: "Write an article",
-      notifyOnComplete: false,
-    }, host);
+    await handleAgentApp(
+      source,
+      "operator-launch",
+      "sessions.start",
+      {
+        prompt: "Write an article",
+        notifyOnComplete: false,
+      },
+      host,
+    );
     const launch = vi.mocked(host.start).mock.calls.at(-1)![0];
     expect(launch.sidebarHidden).toBeUndefined();
   });
@@ -176,10 +188,16 @@ describe("agent app commands", () => {
       projects: [source.cwd],
       showStartedSessionsInSidebar: false,
     });
-    await handleAgentApp(source, "habit-launch", "sessions.start", {
-      prompt: "Review the project",
-      notifyOnComplete: false,
-    }, host);
+    await handleAgentApp(
+      source,
+      "habit-launch",
+      "sessions.start",
+      {
+        prompt: "Review the project",
+        notifyOnComplete: false,
+      },
+      host,
+    );
     expect(host.start).toHaveBeenCalledWith(
       expect.objectContaining({ sidebarHidden: true }),
       "app-lead-habit-launch",
@@ -196,10 +214,16 @@ describe("agent app commands", () => {
       folder: { name: "Captain Jack", color: "#5b8def" },
     });
     for (const request of ["first", "second"])
-      await handleAgentApp(source, request, "sessions.start", {
-        prompt: "Review the project",
-        notifyOnComplete: false,
-      }, host);
+      await handleAgentApp(
+        source,
+        request,
+        "sessions.start",
+        {
+          prompt: "Review the project",
+          notifyOnComplete: false,
+        },
+        host,
+      );
     expect(loadSessionFolders(source.cwd)).toEqual([
       expect.objectContaining({
         name: "Captain Jack",
@@ -218,10 +242,16 @@ describe("agent app commands", () => {
       showStartedSessionsInSidebar: false,
       folder: { name: "Captain Jack", color: "#5b8def" },
     });
-    await handleAgentApp(source, "hidden", "sessions.start", {
-      prompt: "Review the project",
-      notifyOnComplete: false,
-    }, host);
+    await handleAgentApp(
+      source,
+      "hidden",
+      "sessions.start",
+      {
+        prompt: "Review the project",
+        notifyOnComplete: false,
+      },
+      host,
+    );
     expect(loadSessionFolders(source.cwd)).toEqual([]);
   });
 
@@ -237,15 +267,10 @@ describe("agent app commands", () => {
         id: "other",
         busy: true,
       });
-      expect(
-        await handleAgentApp(
-          source,
-          "manage",
-          action,
-          { sessionId: "other" },
-          host,
-        ),
-      ).toEqual({ sessionId: "other", [resultField]: true });
+      expect(await handleAgentApp(source, "manage", action, { sessionId: "other" }, host)).toEqual({
+        sessionId: "other",
+        [resultField]: true,
+      });
       if (action === "sessions.stop") {
         expect(host.stop).toHaveBeenCalledExactlyOnceWith("other");
         expect(host.remove).not.toHaveBeenCalled();
@@ -308,8 +333,7 @@ describe("agent app commands", () => {
         ),
       ).rejects.toThrow("not found in this project");
       expect(
-        vi.mocked(host.stop).mock.calls.length +
-          vi.mocked(host.remove).mock.calls.length,
+        vi.mocked(host.stop).mock.calls.length + vi.mocked(host.remove).mock.calls.length,
       ).toBe(1);
     });
 
@@ -319,13 +343,7 @@ describe("agent app commands", () => {
         handleAgentApp(source, "self", action, { sessionId: source.id }, host),
       ).rejects.toThrow("calling session");
       await expect(
-        handleAgentApp(
-          source,
-          "missing",
-          action,
-          { sessionId: "missing" },
-          host,
-        ),
+        handleAgentApp(source, "missing", action, { sessionId: "missing" }, host),
       ).rejects.toThrow("not found in this project");
       vi.mocked(host.session).mockResolvedValue({
         ...newSession("codex", "/another-project"),
@@ -400,52 +418,50 @@ describe("agent app commands", () => {
     expect(canAccessAgentAppProject(source, "/code/app/", projects)).toBe(true);
     expect(canAccessAgentAppProject(source, "/code/site", projects)).toBe(true);
     expect(canAccessAgentAppProject(source, source.cwd, projects)).toBe(false);
-    expect(canAccessAgentAppProject(source, "/code/other", projects)).toBe(
-      false,
-    );
+    expect(canAccessAgentAppProject(source, "/code/other", projects)).toBe(false);
     expect(canAccessAgentAppProject(source, "/code/app", [])).toBe(false);
     expect(canAccessAgentAppProject(source, source.cwd)).toBe(true);
     expect(canAccessAgentAppProject(source, "/code/app")).toBe(false);
   });
 
-  it.each([undefined, true])("reports completion of Mono launches with notifyOnComplete=%s", async (notifyOnComplete) => {
-    const { source, host } = fixture();
-    host.isMono = (id) => id === source.id;
-    expect(
-      await handleAgentApp(
+  it.each([undefined, true])(
+    "reports completion of Mono launches with notifyOnComplete=%s",
+    async (notifyOnComplete) => {
+      const { source, host } = fixture();
+      host.isMono = (id) => id === source.id;
+      expect(
+        await handleAgentApp(
+          source,
+          "monitored",
+          "sessions.start",
+          {
+            prompt: "Review the API",
+            ...(notifyOnComplete === undefined ? {} : { notifyOnComplete }),
+          },
+          host,
+        ),
+      ).toMatchObject({
+        id: "app-lead-monitored",
+        submitted: true,
+        notifyOnComplete: true,
+      });
+      expect(host.start).toHaveBeenLastCalledWith(
+        expect.objectContaining({ prompt: "Review the API" }),
+        "app-lead-monitored",
+        undefined,
+        "lead",
+      );
+      const optedOut = await handleAgentApp(
         source,
-        "monitored",
+        "ordinary",
         "sessions.start",
-        {
-          prompt: "Review the API",
-          ...(notifyOnComplete === undefined ? {} : { notifyOnComplete }),
-        },
+        { prompt: "Review", notifyOnComplete: false },
         host,
-      ),
-    ).toMatchObject({
-      id: "app-lead-monitored",
-      submitted: true,
-      notifyOnComplete: true,
-    });
-    expect(host.start).toHaveBeenLastCalledWith(
-      expect.objectContaining({ prompt: "Review the API" }),
-      "app-lead-monitored",
-      undefined,
-      "lead",
-    );
-    const optedOut = await handleAgentApp(
-      source,
-      "ordinary",
-      "sessions.start",
-      { prompt: "Review", notifyOnComplete: false },
-      host,
-    );
-    expect(optedOut).not.toHaveProperty("notifyOnComplete");
-    expect(host.start).toHaveBeenLastCalledWith(
-      expect.anything(),
-      "app-lead-ordinary",
-    );
-  });
+      );
+      expect(optedOut).not.toHaveProperty("notifyOnComplete");
+      expect(host.start).toHaveBeenLastCalledWith(expect.anything(), "app-lead-ordinary");
+    },
+  );
 
   it("does not monitor a Mono's unsent draft by default", async () => {
     const { source, host } = fixture();
@@ -465,22 +481,22 @@ describe("agent app commands", () => {
     );
   });
 
-  it.each([false, true])("leaves non-Mono launches unmonitored when habitRun=%s", async (habitRun) => {
-    const { source, host } = fixture();
-    host.isHabitRun = () => habitRun;
-    const result = await handleAgentApp(
-      source,
-      "ordinary",
-      "sessions.start",
-      { prompt: "Review the API" },
-      host,
-    );
-    expect(result).not.toHaveProperty("notifyOnComplete");
-    expect(host.start).toHaveBeenCalledWith(
-      expect.anything(),
-      "app-lead-ordinary",
-    );
-  });
+  it.each([false, true])(
+    "leaves non-Mono launches unmonitored when habitRun=%s",
+    async (habitRun) => {
+      const { source, host } = fixture();
+      host.isHabitRun = () => habitRun;
+      const result = await handleAgentApp(
+        source,
+        "ordinary",
+        "sessions.start",
+        { prompt: "Review the API" },
+        host,
+      );
+      expect(result).not.toHaveProperty("notifyOnComplete");
+      expect(host.start).toHaveBeenCalledWith(expect.anything(), "app-lead-ordinary");
+    },
+  );
 
   it("reports completion of a sent follow-up to its calling Mono", async () => {
     const { source, host } = fixture();
@@ -561,32 +577,14 @@ describe("agent app commands", () => {
         ...(action === "sessions.send" ? { sessionId: "other" } : {}),
       };
       await expect(
-        handleAgentApp(
-          source,
-          "wrong-type",
-          action,
-          { ...input, notifyOnComplete: "yes" },
-          host,
-        ),
+        handleAgentApp(source, "wrong-type", action, { ...input, notifyOnComplete: "yes" }, host),
       ).rejects.toThrow("must be a boolean");
       await expect(
-        handleAgentApp(
-          source,
-          "not-mono",
-          action,
-          { ...input, notifyOnComplete: true },
-          host,
-        ),
+        handleAgentApp(source, "not-mono", action, { ...input, notifyOnComplete: true }, host),
       ).rejects.toThrow("only available in a Mono");
       expect(host.start).not.toHaveBeenCalled();
       expect(host.send).not.toHaveBeenCalled();
-      await handleAgentApp(
-        source,
-        "disabled",
-        action,
-        { ...input, notifyOnComplete: false },
-        host,
-      );
+      await handleAgentApp(source, "disabled", action, { ...input, notifyOnComplete: false }, host);
     },
   );
 
@@ -612,9 +610,24 @@ describe("agent app commands", () => {
   it("lets a Mono page its own chat without requiring a project", async () => {
     const { source, host } = fixture();
     host.isMono = (id) => id === source.id;
-    host.readConversation = vi.fn(async () => ({ sessionId: source.id, title: "Mono", busy: false, hasDraft: false, turns: [], nextBefore: "older" }));
+    host.readConversation = vi.fn(async () => ({
+      sessionId: source.id,
+      title: "Mono",
+      busy: false,
+      hasDraft: false,
+      turns: [],
+      nextBefore: "older",
+    }));
     const options = { before: "cursor", limit: 3, maxChars: 1200 };
-    expect(await handleAgentApp(source, "own-chat", "sessions.read", { sessionId: source.id, ...options }, host)).toMatchObject({ nextBefore: "older" });
+    expect(
+      await handleAgentApp(
+        source,
+        "own-chat",
+        "sessions.read",
+        { sessionId: source.id, ...options },
+        host,
+      ),
+    ).toMatchObject({ nextBefore: "older" });
     expect(host.readConversation).toHaveBeenCalledWith(source, options);
     expect(host.sessions).not.toHaveBeenCalled();
   });
@@ -630,13 +643,7 @@ describe("agent app commands", () => {
     );
     expect(result).toMatchObject({ sessionId: "other", turns: [] });
     await expect(
-      handleAgentApp(
-        source,
-        "read-2",
-        "sessions.read",
-        { sessionId: "missing" },
-        host,
-      ),
+      handleAgentApp(source, "read-2", "sessions.read", { sessionId: "missing" }, host),
     ).rejects.toThrow("not found in this project");
   });
 
@@ -651,11 +658,7 @@ describe("agent app commands", () => {
         host,
       ),
     ).toMatchObject({ sessionId: "other", submitted: true });
-    expect(host.send).toHaveBeenCalledWith(
-      "other",
-      "Continue the review",
-      "app-lead-send-1",
-    );
+    expect(host.send).toHaveBeenCalledWith("other", "Continue the review", "app-lead-send-1");
     await expect(
       handleAgentApp(
         source,
@@ -688,11 +691,7 @@ describe("agent app commands", () => {
         host,
       ),
     ).toMatchObject({ sessionId: "other", saved: true, draft: true });
-    expect(host.draft).toHaveBeenCalledWith(
-      "other",
-      "Review this idea later",
-      "app-lead-draft-1",
-    );
+    expect(host.draft).toHaveBeenCalledWith("other", "Review this idea later", "app-lead-draft-1");
     await expect(
       handleAgentApp(
         source,
@@ -716,24 +715,14 @@ describe("agent app commands", () => {
 
   it("does not let app-supplied prompts enable Operator in another session", async () => {
     const { source, host } = fixture();
-    for (const action of [
-      "sessions.send",
-      "sessions.draft",
-      "sessions.start",
-    ]) {
-      for (const prompt of [
-        "/operator list notes",
-        "/mono list notes",
-        "  /NATSU list notes",
-      ]) {
+    for (const action of ["sessions.send", "sessions.draft", "sessions.start"]) {
+      for (const prompt of ["/operator list notes", "/mono list notes", "  /NATSU list notes"]) {
         await expect(
           handleAgentApp(
             source,
             "blocked",
             action,
-            action === "sessions.start"
-              ? { prompt }
-              : { sessionId: "other", prompt },
+            action === "sessions.start" ? { prompt } : { sessionId: "other", prompt },
             host,
           ),
         ).rejects.toThrow("cannot enable /operator");
@@ -787,13 +776,7 @@ describe("agent app commands", () => {
   it("lists project worktrees and starts on a selected existing checkout", async () => {
     const { source, host } = fixture();
     source.worktreeCwd = "/tmp/project-worktrees/other";
-    const listed = await handleAgentApp(
-      source,
-      "list",
-      "worktrees.list",
-      {},
-      host,
-    );
+    const listed = await handleAgentApp(source, "list", "worktrees.list", {}, host);
     expect((listed as { worktrees: Worktree[] }).worktrees[0]).toMatchObject({
       branch: "feature",
     });
@@ -863,20 +846,29 @@ describe("agent app commands", () => {
   it.each([
     ["/tmp/project", "/tmp/project-worktrees/source"],
     ["/tmp/other", undefined],
-  ])("inherits a worktree only when launching in the source project: %s", async (project, expectedWorktree) => {
-    const { source, host } = fixture();
-    source.worktreeCwd = "/tmp/project-worktrees/source";
-    host.isMono = () => true;
-    host.monoOf = () => ({ id: "mono", projects: [source.cwd, "/tmp/other"] });
-    await handleAgentApp(source, "launch", "sessions.start", {
-      prompt: "Review the project",
-      project,
-      notifyOnComplete: false,
-    }, host);
-    const launch = vi.mocked(host.start).mock.calls[0][0];
-    expect(launch.cwd).toBe(project);
-    expect(launch.worktreeCwd).toBe(expectedWorktree);
-  });
+  ])(
+    "inherits a worktree only when launching in the source project: %s",
+    async (project, expectedWorktree) => {
+      const { source, host } = fixture();
+      source.worktreeCwd = "/tmp/project-worktrees/source";
+      host.isMono = () => true;
+      host.monoOf = () => ({ id: "mono", projects: [source.cwd, "/tmp/other"] });
+      await handleAgentApp(
+        source,
+        "launch",
+        "sessions.start",
+        {
+          prompt: "Review the project",
+          project,
+          notifyOnComplete: false,
+        },
+        host,
+      );
+      const launch = vi.mocked(host.start).mock.calls[0][0];
+      expect(launch.cwd).toBe(project);
+      expect(launch.worktreeCwd).toBe(expectedWorktree);
+    },
+  );
 
   it("validates an explicit worktree in the Mono's selected project", async () => {
     const { source, host } = fixture();
@@ -888,12 +880,18 @@ describe("agent app commands", () => {
       worktrees: [{ ...featureWorktree, path: chosen }],
       defaultRoot: "/tmp/other-worktrees",
     });
-    await handleAgentApp(source, "launch", "sessions.start", {
-      prompt: "Review the feature",
-      project: "/tmp/other",
-      worktreeCwd: chosen,
-      notifyOnComplete: false,
-    }, host);
+    await handleAgentApp(
+      source,
+      "launch",
+      "sessions.start",
+      {
+        prompt: "Review the feature",
+        project: "/tmp/other",
+        worktreeCwd: chosen,
+        notifyOnComplete: false,
+      },
+      host,
+    );
     expect(host.worktrees).toHaveBeenCalledWith("/tmp/other");
     expect(host.start).toHaveBeenCalledWith(
       expect.objectContaining({ cwd: "/tmp/other", worktreeCwd: chosen }),
@@ -915,12 +913,7 @@ describe("agent app commands", () => {
         host,
       ),
     ).toMatchObject({ path: featureWorktree.path });
-    expect(host.createWorktree).toHaveBeenCalledWith(
-      source.cwd,
-      "feature",
-      "origin/main",
-      false,
-    );
+    expect(host.createWorktree).toHaveBeenCalledWith(source.cwd, "feature", "origin/main", false);
     await handleAgentApp(
       source,
       "existing",
@@ -931,12 +924,7 @@ describe("agent app commands", () => {
       },
       host,
     );
-    expect(host.createWorktree).toHaveBeenLastCalledWith(
-      source.cwd,
-      "feature",
-      "HEAD",
-      true,
-    );
+    expect(host.createWorktree).toHaveBeenLastCalledWith(source.cwd, "feature", "HEAD", true);
     await expect(
       handleAgentApp(
         source,
@@ -978,11 +966,10 @@ describe("agent app commands", () => {
       },
       host,
     );
-    expect(host.start).toHaveBeenLastCalledWith(
-      expect.anything(),
-      "app-lead-down",
-      { direction: "down", besideSessionId: "app-lead-right" },
-    );
+    expect(host.start).toHaveBeenLastCalledWith(expect.anything(), "app-lead-down", {
+      direction: "down",
+      besideSessionId: "app-lead-right",
+    });
   });
 
   it("rejects invalid pane placement before starting", async () => {
@@ -1048,17 +1035,19 @@ describe("agent app commands", () => {
       expect.objectContaining({ prompt: "Test prompt", draft: true }),
       result.id,
     );
-    host.sessions = vi.fn(async (): Promise<AppSessionListing[]> => [
-      {
-        id: result.id,
-        title: "Test prompt",
-        harness: "codex",
-        model: "codex:test",
-        busy: false,
-        hasDraft: true,
-        archived: false,
-      },
-    ]);
+    host.sessions = vi.fn(
+      async (): Promise<AppSessionListing[]> => [
+        {
+          id: result.id,
+          title: "Test prompt",
+          harness: "codex",
+          model: "codex:test",
+          busy: false,
+          hasDraft: true,
+          archived: false,
+        },
+      ],
+    );
     const moved = await handleAgentApp(
       source,
       "folder",
@@ -1093,9 +1082,9 @@ describe("agent app commands", () => {
         host,
       ),
     ).rejects.toThrow("draft must be a boolean");
-    await expect(
-      handleAgentApp(source, "unexpected", "toString", {}, host),
-    ).rejects.toThrow("Unknown app action");
+    await expect(handleAgentApp(source, "unexpected", "toString", {}, host)).rejects.toThrow(
+      "Unknown app action",
+    );
   });
 
   it("moves an existing project session into a sidebar folder", async () => {
@@ -1120,10 +1109,7 @@ describe("agent app commands", () => {
         host,
       ),
     ).toMatchObject({ folderId: "folder-1", sessionId: "other" });
-    expect(loadSessionFolders(source.cwd)[0]?.sessionIds).toEqual([
-      "lead",
-      "other",
-    ]);
+    expect(loadSessionFolders(source.cwd)[0]?.sessionIds).toEqual(["lead", "other"]);
   });
 
   it("creates a folder during a move and rejects unknown sessions", async () => {
@@ -1159,23 +1145,15 @@ describe("agent app commands", () => {
 
   it("lists short note previews and reads one full note on request", async () => {
     const { source, host } = fixture();
-    const listed = (await handleAgentApp(
-      source,
-      "list",
-      "notes.list",
-      {},
-      host,
-    )) as {
+    const listed = (await handleAgentApp(source, "list", "notes.list", {}, host)) as {
       notes: Array<{ preview: string; body?: string }>;
     };
-    expect(listed.notes[0]?.preview).toBe(
-      "First paragraph.\n\nSecond paragraph.",
-    );
+    expect(listed.notes[0]?.preview).toBe("First paragraph.\n\nSecond paragraph.");
     expect(listed.notes[0]).not.toHaveProperty("body");
     expect(notePreview("A".repeat(500))).toHaveLength(400);
-    expect(
-      await handleAgentApp(source, "read", "notes.read", { id: "n1" }, host),
-    ).toMatchObject({ body: note.body });
+    expect(await handleAgentApp(source, "read", "notes.read", { id: "n1" }, host)).toMatchObject({
+      body: note.body,
+    });
   });
 
   it("creates a note with source metadata and reuses the same request ID safely", async () => {
@@ -1187,13 +1165,7 @@ describe("agent app commands", () => {
       return created;
     });
     const input = { body: "# Work plan\n\nNext steps", tags: ["#Work"] };
-    const saved = await handleAgentApp(
-      source,
-      "create-1",
-      "notes.write",
-      input,
-      host,
-    );
+    const saved = await handleAgentApp(source, "create-1", "notes.write", input, host);
     expect(saved).toMatchObject({
       id: "app-lead-create-1",
       title: "Work plan",
@@ -1202,9 +1174,7 @@ describe("agent app commands", () => {
       sourceSessionId: source.id,
       sourceCwd: source.cwd,
     });
-    expect(
-      await handleAgentApp(source, "create-1", "notes.write", input, host),
-    ).toEqual(saved);
+    expect(await handleAgentApp(source, "create-1", "notes.write", input, host)).toEqual(saved);
     expect(host.saveNote).toHaveBeenCalledTimes(1);
     await expect(
       handleAgentApp(
@@ -1235,13 +1205,7 @@ describe("agent app commands", () => {
       body: "# PR review\n\nFull report",
       summary: "Merge queue and blockers",
     };
-    const result = await handleAgentApp(
-      source,
-      "report-1",
-      "artifacts.write",
-      input,
-      host,
-    );
+    const result = await handleAgentApp(source, "report-1", "artifacts.write", input, host);
     expect(result).toEqual({
       id: "artifact-lead-report-1",
       kind: "document",
@@ -1259,18 +1223,12 @@ describe("agent app commands", () => {
         kind: "document",
       }),
     );
-    expect(
-      await handleAgentApp(source, "report-1", "artifacts.write", input, host),
-    ).toEqual(result);
+    expect(await handleAgentApp(source, "report-1", "artifacts.write", input, host)).toEqual(
+      result,
+    );
     expect(host.saveArtifact).toHaveBeenCalledTimes(1);
     await expect(
-      handleAgentApp(
-        source,
-        "report-1",
-        "artifacts.write",
-        { ...input, body: "Different" },
-        host,
-      ),
+      handleAgentApp(source, "report-1", "artifacts.write", { ...input, body: "Different" }, host),
     ).rejects.toThrow("Request ID was already used");
     expect(host.postArtifact).toHaveBeenCalledWith(source.id, {
       id: "artifact-lead-report-1",
@@ -1283,9 +1241,7 @@ describe("agent app commands", () => {
   it("revises a document without changing omitted fields and refuses note IDs", async () => {
     const { source, host } = fixture();
     host.isMono = () => true;
-    host.artifact = vi.fn(async (id) =>
-      id === "artifact-1" ? { ...artifact, id } : null,
-    );
+    host.artifact = vi.fn(async (id) => (id === "artifact-1" ? { ...artifact, id } : null));
     host.saveArtifact = vi.fn(async (input) => ({ ...artifact, ...input }));
     host.postArtifact = vi.fn();
     await handleAgentApp(
@@ -1302,13 +1258,7 @@ describe("agent app commands", () => {
       kind: "document",
     });
     await expect(
-      handleAgentApp(
-        source,
-        "bad",
-        "artifacts.write",
-        { id: note.id, body: "Oops" },
-        host,
-      ),
+      handleAgentApp(source, "bad", "artifacts.write", { id: note.id, body: "Oops" }, host),
     ).rejects.toThrow("Artifact was not found");
     expect(host.saveNote).not.toHaveBeenCalled();
   });
@@ -1327,9 +1277,9 @@ describe("agent app commands", () => {
       .mockRejectedValueOnce(new Error("Attachment failed"))
       .mockResolvedValue(undefined);
     const input = { body: "# Habit report\n\nDetails" };
-    await expect(
-      handleAgentApp(source, "report", "artifacts.write", input, host),
-    ).rejects.toThrow("Attachment failed");
+    await expect(handleAgentApp(source, "report", "artifacts.write", input, host)).rejects.toThrow(
+      "Attachment failed",
+    );
     await expect(
       handleAgentApp(source, "report", "artifacts.write", input, host),
     ).resolves.toMatchObject({ attached: true });
@@ -1339,24 +1289,12 @@ describe("agent app commands", () => {
   it("restricts artifact actions to Monos and lists only document metadata", async () => {
     const { source, host } = fixture();
     await expect(
-      handleAgentApp(
-        source,
-        "report",
-        "artifacts.write",
-        { body: "Report" },
-        host,
-      ),
+      handleAgentApp(source, "report", "artifacts.write", { body: "Report" }, host),
     ).rejects.toThrow("Only a Mono");
     host.isMono = () => true;
     host.artifact = vi.fn(async () => artifact);
     host.artifacts = vi.fn(async () => [{ ...artifact, id: "artifact-1" }]);
-    const result = await handleAgentApp(
-      source,
-      "list",
-      "artifacts.list",
-      {},
-      host,
-    );
+    const result = await handleAgentApp(source, "list", "artifacts.list", {}, host);
     expect(result).toEqual({
       total: 1,
       offset: 0,
@@ -1371,22 +1309,10 @@ describe("agent app commands", () => {
     });
     expect(host.notes).not.toHaveBeenCalled();
     await expect(
-      handleAgentApp(
-        source,
-        "list-bad",
-        "artifacts.list",
-        { limit: 101 },
-        host,
-      ),
+      handleAgentApp(source, "list-bad", "artifacts.list", { limit: 101 }, host),
     ).rejects.toThrow("limit");
     await expect(
-      handleAgentApp(
-        source,
-        "read",
-        "artifacts.read",
-        { id: "artifact-1" },
-        host,
-      ),
+      handleAgentApp(source, "read", "artifacts.read", { id: "artifact-1" }, host),
     ).resolves.toMatchObject({ body: note.body });
   });
 

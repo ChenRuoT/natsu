@@ -47,8 +47,7 @@ const { resetDevinAuthCache } = await import("./devinAuth");
 import type { HarnessEvent } from "../../core/types";
 
 const parse = () => sent.map((line) => JSON.parse(line));
-const request = (method: string) =>
-  parse().find((message) => message.method === method);
+const request = (method: string) => parse().find((message) => message.method === method);
 
 function reply(id: number | string, result: unknown) {
   onLine!(JSON.stringify({ jsonrpc: "2.0", id, result }));
@@ -243,7 +242,10 @@ describe("Devin live ACP sequence", () => {
     await turn;
     expect(request("session/set_config_option")).toBeUndefined();
     expect(events).toContainEqual(
-      expect.objectContaining({ type: "status", text: expect.stringContaining("swe-1-7-lightning") }),
+      expect.objectContaining({
+        type: "status",
+        text: expect.stringContaining("swe-1-7-lightning"),
+      }),
     );
   });
 
@@ -433,11 +435,7 @@ describe("Devin live ACP sequence", () => {
     );
     const asked = events.find((event) => event.type === "approval.requested");
     expect(asked).toMatchObject({ kind: "execute", callId: "call-1" });
-    respondDevinApproval(
-      "devin-thread",
-      (asked as { requestId: number }).requestId,
-      "allow",
-    );
+    respondDevinApproval("devin-thread", (asked as { requestId: number }).requestId, "allow");
     await waitFor(
       () => parse().some((message) => message.id === "7107bc27-2b44-4a89-a47b-8e4844d43eb3"),
       "permission reply",
@@ -484,11 +482,7 @@ describe("Devin live ACP sequence", () => {
       "approval.requested",
     );
     const asked = events.find((event) => event.type === "approval.requested");
-    respondDevinApproval(
-      "devin-thread",
-      (asked as { requestId: number }).requestId,
-      "allow",
-    );
+    respondDevinApproval("devin-thread", (asked as { requestId: number }).requestId, "allow");
     await waitFor(
       () => parse().some((message) => message.id === "perm-no-once"),
       "permission reply",
@@ -786,10 +780,7 @@ describe("Devin live ACP sequence", () => {
         },
       }),
     );
-    await waitFor(
-      () => parse().some((message) => message.id === "perm-stray"),
-      "permission reply",
-    );
+    await waitFor(() => parse().some((message) => message.id === "perm-stray"), "permission reply");
     expect(parse().find((message) => message.id === "perm-stray")!.result).toEqual({
       outcome: { outcome: "cancelled" },
     });

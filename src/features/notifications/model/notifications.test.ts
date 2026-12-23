@@ -14,9 +14,7 @@ const KEY = "natsu.notifications";
 describe("pendingInputNotifications", () => {
   it("detects a second approval without an intervening idle render", () => {
     const session = chat({
-      blocks: [
-        { id: "p1", role: "tool", text: "first", approval: { requestId: 1 } },
-      ],
+      blocks: [{ id: "p1", role: "tool", text: "first", approval: { requestId: 1 } }],
     });
     const before = pendingInputNotifications([session]);
     const next = {
@@ -34,9 +32,9 @@ describe("pendingInputNotifications", () => {
     const after = pendingInputNotifications([next]);
     expect([...after.keys()].filter((key) => !before.has(key))).toHaveLength(1);
     // An ordinary transcript update must not repeat either notification.
-    expect([
-      ...pendingInputNotifications([{ ...next, title: "changed" }]).keys(),
-    ]).toEqual([...after.keys()]);
+    expect([...pendingInputNotifications([{ ...next, title: "changed" }]).keys()]).toEqual([
+      ...after.keys(),
+    ]);
     const resolved = {
       ...next,
       blocks: next.blocks.map((block) => ({
@@ -49,9 +47,7 @@ describe("pendingInputNotifications", () => {
 
   it("keeps questions and approvals in different sessions distinct", () => {
     const first = chat({
-      blocks: [
-        { id: "p1", role: "tool", text: "approve", approval: { requestId: 1 } },
-      ],
+      blocks: [{ id: "p1", role: "tool", text: "approve", approval: { requestId: 1 } }],
       pendingQuestion: { requestId: 1, questions: [] },
     });
     const second = { ...first, id: "other" };
@@ -180,9 +176,7 @@ describe("notificationText", () => {
   });
 
   it("falls back to a generic body without a reply", () => {
-    expect(notificationText(chat(), "finished").body).toBe(
-      "Claude Code finished",
-    );
+    expect(notificationText(chat(), "finished").body).toBe("Claude Code finished");
   });
 
   it("clips long bodies", () => {

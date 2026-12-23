@@ -10,6 +10,7 @@ describe("ModalPanel", () => {
         title: "Example",
         description: "A reusable shell",
         onClose: vi.fn(),
+        // biome-ignore lint/correctness/noChildrenProp: createElement in .ts test requires children in props
         children: "Body",
       }),
     );
@@ -29,6 +30,7 @@ describe("ModalPanel", () => {
         description: "Sign in to continue.",
         minimalHeader: true,
         onClose: vi.fn(),
+        // biome-ignore lint/correctness/noChildrenProp: createElement in .ts test requires children in props
         children: "Provider login",
       }),
     );

@@ -49,20 +49,17 @@ export function MonoSidebar({
       style={
         {
           "--mono-color": color,
-          "--mono-window-controls-width": windowControls
-            ? "calc(7.5rem + 1px)"
-            : "0px",
+          "--mono-window-controls-width": windowControls ? "calc(7.5rem + 1px)" : "0px",
         } as CSSProperties
       }
       className="mono-details-panel relative flex h-full min-h-0 shrink-0 flex-col border-l border-stroke font-sans"
     >
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div
         role="separator"
         aria-orientation="vertical"
         aria-label={t(
-          kind === "details"
-            ? "mono.sidebar.resizeDetails"
-            : "mono.sidebar.resizeSessions",
+          kind === "details" ? "mono.sidebar.resizeDetails" : "mono.sidebar.resizeSessions",
         )}
         className={`absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize touch-none ${resize.dragging ? "bg-content/15" : "hover:bg-content/10"}`}
         onPointerDown={resize.onPointerDown}

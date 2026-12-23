@@ -19,10 +19,12 @@ export function MatchText({ text, positions, active }: Props): ReactNode {
   }
   return runs.map((run, index) =>
     run.match ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
       <span key={index} className="text-accent">
         {run.text}
       </span>
     ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
       <span key={index}>{run.text}</span>
     ),
   );

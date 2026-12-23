@@ -5,10 +5,11 @@ import { expect, it } from "vitest";
 // peer-has-*), Safari 26's WebKit then re-checks every element in the page.
 // A bare `:has(:focus-visible)` matches the composer's textarea too, so each
 // keystroke walked the whole transcript. Naming the element keeps typing out.
-const sources = import.meta.glob(
-  ["../../**/*.{ts,tsx}", "!../../**/*.test.{ts,tsx}"],
-  { query: "?raw", import: "default", eager: true },
-) as Record<string, string>;
+const sources = import.meta.glob(["../../**/*.{ts,tsx}", "!../../**/*.test.{ts,tsx}"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
 
 it("keeps a bare :focus-visible out of group-has and peer-has variants", () => {
   const offenders = Object.keys(sources).filter((path) =>

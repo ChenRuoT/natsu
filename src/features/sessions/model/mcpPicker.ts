@@ -1,8 +1,5 @@
 import type { HarnessId } from "./session";
-import {
-  MCP_PROVIDER_LABELS,
-  type McpConnection,
-} from "../../settings/model/mcp";
+import { MCP_PROVIDER_LABELS, type McpConnection } from "../../settings/model/mcp";
 import type { MessageKey } from "../../../shared/i18n/i18n";
 
 export type McpPickerServer = McpConnection & {
@@ -32,10 +29,7 @@ export function newMcpTag(server: McpConnection, existing: McpTag[]): McpTag {
   return { server, token };
 }
 
-export function mcpTagParts(
-  text: string,
-  tags: McpTag[],
-): { text: string; tag?: McpTag }[] {
+export function mcpTagParts(text: string, tags: McpTag[]): { text: string; tag?: McpTag }[] {
   if (!text || tags.length === 0) return text ? [{ text }] : [];
   const parts: { text: string; tag?: McpTag }[] = [];
   let cursor = 0;
@@ -68,14 +62,9 @@ export function mcpTagParts(
   return parts;
 }
 
-export function taggedMcpServers(
-  text: string,
-  tags: McpTag[],
-): McpConnection[] {
+export function taggedMcpServers(text: string, tags: McpTag[]): McpConnection[] {
   const present = new Set(
-    mcpTagParts(text, tags).flatMap((part) =>
-      part.tag ? [part.tag.token] : [],
-    ),
+    mcpTagParts(text, tags).flatMap((part) => (part.tag ? [part.tag.token] : [])),
   );
   return tags.filter((tag) => present.has(tag.token)).map((tag) => tag.server);
 }
@@ -95,20 +84,13 @@ export function mcpPickerServers(
         .includes(search),
     )
     .map((server) => {
-      const status =
-        server.provider === "claude"
-          ? claudeStatus.get(server.name)
-          : undefined;
+      const status = server.provider === "claude" ? claudeStatus.get(server.name) : undefined;
       const matches = server.provider === harness;
       const disabled = server.enabled === false;
       const authentication =
-        matches &&
-        status != null &&
-        /auth|sign.?in|log.?in|unauthorized/i.test(status);
+        matches && status != null && /auth|sign.?in|log.?in|unauthorized/i.test(status);
       const failed =
-        matches &&
-        status != null &&
-        /failed|error|offline|unreachable|disconnected/i.test(status);
+        matches && status != null && /failed|error|offline|unreachable|disconnected/i.test(status);
       const detailKey: MessageKey = !matches
         ? "sessions.mcpPicker.detailDifferentProvider"
         : disabled

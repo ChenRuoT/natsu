@@ -5,8 +5,7 @@ function windowsPath(path: string): boolean {
 }
 
 export function slash(path: string): string {
-  return windowsPath(path) || (IS_WIN && !path.startsWith("/"))
-    ? path.replace(/\\/g, "/") : path;
+  return windowsPath(path) || (IS_WIN && !path.startsWith("/")) ? path.replace(/\\/g, "/") : path;
 }
 
 function trimSlash(path: string): string {
@@ -30,11 +29,7 @@ export function prettyCwd(cwd: string): string {
     const rest = parts.slice(2).join("/");
     return rest ? `~/${rest}` : "~";
   }
-  if (
-    parts.length >= 3 &&
-    /^[A-Za-z]:$/.test(parts[0]) &&
-    parts[1] === "Users"
-  ) {
+  if (parts.length >= 3 && /^[A-Za-z]:$/.test(parts[0]) && parts[1] === "Users") {
     const rest = parts.slice(3).join("/");
     return rest ? `~/${rest}` : "~";
   }
@@ -130,8 +125,7 @@ export function resolveDocumentImage(
   const path = value.startsWith("/")
     ? joinPath(base, value)
     : joinPath(parentPath(documentPath), value);
-  if (!isEqualOrInside(path, base) || pathKey(path) === pathKey(base))
-    return undefined;
+  if (!isEqualOrInside(path, base) || pathKey(path) === pathKey(base)) return undefined;
   if (!DOCUMENT_IMAGE_EXTENSION.test(path)) return undefined;
   const relative = path.slice(base.length).replace(/^\/+/, "");
   return relative ? { path, relative } : undefined;
@@ -172,11 +166,7 @@ function homeDirFromCwd(cwd: string): string | undefined {
     const home = `/${parts[0]}/${parts[1]}`;
     return remoteRoot ? `${remoteRoot}${home.slice(1)}` : home;
   }
-  if (
-    parts.length >= 3 &&
-    /^[A-Za-z]:$/.test(parts[0]) &&
-    parts[1].toLowerCase() === "users"
-  ) {
+  if (parts.length >= 3 && /^[A-Za-z]:$/.test(parts[0]) && parts[1].toLowerCase() === "users") {
     const home = `${parts[0]}/${parts[1]}/${parts[2]}`;
     return remoteRoot ? `${remoteRoot}${home}` : home;
   }
@@ -184,10 +174,7 @@ function homeDirFromCwd(cwd: string): string | undefined {
 }
 
 /** Absolute path for a workspace file href, local or on a connected machine. */
-export function resolveWorkspacePath(
-  href: string,
-  cwd?: string,
-): string | undefined {
+export function resolveWorkspacePath(href: string, cwd?: string): string | undefined {
   return parseWorkspaceFileReference(href, cwd, false)?.path;
 }
 
@@ -199,19 +186,14 @@ export function resolveWorkspaceFileReference(
   return parseWorkspaceFileReference(href, cwd, true);
 }
 
-function parseWorkspaceFileReference(
-  href: string,
-  cwd: string | undefined,
-  decodeUrl: boolean,
-) {
+function parseWorkspaceFileReference(href: string, cwd: string | undefined, decodeUrl: boolean) {
   let value = href.trim();
   if (!value) return undefined;
 
   // Strip heading anchors before decoding, keeping encoded '#' in filenames.
   if (decodeUrl) {
     const hash = value.indexOf("#");
-    if (hash > 0 && !/^L\d+(?:-L\d+)?$/.test(value.slice(hash + 1)))
-      value = value.slice(0, hash);
+    if (hash > 0 && !/^L\d+(?:-L\d+)?$/.test(value.slice(hash + 1))) value = value.slice(0, hash);
   }
   const location = value.match(/(?::(\d+)(?::(\d+))?|#L(\d+)(?:-L\d+)?)$/);
   const line = Number(location?.[1] ?? location?.[3]);
@@ -237,8 +219,7 @@ function parseWorkspaceFileReference(
 
   value = slash(value);
   const remoteRoot = cwd ? /^remote:\/\/[^/]+\//.exec(cwd)?.[0] : undefined;
-  if (remoteRoot && value.startsWith(remoteRoot))
-    return { path: value, navigation };
+  if (remoteRoot && value.startsWith(remoteRoot)) return { path: value, navigation };
   // File URLs can also decode to UNC paths. Windows accepts mixed separators.
   if ((decodeUrl || fileUrl) && /^[\\/]{2}/.test(value)) return undefined;
   // A provider-relative `~/` reference means the user's home directory, not a
@@ -248,19 +229,23 @@ function parseWorkspaceFileReference(
   if (value === "~" || value.startsWith("~/")) {
     const home = remoteRoot
       ? homeDirFromCwd(cwd!)
-      : cachedHomeDir ?? (cwd ? homeDirFromCwd(cwd) : undefined);
+      : (cachedHomeDir ?? (cwd ? homeDirFromCwd(cwd) : undefined));
     // Without a recognisable home, joining "~/..." onto cwd like an ordinary
     // relative path would silently produce a nonsense location instead of
     // the file the reference actually means.
     if (!home) return undefined;
     value = value === "~" ? home : joinPath(home, value.slice(2));
   }
-  if (remoteRoot && value.startsWith(remoteRoot))
-    return { path: value, navigation };
+  if (remoteRoot && value.startsWith(remoteRoot)) return { path: value, navigation };
   // A bare filename's :line[:column] suffix must be removed before this check.
-  if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^[A-Za-z]:\//.test(value))
-    return undefined;
-  if (!value || value === "." || value.startsWith("#") || value.startsWith("?") || value.includes("://")) {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^[A-Za-z]:\//.test(value)) return undefined;
+  if (
+    !value ||
+    value === "." ||
+    value.startsWith("#") ||
+    value.startsWith("?") ||
+    value.includes("://")
+  ) {
     return undefined;
   }
   if (!looksLikeFilePath(value)) return undefined;
@@ -273,7 +258,9 @@ function parseWorkspaceFileReference(
     return {
       path: remoteRoot
         ? `${remoteRoot}${value.replace(/^\/+/, "")}`
-        : /^\/[A-Za-z]:\//.test(value) ? value.slice(1) : value,
+        : /^\/[A-Za-z]:\//.test(value)
+          ? value.slice(1)
+          : value,
       navigation,
     };
   }
@@ -288,8 +275,7 @@ export function isExtensionlessFileName(value: string): boolean {
 export function looksLikeFilePath(value: string): boolean {
   if (value.startsWith("/") || /^[A-Za-z]:\//.test(value)) return true;
   if (value.includes("/")) return true;
-  return isExtensionlessFileName(value) ||
-    /\.[A-Za-z][A-Za-z0-9+]{0,11}$/.test(value);
+  return isExtensionlessFileName(value) || /\.[A-Za-z][A-Za-z0-9+]{0,11}$/.test(value);
 }
 
 export function prettyParent(path: string): string {

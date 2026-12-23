@@ -21,13 +21,7 @@ import {
   type MemoryLine,
 } from "../model/monoMemory";
 import { HabitButton } from "./MonoHabits";
-import {
-  AutoTextarea,
-  Empty,
-  FileField,
-  MemoryGauge,
-  PageHeader,
-} from "./monoPanelParts";
+import { AutoTextarea, Empty, FileField, MemoryGauge, PageHeader } from "./monoPanelParts";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   month: "short",
@@ -43,13 +37,9 @@ type MemoryFact = MemoryLine & { line: string };
 
 /** Locate the original fact after other writers have inserted or moved rows. */
 function factIndex(memory: string, original: string): number {
-  const indices = memory
-    .split("\n")
-    .flatMap((line, index) => (line === original ? [index] : []));
+  const indices = memory.split("\n").flatMap((line, index) => (line === original ? [index] : []));
   if (indices.length !== 1)
-    throw new Error(
-      "This memory changed or is ambiguous. Check it before trying again.",
-    );
+    throw new Error("This memory changed or is ambiguous. Check it before trying again.");
   return indices[0];
 }
 
@@ -113,9 +103,7 @@ export function MemoryPage({
   // Keep the editor and its draft even if a reload removes the original row.
   if (editing && !facts.some((fact) => fact.line === editing.line))
     facts.splice(Math.min(editing.index, facts.length), 0, editing);
-  const editingIndex = editing
-    ? facts.findIndex((fact) => fact.line === editing.line)
-    : -1;
+  const editingIndex = editing ? facts.findIndex((fact) => fact.line === editing.line) : -1;
   const save = async (edit: (memory: string) => string): Promise<boolean> => {
     try {
       await editMonoFile(monoId, "memory", edit);
@@ -132,8 +120,7 @@ export function MemoryPage({
       return false;
     }
   };
-  const forget = (line: string) =>
-    save((memory) => withoutLine(memory, factIndex(memory, line)));
+  const forget = (line: string) => save((memory) => withoutLine(memory, factIndex(memory, line)));
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-mono-memory>
       <PageHeader title={t("mono.files.memory")} onBack={onBack}>
@@ -171,11 +158,7 @@ export function MemoryPage({
                   // Enter saves and leaves the field open for the next one.
                   keepOpen
                   onSave={(fact) =>
-                    save(
-                      (memory) =>
-                        addMemoryEntry(memory, memoryEntry(fact, memoryDate()))
-                          .text,
-                    )
+                    save((memory) => addMemoryEntry(memory, memoryEntry(fact, memoryDate())).text)
                   }
                   onClose={() => setAdding(false)}
                 />
@@ -201,9 +184,7 @@ export function MemoryPage({
                           )
                     }
                     onClose={() =>
-                      setEditing((current) =>
-                        current === edit ? undefined : current,
-                      )
+                      setEditing((current) => (current === edit ? undefined : current))
                     }
                   />
                 </li>
@@ -278,9 +259,7 @@ function FactRow({
           {text}
         </span>
         {date ? (
-          <span className="text-[11px] leading-4 text-content/40">
-            {shortDate(date)}
-          </span>
+          <span className="text-[11px] leading-4 text-content/40">{shortDate(date)}</span>
         ) : null}
       </span>
     </>
@@ -291,9 +270,7 @@ function FactRow({
       className="group/fact flex items-center rounded-md hover:bg-content/5"
     >
       {struck ? (
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-2">
-          {body}
-        </div>
+        <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-2">{body}</div>
       ) : (
         <button
           type="button"
@@ -309,10 +286,7 @@ function FactRow({
             <Pencil className="size-3.5" strokeWidth={1.75} />
           </HabitButton>
         )}
-        <HabitButton
-          label={t("mono.files.forget", { text })}
-          onClick={onForget}
-        >
+        <HabitButton label={t("mono.files.forget", { text })} onClick={onForget}>
           <Trash2 className="size-3.5" strokeWidth={1.75} />
         </HabitButton>
       </span>
@@ -402,10 +376,7 @@ function FactEditor({
 }
 
 /** The agent's files, reloaded when it finishes a turn or the app regains focus. */
-export function useMonoFiles(
-  monoId: string,
-  status: MonoState["status"],
-): MonoFiles | undefined {
+export function useMonoFiles(monoId: string, status: MonoState["status"]): MonoFiles | undefined {
   const [files, setFiles] = useState<MonoFiles>();
   const working = status === "working";
   useEffect(() => {
@@ -415,9 +386,7 @@ export function useMonoFiles(
         .then((next) => {
           if (live) setFiles(next);
         })
-        .catch((error) =>
-          console.warn("Could not load the Mono's files", error),
-        );
+        .catch((error) => console.warn("Could not load the Mono's files", error));
     };
     refresh();
     const stop = subscribeMonoFiles(refresh);

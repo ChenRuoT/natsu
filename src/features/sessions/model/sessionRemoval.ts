@@ -10,12 +10,7 @@ import {
 import { flushSessionCheckpoint } from "./checkpoint";
 import { isFilesystemTab, type WorkspaceTab } from "../../workspace/model/layout";
 import { orchestrator } from "../../orchestration/model/orchestration";
-import {
-  newSession,
-  type HarnessId,
-  type RuntimeMode,
-  type Session,
-} from "./session";
+import { newSession, type HarnessId, type RuntimeMode, type Session } from "./session";
 import {
   deleteSession,
   setSessionArchived,
@@ -91,8 +86,7 @@ export function createSessionRemover(options: SessionRemovalOptions): {
   };
 
   return {
-    remove: (sessionId) =>
-      removeSession(sessionId, scope, createReplacement, options),
+    remove: (sessionId) => removeSession(sessionId, scope, createReplacement, options),
   };
 }
 
@@ -105,8 +99,7 @@ async function removeSession(
 ): Promise<boolean> {
   const initial = options.workspace.snapshot();
   const canCloseTab = (tab: WorkspaceTab) =>
-    !options.preserveOpenFiles ||
-    (tab.editorPanes.length === 0 && tab.terminalPanes.length === 0);
+    !options.preserveOpenFiles || (tab.editorPanes.length === 0 && tab.terminalPanes.length === 0);
   const plan = removeSessionFromWorkspace({
     ...initial,
     sessionId,
@@ -123,9 +116,7 @@ async function removeSession(
     }
   }
   await options.stop(sessionId);
-  const latest = options.workspace
-    .snapshot()
-    .sessions.find((session) => session.id === sessionId);
+  const latest = options.workspace.snapshot().sessions.find((session) => session.id === sessionId);
   let stopped = latest;
   if (latest) {
     stopped = latest.busy ? stopStreaming(latest) : latest;
@@ -145,20 +136,17 @@ async function removeSession(
   if (options.mode === "delete") {
     // Release native processes before deleting the record, so a following
     // worktree removal cannot race fire-and-forget cleanup.
-    await Promise.all(
-      harnesses.map((harness) => forgetHarnessSession(harness, sessionId)),
-    );
+    await Promise.all(harnesses.map((harness) => forgetHarnessSession(harness, sessionId)));
   }
 
   if (stopped) await flushSessionCheckpoint(sessionId);
   let savedSummary: SessionSummary | undefined;
   if (options.mode === "delete") {
-    const imagePaths = stopped?.blocks.flatMap((block) =>
-      block.role === "image" && block.image ? [block.image.path] : [],
-    ) ?? [];
-    await orchestrator.deleteSession(sessionId, () =>
-      deleteSession(sessionId, imagePaths),
-    );
+    const imagePaths =
+      stopped?.blocks.flatMap((block) =>
+        block.role === "image" && block.image ? [block.image.path] : [],
+      ) ?? [];
+    await orchestrator.deleteSession(sessionId, () => deleteSession(sessionId, imagePaths));
     options.workspace.apply({
       type: "orchestrationReleased",
       leadId: sessionId,
@@ -173,9 +161,7 @@ async function removeSession(
   }
 
   const current = options.workspace.snapshot();
-  const removedSession = current.sessions.find(
-    (session) => session.id === sessionId,
-  );
+  const removedSession = current.sessions.find((session) => session.id === sessionId);
   const confirmed = new Map(plan.closedTabs.map((tab) => [tab.id, tab]));
   const removal = removeSessionFromWorkspace({
     ...current,

@@ -48,8 +48,7 @@ export function useReplyReflowAnchor(
             viewport.left + viewport.width * fraction,
             viewport.top + offsetY,
           );
-          if (!range || range.startContainer.nodeType !== Node.TEXT_NODE)
-            continue;
+          if (!range || range.startContainer.nodeType !== Node.TEXT_NODE) continue;
           const node = range.startContainer as Text;
           const message = node.parentElement?.closest<HTMLElement>(
             '[data-chat-message-role="assistant"]',
@@ -138,17 +137,7 @@ export function useReplyReflowAnchor(
       draggingScroll = false;
     };
     const keyDown = (event: KeyboardEvent) => {
-      if (
-        [
-          "ArrowUp",
-          "ArrowDown",
-          "PageUp",
-          "PageDown",
-          "Home",
-          "End",
-          " ",
-        ].includes(event.key)
-      )
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key))
         manualScroll();
     };
     const resize = new ResizeObserver(() => {
@@ -163,11 +152,8 @@ export function useReplyReflowAnchor(
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
       } else if (
-        (draggingScroll ||
-          waitingForScroll ||
-          performance.now() < manualUntil) &&
-        (adjustments.current == null ||
-          Math.abs(scroller.scrollTop - adjustments.current) > 0.5) &&
+        (draggingScroll || waitingForScroll || performance.now() < manualUntil) &&
+        (adjustments.current == null || Math.abs(scroller.scrollTop - adjustments.current) > 0.5) &&
         Math.abs(scroller.scrollTop - measuredTop) > 0.5
       ) {
         // Only an offset change belongs to the gesture. Streaming can reflow
@@ -181,14 +167,12 @@ export function useReplyReflowAnchor(
         // cleanup. Resolve the saved character even if that node stayed
         // connected: its former offset may now point at different text.
         let offset = anchor.character;
-        const walker = document.createTreeWalker(
-          anchor.message,
-          NodeFilter.SHOW_TEXT,
-        );
-        let node: Text | null;
-        while ((node = walker.nextNode() as Text | null)) {
+        const walker = document.createTreeWalker(anchor.message, NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode() as Text | null;
+        while (node) {
           if (offset < node.length) break;
           offset -= node.length;
+          node = walker.nextNode() as Text | null;
         }
         if (node && offset < node.length) {
           const range = document.createRange();
@@ -197,8 +181,7 @@ export function useReplyReflowAnchor(
           const rect = range.getBoundingClientRect();
           if (!rect.width || !rect.height) anchor = undefined;
           else {
-            const shift =
-              rect.top - scroller.getBoundingClientRect().top - anchor.top;
+            const shift = rect.top - scroller.getBoundingClientRect().top - anchor.top;
             if (Math.abs(shift) > 0.5) {
               scroller.scrollTop += shift;
               adjustedTop = scroller.scrollTop;

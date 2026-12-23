@@ -1,15 +1,7 @@
 // Package a prebuilt native (GPUI) executable as Natsu. Never invokes the
 // Tauri app build.
 import { spawnSync } from "node:child_process";
-import {
-  cp,
-  mkdir,
-  readFile,
-  readdir,
-  writeFile,
-  chmod,
-  lstat,
-} from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, writeFile, chmod, lstat } from "node:fs/promises";
 import { join, resolve, dirname, basename } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -28,15 +20,8 @@ export function releaseVersion(version) {
     /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc|preview)\.(0|[1-9]\d*))?$/.exec(
       version ?? "",
     );
-  if (
-    !match ||
-    [match[1], match[2], match[3], match[5] ?? "0"].some(
-      (n) => Number(n) > 65535,
-    )
-  )
-    throw new Error(
-      "Expected a Natsu release version such as 0.2.0 or 0.2.0-alpha.1",
-    );
+  if (!match || [match[1], match[2], match[3], match[5] ?? "0"].some((n) => Number(n) > 65535))
+    throw new Error("Expected a Natsu release version such as 0.2.0 or 0.2.0-alpha.1");
   const base = match.slice(1, 4).join(".");
   const label = match[4] ?? null;
   const sequence = match[5] ?? null;
@@ -122,10 +107,7 @@ async function linuxTree(directory, binary, kind) {
   await mkdir(app, { recursive: true });
   await cp(binary, join(app, "natsu-gpui"));
   await chmod(join(app, "natsu-gpui"), 0o755);
-  await writeFile(
-    join(app, "native-install.json"),
-    JSON.stringify({ app_id: appId, kind }),
-  );
+  await writeFile(join(app, "native-install.json"), JSON.stringify({ app_id: appId, kind }));
   await notices(join(app, "licenses"));
   await mkdir(join(directory, "usr/bin"), { recursive: true });
   await writeFile(
@@ -137,26 +119,14 @@ async function linuxTree(directory, binary, kind) {
   // The packages are named like the desktop app's, so installing one upgrades
   // the desktop app in place; the former preview package is replaced.
   const desktop = `[Desktop Entry]\nType=Application\nName=${appName}\nExec=${linuxName} %F\nIcon=${linuxName}\nCategories=Development;\nTerminal=false\nStartupWMClass=${appId}\n`;
-  await writeFile(
-    join(directory, `usr/share/applications/${linuxName}.desktop`),
-    desktop,
-  );
+  await writeFile(join(directory, `usr/share/applications/${linuxName}.desktop`), desktop);
   const icons = join(directory, "usr/share/icons/hicolor/256x256/apps");
   await mkdir(icons, { recursive: true });
-  await cp(
-    join(root, "public/natsu.png"),
-    join(icons, `${linuxName}.png`),
-  );
+  await cp(join(root, "public/natsu.png"), join(icons, `${linuxName}.png`));
   return { app, desktop };
 }
 
-export async function packageNative({
-  kind,
-  binary,
-  out,
-  version,
-  arch = "x86_64",
-}) {
+export async function packageNative({ kind, binary, out, version, arch = "x86_64" }) {
   const parsed = releaseVersion(version);
   binary = resolve(binary);
   out = resolve(out);
@@ -194,8 +164,7 @@ export async function packageNative({
       {
         env: {
           ...process.env,
-          NATSU_NATIVE_SIGNING_IDENTITY:
-            process.env.APPLE_SIGNING_IDENTITY || "",
+          NATSU_NATIVE_SIGNING_IDENTITY: process.env.APPLE_SIGNING_IDENTITY || "",
         },
       },
     );
@@ -204,8 +173,7 @@ export async function packageNative({
     // notarized nor stapled (like the Tauri release); Gatekeeper blocks the
     // first launch until the user opens it from the context menu.
     const signed =
-      !!process.env.APPLE_SIGNING_IDENTITY &&
-      process.env.APPLE_SIGNING_IDENTITY !== "-";
+      !!process.env.APPLE_SIGNING_IDENTITY && process.env.APPLE_SIGNING_IDENTITY !== "-";
     const submit = async (file, staple) => {
       const result = run(
         "xcrun",
@@ -226,9 +194,7 @@ export async function packageNative({
         { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
       );
       if (JSON.parse(result.stdout).status !== "Accepted")
-        throw new Error(
-          `Apple did not accept ${basename(file)} for notarization`,
-        );
+        throw new Error(`Apple did not accept ${basename(file)} for notarization`);
       if (staple) {
         await runStapler("staple", staple);
         await runStapler("validate", staple);
@@ -242,10 +208,7 @@ export async function packageNative({
     run("codesign", ["--verify", "--deep", "--strict", app]);
     if (signed) run("spctl", ["--assess", "--type", "execute", app]);
     const name = arch === "aarch64" ? "aarch64" : "x64";
-    const archive = add(
-      `${appName}_${version}_${name}.app.tar.gz`,
-      `darwin-${arch}-app`,
-    );
+    const archive = add(`${appName}_${version}_${name}.app.tar.gz`, `darwin-${arch}-app`);
     run("tar", ["-czf", archive, "-C", dirname(app), `${appName}.app`], {
       env: { ...process.env, COPYFILE_DISABLE: "1" },
     });
@@ -254,8 +217,7 @@ export async function packageNative({
     run("ditto", [app, join(imageRoot, `${appName}.app`)]);
     run("ln", ["-s", "/Applications", join(imageRoot, "Applications")]);
     const dmg = add(`${appName}_${version}_${name}.dmg`);
-    const imageSizeMiB =
-      Math.ceil((await logicalBytes(imageRoot)) / 1048576) + 64;
+    const imageSizeMiB = Math.ceil((await logicalBytes(imageRoot)) / 1048576) + 64;
     run("hdiutil", [
       "create",
       "-volname",
@@ -272,12 +234,7 @@ export async function packageNative({
       dmg,
     ]);
     if (signed) {
-      run("codesign", [
-        "--sign",
-        process.env.APPLE_SIGNING_IDENTITY,
-        "--timestamp",
-        dmg,
-      ]);
+      run("codesign", ["--sign", process.env.APPLE_SIGNING_IDENTITY, "--timestamp", dmg]);
       await submit(dmg, dmg);
     }
   } else if (kind === "linux") {
@@ -300,10 +257,7 @@ export async function packageNative({
       join(appDir, `${linuxName}.desktop`),
       desktop.replace(`Exec=${linuxName} %F`, "Exec=natsu-gpui %F"),
     );
-    await cp(
-      join(root, "public/natsu.png"),
-      join(appDir, `${linuxName}.png`),
-    );
+    await cp(join(root, "public/natsu.png"), join(appDir, `${linuxName}.png`));
     await writeFile(
       join(appDir, "AppRun"),
       `#!/bin/sh\nexec "$APPDIR/usr/lib/${linuxName}/natsu-gpui" "$@"\n`,
@@ -311,13 +265,7 @@ export async function packageNative({
     );
     run(
       process.env.APPIMAGETOOL || "appimagetool",
-      [
-        appDir,
-        add(
-          `${appName}_${version}_amd64.AppImage`,
-          "linux-x86_64-appimage",
-        ),
-      ],
+      [appDir, add(`${appName}_${version}_amd64.AppImage`, "linux-x86_64-appimage")],
       {
         env: { ...process.env, ARCH: "x86_64", APPIMAGE_EXTRACT_AND_RUN: "1" },
       },
@@ -342,16 +290,10 @@ export async function packageNative({
       spec,
     ]);
     const rpms = (await readdir(join(top, "RPMS/x86_64"))).filter(
-      (n) =>
-        n.endsWith(".rpm") &&
-        !n.includes("debuginfo") &&
-        !n.includes("debugsource"),
+      (n) => n.endsWith(".rpm") && !n.includes("debuginfo") && !n.includes("debugsource"),
     );
     if (rpms.length !== 1) throw new Error("Expected exactly one native rpm");
-    await cp(
-      join(top, "RPMS/x86_64", rpms[0]),
-      add(rpms[0], "linux-x86_64-rpm"),
-    );
+    await cp(join(top, "RPMS/x86_64", rpms[0]), add(rpms[0], "linux-x86_64-rpm"));
   } else if (kind === "windows") {
     const stage = join(work, "windows");
     await mkdir(stage);
@@ -361,16 +303,9 @@ export async function packageNative({
       JSON.stringify({ app_id: appId, kind: "nsis" }),
     );
     await notices(join(stage, "licenses"));
-    const installer = add(
-      `${appName}_${version}_x64-setup.exe`,
-      "windows-x86_64-nsis",
-    );
-    const quote = (value) =>
-      value.replaceAll("$", "$$").replaceAll('"', '$\\"');
-    const template = await readFile(
-      join(root, "scripts/native-installer.nsi"),
-      "utf8",
-    );
+    const installer = add(`${appName}_${version}_x64-setup.exe`, "windows-x86_64-nsis");
+    const quote = (value) => value.replaceAll("$", "$$").replaceAll('"', '$\\"');
+    const template = await readFile(join(root, "scripts/native-installer.nsi"), "utf8");
     const script = template
       .replaceAll("@STAGE@", quote(stage))
       .replaceAll("@OUTFILE@", quote(installer))
@@ -381,17 +316,11 @@ export async function packageNative({
     await writeFile(nsi, script);
     run("makensis", [nsi]);
   } else throw new Error(`Unknown native package kind: ${kind}`);
-  await writeFile(
-    join(out, `artifacts-${kind}-${arch}.json`),
-    JSON.stringify(artifacts, null, 2),
-  );
+  await writeFile(join(out, `artifacts-${kind}-${arch}.json`), JSON.stringify(artifacts, null, 2));
   return artifacts;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [kind, binary, out, arch] = process.argv.slice(2);
   await packageNative({
     kind,

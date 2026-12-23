@@ -41,9 +41,7 @@ export function removeSessionFromWorkspace({
   const seed = sessions.find((session) => session.id === sessionId);
   let nextTabs = [...tabs];
   let nextSessions = sessions.filter((session) => session.id !== sessionId);
-  const remainingSessionIds = new Set(
-    nextSessions.map((session) => session.id),
-  );
+  const remainingSessionIds = new Set(nextSessions.map((session) => session.id));
   let nextActiveTabId = activeTabId;
   const closedTabs: WorkspaceTab[] = [];
 
@@ -58,9 +56,7 @@ export function removeSessionFromWorkspace({
       continue;
     }
     const tab = cleaned ?? original;
-    const remainingConversations = leafIds(tab.layout).some((id) =>
-      remainingSessionIds.has(id),
-    );
+    const remainingConversations = leafIds(tab.layout).some((id) => remainingSessionIds.has(id));
 
     if (remainingConversations || (cleaned && !canCloseTab(original))) {
       const next = closeLeaf(tab, sessionId);
@@ -105,17 +101,13 @@ export function removeSessionFromWorkspace({
   };
 }
 
-function removeSessionDocuments(
-  tab: WorkspaceTab,
-  sessionId: string,
-): WorkspaceTab | null {
+function removeSessionDocuments(tab: WorkspaceTab, sessionId: string): WorkspaceTab | null {
   if (
     !tab.editorPanes.some((pane) =>
       pane.files.some(
         (file) =>
           file.plan?.sessionId === sessionId ||
-          (isSessionChangesTab(file) &&
-            file.sessionChanges.sessionId === sessionId),
+          (isSessionChangesTab(file) && file.sessionChanges.sessionId === sessionId),
       ),
     )
   )
@@ -128,8 +120,7 @@ function removeSessionDocuments(
     const files = pane.files.filter(
       (file) =>
         file.plan?.sessionId !== sessionId &&
-        (!isSessionChangesTab(file) ||
-          file.sessionChanges.sessionId !== sessionId),
+        (!isSessionChangesTab(file) || file.sessionChanges.sessionId !== sessionId),
     );
     if (files.length > 0) {
       editorPanes.push({

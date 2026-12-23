@@ -87,7 +87,10 @@ describe("fetchDevinRateLimits", () => {
   it("forgets the identity when the key is rejected, not on a network failure", async () => {
     vi.mocked(invoke).mockResolvedValueOnce(signedIn);
     await fetchDevinRateLimits();
-    vi.mocked(invoke).mockResolvedValueOnce({ status: "error", error: "Devin usage request failed: timeout" });
+    vi.mocked(invoke).mockResolvedValueOnce({
+      status: "error",
+      error: "Devin usage request failed: timeout",
+    });
     await fetchDevinRateLimits();
     expect(cachedDevinIdentity()?.email).toBe("ada@example.com");
     vi.mocked(invoke).mockResolvedValueOnce({
@@ -105,9 +108,14 @@ describe("fetchAntigravityRateLimits", () => {
   it("maps the CLI quota report onto rate-limit windows", async () => {
     vi.mocked(invoke).mockResolvedValueOnce({
       status: "ok",
-      groups: [{ name: "Gemini", buckets: [
-        { id: "w", name: "Weekly", window: "weekly", remainingFraction: 0.6, resetTime: null },
-      ] }],
+      groups: [
+        {
+          name: "Gemini",
+          buckets: [
+            { id: "w", name: "Weekly", window: "weekly", remainingFraction: 0.6, resetTime: null },
+          ],
+        },
+      ],
     });
     const limits = await fetchAntigravityRateLimits();
     expect(invoke).toHaveBeenLastCalledWith("fetch_antigravity_usage");
@@ -142,14 +150,8 @@ describe("fetchCodexRateLimits", () => {
     ]);
 
     expect(child.maxLive).toBe(1);
-    expect(child.spawned).toEqual([
-      "default",
-      "account-work",
-      "account-personal",
-    ]);
-    expect(results.map((result) => result.session?.usedPercent)).toEqual([
-      10, 10, 10,
-    ]);
+    expect(child.spawned).toEqual(["default", "account-work", "account-personal"]);
+    expect(results.map((result) => result.session?.usedPercent)).toEqual([10, 10, 10]);
   });
 });
 
@@ -168,18 +170,36 @@ describe("Claude CLI credentials and streamed usage", () => {
   it("keeps both live windows across partial events and a concurrent refresh", async () => {
     const token = JSON.stringify({ loggedIn: true, authMethod: "oauth_token" });
     vi.mocked(execChild).mockResolvedValue(token);
-    expect(await loadRateLimits("claude")).toMatchObject({ status: "ok", claudeAuthMethod: "oauth_token", session: null });
+    expect(await loadRateLimits("claude")).toMatchObject({
+      status: "ok",
+      claudeAuthMethod: "oauth_token",
+      session: null,
+    });
     const refresh = loadRateLimits("claude", "default", true);
     const reset = Math.floor(Date.now() / 1000) + 3600;
-    report({ unifiedWindows: { five_hour: { utilization: 0, resetsAt: reset }, seven_day: { utilization: 0.08 } } });
-    expect(await refresh).toMatchObject({ session: { usedPercent: 0, resetsAt: reset * 1000 }, weekly: { usedPercent: 8 } });
+    report({
+      unifiedWindows: {
+        five_hour: { utilization: 0, resetsAt: reset },
+        seven_day: { utilization: 0.08 },
+      },
+    });
+    expect(await refresh).toMatchObject({
+      session: { usedPercent: 0, resetsAt: reset * 1000 },
+      weekly: { usedPercent: 8 },
+    });
     report({ rateLimitType: "five_hour", utilization: 0.25 });
     report({ rateLimitType: "seven_day", utilization: 8 });
-    expect(getCachedRateLimits("claude")).toMatchObject({ session: { usedPercent: 25 }, weekly: { usedPercent: 8 } });
+    expect(getCachedRateLimits("claude")).toMatchObject({
+      session: { usedPercent: 25 },
+      weekly: { usedPercent: 8 },
+    });
     expect(getCachedRateLimits("claude", "work").session).toBeNull();
     expect(invoke).not.toHaveBeenCalled();
     vi.mocked(execChild).mockResolvedValue('{"loggedIn":true,"authMethod":"api_key"}');
-    expect(await loadRateLimits("claude", "default", true)).toMatchObject({ claudeAuthMethod: "api_key", weekly: null });
+    expect(await loadRateLimits("claude", "default", true)).toMatchObject({
+      claudeAuthMethod: "api_key",
+      weekly: null,
+    });
     vi.mocked(execChild).mockResolvedValue(token);
     expect((await loadRateLimits("claude", "default", true)).session).toBeNull();
   });

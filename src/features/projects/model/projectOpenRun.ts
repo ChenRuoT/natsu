@@ -1,7 +1,4 @@
-import {
-  newSessionForProject,
-  type Session,
-} from "../../sessions/model/session";
+import { newSessionForProject, type Session } from "../../sessions/model/session";
 import { newTab, type WorkspaceTab } from "../../workspace/model/layout";
 import { looksLikeProject, normalizeProjectPath } from "./recents";
 import { planProjectReturn, type ProjectReturnMemory } from "./projectReturn";
@@ -43,9 +40,7 @@ export function planProjectOpenRun({
   paths: readonly string[];
 }): ProjectOpenStep[] {
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
-  const seed =
-    sessions.find((session) => session.id === activeTab?.focusedId) ??
-    sessions[0];
+  const seed = sessions.find((session) => session.id === activeTab?.focusedId) ?? sessions[0];
 
   const steps: ProjectOpenStep[] = [];
   let openTabs = tabs;
@@ -87,9 +82,7 @@ export function planProjectOpenRun({
         sessionId: decision.sessionId,
       });
       openSessions = openSessions.map((session) =>
-        session.id === decision.sessionId
-          ? { ...session, cwd: normalized }
-          : session,
+        session.id === decision.sessionId ? { ...session, cwd: normalized } : session,
       );
       continue;
     }

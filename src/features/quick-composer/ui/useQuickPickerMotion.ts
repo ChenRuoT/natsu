@@ -8,8 +8,7 @@ const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 export function useQuickPickerMotion(
   frameRef: RefObject<HTMLDivElement | null>,
   pickerRef: RefObject<HTMLDivElement | null>,
-  picker:
-    "project" | "model" | "permissions" | "attachments" | "commands" | null,
+  picker: "project" | "model" | "permissions" | "attachments" | "commands" | null,
 ) {
   const lastHeight = useRef<number | null>(null);
   const previousPicker = useRef(picker);
@@ -24,9 +23,7 @@ export function useQuickPickerMotion(
       const rounded = Math.ceil(height);
       if (rounded === sentHeight) return;
       sentHeight = rounded;
-      void invoke("quick_composer_fit", { height: rounded }).catch(
-        () => undefined,
-      );
+      void invoke("quick_composer_fit", { height: rounded }).catch(() => undefined);
     };
     fit();
     // ResizeObserver also runs on each animation frame, keeping the native

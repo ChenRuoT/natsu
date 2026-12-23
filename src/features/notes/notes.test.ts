@@ -15,9 +15,7 @@ import {
   type Note,
 } from "./notes";
 
-function note(
-  partial: Partial<Note> & Pick<Note, "id" | "slug" | "title">,
-): Note {
+function note(partial: Partial<Note> & Pick<Note, "id" | "slug" | "title">): Note {
   return {
     body: "",
     tags: [],
@@ -34,9 +32,7 @@ describe("noteTitle", () => {
   });
 
   it("falls back to the first prose line", () => {
-    expect(noteTitle("Ship the notes overlay first.")).toBe(
-      "Ship the notes overlay first.",
-    );
+    expect(noteTitle("Ship the notes overlay first.")).toBe("Ship the notes overlay first.");
   });
 
   it("returns Untitled when empty", () => {
@@ -46,25 +42,22 @@ describe("noteTitle", () => {
 
 describe("normalizeNoteTags", () => {
   it("normalizes, deduplicates, and drops empty tags", () => {
-    expect(
-      normalizeNoteTags([" Ideas ", "#Project Docs", "ideas", "###"]),
-    ).toEqual(["ideas", "project-docs"]);
+    expect(normalizeNoteTags([" Ideas ", "#Project Docs", "ideas", "###"])).toEqual([
+      "ideas",
+      "project-docs",
+    ]);
   });
 });
 
 describe("notePreview", () => {
   it("skips the title heading", () => {
-    expect(notePreview("# Auth\n\nKeep it global.", "Auth")).toBe(
-      "Keep it global.",
-    );
+    expect(notePreview("# Auth\n\nKeep it global.", "Auth")).toBe("Keep it global.");
   });
 });
 
 describe("noteSourceProject", () => {
   it("uses the folder name", () => {
-    expect(noteSourceProject("/Users/me/code/agent-terminal")).toBe(
-      "agent-terminal",
-    );
+    expect(noteSourceProject("/Users/me/code/agent-terminal")).toBe("agent-terminal");
   });
 
   it("returns null when there is no project", () => {
@@ -76,9 +69,10 @@ describe("noteSourceProject", () => {
 
 describe("note mentions", () => {
   it("collects unique @note/slug tokens", () => {
-    expect(
-      noteSlugsInText("See @note/auth and @note/auth plus @note/plan-2."),
-    ).toEqual(["auth", "plan-2"]);
+    expect(noteSlugsInText("See @note/auth and @note/auth plus @note/plan-2.")).toEqual([
+      "auth",
+      "plan-2",
+    ]);
   });
 
   it("injects referenced bodies after the prompt", () => {
@@ -95,18 +89,14 @@ describe("note mentions", () => {
   });
 
   it("maps notes to mention files", () => {
-    const files = notesAsProjectFiles([
-      note({ id: "abc", slug: "auth", title: "Auth" }),
-    ]);
+    const files = notesAsProjectFiles([note({ id: "abc", slug: "auth", title: "Auth" })]);
     expect(files[0]).toEqual({
       name: "Auth",
       path: "note:abc",
       relative: "note/auth",
     });
     expect(isNoteMentionPath(files[0]!.path)).toBe(true);
-    expect(
-      noteMentionLabel(note({ id: "abc", slug: "auth", title: "Auth" })),
-    ).toBe("note/auth");
+    expect(noteMentionLabel(note({ id: "abc", slug: "auth", title: "Auth" }))).toBe("note/auth");
   });
 });
 
@@ -161,16 +151,11 @@ describe("rankNoteFiles", () => {
   ];
 
   it("keeps recency order without a query", () => {
-    expect(rankNoteFiles(notes, "").map((file) => file.path)).toEqual([
-      "note:b",
-      "note:a",
-    ]);
+    expect(rankNoteFiles(notes, "").map((file) => file.path)).toEqual(["note:b", "note:a"]);
   });
 
   it("fuzzy-matches titles", () => {
-    expect(rankNoteFiles(notes, "plan").map((file) => file.path)).toEqual([
-      "note:b",
-    ]);
+    expect(rankNoteFiles(notes, "plan").map((file) => file.path)).toEqual(["note:b"]);
   });
 
   it("fuzzy-matches tags", () => {
@@ -182,16 +167,12 @@ describe("rankNoteFiles", () => {
         tags: ["important-links"],
       }),
     ];
-    expect(rankNoteFiles(tagged, "important").map((file) => file.path)).toEqual(
-      ["note:a"],
-    );
+    expect(rankNoteFiles(tagged, "important").map((file) => file.path)).toEqual(["note:a"]);
   });
 });
 
 describe("noteMentionLabel", () => {
   it("prefixes the slug", () => {
-    expect(
-      noteMentionLabel(note({ id: "n", slug: "auth", title: "Auth" })),
-    ).toBe("note/auth");
+    expect(noteMentionLabel(note({ id: "n", slug: "auth", title: "Auth" }))).toBe("note/auth");
   });
 });

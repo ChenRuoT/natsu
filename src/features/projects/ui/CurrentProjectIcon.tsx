@@ -14,11 +14,7 @@ import { ProjectMascot } from "./ProjectMascot";
 /** The project's name as the rail and pickers show it, renames included. */
 export function useProjectLabel(cwd: string): string {
   const { groupLabels } = useProjectAppearance();
-  return resolveTabGroupLabel(
-    projectKey(cwd),
-    groupLabels,
-    basename(cwd) || projectName(cwd),
-  );
+  return resolveTabGroupLabel(projectKey(cwd), groupLabels, basename(cwd) || projectName(cwd));
 }
 
 /** The project's saved logo, or its mascot when it has none. */
@@ -33,8 +29,7 @@ export function CurrentProjectIcon({
   className?: string;
   mascotClassName?: string;
 }) {
-  const { groupColors, groupCustomColors, groupMascots } =
-    useProjectAppearance();
+  const { groupColors, groupCustomColors, groupMascots } = useProjectAppearance();
   const groupLogos = useTabGroupLogos();
   const key = projectKey(cwd);
   const seed = projectName(cwd);
@@ -48,9 +43,7 @@ export function CurrentProjectIcon({
       />
     );
   return (
-    <span
-      className={`${className} grid shrink-0 place-items-center rounded-[5px] bg-content/8`}
-    >
+    <span className={`${className} grid shrink-0 place-items-center rounded-[5px] bg-content/8`}>
       <ProjectMascot
         project={seed}
         color={resolveTabGroupColor(key, groupColors, groupCustomColors, seed)}

@@ -12,8 +12,7 @@ export function useTranscriptAnchor(): boolean {
       setAnchor((event as CustomEvent<boolean>).detail === true);
     };
     window.addEventListener(TRANSCRIPT_ANCHOR_CHANGE_EVENT, onChange);
-    return () =>
-      window.removeEventListener(TRANSCRIPT_ANCHOR_CHANGE_EVENT, onChange);
+    return () => window.removeEventListener(TRANSCRIPT_ANCHOR_CHANGE_EVENT, onChange);
   }, []);
   return anchor;
 }

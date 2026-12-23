@@ -4,10 +4,7 @@ import { describe, expect, it } from "vitest";
 import { languageForPath } from "./editorLanguage";
 
 function languageName(extension: Extension): string | null {
-  return (
-    EditorState.create({ extensions: [extension] }).facet(language)?.name ??
-    null
-  );
+  return EditorState.create({ extensions: [extension] }).facet(language)?.name ?? null;
 }
 
 describe("languageForPath", () => {

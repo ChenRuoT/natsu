@@ -14,11 +14,7 @@ function tool(id: string, approval?: Block["approval"]): Block {
   };
 }
 
-function render(
-  blocks: Block[],
-  busy = false,
-  latestTurnAccessory?: ReactNode,
-) {
+function render(blocks: Block[], busy = false, latestTurnAccessory?: ReactNode) {
   return renderToStaticMarkup(
     createElement(AgentTranscript, { blocks, busy, latestTurnAccessory }),
   );
@@ -63,23 +59,18 @@ describe("AgentTranscript collapsed work", () => {
   });
 
   it("shows a /operator request without the command in its amber bubble", () => {
-    const markup = render([
-      { id: "user", role: "user", text: "list my notes", natsu: true },
-    ]);
+    const markup = render([{ id: "user", role: "user", text: "list my notes", natsu: true }]);
     expect(markup).toContain('data-natsu="true"');
     expect(markup).toContain("list my notes");
     expect(markup).not.toContain("/operator");
 
-    const legacy = render([
-      { id: "old", role: "user", text: "/natsu list my notes" },
-    ]);
+    const legacy = render([{ id: "old", role: "user", text: "/natsu list my notes" }]);
     expect(legacy).toContain('data-natsu="true"');
     expect(legacy).not.toContain("/natsu");
   });
 
   it("shows Natsu CLI actions instead of their long shell commands", () => {
-    const command =
-      "/repo/target/debug/Natsu.app/Contents/MacOS/natsu";
+    const command = "/repo/target/debug/Natsu.app/Contents/MacOS/natsu";
     const markup = render(
       [
         { id: "user", role: "user", text: "/natsu list my notes" },
@@ -110,7 +101,7 @@ describe("AgentTranscript collapsed work", () => {
   });
 
   it("shows the full command before approving a Natsu CLI call", () => {
-    const command = "natsu app sessions.send --json '{\"prompt\":\"private-marker\"}'";
+    const command = 'natsu app sessions.send --json \'{"prompt":"private-marker"}\'';
     const markup = renderToStaticMarkup(
       createElement(AgentTranscript, {
         blocks: [
@@ -175,8 +166,7 @@ describe("AgentTranscript collapsed work", () => {
         id: "ci-repair",
         role: "user",
         text: "Fix 1 failed CI check for acme/web PR #42.",
-        ciContext:
-          "Checked commit: abc123\n\nRun tests: expected <main>, received <script>",
+        ciContext: "Checked commit: abc123\n\nRun tests: expected <main>, received <script>",
       },
     ]);
     expect(markup).toContain("Fix 1 failed CI check for acme/web PR #42.");
@@ -220,9 +210,7 @@ describe("AgentTranscript collapsed work", () => {
         request: "Build",
         author: { harness: "claude", model: "claude:test", name: "Lead" },
         settings: {
-          choices: [
-            { harness: "claude", model: "claude:test", name: "Worker" },
-          ],
+          choices: [{ harness: "claude", model: "claude:test", name: "Worker" }],
           maxWorkers: 2,
         },
         status: "ready",
@@ -260,9 +248,7 @@ describe("AgentTranscript collapsed work", () => {
     expect(render(blocks)).not.toContain("data-orchestration-review");
   });
   it("renders a standalone user URL as a compact link preview", () => {
-    const markup = render([
-      { id: "user", role: "user", text: "https://www.example.com/docs" },
-    ]);
+    const markup = render([{ id: "user", role: "user", text: "https://www.example.com/docs" }]);
 
     expect(markup).toContain("data-user-link-preview");
     expect(markup).toContain("example.com/docs");
@@ -274,9 +260,7 @@ describe("AgentTranscript collapsed work", () => {
   });
 
   it("renders an unsent turn with send and remove controls", () => {
-    const markup = render([
-      { id: "draft", role: "user", text: "Explore this", draft: true },
-    ]);
+    const markup = render([{ id: "draft", role: "user", text: "Explore this", draft: true }]);
 
     expect(markup).toContain('data-draft="true"');
     expect(markup).toContain("border-dashed");
@@ -617,9 +601,7 @@ describe("AgentTranscript collapsed work", () => {
     expect(markup).not.toContain("hidden-detail-t1");
     expect(markup).not.toContain("Splitting the review in two.");
     // A row-length name is capped, and the whole brief stays on the hover.
-    expect(markup).toContain(
-      "Independently review the current repository&#x27;s recent…",
-    );
+    expect(markup).toContain("Independently review the current repository&#x27;s recent…");
     expect(markup).toContain("Inspect the uncommitted diff.");
   });
 
@@ -657,9 +639,7 @@ describe("AgentTranscript collapsed work", () => {
     // The panel opens straight onto its phases. A scroll window of its own
     // here would nest one 17.5rem scroller inside the window each phase
     // already keeps, and the inner one could never reach its last row.
-    expect(markup).toContain(
-      'data-open="true"><div class="flex min-w-0 flex-col pb-1">',
-    );
+    expect(markup).toContain('data-open="true"><div class="flex min-w-0 flex-col pb-1">');
     // A settled group stays folded behind its header, so opening a long run
     // no longer dumps every call it made on screen at once.
     expect(markup).toContain('class="zen-phase-body" data-open="false"');
@@ -773,9 +753,7 @@ describe("AgentTranscript collapsed work", () => {
       createElement("aside", { "data-test-review": true }, "Changed files"),
     );
 
-    expect(markup.indexOf("Done changing files.")).toBeLessThan(
-      markup.indexOf("Changed files"),
-    );
+    expect(markup.indexOf("Done changing files.")).toBeLessThan(markup.indexOf("Changed files"));
     expect(markup.indexOf("Changed files")).toBeLessThan(
       markup.indexOf('aria-label="Worked for 1s"'),
     );
@@ -847,9 +825,7 @@ describe("AgentTranscript collapsed work", () => {
 
     // While the turn is live the same notes still land as their own rows.
     const live = render(blocks, true);
-    expect(live.match(/aria-label="Interjection: irc:incoming"/g)).toHaveLength(
-      3,
-    );
+    expect(live.match(/aria-label="Interjection: irc:incoming"/g)).toHaveLength(3);
     expect(live).toContain("ping from #general");
   });
 });
@@ -899,17 +875,12 @@ describe("Mono inline work", () => {
           : []),
       ];
       const markup = renderMono(blocks, busy);
-      const header = markup.indexOf(
-        busy ? "Running command…" : "MonoCat worked for 9s",
-      );
+      const header = markup.indexOf(busy ? "Running command…" : "MonoCat worked for 9s");
       expect(header).toBeGreaterThanOrEqual(markup.indexOf("MonoCat"));
       expect(markup).not.toContain("I will check the first part.");
-      expect(markup).not.toContain(
-        "The first part passed. Checking the next part.",
-      );
+      expect(markup).not.toContain("The first part passed. Checking the next part.");
       expect(markup.match(/data-mono-work/g)).toHaveLength(1);
-      if (!busy)
-        expect(markup.indexOf("Everything passed.")).toBeGreaterThan(header);
+      if (!busy) expect(markup.indexOf("Everything passed.")).toBeGreaterThan(header);
       expect(markup).not.toContain("hidden-detail-");
       expect(markup).not.toContain('aria-label="Show the work"');
       expect(markup).not.toContain("aria-expanded");
@@ -917,26 +888,21 @@ describe("Mono inline work", () => {
     },
   );
 
-  it.each([true, false])(
-    "keeps a single tool call in the activity trail (busy=%s)",
-    (busy) => {
-      const markup = renderMono(
-        [
-          { id: "user", role: "user", text: "Run this", durationMs: 1_000 },
-          {
-            ...tool("single"),
-            tool: { kind: "shell", status: busy ? "in_progress" : "completed" },
-          },
-        ],
-        busy,
-      );
-      expect(markup).toContain(
-        busy ? "Running command…" : "MonoCat worked for 1s",
-      );
-      expect(markup).not.toContain("hidden-detail-single");
-      expect(markup).not.toContain("aria-expanded");
-    },
-  );
+  it.each([true, false])("keeps a single tool call in the activity trail (busy=%s)", (busy) => {
+    const markup = renderMono(
+      [
+        { id: "user", role: "user", text: "Run this", durationMs: 1_000 },
+        {
+          ...tool("single"),
+          tool: { kind: "shell", status: busy ? "in_progress" : "completed" },
+        },
+      ],
+      busy,
+    );
+    expect(markup).toContain(busy ? "Running command…" : "MonoCat worked for 1s");
+    expect(markup).not.toContain("hidden-detail-single");
+    expect(markup).not.toContain("aria-expanded");
+  });
 
   it("keeps approval controls available, then returns the call to the activity trail", () => {
     const user: Block = {
@@ -980,9 +946,7 @@ describe("Mono inline work", () => {
         },
         agentRun: {
           name: "Auth review",
-          steps: [
-            { id: "step", kind: "message", text: "Private delegated work" },
-          ],
+          steps: [{ id: "step", kind: "message", text: "Private delegated work" }],
         },
       },
       { id: "answer", role: "assistant", text: "The review could not finish." },

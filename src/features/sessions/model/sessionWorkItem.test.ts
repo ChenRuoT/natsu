@@ -28,9 +28,7 @@ beforeEach(() => {
 describe("session work items", () => {
   it("parses a GitHub pull request URL without repository lookup", () => {
     expect(
-      parseGithubWorkItemUrl(
-        "Please review https://github.com/openai/codex/pull/321?diff=split",
-      ),
+      parseGithubWorkItemUrl("Please review https://github.com/openai/codex/pull/321?diff=split"),
     ).toEqual({
       kind: "pr",
       repo: "openai/codex",
@@ -93,9 +91,7 @@ describe("session work items", () => {
   it("resolves an explicit PR number against the session repository", async () => {
     vi.mocked(invoke).mockResolvedValue("openai/codex");
 
-    await expect(
-      resolveLinkedWorkItem("Please fix PR #42", "/tmp/codex", null),
-    ).resolves.toEqual({
+    await expect(resolveLinkedWorkItem("Please fix PR #42", "/tmp/codex", null)).resolves.toEqual({
       kind: "pr",
       repo: "openai/codex",
       number: 42,
@@ -121,12 +117,8 @@ describe("session work items", () => {
     };
     vi.mocked(invoke).mockResolvedValue(result);
 
-    await expect(
-      githubWorkItem("/tmp/codex", "openai/codex", "pr", 42),
-    ).resolves.toEqual(result);
-    await expect(
-      githubWorkItem("/tmp/codex", "openai/codex", "pr", 42),
-    ).resolves.toEqual(result);
+    await expect(githubWorkItem("/tmp/codex", "openai/codex", "pr", 42)).resolves.toEqual(result);
+    await expect(githubWorkItem("/tmp/codex", "openai/codex", "pr", 42)).resolves.toEqual(result);
 
     const refreshed = { ...result, updatedAt: "2026-09-09T12:01:00Z" };
     vi.mocked(invoke).mockResolvedValueOnce(refreshed);
@@ -135,9 +127,9 @@ describe("session work items", () => {
         force: true,
       }),
     ).resolves.toEqual(refreshed);
-    await expect(
-      githubWorkItem("/tmp/codex", "openai/codex", "pr", 42),
-    ).resolves.toEqual(refreshed);
+    await expect(githubWorkItem("/tmp/codex", "openai/codex", "pr", 42)).resolves.toEqual(
+      refreshed,
+    );
 
     expect(invoke).toHaveBeenCalledTimes(2);
     expect(invoke).toHaveBeenCalledWith("git_github_work_item", {
@@ -163,12 +155,10 @@ describe("session work items", () => {
     };
     vi.mocked(invoke).mockResolvedValue(merged);
 
-    await expect(
-      githubPrAction("/tmp/codex", "openai/codex", 42, "squash"),
-    ).resolves.toEqual(merged);
-    await expect(
-      githubWorkItem("/tmp/codex", "openai/codex", "pr", 42),
-    ).resolves.toEqual(merged);
+    await expect(githubPrAction("/tmp/codex", "openai/codex", 42, "squash")).resolves.toEqual(
+      merged,
+    );
+    await expect(githubWorkItem("/tmp/codex", "openai/codex", "pr", 42)).resolves.toEqual(merged);
 
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith("git_github_pr_action", {

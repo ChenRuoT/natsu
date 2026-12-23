@@ -11,10 +11,7 @@ export function formatEditorSelectionReference({
   endLine,
 }: EditorCodeSelection): string {
   const file = formatFileReference(path);
-  const lines =
-    startLine === endLine
-      ? `line ${startLine}`
-      : `lines ${startLine}-${endLine}`;
+  const lines = startLine === endLine ? `line ${startLine}` : `lines ${startLine}-${endLine}`;
   return `${file} (${lines})`;
 }
 
@@ -26,6 +23,7 @@ function formatFileReference(path: string): string {
 
 function isMentionablePath(path: string): boolean {
   if (!path || path.length > 120 || path.startsWith("/")) return false;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally matches control/ANSI characters
   if (/\s|@|[\u0000-\u001f\u007f-\u009f]/.test(path)) return false;
   return path.split("/").every((part) => part && part !== "." && part !== "..");
 }

@@ -25,9 +25,9 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
-  document.body
-    .querySelectorAll("[data-dialog-popover]")
-    .forEach((element) => element.parentElement?.remove());
+  document.body.querySelectorAll("[data-dialog-popover]").forEach((element) => {
+    element.parentElement?.remove();
+  });
   vi.unstubAllGlobals();
 });
 
@@ -53,9 +53,7 @@ it("raises menus above a containing modal by default", async () => {
   const trigger = container.querySelector<HTMLButtonElement>("button")!;
   await act(async () => trigger.click());
 
-  const menu = document.body.querySelector<HTMLElement>(
-    '[aria-label="Agent options"]',
-  );
+  const menu = document.body.querySelector<HTMLElement>('[aria-label="Agent options"]');
   expect(menu).not.toBeNull();
   expect(menu!.parentElement!.style.zIndex).toBe(String(LAYER.dialogPopover));
 });

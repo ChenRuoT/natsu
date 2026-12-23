@@ -15,17 +15,14 @@ export const monosUiZh: Record<keyof typeof monosUi, string> = {
   "mono.projects.separator": "、",
   "mono.header.greetingWithProjects":
     "我可以看到 {projects} 中的每个会话、笔记和文件夹。问我正在进行什么，或把工作交给我。",
-  "mono.header.greetingNoProjects":
-    "请在设置中添加我应处理的项目，或直接向我提问。",
+  "mono.header.greetingNoProjects": "请在设置中添加我应处理的项目，或直接向我提问。",
   "mono.activity.working": "工作中",
   "mono.activity.finished": "已完成",
   "mono.usageLimit.chooseModel": "选择其他模型",
   "mono.intro.title": "认识 Monos",
   "mono.intro.switchLabel": "显示 Monos",
-  "mono.intro.switchTitle":
-    "从项目栏隐藏 Monos。可在“设置 › Monos”中重新开启。",
-  "mono.intro.description":
-    "可跨项目工作、并自行执行日常习惯任务的专属 Agent。",
+  "mono.intro.switchTitle": "从项目栏隐藏 Monos。可在“设置 › Monos”中重新开启。",
+  "mono.intro.description": "可跨项目工作、并自行执行日常习惯任务的专属 Agent。",
   "mono.intro.createButton": "创建 Mono",
   "mono.projects.remove": "移除 {name}",
   "mono.projects.add": "添加项目",
@@ -100,8 +97,7 @@ export const monosUiZh: Record<keyof typeof monosUi, string> = {
   "mono.newHabit.at": "于",
   "mono.newHabit.minute": "分钟",
   "mono.newHabit.time": "时间",
-  "mono.newHabit.instructionsPlaceholder":
-    "每次运行时要执行的操作，以及何时值得通知你。",
+  "mono.newHabit.instructionsPlaceholder": "每次运行时要执行的操作，以及何时值得通知你。",
   "mono.overview.tabSessions": "会话",
   "mono.overview.tabDocuments": "文档",
   "mono.overview.tabHabits": "习惯任务",
@@ -117,14 +113,11 @@ export const monosUiZh: Record<keyof typeof monosUi, string> = {
   "mono.overview.searchPlaceholder": "搜索会话...",
   "mono.overview.searchLabel": "搜索会话",
   "mono.overview.filterSessions": "筛选会话",
-  "mono.overview.activityEmpty":
-    "在 {name} 的某条消息上选择“活动”，即可查看它执行的每个步骤。",
+  "mono.overview.activityEmpty": "在 {name} 的某条消息上选择“活动”，即可查看它执行的每个步骤。",
   "mono.overview.sessionsEmpty":
     "让 {name} 在你的某个项目中开启一个会话，例如修复 Bug 或做代码审查，会话会显示在这里。",
-  "mono.overview.habitsEmpty":
-    "让 {name} 为定期任务设置计划，例如晨间摘要或每周报告。",
-  "mono.overview.documentsEmpty":
-    "让 {name} 撰写一份内容，例如计划或摘要，它会显示在这里。",
+  "mono.overview.habitsEmpty": "让 {name} 为定期任务设置计划，例如晨间摘要或每周报告。",
+  "mono.overview.documentsEmpty": "让 {name} 撰写一份内容，例如计划或摘要，它会显示在这里。",
   "mono.overview.openDocument": "打开{kind} {title}",
   "mono.settings.title": "{name} 设置",
   "mono.settings.navLabel": "设置分区",
@@ -138,15 +131,13 @@ export const monosUiZh: Record<keyof typeof monosUi, string> = {
   "mono.settings.permissionsLabel": "权限",
   "mono.settings.permissionsDescription": "它无需询问即可执行的操作。",
   "mono.settings.projectsGroup": "项目",
-  "mono.settings.projectsDescription":
-    "它可以查看这些项目中的每个会话、笔记和文件夹。",
+  "mono.settings.projectsDescription": "它可以查看这些项目中的每个会话、笔记和文件夹。",
   "mono.settings.sessionsGroup": "它启动的会话",
   "mono.settings.showSessionsLabel": "在侧边栏中显示会话",
   "mono.settings.showSessionsDescription":
     "它启动的会话会显示在项目侧边栏中。隐藏的会话仍会保存，并可从其概览中打开。",
   "mono.settings.groupFolderLabel": "放入文件夹",
-  "mono.settings.groupFolderDescription":
-    "它启动的会话会放入项目侧边栏中的“{name}”文件夹。",
+  "mono.settings.groupFolderDescription": "它启动的会话会放入项目侧边栏中的“{name}”文件夹。",
   "mono.settings.conversationGroup": "对话",
   "mono.settings.resetLabel": "重置对话",
   "mono.settings.resetTitle": "重置 {name} 的对话？",
@@ -154,8 +145,7 @@ export const monosUiZh: Record<keyof typeof monosUi, string> = {
     "此 Mono 的对话中的所有消息都将被删除，正在进行的回复也会停止。此操作无法撤销。",
   "mono.settings.resetKept": "它的人格、记忆和习惯任务将会保留。",
   "mono.settings.resetFailure": "无法重置对话。",
-  "mono.settings.resetDescription":
-    "清除所有消息，重新开始。它的人格、记忆和习惯任务保持不变。",
+  "mono.settings.resetDescription": "清除所有消息，重新开始。它的人格、记忆和习惯任务保持不变。",
   "mono.settings.resetButton": "重置",
   "mono.settings.lookLabel": "更改吉祥物和颜色",
   "mono.settings.lookPopover": "吉祥物和颜色",
@@ -179,8 +169,7 @@ export const monosUiZh: Record<keyof typeof monosUi, string> = {
   "mono.files.soulLabel": "{name} 的人格",
   "mono.files.soulPlaceholder": "它是谁，以及它应始终牢记的内容",
   "mono.files.loading": "正在加载…",
-  "mono.files.memoryChanged":
-    "保存时记忆内容持续变化，你的修改未保存，请重试。",
+  "mono.files.memoryChanged": "保存时记忆内容持续变化，你的修改未保存，请重试。",
   "mono.files.memory": "记忆",
   "mono.files.addMemory": "添加记忆",
   "mono.files.nothingRemembered": "还没有记住任何内容",
@@ -198,8 +187,7 @@ export const monosUiZh: Record<keyof typeof monosUi, string> = {
   "mono.sessions.statusUnavailable": "状态不可用",
   "mono.sessions.openInWorkspace": "在工作区中打开",
   "mono.sessions.hideOverview": "隐藏概览",
-  "mono.composer.nothingToAttach":
-    "此次拖放没有可添加的内容，文件可能已被移动、重命名或删除。",
+  "mono.composer.nothingToAttach": "此次拖放没有可添加的内容，文件可能已被移动、重命名或删除。",
   "mono.composer.attachFiles": "添加文件",
   "mono.composer.message": "给 {name} 发消息",
   "mono.composer.send": "发送",
@@ -209,8 +197,7 @@ export const monosUiZh: Record<keyof typeof monosUi, string> = {
   "mono.composer.addEmoji": "添加表情",
   "mono.changes.commitPanel": "提交 {name}",
   "mono.changes.outsideRepo": "这些文件不在 Git 仓库中，因此没有可提交的内容。",
-  "mono.changes.giveProject":
-    "为 {name} 指定一个要处理的项目，它的更改会显示在这里以供提交。",
+  "mono.changes.giveProject": "为 {name} 指定一个要处理的项目，它的更改会显示在这里以供提交。",
   "mono.changes.projects": "项目",
   "mono.changes.switchCheckout": "切换 {project} 的工作副本",
   "mono.changes.checkoutsLabel": "{project} 的工作副本",

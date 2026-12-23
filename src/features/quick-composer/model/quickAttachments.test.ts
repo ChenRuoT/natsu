@@ -1,10 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { parseQuickLaunch } from "./quickComposer";
-import {
-  quickLaunchAttachments,
-  storeQuickAttachments,
-} from "./quickAttachments";
+import { quickLaunchAttachments, storeQuickAttachments } from "./quickAttachments";
 import type { Attachment } from "../../sessions/model/session";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -56,9 +53,9 @@ it("does not rewrite files that already live on disk", async () => {
 });
 
 it("rejects unreadable or malformed attachments instead of silently losing them", async () => {
-  await expect(
-    storeQuickAttachments([{ ...image, data: undefined }]),
-  ).rejects.toThrow("Could not attach");
+  await expect(storeQuickAttachments([{ ...image, data: undefined }])).rejects.toThrow(
+    "Could not attach",
+  );
   expect(() => quickLaunchAttachments([image])).toThrow("Could not attach");
   for (const attachment of [
     image,
@@ -66,18 +63,12 @@ it("rejects unreadable or malformed attachments instead of silently losing them"
     { ...image, path: "/tmp/a", size: -1 },
     { ...image, path: "/tmp/a", kind: "unknown" },
   ]) {
-    expect(
-      parseQuickLaunch({ ...base, prompt: "Look", attachments: [attachment] }),
-    ).toBeNull();
+    expect(parseQuickLaunch({ ...base, prompt: "Look", attachments: [attachment] })).toBeNull();
   }
 });
 
 it("rejects excess attachments and unsupported providers", () => {
   const file = { ...image, path: "/tmp/image.png" };
-  expect(
-    parseQuickLaunch({ ...base, attachments: Array(21).fill(file) }),
-  ).toBeNull();
-  expect(
-    parseQuickLaunch({ ...base, harness: "fx", attachments: [file] }),
-  ).toBeNull();
+  expect(parseQuickLaunch({ ...base, attachments: Array(21).fill(file) })).toBeNull();
+  expect(parseQuickLaunch({ ...base, harness: "fx", attachments: [file] })).toBeNull();
 });

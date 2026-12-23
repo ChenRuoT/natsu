@@ -4,9 +4,7 @@ import { syncNativeGlass } from "./appearance";
 
 const platform = vi.hoisted(() => ({ isLinux: false, isMac: false }));
 vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../platform/tauri/platform")
-  >()),
+  ...(await importOriginal<typeof import("../../../platform/tauri/platform")>()),
   get IS_LINUX() {
     return platform.isLinux;
   },
@@ -37,10 +35,7 @@ beforeEach(() => {
   document.documentElement.style.cssText = "";
   // The real token, so the tests below exercise the deferred window call rather
   // than an unparseable duration that would collapse it to zero.
-  document.documentElement.style.setProperty(
-    "--motion-feedback-duration",
-    "120ms",
-  );
+  document.documentElement.style.setProperty("--motion-feedback-duration", "120ms");
 });
 
 describe("macOS native tint", () => {
@@ -51,8 +46,7 @@ describe("macOS native tint", () => {
     invoke.mockResolvedValue(true);
   });
 
-  const hasNativeTint = () =>
-    document.documentElement.classList.contains("has-native-glass-tint");
+  const hasNativeTint = () => document.documentElement.classList.contains("has-native-glass-tint");
 
   it.each([false, true])(
     "preserves an opaque window across theme changes (inset shell mounted: %s)",
@@ -95,8 +89,7 @@ describe("macOS native tint", () => {
   );
 
   it("hands the current tint and opacity to AppKit before clearing the CSS tint", async () => {
-    const { applySidebarOpacity, applyThemeTint, syncNativeGlass } =
-      await import("./appearance");
+    const { applySidebarOpacity, applyThemeTint, syncNativeGlass } = await import("./appearance");
     applyThemeTint(0, 100);
     applySidebarOpacity(0.6);
     let settle = (_value: boolean) => {};
@@ -132,25 +125,18 @@ describe("macOS native tint", () => {
   it.each([
     { base: "0.2", opacity: 0.68 },
     { base: "0", opacity: 0.6 },
-  ])(
-    "composes the shell's $base tint into the native opacity",
-    async ({ base, opacity }) => {
-      const { applySidebarOpacity, syncNativeGlass } =
-        await import("./appearance");
-      document.documentElement.style.setProperty(
-        "--window-background-opacity",
-        base,
-      );
-      applySidebarOpacity(0.6);
-      syncNativeGlass("dark");
-      expect(invoke).toHaveBeenCalledWith("set_window_glass_enabled", {
-        enabled: true,
-        background: { r: 64, g: 64, b: 64 },
-        opacity: expect.closeTo(opacity, 6),
-      });
-      await vi.waitFor(() => expect(hasNativeTint()).toBe(true));
-    },
-  );
+  ])("composes the shell's $base tint into the native opacity", async ({ base, opacity }) => {
+    const { applySidebarOpacity, syncNativeGlass } = await import("./appearance");
+    document.documentElement.style.setProperty("--window-background-opacity", base);
+    applySidebarOpacity(0.6);
+    syncNativeGlass("dark");
+    expect(invoke).toHaveBeenCalledWith("set_window_glass_enabled", {
+      enabled: true,
+      background: { r: 64, g: 64, b: 64 },
+      opacity: expect.closeTo(opacity, 6),
+    });
+    await vi.waitFor(() => expect(hasNativeTint()).toBe(true));
+  });
 
   it("keeps CSS tint when the native call fails", async () => {
     const { syncNativeGlass } = await import("./appearance");

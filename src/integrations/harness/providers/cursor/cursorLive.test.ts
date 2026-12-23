@@ -9,11 +9,7 @@ vi.mock("../../core/child", () => ({
   spawnChild: async () => undefined,
   killChild: async () => undefined,
   unwatchChild: () => undefined,
-  watchChild: (
-    _id: string,
-    line: (value: string) => void,
-    exit: (code: number) => void,
-  ) => {
+  watchChild: (_id: string, line: (value: string) => void, exit: (code: number) => void) => {
     onLine = line;
     onExit = exit;
   },
@@ -28,12 +24,9 @@ vi.mock("./cursorStore", () => ({
   readStoredCursorSubagentRuns: stores.subagents,
 }));
 
-const {
-  sendCursorTurn,
-  cancelCursorTurn,
-  stopCursorSession,
-  __cursorTestReset,
-} = await import("./cursor");
+const { sendCursorTurn, cancelCursorTurn, stopCursorSession, __cursorTestReset } = await import(
+  "./cursor"
+);
 import type { HarnessEvent } from "../../core/types";
 import { newSession } from "../../../../features/sessions/model/session";
 import { applyHarnessEvent } from "../../core/apply";
@@ -59,9 +52,7 @@ const waitFor = async (pred: () => boolean, label: string) => {
     if (pred()) return;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  throw new Error(
-    `timed out waiting for ${label}; sent=${JSON.stringify(parse())}`,
-  );
+  throw new Error(`timed out waiting for ${label}; sent=${JSON.stringify(parse())}`);
 };
 
 function outboundRequest(method: string) {
@@ -123,9 +114,7 @@ function emitAgentStart() {
 }
 
 function agentEvents(events: HarnessEvent[]) {
-  return events.filter(
-    (event) => event.type === "tool.updated" && event.callId === "call_agent",
-  );
+  return events.filter((event) => event.type === "tool.updated" && event.callId === "call_agent");
 }
 
 beforeEach(() => {
@@ -147,8 +136,7 @@ describe("cursor background subagents", () => {
       agentId: "child_1",
       toolCallId: "call_agent",
       revision: "12",
-      prompt:
-        "Perform a read-only, defect-first code review of ACP routing in /repo.",
+      prompt: "Perform a read-only, defect-first code review of ACP routing in /repo.",
       steps: [
         { id: "child_1:blob:0", kind: "message", text: "Checking routing." },
         {
@@ -176,15 +164,8 @@ describe("cursor background subagents", () => {
       },
     });
     expect(agentEvents(events).at(-1)).toMatchObject({ title: "Subagent" });
-    await waitFor(
-      () => events.some((event) => event.type === "agent.step"),
-      "stored child steps",
-    );
-    expect(stores.subagents).toHaveBeenCalledWith(
-      "cursor_1",
-      ["call_agent"],
-      expect.any(Object),
-    );
+    await waitFor(() => events.some((event) => event.type === "agent.step"), "stored child steps");
+    expect(stores.subagents).toHaveBeenCalledWith("cursor_1", ["call_agent"], expect.any(Object));
     notify("session/update", {
       sessionId: "cursor_1",
       update: {
@@ -201,13 +182,8 @@ describe("cursor background subagents", () => {
     });
     reply(promptId, { stopReason: "end_turn" });
     await turn;
-    const session = events.reduce(
-      applyHarnessEvent,
-      newSession("cursor", "/repo"),
-    );
-    const row = session.blocks.find(
-      (block) => block.tool?.callId === "call_agent",
-    )!;
+    const session = events.reduce(applyHarnessEvent, newSession("cursor", "/repo"));
+    const row = session.blocks.find((block) => block.tool?.callId === "call_agent")!;
     expect(row.text).toBe("Review ACP routing");
     expect(row.tool?.status).toBe("completed");
     expect(row.agentRun?.name).toBe("Review ACP routing");
@@ -217,9 +193,7 @@ describe("cursor background subagents", () => {
       status: "completed",
       preview: { path: "/repo/acp.ts" },
     });
-    expect(
-      session.blocks.filter((block) => block.role === "assistant"),
-    ).toEqual([]);
+    expect(session.blocks.filter((block) => block.role === "assistant")).toEqual([]);
     expect(stores.subagents.mock.calls.at(-1)?.[2]).toEqual({ child_1: "12" });
   });
 
@@ -278,10 +252,7 @@ describe("cursor background subagents", () => {
       expect(
         events
           .slice(count)
-          .some(
-            (event) =>
-              event.type === "agent.step" || event.type === "message.completed",
-          ),
+          .some((event) => event.type === "agent.step" || event.type === "message.completed"),
       ).toBe(false);
     },
   );
@@ -345,10 +316,7 @@ describe("cursor background subagents", () => {
       }),
     ]);
     expect(
-      events.some(
-        (event) =>
-          event.type === "tool.updated" && event.callId === "child_read",
-      ),
+      events.some((event) => event.type === "tool.updated" && event.callId === "child_read"),
     ).toBe(false);
     reply(promptId, { stopReason: "end_turn" });
     await turn;
@@ -378,9 +346,7 @@ describe("cursor background subagents", () => {
         content: [{ type: "text", text: "Tests failed: assertion error" }],
       },
     });
-    expect(
-      events.filter((event) => event.type === "agent.step").at(-1),
-    ).toMatchObject({
+    expect(events.filter((event) => event.type === "agent.step").at(-1)).toMatchObject({
       callId: "call_agent",
       stepId: "tool:child_bash",
       status: "failed",
@@ -417,9 +383,7 @@ describe("cursor background subagents", () => {
         rawInput: { command: "npm test" },
       },
     });
-    const step = events
-      .filter((event) => event.type === "agent.step")
-      .at(-1);
+    const step = events.filter((event) => event.type === "agent.step").at(-1);
     expect(step).toMatchObject({
       callId: "call_agent",
       stepId: "tool:child_bash",
@@ -472,9 +436,7 @@ describe("cursor background subagents", () => {
     request(72, "cursor/update_todos", {
       toolCallId: "call_todos",
       merge: true,
-      todos: [
-        { id: "2", content: "Implementing the fix", status: "completed" },
-      ],
+      todos: [{ id: "2", content: "Implementing the fix", status: "completed" }],
     });
     expect(events.at(-1)).toEqual({
       type: "tasks.updated",
@@ -557,9 +519,7 @@ describe("cursor background subagents", () => {
       status: "in_progress",
     });
     expect(settled).toBe(false);
-    expect(events.some((event) => event.type === "message.completed")).toBe(
-      false,
-    );
+    expect(events.some((event) => event.type === "message.completed")).toBe(false);
 
     reply(promptId, { stopReason: "end_turn" });
     await turn;
@@ -570,9 +530,7 @@ describe("cursor background subagents", () => {
       status: "completed",
     });
     expect(settled).toBe(true);
-    expect(events.some((event) => event.type === "message.completed")).toBe(
-      true,
-    );
+    expect(events.some((event) => event.type === "message.completed")).toBe(true);
   });
 
   it("uses Cursor's task request when raw ACP output omits the background flag", async () => {

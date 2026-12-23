@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -119,14 +113,35 @@ describe("remote host API", () => {
   it("rejects a credential revoked while its request body is arriving", async () => {
     const s = await setup();
     const authenticated = vi.spyOn(s.store, "authenticated");
-    const body = JSON.stringify({ version: 1, environmentId: s.store.environmentId,
-      method: "commands.dispatch", params: { type: "create", commandId: "revoked-create",
-        projectId: s.project.id, harness: "codex", model: "codex:test", runtimeMode: "supervised" } });
+    const body = JSON.stringify({
+      version: 1,
+      environmentId: s.store.environmentId,
+      method: "commands.dispatch",
+      params: {
+        type: "create",
+        commandId: "revoked-create",
+        projectId: s.project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      },
+    });
     let req: ReturnType<typeof request>;
     const response = new Promise<number | undefined>((resolve, reject) => {
-      req = request(s.url, { method: "POST", headers: {
-        Authorization: `Bearer ${s.first.token}`, "Content-Length": Buffer.byteLength(body),
-      } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+      req = request(
+        s.url,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${s.first.token}`,
+            "Content-Length": Buffer.byteLength(body),
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode));
+        },
+      );
       req.on("error", reject);
       req.write(body.slice(0, 1));
     });
@@ -143,12 +158,22 @@ describe("remote host API", () => {
     const upload = { id, offset: 0, size: 5, data: Buffer.from("hello").toString("base64") };
     expect((await s.call("attachments.upload", upload, "invalid")).status).toBe(401);
     expect((await s.call("attachments.upload", upload)).value.result).toEqual({ offset: 5 });
-    const created = await s.call("commands.dispatch", { type: "create", commandId: "upload-create",
-      projectId: s.project.id, harness: "codex", model: "codex:test", runtimeMode: "supervised" });
+    const created = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "upload-create",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
     const sessionId = created.value.result.sessionId;
-    const sent = await s.call("commands.dispatch", { type: "send", commandId: "upload-send",
-      sessionId, text: "Read this", attachments: [{ id, name: "notes.txt",
-        mimeType: "text/plain", kind: "file", size: 5 }] });
+    const sent = await s.call("commands.dispatch", {
+      type: "send",
+      commandId: "upload-send",
+      sessionId,
+      text: "Read this",
+      attachments: [{ id, name: "notes.txt", mimeType: "text/plain", kind: "file", size: 5 }],
+    });
     expect(sent.status).toBe(200);
     await vi.waitFor(() => expect(s.send).toHaveBeenCalledTimes(1));
     expect(s.turn().attachments?.[0].path).toContain(id);
@@ -172,24 +197,45 @@ describe("remote host API", () => {
       pinned: true,
     });
     expect(changed.status).toBe(200);
-    expect((await s.call("sessions.list", { projectId: s.project.id })).value.result[0])
-      .toMatchObject({ id: sessionId, title: "Codex · Card title", pinned: true, model: "codex:test" });
-    expect((await s.call("sessions.update", {
-      projectId: "wrong-project", sessionId, archived: true,
-    })).status).not.toBe(200);
-    expect((await s.call("sessions.delete", {
-      projectId: "wrong-project", sessionId,
-    })).status).not.toBe(200);
-    expect((await s.call("sessions.delete", {
-      projectId: s.project.id, sessionId,
-    })).status).toBe(200);
+    expect(
+      (await s.call("sessions.list", { projectId: s.project.id })).value.result[0],
+    ).toMatchObject({
+      id: sessionId,
+      title: "Codex · Card title",
+      pinned: true,
+      model: "codex:test",
+    });
+    expect(
+      (
+        await s.call("sessions.update", {
+          projectId: "wrong-project",
+          sessionId,
+          archived: true,
+        })
+      ).status,
+    ).not.toBe(200);
+    expect(
+      (
+        await s.call("sessions.delete", {
+          projectId: "wrong-project",
+          sessionId,
+        })
+      ).status,
+    ).not.toBe(200);
+    expect(
+      (
+        await s.call("sessions.delete", {
+          projectId: s.project.id,
+          sessionId,
+        })
+      ).status,
+    ).toBe(200);
     expect((await s.call("sessions.list", { projectId: s.project.id })).value.result).toEqual([]);
   });
 
   it("lists, creates, and selects registered remote worktrees through RPC", async () => {
     const s = await setup();
-    const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd: s.project.cwd });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: s.project.cwd });
     git("init", "-q");
     git("config", "core.autocrlf", "false");
     git("checkout", "-q", "-b", "main");
@@ -213,11 +259,14 @@ describe("remote host API", () => {
     });
     expect(branch.value.result.current).toBe("feature");
     expect(
-      (await s.call("git.switch", { projectId: s.project.id, branch: "main" }))
-        .value.result.current,
+      (await s.call("git.switch", { projectId: s.project.id, branch: "main" })).value.result
+        .current,
     ).toBe("main");
     // Prime the allowed-root cache before creating a checkout.
-    expect((await s.call("workspace.run", { command: "list_dir", args: { path: s.project.cwd } })).status).toBe(200);
+    expect(
+      (await s.call("workspace.run", { command: "list_dir", args: { path: s.project.cwd } }))
+        .status,
+    ).toBe(200);
     const created = await s.call("git.worktreeCreate", {
       projectId: s.project.id,
       branch: "feature",
@@ -233,16 +282,20 @@ describe("remote host API", () => {
       }),
     );
     expect(tree.branch).toBe("feature");
-    expect((await s.call("workspace.run", { command: "read_text_file", args: {
-      path: join(tree.path, "file.txt"),
-    } })).value.result).toBe("initial\n");
     expect(
-      (await s.call("git.worktrees", { projectId: s.project.id })).value.result
-        .worktrees,
+      (
+        await s.call("workspace.run", {
+          command: "read_text_file",
+          args: {
+            path: join(tree.path, "file.txt"),
+          },
+        })
+      ).value.result,
+    ).toBe("initial\n");
+    expect(
+      (await s.call("git.worktrees", { projectId: s.project.id })).value.result.worktrees,
     ).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ path: tree.path, branch: "feature" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ path: tree.path, branch: "feature" })]),
     );
 
     const opened = await s.call("commands.dispatch", {
@@ -255,16 +308,15 @@ describe("remote host API", () => {
       runtimeMode: "supervised",
     });
     expect(opened.status).toBe(200);
-    expect(s.store.session(opened.value.result.sessionId).session.cwd).toBe(
-      tree.path,
-    );
-    expect((await s.call("sessions.list", { projectId: s.project.id })).value.result[0])
-      .toMatchObject({
-        id: opened.value.result.sessionId,
-        branch: "feature",
-        worktreeCwd: tree.path,
-        repo: s.project.name,
-      });
+    expect(s.store.session(opened.value.result.sessionId).session.cwd).toBe(tree.path);
+    expect(
+      (await s.call("sessions.list", { projectId: s.project.id })).value.result[0],
+    ).toMatchObject({
+      id: opened.value.result.sessionId,
+      branch: "feature",
+      worktreeCwd: tree.path,
+      repo: s.project.name,
+    });
     expect(
       (
         await s.call("commands.dispatch", {
@@ -281,8 +333,7 @@ describe("remote host API", () => {
 
     writeFileSync(join(tree.path, "file.txt"), "changed\n");
     expect(
-      (await s.call("git.diff", { projectId: s.project.id, cwd: tree.path }))
-        .value.result,
+      (await s.call("git.diff", { projectId: s.project.id, cwd: tree.path })).value.result,
     ).toContain("changed");
   });
   it("retries model discovery after a provider becomes available", async () => {
@@ -292,18 +343,19 @@ describe("remote host API", () => {
     const first = await s.call("models.list", { projectId: s.project.id });
     expect(first.value.result.errors.codex).toBe("Login required");
     const second = await s.call("models.list", { projectId: s.project.id });
-    expect(second.value.result.models.codex).toEqual([
-      { id: "codex:test", name: "Test" },
-    ]);
+    expect(second.value.result.models.codex).toEqual([{ id: "codex:test", name: "Test" }]);
     expect(modelProbe).toHaveBeenCalledTimes(2);
   });
   it("advertises newer providers only to desktops that request them", async () => {
     const s = await setup(["codex", "cursor"]);
-    expect((await s.call("environment.describe")).value.result.providers)
-      .toEqual(["codex"]);
-    expect((await s.call("environment.describe", {
-      supportedProviders: ["codex", "cursor"],
-    })).value.result.providers).toEqual(["codex", "cursor"]);
+    expect((await s.call("environment.describe")).value.result.providers).toEqual(["codex"]);
+    expect(
+      (
+        await s.call("environment.describe", {
+          supportedProviders: ["codex", "cursor"],
+        })
+      ).value.result.providers,
+    ).toEqual(["codex", "cursor"]);
   });
   it("re-probes models after the provider CLI is updated", async () => {
     const s = await setup();
@@ -317,8 +369,7 @@ describe("remote host API", () => {
     modelProbe.mockResolvedValueOnce([{ id: "codex:old", name: "Old" }]);
     modelProbe.mockResolvedValueOnce([{ id: "codex:new", name: "New" }]);
     const list = async () =>
-      (await s.call("models.list", { projectId: s.project.id })).value.result
-        .models.codex;
+      (await s.call("models.list", { projectId: s.project.id })).value.result.models.codex;
     expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
     expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
     binaries.codex = join(s.directory, "codex-2");
@@ -331,8 +382,7 @@ describe("remote host API", () => {
     modelProbe.mockResolvedValueOnce([{ id: "codex:old", name: "Old" }]);
     modelProbe.mockResolvedValueOnce([{ id: "codex:new", name: "New" }]);
     const list = async () =>
-      (await s.call("models.list", { projectId: s.project.id })).value.result
-        .models.codex;
+      (await s.call("models.list", { projectId: s.project.id })).value.result.models.codex;
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
@@ -354,10 +404,7 @@ describe("remote host API", () => {
     expect(listed.value.result.entries).toEqual([
       { name: "checkout", path: join(s.directory, "checkout") },
     ]);
-    expect(
-      (await s.call("projects.browse", { path: s.directory }, "invalid"))
-        .status,
-    ).toBe(401);
+    expect((await s.call("projects.browse", { path: s.directory }, "invalid")).status).toBe(401);
   });
   it("allows a different client to recover work completed while the laptop was disconnected", async () => {
     const s = await setup();
@@ -381,23 +428,15 @@ describe("remote host API", () => {
     s.turn().onEvent({ type: "message.delta", text: "Finished on the host" });
     s.finish();
     await vi.waitFor(() => expect(s.store.session(id).status).toBe("idle"));
-    const recovered = await s.call(
-      "sessions.get",
-      { sessionId: id },
-      s.second.token,
-    );
-    expect(recovered.value.result.session.blocks.at(-1).text).toBe(
-      "Finished on the host",
-    );
+    const recovered = await s.call("sessions.get", { sessionId: id }, s.second.token);
+    expect(recovered.value.result.session.blocks.at(-1).text).toBe("Finished on the host");
     await s.call("commands.dispatch", command, s.second.token);
     expect(s.send).toHaveBeenCalledTimes(1);
   });
 
   it("rejects revoked devices, browser origins, and changed host identities", async () => {
     const s = await setup();
-    expect((await s.call("environment.describe", {}, "invalid")).status).toBe(
-      401,
-    );
+    expect((await s.call("environment.describe", {}, "invalid")).status).toBe(401);
     expect(
       (
         await s.call(
@@ -418,9 +457,7 @@ describe("remote host API", () => {
     ).toContain("identity changed");
     s.store.db.prepare("DELETE FROM devices WHERE id=?").run(s.first.id);
     expect((await s.call("environment.describe")).status).toBe(401);
-    expect(
-      (await s.call("environment.describe", {}, s.second.token)).status,
-    ).toBe(200);
+    expect((await s.call("environment.describe", {}, s.second.token)).status).toBe(200);
   });
 
   it("lets a desktop revoke only its own credential, keeping sessions", async () => {
@@ -438,11 +475,7 @@ describe("remote host API", () => {
       revoked: true,
     });
     expect((await s.call("environment.describe")).status).toBe(401);
-    const other = await s.call(
-      "sessions.sync",
-      { sessionId: id },
-      s.second.token,
-    );
+    const other = await s.call("sessions.sync", { sessionId: id }, s.second.token);
     expect(other.value.result.value.session.id).toBe(id);
   });
 
@@ -478,22 +511,19 @@ describe("remote host API", () => {
       process.platform === "win32" ? "junction" : "dir",
     );
     expect(
-      (await s.call("files.read", { projectId: s.project.id, path: "outside" }))
-        .value.error,
+      (await s.call("files.read", { projectId: s.project.id, path: "outside" })).value.error,
     ).toContain("outside");
     const sibling = `${s.directory}-outside.txt`;
     writeFileSync(sibling, "must not be exposed");
     try {
       expect(
-        (await s.call("files.read", { projectId: s.project.id, path: sibling }))
-          .value.error,
+        (await s.call("files.read", { projectId: s.project.id, path: sibling })).value.error,
       ).toContain("outside");
     } finally {
       rmSync(sibling);
     }
     expect(
-      (await s.call("files.read", { projectId: s.project.id, path: ".." }))
-        .value.error,
+      (await s.call("files.read", { projectId: s.project.id, path: ".." })).value.error,
     ).toContain("outside");
   });
 
@@ -512,41 +542,31 @@ describe("remote host API", () => {
     expect((await run("list_dir", { path: root })).result).toEqual([
       { name: "src", path: `${root}/src`, isDir: true, ignored: false },
     ]);
-    expect(
-      (await run("read_text_file", { path: `${root}/src/app.ts` })).result,
-    ).toBe("before\n");
-    expect(
-      (await run("read_binary_file", { path: `${root}/src/app.ts` })).result,
-    ).toBe(Buffer.from("before\n").toString("base64"));
+    expect((await run("read_text_file", { path: `${root}/src/app.ts` })).result).toBe("before\n");
+    expect((await run("read_binary_file", { path: `${root}/src/app.ts` })).result).toBe(
+      Buffer.from("before\n").toString("base64"),
+    );
     await run("write_text_file", { path: `${root}/src/app.ts`, content: "after\n" });
-    expect(
-      (await run("read_text_file", { path: `${root}/src/app.ts` })).result,
-    ).toBe("after\n");
-    const [stat] = (
-      await run("stat_files", { paths: [`${root}/src/app.ts`, `${root}/nope`] })
-    ).result;
+    expect((await run("read_text_file", { path: `${root}/src/app.ts` })).result).toBe("after\n");
+    const [stat] = (await run("stat_files", { paths: [`${root}/src/app.ts`, `${root}/nope`] }))
+      .result;
     expect(stat).toMatchObject({ path: `${root}/src/app.ts` });
     expect(typeof stat.mtimeMs).toBe("number");
 
     expect(
-      (await run("create_path", { parent: root, name: "docs/a.md", isDir: false }))
-        .result,
+      (await run("create_path", { parent: root, name: "docs/a.md", isDir: false })).result,
     ).toBe(`${root}/docs/a.md`);
     expect(
-      (await run("create_path", { parent: root, name: "docs/a.md", isDir: false }))
-        .error,
+      (await run("create_path", { parent: root, name: "docs/a.md", isDir: false })).error,
     ).toContain("already exists");
+    expect((await run("rename_path", { path: `${root}/docs/a.md`, name: "b.md" })).result).toBe(
+      `${root}/docs/b.md`,
+    );
     expect(
-      (await run("rename_path", { path: `${root}/docs/a.md`, name: "b.md" }))
-        .result,
-    ).toBe(`${root}/docs/b.md`);
-    expect(
-      (await run("copy_path", { from: `${root}/docs/b.md`, destParent: `${root}/docs` }))
-        .result,
+      (await run("copy_path", { from: `${root}/docs/b.md`, destParent: `${root}/docs` })).result,
     ).toBe(`${root}/docs/b copy.md`);
     expect(
-      (await run("move_path", { from: `${root}/docs/b.md`, destParent: `${root}/src` }))
-        .result,
+      (await run("move_path", { from: `${root}/docs/b.md`, destParent: `${root}/src` })).result,
     ).toBe(`${root}/src/b.md`);
     await run("delete_path", { path: `${root}/docs` });
     expect(
@@ -555,8 +575,7 @@ describe("remote host API", () => {
         .sort(),
     ).toEqual(["src/app.ts", "src/b.md"]);
     expect(
-      (await s.call("files.index", { projectId: project.id, cwd: root }))
-        .value.result,
+      (await s.call("files.index", { projectId: project.id, cwd: root })).value.result,
     ).toEqual(["src/app.ts", "src/b.md"]);
 
     const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
@@ -566,36 +585,53 @@ describe("remote host API", () => {
     git("add", "src");
     git("commit", "-qm", "initial");
     writeFileSync(join(root, "src", "app.ts"), "changed\n");
-    expect((await run("search_project", { options: { cwd: root, query: "changed" } })).result.matches)
-      .toContainEqual(expect.objectContaining({
-        path: `${root}/src/app.ts`, relative: "src/app.ts", line: 1,
-      }));
+    expect(
+      (await run("search_project", { options: { cwd: root, query: "changed" } })).result.matches,
+    ).toContainEqual(
+      expect.objectContaining({
+        path: `${root}/src/app.ts`,
+        relative: "src/app.ts",
+        line: 1,
+      }),
+    );
     const gitIndex = (await run("git_diff_index", { cwd: root })).result;
-    expect(gitIndex.files).toContainEqual(expect.objectContaining({
-      path: "src/app.ts", relative: "src/app.ts", unstaged: true,
-    }));
-    expect((await run("git_file_diff", { cwd: root, relative: "src/app.ts", staged: false })).result)
-      .toMatchObject({ original: "after\n", current: "changed\n" });
+    expect(gitIndex.files).toContainEqual(
+      expect.objectContaining({
+        path: "src/app.ts",
+        relative: "src/app.ts",
+        unstaged: true,
+      }),
+    );
+    expect(
+      (await run("git_file_diff", { cwd: root, relative: "src/app.ts", staged: false })).result,
+    ).toMatchObject({ original: "after\n", current: "changed\n" });
     await run("git_stage_file", { cwd: root, relative: "src/app.ts" });
-    expect((await run("git_diff_index", { cwd: root })).result.files)
-      .toContainEqual(expect.objectContaining({ relative: "src/app.ts", staged: true }));
+    expect((await run("git_diff_index", { cwd: root })).result.files).toContainEqual(
+      expect.objectContaining({ relative: "src/app.ts", staged: true }),
+    );
     const history = (await run("git_history", { cwd: root, limit: 10 })).result;
-    expect(history.commits[0])
-      .toMatchObject({ subject: "initial", head: true });
+    expect(history.commits[0]).toMatchObject({ subject: "initial", head: true });
     expect(history.commits[0].timestamp).toBeLessThan(10_000_000_000);
-    expect((await run("git_commit_files", { cwd: root, sha: history.head })).result)
-      .toContainEqual(expect.objectContaining({ relative: "src/app.ts", additions: 1 }));
-    expect((await run("git_commit_file_diff", {
-      cwd: root, sha: history.head, relative: "src/app.ts",
-    })).result).toMatchObject({ original: "", current: "after\n", status: "added" });
-    expect((await run("git_worktrees", { cwd: root })).result.worktrees)
-      .toContainEqual(expect.objectContaining({ path: project.cwd, isMain: true }));
+    expect((await run("git_commit_files", { cwd: root, sha: history.head })).result).toContainEqual(
+      expect.objectContaining({ relative: "src/app.ts", additions: 1 }),
+    );
+    expect(
+      (
+        await run("git_commit_file_diff", {
+          cwd: root,
+          sha: history.head,
+          relative: "src/app.ts",
+        })
+      ).result,
+    ).toMatchObject({ original: "", current: "after\n", status: "added" });
+    expect((await run("git_worktrees", { cwd: root })).result.worktrees).toContainEqual(
+      expect.objectContaining({ path: project.cwd, isMain: true }),
+    );
 
     for (const path of [outside, `${root}/../outside`, `${root}/.git/config`])
       expect((await run("read_text_file", { path })).error).toBeTruthy();
     expect(
-      (await run("write_text_file", { path: join(outside, "x"), content: "x" }))
-        .error,
+      (await run("write_text_file", { path: join(outside, "x"), content: "x" })).error,
     ).toContain("outside");
     expect((await run("delete_path", { path: root })).error).toBeTruthy();
     expect((await run("rm_rf", { path: root })).error).toContain("Unsupported");
@@ -606,8 +642,7 @@ describe("remote host API", () => {
     const checkout = join(s.directory, "checkout");
     mkdirSync(checkout);
     const project = await s.engine.openProject(checkout);
-    const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd: checkout });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout });
     git("init", "-q");
     git("config", "user.name", "Host Test");
     git("config", "user.email", "host@example.test");
@@ -649,12 +684,10 @@ describe("remote host API", () => {
       truncated: false,
     });
     expect(
-      (await s.call("files.list", { projectId: project.id, path: "src" })).value
-        .result[0].name,
+      (await s.call("files.list", { projectId: project.id, path: "src" })).value.result[0].name,
     ).toBe("app.ts");
     expect(
-      (await s.call("files.list", { projectId: project.id, path: ".." })).value
-        .error,
+      (await s.call("files.list", { projectId: project.id, path: ".." })).value.error,
     ).toContain("outside");
     expect(
       (
@@ -727,11 +760,7 @@ describe("remote host API", () => {
       ).status,
     ).toBe(200);
     const staged = await s.call("git.index", { projectId: project.id });
-    expect(
-      staged.value.result.files.every(
-        (file: { staged: boolean }) => file.staged,
-      ),
-    ).toBe(true);
+    expect(staged.value.result.files.every((file: { staged: boolean }) => file.staged)).toBe(true);
     expect(
       (
         await s.call("git.action", {
@@ -741,8 +770,6 @@ describe("remote host API", () => {
         })
       ).status,
     ).toBe(200);
-    expect(
-      (await s.call("git.index", { projectId: project.id })).value.result.files,
-    ).toEqual([]);
+    expect((await s.call("git.index", { projectId: project.id })).value.result.files).toEqual([]);
   });
 });

@@ -29,12 +29,7 @@ vi.mock("../../sessions/ui/SessionPane", () => ({ SessionPane: () => null }));
 let container: HTMLDivElement;
 let root: Root;
 
-function pointer(
-  target: EventTarget,
-  type: string,
-  clientX: number,
-  clientY: number,
-) {
+function pointer(target: EventTarget, type: string, clientX: number, clientY: number) {
   act(() =>
     target.dispatchEvent(
       new PointerEvent(type, {
@@ -142,9 +137,7 @@ describe("pane to title tab dragging", () => {
     document.body.append(strip);
     vi.spyOn(document, "elementFromPoint").mockReturnValue(titleTab);
 
-    const handle = container.querySelector<HTMLButtonElement>(
-      '[data-drag-pane="second-pane"]',
-    )!;
+    const handle = container.querySelector<HTMLButtonElement>('[data-drag-pane="second-pane"]')!;
     const captured = new Set<number>();
     handle.setPointerCapture = (id) => captured.add(id);
     handle.hasPointerCapture = (id) => captured.has(id);
@@ -159,11 +152,7 @@ describe("pane to title tab dragging", () => {
     });
     pointer(window, "pointerup", 120, 20);
 
-    expect(onDetachPane).toHaveBeenCalledExactlyOnceWith(
-      "second-pane",
-      "target-tab",
-      "before",
-    );
+    expect(onDetachPane).toHaveBeenCalledExactlyOnceWith("second-pane", "target-tab", "before");
     expect(getExternalTitleTabDrop()).toBeNull();
     strip.remove();
   });

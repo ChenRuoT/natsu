@@ -1,13 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  cancelProjectSearch,
-  searchProject,
-} from "./search";
-import {
-  cancelSessionSearch,
-  searchSessions,
-} from "../../sessions/data/sessionStore";
+import { cancelProjectSearch, searchProject } from "./search";
+import { cancelSessionSearch, searchSessions } from "../../sessions/data/sessionStore";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),

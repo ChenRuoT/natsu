@@ -7,9 +7,7 @@ const engine = createBoundedCodePlugin({
   maxEntries: 1,
   onError: (error) => rejectJob?.(error),
 });
-self.onmessage = async ({
-  data,
-}: MessageEvent<{ id: number; options: HighlightOptions }>) => {
+self.onmessage = async ({ data }: MessageEvent<{ id: number; options: HighlightOptions }>) => {
   try {
     const result = await new Promise<HighlightResult>((resolve, reject) => {
       rejectJob = reject;

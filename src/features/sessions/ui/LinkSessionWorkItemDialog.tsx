@@ -46,6 +46,7 @@ export function LinkSessionWorkItemDialog({
             {t("sessions.linkWorkItemDialog.urlLabel")}
           </span>
           <input
+            // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
             autoFocus
             type="url"
             value={url}
@@ -62,11 +63,7 @@ export function LinkSessionWorkItemDialog({
             }`}
           />
           {error ? (
-            <span
-              id="linked-work-item-error"
-              role="alert"
-              className="text-[11px] text-red-400"
-            >
+            <span id="linked-work-item-error" role="alert" className="text-[11px] text-red-400">
               {error}
             </span>
           ) : (

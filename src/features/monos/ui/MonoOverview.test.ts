@@ -125,17 +125,13 @@ it("toggles activity from beside the panel toggle", async () => {
       '[aria-label="Show activity"], [aria-label="Hide activity"]',
     )!;
   expect(button().getAttribute("aria-pressed")).toBe("false");
-  expect(
-    button().querySelector("[data-tab-label]")!.getAttribute("data-tab-label"),
-  ).toBe("closed");
+  expect(button().querySelector("[data-tab-label]")!.getAttribute("data-tab-label")).toBe("closed");
   act(() => button().click());
   expect(onTabChange).toHaveBeenLastCalledWith("activity");
   await render("activity", onTabChange);
   expect(button().getAttribute("aria-label")).toBe("Hide activity");
   expect(button().getAttribute("aria-pressed")).toBe("true");
-  expect(
-    button().querySelector("[data-tab-label]")!.getAttribute("data-tab-label"),
-  ).toBe("open");
+  expect(button().querySelector("[data-tab-label]")!.getAttribute("data-tab-label")).toBe("open");
   expect(button().textContent).toBe("Activity");
   act(() => button().click());
   expect(onTabChange).toHaveBeenLastCalledWith("documents");
@@ -144,9 +140,7 @@ it("toggles activity from beside the panel toggle", async () => {
 it("shows the picked turn's activity, or how to pick one", async () => {
   await render("activity");
   const panel = container.querySelector('[data-mono-overview="activity"]')!;
-  expect(panel.textContent).toContain(
-    "Select the activity on one of Broski's messages",
-  );
+  expect(panel.textContent).toContain("Select the activity on one of Broski's messages");
   await render("activity", vi.fn(), {
     activity: createElement("p", { "data-trail": "" }, "Steps"),
   });
@@ -169,46 +163,29 @@ it("always offers a Changes tab and keeps its view mounted once opened", async (
   expect(tabs()[3].getAttribute("aria-label")).toBe("Changes");
   expect(container.querySelector("[data-changes-view]")).toBeNull();
   const onTabChange = vi.fn();
-  await render(
-    "changes",
-    onTabChange,
-    changes({ files: 3, additions: 12, deletions: 4 }),
-  );
+  await render("changes", onTabChange, changes({ files: 3, additions: 12, deletions: 4 }));
   expect(tabs()[3].textContent).toBe("Changes3");
   expect(container.querySelector("[data-changes-view]")).not.toBeNull();
   // Another tab keeps the view mounted, hidden, so a commit draft survives.
   await render("sessions", onTabChange, changes(null));
   expect(tabs()[3].getAttribute("aria-label")).toBe("Changes");
-  expect(
-    container.querySelector("[data-changes-view]")!.closest("[hidden]"),
-  ).not.toBeNull();
+  expect(container.querySelector("[data-changes-view]")!.closest("[hidden]")).not.toBeNull();
 });
 
 it("dots the folded Changes icon while there are changes", async () => {
   await render("sessions", vi.fn(), changes(null));
   expect(tabs()[3].querySelector("[data-changes-dot]")).toBeNull();
-  await render(
-    "sessions",
-    vi.fn(),
-    changes({ files: 2, additions: 3, deletions: 1 }),
-  );
+  await render("sessions", vi.fn(), changes({ files: 2, additions: 3, deletions: 1 }));
   expect(tabs()[3].querySelector("[data-changes-dot]")).not.toBeNull();
   // Open, the tab names its count instead.
-  await render(
-    "changes",
-    vi.fn(),
-    changes({ files: 2, additions: 3, deletions: 1 }),
-  );
+  await render("changes", vi.fn(), changes({ files: 2, additions: 3, deletions: 1 }));
   expect(tabs()[3].querySelector("[data-changes-dot]")).toBeNull();
 });
 
 it("lists every session it started, newest first", async () => {
   await render("sessions");
   const rows = [...container.querySelectorAll("[data-mono-session]")];
-  expect(rows.map((row) => row.getAttribute("data-mono-session"))).toEqual([
-    "b",
-    "a",
-  ]);
+  expect(rows.map((row) => row.getAttribute("data-mono-session"))).toEqual(["b", "a"]);
 });
 
 it("shows documents in their own tab, and a new-habit button only on Habits", async () => {
@@ -238,13 +215,9 @@ it("opens a session over the list, at the same width, with back, workspace and h
   const page = container.querySelector("[data-mono-launched-session]")!;
   expect(page.querySelector("[data-pane]")).not.toBeNull();
   // The list stays beneath, out of reach while the session covers it.
-  expect(
-    container.querySelector("[data-mono-session]")!.closest("[inert]"),
-  ).not.toBeNull();
+  expect(container.querySelector("[data-mono-session]")!.closest("[inert]")).not.toBeNull();
   const button = (label: string) =>
-    page.parentElement!.querySelector<HTMLButtonElement>(
-      `button[aria-label="${label}"]`,
-    )!;
+    page.parentElement!.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
   act(() => button("Back").click());
   expect(onBackFromSession).toHaveBeenCalledOnce();
   await act(async () => button("Open in workspace").click());
@@ -261,8 +234,6 @@ it("opens a document over its tab with a way back", async () => {
   });
   const page = container.querySelector("[data-mono-document-page]")!;
   expect(page).not.toBeNull();
-  act(() =>
-    page.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click(),
-  );
+  act(() => page.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click());
   expect(onBackFromDocument).toHaveBeenCalledOnce();
 });

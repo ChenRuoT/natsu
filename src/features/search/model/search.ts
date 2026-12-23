@@ -58,16 +58,11 @@ export function editorPathsEqual(a: string, b: string): boolean {
   return pathKey(a) === pathKey(b);
 }
 
-export function searchProject(
-  options: ProjectSearchOptions,
-): Promise<ProjectSearchResult> {
+export function searchProject(options: ProjectSearchOptions): Promise<ProjectSearchResult> {
   return invokeWorkspace<ProjectSearchResult>("search_project", { options });
 }
 
-export function cancelProjectSearch(
-  cwd: string,
-  searchId: string,
-): Promise<void> {
+export function cancelProjectSearch(cwd: string, searchId: string): Promise<void> {
   // Remote results are discarded by the caller; hosts do not yet expose
   // cancellation for workspace search. Never route their paths to local IPC.
   if (!isLocalProject(cwd)) return Promise.resolve();

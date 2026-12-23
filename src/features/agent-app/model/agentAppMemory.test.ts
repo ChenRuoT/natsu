@@ -1,14 +1,8 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
 import { newSession } from "../../sessions/model/session";
-import {
-  MonoFileConflict,
-  type AgentFilePath,
-} from "../../monos/model/monoFiles";
-import {
-  setHabitRunning,
-  type Habit,
-} from "../../monos/model/monoHabits";
+import { MonoFileConflict, type AgentFilePath } from "../../monos/model/monoFiles";
+import { setHabitRunning, type Habit } from "../../monos/model/monoHabits";
 import { handleAgentApp, type AgentAppHost } from "./agentApp";
 
 /** The agent's folder as a map, with a hash that changes on every write. */
@@ -28,8 +22,7 @@ function fixture(agent = true) {
   );
   const host = {
     isMono: (id: string) => agent && id === "agent",
-    monoOf: (id: string) =>
-      agent && id === "agent" ? { id: "mono-1", projects: [] } : undefined,
+    monoOf: (id: string) => (agent && id === "agent" ? { id: "mono-1", projects: [] } : undefined),
     readAgentFile: async (_monoId: string, path: AgentFilePath) => ({
       text: files.get(path) ?? null,
       hash: hash(path),
@@ -77,9 +70,7 @@ it("keeps topic notes in their own file and lists them", async () => {
   expect(await run("memory.read", { topic: "Releases" })).toMatchObject({
     text: expect.stringContaining("v2.1 shipped"),
   });
-  await expect(run("memory.add", { fact: "x", topic: "../SOUL" })).rejects.toThrow(
-    "topic",
-  );
+  await expect(run("memory.add", { fact: "x", topic: "../SOUL" })).rejects.toThrow("topic");
 });
 
 it("retries over an edit the user saved in between", async () => {
@@ -99,9 +90,7 @@ it("redacts secrets and refuses sessions that are not the Mono", async () => {
   const { files, run } = fixture();
   await run("memory.add", { fact: "deploy token=abc123secretvalue" });
   expect(files.get("MEMORY.md")).not.toContain("abc123secretvalue");
-  await expect(fixture(false).run("memory.read")).rejects.toThrow(
-    "Mono",
-  );
+  await expect(fixture(false).run("memory.read")).rejects.toThrow("Mono");
 });
 
 it("searches MEMORY.md, topics and the archive", async () => {
@@ -124,11 +113,10 @@ function habitsFixture(mono = true) {
   let stored: Habit[] = [];
   const host = {
     isMono: (id: string) => mono && id === "agent",
-    monoOf: (id: string) =>
-      mono && id === "agent" ? { id: "mono-1", projects: [] } : undefined,
+    monoOf: (id: string) => (mono && id === "agent" ? { id: "mono-1", projects: [] } : undefined),
     habits: {
       load: async () => stored,
-      update: async <T,>(
+      update: async <T>(
         _monoId: string,
         change: (list: Habit[]) => { habits: Habit[]; result: T },
       ) => {
@@ -151,10 +139,10 @@ it("lets the Mono add, pause, try and remove its habits", async () => {
     instructions: "Tell me if CI on main is red.",
     schedule: { kind: "weekdays", time: "09:00" },
   })) as { habit: { id: string; schedule: string } };
-  const expectedNine = new Date(2000, 0, 1, 9, 0).toLocaleTimeString(
-    undefined,
-    { hour: "numeric", minute: "2-digit" },
-  );
+  const expectedNine = new Date(2000, 0, 1, 9, 0).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
   expect(added.habit.schedule).toBe(`Weekdays at ${expectedNine}`);
   expect(habits()[0].nextRunAt).toBe(new Date(2026, 9, 5, 9).getTime());
   const id = added.habit.id;
@@ -176,9 +164,7 @@ it("lets the Mono add, pause, try and remove its habits", async () => {
 });
 
 it("keeps habits to the Mono's own conversation", async () => {
-  await expect(habitsFixture(false).run("habits.list")).rejects.toThrow(
-    "Only a Mono",
-  );
+  await expect(habitsFixture(false).run("habits.list")).rejects.toThrow("Only a Mono");
 });
 
 it("refuses to start a habit that is already running", async () => {
@@ -189,9 +175,7 @@ it("refuses to start a habit that is already running", async () => {
     schedule: { kind: "daily", time: "08:30" },
   })) as { habit: { id: string } };
   setHabitRunning(added.habit.id, Date.now());
-  await expect(run("habits.run", { id: added.habit.id })).rejects.toThrow(
-    "already running",
-  );
+  await expect(run("habits.run", { id: added.habit.id })).rejects.toThrow("already running");
   expect(await run("habits.list")).toMatchObject({
     habits: [{ id: added.habit.id, running: true }],
   });
@@ -204,8 +188,7 @@ function projectFixture(projects: string[], cwd = "/Users/me") {
   const sessions = vi.fn(async (_cwd: string) => []);
   const host = {
     isMono: (id: string) => id === "agent",
-    monoOf: (id: string) =>
-      id === "agent" ? { id: "mono-1", projects } : undefined,
+    monoOf: (id: string) => (id === "agent" ? { id: "mono-1", projects } : undefined),
     sessions,
   } as unknown as AgentAppHost;
   const run = (action: string, input: Record<string, unknown> = {}) =>
@@ -227,10 +210,7 @@ it("lets a Mono choose which of its projects an action works in", async () => {
   await expect(run("sessions.list", { project: "/code/other" })).rejects.toThrow(
     "Not one of your projects",
   );
-  expect(sessions.mock.calls.map(([cwd]) => cwd)).toEqual([
-    "/code/site",
-    "/code/app",
-  ]);
+  expect(sessions.mock.calls.map(([cwd]) => cwd)).toEqual(["/code/site", "/code/app"]);
 });
 
 it("uses a Mono's only project, or the one its chat started in", async () => {
@@ -238,11 +218,7 @@ it("uses a Mono's only project, or the one its chat started in", async () => {
     cwd: "/code/app",
   });
   expect(
-    await projectFixture(["/code/app", "/code/site"], "/code/site").run(
-      "sessions.list",
-    ),
+    await projectFixture(["/code/app", "/code/site"], "/code/site").run("sessions.list"),
   ).toMatchObject({ cwd: "/code/site" });
-  await expect(projectFixture([]).run("sessions.list")).rejects.toThrow(
-    "none yet",
-  );
+  await expect(projectFixture([]).run("sessions.list")).rejects.toThrow("none yet");
 });

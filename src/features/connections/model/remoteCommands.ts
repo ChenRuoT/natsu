@@ -51,18 +51,12 @@ const HOST_COMMANDS = new Set([
 /** Arguments that hold paths; everything else is passed through untouched. */
 const PATH_ARGS = ["path", "cwd", "parent", "from", "destParent", "paths"];
 /** Commands whose string result is a path. */
-const PATH_RESULTS = new Set([
-  "create_path",
-  "rename_path",
-  "copy_path",
-  "move_path",
-]);
+const PATH_RESULTS = new Set(["create_path", "rename_path", "copy_path", "move_path"]);
 /** Commands whose result entries carry a `path`. */
 const ENTRY_RESULTS = new Set(["list_dir", "list_project_files", "stat_files"]);
 
 const UNAVAILABLE = "This isn’t available for projects on another machine yet.";
-const OUTDATED =
-  "Update Natsu Host in Connections settings to use this project’s files.";
+const OUTDATED = "Update Natsu Host in Connections settings to use this project’s files.";
 
 /** Runs a file command whose paths are `remote://` paths on the machine that
  * owns them, translating paths both ways so callers never see host paths. */
@@ -77,16 +71,15 @@ export async function runRemoteCommand(
     if (typeof value !== "string") return value;
     const parsed = parseRemotePath(value);
     if (!parsed || (environmentId && parsed.environmentId !== environmentId))
-      throw new Error(
-        "Files can only be copied or moved within one machine.",
-      );
+      throw new Error("Files can only be copied or moved within one machine.");
     environmentId = parsed.environmentId;
     return parsed.hostPath;
   };
   const hostArgs = Object.fromEntries(
     Object.entries(args).map(([key, value]) => [
       key,
-      PATH_ARGS.includes(key) && !(key === "paths" && (command === "git_commit" || command === "git_staged_context"))
+      PATH_ARGS.includes(key) &&
+      !(key === "paths" && (command === "git_commit" || command === "git_staged_context"))
         ? toHost(value)
         : key === "options" && value && typeof value === "object" && !Array.isArray(value)
           ? { ...value, cwd: toHost((value as Record<string, unknown>).cwd) }
@@ -96,8 +89,7 @@ export async function runRemoteCommand(
   if (!environmentId) throw new Error(UNAVAILABLE);
   const env = environmentId;
   const machine = await remoteMachineFor(env);
-  if (!machine)
-    throw new Error("This project’s machine isn’t connected on this computer.");
+  if (!machine) throw new Error("This project’s machine isn’t connected on this computer.");
   let result: unknown;
   try {
     result = await remoteRequest(machine.id, "workspace.run", {
@@ -114,14 +106,17 @@ export async function runRemoteCommand(
     return result.map((entry: { root: string; relative: string } | null) =>
       entry ? { ...entry, root: fromHost(entry.root) } : null,
     );
-  if (PATH_RESULTS.has(command) && typeof result === "string")
-    return fromHost(result);
+  if (PATH_RESULTS.has(command) && typeof result === "string") return fromHost(result);
   if (ENTRY_RESULTS.has(command) && Array.isArray(result))
     return result.map((entry: { path: string }) => ({
       ...entry,
       path: fromHost(entry.path),
     }));
-  if ((command === "git_diff_index" || command === "git_diff_files") && result && typeof result === "object") {
+  if (
+    (command === "git_diff_index" || command === "git_diff_files") &&
+    result &&
+    typeof result === "object"
+  ) {
     const index = result as { files: { path: string }[] };
     const root = String(hostArgs.cwd).replace(/[\\/]+$/, "");
     return {

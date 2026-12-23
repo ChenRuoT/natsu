@@ -71,20 +71,14 @@ export async function mobileAccountUsage(provider: unknown, refresh = false) {
       const previous = getCachedRateLimits(provider, account.id);
       const limits = await loadRateLimits(provider, account.id, refresh);
       const snapshot =
-        limits.status === "error" &&
-        !limits.session &&
-        !limits.weekly &&
-        !limits.monthly
+        limits.status === "error" && !limits.session && !limits.weekly && !limits.monthly
           ? errorRateLimits(
               provider,
               limits.error ?? tNow("mobile.accountUsage.unavailable"),
               previous,
             )
           : limits;
-      if (
-        snapshot !== limits &&
-        (snapshot.session || snapshot.weekly || snapshot.monthly)
-      )
+      if (snapshot !== limits && (snapshot.session || snapshot.weekly || snapshot.monthly))
         setCachedRateLimits(provider, account.id, snapshot);
       return [account.id, snapshot] as const;
     }),
@@ -93,10 +87,7 @@ export async function mobileAccountUsage(provider: unknown, refresh = false) {
   const showRemaining = loadShowRemainingUsage();
   return {
     accounts: Object.fromEntries(
-      snapshots.map(([id, limits]) => [
-        id,
-        mobileUsageSnapshot(limits, now, showRemaining),
-      ]),
+      snapshots.map(([id, limits]) => [id, mobileUsageSnapshot(limits, now, showRemaining)]),
     ),
   };
 }

@@ -17,21 +17,18 @@ export const chatZh: Record<keyof typeof chat, string> = {
   "settings.chat.composerGroup.title": "输入框",
   "settings.chat.composerGroup.description": "输入框如何处理你输入的内容。",
   "settings.chat.followUp.label": "后续消息行为",
-  "settings.chat.followUp.description":
-    "将后续消息排队，直到当前回合结束，或立即向当前回合插话。",
+  "settings.chat.followUp.description": "将后续消息排队，直到当前回合结束，或立即向当前回合插话。",
   "settings.chat.followUp.queue": "排队",
   "settings.chat.followUp.steer": "插话",
   "settings.chat.modelControls.label": "模型控件",
-  "settings.chat.modelControls.description":
-    "在模型选择器旁显示模型选项，而不是放在模型菜单内。",
+  "settings.chat.modelControls.description": "在模型选择器旁显示模型选项，而不是放在模型菜单内。",
   "settings.chat.modelControls.menu": "菜单",
   "settings.chat.modelControls.beside": "并排",
   "settings.chat.autocorrect.label": "自动更正",
   "settings.chat.autocorrect.description":
     "在会话和 Mono 输入框中检查提示词拼写并自动更正。关闭后，文本将保持你的原样输入。",
   "settings.chat.editorGroup.title": "编辑器",
-  "settings.chat.editorGroup.description":
-    "在工作区编辑器中保存文件时会发生什么。",
+  "settings.chat.editorGroup.description": "在工作区编辑器中保存文件时会发生什么。",
   "settings.chat.formatOnSave.label": "保存时格式化",
   "settings.chat.formatOnSave.description":
     "写入前对支持的文件运行 Prettier。关闭后将保留你输入的文本，包括引号风格。",
@@ -43,8 +40,7 @@ export const chatZh: Record<keyof typeof chat, string> = {
   "settings.chat.diffView.editor": "编辑器",
   "settings.chat.diffView.unified": "统一",
   "settings.chat.extrasGroup.title": "附加功能",
-  "settings.chat.extrasGroup.description":
-    "仅包含空闲动画。两项都关闭即可获得静止的工作区。",
+  "settings.chat.extrasGroup.description": "仅包含空闲动画。两项都关闭即可获得静止的工作区。",
   "settings.chat.mascot.label": "输入框吉祥物",
   "settings.chat.mascot.description":
     "回合运行时，项目吉祥物会沿输入框奔跑；第一次会撞击“滚动到最新”按钮，然后跳过它，有时还会抓取一枚金币。",

@@ -65,9 +65,7 @@ it("pastes copied message text at the selection together with its attachment", a
     });
     expect(textarea.value).toBe("Before See image after");
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click(),
     );
     expect(submit.mock.calls[0][0]).toBe("Before See image after");
     expect(submit.mock.calls[0][1][0]).toMatchObject({
@@ -133,9 +131,7 @@ it("leaves a pasted GitHub pull request URL as editable text", async () => {
     expect(onDraftChange).toHaveBeenLastCalledWith(expected);
 
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="Send"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click(),
     );
     expect(submit).toHaveBeenCalledWith(expected, [], { intent: "default" });
   } finally {

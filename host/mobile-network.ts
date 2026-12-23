@@ -17,7 +17,11 @@ export type HostNetwork = { candidates: AddressCandidate[]; tailscale: Tailscale
 /** Where the vendor's installers put the CLI when it is not on PATH. */
 const TAILSCALE = {
   win32: ["C:\\Program Files\\Tailscale\\tailscale.exe"],
-  darwin: ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"],
+  darwin: [
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+    "/usr/local/bin/tailscale",
+    "/opt/homebrew/bin/tailscale",
+  ],
   linux: ["/usr/bin/tailscale", "/usr/sbin/tailscale"],
 } as Record<string, string[] | undefined>;
 
@@ -61,9 +65,9 @@ async function tailscale(): Promise<ReturnType<typeof readTailscale>> {
 }
 
 /** Adapters of containers and virtual machines, which no phone can reach. */
-const VIRTUAL = /^(vEthernet|docker|br-|veth|virbr|vmnet|VirtualBox|VMware|utun|awdl|llw|tailscale)/i;
-const isPrivate = (ip: string) =>
-  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+const VIRTUAL =
+  /^(vEthernet|docker|br-|veth|virbr|vmnet|VirtualBox|VMware|utun|awdl|llw|tailscale)/i;
+const isPrivate = (ip: string) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 
 export function lanCandidates(
   interfaces: Record<string, NetworkInterfaceInfo[] | undefined>,

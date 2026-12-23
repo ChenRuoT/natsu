@@ -36,6 +36,7 @@ export function lazySurface<Props extends object>(
     return pending;
   };
   const Surface = lazy(preload);
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function ReadySurface(props: Props) {
     // Import completion must commit even when streaming updates keep React's
     // lower-priority Suspense retry work busy. The store publishes readiness
@@ -53,12 +54,9 @@ export function lazySurface<Props extends object>(
       };
     }, [Component]);
     if (error) throw error.value;
-    return (
-      <Suspense fallback={null}>
-        {Component ? <Component {...props} /> : null}
-      </Suspense>
-    );
+    return <Suspense fallback={null}>{Component ? <Component {...props} /> : null}</Suspense>;
   }
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function LazySurface(props: Props) {
     // Navigation uses the app's existing boundary so a transition keeps the
     // current screen visible until the destination has loaded.

@@ -14,8 +14,7 @@ export const automations = {
   "automations.picker.title": "New automation",
   "automations.picker.subtitle": "Pick an example or start from scratch.",
   "automations.picker.blankTitle": "Start from scratch",
-  "automations.picker.blankDescription":
-    "Write your own instructions and choose a trigger.",
+  "automations.picker.blankDescription": "Write your own instructions and choose a trigger.",
 
   "automations.editor.nameLabel": "Automation name",
   "automations.editor.untitled": "Untitled",
@@ -42,8 +41,7 @@ export const automations = {
   "automations.editor.noMatchingTriggers": "No matching triggers",
   "automations.editor.eventsLabel": "{name} events",
   "automations.editor.instructions": "Instructions",
-  "automations.editor.promptHint":
-    "Skills, @file references, and built-in commands work here.",
+  "automations.editor.promptHint": "Skills, @file references, and built-in commands work here.",
   "automations.editor.session": "Session",
   "automations.editor.workingCopy": "Working copy",
   "automations.editor.workingCopyHint": "This repo, or a fresh worktree",
@@ -56,8 +54,7 @@ export const automations = {
   "automations.editor.advanced": "Advanced",
   "automations.editor.advancedHint": "Catch-up window for missed runs",
   "automations.editor.missedRunGrace": "Missed-run grace",
-  "automations.editor.missedRunGraceHint":
-    "Catch up if a scheduled run was missed",
+  "automations.editor.missedRunGraceHint": "Catch up if a scheduled run was missed",
   "automations.editor.notRunYet": "This automation has not run yet.",
 
   "automations.options.currentCopy": "Current",
@@ -145,8 +142,7 @@ export const automations = {
   "automations.templates.findCriticalBugs.description":
     "Analyze recent commits for high-severity correctness bugs and submit safe fixes",
   "automations.templates.findCriticalBugs.trigger": "Weekdays at 09:00",
-  "automations.templates.scanVulnerabilities.name":
-    "Scan codebase for vulnerabilities",
+  "automations.templates.scanVulnerabilities.name": "Scan codebase for vulnerabilities",
   "automations.templates.scanVulnerabilities.description":
     "Review the full repository on a schedule and alert on validated high-impact security issues",
   "automations.templates.scanVulnerabilities.trigger": "Monday at 10:00",
@@ -220,8 +216,7 @@ export const automations = {
   "orchestration.preview.viewAgents": "View agents",
   "orchestration.preview.chooserHint":
     "Your lead is choosing tasks and worker models. Review the assignments here before starting.",
-  "orchestration.preview.checkingModels":
-    "Checking available harnesses and models…",
+  "orchestration.preview.checkingModels": "Checking available harnesses and models…",
   "orchestration.preview.detailsLabel": "Details for {title}",
   "orchestration.preview.taskTitleLabel": "Title for task {number}",
   "orchestration.preview.taskField": "Task",
@@ -242,8 +237,7 @@ export const automations = {
   "orchestration.sidebarAgents.count.other": "{count} agents",
   "orchestration.sidebarAgents.progress": "{done}/{total} done",
   "orchestration.sidebarAgents.detailsLabel": "Agent details: {title}",
-  "orchestration.sidebarAgents.openBesideTitle":
-    "Open this agent beside the orchestrator",
+  "orchestration.sidebarAgents.openBesideTitle": "Open this agent beside the orchestrator",
   "orchestration.sidebarAgents.seeDetails": "See details",
   "orchestration.sidebarAgents.cancelTask": "Cancel task",
   "orchestration.sidebarAgents.stoppingNote":
@@ -252,8 +246,7 @@ export const automations = {
     "Waiting for the lead's interrupted turn to finish before this run can resume.",
   "orchestration.sidebarAgents.resumeNote":
     "Resume continues interrupted workers from their retained checkouts and starts queued work. Policy-blocked tasks stay stopped for review.",
-  "orchestration.sidebarAgents.blockerRunning":
-    "{name} is still running in this project.",
+  "orchestration.sidebarAgents.blockerRunning": "{name} is still running in this project.",
   "orchestration.sidebarAgents.anotherConversation": "Another conversation",
   "orchestration.sidebarAgents.otherConversation": "the other conversation",
   "orchestration.sidebarAgents.openBlocker": "Open blocker",
@@ -261,13 +254,10 @@ export const automations = {
   "orchestration.sidebarAgents.openBesideSwarmTitle": "Open this member beside the Swarm lead",
   "orchestration.sidebarAgents.resuming": "Resuming…",
   "orchestration.sidebarAgents.resume": "Resume",
-  "orchestration.sidebarAgents.waitStopping":
-    "Wait for interrupted agents to stop",
-  "orchestration.sidebarAgents.waitLeadBusy":
-    "Wait for the lead's interrupted turn to finish",
+  "orchestration.sidebarAgents.waitStopping": "Wait for interrupted agents to stop",
+  "orchestration.sidebarAgents.waitLeadBusy": "Wait for the lead's interrupted turn to finish",
   "orchestration.sidebarAgents.stopBlocker": "Stop {name} before resuming",
-  "orchestration.sidebarAgents.continueWork":
-    "Continue interrupted and queued work",
+  "orchestration.sidebarAgents.continueWork": "Continue interrupted and queued work",
 
   "orchestration.summary.needsInput": "Needs input",
   "orchestration.summary.saved": "Saved",

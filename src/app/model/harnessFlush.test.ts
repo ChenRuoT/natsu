@@ -78,12 +78,8 @@ describe("harness event queue", () => {
       vi.advanceTimersByTime(16);
     }
     // 60Hz frames, but the shell only re-renders on every other one.
-    expect(
-      apply.mock.calls.filter(([batch]) => batch.has("front")),
-    ).toHaveLength(10);
-    expect(
-      apply.mock.calls.filter(([batch]) => batch.has("back1")),
-    ).toHaveLength(1);
+    expect(apply.mock.calls.filter(([batch]) => batch.has("front"))).toHaveLength(10);
+    expect(apply.mock.calls.filter(([batch]) => batch.has("back1"))).toHaveLength(1);
     for (const [batch] of apply.mock.calls) {
       if (batch.has("front")) expect([...batch.keys()]).toEqual(["front"]);
       else expect([...batch.keys()]).toEqual(["back1", "back2"]);
@@ -93,13 +89,8 @@ describe("harness event queue", () => {
     for (const id of ["front", "back1", "back2"]) {
       const events = apply.mock.calls.flatMap(([batch]) => batch.get(id) ?? []);
       expect(events).toHaveLength(20);
-      expect(
-        events.map((event) => event.type === "message.delta" && event.text),
-      ).toEqual(
-        Array.from(
-          { length: 20 },
-          (_, i) => ` ${{ front: "a", back1: "b", back2: "c" }[id]}${i}`,
-        ),
+      expect(events.map((event) => event.type === "message.delta" && event.text)).toEqual(
+        Array.from({ length: 20 }, (_, i) => ` ${{ front: "a", back1: "b", back2: "c" }[id]}${i}`),
       );
     }
     expect(vi.getTimerCount()).toBe(0);
@@ -115,9 +106,7 @@ describe("harness event queue", () => {
     expect(apply.mock.calls.length).toBeGreaterThanOrEqual(29);
     expect(apply.mock.calls.length).toBeLessThanOrEqual(31);
     paint();
-    const events = apply.mock.calls.flatMap(
-      ([batch]) => batch.get("front") ?? [],
-    );
+    const events = apply.mock.calls.flatMap(([batch]) => batch.get("front") ?? []);
     expect(events).toHaveLength(120);
   });
 
@@ -165,23 +154,20 @@ describe("harness event queue", () => {
     { type: "session.error", message: "Failed" },
     { type: "turn.ready" },
     { type: "usage.limited" },
-  ])(
-    "delivers $type immediately after that session's preceding output",
-    (event) => {
-      const { queue, apply } = controlledQueue(new Set());
-      const delta: HarnessEvent = {
-        type: "message.delta",
-        text: "Before prompt",
-      };
-      queue.enqueue("prompt", delta);
-      queue.enqueue("other", { type: "message.delta", text: "Unrelated" });
-      queue.enqueue("prompt", event);
-      expect(apply).toHaveBeenCalledOnce();
-      expect([...apply.mock.calls[0][0]]).toEqual([["prompt", [delta, event]]]);
-      vi.advanceTimersByTime(BACKGROUND_FLUSH_MS);
-      expect([...apply.mock.calls[1][0].keys()]).toEqual(["other"]);
-    },
-  );
+  ])("delivers $type immediately after that session's preceding output", (event) => {
+    const { queue, apply } = controlledQueue(new Set());
+    const delta: HarnessEvent = {
+      type: "message.delta",
+      text: "Before prompt",
+    };
+    queue.enqueue("prompt", delta);
+    queue.enqueue("other", { type: "message.delta", text: "Unrelated" });
+    queue.enqueue("prompt", event);
+    expect(apply).toHaveBeenCalledOnce();
+    expect([...apply.mock.calls[0][0]]).toEqual([["prompt", [delta, event]]]);
+    vi.advanceTimersByTime(BACKGROUND_FLUSH_MS);
+    expect([...apply.mock.calls[1][0].keys()]).toEqual(["other"]);
+  });
 
   it("advances hidden-window output even when animation frames are suspended", () => {
     const { queue, apply, frames } = controlledQueue(new Set(["front"]));

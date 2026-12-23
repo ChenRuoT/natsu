@@ -53,10 +53,7 @@ describe("usage statistics", () => {
     });
   });
   it("uses an explicit zero cost before an estimate and prices only complete rates", () => {
-    const rows = [
-      turn,
-      { ...turn, id: "b", metrics: { ...turn.metrics, costUsd: 0 } },
-    ];
+    const rows = [turn, { ...turn, id: "b", metrics: { ...turn.metrics, costUsd: 0 } }];
     const key = JSON.stringify(["codex", "m"]);
     expect(
       summarize(rows, new Date(86400000), "24h", {
@@ -95,12 +92,7 @@ describe("usage statistics", () => {
     expect(bucketValue(bucket, "output")).toBe(10);
     expect(bucketValue(bucket, "cost")).toBe(0.05);
     expect(bucketValue(undefined, "cache")).toBeNull();
-    const unpriced = summarize(
-      [turn],
-      new Date(86400000),
-      "24h",
-      {},
-    ).activity.get(0);
+    const unpriced = summarize([turn], new Date(86400000), "24h", {}).activity.get(0);
     expect(bucketValue(unpriced, "cost")).toBeNull();
   });
 
@@ -126,27 +118,21 @@ describe("usage statistics", () => {
     ["7d", 7],
     ["30d", 30],
     ["365d", 365],
-  ] as const)(
-    "includes today and exactly %s of calendar dates",
-    (range, count) => {
-      const end = new Date(2024, 2, 1, 15);
-      const start = rangeStart(end, range);
-      const buckets = activityBuckets(start, range);
-      expect(buckets).toHaveLength(count);
-      expect(start).toEqual(new Date(2024, 2, 2 - count));
-      expect(buckets[count - 1]).toBe(new Date(2024, 2, 1).getTime());
-      const rows = [
-        start.getTime() - 1,
-        start.getTime(),
-        end.getTime(),
-        end.getTime() + 1,
-      ].map((at) => ({ ...turn, at }));
-      expect([...summarize(rows, end, range, {}).activity.keys()]).toEqual([
-        buckets[0],
-        buckets[count - 1],
-      ]);
-    },
-  );
+  ] as const)("includes today and exactly %s of calendar dates", (range, count) => {
+    const end = new Date(2024, 2, 1, 15);
+    const start = rangeStart(end, range);
+    const buckets = activityBuckets(start, range);
+    expect(buckets).toHaveLength(count);
+    expect(start).toEqual(new Date(2024, 2, 2 - count));
+    expect(buckets[count - 1]).toBe(new Date(2024, 2, 1).getTime());
+    const rows = [start.getTime() - 1, start.getTime(), end.getTime(), end.getTime() + 1].map(
+      (at) => ({ ...turn, at }),
+    );
+    expect([...summarize(rows, end, range, {}).activity.keys()]).toEqual([
+      buckets[0],
+      buckets[count - 1],
+    ]);
+  });
 
   it("measures speed and expense per unit of output, whatever the turn size", () => {
     const day = new Date(86400000);
@@ -242,8 +228,6 @@ describe("usage statistics", () => {
     expect(log.at(0.01)).toBe(0);
     expect(log.at(1)).toBeCloseTo(1);
     expect(positiveScale(100, 500).ticks).toEqual([100, 200, 300, 400, 500]);
-    expect(positiveScale(2, 300).ticks).toEqual([
-      2, 5, 10, 20, 50, 100, 200, 500,
-    ]);
+    expect(positiveScale(2, 300).ticks).toEqual([2, 5, 10, 20, 50, 100, 200, 500]);
   });
 });

@@ -595,9 +595,7 @@ function variableName(scheme: "dark" | "light", key: string) {
 
 /** The `--wt-*` variables the stylesheet reads under `html.layout-inset`, or
  * none for the default theme. */
-export function workspaceThemeVariables(
-  id: WorkspaceThemeId,
-): Record<string, string> {
+export function workspaceThemeVariables(id: WorkspaceThemeId): Record<string, string> {
   if (id === WORKSPACE_THEME_DEFAULT) return {};
   const theme = workspaceTheme(id);
   const variables: Record<string, string> = {};
@@ -606,8 +604,7 @@ export function workspaceThemeVariables(
       variables[variableName(scheme, key)] = theme[scheme][key];
     }
     for (const key of SYNTAX_KEYS) {
-      variables[variableName(scheme, `syntax-${key}`)] =
-        theme[scheme].syntax[key];
+      variables[variableName(scheme, `syntax-${key}`)] = theme[scheme].syntax[key];
     }
   }
   return variables;
@@ -637,10 +634,7 @@ const WORKSPACE_THEME_NAME_KEYS: Record<string, MessageKey> = {
 };
 
 /** A theme's display name in the current language; the English label if unknown. */
-export function workspaceThemeLabel(
-  theme: { id: string; label: string },
-  t: TFunction,
-): string {
+export function workspaceThemeLabel(theme: { id: string; label: string }, t: TFunction): string {
   const key = WORKSPACE_THEME_NAME_KEYS[theme.id];
   return key ? t(key) : theme.label;
 }

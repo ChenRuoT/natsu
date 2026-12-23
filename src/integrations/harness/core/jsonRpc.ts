@@ -8,7 +8,10 @@ type Pending = {
 export type JsonRpcId = number | string;
 
 export class JsonRpcError extends Error {
-  constructor(message: string, readonly code?: number) {
+  constructor(
+    message: string,
+    readonly code?: number,
+  ) {
     super(message);
   }
 }
@@ -28,11 +31,7 @@ const WRITE_TIMEOUT_MS = 15_000;
 
 export type JsonRpcHandlers = {
   onNotification?: (method: string, params: unknown) => void;
-  onRequest?: (
-    id: JsonRpcId,
-    method: string,
-    params: unknown,
-  ) => void | Promise<void>;
+  onRequest?: (id: JsonRpcId, method: string, params: unknown) => void | Promise<void>;
 };
 
 export type JsonRpcClientOptions = {
@@ -70,10 +69,7 @@ export class JsonRpcClient {
     try {
       msg = JSON.parse(trimmed) as JsonRpcMessage;
     } catch {
-      console.debug(
-        `[${this.label} ${this.sessionId}] non-json`,
-        trimmed.slice(0, 200),
-      );
+      console.debug(`[${this.label} ${this.sessionId}] non-json`, trimmed.slice(0, 200));
       return;
     }
     this.handle(msg);
@@ -103,12 +99,7 @@ export class JsonRpcClient {
    * updates, tool or permission requests) pushes the deadline out, so a long
    * turn that keeps making progress is never cut off.
    */
-  async request<T>(
-    method: string,
-    params?: unknown,
-    timeoutMs = 0,
-    idle = false,
-  ): Promise<T> {
+  async request<T>(method: string, params?: unknown, timeoutMs = 0, idle = false): Promise<T> {
     if (this.closed) throw new Error("Harness process is not running");
     if (idle) this.lastActivity = Date.now();
     const id = this.nextId++;
@@ -120,9 +111,7 @@ export class JsonRpcClient {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const arm = (ms: number) => {
         timer = setTimeout(() => {
-          const remaining = idle
-            ? timeoutMs - (Date.now() - this.lastActivity)
-            : 0;
+          const remaining = idle ? timeoutMs - (Date.now() - this.lastActivity) : 0;
           if (remaining > 0) {
             arm(remaining);
             return;
@@ -158,9 +147,7 @@ export class JsonRpcClient {
       const pending = this.pending.get(key);
       if (pending) {
         this.pending.delete(key);
-        pending.reject(
-          error instanceof Error ? error : new Error(String(error)),
-        );
+        pending.reject(error instanceof Error ? error : new Error(String(error)));
       }
     }
     return response;
@@ -204,10 +191,7 @@ export class JsonRpcClient {
       await Promise.race([
         writeChild(this.sessionId, line),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error("harness write timed out")),
-            WRITE_TIMEOUT_MS,
-          );
+          timer = setTimeout(() => reject(new Error("harness write timed out")), WRITE_TIMEOUT_MS);
         }),
       ]);
     } finally {

@@ -81,8 +81,7 @@ function setup() {
 
 it("detects plain HTTP(S) URLs and opens them through the addon callback", async () => {
   const { host, root } = setup();
-  const { Terminal } =
-    await vi.importActual<typeof import("@xterm/xterm")>("@xterm/xterm");
+  const { Terminal } = await vi.importActual<typeof import("@xterm/xterm")>("@xterm/xterm");
   const terminal = new Terminal({ cols: 200, rows: 1 });
   const registerLinkProvider = vi.spyOn(terminal, "registerLinkProvider");
   let addon: WebLinksAddon | undefined;
@@ -99,11 +98,7 @@ it("detects plain HTTP(S) URLs and opens them through the addon callback", async
     expect(xterm.loadAddon).toHaveBeenCalledTimes(1);
     addon = xterm.loadAddon.mock.calls[0][0] as WebLinksAddon;
     addon.activate(terminal);
-    const urls = [
-      "http://example.com",
-      "https://example.com/path",
-      "HTTPS://example.com",
-    ];
+    const urls = ["http://example.com", "https://example.com/path", "HTTPS://example.com"];
     const blocked = [
       "file:///tmp/test",
       "javascript:alert(1)",
@@ -152,11 +147,7 @@ it("opens only HTTP(S) URLs dispatched by the OSC 8 link handler", async () => {
     });
     const handler = xterm.options[0].linkHandler!;
     const linkRange = { start: { x: 1, y: 1 }, end: { x: 1, y: 1 } };
-    const urls = [
-      "http://example.com",
-      "https://example.com/path",
-      "HTTPS://example.com",
-    ];
+    const urls = ["http://example.com", "https://example.com/path", "HTTPS://example.com"];
     for (const uri of urls) {
       handler.activate(new MouseEvent("click"), uri, linkRange);
     }
@@ -271,9 +262,7 @@ it("does not hold a different terminal behind another one's teardown", async () 
   pty.spawnPty.mockImplementationOnce(() => new Promise<void>(() => {}));
   try {
     await act(async () => {
-      root.render(
-        createElement(TerminalView, { id: "first", cwd: "/tmp", active: true }),
-      );
+      root.render(createElement(TerminalView, { id: "first", cwd: "/tmp", active: true }));
     });
     await act(async () => {
       root.render(
@@ -285,13 +274,7 @@ it("does not hold a different terminal behind another one's teardown", async () 
       );
     });
     expect(pty.spawnPty).toHaveBeenCalledTimes(2);
-    expect(pty.spawnPty).toHaveBeenLastCalledWith(
-      "second",
-      "/tmp",
-      80,
-      24,
-      undefined,
-    );
+    expect(pty.spawnPty).toHaveBeenLastCalledWith("second", "/tmp", 80, 24, undefined);
   } finally {
     await act(async () => {
       root.unmount();
@@ -313,13 +296,7 @@ it("starts the shell the tab asked for", async () => {
         }),
       );
     });
-    expect(pty.spawnPty).toHaveBeenLastCalledWith(
-      "shelled",
-      "C:/repo",
-      80,
-      24,
-      "pwsh",
-    );
+    expect(pty.spawnPty).toHaveBeenLastCalledWith("shelled", "C:/repo", 80, 24, "pwsh");
   } finally {
     await act(async () => {
       root.unmount();
@@ -334,9 +311,7 @@ it("uses the terminal-specific font stack", async () => {
   document.documentElement.style.setProperty("--font-terminal", stack);
   try {
     await act(async () => {
-      root.render(
-        createElement(TerminalView, { id: "font", cwd: "/tmp", active: true }),
-      );
+      root.render(createElement(TerminalView, { id: "font", cwd: "/tmp", active: true }));
     });
     expect(xterm.options[0]?.fontFamily).toBe(stack);
   } finally {

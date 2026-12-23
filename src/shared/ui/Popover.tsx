@@ -27,11 +27,7 @@ import {
  * coordinates, or a bare point for context menus.
  */
 export type PopoverAnchor =
-  | HTMLElement
-  | { current: HTMLElement | null }
-  | DOMRect
-  | { x: number; y: number }
-  | null;
+  HTMLElement | { current: HTMLElement | null } | DOMRect | { x: number; y: number } | null;
 
 export type PopoverDismissReason = "outside" | "escape";
 
@@ -72,9 +68,7 @@ export const InDialog = createContext(false);
 function dialogLayer(layer: number | undefined, inDialog: boolean): number {
   if (!inDialog) return layer ?? LAYER.popover;
   if (layer != null && layer >= LAYER.dialog) return layer;
-  return (
-    LAYER.dialogPopover + Math.max(0, (layer ?? LAYER.popover) - LAYER.popover)
-  );
+  return LAYER.dialogPopover + Math.max(0, (layer ?? LAYER.popover) - LAYER.popover);
 }
 
 const FRAME = "isolate overflow-hidden border border-content/10 shadow-xl";
@@ -148,11 +142,7 @@ function samePosition(a: PopoverPosition | null, b: PopoverPosition): boolean {
  */
 export function Popover(props: Props) {
   const host = useContext(NativePopupHost);
-  return host ? (
-    <NativePopover {...props} host={host} />
-  ) : (
-    <WebPopover {...props} />
-  );
+  return host ? <NativePopover {...props} host={host} /> : <WebPopover {...props} />;
 }
 
 function NativePopover({
@@ -272,10 +262,7 @@ function WebPopover({
     // small forever. Its content's height is what it actually wants.
     const sideways = side === "left" || side === "right";
     const wanted = sideways
-      ? Math.min(
-          (surface.current?.scrollHeight ?? 0) + (bare ? 0 : 2),
-          window.innerHeight,
-        )
+      ? Math.min((surface.current?.scrollHeight ?? 0) + (bare ? 0 : 2), window.innerHeight)
       : 0;
     const next = placePopover(
       rect,
@@ -315,8 +302,7 @@ function WebPopover({
       if (!target) return;
       if (frame.current?.contains(target)) return;
       if (anchorElement(anchorRef.current)?.contains(target)) return;
-      const el =
-        target instanceof Element ? target : (target.parentElement ?? null);
+      const el = target instanceof Element ? target : (target.parentElement ?? null);
       if (ignore && el?.closest(ignore)) return;
       dismissRef.current?.("outside");
     };
@@ -350,9 +336,7 @@ function WebPopover({
         left: 0,
         top: 0,
         width,
-        ...(constrainHeight
-          ? { maxHeight: maxHeight ?? "calc(100vh - 16px)" }
-          : {}),
+        ...(constrainHeight ? { maxHeight: maxHeight ?? "calc(100vh - 16px)" } : {}),
         visibility: "hidden",
       };
 

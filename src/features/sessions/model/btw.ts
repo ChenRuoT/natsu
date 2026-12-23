@@ -2,13 +2,7 @@ import { applyHarnessEvent } from "../../../integrations/harness/core/apply";
 import type { HarnessEvent } from "../../../integrations/harness/core/types";
 import { displayPath } from "../../../shared/lib/paths";
 import { t as tNow, type MessageKey } from "../../../shared/i18n/i18n";
-import type {
-  Attachment,
-  Block,
-  BtwMessage,
-  BtwThread,
-  HarnessId,
-} from "./session";
+import type { Attachment, Block, BtwMessage, BtwThread, HarnessId } from "./session";
 import { newSession } from "./session";
 import type { BuiltinSkill } from "../../skills/model/skills";
 import { harnessForTurn } from "./secondOpinion";
@@ -30,9 +24,7 @@ export const BTW_HARNESSES: readonly HarnessId[] = [
   "devin",
 ];
 
-export function supportsBtwHarness(
-  harness: HarnessId | undefined,
-): harness is HarnessId {
+export function supportsBtwHarness(harness: HarnessId | undefined): harness is HarnessId {
   return harness != null && BTW_HARNESSES.includes(harness);
 }
 
@@ -47,10 +39,7 @@ export type BtwSessionThread = {
 };
 
 /** Every side thread in a session, oldest first. */
-export function sessionBtwThreads(
-  blocks: Block[],
-  managed = false,
-): BtwSessionThread[] {
+export function sessionBtwThreads(blocks: Block[], managed = false): BtwSessionThread[] {
   if (!sessionHasBtwThreads(blocks)) return [];
   const entries: BtwSessionThread[] = [];
   for (const turn of groupTurns(blocks, managed)) {
@@ -80,9 +69,7 @@ export function btwTurnHarness(
   turn: Block[],
   sessionHarness: HarnessId,
 ): HarnessId | undefined {
-  const userBlock = turn.find(
-    (block) => block.role === "user" && block.turnModel?.harness,
-  );
+  const userBlock = turn.find((block) => block.role === "user" && block.turnModel?.harness);
   if (userBlock?.turnModel?.harness) {
     const recorded = userBlock.turnModel.harness;
     return supportsBtwHarness(recorded) ? recorded : undefined;
@@ -92,9 +79,7 @@ export function btwTurnHarness(
   if (supportsBtwHarness(attributed)) return attributed;
 
   const turnStartId = turn[0]?.id;
-  const turnStartIndex = turnStartId
-    ? blocks.findIndex((block) => block.id === turnStartId)
-    : -1;
+  const turnStartIndex = turnStartId ? blocks.findIndex((block) => block.id === turnStartId) : -1;
   if (turnStartIndex < 0) return undefined;
 
   for (let index = turnStartIndex - 1; index >= 0; index -= 1) {
@@ -132,10 +117,7 @@ export function btwSurfaceHarness(
   sessionHarness: HarnessId,
   threads?: BtwThread[],
 ): HarnessId | undefined {
-  return resolveBtwHarness(
-    btwTurnHarness(blocks, turn, sessionHarness),
-    threads,
-  );
+  return resolveBtwHarness(btwTurnHarness(blocks, turn, sessionHarness), threads);
 }
 
 /** Completed turn that should receive a composer `/btw` open request. */
@@ -256,12 +238,9 @@ function toolSummary(block: Block, cwd?: string): string[] {
     if (detail) lines.push(`Detail: ${detail}`);
   }
   if (!preview) return lines;
-  const path = preview.path
-    ? displayPath(preview.path, cwd)
-    : preview.fileName?.trim();
+  const path = preview.path ? displayPath(preview.path, cwd) : preview.fileName?.trim();
   if (path) lines.push(`File: ${path}`);
-  if (preview.query?.trim())
-    lines.push(`Query: ${normalizeText(preview.query)}`);
+  if (preview.query?.trim()) lines.push(`Query: ${normalizeText(preview.query)}`);
   if (preview.startLine != null) lines.push(`Start line: ${preview.startLine}`);
   if (preview.additions != null) lines.push(`Additions: ${preview.additions}`);
   if (preview.deletions != null) lines.push(`Deletions: ${preview.deletions}`);
@@ -271,10 +250,7 @@ function toolSummary(block: Block, cwd?: string): string[] {
   if (preview.lines?.length) {
     lines.push(
       `Lines:\n${preview.lines
-        .map(
-          (line) =>
-            `${line.number != null ? `${line.number}: ` : ""}${line.kind}: ${line.text}`,
-        )
+        .map((line) => `${line.number != null ? `${line.number}: ` : ""}${line.kind}: ${line.text}`)
         .join("\n")}`,
     );
   }
@@ -282,10 +258,7 @@ function toolSummary(block: Block, cwd?: string): string[] {
 }
 
 /** Blocks visible enough to quote into an isolated side question. */
-export function btwVisibleBlocks(
-  blocks: Block[],
-  sourceEndBlockId: string,
-): Block[] {
+export function btwVisibleBlocks(blocks: Block[], sourceEndBlockId: string): Block[] {
   const end = blocks.findIndex((block) => block.id === sourceEndBlockId);
   if (end < 0) return [];
   return blocks.slice(0, end + 1).filter((block) => {
@@ -300,18 +273,14 @@ export function serializeBtwBlock(block: Block, cwd?: string): string {
   const attachments = attachmentSummary(block.attachments);
   const body = normalizeText(block.text);
   if (block.role === "tool") {
-    return [...toolSummary(block, cwd), ...attachments]
-      .filter(Boolean)
-      .join("\n");
+    return [...toolSummary(block, cwd), ...attachments].filter(Boolean).join("\n");
   }
   if (block.role === "image") {
     const caption = [block.image?.name, block.image?.alt]
       .map((value) => (typeof value === "string" ? value.trim() : ""))
       .filter(Boolean)
       .join(" — ");
-    return [`Image: ${caption || body}`, ...attachments]
-      .filter(Boolean)
-      .join("\n");
+    return [`Image: ${caption || body}`, ...attachments].filter(Boolean).join("\n");
   }
   const label =
     block.role === "user"
@@ -362,11 +331,7 @@ export function buildBtwPrompt(input: {
   thread: BtwThread;
   cwd?: string;
 }): string {
-  const snapshot = serializeBtwSnapshot(
-    input.blocks,
-    input.thread.sourceEndBlockId,
-    input.cwd,
-  );
+  const snapshot = serializeBtwSnapshot(input.blocks, input.thread.sourceEndBlockId, input.cwd);
   const messages = input.thread.messages
     .map((message) => {
       const text = normalizeText(message.text);
@@ -409,20 +374,8 @@ export function sealBtwResponseBlocks(
   userMessageId: string,
 ): Block[] {
   let next = blocks;
-  next = applyBtwHarnessEvent(
-    next,
-    { type: "message.completed" },
-    harness,
-    model,
-    userMessageId,
-  );
-  next = applyBtwHarnessEvent(
-    next,
-    { type: "reasoning.completed" },
-    harness,
-    model,
-    userMessageId,
-  );
+  next = applyBtwHarnessEvent(next, { type: "message.completed" }, harness, model, userMessageId);
+  next = applyBtwHarnessEvent(next, { type: "reasoning.completed" }, harness, model, userMessageId);
   return next;
 }
 
@@ -442,15 +395,12 @@ export function btwThreadBlocks(input: {
 }): Block[] {
   const { messages, running, harness, model } = input;
   const turnModel =
-    harness && model
-      ? { harness, id: model, name: resolveModel(harness, model).name }
-      : undefined;
+    harness && model ? { harness, id: model, name: resolveModel(harness, model).name } : undefined;
   const blocks: Block[] = [];
   messages.forEach((message, index) => {
     if (message.role === "assistant") {
       if (message.blocks?.length) blocks.push(...message.blocks);
-      else
-        blocks.push({ id: message.id, role: "assistant", text: message.text });
+      else blocks.push({ id: message.id, role: "assistant", text: message.text });
       return;
     }
     const answer = messages[index + 1];
@@ -466,9 +416,7 @@ export function btwThreadBlocks(input: {
       role: "user",
       text: message.text,
       startedAt: message.createdAt,
-      ...(endedAt != null
-        ? { durationMs: Math.max(0, endedAt - message.createdAt) }
-        : {}),
+      ...(endedAt != null ? { durationMs: Math.max(0, endedAt - message.createdAt) } : {}),
       ...(turnModel ? { turnModel } : {}),
     });
     if (last && running) blocks.push(...(input.pendingBlocks ?? []));

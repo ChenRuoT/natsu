@@ -93,9 +93,7 @@ export function UsageLimitNotice({
       </div>
       {variant === "mono" ? (
         <div className="pl-5.5">
-          <p className="mt-1 leading-relaxed">
-            {t("sessions.usageLimitNotice.savedHint")}
-          </p>
+          <p className="mt-1 leading-relaxed">{t("sessions.usageLimitNotice.savedHint")}</p>
           {limit.resetsAt != null ? (
             <p className="mt-1 text-content/45">
               {waiting

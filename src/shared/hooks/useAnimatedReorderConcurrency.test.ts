@@ -10,10 +10,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  document.documentElement.style.setProperty(
-    "--motion-reorder-duration",
-    "160ms",
-  );
+  document.documentElement.style.setProperty("--motion-reorder-duration", "160ms");
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -51,12 +48,10 @@ describe("reordering during an uncommitted render", () => {
       const pendingRender = vi.fn();
       const suspended = new Promise<never>(() => {});
 
+      // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
       function List({ pending }: { pending: boolean }) {
         const ids = pending ? ["a", "b", "c", "pending"] : ["a", "b", "c"];
-        const reorder = useAnimatedReorder(
-          ids,
-          pending ? pendingOnReorder : onReorder,
-        );
+        const reorder = useAnimatedReorder(ids, pending ? pendingOnReorder : onReorder);
         if (pending) {
           pendingRender();
           throw suspended;
@@ -68,17 +63,16 @@ describe("reordering during an uncommitted render", () => {
             createElement(
               "button",
               {
+                type: "button",
                 key: id,
                 ref: (node: HTMLButtonElement | null) => {
                   if (node) {
-                    node.getBoundingClientRect = () =>
-                      new DOMRect(index * 100, 0, 100, 32);
+                    node.getBoundingClientRect = () => new DOMRect(index * 100, 0, 100, 32);
                     const captured = new Set<number>();
                     node.setPointerCapture = (pointerId) => {
                       captured.add(pointerId);
                     };
-                    node.hasPointerCapture = (pointerId) =>
-                      captured.has(pointerId);
+                    node.hasPointerCapture = (pointerId) => captured.has(pointerId);
                     node.releasePointerCapture = (pointerId) => {
                       captured.delete(pointerId);
                     };
@@ -95,11 +89,7 @@ describe("reordering during an uncommitted render", () => {
 
       const render = (pending: boolean) =>
         root.render(
-          createElement(
-            Suspense,
-            { fallback: "Loading" },
-            createElement(List, { pending }),
-          ),
+          createElement(Suspense, { fallback: "Loading" }, createElement(List, { pending })),
         );
       const drag = () => {
         pointer(container.querySelector("button")!, "pointerdown", 50);

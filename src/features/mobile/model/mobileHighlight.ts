@@ -250,9 +250,10 @@ export async function highlightDiffForMobile<T extends DiffLineShape>(
       line.kind === "hunk"
         ? undefined
         : fromBefore
-          ? before?.lines[(line.oldNumber ?? 0) - 1]?.map(
-              ([text, color]): [string, number] => [text, remap[color] ?? 0],
-            )
+          ? before?.lines[(line.oldNumber ?? 0) - 1]?.map(([text, color]): [string, number] => [
+              text,
+              remap[color] ?? 0,
+            ])
           : after?.lines[(line.newNumber ?? 0) - 1];
     // Only colours that spell out the line exactly; anything else stays plain.
     return runs && runs.map(([text]) => text).join("") === line.text ? { ...line, runs } : line;

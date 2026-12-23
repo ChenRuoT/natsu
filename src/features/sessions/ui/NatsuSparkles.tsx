@@ -34,13 +34,7 @@ function makeSparkles(): Sparkle[] {
 }
 
 /** A one-shot burst of rising sparkles inside a freshly sent /operator bubble. */
-export function NatsuSparkles({
-  blockId,
-  startedAt,
-}: {
-  blockId: string;
-  startedAt?: number;
-}) {
+export function NatsuSparkles({ blockId, startedAt }: { blockId: string; startedAt?: number }) {
   const active = useTurnCelebration(blockId, startedAt, CELEBRATE_MS);
   const [sparkles] = useState(makeSparkles);
 
@@ -49,6 +43,7 @@ export function NatsuSparkles({
     <span aria-hidden className="natsu-sparkles">
       {sparkles.map((sparkle, index) => (
         <span
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           key={index}
           className="natsu-sparkle"
           style={
@@ -63,7 +58,7 @@ export function NatsuSparkles({
           }
         >
           {sparkle.star ? (
-            <svg viewBox="0 0 24 24" className="natsu-sparkle-glyph">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="natsu-sparkle-glyph">
               <path d={STAR_PATH} fill="currentColor" />
             </svg>
           ) : (

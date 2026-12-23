@@ -12,10 +12,7 @@ import {
 } from "../../features/sessions/model/sessionFolders";
 import { useProjectDiffStats } from "../../features/source-control/hooks/useProjectDiffStats";
 import { copyText } from "../../platform/tauri/clipboard";
-import {
-  createMono,
-  saveMonoSessionId,
-} from "../../features/monos/model/mono";
+import { createMono, saveMonoSessionId } from "../../features/monos/model/mono";
 
 // Keep native services out of these menu/input interaction tests.
 vi.mock("../../features/source-control/hooks/useProjectDiffStats", () => ({
@@ -65,10 +62,7 @@ function pressKey(target: HTMLElement, key: string) {
 
 function typeTitle(input: HTMLInputElement, title: string) {
   // Use the native setter so React sees a user change, not its own value write.
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
-    "value",
-  )!.set!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   act(() => {
     setter.call(input, title);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -77,13 +71,11 @@ function typeTitle(input: HTMLInputElement, title: string) {
 
 function startRename() {
   act(() => {
-    card().dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-    );
+    card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   });
-  const rename = Array.from(
-    document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-  ).find((item) => item.textContent?.startsWith("Rename"))!;
+  const rename = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+    (item) => item.textContent?.startsWith("Rename"),
+  )!;
   expect(rename.disabled).toBe(false);
   act(() => rename.click());
   return renameInput();
@@ -154,15 +146,13 @@ afterEach(() => {
 
 describe("project swipe navigation", () => {
   it("starts a short swipe transition immediately while the destination is loading", () => {
-    const animate = vi
-      .spyOn(HTMLElement.prototype, "animate")
-      .mockImplementation(
-        () =>
-          ({
-            cancel: vi.fn(),
-            finished: new Promise(() => {}),
-          }) as unknown as Animation,
-      );
+    const animate = vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(
+      () =>
+        ({
+          cancel: vi.fn(),
+          finished: new Promise(() => {}),
+        }) as unknown as Animation,
+    );
     const paths = ["/workspace/project", "/workspace/other"];
     saveProjectRailOrder(paths);
     props = {
@@ -189,43 +179,42 @@ describe("project swipe navigation", () => {
     expect(animate).toHaveBeenCalled();
     expect(
       animate.mock.calls.some(
-        ([, options]) =>
-          typeof options === "object" && options?.duration === 180,
+        ([, options]) => typeof options === "object" && options?.duration === 180,
       ),
     ).toBe(true);
   });
 
-  it.each([true, false])(
-    "enables swiping only in the inset sidebar (inset=%s)",
-    (inset) => {
-      const paths = ["/workspace/project", "/workspace/other", "/workspace/last"];
-      saveProjectRailOrder(paths);
-      props = {
-        ...props,
-        inset,
-        recents: paths.map((path) => ({ path, openedAt: 1 })),
-        onSelectProject: vi.fn((cwd: string) => {
-          props = { ...props, cwd };
-          render();
-        }),
-      };
-      act(render);
-      const swipe = () => act(() => {
-        container.querySelector("aside")!.dispatchEvent(new WheelEvent("wheel", {
-          deltaX: 80,
-          bubbles: true,
-          cancelable: true,
-        }));
+  it.each([true, false])("enables swiping only in the inset sidebar (inset=%s)", (inset) => {
+    const paths = ["/workspace/project", "/workspace/other", "/workspace/last"];
+    saveProjectRailOrder(paths);
+    props = {
+      ...props,
+      inset,
+      recents: paths.map((path) => ({ path, openedAt: 1 })),
+      onSelectProject: vi.fn((cwd: string) => {
+        props = { ...props, cwd };
+        render();
+      }),
+    };
+    act(render);
+    const swipe = () =>
+      act(() => {
+        container.querySelector("aside")!.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaX: 80,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
       });
-      swipe();
-      swipe();
-      if (inset) {
-        expect(props.onSelectProject).toHaveBeenCalledExactlyOnceWith(paths[1]);
-      } else {
-        expect(props.onSelectProject).not.toHaveBeenCalled();
-      }
-    },
-  );
+    swipe();
+    swipe();
+    if (inset) {
+      expect(props.onSelectProject).toHaveBeenCalledExactlyOnceWith(paths[1]);
+    } else {
+      expect(props.onSelectProject).not.toHaveBeenCalled();
+    }
+  });
 });
 
 describe("inset session previews", () => {
@@ -269,20 +258,16 @@ describe("inset session previews", () => {
     expect(preview()?.textContent).toContain("Review hover previews");
     expect(preview()?.textContent).toContain("Sonnet 4.6");
     expect(preview()?.textContent).toContain("Working...");
-    expect(preview()?.textContent).toContain(
-      "/workspace/worktrees/session-preview",
-    );
+    expect(preview()?.textContent).toContain("/workspace/worktrees/session-preview");
     expect(preview()?.textContent).toContain("feature/session-preview");
     expect(preview()?.querySelector("dl")?.textContent).not.toMatch(
       /Model|Mode|Repository|Updated/,
     );
     expect(preview()?.textContent).toContain("+42");
     expect(preview()?.textContent).toContain("−7");
-    expect(
-      card()
-        .querySelector("[data-session-select]")
-        ?.getAttribute("aria-describedby"),
-    ).toBe(preview()?.id);
+    expect(card().querySelector("[data-session-select]")?.getAttribute("aria-describedby")).toBe(
+      preview()?.id,
+    );
   });
 
   it("stays open while the pointer crosses into the preview", () => {
@@ -322,9 +307,7 @@ describe("inset session previews", () => {
     });
     act(() => render());
     hover();
-    hover(
-      container.querySelector<HTMLElement>('[data-session-card="session-2"]')!,
-    );
+    hover(container.querySelector<HTMLElement>('[data-session-card="session-2"]')!);
     expect(document.querySelectorAll("[data-session-preview]")).toHaveLength(1);
     expect(preview()?.dataset.sessionPreview).toBe("session-2");
   });
@@ -335,15 +318,11 @@ describe("inset session previews", () => {
     expect(preview()).not.toBeNull();
     act(() => {
       if (action === "escape") {
-        window.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        );
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       } else if (action === "scroll") {
         card().parentElement!.dispatchEvent(new Event("scroll"));
       } else {
-        card().dispatchEvent(
-          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-        );
+        card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
       }
     });
     expect(preview()).toBeNull();
@@ -479,10 +458,9 @@ describe("worktree explorer visibility", () => {
     act(() => render());
     props = { ...props, gitCwd: "/worktrees/second" };
     act(() => render());
-    expect(
-      container.querySelector<HTMLElement>("[data-explorer-cwd]")!.dataset
-        .explorerCwd,
-    ).toBe("/worktrees/second");
+    expect(container.querySelector<HTMLElement>("[data-explorer-cwd]")!.dataset.explorerCwd).toBe(
+      "/worktrees/second",
+    );
   });
 });
 
@@ -514,17 +492,21 @@ describe.each([false, true])("Mono rail selection (compact: %s)", (compact) => {
       },
     };
     await act(async () => render());
-    const monoSelected = () => compact
-      ? container.querySelector('[aria-label^="Switch project"]')!
-          .getAttribute("aria-label")!.includes("current mono")
-      : !!container.querySelector('[data-mono-rail] [aria-current="true"]');
+    const monoSelected = () =>
+      compact
+        ? container
+            .querySelector('[aria-label^="Switch project"]')!
+            .getAttribute("aria-label")!
+            .includes("current mono")
+        : !!container.querySelector('[data-mono-rail] [aria-current="true"]');
     expect(monoSelected()).toBe(true);
 
     await act(async () =>
       container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!.click(),
     );
-    expect(container.querySelector(`button[aria-label^="${label}"]`)!.classList)
-      .toContain("bg-selection");
+    expect(container.querySelector(`button[aria-label^="${label}"]`)!.classList).toContain(
+      "bg-selection",
+    );
     expect(monoSelected()).toBe(false);
     expect(container.querySelector('[data-mono-rail] [data-selected="true"]')).toBeNull();
     expect(props.monos?.activeId).toBe(mono.id);
@@ -536,30 +518,26 @@ describe.each([false, true])("Mono rail selection (compact: %s)", (compact) => {
   });
 });
 
-it.each([
-  "inboxActive",
-  "notesActive",
-  "automationsActive",
-  "searchActive",
-] as const)("does not show the covered inset session selected while %s", async (active) => {
-  const selected = () =>
-    container
-      .querySelector('[data-session-select="session-1"]')
-      ?.getAttribute("aria-current");
-  // The inset sidebar keeps the session list beside these views.
-  props = { ...props, inset: true };
-  await act(async () => render());
-  expect(selected()).toBe("true");
+it.each(["inboxActive", "notesActive", "automationsActive", "searchActive"] as const)(
+  "does not show the covered inset session selected while %s",
+  async (active) => {
+    const selected = () =>
+      container.querySelector('[data-session-select="session-1"]')?.getAttribute("aria-current");
+    // The inset sidebar keeps the session list beside these views.
+    props = { ...props, inset: true };
+    await act(async () => render());
+    expect(selected()).toBe("true");
 
-  props = { ...props, [active]: true };
-  await act(async () => render());
-  expect(selected() ?? undefined).toBeUndefined();
-  expect(container.querySelector('[data-session-select="session-1"]')).not.toBeNull();
+    props = { ...props, [active]: true };
+    await act(async () => render());
+    expect(selected() ?? undefined).toBeUndefined();
+    expect(container.querySelector('[data-session-select="session-1"]')).not.toBeNull();
 
-  props = { ...props, [active]: false };
-  await act(async () => render());
-  expect(selected()).toBe("true");
-});
+    props = { ...props, [active]: false };
+    await act(async () => render());
+    expect(selected()).toBe("true");
+  },
+);
 
 describe("sidebar session multiselection", () => {
   it.each(["ctrlKey", "metaKey"] as const)(
@@ -573,48 +551,39 @@ describe("sidebar session multiselection", () => {
       props.onPinSession = vi.fn();
       act(() => render());
       act(() =>
-        container
-          .querySelector('[data-session-card="session-3"]')!
-          .dispatchEvent(
-            new MouseEvent("click", {
-              bubbles: true,
-              [modifier]: true,
-            }),
-          ),
+        container.querySelector('[data-session-card="session-3"]')!.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            [modifier]: true,
+          }),
+        ),
       );
       act(() =>
-        container
-          .querySelector('[data-session-card="session-2"]')!
-          .dispatchEvent(
-            new MouseEvent("contextmenu", {
-              bubbles: true,
-              cancelable: true,
-            }),
-          ),
+        container.querySelector('[data-session-card="session-2"]')!.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
       );
       const pin = Array.from(
         document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
       ).find((item) => item.textContent === "Pin")!;
       act(() => pin.click());
       expect(props.onPinSession).toHaveBeenCalledWith("session-2", true);
-      expect(
-        container.querySelectorAll('[data-session-selected="true"]'),
-      ).toHaveLength(0);
+      expect(container.querySelectorAll('[data-session-selected="true"]')).toHaveLength(0);
 
       act(() =>
-        container
-          .querySelector('[data-session-card="session-4"]')!
-          .dispatchEvent(
-            new MouseEvent("click", {
-              bubbles: true,
-              shiftKey: true,
-            }),
-          ),
+        container.querySelector('[data-session-card="session-4"]')!.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            shiftKey: true,
+          }),
+        ),
       );
       expect(
-        Array.from(
-          container.querySelectorAll('[data-session-selected="true"]'),
-          (el) => el.getAttribute("data-session-card"),
+        Array.from(container.querySelectorAll('[data-session-selected="true"]'), (el) =>
+          el.getAttribute("data-session-card"),
         ),
       ).toEqual(["session-1", "session-2", "session-3", "session-4"]);
       expect(props.onSelectSession).not.toHaveBeenCalled();
@@ -629,11 +598,7 @@ describe("sidebar session multiselection", () => {
     }));
     props.activeSessionId = "session-80";
     act(() => render());
-    act(() =>
-      container
-        .querySelector<HTMLElement>('[data-session-card="session-40"]')!
-        .click(),
-    );
+    act(() => container.querySelector<HTMLElement>('[data-session-card="session-40"]')!.click());
 
     // Switching panes does not discard the last plain-click anchor.
     props.activeSessionId = "session-1";
@@ -643,9 +608,7 @@ describe("sidebar session multiselection", () => {
     )!;
     // All sessions still match, but the list returns to its first page.
     typeTitle(search, "Original conversation");
-    expect(
-      container.querySelector('[data-session-card="session-40"]'),
-    ).toBeNull();
+    expect(container.querySelector('[data-session-card="session-40"]')).toBeNull();
     expect(container.querySelectorAll("[data-session-card]")).toHaveLength(32);
 
     act(() =>
@@ -657,9 +620,8 @@ describe("sidebar session multiselection", () => {
       ),
     );
     expect(
-      Array.from(
-        container.querySelectorAll('[data-session-selected="true"]'),
-        (el) => el.getAttribute("data-session-card"),
+      Array.from(container.querySelectorAll('[data-session-selected="true"]'), (el) =>
+        el.getAttribute("data-session-card"),
       ),
     ).toEqual(["session-1", "session-2", "session-3"]);
     expect(props.onSelectSession).toHaveBeenCalledTimes(1);
@@ -675,9 +637,7 @@ describe("sidebar session multiselection", () => {
         updatedAt: 100 - n,
       }));
       act(() => render());
-      const thirdCard = container.querySelector<HTMLElement>(
-        '[data-session-card="session-3"]',
-      )!;
+      const thirdCard = container.querySelector<HTMLElement>('[data-session-card="session-3"]')!;
       for (let click = 0; click < 2; click++) {
         act(() =>
           thirdCard.dispatchEvent(
@@ -687,24 +647,21 @@ describe("sidebar session multiselection", () => {
             }),
           ),
         );
-        expect(
-          container.querySelectorAll('[data-session-selected="true"]'),
-        ).toHaveLength(click === 0 ? 1 : 0);
+        expect(container.querySelectorAll('[data-session-selected="true"]')).toHaveLength(
+          click === 0 ? 1 : 0,
+        );
       }
       act(() =>
-        container
-          .querySelector('[data-session-card="session-4"]')!
-          .dispatchEvent(
-            new MouseEvent("click", {
-              bubbles: true,
-              shiftKey: true,
-            }),
-          ),
+        container.querySelector('[data-session-card="session-4"]')!.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            shiftKey: true,
+          }),
+        ),
       );
       expect(
-        Array.from(
-          container.querySelectorAll('[data-session-selected="true"]'),
-          (el) => el.getAttribute("data-session-card"),
+        Array.from(container.querySelectorAll('[data-session-selected="true"]'), (el) =>
+          el.getAttribute("data-session-card"),
         ),
       ).toEqual(["session-1", "session-2", "session-3", "session-4"]);
       expect(props.onSelectSession).not.toHaveBeenCalled();
@@ -719,12 +676,8 @@ describe("sidebar session multiselection", () => {
     }));
     props.onDeleteSession = vi.fn();
     act(() => render());
-    const firstTitle = card().querySelector<HTMLElement>(
-      "[data-session-select]",
-    )!;
-    const secondTitle = container.querySelector<HTMLElement>(
-      '[data-session-select="session-2"]',
-    )!;
+    const firstTitle = card().querySelector<HTMLElement>("[data-session-select]")!;
+    const secondTitle = container.querySelector<HTMLElement>('[data-session-select="session-2"]')!;
     act(() => firstTitle.focus());
     act(() => {
       secondTitle.dispatchEvent(
@@ -743,11 +696,9 @@ describe("sidebar session multiselection", () => {
       );
     });
     expect(card().getAttribute("data-session-selected")).toBeNull();
-    expect(
-      secondTitle
-        .closest("[data-session-card]")!
-        .getAttribute("data-session-selected"),
-    ).toBe("true");
+    expect(secondTitle.closest("[data-session-card]")!.getAttribute("data-session-selected")).toBe(
+      "true",
+    );
     expect(props.onSelectSession).not.toHaveBeenCalled();
     pressKey(document.activeElement as HTMLElement, "Delete");
     expect(props.onDeleteSession).not.toHaveBeenCalled();
@@ -798,14 +749,11 @@ describe("sidebar session multiselection", () => {
     act(() =>
       container
         .querySelector('[data-session-card="session-3"]')!
-        .dispatchEvent(
-          new MouseEvent("click", { bubbles: true, shiftKey: true }),
-        ),
+        .dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })),
     );
     expect(
-      Array.from(
-        container.querySelectorAll('[data-session-selected="true"]'),
-        (el) => el.getAttribute("data-session-card"),
+      Array.from(container.querySelectorAll('[data-session-selected="true"]'), (el) =>
+        el.getAttribute("data-session-card"),
       ),
     ).toEqual(["session-1", "session-2", "session-3"]);
     expect(props.onSelectSession).toHaveBeenCalledTimes(1);
@@ -822,28 +770,19 @@ describe("sidebar session multiselection", () => {
       act(() =>
         container
           .querySelector(`[data-session-card="${id}"]`)!
-          .dispatchEvent(
-            new MouseEvent("click", { bubbles: true, ctrlKey: true }),
-          ),
+          .dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })),
       );
     }
     expect(props.onSelectSession).not.toHaveBeenCalled();
-    expect(
-      container.querySelectorAll('[data-session-selected="true"]'),
-    ).toHaveLength(2);
+    expect(container.querySelectorAll('[data-session-selected="true"]')).toHaveLength(2);
     act(() =>
-      card().dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-      ),
+      card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
     );
     const newFolder = Array.from(
       document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
     ).find((item) => item.textContent === "New folder")!;
     act(() => newFolder.click());
-    expect(loadSessionFolders(props.cwd)[0].sessionIds).toEqual([
-      "session-1",
-      "session-3",
-    ]);
+    expect(loadSessionFolders(props.cwd)[0].sessionIds).toEqual(["session-1", "session-3"]);
   });
 });
 
@@ -852,18 +791,14 @@ describe("sidebar session IDs", () => {
     act(() => {
       container
         .querySelector(`[data-session-card="${sessionId}"]`)!
-        .dispatchEvent(
-          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-        );
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     const trigger = Array.from(
       document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
     ).find((item) => item.textContent === "Copy session ID")!;
     expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
     act(() => trigger.click());
-    return document.querySelector<HTMLElement>(
-      '[role="menu"][aria-label="Copy session ID"]',
-    )!;
+    return document.querySelector<HTMLElement>('[role="menu"][aria-label="Copy session ID"]')!;
   }
 
   it("copies either ID from the right-clicked session", async () => {
@@ -947,10 +882,7 @@ describe("sidebar session rename", () => {
     expect(document.activeElement === input).toBe(true);
     typeTitle(input, "Keyboard rename");
     pressKey(input, "Enter");
-    expect(props.onRenameSession).toHaveBeenCalledExactlyOnceWith(
-      "session-1",
-      "Keyboard rename",
-    );
+    expect(props.onRenameSession).toHaveBeenCalledExactlyOnceWith("session-1", "Keyboard rename");
   });
 
   it("prefetches after a deliberate hover and immediately on press", () => {
@@ -965,9 +897,7 @@ describe("sidebar session rename", () => {
     expect(props.onPrefetchSession).not.toHaveBeenCalled();
 
     act(() => vi.advanceTimersByTime(1));
-    expect(props.onPrefetchSession).toHaveBeenCalledExactlyOnceWith(
-      "session-1",
-    );
+    expect(props.onPrefetchSession).toHaveBeenCalledExactlyOnceWith("session-1");
 
     act(() => {
       card().dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
@@ -977,9 +907,7 @@ describe("sidebar session rename", () => {
     expect(props.onPrefetchSession).toHaveBeenCalledTimes(1);
 
     act(() => {
-      card().dispatchEvent(
-        new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
-      );
+      card().dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
     });
     expect(props.onPrefetchSession).toHaveBeenCalledTimes(2);
   });
@@ -1001,10 +929,7 @@ describe("sidebar session rename", () => {
     expect(document.activeElement === input).toBe(true);
     typeTitle(input, "  Saved on blur  ");
     act(() => input.blur());
-    expect(props.onRenameSession).toHaveBeenCalledExactlyOnceWith(
-      "session-1",
-      "Saved on blur",
-    );
+    expect(props.onRenameSession).toHaveBeenCalledExactlyOnceWith("session-1", "Saved on blur");
     expect(renameInput()).toBeNull();
   });
 
@@ -1032,10 +957,7 @@ describe("sidebar session rename", () => {
     expect(document.activeElement === input).toBe(true);
     expect(input.value).toBe("My draft title");
     pressKey(input, "Enter");
-    expect(props.onRenameSession).toHaveBeenCalledExactlyOnceWith(
-      "session-1",
-      "My draft title",
-    );
+    expect(props.onRenameSession).toHaveBeenCalledExactlyOnceWith("session-1", "My draft title");
   });
 });
 
@@ -1051,9 +973,7 @@ describe("sidebar project picker", () => {
     props.onSelectProject = vi.fn();
     await act(async () => render());
 
-    const trigger = container.querySelector<HTMLButtonElement>(
-      '[aria-label^="Switch project"]',
-    )!;
+    const trigger = container.querySelector<HTMLButtonElement>('[aria-label^="Switch project"]')!;
     act(() => trigger.click());
 
     const input = projectSearchInput();
@@ -1064,7 +984,11 @@ describe("sidebar project picker", () => {
     act(() => input!.blur());
     expect(document.activeElement).not.toBe(input);
     expect(frames).toHaveLength(1);
-    act(() => frames.forEach((frame) => frame(0)));
+    act(() => {
+      frames.forEach((frame) => {
+        frame(0);
+      });
+    });
     expect(document.activeElement).toBe(input);
   });
 });
@@ -1109,8 +1033,7 @@ describe("sidebar reorder affordances", () => {
     }
     for (const name of ["Folder one", "Folder two"]) {
       expect(
-        container.querySelector<HTMLButtonElement>(`button[title="${name}"]`)!
-          .className,
+        container.querySelector<HTMLButtonElement>(`button[title="${name}"]`)!.className,
       ).not.toContain("cursor-grab");
     }
   });
@@ -1149,9 +1072,7 @@ describe("sidebar new session rows", () => {
     // The new card fades in where it lands; the row below slides down.
     expect(animated("opacity")).toHaveLength(1);
     expect(
-      animated("opacity")[0].closest("li")?.querySelector(
-        '[data-session-card="session-2"]',
-      ),
+      animated("opacity")[0].closest("li")?.querySelector('[data-session-card="session-2"]'),
     ).not.toBeNull();
     expect(animated("transform")).toHaveLength(1);
     expect(
@@ -1161,10 +1082,7 @@ describe("sidebar new session rows", () => {
 
     props = {
       ...props,
-      sessions: [
-        { ...props.sessions[0], id: "session-old", createdAt: 1 },
-        ...props.sessions,
-      ],
+      sessions: [{ ...props.sessions[0], id: "session-old", createdAt: 1 }, ...props.sessions],
     };
     act(() => render());
     expect(animate).toHaveBeenCalledTimes(calls);
@@ -1189,185 +1107,147 @@ describe("sidebar pinned sessions", () => {
     ];
     act(() => render());
 
-    const group = container.querySelector<HTMLElement>(
-      "[data-pinned-sessions]",
-    )!;
-    const toggle = group.querySelector<HTMLButtonElement>(
-      'button[title="Pinned"]',
-    )!;
+    const group = container.querySelector<HTMLElement>("[data-pinned-sessions]")!;
+    const toggle = group.querySelector<HTMLButtonElement>('button[title="Pinned"]')!;
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(
-      group.querySelector('[data-session-card="session-1"]'),
-    ).not.toBeNull();
+    expect(group.querySelector('[data-session-card="session-1"]')).not.toBeNull();
     expect(container.querySelector("li[aria-hidden]")).toBeNull();
 
     act(() => toggle.click());
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(group.querySelector('[data-session-card="session-1"]')).toBeNull();
-    expect(
-      JSON.parse(
-        localStorage.getItem("natsu.pinnedSessionsCollapsed") ?? "{}",
-      ),
-    ).toEqual({ "/workspace/project": true });
+    expect(JSON.parse(localStorage.getItem("natsu.pinnedSessionsCollapsed") ?? "{}")).toEqual({
+      "/workspace/project": true,
+    });
   });
 });
 
 describe("sidebar orchestration card", () => {
-  it.each([false, true])(
-    "keeps agents inside a distinct lead card (pinned=%s)",
-    (pinned) => {
-      props.onArchiveSession = vi.fn();
-      props.linkedSessionUpdateIds = new Set(["session-1"]);
-      const lead = {
+  it.each([false, true])("keeps agents inside a distinct lead card (pinned=%s)", (pinned) => {
+    props.onArchiveSession = vi.fn();
+    props.linkedSessionUpdateIds = new Set(["session-1"]);
+    const lead = {
+      ...props.sessions[0],
+      model: "codex:gpt-5.6-sol",
+      pinned,
+      linkedWorkItem: {
+        kind: "pr" as const,
+        repo: "acme/app",
+        number: 42,
+        url: "https://github.com/acme/app/pull/42",
+      },
+      orchestration: {
+        status: "active" as const,
+        live: true,
+        tasks: [
+          {
+            sessionId: "worker-a",
+            title: "Build settings",
+            harness: "codex" as const,
+            model: "codex:worker-a",
+            status: "running" as const,
+          },
+          {
+            sessionId: "worker-b",
+            title: "Review changes",
+            harness: "claude" as const,
+            model: "claude:worker-b",
+            status: "running" as const,
+            needsInput: true,
+          },
+          {
+            sessionId: "worker-c",
+            title: "Check types",
+            harness: "codex" as const,
+            model: "codex:worker-c",
+            status: "completed" as const,
+          },
+        ],
+      },
+    };
+    props.sessions = [
+      lead,
+      { ...props.sessions[0], id: "unrelated" },
+      {
         ...props.sessions[0],
-        model: "codex:gpt-5.6-sol",
-        pinned,
-        linkedWorkItem: {
-          kind: "pr" as const,
-          repo: "acme/app",
-          number: 42,
-          url: "https://github.com/acme/app/pull/42",
-        },
-        orchestration: {
-          status: "active" as const,
-          live: true,
-          tasks: [
-            {
-              sessionId: "worker-a",
-              title: "Build settings",
-              harness: "codex" as const,
-              model: "codex:worker-a",
-              status: "running" as const,
-            },
-            {
-              sessionId: "worker-b",
-              title: "Review changes",
-              harness: "claude" as const,
-              model: "claude:worker-b",
-              status: "running" as const,
-              needsInput: true,
-            },
-            {
-              sessionId: "worker-c",
-              title: "Check types",
-              harness: "codex" as const,
-              model: "codex:worker-c",
-              status: "completed" as const,
-            },
-          ],
-        },
-      };
-      props.sessions = [
-        lead,
-        { ...props.sessions[0], id: "unrelated" },
-        {
-          ...props.sessions[0],
-          id: "worker-a",
-          orchestrationLeadId: lead.id,
-        },
-      ];
-      act(() => render());
-      expect(container.querySelectorAll("[data-session-card]")).toHaveLength(2);
-      expect(card().dataset.orchestrationCard).toBe("true");
-      // The lead card carries the sidebar's ordinary active treatment.
-      expect(card().className).toContain("bg-selection");
-      // The lead names its own model, like every agent row beneath it.
-      expect(card().textContent).toContain("GPT-5.6-Sol");
-      expect(card().textContent).not.toContain("Orchestrator");
-      const orchestrationIcon = card().querySelector<HTMLButtonElement>(
-        "[data-orchestration-icon]",
-      );
-      expect(orchestrationIcon).not.toBeNull();
-      expect(orchestrationIcon?.tagName).toBe("BUTTON");
-      expect(orchestrationIcon?.classList.contains("opacity-0")).toBe(false);
-      expect(
-        orchestrationIcon?.querySelector("svg")?.classList.contains("size-3"),
-      ).toBe(true);
-      expect(orchestrationIcon?.hasAttribute("title")).toBe(false);
-      expect(
-        card().querySelector("[data-session-select] [data-orchestration-icon]"),
-      ).toBeNull();
-      expect(card().textContent).toContain("3 agents");
-      expect(card().textContent).toContain("1/3 done");
-      expect(card().textContent).toContain("Build settings");
-      expect(card().textContent).toContain("Needs input");
-      expect(
-        card().querySelector('[aria-label="Linked work item updated"]'),
-      ).not.toBeNull();
-      const archive = card().querySelector<HTMLButtonElement>(
-        '[aria-label^="Archive "]',
-      )!;
-      const pullRequest = card().querySelector('[aria-label="Open PR #42"]');
-      expect(card().querySelectorAll('[aria-label^="Archive "]')).toHaveLength(
-        1,
-      );
-      expect(card().lastElementChild?.contains(orchestrationIcon)).toBe(true);
-      expect(card().lastElementChild?.contains(pullRequest)).toBe(true);
-      expect(archive.nextElementSibling).toBe(pullRequest);
-      expect(orchestrationIcon?.parentElement?.lastElementChild).toBe(
-        orchestrationIcon,
-      );
-      act(() => archive.click());
-      expect(props.onArchiveSession).toHaveBeenCalledExactlyOnceWith(
-        lead.id,
-        true,
-      );
-      expect(props.onSelectSession).not.toHaveBeenCalled();
-      // A collapsed row stays one line; the model rides along in the tooltip.
-      expect(
-        card()
-          .querySelector('[data-orchestration-agent="worker-a"] button')
-          ?.getAttribute("title"),
-      ).toContain("codex:worker-a");
-      expect(
-        card().querySelectorAll("[data-orchestration-agent]"),
-      ).toHaveLength(3);
-      const normal = container.querySelector<HTMLElement>(
-        '[data-session-card="unrelated"]',
-      )!;
-      expect(normal.hasAttribute("data-orchestration-card")).toBe(false);
-      expect(normal.querySelector("[data-orchestration-agent]")).toBeNull();
-      // Working the agents list is not a request to open the lead's tab: the
-      // row expands in place and the card stays where it is.
-      const agentRow = card().querySelector<HTMLButtonElement>(
-        '[data-orchestration-agent="worker-a"] button',
-      )!;
-      expect(card().hasAttribute("role")).toBe(false);
-      for (const action of card().querySelectorAll('button, [role="button"]')) {
-        expect(
-          action.parentElement?.closest('button, [role="button"]'),
-        ).toBeNull();
-      }
-      const selection = card().querySelector<HTMLElement>(
-        "[data-session-select]",
-      )!;
-      act(() => selection.focus());
-      expect(document.activeElement).toBe(selection);
-      expect(pressKey(selection, "Enter").defaultPrevented).toBe(true);
-      expect(props.onSelectSession).toHaveBeenCalledWith(lead.id);
-      vi.mocked(props.onSelectSession).mockClear();
-      expect(pressKey(agentRow, "Enter").defaultPrevented).toBe(false);
-      expect(props.onSelectSession).not.toHaveBeenCalled();
-      const wasOpen = agentRow.getAttribute("aria-expanded");
-      act(() => agentRow.click());
-      expect(props.onSelectSession).not.toHaveBeenCalled();
-      expect(
-        card()
-          .querySelector('[data-orchestration-agent="worker-a"] button')
-          ?.getAttribute("aria-expanded"),
-      ).not.toBe(wasOpen);
-      // A blocked agent stays expanded while it needs the lead's attention.
-      expect(
-        card()
-          .querySelector('[data-orchestration-agent="worker-b"] button')
-          ?.getAttribute("aria-expanded"),
-      ).toBe("true");
-      props.approvalSessionIds = new Set([lead.id]);
-      act(() => render());
-      expect(card().className).toContain("border-dashed");
-      expect(card().textContent).toContain("Needs input");
-    },
-  );
+        id: "worker-a",
+        orchestrationLeadId: lead.id,
+      },
+    ];
+    act(() => render());
+    expect(container.querySelectorAll("[data-session-card]")).toHaveLength(2);
+    expect(card().dataset.orchestrationCard).toBe("true");
+    // The lead card carries the sidebar's ordinary active treatment.
+    expect(card().className).toContain("bg-selection");
+    // The lead names its own model, like every agent row beneath it.
+    expect(card().textContent).toContain("GPT-5.6-Sol");
+    expect(card().textContent).not.toContain("Orchestrator");
+    const orchestrationIcon = card().querySelector<HTMLButtonElement>("[data-orchestration-icon]");
+    expect(orchestrationIcon).not.toBeNull();
+    expect(orchestrationIcon?.tagName).toBe("BUTTON");
+    expect(orchestrationIcon?.classList.contains("opacity-0")).toBe(false);
+    expect(orchestrationIcon?.querySelector("svg")?.classList.contains("size-3")).toBe(true);
+    expect(orchestrationIcon?.hasAttribute("title")).toBe(false);
+    expect(card().querySelector("[data-session-select] [data-orchestration-icon]")).toBeNull();
+    expect(card().textContent).toContain("3 agents");
+    expect(card().textContent).toContain("1/3 done");
+    expect(card().textContent).toContain("Build settings");
+    expect(card().textContent).toContain("Needs input");
+    expect(card().querySelector('[aria-label="Linked work item updated"]')).not.toBeNull();
+    const archive = card().querySelector<HTMLButtonElement>('[aria-label^="Archive "]')!;
+    const pullRequest = card().querySelector('[aria-label="Open PR #42"]');
+    expect(card().querySelectorAll('[aria-label^="Archive "]')).toHaveLength(1);
+    expect(card().lastElementChild?.contains(orchestrationIcon)).toBe(true);
+    expect(card().lastElementChild?.contains(pullRequest)).toBe(true);
+    expect(archive.nextElementSibling).toBe(pullRequest);
+    expect(orchestrationIcon?.parentElement?.lastElementChild).toBe(orchestrationIcon);
+    act(() => archive.click());
+    expect(props.onArchiveSession).toHaveBeenCalledExactlyOnceWith(lead.id, true);
+    expect(props.onSelectSession).not.toHaveBeenCalled();
+    // A collapsed row stays one line; the model rides along in the tooltip.
+    expect(
+      card().querySelector('[data-orchestration-agent="worker-a"] button')?.getAttribute("title"),
+    ).toContain("codex:worker-a");
+    expect(card().querySelectorAll("[data-orchestration-agent]")).toHaveLength(3);
+    const normal = container.querySelector<HTMLElement>('[data-session-card="unrelated"]')!;
+    expect(normal.hasAttribute("data-orchestration-card")).toBe(false);
+    expect(normal.querySelector("[data-orchestration-agent]")).toBeNull();
+    // Working the agents list is not a request to open the lead's tab: the
+    // row expands in place and the card stays where it is.
+    const agentRow = card().querySelector<HTMLButtonElement>(
+      '[data-orchestration-agent="worker-a"] button',
+    )!;
+    expect(card().hasAttribute("role")).toBe(false);
+    for (const action of card().querySelectorAll('button, [role="button"]')) {
+      expect(action.parentElement?.closest('button, [role="button"]')).toBeNull();
+    }
+    const selection = card().querySelector<HTMLElement>("[data-session-select]")!;
+    act(() => selection.focus());
+    expect(document.activeElement).toBe(selection);
+    expect(pressKey(selection, "Enter").defaultPrevented).toBe(true);
+    expect(props.onSelectSession).toHaveBeenCalledWith(lead.id);
+    vi.mocked(props.onSelectSession).mockClear();
+    expect(pressKey(agentRow, "Enter").defaultPrevented).toBe(false);
+    expect(props.onSelectSession).not.toHaveBeenCalled();
+    const wasOpen = agentRow.getAttribute("aria-expanded");
+    act(() => agentRow.click());
+    expect(props.onSelectSession).not.toHaveBeenCalled();
+    expect(
+      card()
+        .querySelector('[data-orchestration-agent="worker-a"] button')
+        ?.getAttribute("aria-expanded"),
+    ).not.toBe(wasOpen);
+    // A blocked agent stays expanded while it needs the lead's attention.
+    expect(
+      card()
+        .querySelector('[data-orchestration-agent="worker-b"] button')
+        ?.getAttribute("aria-expanded"),
+    ).toBe("true");
+    props.approvalSessionIds = new Set([lead.id]);
+    act(() => render());
+    expect(card().className).toContain("border-dashed");
+    expect(card().textContent).toContain("Needs input");
+  });
 
   it("matches an ordinary card at rest and expands when opened or working", () => {
     props.sessions = [
@@ -1402,18 +1282,14 @@ describe("sidebar orchestration card", () => {
     expect(card().classList.contains("pt-2")).toBe(true);
     expect(card().classList.contains("pb-2.5")).toBe(true);
     expect(card().classList.contains("py-2.5")).toBe(false);
-    expect(
-      card().querySelector('[data-orchestration-agent="worker"]'),
-    ).not.toBeNull();
+    expect(card().querySelector('[data-orchestration-agent="worker"]')).not.toBeNull();
 
     props.activeSessionId = "another-session";
     props.busySessionIds = new Set(["session-1"]);
     act(() => render());
     expect(card().classList.contains("pt-2")).toBe(true);
     expect(card().classList.contains("pb-2.5")).toBe(true);
-    expect(
-      card().querySelector('[data-orchestration-agent="worker"]'),
-    ).not.toBeNull();
+    expect(card().querySelector('[data-orchestration-agent="worker"]')).not.toBeNull();
   });
 
   it("opens the custom subagent tooltip immediately on hover", () => {
@@ -1439,13 +1315,9 @@ describe("sidebar orchestration card", () => {
       ],
     };
     act(() => render());
-    const trigger = card().querySelector<HTMLButtonElement>(
-      "[data-orchestration-icon]",
-    )!;
+    const trigger = card().querySelector<HTMLButtonElement>("[data-orchestration-icon]")!;
 
-    act(() =>
-      trigger.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })),
-    );
+    act(() => trigger.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
 
     const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]')!;
     expect(tooltip).not.toBeNull();
@@ -1456,9 +1328,7 @@ describe("sidebar orchestration card", () => {
     expect(tooltip.textContent).toContain("Check types");
     expect(tooltip.textContent).toContain("Done");
 
-    act(() =>
-      trigger.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })),
-    );
+    act(() => trigger.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
   });
 
@@ -1494,9 +1364,7 @@ describe("sidebar automation card", () => {
     expect(icon?.tagName).toBe("SPAN");
     expect(icon?.getAttribute("aria-label")).toBe("Started by an automation");
     expect(card().querySelector("[data-orchestration-icon]")).toBeNull();
-    expect(
-      card().querySelector("[data-session-select] [data-automation-icon]"),
-    ).toBeNull();
+    expect(card().querySelector("[data-session-select] [data-automation-icon]")).toBeNull();
   });
 });
 
@@ -1513,15 +1381,10 @@ describe("sidebar linked work item updates", () => {
     props.sessions = [{ ...props.sessions[0], linkedWorkItem }];
     act(() => render());
 
-    const pullRequest = card().querySelector<HTMLButtonElement>(
-      '[aria-label="Open PR #42"]',
-    )!;
+    const pullRequest = card().querySelector<HTMLButtonElement>('[aria-label="Open PR #42"]')!;
     expect(pullRequest.title).toContain("beside this session");
     act(() => pullRequest.click());
-    expect(props.onOpenInboxItem).toHaveBeenCalledExactlyOnceWith(
-      linkedWorkItem,
-      "session-1",
-    );
+    expect(props.onOpenInboxItem).toHaveBeenCalledExactlyOnceWith(linkedWorkItem, "session-1");
     expect(props.onSelectSession).not.toHaveBeenCalled();
   });
 
@@ -1579,26 +1442,22 @@ describe("sidebar linked work item updates", () => {
     act(() => render());
 
     expect(
-      Array.from(
-        container.querySelectorAll<HTMLElement>("[data-session-card]"),
-      ).map((row) => row.dataset.sessionCard),
+      Array.from(container.querySelectorAll<HTMLElement>("[data-session-card]")).map(
+        (row) => row.dataset.sessionCard,
+      ),
     ).toEqual(["session-2", "session-1"]);
-    expect(
-      card().querySelector('[aria-label="Linked work item updated"]'),
-    ).not.toBeNull();
+    expect(card().querySelector('[aria-label="Linked work item updated"]')).not.toBeNull();
   });
 });
 
 describe("sidebar session GitHub links", () => {
   function openLinkDialog() {
     act(() =>
-      card().dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-      ),
+      card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
     );
-    const link = Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ).find((item) => item.textContent === "Link GitHub issue or PR…")!;
+    const link = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+      (item) => item.textContent === "Link GitHub issue or PR…",
+    )!;
     expect(link).toBeDefined();
     act(() => link.click());
     return document.querySelector<HTMLInputElement>(
@@ -1610,10 +1469,7 @@ describe("sidebar session GitHub links", () => {
     props.onSetSessionLinkedWorkItem = vi.fn();
     act(() => render());
     const input = openLinkDialog();
-    typeTitle(
-      input,
-      "https://github.com/acme/widgets/issues/27?notification=1",
-    );
+    typeTitle(input, "https://github.com/acme/widgets/issues/27?notification=1");
     const submit = Array.from(document.querySelectorAll("button")).find(
       (button) => button.textContent === "Link",
     )!;
@@ -1657,13 +1513,11 @@ describe("sidebar session GitHub links", () => {
     props.onSetSessionLinkedWorkItem = vi.fn();
     act(() => render());
     act(() =>
-      card().dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-      ),
+      card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
     );
-    const edit = Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ).find((item) => item.textContent === "Edit GitHub issue or PR link…")!;
+    const edit = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+      (item) => item.textContent === "Edit GitHub issue or PR link…",
+    )!;
     act(() => edit.click());
 
     expect(
@@ -1675,38 +1529,29 @@ describe("sidebar session GitHub links", () => {
       (button) => button.textContent === "Remove link",
     )!;
     act(() => remove.click());
-    expect(props.onSetSessionLinkedWorkItem).toHaveBeenCalledWith(
-      "session-1",
-      undefined,
-    );
+    expect(props.onSetSessionLinkedWorkItem).toHaveBeenCalledWith("session-1", undefined);
   });
 });
 
 describe("sidebar session reminders", () => {
   function openReminderMenu() {
     act(() =>
-      card().dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-      ),
+      card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
     );
     const trigger = Array.from(
       document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
     ).find((item) => item.textContent === "Remind me")!;
-    act(() =>
-      trigger.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })),
-    );
-    return document.querySelector<HTMLElement>(
-      '[role="menu"][aria-label="Remind me"]',
-    )!;
+    act(() => trigger.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    return document.querySelector<HTMLElement>('[role="menu"][aria-label="Remind me"]')!;
   }
 
   it("schedules the selected session from the hover submenu", () => {
     props.onSetReminders = vi.fn();
     act(() => render());
     const submenu = openReminderMenu();
-    const preset = Array.from(
-      submenu.querySelectorAll<HTMLButtonElement>("button"),
-    ).find((item) => item.textContent?.startsWith("In 3 hours"))!;
+    const preset = Array.from(submenu.querySelectorAll<HTMLButtonElement>("button")).find((item) =>
+      item.textContent?.startsWith("In 3 hours"),
+    )!;
     const before = Date.now();
     act(() => preset.click());
     const [ids, dueAt] = vi.mocked(props.onSetReminders).mock.calls[0];
@@ -1734,23 +1579,17 @@ describe("sidebar session reminders", () => {
       { ...props.sessions[0], id: "session-2", pinned: true },
     ];
     act(() => render());
-    const group = container.querySelector<HTMLElement>(
-      "[data-reminder-sessions]",
-    )!;
+    const group = container.querySelector<HTMLElement>("[data-reminder-sessions]")!;
     expect(group.parentElement!.firstElementChild).toBe(group);
     expect(group.querySelector('[data-session-card="session-1"]')).toBe(card());
-    expect(
-      container.querySelectorAll('[data-session-card="session-1"]'),
-    ).toHaveLength(1);
+    expect(container.querySelectorAll('[data-session-card="session-1"]')).toHaveLength(1);
     expect(group.hasAttribute("data-session-folder")).toBe(false);
-    expect(
-      group.querySelector('button[title="Reminders"]')!.className,
-    ).not.toContain("cursor-grab");
+    expect(group.querySelector('button[title="Reminders"]')!.className).not.toContain(
+      "cursor-grab",
+    );
     expect(card().querySelector('[aria-label^="Reminder:"]')).toBeNull();
     act(() =>
-      card().dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-      ),
+      card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
     );
     const cancel = document.querySelector<HTMLButtonElement>(
       '[aria-label="Session actions"] [role="menuitem"]',
@@ -1759,18 +1598,14 @@ describe("sidebar session reminders", () => {
       `Cancel reminder${formatReminderTime(props.reminders[0].dueAt)}`,
     );
     act(() => cancel.click());
-    expect(props.onCancelReminders).toHaveBeenCalledExactlyOnceWith([
-      "session-1",
-    ]);
+    expect(props.onCancelReminders).toHaveBeenCalledExactlyOnceWith(["session-1"]);
     expect(props.onSetReminders).not.toHaveBeenCalled();
     props.reminders = [];
     act(() => render());
     expect(container.querySelector("[data-reminder-sessions]")).toBeNull();
-    expect(
-      container.querySelector(
-        '[data-pinned-sessions] [data-session-card="session-1"]',
-      ),
-    ).toBe(card());
+    expect(container.querySelector('[data-pinned-sessions] [data-session-card="session-1"]')).toBe(
+      card(),
+    );
   });
 });
 
@@ -1791,15 +1626,9 @@ describe("collapsed rail Inbox actions", () => {
 
     const sidebar = container.querySelector("aside")!;
     expect(container.querySelector("[data-compact-project-rail]")).toBeNull();
-    expect(
-      sidebar.querySelector('button[aria-label^="Toggle Projects"]'),
-    ).not.toBeNull();
-    expect(
-      sidebar.querySelector('button[aria-label^="Search"]'),
-    ).not.toBeNull();
-    expect(
-      sidebar.querySelector('button[aria-label^="Settings"]'),
-    ).not.toBeNull();
+    expect(sidebar.querySelector('button[aria-label^="Toggle Projects"]')).not.toBeNull();
+    expect(sidebar.querySelector('button[aria-label^="Search"]')).not.toBeNull();
+    expect(sidebar.querySelector('button[aria-label^="Settings"]')).not.toBeNull();
   });
 
   it("yields its local header to the full-width title bar", async () => {
@@ -1810,15 +1639,9 @@ describe("collapsed rail Inbox actions", () => {
     props.onGoBack = vi.fn();
     await act(async () => render());
 
-    const rail = container.querySelector<HTMLElement>(
-      "[data-compact-project-rail]",
-    )!;
-    expect(
-      rail.querySelector("[data-compact-rail-divider]")?.className,
-    ).toContain("top-0");
-    expect(
-      rail.querySelector("[data-compact-rail-divider]")?.className,
-    ).not.toContain("top-10");
+    const rail = container.querySelector<HTMLElement>("[data-compact-project-rail]")!;
+    expect(rail.querySelector("[data-compact-rail-divider]")?.className).toContain("top-0");
+    expect(rail.querySelector("[data-compact-rail-divider]")?.className).not.toContain("top-10");
     expect(container.textContent).not.toContain("Development");
     expect(container.querySelector('button[aria-label^="Back"]')).toBeNull();
   });
@@ -1836,22 +1659,14 @@ describe("collapsed rail Inbox actions", () => {
     props.onToggleProjectRail = vi.fn();
     await act(async () => render());
 
-    const rail = container.querySelector<HTMLElement>(
-      "[data-compact-project-rail]",
-    )!;
+    const rail = container.querySelector<HTMLElement>("[data-compact-project-rail]")!;
     expect(rail).not.toBeNull();
     expect(rail.className).toContain("w-12");
     expect(rail.className).not.toContain("border-r");
-    expect(
-      rail.querySelector("[data-compact-rail-divider]")?.className,
-    ).toContain("top-10");
-    expect(
-      rail.querySelectorAll('[class*="border-b"], [class*="border-t"]'),
-    ).toHaveLength(1);
+    expect(rail.querySelector("[data-compact-rail-divider]")?.className).toContain("top-10");
+    expect(rail.querySelectorAll('[class*="border-b"], [class*="border-t"]')).toHaveLength(1);
     expect(rail.firstElementChild?.className).toContain("border-b");
-    expect(
-      rail.querySelector("[data-compact-rail-actions]")?.className,
-    ).toContain("gap-1.5");
+    expect(rail.querySelector("[data-compact-rail-actions]")?.className).toContain("gap-1.5");
     expect(
       Array.from(rail.querySelectorAll("button"), (button) =>
         button.getAttribute("aria-label")?.replace(/ \(.+\)$/, ""),
@@ -1878,23 +1693,13 @@ describe("collapsed rail Inbox actions", () => {
         button.getAttribute("aria-label"),
       ),
     ).toEqual(["Sessions", "Explorer", "Changes"]);
-    const sessionsTab = workspaceTabs.querySelector<HTMLButtonElement>(
-      '[aria-label="Sessions"]',
-    )!;
+    const sessionsTab = workspaceTabs.querySelector<HTMLButtonElement>('[aria-label="Sessions"]')!;
     expect(sessionsTab.getAttribute("aria-selected")).toBe("true");
     expect(sessionsTab.querySelector("span")).toBeNull();
-    expect(
-      container.querySelectorAll('[role="tablist"][aria-label="Workspace"]'),
-    ).toHaveLength(1);
-    act(() =>
-      workspaceTabs
-        .querySelector<HTMLButtonElement>('[aria-label="Explorer"]')!
-        .click(),
-    );
+    expect(container.querySelectorAll('[role="tablist"][aria-label="Workspace"]')).toHaveLength(1);
+    act(() => workspaceTabs.querySelector<HTMLButtonElement>('[aria-label="Explorer"]')!.click());
     expect(props.onTabChange).toHaveBeenCalledWith("files");
-    expect(
-      container.querySelector('button[aria-label="Inbox"]')?.closest("nav"),
-    ).toBe(rail);
+    expect(container.querySelector('button[aria-label="Inbox"]')?.closest("nav")).toBe(rail);
     const projectPicker = rail.querySelector<HTMLButtonElement>(
       'button[aria-label^="Switch project"]',
     )!;
@@ -1911,19 +1716,13 @@ describe("collapsed rail Inbox actions", () => {
     ).toBe(true);
     expect(projectPicker.querySelector("svg, img")).not.toBeNull();
     expect(projectPicker.querySelector("span")).toBeNull();
-    expect(
-      container.querySelectorAll('button[aria-label^="Switch project"]'),
-    ).toHaveLength(1);
+    expect(container.querySelectorAll('button[aria-label^="Switch project"]')).toHaveLength(1);
 
     act(() => projectPicker.click());
     expect(projectSearchInput()).not.toBeNull();
 
     act(() =>
-      rail
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Expand projects"]',
-        )!
-        .click(),
+      rail.querySelector<HTMLButtonElement>('button[aria-label="Expand projects"]')!.click(),
     );
     expect(props.onToggleProjectRail).toHaveBeenCalledOnce();
   });
@@ -1931,16 +1730,14 @@ describe("collapsed rail Inbox actions", () => {
   it("slides the collapsed sidebar open until dismissed from the compact tabs", async () => {
     // happy-dom animations never finish, so drive them by hand.
     const animations: { keyframes: Keyframe[]; animation: Animation }[] = [];
-    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(
-      (keyframes) => {
-        const animation = {
-          cancel: vi.fn(),
-          onfinish: null,
-        } as unknown as Animation;
-        animations.push({ keyframes: keyframes as Keyframe[], animation });
-        return animation;
-      },
-    );
+    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation((keyframes) => {
+      const animation = {
+        cancel: vi.fn(),
+        onfinish: null,
+      } as unknown as Animation;
+      animations.push({ keyframes: keyframes as Keyframe[], animation });
+      return animation;
+    });
     const finish = () =>
       act(() => {
         const { animation } = animations.at(-1)!;
@@ -1956,8 +1753,7 @@ describe("collapsed rail Inbox actions", () => {
     });
     await act(async () => render());
 
-    const drawer = () =>
-      container.querySelector<HTMLElement>("[data-sidebar-drawer]");
+    const drawer = () => container.querySelector<HTMLElement>("[data-sidebar-drawer]");
     const compactTab = (label: string) =>
       container.querySelector<HTMLButtonElement>(
         `[data-compact-project-rail] [role="tab"][aria-label="${label}"]`,
@@ -2004,9 +1800,7 @@ describe("collapsed rail Inbox actions", () => {
 
     act(() => compactTab("Sessions").click());
     act(() => {
-      document.body.dispatchEvent(
-        new PointerEvent("pointerdown", { bubbles: true }),
-      );
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     });
     expectDrawerDismissed();
 
@@ -2025,50 +1819,41 @@ describe("collapsed rail Inbox actions", () => {
   it.each([
     ["compact rail", true],
     ["sidebar header", false],
-  ])(
-    "deletes a project from the %s picker while the rail is hidden",
-    async (_, compact) => {
-      props.projectRailOpen = false;
-      props.compactProjectRail = compact;
-      props.recents = [{ path: "/workspace/other", openedAt: 1 }];
-      props.onSelectProject = vi.fn();
-      props.onOpenProject = vi.fn();
-      props.onRemoveProject = vi.fn();
-      await act(async () => render());
+  ])("deletes a project from the %s picker while the rail is hidden", async (_, compact) => {
+    props.projectRailOpen = false;
+    props.compactProjectRail = compact;
+    props.recents = [{ path: "/workspace/other", openedAt: 1 }];
+    props.onSelectProject = vi.fn();
+    props.onOpenProject = vi.fn();
+    props.onRemoveProject = vi.fn();
+    await act(async () => render());
 
-      act(() =>
-        container
-          .querySelector<HTMLButtonElement>('button[aria-label^="Switch project"]')!
-          .click(),
-      );
-      const row = document.querySelector<HTMLButtonElement>(
-        'button[title="/workspace/other"]',
-      )!;
-      await act(async () => {
-        row.dispatchEvent(
-          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-        );
-      });
-      expect(projectSearchInput()).not.toBeNull();
-      const remove = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-      ).find((item) => item.textContent?.startsWith("Delete"))!;
-      act(() => {
-        remove.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-        remove.click();
-      });
-      expect(projectSearchInput()).not.toBeNull();
-      const dialog = document.querySelector('[aria-label="Delete other"]')!;
-      const confirm = Array.from(
-        dialog.querySelectorAll<HTMLButtonElement>("button"),
-      ).find((button) => button.textContent === "Delete")!;
-      act(() => confirm.click());
-      expect(props.onRemoveProject).toHaveBeenCalledWith("/workspace/other", {
-        purgeData: true,
-      });
-      expect(document.activeElement).toBe(projectSearchInput());
-    },
-  );
+    act(() =>
+      container.querySelector<HTMLButtonElement>('button[aria-label^="Switch project"]')!.click(),
+    );
+    const row = document.querySelector<HTMLButtonElement>('button[title="/workspace/other"]')!;
+    await act(async () => {
+      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    expect(projectSearchInput()).not.toBeNull();
+    const remove = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ).find((item) => item.textContent?.startsWith("Delete"))!;
+    act(() => {
+      remove.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      remove.click();
+    });
+    expect(projectSearchInput()).not.toBeNull();
+    const dialog = document.querySelector('[aria-label="Delete other"]')!;
+    const confirm = Array.from(dialog.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent === "Delete",
+    )!;
+    act(() => confirm.click());
+    expect(props.onRemoveProject).toHaveBeenCalledWith("/workspace/other", {
+      purgeData: true,
+    });
+    expect(document.activeElement).toBe(projectSearchInput());
+  });
 
   it("opens the active picker project's menu from the keyboard", async () => {
     props.projectRailOpen = false;
@@ -2079,9 +1864,7 @@ describe("collapsed rail Inbox actions", () => {
     await act(async () => render());
 
     act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label^="Switch project"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('button[aria-label^="Switch project"]')!.click(),
     );
     pressKey(projectSearchInput()!, "ArrowDown");
     await act(async () => {
@@ -2093,10 +1876,9 @@ describe("collapsed rail Inbox actions", () => {
         }),
       );
     });
-    expect(
-      document.querySelector<HTMLInputElement>('input[aria-label="Group name"]')
-        ?.value,
-    ).toBe("other");
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Group name"]')?.value).toBe(
+      "other",
+    );
   });
 
   it("opens a Tab-focused picker row's menu rather than the highlighted one", async () => {
@@ -2107,13 +1889,9 @@ describe("collapsed rail Inbox actions", () => {
     await act(async () => render());
 
     act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label^="Switch project"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('button[aria-label^="Switch project"]')!.click(),
     );
-    const row = document.querySelector<HTMLButtonElement>(
-      'button[title="/workspace/other"]',
-    )!;
+    const row = document.querySelector<HTMLButtonElement>('button[title="/workspace/other"]')!;
     row.focus();
     await act(async () => {
       row.dispatchEvent(
@@ -2125,10 +1903,9 @@ describe("collapsed rail Inbox actions", () => {
         }),
       );
     });
-    expect(
-      document.querySelector<HTMLInputElement>('input[aria-label="Group name"]')
-        ?.value,
-    ).toBe("other");
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Group name"]')?.value).toBe(
+      "other",
+    );
   });
 
   it("shows a rename from the picker menu in the open picker", async () => {
@@ -2139,20 +1916,14 @@ describe("collapsed rail Inbox actions", () => {
     await act(async () => render());
 
     act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label^="Switch project"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('button[aria-label^="Switch project"]')!.click(),
     );
     const row = () =>
       document.querySelector<HTMLButtonElement>('button[title="/workspace/other"]')!;
     await act(async () => {
-      row().dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-      );
+      row().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
-    const name = document.querySelector<HTMLInputElement>(
-      'input[aria-label="Group name"]',
-    )!;
+    const name = document.querySelector<HTMLInputElement>('input[aria-label="Group name"]')!;
     typeTitle(name, "Client site");
     pressKey(name, "Enter");
 
@@ -2171,9 +1942,7 @@ describe("collapsed rail Inbox actions", () => {
     props.onOpenProject = vi.fn();
     await act(async () => render());
 
-    const changes = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Changes +3"]',
-    )!;
+    const changes = container.querySelector<HTMLButtonElement>('button[aria-label="Changes +3"]')!;
     expect(changes).not.toBeNull();
     expect(changes.querySelector("span.bg-accent")).not.toBeNull();
   });
@@ -2187,9 +1956,7 @@ describe("collapsed rail Inbox actions", () => {
     props.inboxActive = true;
     await act(async () => render());
 
-    const inbox = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Inbox"]',
-    )!;
+    const inbox = container.querySelector<HTMLButtonElement>('button[aria-label="Inbox"]')!;
     expect(inbox.getAttribute("aria-pressed")).toBe("true");
     act(() => inbox.click());
     expect(props.onGoBack).toHaveBeenCalledOnce();
@@ -2197,11 +1964,7 @@ describe("collapsed rail Inbox actions", () => {
 
     props.inboxActive = false;
     act(() => render());
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="Inbox"]')!
-        .click(),
-    );
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Inbox"]')!.click());
     expect(props.onOpenInbox).toHaveBeenCalledOnce();
   });
 
@@ -2215,9 +1978,7 @@ describe("collapsed rail Inbox actions", () => {
       props.onOpenNotificationSettings = vi.fn();
       props.recents = [{ path: "/workspace/other", openedAt: 1 }];
       await act(async () => render());
-      const inbox = container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Inbox"]',
-      )!;
+      const inbox = container.querySelector<HTMLButtonElement>('button[aria-label="Inbox"]')!;
       expect(inbox).not.toBeNull();
       await act(async () => {
         inbox.dispatchEvent(
@@ -2236,9 +1997,7 @@ describe("collapsed rail Inbox actions", () => {
               }),
         );
       });
-      const menu = document.querySelector(
-        '[role="menu"][aria-label="Inbox actions"]',
-      );
+      const menu = document.querySelector('[role="menu"][aria-label="Inbox actions"]');
       expect(menu).not.toBeNull();
       expect(menu!.textContent).toContain("Mark all as read");
       expect(menu!.textContent).toContain("Mute all projects");
@@ -2248,14 +2007,10 @@ describe("collapsed rail Inbox actions", () => {
         button.textContent?.startsWith("Notification settings"),
       )!;
       act(() => settings.click());
-      expect(
-        props.onOpenNotificationSettings,
-      ).toHaveBeenCalledExactlyOnceWith();
+      expect(props.onOpenNotificationSettings).toHaveBeenCalledExactlyOnceWith();
       expect(props.onOpenInbox).not.toHaveBeenCalled();
       expect(document.activeElement).toBe(inbox);
-      expect(
-        document.querySelector('[role="menu"][aria-label="Inbox actions"]'),
-      ).toBeNull();
+      expect(document.querySelector('[role="menu"][aria-label="Inbox actions"]')).toBeNull();
     },
   );
 });
@@ -2288,22 +2043,18 @@ describe("sidebar working agents", () => {
     ];
     act(() => render());
 
-    const preview = container.querySelector<HTMLElement>(
-      '[data-live-agents-preview="full"]',
-    )!;
+    const preview = container.querySelector<HTMLElement>('[data-live-agents-preview="full"]')!;
     expect(preview.querySelectorAll("[data-live-agent-card]")).toHaveLength(2);
-    expect(
-      preview.querySelector('[data-live-agent-card="agent-a"]')!.textContent,
-    ).toContain("alpha");
-    expect(
-      preview.querySelector('[data-live-agent-card="agent-b"]')!.textContent,
-    ).toContain("beta");
+    expect(preview.querySelector('[data-live-agent-card="agent-a"]')!.textContent).toContain(
+      "alpha",
+    );
+    expect(preview.querySelector('[data-live-agent-card="agent-b"]')!.textContent).toContain(
+      "beta",
+    );
     expect(preview.querySelector(".mascot-active")).not.toBeNull();
 
     act(() =>
-      preview
-        .querySelector<HTMLButtonElement>('[data-live-agent-card="agent-b"]')!
-        .click(),
+      preview.querySelector<HTMLButtonElement>('[data-live-agent-card="agent-b"]')!.click(),
     );
     expect(props.onSelectAgent).toHaveBeenCalledExactlyOnceWith("agent-b");
 
@@ -2325,9 +2076,7 @@ it("labels preserved sessions as having no branch selected", () => {
   act(render);
   expect(card().textContent).toContain("No branch selected");
   expect(card().textContent).not.toContain("old-feature");
-  props.sessions = [
-    { ...props.sessions[0], branch: "main", worktreeRemoved: undefined },
-  ];
+  props.sessions = [{ ...props.sessions[0], branch: "main", worktreeRemoved: undefined }];
   act(render);
   expect(card().textContent).not.toContain("No branch selected");
   expect(card().textContent).toContain("project/main");

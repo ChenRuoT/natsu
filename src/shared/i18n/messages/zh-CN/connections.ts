@@ -11,13 +11,10 @@ export const connectionsZh: Record<keyof typeof connections, string> = {
   "settings.connections.sshTargetPort": "SSH · {target} · 端口 {port}",
   "settings.connections.status.checking": "正在检查连接…",
   "settings.connections.status.connected": "已连接",
-  "settings.connections.status.noProvider":
-    "已连接 · 请在主机上安装受支持的提供方",
-  "settings.connections.status.updateNeeded":
-    "已连接 · 需要更新主机，才能使用资源管理器和更改",
+  "settings.connections.status.noProvider": "已连接 · 请在主机上安装受支持的提供方",
+  "settings.connections.status.updateNeeded": "已连接 · 需要更新主机，才能使用资源管理器和更改",
   "settings.connections.status.offline": "已离线 · 请重新连接以检查访问权限",
-  "settings.connections.updateNote":
-    "更新会重启主机，并中断正在进行的 Agent 回合。",
+  "settings.connections.updateNote": "更新会重启主机，并中断正在进行的 Agent 回合。",
   "settings.connections.updateHostTitle":
     "将下载匹配的主机安装包并重启主机；正在进行的 Agent 回合会被中断",
   "settings.connections.updateHost": "更新主机",

@@ -2,11 +2,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { UpdaterPhase, UpdaterSnapshot } from "../model/updater";
-import {
-  SidebarUpdate,
-  SidebarUpdateFooter,
-  isSidebarUpdateActionable,
-} from "./SidebarUpdate";
+import { SidebarUpdate, SidebarUpdateFooter, isSidebarUpdateActionable } from "./SidebarUpdate";
 
 const updaterMocks = vi.hoisted(() => ({
   installPendingUpdate: vi.fn(),
@@ -17,7 +13,14 @@ const updaterMocks = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/app", () => ({
   getVersion: vi.fn(),
   getBundleType: vi.fn().mockResolvedValue("appimage"),
-  BundleType: { Nsis: "nsis", Msi: "msi", Deb: "deb", Rpm: "rpm", AppImage: "appimage", App: "app" },
+  BundleType: {
+    Nsis: "nsis",
+    Msi: "msi",
+    Deb: "deb",
+    Rpm: "rpm",
+    AppImage: "appimage",
+    App: "app",
+  },
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   ask: vi.fn(),
@@ -29,14 +32,14 @@ vi.mock("../model/updater", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../model/updater")>();
   return {
     ...actual,
-    installPendingUpdate: (
-      ...args: Parameters<typeof actual.installPendingUpdate>
-    ) => updaterMocks.installPendingUpdate(...args),
+    installPendingUpdate: (...args: Parameters<typeof actual.installPendingUpdate>) =>
+      updaterMocks.installPendingUpdate(...args),
   };
 });
 
 function installButtonClick() {
   let onClick: (() => void) | undefined;
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Capture() {
     const tree = SidebarUpdate({
       snapshot: {
@@ -140,9 +143,7 @@ describe("SidebarUpdateFooter", () => {
   // initial `idle` phase here — exactly the state that used to render a
   // permanent "Check for updates" row.
   it("stays silent while the automatic probe has nothing to offer", () => {
-    expect(renderToStaticMarkup(createElement(SidebarUpdateFooter, {}))).toBe(
-      "",
-    );
+    expect(renderToStaticMarkup(createElement(SidebarUpdateFooter, {}))).toBe("");
   });
 
   it("still shows the post-install card without an update row", () => {

@@ -4,11 +4,7 @@ import { appendFileSync, closeSync, existsSync, openSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
-import {
-  runPowerShell,
-  windowsTaskScript,
-  windowsUninstallScript,
-} from "./windows";
+import { runPowerShell, windowsTaskScript, windowsUninstallScript } from "./windows";
 
 const exec = promisify(execFile);
 const LABEL = "com.chenruot.natsu.host";
@@ -19,12 +15,8 @@ type ServiceOptions = {
   entry: string;
 };
 
-export async function connectionInfo(
-  directory: string,
-): Promise<{ port: number; pid: number }> {
-  const state = JSON.parse(
-    await readFile(join(directory, "running.json"), "utf8"),
-  );
+export async function connectionInfo(directory: string): Promise<{ port: number; pid: number }> {
+  const state = JSON.parse(await readFile(join(directory, "running.json"), "utf8"));
   if (
     !Number.isInteger(state.port) ||
     state.port < 1 ||
@@ -108,15 +100,13 @@ const systemdEnvironment = (uid: number): NodeJS.ProcessEnv => {
   return {
     ...process.env,
     XDG_RUNTIME_DIR: runtime,
-    DBUS_SESSION_BUS_ADDRESS:
-      process.env.DBUS_SESSION_BUS_ADDRESS ?? `unix:path=${runtime}/bus`,
+    DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS ?? `unix:path=${runtime}/bus`,
   };
 };
 
 // sd_booted(3): this directory exists only when systemd is the init system.
 // Containers and microVMs such as Firecracker often boot without it.
-export const systemdBooted = (root = "/"): boolean =>
-  existsSync(join(root, "run/systemd/system"));
+export const systemdBooted = (root = "/"): boolean => existsSync(join(root, "run/systemd/system"));
 
 /**
  * Starts the host in its own session (setsid), so it outlives the SSH
@@ -128,14 +118,7 @@ export function startDetached(options: ServiceOptions, path: string): void {
   try {
     const child = spawn(
       options.executable,
-      [
-        options.entry,
-        "serve",
-        "--data-dir",
-        options.directory,
-        "--port",
-        String(options.port),
-      ],
+      [options.entry, "serve", "--data-dir", options.directory, "--port", String(options.port)],
       {
         detached: true,
         stdio: ["ignore", log, log],
@@ -161,11 +144,7 @@ export function startDetached(options: ServiceOptions, path: string): void {
   }
 }
 
-type Run = (
-  command: string,
-  args: string[],
-  env?: NodeJS.ProcessEnv,
-) => Promise<unknown>;
+type Run = (command: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<unknown>;
 
 /**
  * Removes the login service or scheduled task so the host no longer starts
@@ -190,10 +169,7 @@ export async function uninstallService(
       exec(command, args, { env, timeout: 30_000, maxBuffer: 128 * 1024 }));
   const ignore = () => undefined;
   if (platform === "darwin") {
-    await run("launchctl", [
-      "bootout",
-      `gui/${process.getuid!()}/${LABEL}`,
-    ]).catch(ignore);
+    await run("launchctl", ["bootout", `gui/${process.getuid!()}/${LABEL}`]).catch(ignore);
     await rm(join(home, "Library/LaunchAgents", `${LABEL}.plist`), {
       force: true,
     });
@@ -204,11 +180,7 @@ export async function uninstallService(
   if (platform === "linux") {
     const user = userInfo();
     const env = systemdEnvironment(user.uid);
-    await run(
-      "systemctl",
-      ["--user", "disable", "--now", "natsu-host.service"],
-      env,
-    ).catch(ignore);
+    await run("systemctl", ["--user", "disable", "--now", "natsu-host.service"], env).catch(ignore);
     await rm(join(home, ".config/systemd/user/natsu-host.service"), {
       force: true,
     });
@@ -278,11 +250,7 @@ export async function installService(
     const user = userInfo();
     const env = systemdEnvironment(user.uid);
     try {
-      await run(
-        "loginctl",
-        ["enable-linger", user.username, "--no-ask-password"],
-        env,
-      );
+      await run("loginctl", ["enable-linger", user.username, "--no-ask-password"], env);
       const linger = await run(
         "loginctl",
         ["show-user", user.username, "--property=Linger", "--value"],
@@ -303,11 +271,7 @@ export async function installService(
       await writeFile(file, systemdUnit(options, path), { mode: 0o600 });
     }
     await run("systemctl", ["--user", "daemon-reload"], env);
-    await run(
-      "systemctl",
-      ["--user", "enable", "--now", "natsu-host.service"],
-      env,
-    );
+    await run("systemctl", ["--user", "enable", "--now", "natsu-host.service"], env);
   } else if (process.platform === "win32") {
     await runPowerShell(windowsTaskScript(options, process.env.PATH ?? ""));
   } else {

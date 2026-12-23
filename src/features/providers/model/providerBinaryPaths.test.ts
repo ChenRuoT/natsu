@@ -6,10 +6,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
-import {
-  loadProviderBinaryPath,
-  saveProviderBinaryPath,
-} from "./providerBinaryPaths";
+import { loadProviderBinaryPath, saveProviderBinaryPath } from "./providerBinaryPaths";
 
 beforeEach(() => {
   mocks.invoke.mockReset();

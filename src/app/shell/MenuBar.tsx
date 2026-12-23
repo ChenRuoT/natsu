@@ -1,9 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ExplorerMenu,
-  type ExplorerMenuItem,
-} from "../../features/files/ui/ExplorerMenu";
+import { ExplorerMenu, type ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
 import { ALT, MOD, SHIFT } from "../../platform/tauri/platform";
 import { useT } from "../../shared/i18n/i18n";
 import { runUpdateFlow } from "../model/updater";
@@ -61,24 +58,15 @@ export function MenuBar({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<MenuKey | null>(null);
-  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(
-    null,
-  );
+  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const [, refreshShortcuts] = useState(loadKeybindingOverrides);
   const [autosave, setAutosave] = useState(loadAutosave);
   const barRef = useRef<HTMLDivElement>(null);
   const t = useT();
 
-  useEffect(
-    () =>
-      subscribeKeybindings(() => refreshShortcuts(loadKeybindingOverrides())),
-    [],
-  );
+  useEffect(() => subscribeKeybindings(() => refreshShortcuts(loadKeybindingOverrides())), []);
 
-  useEffect(
-    () => subscribeAutosave(() => setAutosave(loadAutosave())),
-    [],
-  );
+  useEffect(() => subscribeAutosave(() => setAutosave(loadAutosave())), []);
 
   const shortcut = (command: string, keys: string) =>
     keybindingShortcutLabel(command, keys) ?? undefined;
@@ -326,10 +314,7 @@ export function MenuBar({
             kind: "item",
             id: "toggle_session_sidebar",
             label: t("shell.menuBar.toggleSessionSidebar"),
-            shortcut: shortcut(
-              "App: Toggle Session Sidebar",
-              `${MOD}${SHIFT}B`,
-            ),
+            shortcut: shortcut("App: Toggle Session Sidebar", `${MOD}${SHIFT}B`),
           },
           {
             kind: "item",
@@ -463,9 +448,7 @@ export function MenuBar({
           x={menuAnchor.x}
           y={menuAnchor.y}
           items={getMenuItems(activeMenu)}
-          ariaLabel={
-            MENUS.find((menu) => menu.key === activeMenu)?.ariaLabel ?? ""
-          }
+          ariaLabel={MENUS.find((menu) => menu.key === activeMenu)?.ariaLabel ?? ""}
           onPick={handlePick}
           onClose={closeMenu}
         />

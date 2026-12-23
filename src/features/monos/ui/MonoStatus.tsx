@@ -16,11 +16,7 @@ export function MonoStatus({ state, color, className = "" }: Props) {
   const t = useT();
   const { status, activity } = state;
   const dot =
-    status === "needs-you"
-      ? "var(--color-accent)"
-      : status === "working"
-        ? color
-        : undefined;
+    status === "needs-you" ? "var(--color-accent)" : status === "working" ? color : undefined;
   return (
     <span
       data-mono-status={status}

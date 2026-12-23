@@ -15,12 +15,7 @@ import {
   type AppSearchHit,
 } from "./appSearch";
 
-function summary(
-  id: string,
-  cwd: string,
-  title: string,
-  updatedAt = 1,
-): SessionSummary {
+function summary(id: string, cwd: string, title: string, updatedAt = 1): SessionSummary {
   return {
     id,
     cwd,
@@ -237,12 +232,7 @@ describe("conversationRowsFrom", () => {
     const live = newSession("cursor", "/tmp/a");
     live.id = "s1";
     live.title = "cursor · Live title";
-    const rows = conversationRowsFrom(
-      [summary("s1", "/tmp/a", "cursor · Old title", 5)],
-      [live],
-    );
-    expect(rows).toEqual([
-      expect.objectContaining({ id: "s1", title: "cursor · Live title" }),
-    ]);
+    const rows = conversationRowsFrom([summary("s1", "/tmp/a", "cursor · Old title", 5)], [live]);
+    expect(rows).toEqual([expect.objectContaining({ id: "s1", title: "cursor · Live title" })]);
   });
 });

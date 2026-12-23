@@ -2,11 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  clearInboxCache,
-  githubWorkItemDetails,
-  type InboxItem,
-} from "../model/githubTasks";
+import { clearInboxCache, githubWorkItemDetails, type InboxItem } from "../model/githubTasks";
 import type { LinkedWorkItem } from "../../sessions/model/session";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import {
@@ -36,10 +32,7 @@ function item(overrides: Partial<InboxItem> = {}): InboxItem {
   };
 }
 
-function renderDetail(
-  inboxItem: InboxItem,
-  relatedSessions: SessionSummary[] = [],
-) {
+function renderDetail(inboxItem: InboxItem, relatedSessions: SessionSummary[] = []) {
   return renderToStaticMarkup(
     createElement(InboxDetail, {
       item: inboxItem,
@@ -55,15 +48,11 @@ function renderDetail(
 
 describe("InboxDetail layout", () => {
   it("uses GitHub's purple check for issues closed as completed", () => {
-    const completed = inboxStatusMark(
-      item({ state: "closed", stateReason: "completed" }),
-    );
+    const completed = inboxStatusMark(item({ state: "closed", stateReason: "completed" }));
     expect(completed.Icon.displayName).toBe("CheckCircle");
     expect(completed.className).toBe("text-violet-400/90");
 
-    const notPlanned = inboxStatusMark(
-      item({ state: "closed", stateReason: "not_planned" }),
-    );
+    const notPlanned = inboxStatusMark(item({ state: "closed", stateReason: "not_planned" }));
     expect(notPlanned.Icon.displayName).toBe("CircleX");
     expect(notPlanned.className).toBe("text-rose-400/90");
   });
@@ -111,10 +100,7 @@ describe("InboxDetail layout", () => {
     const header = markup.slice(headerIndex, scrollIndex);
     const body = markup.slice(scrollIndex);
     const identityIndex = header.indexOf("data-inbox-detail-identity");
-    const identityTag = header.slice(
-      identityIndex,
-      header.indexOf(">", identityIndex),
-    );
+    const identityTag = header.slice(identityIndex, header.indexOf(">", identityIndex));
 
     expect(headerIndex).toBeGreaterThan(-1);
     expect(scrollIndex).toBeGreaterThan(headerIndex);
@@ -157,9 +143,7 @@ describe("InboxDetail layout", () => {
     // Summary is the first selected tab; loading never steals the selection.
     const summarySelected = markup.indexOf('aria-selected="true"');
     expect(summarySelected).toBeGreaterThan(-1);
-    expect(summarySelected).toBeLessThan(
-      markup.indexOf('aria-label="Checks: Loading checks"'),
-    );
+    expect(summarySelected).toBeLessThan(markup.indexOf('aria-label="Checks: Loading checks"'));
   });
 
   it("keeps the Checks tab off issues and GitLab merge requests", () => {
@@ -200,9 +184,7 @@ describe("InboxDetail layout", () => {
   });
 
   it("adapts pull request actions to draft and closed states", () => {
-    const draft = renderDetail(
-      item({ kind: "pr", state: "open", draft: true }),
-    );
+    const draft = renderDetail(item({ kind: "pr", state: "open", draft: true }));
     expect(draft).toContain("Ready for review");
     expect(draft).toContain("Close pull request");
     expect(draft).not.toContain('aria-label="Merge options"');
@@ -258,10 +240,7 @@ describe("InboxDetail layout", () => {
     const headerIndex = markup.indexOf("data-inbox-detail-header");
     const fixedHeader = markup.slice(fixedIndex, scrollIndex);
     const reviewIndex = markup.lastIndexOf("Review on GitHub");
-    const reviewButton = markup.slice(
-      markup.lastIndexOf("<button", reviewIndex),
-      reviewIndex,
-    );
+    const reviewButton = markup.slice(markup.lastIndexOf("<button", reviewIndex), reviewIndex);
 
     expect(fixedIndex).toBeGreaterThan(-1);
     expect(scrollIndex).toBeGreaterThan(fixedIndex);
@@ -381,18 +360,14 @@ describe("InboxDetail PR branch row", () => {
     } as never);
     await githubWorkItemDetails("/tmp/web", "acme/web", "pr", 157);
 
-    const markup = renderDetail(
-      item({ kind: "pr", repo: "acme/web", number: 157 }),
-    );
+    const markup = renderDetail(item({ kind: "pr", repo: "acme/web", number: 157 }));
 
     expect(markup).toContain("main ← feature/inbox-branch-copy");
     expect(markup).toContain("Copy branch name");
   });
 
   it("has nothing to copy when the PR carries no branch info", () => {
-    const markup = renderDetail(
-      item({ kind: "pr", repo: "acme/web", number: 999 }),
-    );
+    const markup = renderDetail(item({ kind: "pr", repo: "acme/web", number: 999 }));
 
     expect(markup).not.toContain("Copy branch name");
   });

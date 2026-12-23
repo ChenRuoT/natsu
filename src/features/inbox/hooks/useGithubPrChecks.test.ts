@@ -2,10 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  useGithubPrChecks,
-  type GithubPrChecksView,
-} from "./useGithubPrChecks";
+import { useGithubPrChecks, type GithubPrChecksView } from "./useGithubPrChecks";
 import type { GithubPrChecks } from "../model/githubPrChecks";
 
 const { fetchGithubPrChecks } = vi.hoisted(() => ({
@@ -201,12 +198,7 @@ it("drops a late answer after the PR changed and replaces with the new headOid",
   fetchGithubPrChecks.mockReturnValueOnce(second.promise);
   await render(base);
   await rerender({ ...base, number: 8 });
-  expect(fetchGithubPrChecks).toHaveBeenNthCalledWith(
-    2,
-    "/tmp/web",
-    "acme/web",
-    8,
-  );
+  expect(fetchGithubPrChecks).toHaveBeenNthCalledWith(2, "/tmp/web", "acme/web", 8);
   await act(async () => {
     first.resolve(checks("old", ["fail"]));
   });

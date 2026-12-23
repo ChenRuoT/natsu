@@ -22,9 +22,7 @@ export function removeChatBackground(): Promise<void> {
   return invoke<void>("remove_chat_background");
 }
 
-export async function pickAndSaveProjectChatBackground(
-  project: string,
-): Promise<string | null> {
+export async function pickAndSaveProjectChatBackground(project: string): Promise<string | null> {
   const sourcePath = await open({
     multiple: false,
     directory: false,
@@ -47,9 +45,6 @@ export function clearProjectChatBackground(project: string): Promise<void> {
   return invoke<void>("remove_project_chat_background", { project });
 }
 
-export function projectChatBackgroundSrc(
-  path: string,
-  revision: number,
-): string {
+export function projectChatBackgroundSrc(path: string, revision: number): string {
   return `${convertFileSrc(path)}?v=${revision}`;
 }

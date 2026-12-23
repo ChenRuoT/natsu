@@ -3,23 +3,16 @@ import type { HarnessEvent } from "../../core/types";
 
 let onStdout: ((line: string) => void) | undefined;
 let onSseEvent: ((event: Record<string, unknown>) => void) | undefined;
-let finishPrompt:
-  ((value: { status: number; body: string }) => void) | undefined;
+let finishPrompt: ((value: { status: number; body: string }) => void) | undefined;
 let promptStarted = false;
 
 const harnessHttp = vi.fn(
-  async (input: {
-    url: string;
-    method: string;
-  }): Promise<{ status: number; body: string }> => {
+  async (input: { url: string; method: string }): Promise<{ status: number; body: string }> => {
     const url = new URL(input.url);
     if (input.method === "POST" && url.pathname === "/session") {
       return { status: 200, body: JSON.stringify({ id: "text_session" }) };
     }
-    if (
-      input.method === "POST" &&
-      url.pathname === "/session/text_session/message"
-    ) {
+    if (input.method === "POST" && url.pathname === "/session/text_session/message") {
       promptStarted = true;
       return new Promise((resolve) => {
         finishPrompt = resolve;
@@ -49,8 +42,7 @@ vi.mock("../../core/child", () => ({
   },
 }));
 
-const { runOpenCodeTextPrompt, stopOpenCodeTextPrompt } =
-  await import("./opencodeText");
+const { runOpenCodeTextPrompt, stopOpenCodeTextPrompt } = await import("./opencodeText");
 
 async function waitFor(predicate: () => boolean, label: string) {
   for (let index = 0; index < 200; index += 1) {

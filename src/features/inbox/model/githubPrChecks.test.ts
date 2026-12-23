@@ -38,9 +38,7 @@ describe("fetchGithubPrChecks", () => {
       checks: [check()],
     };
     invokeMock.mockResolvedValue(answer);
-    await expect(
-      fetchGithubPrChecks("/tmp/web", "acme/web", 7),
-    ).resolves.toBe(answer);
+    await expect(fetchGithubPrChecks("/tmp/web", "acme/web", 7)).resolves.toBe(answer);
     expect(invokeMock).toHaveBeenCalledWith("git_github_pr_checks", {
       cwd: "/tmp/web",
       repo: "acme/web",
@@ -95,9 +93,7 @@ describe("describeCheckCounts", () => {
 
 describe("summarizePrChecks", () => {
   it("keeps initial loading distinct from an empty result", () => {
-    expect(
-      summarizePrChecks({ loading: true, error: null, checks: null }).kind,
-    ).toBe("loading");
+    expect(summarizePrChecks({ loading: true, error: null, checks: null }).kind).toBe("loading");
     const empty = summarizePrChecks({
       loading: false,
       error: null,
@@ -175,39 +171,21 @@ describe("summarizePrChecks", () => {
     expect(summary.description).toBe(
       "Checks failed to load, showing saved results that may be out of date: 1 passed",
     );
-    expect(
-      summarizePrChecks({ loading: false, error: "boom", checks: null })
-        .description,
-    ).toBe("Checks failed to load");
+    expect(summarizePrChecks({ loading: false, error: "boom", checks: null }).description).toBe(
+      "Checks failed to load",
+    );
   });
 });
 
 describe("checkDuration", () => {
   it("formats only valid, non-negative spans", () => {
-    expect(
-      checkDuration(
-        "2030-01-01T10:00:00Z",
-        "2030-01-01T10:00:42Z",
-      ),
-    ).toBe("42s");
-    expect(
-      checkDuration(
-        "2030-01-01T10:00:00Z",
-        "2030-01-01T10:05:05Z",
-      ),
-    ).toBe("5m 05s");
-    expect(
-      checkDuration(
-        "2030-01-01T10:00:00Z",
-        "2030-01-01T12:03:00Z",
-      ),
-    ).toBe("2h 03m");
+    expect(checkDuration("2030-01-01T10:00:00Z", "2030-01-01T10:00:42Z")).toBe("42s");
+    expect(checkDuration("2030-01-01T10:00:00Z", "2030-01-01T10:05:05Z")).toBe("5m 05s");
+    expect(checkDuration("2030-01-01T10:00:00Z", "2030-01-01T12:03:00Z")).toBe("2h 03m");
     expect(checkDuration(null, "2030-01-01T10:00:42Z")).toBeNull();
     expect(checkDuration("2030-01-01T10:00:00Z", null)).toBeNull();
     expect(checkDuration("not-a-date", "2030-01-01T10:00:42Z")).toBeNull();
-    expect(
-      checkDuration("2030-01-01T10:00:42Z", "2030-01-01T10:00:00Z"),
-    ).toBeNull();
+    expect(checkDuration("2030-01-01T10:00:42Z", "2030-01-01T10:00:00Z")).toBeNull();
   });
 });
 

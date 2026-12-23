@@ -32,9 +32,7 @@ afterEach(() => {
 });
 
 function button(label: string): HTMLButtonElement {
-  const result = [
-    ...document.querySelectorAll<HTMLButtonElement>("button"),
-  ].find(
+  const result = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (item) => (item.getAttribute("aria-label") ?? item.textContent) === label,
   );
   expect(result, label).toBeDefined();

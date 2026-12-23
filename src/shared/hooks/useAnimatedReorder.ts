@@ -87,8 +87,7 @@ export function useAnimatedReorder<T extends string>(
               after: margin(style.marginBottom),
             };
       });
-      const gap =
-        rects[1].start - rects[0].end - margins[0].after - margins[1].before;
+      const gap = rects[1].start - rects[0].end - margins[0].after - margins[1].before;
       const origin = rects[0].start - margins[0].before;
       /** Start position of each item when the dragged item is moved to index `to`. */
       const layout = (to: number) => {
@@ -110,25 +109,17 @@ export function useAnimatedReorder<T extends string>(
       // keeps every position reachable when items differ in size.
       const slots = items.map((_, to) => layout(to)[from] - rects[from].start);
       const transform = (offset: number) =>
-        axis === "x"
-          ? `translate3d(${offset}px, 0, 0)`
-          : `translate3d(0, ${offset}px, 0)`;
+        axis === "x" ? `translate3d(${offset}px, 0, 0)` : `translate3d(0, ${offset}px, 0)`;
       const coordinate = axis === "x" ? "clientX" : "clientY";
       const handle = tabs[from];
       const scrollProperty = axis === "x" ? "scrollLeft" : "scrollTop";
       const scrollParents: { element: HTMLElement; start: number }[] = [];
-      for (
-        let element = handle.parentElement;
-        element;
-        element = element.parentElement
-      ) {
+      for (let element = handle.parentElement; element; element = element.parentElement) {
         scrollParents.push({ element, start: element[scrollProperty] });
       }
       const pointerId = event.pointerId;
       const startPosition = event[coordinate];
-      const reducedMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const { duration: motionDuration, easing } = reorderMotion();
       const duration = reducedMotion ? 0 : motionDuration;
       const transition = `transform ${duration}ms ${easing}`;
@@ -150,8 +141,7 @@ export function useAnimatedReorder<T extends string>(
           restoreSelection = undefined;
           setGrabbing(false);
         }
-        if (handle.hasPointerCapture(pointerId))
-          handle.releasePointerCapture(pointerId);
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
       }
 
       function reset() {
@@ -183,9 +173,7 @@ export function useAnimatedReorder<T extends string>(
         const starts = layout(to);
         for (let index = 0; index < tabs.length; index++) {
           if (index === from) continue;
-          tabs[index].style.transform = transform(
-            starts[index] - rects[index].start,
-          );
+          tabs[index].style.transform = transform(starts[index] - rects[index].start);
         }
       }
 
@@ -193,25 +181,19 @@ export function useAnimatedReorder<T extends string>(
         frame = 0;
         // Scroll moves the original slots without changing their layout order.
         const scrollOffset = scrollParents.reduce(
-          (offset, { element, start }) =>
-            offset + element[scrollProperty] - start,
+          (offset, { element, start }) => offset + element[scrollProperty] - start,
           0,
         );
         const offset = Math.max(
           slots[0],
-          Math.min(
-            pointerPosition - startPosition + scrollOffset,
-            slots[slots.length - 1],
-          ),
+          Math.min(pointerPosition - startPosition + scrollOffset, slots[slots.length - 1]),
         );
         if (moveHandle) {
           handle.style.transform = transform(offset);
         }
         const next = slots.reduce(
           (nearest, slot, index) =>
-            Math.abs(offset - slot) < Math.abs(offset - slots[nearest])
-              ? index
-              : nearest,
+            Math.abs(offset - slot) < Math.abs(offset - slots[nearest]) ? index : nearest,
           from,
         );
         if (next !== destination) {
@@ -232,16 +214,9 @@ export function useAnimatedReorder<T extends string>(
         // reads the live button state, so a quick release also reports no
         // buttons on the moves queued ahead of its pointerup; give that
         // pointerup a moment to arrive before giving up.
-        if (
-          ev.type === "pointermove" &&
-          ev.pointerType === "mouse" &&
-          ev.buttons === 0
-        ) {
+        if (ev.type === "pointermove" && ev.pointerType === "mouse" && ev.buttons === 0) {
           if (!lostPointerUpTimer)
-            lostPointerUpTimer = setTimeout(
-              () => stop(false),
-              LOST_POINTERUP_GRACE,
-            );
+            lostPointerUpTimer = setTimeout(() => stop(false), LOST_POINTERUP_GRACE);
         } else if (ev.type === "pointermove") {
           window.clearTimeout(lostPointerUpTimer);
           lostPointerUpTimer = undefined;
@@ -261,8 +236,7 @@ export function useAnimatedReorder<T extends string>(
           handle.style.transition = "none";
           handle.dataset.dragging = "true";
         }
-        overExternalTarget =
-          latest.current.externalDrop?.onMove(id, ev) ?? false;
+        overExternalTarget = latest.current.externalDrop?.onMove(id, ev) ?? false;
         if (overExternalTarget) {
           window.cancelAnimationFrame(frame);
           frame = 0;
@@ -299,8 +273,7 @@ export function useAnimatedReorder<T extends string>(
           // Clear the preview and commit the order before the next browser paint.
           flushSync(() => {
             reset();
-            if (commit && to !== from)
-              latest.current.onReorder(moveItem(items, from, to), id);
+            if (commit && to !== from) latest.current.onReorder(moveItem(items, from, to), id);
           });
         };
         finishSettling.current = finish;
@@ -342,9 +315,6 @@ export function useAnimatedReorder<T extends string>(
     [axis],
   );
 
-  const consumeClick = useCallback(
-    () => performance.now() < suppressClickUntil.current,
-    [],
-  );
+  const consumeClick = useCallback(() => performance.now() < suppressClickUntil.current, []);
   return { draggingId, setItemRef, onItemPointerDown, consumeClick };
 }

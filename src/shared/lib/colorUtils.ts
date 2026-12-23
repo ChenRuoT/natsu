@@ -66,11 +66,7 @@ export function hsvToHex(h: number, s: number, v: number): string {
 }
 
 /** Hue in degrees, saturation and lightness in percent, as the theme uses them. */
-export function hslToRgb(
-  hue: number,
-  saturation: number,
-  lightness: number,
-): Rgb {
+export function hslToRgb(hue: number, saturation: number, lightness: number): Rgb {
   const sat = clamp(saturation, 0, 100) / 100;
   const light = clamp(lightness, 0, 100) / 100;
   const h = ((hue % 360) + 360) % 360;

@@ -58,10 +58,7 @@ import {
   gitUnstageFile,
   notifyGitChanged,
 } from "../../../platform/tauri/fs";
-import {
-  generateCommitMessage,
-  generatePrContent,
-} from "../../../integrations/harness";
+import { generateCommitMessage, generatePrContent } from "../../../integrations/harness";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { GitChangedFile, GitDiffIndex } from "../../../platform/tauri/fs";
 
@@ -138,36 +135,25 @@ describe("GitChangesPanel commit message generation", () => {
     await renderPanel();
 
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Generate commit message"]',
-        )!
-        .click();
+      container.querySelector<HTMLButtonElement>('[aria-label="Generate commit message"]')!.click();
     });
     const signal = vi.mocked(generateCommitMessage).mock.calls[0]?.[2];
     expect(signal?.aborted).toBe(false);
 
     await act(async () => {
       container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Cancel commit message generation"]',
-        )!
+        .querySelector<HTMLButtonElement>('[aria-label="Cancel commit message generation"]')!
         .click();
     });
     expect(signal?.aborted).toBe(true);
     expect(
-      container.querySelector<HTMLButtonElement>(
-        '[aria-label="Generate commit message"]',
-      )?.disabled,
+      container.querySelector<HTMLButtonElement>('[aria-label="Generate commit message"]')
+        ?.disabled,
     ).toBe(false);
     expect(container.querySelector("textarea")?.disabled).toBe(false);
 
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Generate commit message"]',
-        )!
-        .click();
+      container.querySelector<HTMLButtonElement>('[aria-label="Generate commit message"]')!.click();
     });
     expect(container.querySelector("textarea")?.value).toBe("New message");
 
@@ -181,9 +167,9 @@ afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
   container.remove();
-  document.body
-    .querySelectorAll("[data-popover-side]")
-    .forEach((element) => element.remove());
+  document.body.querySelectorAll("[data-popover-side]").forEach((element) => {
+    element.remove();
+  });
   vi.unstubAllGlobals();
 });
 
@@ -203,18 +189,13 @@ async function renderPanel(cwd = "/repo") {
 }
 
 async function openBranchMenu() {
-  const toggle = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Branch actions"]',
-  )!;
+  const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Branch actions"]')!;
   await act(async () => toggle.click());
   await act(async () => {});
   return document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
 }
 
-function changedFile(
-  relative: string,
-  overrides: Partial<GitChangedFile> = {},
-): GitChangedFile {
+function changedFile(relative: string, overrides: Partial<GitChangedFile> = {}): GitChangedFile {
   return {
     path: `/repo/${relative}`,
     relative,
@@ -228,15 +209,14 @@ function changedFile(
 }
 
 async function showTree() {
-  const toggle = container.querySelector<HTMLButtonElement>(
-    '[aria-label="View as Tree"]',
-  );
+  const toggle = container.querySelector<HTMLButtonElement>('[aria-label="View as Tree"]');
   if (toggle) await act(async () => toggle.click());
-  let collapsed: HTMLButtonElement | null;
-  while (
-    (collapsed = container.querySelector<HTMLButtonElement>(
+  for (
+    let collapsed = container.querySelector<HTMLButtonElement>(
       'button[title][aria-expanded="false"]',
-    ))
+    );
+    collapsed;
+    collapsed = container.querySelector<HTMLButtonElement>('button[title][aria-expanded="false"]')
   ) {
     const folder = collapsed;
     await act(async () => folder.click());
@@ -259,9 +239,7 @@ describe("GitChangesPanel folder actions", () => {
       vi.mocked(gitDiffIndex).mockResolvedValue(index({ files }));
       await renderPanel(cwd);
       await showTree();
-      const folder = container.querySelector<HTMLButtonElement>(
-        'button[title="src"]',
-      )!;
+      const folder = container.querySelector<HTMLButtonElement>('button[title="src"]')!;
       await act(async () => folder.click());
       expect(folder.getAttribute("aria-expanded")).toBe("false");
       expect(container.querySelector('button[title="src/app.ts"]')).toBeNull();
@@ -270,11 +248,7 @@ describe("GitChangesPanel folder actions", () => {
       vi.mocked(notifyGitChanged).mockClear();
       const reads = vi.mocked(gitDiffIndex).mock.calls.length;
       await act(async () => {
-        container
-          .querySelector<HTMLButtonElement>(
-            '[aria-label="Stage Changes in src"]',
-          )!
-          .click();
+        container.querySelector<HTMLButtonElement>('[aria-label="Stage Changes in src"]')!.click();
       });
 
       expect(gitStageFile).toHaveBeenCalledExactlyOnceWith(cwd, "src");
@@ -302,15 +276,11 @@ describe("GitChangesPanel folder actions", () => {
     );
     await renderPanel();
     await showTree();
-    const folder = container.querySelector<HTMLButtonElement>(
-      'button[title="src/nested"]',
-    )!;
+    const folder = container.querySelector<HTMLButtonElement>('button[title="src/nested"]')!;
     invalidateWatchedFiles.mockClear();
     await act(async () => {
       container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Stage Changes in src/nested"]',
-        )!
+        .querySelector<HTMLButtonElement>('[aria-label="Stage Changes in src/nested"]')!
         .click();
     });
 
@@ -335,11 +305,7 @@ describe("GitChangesPanel folder actions", () => {
     await renderPanel();
     await showTree();
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Unstage Changes in src"]',
-        )!
-        .click();
+      container.querySelector<HTMLButtonElement>('[aria-label="Unstage Changes in src"]')!.click();
     });
 
     expect(gitUnstageFile).toHaveBeenCalledExactlyOnceWith("/repo", "src");
@@ -362,11 +328,7 @@ describe("GitChangesPanel folder actions", () => {
     await renderPanel();
     await showTree();
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Stage Changes in src"]',
-        )!
-        .click();
+      container.querySelector<HTMLButtonElement>('[aria-label="Stage Changes in src"]')!.click();
     });
     const actions = [
       ...container.querySelectorAll<HTMLButtonElement>(
@@ -376,11 +338,7 @@ describe("GitChangesPanel folder actions", () => {
     expect(actions.length).toBeGreaterThan(2);
     expect(actions.every((action) => action.disabled)).toBe(true);
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Stage Changes in docs"]',
-        )!
-        .click();
+      container.querySelector<HTMLButtonElement>('[aria-label="Stage Changes in docs"]')!.click();
     });
     expect(gitStageFile).toHaveBeenCalledTimes(1);
 
@@ -390,12 +348,8 @@ describe("GitChangesPanel folder actions", () => {
 
   it("reports errors and enables folder actions again", async () => {
     const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
-    vi.mocked(gitDiffIndex).mockResolvedValue(
-      index({ files: [changedFile("src/app.ts")] }),
-    );
-    vi.mocked(gitStageFile).mockRejectedValueOnce(
-      new Error("Git index is locked"),
-    );
+    vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [changedFile("src/app.ts")] }));
+    vi.mocked(gitStageFile).mockRejectedValueOnce(new Error("Git index is locked"));
     await renderPanel();
     await showTree();
     invalidateWatchedFiles.mockClear();
@@ -417,9 +371,7 @@ describe("GitChangesPanel folder actions", () => {
 
 describe("GitChangesPanel pull action", () => {
   it("disables Pull when the branch has no upstream", async () => {
-    vi.mocked(gitDiffIndex).mockResolvedValue(
-      index({ remote: null, upstream: null }),
-    );
+    vi.mocked(gitDiffIndex).mockResolvedValue(index({ remote: null, upstream: null }));
     await renderPanel();
 
     const pull = await openBranchMenu();
@@ -478,9 +430,9 @@ describe("GitChangesPanel remote pull request", () => {
     vi.mocked(gitPrCreate).mockResolvedValue("https://example.test/pull/42");
     await renderPanel(cwd);
 
-    const button = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((candidate) => candidate.textContent?.trim() === "Create PR");
+    const button = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Create PR",
+    );
     expect(button?.disabled).toBe(false);
     await act(async () => {
       button!.click();
@@ -517,9 +469,7 @@ describe("worktree switching", () => {
 
   it("never shows previous files in an uncached worktree and ignores late results", async () => {
     let finish!: (value: GitDiffIndex) => void;
-    vi.mocked(gitDiffIndex).mockResolvedValueOnce(
-      index({ branch: "old-worktree" }),
-    );
+    vi.mocked(gitDiffIndex).mockResolvedValueOnce(index({ branch: "old-worktree" }));
     await renderPanel("/switch/old");
     vi.mocked(gitDiffIndex).mockImplementationOnce(
       () =>
@@ -529,9 +479,7 @@ describe("worktree switching", () => {
     );
     await renderPanel("/switch/loading");
     expect(container.textContent).not.toContain("old-worktree");
-    vi.mocked(gitDiffIndex).mockResolvedValueOnce(
-      index({ branch: "chosen-worktree" }),
-    );
+    vi.mocked(gitDiffIndex).mockResolvedValueOnce(index({ branch: "chosen-worktree" }));
     await renderPanel("/switch/chosen");
     await act(async () => finish(index({ branch: "late-worktree" })));
     expect(container.textContent).toContain("chosen-worktree");

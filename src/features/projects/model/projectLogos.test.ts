@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { projectKey } from "../../../shared/lib/paths";
-import {
-  clearProjectLogo,
-  droppableLogoFile,
-  pickAndSetProjectLogo,
-} from "./projectLogos";
+import { clearProjectLogo, droppableLogoFile, pickAndSetProjectLogo } from "./projectLogos";
 import { loadTabGroupLogos, saveTabGroupLogo } from "../../workspace/model/tabGroups";
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), open: vi.fn() }));
@@ -62,31 +58,28 @@ describe("pickAndSetProjectLogo", () => {
     ["D:\\", "d:"],
     ["/Users/me/My Project", "/Users/me/My Project"],
     ["\\\\server\\share\\My Project", "//server/share/my project"],
-  ])(
-    "opens in %s and saves the logo under its project key",
-    async (directory, key) => {
-      const sourcePath = "C:\\Pictures\\logo.png";
-      const savedPath = "/logos/saved.png";
-      mocks.open.mockResolvedValue(sourcePath);
-      mocks.invoke.mockResolvedValue(savedPath);
+  ])("opens in %s and saves the logo under its project key", async (directory, key) => {
+    const sourcePath = "C:\\Pictures\\logo.png";
+    const savedPath = "/logos/saved.png";
+    mocks.open.mockResolvedValue(sourcePath);
+    mocks.invoke.mockResolvedValue(savedPath);
 
-      const result = await pickAndSetProjectLogo(directory);
+    const result = await pickAndSetProjectLogo(directory);
 
-      expect(mocks.open).toHaveBeenCalledWith(
-        expect.objectContaining({
-          defaultPath: directory,
-          directory: false,
-          multiple: false,
-        }),
-      );
-      expect(mocks.invoke).toHaveBeenCalledWith("save_project_logo", {
-        project: key,
-        sourcePath,
-      });
-      expect(result).toBe(savedPath);
-      expect(loadTabGroupLogos()[key]).toBe(savedPath);
-    },
-  );
+    expect(mocks.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        defaultPath: directory,
+        directory: false,
+        multiple: false,
+      }),
+    );
+    expect(mocks.invoke).toHaveBeenCalledWith("save_project_logo", {
+      project: key,
+      sourcePath,
+    });
+    expect(result).toBe(savedPath);
+    expect(loadTabGroupLogos()[key]).toBe(savedPath);
+  });
 });
 
 describe("droppableLogoFile", () => {
@@ -124,10 +117,7 @@ describe("clearProjectLogo", () => {
 
     await clearProjectLogo(FINANCE);
 
-    expect(mocks.invoke).not.toHaveBeenCalledWith(
-      "forget_logo_file",
-      expect.anything(),
-    );
+    expect(mocks.invoke).not.toHaveBeenCalledWith("forget_logo_file", expect.anything());
     expect(mocks.invoke).toHaveBeenCalledWith("remove_project_logo", {
       project: FINANCE,
     });

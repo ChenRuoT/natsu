@@ -52,9 +52,9 @@ describe("Swarm plan", () => {
     expect(() =>
       validateSwarmMembers([member(), member({ name: "tests", files: ["src"] })], choices, "/repo"),
     ).toThrow(/both write/);
-    expect(() =>
-      validateSwarmMembers([member({ watches: ["ghost"] })], choices, "/repo"),
-    ).toThrow(/not another member/);
+    expect(() => validateSwarmMembers([member({ watches: ["ghost"] })], choices, "/repo")).toThrow(
+      /not another member/,
+    );
     expect(() => validateSwarmMembers([member({ name: "lead" })], choices)).toThrow(/handle/);
     expect(() => validateSwarmMembers([member({ model: "missing" })], choices)).toThrow(/catalog/);
     expect(() => validateSwarmMembers([member({ wake: false })], choices)).toThrow(/start at once/);
@@ -64,7 +64,13 @@ describe("Swarm plan", () => {
     const [parser, review] = validateSwarmMembers(
       [
         member({ harness: undefined }),
-        member({ name: "review", harness: "claude", model: "haiku", files: [], watches: ["parser"] }),
+        member({
+          name: "review",
+          harness: "claude",
+          model: "haiku",
+          files: [],
+          watches: ["parser"],
+        }),
       ],
       choices,
       "/repo",

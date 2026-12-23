@@ -18,8 +18,7 @@ vi.mock("../../sessions/hooks/useFileDrop", () => ({
   useFileDrop: () => false,
 }));
 vi.mock("../../sessions/ui/AgentMarkdown", () => ({
-  AgentMarkdown: ({ text }: { text: string }) =>
-    createElement("div", null, text),
+  AgentMarkdown: ({ text }: { text: string }) => createElement("div", null, text),
 }));
 
 let container: HTMLDivElement;
@@ -80,34 +79,33 @@ beforeEach(() => {
   );
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
-    function (this: HTMLElement) {
-      return this.classList.contains("agent-transcript") ? height : 400;
-    },
-  );
-  vi.spyOn(HTMLElement.prototype, "scrollTop", "get").mockImplementation(
-    function (this: HTMLElement) {
-      return this.classList.contains("agent-transcript") ? top : 0;
-    },
-  );
-  vi.spyOn(HTMLElement.prototype, "scrollTop", "set").mockImplementation(
-    function (this: HTMLElement, value: number) {
-      if (this.classList.contains("agent-transcript"))
-        top = Math.max(0, Math.min(value, height - 400));
-    },
-  );
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      const content = this.closest<HTMLElement>("[data-transcript-content]");
-      const offset = Number.parseFloat(
-        content?.style.transform.match(/translateY\((.*)px\)/)?.[1] ?? "0",
-      );
-      const y = this.classList.contains("transcript-turn")
-        ? 100 - top + offset
-        : 0;
-      return { top: y, bottom: y + 100, height: 100 } as DOMRect;
-    },
-  );
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("agent-transcript") ? height : 400;
+  });
+  vi.spyOn(HTMLElement.prototype, "scrollTop", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("agent-transcript") ? top : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "scrollTop", "set").mockImplementation(function (
+    this: HTMLElement,
+    value: number,
+  ) {
+    if (this.classList.contains("agent-transcript"))
+      top = Math.max(0, Math.min(value, height - 400));
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const content = this.closest<HTMLElement>("[data-transcript-content]");
+    const offset = Number.parseFloat(
+      content?.style.transform.match(/translateY\((.*)px\)/)?.[1] ?? "0",
+    );
+    const y = this.classList.contains("transcript-turn") ? 100 - top + offset : 0;
+    return { top: y, bottom: y + 100, height: 100 } as DOMRect;
+  });
   native.invoke.mockReset().mockResolvedValue(initial);
   native.listen.mockReset().mockImplementation(async (_event, handler) => {
     receive = handler;
@@ -127,14 +125,9 @@ afterEach(() => {
 });
 
 it("eases streamed IPC snapshots at the bottom and lets the reader scroll away", async () => {
-  await act(async () =>
-    root.render(createElement(FloatingMonoChat, { onShown: () => {} })),
-  );
-  const scroller =
-    container.querySelector<HTMLDivElement>(".agent-transcript")!;
-  const content = scroller.querySelector<HTMLElement>(
-    "[data-transcript-content]",
-  )!;
+  await act(async () => root.render(createElement(FloatingMonoChat, { onShown: () => {} })));
+  const scroller = container.querySelector<HTMLDivElement>(".agent-transcript")!;
+  const content = scroller.querySelector<HTMLElement>("[data-transcript-content]")!;
   const observer = observers.find((item) => item.targets.includes(content))!;
   act(() => observer.resize());
   expect(top).toBe(200);
@@ -148,9 +141,7 @@ it("eases streamed IPC snapshots at the bottom and lets the reader scroll away",
   expect(container.querySelector(".agent-transcript")).toBe(scroller);
   expect(top).toBe(280);
   const offset = () =>
-    Number.parseFloat(
-      content.style.transform.match(/translateY\((.*)px\)/)?.[1] ?? "0",
-    );
+    Number.parseFloat(content.style.transform.match(/translateY\((.*)px\)/)?.[1] ?? "0");
   expect(offset()).toBe(80);
   act(() => vi.advanceTimersByTime(32));
   expect(offset()).toBeGreaterThan(0);

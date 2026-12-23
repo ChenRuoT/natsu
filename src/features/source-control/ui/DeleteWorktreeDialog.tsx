@@ -1,9 +1,4 @@
-import {
-  useState,
-  type ComponentType,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { prettyCwd } from "../../../shared/lib/paths";
 import { type Worktree } from "../model/worktrees";
 import { Modal } from "../../../shared/ui/Modal";
@@ -53,12 +48,7 @@ export function DeleteWorktreeDialog({
   cwd: string;
   tree: Worktree;
   sessionCount?: number;
-  onRemove: (
-    cwd: string,
-    path: string,
-    force: boolean,
-    deleteSessions: boolean,
-  ) => Promise<void>;
+  onRemove: (cwd: string, path: string, force: boolean, deleteSessions: boolean) => Promise<void>;
   onClose: () => void;
   onDeleted: () => void;
 }) {
@@ -94,22 +84,15 @@ export function DeleteWorktreeDialog({
         className="flex flex-col gap-3.5 p-4 text-[13px] leading-[1.5]"
         onSubmit={(e) => void submit(e)}
       >
-        <p className="text-content/75">
-          {t("scm.deleteWorktreeDialog.permanentNote")}
-        </p>
+        <p className="text-content/75">{t("scm.deleteWorktreeDialog.permanentNote")}</p>
         <div className="rounded-lg border border-content/10 bg-content/5 p-3">
           <p className="flex items-start gap-2.5 text-[12px] text-content/55">
             <Folder className="mt-px size-3.5 shrink-0 text-content/35" />
-            <span className="min-w-0 flex-1 break-all font-mono">
-              {prettyCwd(tree.path)}
-            </span>
+            <span className="min-w-0 flex-1 break-all font-mono">{prettyCwd(tree.path)}</span>
           </p>
           <ul className="mt-2.5 flex flex-col gap-2 border-t border-content/8 pt-2.5 text-[12.5px] text-content/75">
             {sessionCount > 0 && (
-              <Consequence
-                icon={MessageSquare}
-                tone={deleteSessions ? "danger" : "muted"}
-              >
+              <Consequence icon={MessageSquare} tone={deleteSessions ? "danger" : "muted"}>
                 {deleteSessions
                   ? t(
                       sessionCount === 1
@@ -142,11 +125,7 @@ export function DeleteWorktreeDialog({
                       branch: tree.branch,
                     }),
                     {
-                      strong: (chunk) => (
-                        <span className="font-medium text-content">
-                          {chunk}
-                        </span>
-                      ),
+                      strong: (chunk) => <span className="font-medium text-content">{chunk}</span>,
                     },
                   )
                 : t("scm.deleteWorktreeDialog.branchKeptPlain")}
@@ -165,10 +144,7 @@ export function DeleteWorktreeDialog({
         </div>
         {sessionCount > 0 && (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-content/10 p-3">
-            <span
-              id="delete-worktree-sessions-label"
-              className="text-[12.5px] text-content/75"
-            >
+            <span id="delete-worktree-sessions-label" className="text-[12.5px] text-content/75">
               {t("scm.deleteWorktreeDialog.alsoDeleteSessions")}
             </span>
             <button

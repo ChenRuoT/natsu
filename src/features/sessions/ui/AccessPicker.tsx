@@ -1,17 +1,6 @@
 import { useT } from "../../../shared/i18n/i18n";
-import {
-  ChevronDown,
-  Lock,
-  Pencil,
-  Shield,
-  Sparkles,
-} from "../../../shared/ui/icons";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+import { ChevronDown, Lock, Pencil, Shield, Sparkles } from "../../../shared/ui/icons";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   RUNTIME_MODE_HINT_KEY,
   RUNTIME_MODE_LABEL_KEY,
@@ -48,9 +37,7 @@ export function AccessPicker({
 }: Props) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(() =>
-    Math.max(0, RUNTIME_MODES.indexOf(value)),
-  );
+  const [active, setActive] = useState(() => Math.max(0, RUNTIME_MODES.indexOf(value)));
   const root = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -122,9 +109,7 @@ export function AccessPicker({
           className={`size-3.5 shrink-0 ${value === "full-access" ? "text-amber-400/90" : ""}`}
           strokeWidth={1.75}
         />
-        <span
-          className={`min-w-0 truncate ${variant === "plain" ? "" : "text-[11px]"}`}
-        >
+        <span className={`min-w-0 truncate ${variant === "plain" ? "" : "text-[11px]"}`}>
           {t(RUNTIME_MODE_LABEL_KEY[value])}
         </span>
         <ChevronDown

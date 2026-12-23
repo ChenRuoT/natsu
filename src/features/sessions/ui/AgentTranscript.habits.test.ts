@@ -92,12 +92,8 @@ it("gives a standalone habit report its mascot, name, posting time and response 
   expect(turn.textContent).not.toContain("Thought");
 
   await act(async () => {
-    turn
-      .querySelector<HTMLButtonElement>('[aria-label="Copy response"]')!
-      .click();
-    turn
-      .querySelector<HTMLButtonElement>('[aria-label="Save as note"]')!
-      .click();
+    turn.querySelector<HTMLButtonElement>('[aria-label="Copy response"]')!.click();
+    turn.querySelector<HTMLButtonElement>('[aria-label="Save as note"]')!.click();
   });
   expect(copyMessage).toHaveBeenCalledWith(report.text, undefined);
   expect(onSaveNote).toHaveBeenCalledWith(report.text);
@@ -137,9 +133,7 @@ it.each(["current", "older"])(
       session = {
         ...session,
         blocks: session.blocks.map((block) =>
-          block.id === notification.id
-            ? { ...block, monoSessionCompletion: undefined }
-            : block,
+          block.id === notification.id ? { ...block, monoSessionCompletion: undefined } : block,
         ),
       };
     }
@@ -148,18 +142,12 @@ it.each(["current", "older"])(
     expect(turns).toHaveLength(1);
     expect(turns[0].textContent).toContain("I have started the review.");
     expect(turns[0].textContent).toContain("The API fix passed all tests.");
-    expect(
-      turns[0].querySelectorAll("[data-mono-work]"),
-    ).toHaveLength(1);
+    expect(turns[0].querySelectorAll("[data-mono-work]")).toHaveLength(1);
     expect(container.textContent).not.toContain(notification.text);
     expect(session.queuedMessages).toBeUndefined();
-    expect(
-      container.querySelectorAll('[aria-label="Copy response"]'),
-    ).toHaveLength(1);
+    expect(container.querySelectorAll('[aria-label="Copy response"]')).toHaveLength(1);
     await act(async () => {
-      turns[0]
-        .querySelector<HTMLButtonElement>('[aria-label="Copy response"]')!
-        .click();
+      turns[0].querySelector<HTMLButtonElement>('[aria-label="Copy response"]')!.click();
     });
     expect(copyMessage).toHaveBeenCalledWith(
       expect.stringContaining("The API fix passed all tests."),
@@ -196,20 +184,14 @@ it.each(["current", "older"])(
     render(session.blocks);
     const reply = container.querySelector('[data-chat-message="started"]')!;
     const paragraph = reply.querySelector("p");
-    const previousTurn = container.querySelector(
-      '[data-transcript-turn="request"]',
-    )!;
+    const previousTurn = container.querySelector('[data-transcript-turn="request"]')!;
     const actions = previousTurn.querySelector('[aria-label="Copy response"]');
     expect(paragraph?.textContent).toContain("The review has started.");
     const expectPreviousUnchanged = () => {
-      expect(container.querySelector('[data-chat-message="started"]')).toBe(
-        reply,
-      );
+      expect(container.querySelector('[data-chat-message="started"]')).toBe(reply);
       expect(reply.isConnected).toBe(true);
       expect(reply.querySelector("p")).toBe(paragraph);
-      expect(previousTurn.querySelector('[aria-label="Copy response"]')).toBe(
-        actions,
-      );
+      expect(previousTurn.querySelector('[aria-label="Copy response"]')).toBe(actions);
       expect(previousTurn.textContent).toContain("Captain Awesome");
       expect(previousTurn.textContent).not.toContain("worked for");
     };
@@ -236,16 +218,12 @@ it.each(["current", "older"])(
     );
     render(session.blocks, session.busy);
     expectPreviousUnchanged();
-    const completionTurn = container.querySelector(
-      `[data-transcript-turn="${notification.id}"]`,
-    )!;
+    const completionTurn = container.querySelector(`[data-transcript-turn="${notification.id}"]`)!;
     expect(completionTurn).not.toBeNull();
-    expect(
-      completionTurn.querySelector('[role="status"]')?.textContent,
-    ).toContain("Thinking…");
-    expect(
-      completionTurn.querySelector("[data-mono-work]")?.textContent,
-    ).toContain("Captain Awesome");
+    expect(completionTurn.querySelector('[role="status"]')?.textContent).toContain("Thinking…");
+    expect(completionTurn.querySelector("[data-mono-work]")?.textContent).toContain(
+      "Captain Awesome",
+    );
     const events = [
       { type: "reasoning.delta", text: "Checking the session report" },
       {
@@ -270,20 +248,18 @@ it.each(["current", "older"])(
       session = applyHarnessEvent(session, event);
       render(session.blocks, session.busy);
       expectPreviousUnchanged();
-      expect(
-        container.querySelector(`[data-transcript-turn="${notification.id}"]`),
-      ).toBe(completionTurn);
+      expect(container.querySelector(`[data-transcript-turn="${notification.id}"]`)).toBe(
+        completionTurn,
+      );
       expect(container.textContent).not.toContain(notification.text);
     }
     session = stopStreaming(session);
     render(session.blocks, session.busy);
     expectPreviousUnchanged();
-    expect(
-      container.querySelector(`[data-transcript-turn="${notification.id}"]`),
-    ).toBe(completionTurn);
-    expect(
-      container.querySelectorAll('[aria-label="Copy response"]'),
-    ).toHaveLength(2);
+    expect(container.querySelector(`[data-transcript-turn="${notification.id}"]`)).toBe(
+      completionTurn,
+    );
+    expect(container.querySelectorAll('[aria-label="Copy response"]')).toHaveLength(2);
   },
 );
 
@@ -308,18 +284,12 @@ it("keeps a posted report actionable while the conversation is still running", a
   );
   const chat = container.querySelector('[data-transcript-turn="user"]')!;
   const habit = container.querySelector('[data-transcript-turn="report"]')!;
-  expect(chat.querySelector("[data-mono-work]")?.textContent).toContain(
-    "Captain Awesome",
-  );
-  expect(chat.querySelector('[role="status"]')?.textContent).toContain(
-    "Thinking…",
-  );
+  expect(chat.querySelector("[data-mono-work]")?.textContent).toContain("Captain Awesome");
+  expect(chat.querySelector('[role="status"]')?.textContent).toContain("Thinking…");
   expect(chat.textContent).not.toContain(report.text);
   expect(habit.querySelector('[role="status"]')).toBeNull();
   await act(async () => {
-    habit
-      .querySelector<HTMLButtonElement>('[aria-label="Save as note"]')!
-      .click();
+    habit.querySelector<HTMLButtonElement>('[aria-label="Save as note"]')!.click();
   });
   expect(onSaveNote).toHaveBeenCalledWith(report.text);
 });
@@ -329,9 +299,7 @@ it("renders the identity and actions for older standalone reports missing their 
   render([legacy]);
   expect(container.querySelector(".pixel-mascot")).not.toBeNull();
   expect(container.textContent).toContain("Captain Awesome");
-  expect(
-    container.querySelector('[aria-label="Copy response"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[aria-label="Copy response"]')).not.toBeNull();
   expect(container.querySelector('[aria-label="Save as note"]')).not.toBeNull();
 });
 
@@ -340,9 +308,7 @@ it("shows an emoji-only message large, without a bubble, time or actions", () =>
     { id: "fire", role: "user", text: "🔥", startedAt: postedAt },
     { id: "words", role: "user", text: "🔥 nice", startedAt: postedAt },
   ]);
-  const emoji = container.querySelector<HTMLElement>(
-    '[data-chat-message="fire"]',
-  )!;
+  const emoji = container.querySelector<HTMLElement>('[data-chat-message="fire"]')!;
   expect(emoji.classList.contains("user-message-bubble")).toBe(false);
   expect(emoji.className).toContain("text-6xl");
   const row = container.querySelector('[data-prompt-anchor="fire"]')!;
@@ -384,15 +350,11 @@ it("shows sent images above the bubble, and alone without one", () => {
   const bubble = both.querySelector(".user-message-bubble")!;
   const photo = both.querySelector('[aria-label="Open shot.png full screen"]')!;
   expect(bubble.contains(photo)).toBe(false);
-  expect(
-    photo.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  expect(photo.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(bubble.textContent).toContain("notes.txt");
   expect(bubble.textContent).toContain("can you see this");
 
   const alone = container.querySelector('[data-chat-message="alone"]')!;
-  expect(
-    alone.querySelector('[aria-label="Open shot.png full screen"]'),
-  ).not.toBeNull();
+  expect(alone.querySelector('[aria-label="Open shot.png full screen"]')).not.toBeNull();
   expect(alone.querySelector(".user-message-bubble")).toBeNull();
 });

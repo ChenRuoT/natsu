@@ -65,15 +65,15 @@ export function FileMentionPicker({
     >
       {files.length === 0 ? (
         <p className="px-3 py-2.5 text-[12px] text-content/50">
-            {loading
-              ? t("sessions.fileMentionPicker.indexing")
-              : query.trim()
-                ? includeNotes
-                  ? t("sessions.fileMentionPicker.noMatchingNotes")
-                  : t("sessions.fileMentionPicker.noMatchingFolders")
-                : includeNotes
-                  ? t("sessions.fileMentionPicker.noNotesFound")
-                  : t("sessions.fileMentionPicker.noFoldersFound")}
+          {loading
+            ? t("sessions.fileMentionPicker.indexing")
+            : query.trim()
+              ? includeNotes
+                ? t("sessions.fileMentionPicker.noMatchingNotes")
+                : t("sessions.fileMentionPicker.noMatchingFolders")
+              : includeNotes
+                ? t("sessions.fileMentionPicker.noNotesFound")
+                : t("sessions.fileMentionPicker.noFoldersFound")}
         </p>
       ) : (
         <div
@@ -95,9 +95,7 @@ export function FileMentionPicker({
             const nameOffset = slash === -1 ? 0 : slash + 1;
             const namePositions = note
               ? file.positions
-              : file.positions
-                  .filter((pos) => pos >= nameOffset)
-                  .map((pos) => pos - nameOffset);
+              : file.positions.filter((pos) => pos >= nameOffset).map((pos) => pos - nameOffset);
             return (
               <button
                 key={file.path}
@@ -116,18 +114,10 @@ export function FileMentionPicker({
                   {isNoteMentionPath(file.path) ? (
                     <StickyNote className="size-3.5" strokeWidth={1.75} />
                   ) : (
-                    <FileTypeIcon
-                      name={file.name}
-                      isDir={Boolean(file.isDir)}
-                      size={15}
-                    />
+                    <FileTypeIcon name={file.name} isDir={Boolean(file.isDir)} size={15} />
                   )}
                 </span>
-                <span
-                  className={`min-w-0 flex-1 truncate ${
-                    highlighted ? "text-mention" : ""
-                  }`}
-                >
+                <span className={`min-w-0 flex-1 truncate ${highlighted ? "text-mention" : ""}`}>
                   <MatchText
                     text={file.name}
                     positions={namePositions}

@@ -27,34 +27,23 @@ export type PiSkillCommand = {
 };
 
 export async function discoverPiSkills(cwd: string): Promise<PiSkillCommand[]> {
-  return piSkillsFromRpcData(
-    await discoverCommands(PI_FLAVOR, cwd, "get_commands"),
-  );
+  return piSkillsFromRpcData(await discoverCommands(PI_FLAVOR, cwd, "get_commands"));
 }
 
-export async function discoverOmpCommands(
-  cwd: string,
-): Promise<NativeCommand[]> {
-  return ompCommandsFromRpcData(
-    await discoverCommands(OMP_FLAVOR, cwd, "get_available_commands"),
-  );
+export async function discoverOmpCommands(cwd: string): Promise<NativeCommand[]> {
+  return ompCommandsFromRpcData(await discoverCommands(OMP_FLAVOR, cwd, "get_available_commands"));
 }
 
-async function discoverCommands(
-  flavor: PiFlavor,
-  cwd: string,
-  command: string,
-): Promise<unknown> {
+async function discoverCommands(flavor: PiFlavor, cwd: string, command: string): Promise<unknown> {
   const { path } = await flavor.resolveBinary();
   const releaseBridge = await acquireHarnessBridge();
   const childId = `natsu-${flavor.id}-skills-${crypto.randomUUID()}`;
   const replyToUi = (record: Record<string, unknown>) => {
     const request = parseExtensionUiRequest(record);
     if (!request || !needsExtensionUiReply(request)) return;
-    void writeChild(
-      childId,
-      JSON.stringify(extensionUiResponse(request, "deny")),
-    ).catch(() => undefined);
+    void writeChild(childId, JSON.stringify(extensionUiResponse(request, "deny"))).catch(
+      () => undefined,
+    );
   };
   const rpc = new PiRpc(childId, replyToUi, flavor.label);
 
@@ -90,13 +79,7 @@ export function ompCommandsFromRpcData(data: unknown): NativeCommand[] {
   return commands.flatMap((value): NativeCommand[] => {
     const row = asRecord(value);
     const name = row?.name;
-    if (
-      typeof name !== "string" ||
-      !name ||
-      /[\s/\\]/.test(name) ||
-      seen.has(name)
-    )
-      return [];
+    if (typeof name !== "string" || !name || /[\s/\\]/.test(name) || seen.has(name)) return [];
     seen.add(name);
     const aliases = Array.isArray(row?.aliases)
       ? row.aliases.filter(
@@ -112,9 +95,7 @@ export function ompCommandsFromRpcData(data: unknown): NativeCommand[] {
           return [
             {
               name: sub.name,
-              ...(typeof sub.description === "string"
-                ? { description: sub.description }
-                : {}),
+              ...(typeof sub.description === "string" ? { description: sub.description } : {}),
               ...(typeof sub.usage === "string" ? { usage: sub.usage } : {}),
             },
           ];
@@ -125,8 +106,7 @@ export function ompCommandsFromRpcData(data: unknown): NativeCommand[] {
         name,
         invocation: nativeCommandInvocation("omp", name),
         source: "omp",
-        description:
-          typeof row?.description === "string" ? row.description : "",
+        description: typeof row?.description === "string" ? row.description : "",
         ...(typeof row?.source === "string" ? { origin: row.source } : {}),
         ...(aliases.length ? { aliases } : {}),
         ...(typeof hint === "string" ? { inputHint: hint } : {}),
@@ -160,8 +140,7 @@ export function piSkillsFromRpcData(data: unknown): PiSkillCommand[] {
     seen.add(invocation);
     skills.push({
       name,
-      description:
-        typeof command.description === "string" ? command.description : "",
+      description: typeof command.description === "string" ? command.description : "",
       invocation,
       source: "pi",
     });

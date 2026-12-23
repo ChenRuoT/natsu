@@ -56,14 +56,8 @@ export function windowRows(
     };
   }
 
-  const start = Math.max(
-    0,
-    Math.min(rows.length, upperBound(layout.offsets, from) - 1),
-  );
-  const end = Math.max(
-    start,
-    Math.min(rows.length, lowerBound(layout.offsets, to)),
-  );
+  const start = Math.max(0, Math.min(rows.length, upperBound(layout.offsets, from) - 1));
+  const end = Math.max(start, Math.min(rows.length, lowerBound(layout.offsets, to)));
   return {
     start,
     end,

@@ -1,8 +1,4 @@
-import type {
-  AgentModel,
-  ModelSetting,
-  ModelSettingChoice,
-} from "../../sessions/model/models";
+import type { AgentModel, ModelSetting, ModelSettingChoice } from "../../sessions/model/models";
 import { MODELS } from "../../sessions/model/models";
 import { CLAUDE_MODEL_CATALOG } from "../../../integrations/harness/providers/claude/claudeCatalog";
 import type { HostModelCatalog, RemoteProvider } from "./protocol";
@@ -25,10 +21,7 @@ const comparable = (id: string) =>
 
 /** Matches a saved model to the host catalog, tolerating id scheme changes
  * such as `claude:opus-4.6` (built-in list) vs `claude:opus-4-6` (live list). */
-export function findRemoteModel(
-  models: readonly AgentModel[],
-  id: string,
-): AgentModel | undefined {
+export function findRemoteModel(models: readonly AgentModel[], id: string): AgentModel | undefined {
   if (!id) return undefined;
   const wanted = comparable(id);
   return (
@@ -73,13 +66,9 @@ const toggle = (id: string, label: string): ModelSetting => ({
 
 /** Conservative definitions for settings the provider adapters understand,
  * used only when the host cannot describe the session's model. */
-function knownSetting(
-  provider: RemoteProvider,
-  id: string,
-): ModelSetting | undefined {
+function knownSetting(provider: RemoteProvider, id: string): ModelSetting | undefined {
   if (provider === "codex") {
-    if (id === "reasoningEffort")
-      return effort(id, ["low", "medium", "high", "xhigh"]);
+    if (id === "reasoningEffort") return effort(id, ["low", "medium", "high", "xhigh"]);
     if (id === "serviceTier")
       return {
         id,
@@ -91,8 +80,7 @@ function knownSetting(
     return undefined;
   }
   if (provider !== "claude") return undefined;
-  if (id === "effort")
-    return effort(id, ["low", "medium", "high", "max", "ultrathink"]);
+  if (id === "effort") return effort(id, ["low", "medium", "high", "max", "ultrathink"]);
   if (id === "fast") return toggle(id, "Fast");
   if (id === "thinking") return toggle(id, "Thinking");
   if (id === "context")
@@ -118,11 +106,7 @@ function fallbackSettings(
     modelId,
   )?.settings;
   const ids = [
-    ...(provider === "codex"
-      ? ["reasoningEffort"]
-      : provider === "claude"
-        ? ["effort"]
-        : []),
+    ...(provider === "codex" ? ["reasoningEffort"] : provider === "claude" ? ["effort"] : []),
     ...Object.keys(saved),
   ];
   const settings = [...(known ?? [])];
@@ -143,18 +127,11 @@ function fallbackSettings(
 }
 
 /** Keeps a saved value selectable even when the catalog no longer offers it. */
-function withSaved(
-  setting: ModelSetting,
-  saved: string | undefined,
-): ModelSetting {
-  if (!saved || setting.options.some((option) => option.value === saved))
-    return setting;
+function withSaved(setting: ModelSetting, saved: string | undefined): ModelSetting {
+  if (!saved || setting.options.some((option) => option.value === saved)) return setting;
   return {
     ...setting,
-    options: [
-      ...setting.options,
-      choice(saved, `${LABELS[saved] ?? saved} (saved)`),
-    ],
+    options: [...setting.options, choice(saved, `${LABELS[saved] ?? saved} (saved)`)],
   };
 }
 
@@ -174,8 +151,7 @@ export function remoteModelControls(
   const listed = catalog?.models[provider];
   const model = listed ? findRemoteModel(listed, modelId) : undefined;
   // A newly chosen catalog model uses only what the host says it supports.
-  if (model && modelId !== savedModelId)
-    return { model, settings: model.settings ?? [] };
+  if (model && modelId !== savedModelId) return { model, settings: model.settings ?? [] };
   if (!model && !savedModelId) return { settings: [] };
   const settings = [...(model?.settings ?? [])];
   let fallback: RemoteModelControls["fallback"];
@@ -224,7 +200,6 @@ export function sameModelSettings(
 ): boolean {
   const left = Object.entries(a ?? {});
   return (
-    left.length === Object.keys(b ?? {}).length &&
-    left.every(([key, value]) => b?.[key] === value)
+    left.length === Object.keys(b ?? {}).length && left.every(([key, value]) => b?.[key] === value)
   );
 }

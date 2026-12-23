@@ -1,8 +1,4 @@
-import {
-  useT,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { useT, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 import { useEffect, useState } from "react";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { formatLiveElapsed, type LiveAgent } from "../model/liveAgents";
@@ -83,8 +79,7 @@ export function LiveAgentsPreview({
   if (agents.length < LIVE_AGENT_MIN) return null;
 
   const extra = agents.length - LIVE_AGENT_CAP;
-  const visible =
-    expanded || extra <= 0 ? agents : agents.slice(0, LIVE_AGENT_CAP);
+  const visible = expanded || extra <= 0 ? agents : agents.slice(0, LIVE_AGENT_CAP);
 
   return (
     <section
@@ -104,9 +99,7 @@ export function LiveAgentsPreview({
           <span className="min-w-0 flex-1 truncate text-xs text-content/50">
             {t("sessions.liveAgentsPreview.working")}
           </span>
-          <span className="text-[11px] tabular-nums text-content/40">
-            {agents.length}
-          </span>
+          <span className="text-[11px] tabular-nums text-content/40">{agents.length}</span>
         </div>
         <div
           ref={expanded ? lockList : undefined}
@@ -187,17 +180,13 @@ function LiveAgentCard({
       ? t("sessions.liveAgentsPreview.done")
       : translateActivity(agent.activity, t);
   const live = !agent.needsApproval && !agent.done;
-  const title = [agent.title, project, activity, elapsed]
-    .filter(Boolean)
-    .join("\n");
+  const title = [agent.title, project, activity, elapsed].filter(Boolean).join("\n");
 
   return (
     <button
       type="button"
       title={title}
-      aria-label={[agent.title, project, activity, elapsed]
-        .filter(Boolean)
-        .join(", ")}
+      aria-label={[agent.title, project, activity, elapsed].filter(Boolean).join(", ")}
       aria-current={selected ? "true" : undefined}
       data-live-agent-card={agent.id}
       onClick={() => onSelect?.(agent.id)}
@@ -244,9 +233,7 @@ function LiveAgentCard({
       <span className="mt-1 flex min-w-0 items-center gap-1.5 pl-4 text-[11px] leading-tight text-content/45">
         <HarnessIcon harness={agent.harness} className="size-3 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{project}</span>
-        {elapsed ? (
-          <span className="shrink-0 tabular-nums">{elapsed}</span>
-        ) : null}
+        {elapsed ? <span className="shrink-0 tabular-nums">{elapsed}</span> : null}
       </span>
     </button>
   );

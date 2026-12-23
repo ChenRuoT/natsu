@@ -15,7 +15,5 @@ export async function inboxTrackerDescription(
     return (peekJiraIssueDetails(key) ?? (await jiraIssueDetails(key))).body;
   }
   if (!item.id) throw new Error("Missing Linear issue");
-  return (
-    peekLinearIssueDetails(item.id) ?? (await linearIssueDetails(item.id))
-  ).body;
+  return (peekLinearIssueDetails(item.id) ?? (await linearIssueDetails(item.id))).body;
 }

@@ -22,11 +22,7 @@ import {
   type StoredCursorToolCall,
   type StoredCursorSubagentRun,
 } from "./cursorStore";
-import {
-  cursorAgentLabel,
-  cursorSubagentEvents,
-  kindFromCursorToolName,
-} from "./cursorSubagents";
+import { cursorAgentLabel, cursorSubagentEvents, kindFromCursorToolName } from "./cursorSubagents";
 import { stopCursorTitleGeneration } from "./cursorTitle";
 import type {
   ApprovalDecision,
@@ -202,9 +198,7 @@ export async function cancelCursorTurn(sessionId: string): Promise<void> {
   live.approvals.clear();
   for (const [, resolve] of live.questions) resolve({ kind: "skipped" });
   live.questions.clear();
-  await live.acp
-    .notify("session/cancel", { sessionId: live.acpSessionId })
-    .catch(() => undefined);
+  await live.acp.notify("session/cancel", { sessionId: live.acpSessionId }).catch(() => undefined);
   live.acp.rejectPending(new Error("cancelled"));
 }
 
@@ -239,11 +233,7 @@ export async function forgetCursorSession(sessionId: string): Promise<void> {
 }
 
 /** Seed ACP resume state for a restored Natsu session. */
-export function bindCursorSession(
-  threadId: string,
-  acpSessionId: string,
-  cwd: string,
-): void {
+export function bindCursorSession(threadId: string, acpSessionId: string, cwd: string): void {
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
   resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
@@ -303,14 +293,7 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
     },
   );
 
-  await spawnChild(
-    input.sessionId,
-    path,
-    ["acp"],
-    input.cwd,
-    undefined,
-    "cursor",
-  );
+  await spawnChild(input.sessionId, path, ["acp"], input.cwd, undefined, "cursor");
 
   try {
     await acp.request("initialize", {
@@ -318,9 +301,7 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
       clientCapabilities: CLIENT_CAPABILITIES,
       clientInfo: { name: "natsu", version: "0.1.0" },
     });
-    await acp
-      .request("authenticate", { methodId: "cursor_login" })
-      .catch(() => undefined);
+    await acp.request("authenticate", { methodId: "cursor_login" }).catch(() => undefined);
 
     let setup: SessionSetupResult | undefined;
     let acpSessionId: string | undefined;
@@ -401,10 +382,7 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
   }
 }
 
-async function applyModelSelection(
-  live: Live,
-  input: SendTurnInput,
-): Promise<void> {
+async function applyModelSelection(live: Live, input: SendTurnInput): Promise<void> {
   const base = nativeModelId(input.model);
   const settings = input.modelSettings ?? {};
 
@@ -434,14 +412,11 @@ async function setConfigOption(
   const current = live.configOptions.find((option) => option.id === configId);
   if (current && String(current.currentValue ?? "") === String(value)) return;
 
-  const result = await live.acp.request<SessionSetupResult>(
-    "session/set_config_option",
-    {
-      sessionId: live.acpSessionId,
-      configId,
-      value,
-    },
-  );
+  const result = await live.acp.request<SessionSetupResult>("session/set_config_option", {
+    sessionId: live.acpSessionId,
+    configId,
+    value,
+  });
   if (result?.configOptions) {
     live.configOptions = readConfigOptions(result.configOptions);
     live.modelConfigId = extractModelConfigId(result) || live.modelConfigId;
@@ -501,12 +476,7 @@ function handleNotification(live: Live, method: string, params: unknown) {
   if (method === "cursor/task") handleCursorTask(live, params);
 }
 
-async function handleRequest(
-  live: Live,
-  id: number,
-  method: string,
-  params: unknown,
-) {
+async function handleRequest(live: Live, id: number, method: string, params: unknown) {
   if (method === "session/request_permission") {
     await handlePermission(live, id, params);
     return;
@@ -560,23 +530,19 @@ function emitCursorTodoUpdate(live: Live, params: unknown): void {
 function handleCursorTask(live: Live, params: unknown): void {
   const task = asRecord(params);
   if (!task) return;
-  const callId =
-    stringField(task, "toolCallId") ?? stringField(task, "tool_call_id");
+  const callId = stringField(task, "toolCallId") ?? stringField(task, "tool_call_id");
   if (!callId || (!live.promptActive && !live.agentTools.has(callId))) return;
 
   const agentId = stringField(task, "agentId") ?? stringField(task, "agent_id");
-  const durationMs =
-    numberField(task, "durationMs") ?? numberField(task, "duration_ms");
+  const durationMs = numberField(task, "durationMs") ?? numberField(task, "duration_ms");
   const background =
-    live.backgroundAgentTools.has(callId) ||
-    (!!agentId && durationMs === undefined);
+    live.backgroundAgentTools.has(callId) || (!!agentId && durationMs === undefined);
   const title = cursorAgentTitle(task, undefined, live.agentTools.get(callId));
   live.agentTools.set(callId, title);
   if (background) live.backgroundAgentTools.add(callId);
   const status = background
     ? "in_progress"
-    : (live.toolStatuses.get(callId) ??
-      (durationMs === undefined ? "in_progress" : "completed"));
+    : (live.toolStatuses.get(callId) ?? (durationMs === undefined ? "in_progress" : "completed"));
   live.toolStatuses.set(callId, status);
   live.onEvent({
     type: "tool.updated",
@@ -585,26 +551,20 @@ function handleCursorTask(live: Live, params: unknown): void {
     kind: "agent",
     status,
     ...(background ? { detail: cursorSubagentDetail(task) } : {}),
-    ...(stringField(task, "model")
-      ? { agentModel: stringField(task, "model") }
-      : {}),
+    ...(stringField(task, "model") ? { agentModel: stringField(task, "model") } : {}),
   });
   // A completion notification often carries the first useful description.
   const cached = live.subagentRuns.get(callId);
-  if (cached)
-    for (const event of cursorSubagentEvents(cached, title))
-      live.onEvent(event);
+  if (cached) for (const event of cursorSubagentEvents(cached, title)) live.onEvent(event);
   scheduleCursorSubagents(live, 0);
-  if (!cursorAgentLabel(title))
-    queueCursorToolEnrichment(live, callId, "agent");
+  if (!cursorAgentLabel(title)) queueCursorToolEnrichment(live, callId, "agent");
 }
 
 async function handleAskQuestion(live: Live, id: number, params: unknown) {
   const rec = asRecord(params);
   const questions = questionsFromUnknown(params);
   const title =
-    (typeof rec?.title === "string" && rec.title.trim()) ||
-    questionPromptTitle(questions);
+    (typeof rec?.title === "string" && rec.title.trim()) || questionPromptTitle(questions);
   const callId =
     typeof rec?.toolCallId === "string"
       ? rec.toolCallId
@@ -629,9 +589,7 @@ async function handleAskQuestion(live: Live, id: number, params: unknown) {
     decision: reply.kind,
   });
 
-  await live.acp
-    .respond(id, cursorAskQuestionResponse(reply, questions))
-    .catch(() => undefined);
+  await live.acp.respond(id, cursorAskQuestionResponse(reply, questions)).catch(() => undefined);
 }
 
 function cursorAskQuestionResponse(
@@ -658,11 +616,7 @@ async function handlePermission(live: Live, id: number, params: unknown) {
   const rec = asRecord(params);
   const subject = asRecord(rec?.subject);
   const tool =
-    asRecord(rec?.toolCall) ??
-    asRecord(subject?.toolCall) ??
-    asRecord(subject) ??
-    rec ??
-    {};
+    asRecord(rec?.toolCall) ?? asRecord(subject?.toolCall) ?? asRecord(subject) ?? rec ?? {};
   const command = stringField(subject ?? {}, "command");
   const kind = stringField(tool, "kind") ?? stringField(subject ?? {}, "kind");
   const preview = mergeToolPreview(
@@ -672,24 +626,11 @@ async function handlePermission(live: Live, id: number, params: unknown) {
   const title =
     composeToolTitle({
       kind,
-      title:
-        toolLabel(tool, subject ?? tool) ??
-        command ??
-        stringField(rec ?? {}, "title"),
-      command:
-        command ??
-        extractShellCommand(tool.rawInput, tool.raw_input, tool.input, subject),
-      skill: extractSkillName(
-        tool.rawInput,
-        tool.raw_input,
-        tool.input,
-        subject,
-      ),
+      title: toolLabel(tool, subject ?? tool) ?? command ?? stringField(rec ?? {}, "title"),
+      command: command ?? extractShellCommand(tool.rawInput, tool.raw_input, tool.input, subject),
+      skill: extractSkillName(tool.rawInput, tool.raw_input, tool.input, subject),
       path: preview?.path,
-      query:
-        preview?.query ??
-        extractSearchQuery(tool) ??
-        extractSearchQuery(subject),
+      query: preview?.query ?? extractSearchQuery(tool) ?? extractSearchQuery(subject),
       previewKind: preview?.kind,
     }) || "Permission";
   const callId =
@@ -760,19 +701,13 @@ async function handlePermission(live: Live, id: number, params: unknown) {
 
   const optionId =
     decision === "allow"
-      ? pickOption(optionIds, [
-          "allow-once",
-          "allow_once",
-          "allow-always",
-          "allow_always",
-        ])
+      ? pickOption(optionIds, ["allow-once", "allow_once", "allow-always", "allow_always"])
       : pickOption(optionIds, ["reject-once", "reject_once", "reject-always"]);
 
   await live.acp.respond(id, {
     outcome: {
       outcome: "selected",
-      optionId:
-        optionId ?? (decision === "allow" ? "allow-once" : "reject-once"),
+      optionId: optionId ?? (decision === "allow" ? "allow-once" : "reject-once"),
     },
   });
 }
@@ -782,12 +717,9 @@ function handleSessionUpdate(live: Live, params: unknown) {
   const update = asRecord(rec?.update) ?? rec;
   if (!update) return;
   const emit = (event: HarnessEvent) => {
-    for (const routed of live.subagents.route(params, [event]))
-      live.onEvent(routed);
+    for (const routed of live.subagents.route(params, [event])) live.onEvent(routed);
   };
-  const kind = String(
-    update.sessionUpdate ?? update.session_update ?? update.type ?? "",
-  );
+  const kind = String(update.sessionUpdate ?? update.session_update ?? update.type ?? "");
 
   if (kind === "agent_message_chunk" || kind === "agent_message") {
     // Whole-message arrays contain distinct content blocks; chunks are exact deltas.
@@ -806,25 +738,14 @@ function handleSessionUpdate(live: Live, params: unknown) {
     if (text) emit({ type: "reasoning.delta", text });
     return;
   }
-  if (
-    kind === "tool_call" ||
-    kind === "tool_call_update" ||
-    kind === "tool_call_content_chunk"
-  ) {
-    const tool =
-      asRecord(update.toolCall) ?? asRecord(update.tool_call) ?? update;
+  if (kind === "tool_call" || kind === "tool_call_update" || kind === "tool_call_content_chunk") {
+    const tool = asRecord(update.toolCall) ?? asRecord(update.tool_call) ?? update;
     const callId = String(
-      tool.toolCallId ??
-        tool.tool_call_id ??
-        update.toolCallId ??
-        update.tool_call_id ??
-        "",
+      tool.toolCallId ?? tool.tool_call_id ?? update.toolCallId ?? update.tool_call_id ?? "",
     );
     if (!callId) return;
-    const reportedKind =
-      coerceMaybeString(update, "kind") ?? coerceMaybeString(tool, "kind");
-    const status =
-      coerceMaybeString(update, "status") ?? coerceMaybeString(tool, "status");
+    const reportedKind = coerceMaybeString(update, "kind") ?? coerceMaybeString(tool, "kind");
+    const status = coerceMaybeString(update, "status") ?? coerceMaybeString(tool, "status");
     const rawTitle = toolLabel(update, tool);
     const rawInput =
       update.rawInput ??
@@ -837,9 +758,7 @@ function handleSessionUpdate(live: Live, params: unknown) {
       live.agentTools.has(callId) ||
       isAgentTool(reportedKind, rawTitle) ||
       isCursorAgentInput(rawInput);
-    const taskList =
-      live.taskListTools.has(callId) ||
-      isCursorTaskListInput(rawInput, rawTitle);
+    const taskList = live.taskListTools.has(callId) || isCursorTaskListInput(rawInput, rawTitle);
     if (taskList) live.taskListTools.add(callId);
     const toolKind = agent ? "agent" : taskList ? "tasks" : reportedKind;
     const detail = toolDetail(update, tool);
@@ -884,9 +803,7 @@ function handleSessionUpdate(live: Live, params: unknown) {
     }
     if (agent && title) live.agentTools.set(callId, title);
     const background =
-      agent &&
-      status === "completed" &&
-      cursorToolOutputIsBackground(update, tool);
+      agent && status === "completed" && cursorToolOutputIsBackground(update, tool);
     if (background) live.backgroundAgentTools.add(callId);
     const displayedStatus = background ? "in_progress" : status;
     if (displayedStatus) live.toolStatuses.set(callId, displayedStatus);
@@ -904,9 +821,7 @@ function handleSessionUpdate(live: Live, params: unknown) {
     });
     if (agent) {
       const cached = live.subagentRuns.get(callId);
-      if (cached)
-        for (const event of cursorSubagentEvents(cached, title))
-          live.onEvent(event);
+      if (cached) for (const event of cursorSubagentEvents(cached, title)) live.onEvent(event);
       scheduleCursorSubagents(live, 0);
     }
     if (needsCursorToolEnrichment(toolKind, title, preview)) {
@@ -929,10 +844,7 @@ function isCursorAgentInput(value: unknown): boolean {
   return !!name && isAgentToolName(name);
 }
 
-function isCursorTaskListInput(
-  value: unknown,
-  title: string | undefined,
-): boolean {
+function isCursorTaskListInput(value: unknown, title: string | undefined): boolean {
   const input = asRecord(value);
   const name = input
     ? (stringField(input, "_toolName") ??
@@ -941,10 +853,7 @@ function isCursorTaskListInput(
       stringField(input, "name"))
     : undefined;
   const normalized = name?.replace(/[\s_-]+/g, "").toLowerCase();
-  return (
-    (!!normalized && isTaskListToolName(normalized)) ||
-    /^update todos\b/i.test(title ?? "")
-  );
+  return (!!normalized && isTaskListToolName(normalized)) || /^update todos\b/i.test(title ?? "");
 }
 
 function cursorAgentTitle(
@@ -953,9 +862,7 @@ function cursorAgentTitle(
   existing: string | undefined,
 ): string {
   const input = asRecord(rawInput);
-  const description = input
-    ? cursorAgentLabel(stringField(input, "description"))
-    : undefined;
+  const description = input ? cursorAgentLabel(stringField(input, "description")) : undefined;
   if (description) return description;
   const name = cursorAgentLabel(existing) ?? cursorAgentLabel(rawTitle);
   if (name) return name;
@@ -971,12 +878,7 @@ function retireCursorSubagentPolling(live: Live): void {
 }
 
 function scheduleCursorSubagents(live: Live, delay: number): void {
-  if (
-    live.muteUpdates ||
-    live.subagentTimer ||
-    live.subagentRefresh ||
-    !live.agentTools.size
-  )
+  if (live.muteUpdates || live.subagentTimer || live.subagentRefresh || !live.agentTools.size)
     return;
   live.subagentTimer = setTimeout(() => {
     live.subagentTimer = undefined;
@@ -999,10 +901,7 @@ function refreshCursorSubagents(live: Live): Promise<void> {
       if (!live.agentTools.has(run.toolCallId)) continue;
       live.subagentRevisions[run.agentId] = run.revision;
       live.subagentRuns.set(run.toolCallId, run);
-      for (const event of cursorSubagentEvents(
-        run,
-        live.agentTools.get(run.toolCallId),
-      ))
+      for (const event of cursorSubagentEvents(run, live.agentTools.get(run.toolCallId)))
         live.onEvent(event);
     }
   })().finally(() => {
@@ -1025,12 +924,7 @@ function cursorToolOutputIsBackground(
   update: Record<string, unknown>,
   tool: Record<string, unknown>,
 ): boolean {
-  for (const value of [
-    update.rawOutput,
-    tool.rawOutput,
-    update.raw_output,
-    tool.raw_output,
-  ]) {
+  for (const value of [update.rawOutput, tool.rawOutput, update.raw_output, tool.raw_output]) {
     const output = asRecord(value);
     if (output?.isBackground === true || output?.is_background === true) {
       return true;
@@ -1039,9 +933,7 @@ function cursorToolOutputIsBackground(
   return false;
 }
 
-function cursorSubagentDetail(
-  task: Record<string, unknown>,
-): string | undefined {
+function cursorSubagentDetail(task: Record<string, unknown>): string | undefined {
   const type = task.subagentType ?? task.subagent_type;
   if (typeof type === "string" && type && type !== "unspecified") {
     return `${type.replace(/[_-]+/g, " ")} subagent`;
@@ -1053,10 +945,7 @@ function cursorSubagentDetail(
   return undefined;
 }
 
-function settleCursorBackgroundAgents(
-  live: Live,
-  status: "completed" | "failed",
-): void {
+function settleCursorBackgroundAgents(live: Live, status: "completed" | "failed"): void {
   for (const callId of live.backgroundAgentTools) {
     live.toolStatuses.set(callId, status);
     live.onEvent({
@@ -1080,13 +969,7 @@ function needsCursorToolEnrichment(
 ): boolean {
   const key = (kind ?? "").toLowerCase();
   if (key === "agent") return !cursorAgentLabel(title);
-  if (
-    key === "execute" ||
-    key === "think" ||
-    key === "fetch" ||
-    key === "skill"
-  )
-    return false;
+  if (key === "execute" || key === "think" || key === "fetch" || key === "skill") return false;
   if (preview?.path || preview?.query) return false;
   if (key === "read" || key === "search" || key === "edit" || key === "write") {
     return true;
@@ -1094,11 +977,7 @@ function needsCursorToolEnrichment(
   return !title || isWeakToolTitle(title);
 }
 
-function queueCursorToolEnrichment(
-  live: Live,
-  callId: string,
-  kind?: string,
-): void {
+function queueCursorToolEnrichment(live: Live, callId: string, kind?: string): void {
   if (live.enrichedTools.has(callId)) return;
   const pending = live.pendingToolEnrichments.get(callId);
   live.pendingToolEnrichments.set(callId, {
@@ -1130,20 +1009,13 @@ function wakeCursorToolEnrichment(live: Live): void {
 }
 
 async function refreshCursorToolEnrichments(live: Live): Promise<void> {
-  if (
-    live.muteUpdates ||
-    live.toolEnrichmentRunning ||
-    live.pendingToolEnrichments.size === 0
-  ) {
+  if (live.muteUpdates || live.toolEnrichmentRunning || live.pendingToolEnrichments.size === 0) {
     return;
   }
   live.toolEnrichmentRunning = true;
   const callIds = [...live.pendingToolEnrichments.keys()].slice(0, 256);
   try {
-    const storedCalls = await readStoredCursorToolCalls(
-      live.acpSessionId,
-      callIds,
-    ).catch(() => []);
+    const storedCalls = await readStoredCursorToolCalls(live.acpSessionId, callIds).catch(() => []);
     if (live.muteUpdates) return;
 
     for (const stored of storedCalls) {
@@ -1184,11 +1056,7 @@ function applyStoredCursorToolCall(
   const preview = extractToolPreview(recovered, recovered);
   const title =
     mappedKind === "agent"
-      ? cursorAgentTitle(
-          stored.args,
-          undefined,
-          live.agentTools.get(stored.toolCallId),
-        )
+      ? cursorAgentTitle(stored.args, undefined, live.agentTools.get(stored.toolCallId))
       : composeToolTitle({
           kind: mappedKind,
           title: toolLabel(recovered, recovered) ?? stored.toolName,
@@ -1219,8 +1087,7 @@ function applyStoredCursorToolCall(
   });
   const cached = live.subagentRuns.get(stored.toolCallId);
   if (mappedKind === "agent" && cached)
-    for (const event of cursorSubagentEvents(cached, title))
-      live.onEvent(event);
+    for (const event of cursorSubagentEvents(cached, title)) live.onEvent(event);
   return true;
 }
 
@@ -1242,26 +1109,13 @@ function pickAutoOption(
   if (optionIds.length === 0) return null;
   const tool = (kind ?? "").toLowerCase();
   if (runtimeMode === "supervised") return null;
-  if (
-    runtimeMode === "auto-accept-edits" &&
-    (tool === "execute" || tool === "other")
-  ) {
+  if (runtimeMode === "auto-accept-edits" && (tool === "execute" || tool === "other")) {
     return null;
   }
   if (runtimeMode === "full-access") {
-    return pickOption(optionIds, [
-      "allow-always",
-      "allow_always",
-      "allow-once",
-      "allow_once",
-    ]);
+    return pickOption(optionIds, ["allow-always", "allow_always", "allow-once", "allow_once"]);
   }
-  return pickOption(optionIds, [
-    "allow-once",
-    "allow_once",
-    "allow-always",
-    "allow_always",
-  ]);
+  return pickOption(optionIds, ["allow-once", "allow_once", "allow-always", "allow_always"]);
 }
 
 function pickOption(optionIds: string[], preferred: string[]): string | null {
@@ -1282,8 +1136,7 @@ function readConfigOptions(raw: unknown): SessionConfigOption[] {
         id,
         category: typeof rec?.category === "string" ? rec.category : undefined,
         currentValue:
-          typeof rec?.currentValue === "string" ||
-          typeof rec?.currentValue === "boolean"
+          typeof rec?.currentValue === "string" || typeof rec?.currentValue === "boolean"
             ? rec.currentValue
             : undefined,
       },
@@ -1315,17 +1168,14 @@ function resolveSettingConfigId(
   }
   if (needle === "fast" || needle === "fastmode") {
     return options.find(
-      (option) =>
-        option.id === "fast" || option.id.toLowerCase().includes("fast"),
+      (option) => option.id === "fast" || option.id.toLowerCase().includes("fast"),
     )?.id;
   }
   if (needle === "thinking") {
     return options.find((option) => option.id === "thinking")?.id;
   }
   if (needle === "context" || needle === "contextwindow") {
-    return options.find(
-      (option) => option.id === "context" || option.id === "context_size",
-    )?.id;
+    return options.find((option) => option.id === "context" || option.id === "context_size")?.id;
   }
   return undefined;
 }
@@ -1380,9 +1230,7 @@ function toolOutput(
   update: Record<string, unknown>,
   tool: Record<string, unknown>,
 ): string | undefined {
-  const content =
-    textFromContent(update.content, "\n") ||
-    textFromContent(tool.content, "\n");
+  const content = textFromContent(update.content, "\n") || textFromContent(tool.content, "\n");
   if (content.trim()) return capToolDetail(content);
   const output = update.rawOutput ?? tool.rawOutput;
   if (typeof output === "string" && output.trim()) return capToolDetail(output);
@@ -1430,9 +1278,7 @@ function inputLabel(value: unknown): string | undefined {
 
   const from = stringField(raw, "old_path") ?? stringField(raw, "from");
   const to =
-    stringField(raw, "new_path") ??
-    stringField(raw, "to") ??
-    stringField(raw, "destination");
+    stringField(raw, "new_path") ?? stringField(raw, "to") ?? stringField(raw, "destination");
   if (from && to) return `${shortPath(from)} → ${shortPath(to)}`;
 
   const path =
@@ -1458,9 +1304,7 @@ function inputLabel(value: unknown): string | undefined {
   if (name && query) return `${name} ${query}`;
   if (query) return query;
 
-  const nested = inputLabel(
-    raw.arguments ?? raw.args ?? raw.input ?? raw.params,
-  );
+  const nested = inputLabel(raw.arguments ?? raw.args ?? raw.input ?? raw.params);
   if (name && nested) return `${name} ${nested}`;
   if (nested) return nested;
   if (name) return name;
@@ -1469,12 +1313,7 @@ function inputLabel(value: unknown): string | undefined {
 
 function firstStringArg(raw: Record<string, unknown>): string | undefined {
   for (const [key, value] of Object.entries(raw)) {
-    if (
-      key === "name" ||
-      key === "toolName" ||
-      key === "kind" ||
-      key === "type"
-    ) {
+    if (key === "name" || key === "toolName" || key === "kind" || key === "type") {
       continue;
     }
     if (typeof value === "string" && value.trim() && !looksLikeCallId(value)) {
@@ -1493,8 +1332,7 @@ function contentPath(content: unknown): string | undefined {
   }
   for (const item of content) {
     const rec = asRecord(item);
-    const path =
-      rec && (stringField(rec, "path") ?? contentPath(rec.content ?? rec.diff));
+    const path = rec && (stringField(rec, "path") ?? contentPath(rec.content ?? rec.diff));
     if (path) return path;
   }
   return undefined;
@@ -1505,10 +1343,7 @@ function locationLabel(locations: unknown): string | undefined {
   for (const item of locations) {
     const rec = asRecord(item);
     const path =
-      rec &&
-      (stringField(rec, "path") ??
-        stringField(rec, "uri") ??
-        stringField(rec, "file"));
+      rec && (stringField(rec, "path") ?? stringField(rec, "uri") ?? stringField(rec, "file"));
     if (path) return shortPath(path);
   }
   return undefined;
@@ -1517,17 +1352,10 @@ function locationLabel(locations: unknown): string | undefined {
 function metaLabel(meta: unknown): string | undefined {
   const rec = asRecord(meta);
   if (!rec) return undefined;
-  return (
-    humanField(rec, "toolName") ??
-    humanField(rec, "name") ??
-    humanField(rec, "displayName")
-  );
+  return humanField(rec, "toolName") ?? humanField(rec, "name") ?? humanField(rec, "displayName");
 }
 
-function humanField(
-  rec: Record<string, unknown>,
-  key: string,
-): string | undefined {
+function humanField(rec: Record<string, unknown>, key: string): string | undefined {
   const value = stringField(rec, key);
   if (!value || looksLikeCallId(value)) return undefined;
   return value;
@@ -1583,29 +1411,18 @@ function shortPath(path: string): string {
   return parts.slice(-2).join("/");
 }
 
-function coerceMaybeString(
-  rec: Record<string, unknown>,
-  key: string,
-): string | undefined {
+function coerceMaybeString(rec: Record<string, unknown>, key: string): string | undefined {
   return stringField(rec, key);
 }
 
-function stringField(
-  rec: Record<string, unknown>,
-  key: string,
-): string | undefined {
+function stringField(rec: Record<string, unknown>, key: string): string | undefined {
   const value = rec[key];
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-function numberField(
-  rec: Record<string, unknown>,
-  key: string,
-): number | undefined {
+function numberField(rec: Record<string, unknown>, key: string): number | undefined {
   const value = rec[key];
-  return typeof value === "number" && Number.isFinite(value)
-    ? value
-    : undefined;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 function textFromContent(content: unknown, separator = ""): string {
@@ -1631,8 +1448,7 @@ function joinContentParts(parts: string[], separator: string): string {
       joined = part;
       continue;
     }
-    const boundaryAlreadyPresent =
-      !separator || /\s$/.test(joined) || /^\s/.test(part);
+    const boundaryAlreadyPresent = !separator || /\s$/.test(joined) || /^\s/.test(part);
     joined += boundaryAlreadyPresent ? part : separator + part;
   }
   return joined;

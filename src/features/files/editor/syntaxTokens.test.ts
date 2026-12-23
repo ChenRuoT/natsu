@@ -13,23 +13,17 @@ describe("highlightSource", () => {
   it("colors script blocks in Vue and Svelte components", async () => {
     for (const path of ["App.vue", "Counter.svelte"]) {
       const language = await languageForPath(path);
-      const lines = highlightSource(
-        '<script>\nconst name = "agent";\n</script>',
-        language,
-      );
+      const lines = highlightSource('<script>\nconst name = "agent";\n</script>', language);
       expect(token(lines[1], "const")?.color).toBe(KEYWORD);
       expect(token(lines[1], '"agent"')?.color).toBe(STRING);
     }
   });
 
-  it.each(["theme.scss", "theme.less"])(
-    "colors comments in %s stylesheets",
-    async (path) => {
-      const language = await languageForPath(path);
-      const lines = highlightSource("// note\na { color: red; }", language);
-      expect(token(lines[0], "// note")?.color).toBe(COMMENT);
-    },
-  );
+  it.each(["theme.scss", "theme.less"])("colors comments in %s stylesheets", async (path) => {
+    const language = await languageForPath(path);
+    const lines = highlightSource("// note\na { color: red; }", language);
+    expect(token(lines[0], "// note")?.color).toBe(COMMENT);
+  });
 
   it("colors declarations in indented Sass stylesheets", async () => {
     const language = await languageForPath("theme.sass");
@@ -95,11 +89,6 @@ describe("highlightDiffFile", () => {
   });
 });
 
-function token(
-  line: { text: string; color?: string }[] | undefined,
-  text: string,
-) {
-  return line?.find(
-    (piece) => piece.text.includes(text) || piece.text === text,
-  );
+function token(line: { text: string; color?: string }[] | undefined, text: string) {
+  return line?.find((piece) => piece.text.includes(text) || piece.text === text);
 }

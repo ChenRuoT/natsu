@@ -28,9 +28,7 @@ describe("parseQuickLaunch", () => {
   it("carries the chosen model, and leaves it to the workspace when blank", () => {
     const base = { prompt: "hi", cwd: "/Users/me/code/app", harness: "codex" };
     expect(parseQuickLaunch({ ...base, model: "gpt-6" })?.model).toBe("gpt-6");
-    expect(parseQuickLaunch({ ...base, model: "" })).not.toHaveProperty(
-      "model",
-    );
+    expect(parseQuickLaunch({ ...base, model: "" })).not.toHaveProperty("model");
     expect(parseQuickLaunch({ ...base, model: 7 })).not.toHaveProperty("model");
   });
 
@@ -42,32 +40,27 @@ describe("parseQuickLaunch", () => {
         modelSettings: { effort: "high", fast: "true", invalid: 7 },
       })?.modelSettings,
     ).toEqual({ effort: "high", fast: "true" });
-    expect(
-      parseQuickLaunch({ ...base, modelSettings: ["high"] }),
-    ).not.toHaveProperty("modelSettings");
+    expect(parseQuickLaunch({ ...base, modelSettings: ["high"] })).not.toHaveProperty(
+      "modelSettings",
+    );
     expect(parseQuickLaunch(base)).not.toHaveProperty("modelSettings");
   });
 
-  it.each(RUNTIME_MODES)(
-    "carries the selected %s permissions into the session",
-    (runtimeMode) => {
-      expect(
-        parseQuickLaunch({
-          prompt: "hi",
-          cwd: "/tmp/project",
-          harness: "codex",
-          runtimeMode,
-        })?.runtimeMode,
-      ).toBe(runtimeMode);
-    },
-  );
+  it.each(RUNTIME_MODES)("carries the selected %s permissions into the session", (runtimeMode) => {
+    expect(
+      parseQuickLaunch({
+        prompt: "hi",
+        cwd: "/tmp/project",
+        harness: "codex",
+        runtimeMode,
+      })?.runtimeMode,
+    ).toBe(runtimeMode);
+  });
 
   it("leaves missing or invalid permissions at the session's supervised default", () => {
     const base = { prompt: "hi", cwd: "/tmp/project", harness: "codex" };
     expect(parseQuickLaunch(base)).not.toHaveProperty("runtimeMode");
-    expect(
-      parseQuickLaunch({ ...base, runtimeMode: "unknown" }),
-    ).not.toHaveProperty("runtimeMode");
+    expect(parseQuickLaunch({ ...base, runtimeMode: "unknown" })).not.toHaveProperty("runtimeMode");
   });
 
   it("starts quietly unless reveal is exactly true", () => {
@@ -99,12 +92,7 @@ describe("orderQuickProjects", () => {
         ["/Users/me/code/a", "/Users/me/code/d"],
         [],
       ),
-    ).toEqual([
-      "/Users/me/code/b",
-      "/Users/me/code/a",
-      "/Users/me/code/c",
-      "/Users/me/code/d",
-    ]);
+    ).toEqual(["/Users/me/code/b", "/Users/me/code/a", "/Users/me/code/c", "/Users/me/code/d"]);
   });
 
   it("leaves out archived projects and non-projects", () => {
@@ -123,12 +111,8 @@ describe("filterQuickProjects", () => {
   const projects = ["/Users/me/code/natsu", "/Users/me/work/api"];
 
   it("matches the project name or its parent folder", () => {
-    expect(filterQuickProjects(projects, "natsu")).toEqual([
-      "/Users/me/code/natsu",
-    ]);
-    expect(filterQuickProjects(projects, "work")).toEqual([
-      "/Users/me/work/api",
-    ]);
+    expect(filterQuickProjects(projects, "natsu")).toEqual(["/Users/me/code/natsu"]);
+    expect(filterQuickProjects(projects, "work")).toEqual(["/Users/me/work/api"]);
   });
 
   it("returns everything for an empty query", () => {
@@ -148,14 +132,8 @@ describe("filterQuickModels", () => {
   ];
 
   it("matches the model name, its provider, or the harness", () => {
-    expect(filterQuickModels(models, "opus").map((m) => m.id)).toEqual([
-      "claude-opus",
-    ]);
-    expect(filterQuickModels(models, "moonshot").map((m) => m.id)).toEqual([
-      "opencode/kimi",
-    ]);
-    expect(filterQuickModels(models, "opencode").map((m) => m.id)).toEqual([
-      "opencode/kimi",
-    ]);
+    expect(filterQuickModels(models, "opus").map((m) => m.id)).toEqual(["claude-opus"]);
+    expect(filterQuickModels(models, "moonshot").map((m) => m.id)).toEqual(["opencode/kimi"]);
+    expect(filterQuickModels(models, "opencode").map((m) => m.id)).toEqual(["opencode/kimi"]);
   });
 });

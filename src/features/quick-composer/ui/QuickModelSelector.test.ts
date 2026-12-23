@@ -86,77 +86,40 @@ afterEach(() => {
 it("browses one provider at a time and selects a model without closing settings", () => {
   const tabs = container.querySelectorAll('[role="tab"]');
   expect(tabs).toHaveLength(3); // Favorites and the two available providers.
-  expect(container.querySelector('[role="listbox"]')?.textContent).toContain(
-    "Test Claude",
-  );
+  expect(container.querySelector('[role="listbox"]')?.textContent).toContain("Test Claude");
   act(() =>
-    container
-      .querySelector<HTMLButtonElement>(
-        '[role="tab"][aria-label="Grok Build"]',
-      )!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Grok Build"]')!.click(),
   );
-  expect(container.querySelector('[role="listbox"]')?.textContent).toContain(
-    "Test Grok",
-  );
-  expect(
-    container.querySelector('[role="listbox"]')?.textContent,
-  ).not.toContain("Test Claude");
-  act(() =>
-    container.querySelector<HTMLButtonElement>('[role="option"]')!.click(),
-  );
+  expect(container.querySelector('[role="listbox"]')?.textContent).toContain("Test Grok");
+  expect(container.querySelector('[role="listbox"]')?.textContent).not.toContain("Test Claude");
+  act(() => container.querySelector<HTMLButtonElement>('[role="option"]')!.click());
   expect(onChange).toHaveBeenCalledWith(grok);
   expect(onClose).not.toHaveBeenCalled();
 });
 
 it("updates effort inline and closes with Escape", () => {
-  const slider = container.querySelector<HTMLInputElement>(
-    'input[type="range"]',
-  )!;
+  const slider = container.querySelector<HTMLInputElement>('input[type="range"]')!;
   act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(slider, "1");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(slider, "1");
     slider.dispatchEvent(new Event("input", { bubbles: true }));
   });
   expect(onSettingsChange).toHaveBeenCalledWith({ effort: "high" });
-  act(() =>
-    slider.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    ),
-  );
+  act(() => slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   expect(onClose).toHaveBeenCalledOnce();
 });
 
 it("shows saved favorites across provider tabs", () => {
+  act(() => container.querySelector<HTMLButtonElement>('[title="Add to favorites"]')!.click());
   act(() =>
-    container
-      .querySelector<HTMLButtonElement>('[title="Add to favorites"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Favorites"]')!.click(),
   );
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>('[role="tab"][aria-label="Favorites"]')!
-      .click(),
-  );
-  expect(container.querySelector('[role="listbox"]')?.textContent).toContain(
-    "Test Claude",
-  );
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>('[title="Remove from favorites"]')!
-      .click(),
-  );
-  expect(container.querySelector('[role="listbox"]')?.textContent).toContain(
-    "No favorite models",
-  );
+  expect(container.querySelector('[role="listbox"]')?.textContent).toContain("Test Claude");
+  act(() => container.querySelector<HTMLButtonElement>('[title="Remove from favorites"]')!.click());
+  expect(container.querySelector('[role="listbox"]')?.textContent).toContain("No favorite models");
 });
 
 it("toggles fast mode from the lightning button", () => {
-  const fast = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Fast mode"]',
-  )!;
+  const fast = container.querySelector<HTMLButtonElement>('[aria-label="Fast mode"]')!;
   expect(fast.getAttribute("aria-pressed")).toBe("false");
   act(() => fast.click());
   expect(onSettingsChange).toHaveBeenCalledWith({
@@ -179,17 +142,11 @@ it("resets reasoning and fast mode to saved user defaults", () => {
       }),
     ),
   );
-  const fast = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Fast mode"]',
-  )!;
+  const fast = container.querySelector<HTMLButtonElement>('[aria-label="Fast mode"]')!;
   expect(fast.getAttribute("aria-pressed")).toBe("true");
   expect(fast.querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
   act(() =>
-    container
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Reset to saved defaults"]',
-      )!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Reset to saved defaults"]')!.click(),
   );
   expect(onSettingsChange).toHaveBeenCalledWith({
     effort: "high",

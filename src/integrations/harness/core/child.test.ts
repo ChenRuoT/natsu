@@ -69,9 +69,7 @@ describe("child bridge", () => {
     mocks.listen.mockImplementation(
       (name: string, handler: (event: { payload: never }) => void) => {
         mocks.handlers.set(name, handler);
-        return name === "harness-stdout"
-          ? pending.promise
-          : Promise.resolve(vi.fn());
+        return name === "harness-stdout" ? pending.promise : Promise.resolve(vi.fn());
       },
     );
     const child = await loadChild();
@@ -130,12 +128,7 @@ describe("child bridge", () => {
     const onExit = vi.fn();
     child.watchChild("probe", vi.fn(), onExit);
 
-    const spawning = child.spawnChild(
-      "probe",
-      "pi",
-      ["--mode", "rpc"],
-      "/repo",
-    );
+    const spawning = child.spawnChild("probe", "pi", ["--mode", "rpc"], "/repo");
     mocks.handlers.get("harness-exit")?.({
       payload: { sessionId: "probe", code: 1, pid: 42 } as never,
     });
@@ -182,20 +175,13 @@ describe("child bridge", () => {
       ["omp", "/opt/omp/bin/omp", child.resolveOmpBinary],
       ["fx", "/opt/fx/bin/fx", child.resolveFxBinary],
       ["hermes", "/opt/hermes/bin/hermes", child.resolveHermesBinary],
-      [
-        "antigravity",
-        "/opt/antigravity/bin/agy",
-        child.resolveAntigravityBinary,
-      ],
+      ["antigravity", "/opt/antigravity/bin/agy", child.resolveAntigravityBinary],
     ] as const) {
       await resolve();
-      expect(mocks.invoke).toHaveBeenLastCalledWith(
-        "harness_resolve_configured",
-        {
-          provider,
-          binaryPath,
-        },
-      );
+      expect(mocks.invoke).toHaveBeenLastCalledWith("harness_resolve_configured", {
+        provider,
+        binaryPath,
+      });
     }
 
     await child.execChild("/resolved", ["--version"], undefined, "opencode");

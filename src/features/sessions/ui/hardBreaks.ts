@@ -56,14 +56,7 @@ const BLOCK_TAGS = new Set([
 ]);
 
 /** Text inside these is literal, so a newline there is not a line break. */
-const LITERAL_TAGS = new Set([
-  "pre",
-  "code",
-  "kbd",
-  "samp",
-  "textarea",
-  "script",
-]);
+const LITERAL_TAGS = new Set(["pre", "code", "kbd", "samp", "textarea", "script"]);
 
 export function rehypeHardBreaks() {
   return (tree: Root) => {
@@ -77,11 +70,7 @@ export function rehypeHardBreaks() {
  * `afterBreak` keeps the newline mdast-to-hast writes after a `<br>` a
  * Markdown hard break already put there from adding a second one.
  */
-function walk(
-  parent: Root | Element,
-  breakable: boolean,
-  afterBreak: boolean,
-): void {
+function walk(parent: Root | Element, breakable: boolean, afterBreak: boolean): void {
   const tag = parent.type === "element" ? parent.tagName : "";
   const inside = breakable || BREAKABLE_TAGS.has(tag);
   const children: Array<Root["children"][number]> = [];
@@ -91,19 +80,9 @@ function walk(
     if (
       child.type === "text" &&
       inside &&
-      isWrappedLine(
-        child.value,
-        parent.children[index - 1],
-        parent.children[index + 1],
-      )
+      isWrappedLine(child.value, parent.children[index - 1], parent.children[index + 1])
     ) {
-      children.push(
-        ...splitLines(
-          child.value,
-          followsBreak,
-          isInline(parent.children[index + 1]),
-        ),
-      );
+      children.push(...splitLines(child.value, followsBreak, isInline(parent.children[index + 1])));
     } else {
       if (child.type === "element" && !LITERAL_TAGS.has(child.tagName)) {
         walk(child, inside, false);
@@ -162,11 +141,7 @@ function splitLines(
   const lines = value.split("\n");
   if (afterBreak && lines[0].trim() === "") lines.shift();
   // A trailing newline ends the block's last line, so it separates nothing.
-  while (
-    !followedByInline &&
-    lines.length > 0 &&
-    lines[lines.length - 1].trim() === ""
-  ) {
+  while (!followedByInline && lines.length > 0 && lines[lines.length - 1].trim() === "") {
     lines.pop();
   }
 
@@ -176,8 +151,7 @@ function splitLines(
       nodes.push(lineBreak());
     }
     const text = index === 0 ? line : line.replace(/^[ \t]+/, "");
-    const trimmed =
-      index === lines.length - 1 ? text : text.replace(/[ \t]+$/, "");
+    const trimmed = index === lines.length - 1 ? text : text.replace(/[ \t]+$/, "");
     if (trimmed) nodes.push({ type: "text", value: trimmed });
   });
 

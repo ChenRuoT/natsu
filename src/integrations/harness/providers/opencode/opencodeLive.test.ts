@@ -46,8 +46,7 @@ const harnessHttp = vi.fn(
     }
     if (input.method === "POST" && url.pathname === "/api/session/session_fork/move") {
       if (v2MoveApplies) {
-        v2ForkDirectory = (JSON.parse(input.body ?? "{}") as { directory: string })
-          .directory;
+        v2ForkDirectory = (JSON.parse(input.body ?? "{}") as { directory: string }).directory;
       }
       return { status: 204, body: "" };
     }
@@ -66,14 +65,10 @@ const harnessHttp = vi.fn(
         body: JSON.stringify({ id: "session_1", directory: "/repo" }),
       };
     }
-    if (
-      input.method === "GET" &&
-      url.pathname === "/session/session_1/message"
-    ) {
+    if (input.method === "GET" && url.pathname === "/session/session_1/message") {
       return { status: 200, body: JSON.stringify(sessionMessages) };
     }
-    const admitted =
-      input.method === "POST" ? admittedIds[url.pathname]?.shift() : undefined;
+    const admitted = input.method === "POST" ? admittedIds[url.pathname]?.shift() : undefined;
     if (
       input.method === "POST" &&
       /^\/api\/session\/[^/]+\/(?:prompt|compact)$/.test(url.pathname)
@@ -110,11 +105,7 @@ vi.mock("../../core/child", () => ({
     onStdout = stdout;
     onChildExit = exit;
   },
-  watchSse: (
-    _id: string,
-    event: (data: string) => void,
-    end?: (error?: string) => void,
-  ) => {
+  watchSse: (_id: string, event: (data: string) => void, end?: (error?: string) => void) => {
     onSseEvent = (value) => event(JSON.stringify(value));
     onSseEnd = end;
   },
@@ -160,10 +151,7 @@ function turn(
 async function startTurn(events: HarnessEvent[]) {
   const done = turn(events);
   await waitFor(
-    () =>
-      harnessHttp.mock.calls.some(([input]) =>
-        input.url.includes("/prompt_async"),
-      ),
+    () => harnessHttp.mock.calls.some(([input]) => input.url.includes("/prompt_async")),
     "prompt",
   );
   return { done };
@@ -253,14 +241,11 @@ it("uses the v2 API and completes from a v2 event envelope", async () => {
   await waitFor(
     () =>
       harnessHttp.mock.calls.some(
-        ([input]) =>
-          new URL(input.url).pathname === "/api/session/session_1/prompt",
+        ([input]) => new URL(input.url).pathname === "/api/session/session_1/prompt",
       ),
     "v2 prompt",
   );
-  expect(
-    harnessHttp.mock.calls.map(([input]) => new URL(input.url).pathname),
-  ).toEqual(
+  expect(harnessHttp.mock.calls.map(([input]) => new URL(input.url).pathname)).toEqual(
     expect.arrayContaining([
       "/api/session",
       "/api/session/session_1/model",
@@ -285,8 +270,7 @@ it("renders a v2 turn streamed as session step, text, reasoning, and tool events
   await waitFor(
     () =>
       harnessHttp.mock.calls.some(
-        ([input]) =>
-          new URL(input.url).pathname === "/api/session/session_1/prompt",
+        ([input]) => new URL(input.url).pathname === "/api/session/session_1/prompt",
       ),
     "v2 prompt",
   );
@@ -354,8 +338,7 @@ it("surfaces a failed v2 execution as a session error", async () => {
   await waitFor(
     () =>
       harnessHttp.mock.calls.some(
-        ([input]) =>
-          new URL(input.url).pathname === "/api/session/session_1/prompt",
+        ([input]) => new URL(input.url).pathname === "/api/session/session_1/prompt",
       ),
     "v2 prompt",
   );
@@ -369,19 +352,23 @@ it("surfaces a failed v2 execution as a session error", async () => {
 
 describe("OpenCode 2.x resumed session folders", () => {
   const paths = () =>
-    harnessHttp.mock.calls.map(
-      ([input]) => `${input.method} ${new URL(input.url).pathname}`,
-    );
+    harnessHttp.mock.calls.map(([input]) => `${input.method} ${new URL(input.url).pathname}`);
   const resumeTurn = async (events: HarnessEvent[] = []) => {
     bindOpenCodeSession("opencode-live", "session_1", "/repo");
     const done = turn(events);
     await waitFor(
-      () => paths().some((path) => path.endsWith("/prompt")) || events.some((e) => e.type === "session.error"),
+      () =>
+        paths().some((path) => path.endsWith("/prompt")) ||
+        events.some((e) => e.type === "session.error"),
       "prompt",
     );
     onSseEvent?.({
       type: "session.execution.succeeded",
-      data: { sessionID: paths().some((p) => p.includes("session_fork/prompt")) ? "session_fork" : "session_1" },
+      data: {
+        sessionID: paths().some((p) => p.includes("session_fork/prompt"))
+          ? "session_fork"
+          : "session_1",
+      },
     });
     return done;
   };
@@ -435,8 +422,7 @@ describe("OpenCode 2.x resumed session folders", () => {
     };
     await resumeTurn();
     const create = harnessHttp.mock.calls.find(
-      ([input]) =>
-        input.method === "POST" && new URL(input.url).pathname === "/api/session",
+      ([input]) => input.method === "POST" && new URL(input.url).pathname === "/api/session",
     );
     expect(JSON.parse(create?.[0].body ?? "{}")).toMatchObject({
       location: { directory: "/repo" },
@@ -450,8 +436,7 @@ describe("OpenCode 2.x completion correlation", () => {
   const v2 = (type: string, data: Record<string, unknown> = {}) =>
     onSseEvent?.({ id: `evt_${type}`, type, data: { sessionID: "session_1", ...data } });
   const calls = (path: string) =>
-    harnessHttp.mock.calls.filter(([input]) => new URL(input.url).pathname === path)
-      .length;
+    harnessHttp.mock.calls.filter(([input]) => new URL(input.url).pathname === path).length;
   const settled = (promise: Promise<unknown>) => {
     let done = false;
     promise.then(
@@ -527,43 +512,40 @@ describe("OpenCode 2.x completion correlation", () => {
     expect(events).toContainEqual({ type: "message.completed" });
   });
 
-  describe.each(["with an inbox id", "without an inbox id"])(
-    "early completion %s",
-    (admission) => {
-      it.each(["succeeded", "failed", "interrupted"])(
-        "preserves an early %s event when delivery is not reported",
-        async (execution) => {
-          if (admission === "with an inbox id") {
-            admittedIds[PROMPT] = ["msg_fast"];
-          }
-          onAdmit = () => {
-            v2("session.text.delta", {
-              assistantMessageID: "msg_reply",
-              delta: "FAST",
-            });
-            v2(`session.execution.${execution}`, {
-              error: { message: "Rate limited" },
-              reason: "shutdown",
-            });
-          };
-          const events: HarnessEvent[] = [];
-          const done = turn(events);
-          const finished = settled(done);
-          await waitFor(finished, "early terminal completion");
-          await done;
-          expect(replyText(events)).toBe("FAST");
-          if (execution === "failed") {
-            expect(events).toContainEqual({
-              type: "session.error",
-              message: "Rate limited",
-            });
-          } else {
-            expect(events).toContainEqual({ type: "message.completed" });
-          }
-        },
-      );
-    },
-  );
+  describe.each(["with an inbox id", "without an inbox id"])("early completion %s", (admission) => {
+    it.each(["succeeded", "failed", "interrupted"])(
+      "preserves an early %s event when delivery is not reported",
+      async (execution) => {
+        if (admission === "with an inbox id") {
+          admittedIds[PROMPT] = ["msg_fast"];
+        }
+        onAdmit = () => {
+          v2("session.text.delta", {
+            assistantMessageID: "msg_reply",
+            delta: "FAST",
+          });
+          v2(`session.execution.${execution}`, {
+            error: { message: "Rate limited" },
+            reason: "shutdown",
+          });
+        };
+        const events: HarnessEvent[] = [];
+        const done = turn(events);
+        const finished = settled(done);
+        await waitFor(finished, "early terminal completion");
+        await done;
+        expect(replyText(events)).toBe("FAST");
+        if (execution === "failed") {
+          expect(events).toContainEqual({
+            type: "session.error",
+            message: "Rate limited",
+          });
+        } else {
+          expect(events).toContainEqual({ type: "message.completed" });
+        }
+      },
+    );
+  });
 
   it("keeps early completion with delivery but no admission id", async () => {
     onAdmit = () => {
@@ -712,31 +694,28 @@ describe("OpenCode 2.x completion correlation", () => {
     await compaction;
   });
 
-  describe.each(["with an inbox id", "without an inbox id"])(
-    "early compaction %s",
-    (admission) => {
-      it.each(["ended", "failed"])(
-        "preserves an early compaction.%s event when delivery is not reported",
-        async (outcome) => {
-          if (admission === "with an inbox id") {
-            admittedIds[COMPACT] = ["msg_compact"];
-          }
-          onAdmit = () => {
-            v2(`session.compaction.${outcome}`, {
-              error: { message: "Context too large" },
-            });
-          };
-          const done = compact([]);
-          await waitFor(settled(done), "early compaction completion");
-          if (outcome === "failed") {
-            await expect(done).rejects.toThrow("Context too large");
-          } else {
-            await done;
-          }
-        },
-      );
-    },
-  );
+  describe.each(["with an inbox id", "without an inbox id"])("early compaction %s", (admission) => {
+    it.each(["ended", "failed"])(
+      "preserves an early compaction.%s event when delivery is not reported",
+      async (outcome) => {
+        if (admission === "with an inbox id") {
+          admittedIds[COMPACT] = ["msg_compact"];
+        }
+        onAdmit = () => {
+          v2(`session.compaction.${outcome}`, {
+            error: { message: "Context too large" },
+          });
+        };
+        const done = compact([]);
+        await waitFor(settled(done), "early compaction completion");
+        if (outcome === "failed") {
+          await expect(done).rejects.toThrow("Context too large");
+        } else {
+          await done;
+        }
+      },
+    );
+  });
 
   it("fails compaction when OpenCode reports a compaction failure", async () => {
     admittedIds[COMPACT] = ["msg_compact"];
@@ -783,16 +762,30 @@ describe("OpenCode 2.x completion correlation", () => {
 });
 
 describe("OpenCode subagent trails", () => {
-  const part = (sessionID: string, value: Record<string, unknown>) => onSseEvent?.({
-    type: "message.part.updated", properties: { part: { sessionID, ...value } },
-  });
-  const message = (sessionID: string, id: string, role = "assistant", agent?: string, modelID?: string) => onSseEvent?.({
-    type: "message.updated", properties: { info: { sessionID, id, role, agent, modelID } },
-  });
-  const task = (callID: string, child: string) => part("session_1", {
-    id: `part_${callID}`, type: "tool", tool: "task", callID,
-    state: { status: "running", title: `Task ${callID}`, metadata: { sessionId: child } },
-  });
+  const part = (sessionID: string, value: Record<string, unknown>) =>
+    onSseEvent?.({
+      type: "message.part.updated",
+      properties: { part: { sessionID, ...value } },
+    });
+  const message = (
+    sessionID: string,
+    id: string,
+    role = "assistant",
+    agent?: string,
+    modelID?: string,
+  ) =>
+    onSseEvent?.({
+      type: "message.updated",
+      properties: { info: { sessionID, id, role, agent, modelID } },
+    });
+  const task = (callID: string, child: string) =>
+    part("session_1", {
+      id: `part_${callID}`,
+      type: "tool",
+      tool: "task",
+      callID,
+      state: { status: "running", title: `Task ${callID}`, metadata: { sessionId: child } },
+    });
 
   it("pairs concurrent children by metadata and replays their latest parts after creating the row", async () => {
     const events: HarnessEvent[] = [];
@@ -803,7 +796,12 @@ describe("OpenCode subagent trails", () => {
     message("child_b", "msg_b");
     part("child_b", { id: "prose_b", messageID: "msg_b", type: "text", text: "Second child" });
     for (let i = 0; i < 70; i++) {
-      part("child_a", { id: "prose_a", messageID: "msg_a", type: "text", text: `First child ${i}` });
+      part("child_a", {
+        id: "prose_a",
+        messageID: "msg_a",
+        type: "text",
+        text: `First child ${i}`,
+      });
     }
     task("a", "child_a");
     task("b", "child_b");
@@ -812,7 +810,9 @@ describe("OpenCode subagent trails", () => {
     idle();
     await done;
     const session = events.reduce(applyHarnessEvent, newSession("opencode", "/repo"));
-    expect(session.blocks.find((block) => block.tool?.callId === "a")?.agentRun?.model).toBe("claude-haiku-4-5");
+    expect(session.blocks.find((block) => block.tool?.callId === "a")?.agentRun?.model).toBe(
+      "claude-haiku-4-5",
+    );
     expect(session.blocks.find((block) => block.tool?.callId === "a")?.agentRun?.steps).toEqual([
       expect.objectContaining({ text: "First child 69" }),
     ]);
@@ -833,16 +833,42 @@ describe("OpenCode subagent trails", () => {
     part("child", { id: "input", type: "text", messageID: "user_msg", text: "Private prompt" });
     part("child", { id: "hidden", type: "text", messageID: "hidden_msg", text: "Hidden summary" });
     part("child", { id: "think", type: "reasoning", messageID: "assistant_msg", text: "Trace " });
-    onSseEvent?.({ type: "message.part.delta", properties: { sessionID: "child", partID: "think", field: "text", delta: "imports" } });
-    part("child", { id: "read", type: "tool", tool: "read", callID: "read", messageID: "assistant_msg",
-      state: { status: "running", input: { filePath: "auth.ts" } } });
-    part("child", { id: "read", type: "tool", tool: "read", callID: "read", messageID: "assistant_msg",
-      state: { status: "error", input: { filePath: "auth.ts" }, error: "File missing" } });
+    onSseEvent?.({
+      type: "message.part.delta",
+      properties: { sessionID: "child", partID: "think", field: "text", delta: "imports" },
+    });
+    part("child", {
+      id: "read",
+      type: "tool",
+      tool: "read",
+      callID: "read",
+      messageID: "assistant_msg",
+      state: { status: "running", input: { filePath: "auth.ts" } },
+    });
+    part("child", {
+      id: "read",
+      type: "tool",
+      tool: "read",
+      callID: "read",
+      messageID: "assistant_msg",
+      state: { status: "error", input: { filePath: "auth.ts" }, error: "File missing" },
+    });
     sessionCreated("grandchild", "child");
     message("grandchild", "nested_msg");
-    part("grandchild", { id: "nested_text", type: "text", messageID: "nested_msg", text: "Nested answer" });
-    part("child", { id: "nested_call", type: "tool", tool: "task", callID: "nested_call", messageID: "assistant_msg",
-      state: { status: "running", metadata: { sessionId: "grandchild" } } });
+    part("grandchild", {
+      id: "nested_text",
+      type: "text",
+      messageID: "nested_msg",
+      text: "Nested answer",
+    });
+    part("child", {
+      id: "nested_call",
+      type: "tool",
+      tool: "task",
+      callID: "nested_call",
+      messageID: "assistant_msg",
+      state: { status: "running", metadata: { sessionId: "grandchild" } },
+    });
     // Another session on the same server is not part of this run.
     sessionCreated("unrelated");
     message("unrelated", "other_msg");
@@ -851,11 +877,14 @@ describe("OpenCode subagent trails", () => {
     await done;
     const session = events.reduce(applyHarnessEvent, newSession("opencode", "/repo"));
     const steps = session.blocks.find((block) => block.tool?.callId === "a")?.agentRun?.steps;
-    expect(steps?.map((step) => step.text)).toEqual(["Trace imports", "Read auth.ts", "Subagent", "Nested answer"]);
+    expect(steps?.map((step) => step.text)).toEqual([
+      "Trace imports",
+      "Read auth.ts",
+      "Subagent",
+      "Nested answer",
+    ]);
     expect(steps?.find((step) => step.toolKind === "read")?.status).toBe("failed");
-    expect(steps?.find((step) => step.toolKind === "read")?.detail).toBe(
-      "File missing",
-    );
+    expect(steps?.find((step) => step.toolKind === "read")?.detail).toBe("File missing");
     expect(session.blocks.filter((block) => block.role === "assistant")).toEqual([]);
   });
 });
@@ -901,16 +930,11 @@ describe("OpenCode event stream recovery", () => {
     const done = turn(events);
     await waitFor(
       () =>
-        harnessHttp.mock.calls.some(([input]) =>
-          input.url.includes("/session/session_1/revert"),
-        ),
+        harnessHttp.mock.calls.some(([input]) => input.url.includes("/session/session_1/revert")),
       "attachment turn recovery",
     );
     await waitFor(
-      () =>
-        harnessHttp.mock.calls.some(([input]) =>
-          input.url.includes("/prompt_async"),
-        ),
+      () => harnessHttp.mock.calls.some(([input]) => input.url.includes("/prompt_async")),
       "resumed prompt",
     );
 
@@ -971,15 +995,10 @@ describe("OpenCode event stream recovery", () => {
     const events: HarnessEvent[] = [];
     const done = turn(events);
     await waitFor(
-      () =>
-        harnessHttp.mock.calls.some(([input]) =>
-          input.url.includes("/prompt_async"),
-        ),
+      () => harnessHttp.mock.calls.some(([input]) => input.url.includes("/prompt_async")),
       "resumed prompt",
     );
-    expect(
-      harnessHttp.mock.calls.some(([input]) => input.url.includes("/revert")),
-    ).toBe(false);
+    expect(harnessHttp.mock.calls.some(([input]) => input.url.includes("/revert"))).toBe(false);
 
     idle();
     await done;
@@ -989,17 +1008,12 @@ describe("OpenCode event stream recovery", () => {
     const firstEvents: HarnessEvent[] = [];
     const first = turn(firstEvents);
     await waitFor(
-      () =>
-        harnessHttp.mock.calls.some(([input]) =>
-          String(input.url).includes("/prompt_async"),
-        ),
+      () => harnessHttp.mock.calls.some(([input]) => String(input.url).includes("/prompt_async")),
       "first prompt",
     );
 
     onSseEnd?.();
-    await expect(first).rejects.toThrow(
-      "OpenCode event stream ended unexpectedly.",
-    );
+    await expect(first).rejects.toThrow("OpenCode event stream ended unexpectedly.");
     expect(firstEvents).toContainEqual({
       type: "session.error",
       message: "OpenCode event stream ended unexpectedly.",
@@ -1010,9 +1024,8 @@ describe("OpenCode event stream recovery", () => {
     await waitFor(() => spawnChild.mock.calls.length === 2, "fresh transport");
     await waitFor(
       () =>
-        harnessHttp.mock.calls.filter(([input]) =>
-          String(input.url).includes("/prompt_async"),
-        ).length === 2,
+        harnessHttp.mock.calls.filter(([input]) => String(input.url).includes("/prompt_async"))
+          .length === 2,
       "second prompt",
     );
     onSseEvent?.({
@@ -1060,9 +1073,7 @@ describe("OpenCode edit recovery", () => {
     });
     await waitFor(
       () =>
-        harnessHttp.mock.calls.some(([input]) =>
-          input.url.includes("/session/session_1/revert"),
-        ),
+        harnessHttp.mock.calls.some(([input]) => input.url.includes("/session/session_1/revert")),
       "edited message revert",
     );
 
@@ -1103,9 +1114,7 @@ describe("OpenCode edit recovery", () => {
     });
     await waitFor(
       () =>
-        harnessHttp.mock.calls.some(([input]) =>
-          input.url.includes("/session/session_1/revert"),
-        ),
+        harnessHttp.mock.calls.some(([input]) => input.url.includes("/session/session_1/revert")),
       "edited message revert",
     );
 
@@ -1124,10 +1133,7 @@ describe("OpenCode access modes", () => {
     const events: HarnessEvent[] = [];
     const first = turn(events);
     await waitFor(
-      () =>
-        harnessHttp.mock.calls.some(([input]) =>
-          input.url.includes("/prompt_async"),
-        ),
+      () => harnessHttp.mock.calls.some(([input]) => input.url.includes("/prompt_async")),
       "first prompt",
     );
     idle();
@@ -1138,8 +1144,7 @@ describe("OpenCode access modes", () => {
       () =>
         harnessHttp.mock.calls.some(
           ([input]) =>
-            input.method === "PATCH" &&
-            new URL(input.url).pathname === "/session/session_1",
+            input.method === "PATCH" && new URL(input.url).pathname === "/session/session_1",
         ),
       "permission update",
     );
@@ -1154,9 +1159,8 @@ describe("OpenCode access modes", () => {
     );
     await waitFor(
       () =>
-        harnessHttp.mock.calls.filter(([input]) =>
-          input.url.includes("/prompt_async"),
-        ).length === 2,
+        harnessHttp.mock.calls.filter(([input]) => input.url.includes("/prompt_async")).length ===
+        2,
       "second prompt",
     );
 
@@ -1164,9 +1168,7 @@ describe("OpenCode access modes", () => {
     await waitFor(
       () =>
         harnessHttp.mock.calls.some(
-          ([input]) =>
-            new URL(input.url).pathname ===
-            "/permission/permission_residual/reply",
+          ([input]) => new URL(input.url).pathname === "/permission/permission_residual/reply",
         ),
       "automatic full-access reply",
     );
@@ -1176,9 +1178,7 @@ describe("OpenCode access modes", () => {
         body: JSON.stringify({ reply: "once" }),
       }),
     );
-    expect(
-      events.some((event) => event.type === "approval.requested"),
-    ).toBe(false);
+    expect(events.some((event) => event.type === "approval.requested")).toBe(false);
 
     idle();
     await second;
@@ -1206,14 +1206,9 @@ describe("OpenCode child permission routing", () => {
       });
     }
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(
-      events.filter((event) => event.type === "question.asked"),
-    ).toHaveLength(1);
+    expect(events.filter((event) => event.type === "question.asked")).toHaveLength(1);
     for (const id of ["child_a", "child_b"]) {
-      const session = events.reduce(
-        applyHarnessEvent,
-        newSession("opencode", "/repo"),
-      );
+      const session = events.reduce(applyHarnessEvent, newSession("opencode", "/repo"));
       const request = session.pendingQuestion!;
       expect(request.questions[0].prompt).toBe(`Question from ${id}`);
       respondOpenCodeQuestion("opencode-live", request.requestId, {
@@ -1228,8 +1223,7 @@ describe("OpenCode child permission routing", () => {
       );
     }
     expect(
-      events.reduce(applyHarnessEvent, newSession("opencode", "/repo"))
-        .pendingQuestion,
+      events.reduce(applyHarnessEvent, newSession("opencode", "/repo")).pendingQuestion,
     ).toBeUndefined();
     idle();
     await done;
@@ -1244,9 +1238,7 @@ describe("OpenCode child permission routing", () => {
       () => events.some((event) => event.type === "approval.requested"),
       "child approval",
     );
-    const approval = events.find(
-      (event) => event.type === "approval.requested",
-    )!;
+    const approval = events.find((event) => event.type === "approval.requested")!;
     harnessHttp.mockResolvedValueOnce({
       status: 500,
       body: "Permission reply failed",
@@ -1270,82 +1262,61 @@ describe("OpenCode child permission routing", () => {
     ["session_child", "deny", "reject"],
     ["session_grandchild", "allow", "once"],
     ["session_grandchild", "deny", "reject"],
-  ] as const)(
-    "routes %s permission with %s",
-    async (sessionID, decision, reply) => {
-      const events: HarnessEvent[] = [];
-      const { done } = await startTurn(events);
-      sessionCreated("session_child", "session_1");
-      sessionCreated("session_grandchild", "session_child");
-      askPermission(sessionID);
+  ] as const)("routes %s permission with %s", async (sessionID, decision, reply) => {
+    const events: HarnessEvent[] = [];
+    const { done } = await startTurn(events);
+    sessionCreated("session_child", "session_1");
+    sessionCreated("session_grandchild", "session_child");
+    askPermission(sessionID);
 
-      await waitFor(
-        () => events.some((event) => event.type === "approval.requested"),
-        "approval",
-      );
-      const approval = events.find(
-        (event) => event.type === "approval.requested",
-      )!;
-      expect(approval).toMatchObject({
-        kind: "external_directory",
-        callId: "call_permission_child",
-        title: expect.stringContaining("/home/user"),
-      });
-      const session = events.reduce(
-        applyHarnessEvent,
-        newSession("opencode", "/repo"),
-      );
-      expect(
-        session.blocks.find(
-          (block) => block.approval?.requestId === approval.requestId,
+    await waitFor(() => events.some((event) => event.type === "approval.requested"), "approval");
+    const approval = events.find((event) => event.type === "approval.requested")!;
+    expect(approval).toMatchObject({
+      kind: "external_directory",
+      callId: "call_permission_child",
+      title: expect.stringContaining("/home/user"),
+    });
+    const session = events.reduce(applyHarnessEvent, newSession("opencode", "/repo"));
+    expect(
+      session.blocks.find((block) => block.approval?.requestId === approval.requestId),
+    ).toMatchObject({
+      tool: { callId: "call_permission_child", kind: "external_directory" },
+      approval: { requestId: approval.requestId },
+    });
+    expect(events).not.toContainEqual({ type: "message.completed" });
+    respondOpenCodeApproval("opencode-live", approval.requestId, decision);
+    await waitFor(
+      () =>
+        harnessHttp.mock.calls.some(
+          ([input]) => new URL(input.url).pathname === "/permission/permission_child/reply",
         ),
-      ).toMatchObject({
-        tool: { callId: "call_permission_child", kind: "external_directory" },
-        approval: { requestId: approval.requestId },
-      });
-      expect(events).not.toContainEqual({ type: "message.completed" });
-      respondOpenCodeApproval("opencode-live", approval.requestId, decision);
-      await waitFor(
-        () =>
-          harnessHttp.mock.calls.some(
-            ([input]) =>
-              new URL(input.url).pathname ===
-              "/permission/permission_child/reply",
-          ),
-        "permission reply",
-      );
-      expect(harnessHttp).toHaveBeenCalledWith(
-        expect.objectContaining({
-          method: "POST",
-          url: "http://127.0.0.1:4096/permission/permission_child/reply?directory=%2Frepo",
-          body: JSON.stringify({ reply }),
-        }),
-      );
-      expect(events).toContainEqual({
-        type: "approval.resolved",
-        requestId: approval.requestId,
-        decision,
-      });
-      const resolved = events.reduce(
-        applyHarnessEvent,
-        newSession("opencode", "/repo"),
-      );
-      expect(
-        resolved.blocks.find(
-          (block) => block.approval?.requestId === approval.requestId,
-        )?.approval?.decided,
-      ).toBe(decision);
+      "permission reply",
+    );
+    expect(harnessHttp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "POST",
+        url: "http://127.0.0.1:4096/permission/permission_child/reply?directory=%2Frepo",
+        body: JSON.stringify({ reply }),
+      }),
+    );
+    expect(events).toContainEqual({
+      type: "approval.resolved",
+      requestId: approval.requestId,
+      decision,
+    });
+    const resolved = events.reduce(applyHarnessEvent, newSession("opencode", "/repo"));
+    expect(
+      resolved.blocks.find((block) => block.approval?.requestId === approval.requestId)?.approval
+        ?.decided,
+    ).toBe(decision);
 
-      idle("session_child");
-      expect(events).not.toContainEqual({ type: "message.completed" });
-      idle();
-      await done;
-      expect(events).toContainEqual({ type: "message.completed" });
-      expect(events.some((event) => event.type === "session.error")).toBe(
-        false,
-      );
-    },
-  );
+    idle("session_child");
+    expect(events).not.toContainEqual({ type: "message.completed" });
+    idle();
+    await done;
+    expect(events).toContainEqual({ type: "message.completed" });
+    expect(events.some((event) => event.type === "session.error")).toBe(false);
+  });
 
   it("looks up ancestry for an existing child whose creation was not observed", async () => {
     const events: HarnessEvent[] = [];
@@ -1441,11 +1412,9 @@ describe("OpenCode child permission routing", () => {
       { type: "message.completed" },
       { type: "reasoning.completed" },
     ]);
-    expect(
-      harnessHttp.mock.calls.some(([input]) =>
-        input.url.includes("/permission/"),
-      ),
-    ).toBe(false);
+    expect(harnessHttp.mock.calls.some(([input]) => input.url.includes("/permission/"))).toBe(
+      false,
+    );
   });
 
   it("keeps concurrent child requests distinct and deduplicates repeated events", async () => {
@@ -1460,28 +1429,19 @@ describe("OpenCode child permission routing", () => {
     askPermission("session_sibling", "permission_b");
     askPermission("session_child", "permission_a");
     await waitFor(
-      () =>
-        events.filter((event) => event.type === "approval.requested").length >=
-        2,
+      () => events.filter((event) => event.type === "approval.requested").length >= 2,
       "two approvals",
     );
-    const approvals = events.filter(
-      (event) => event.type === "approval.requested",
-    );
+    const approvals = events.filter((event) => event.type === "approval.requested");
     expect(approvals).toHaveLength(2);
     expect(approvals[0].requestId).not.toBe(approvals[1].requestId);
     respondOpenCodeApproval("opencode-live", approvals[1].requestId, "deny");
     respondOpenCodeApproval("opencode-live", approvals[0].requestId, "allow");
     idle();
     await done;
-    const replies = harnessHttp.mock.calls.filter(([input]) =>
-      input.url.includes("/permission/"),
-    );
+    const replies = harnessHttp.mock.calls.filter(([input]) => input.url.includes("/permission/"));
     expect(
-      replies.map(([input]) => [
-        new URL(input.url).pathname,
-        JSON.parse(input.body!),
-      ]),
+      replies.map(([input]) => [new URL(input.url).pathname, JSON.parse(input.body!)]),
     ).toEqual([
       ["/permission/permission_b/reply", { reply: "reject" }],
       ["/permission/permission_a/reply", { reply: "once" }],
@@ -1501,9 +1461,7 @@ describe("OpenCode child permission routing", () => {
       type: "session.error",
       message: "Could not route OpenCode event: Session lookup failed",
     });
-    expect(events.some((event) => event.type === "approval.requested")).toBe(
-      false,
-    );
+    expect(events.some((event) => event.type === "approval.requested")).toBe(false);
   });
 
   it("does not show a late child approval after cancellation", async () => {
@@ -1523,61 +1481,51 @@ describe("OpenCode child permission routing", () => {
       body: JSON.stringify({ id: "session_child", parentID: "session_1" }),
     });
     await done;
-    expect(events.some((event) => event.type === "approval.requested")).toBe(
-      false,
-    );
+    expect(events.some((event) => event.type === "approval.requested")).toBe(false);
   });
 
-  it.each(["answered", "skipped"] as const)(
-    "routes child questions when %s",
-    async (kind) => {
-      const events: HarnessEvent[] = [];
-      const { done } = await startTurn(events);
-      sessionCreated("session_child", "session_1");
-      onSseEvent?.({
-        type: "question.asked",
-        properties: {
-          id: "question_child",
-          sessionID: "session_child",
-          questions: [
-            {
-              question: "Which directory?",
-              options: [{ label: "Repo", description: "Use the repository" }],
-            },
-          ],
-        },
-      });
-      await waitFor(
-        () => events.some((event) => event.type === "question.asked"),
-        "child question",
-      );
-      const request = events.find((event) => event.type === "question.asked")!;
-      const question = request.questions[0];
-      respondOpenCodeQuestion(
-        "opencode-live",
-        request.requestId,
-        kind === "answered"
-          ? { kind, answers: { [question.id]: [question.options[0].id] } }
-          : { kind },
-      );
-      idle();
-      await done;
-      expect(harnessHttp).toHaveBeenCalledWith(
-        expect.objectContaining({
-          method: "POST",
-          url: `http://127.0.0.1:4096/question/question_child/${kind === "answered" ? "reply" : "reject"}?directory=%2Frepo`,
-          body: JSON.stringify(
-            kind === "answered" ? { answers: [["Repo"]] } : {},
-          ),
-        }),
-      );
-      expect(events).toContainEqual({
-        type: "question.resolved",
-        requestId: request.requestId,
-        decision: kind,
-      });
-    },
-  );
+  it.each(["answered", "skipped"] as const)("routes child questions when %s", async (kind) => {
+    const events: HarnessEvent[] = [];
+    const { done } = await startTurn(events);
+    sessionCreated("session_child", "session_1");
+    onSseEvent?.({
+      type: "question.asked",
+      properties: {
+        id: "question_child",
+        sessionID: "session_child",
+        questions: [
+          {
+            question: "Which directory?",
+            options: [{ label: "Repo", description: "Use the repository" }],
+          },
+        ],
+      },
+    });
+    await waitFor(() => events.some((event) => event.type === "question.asked"), "child question");
+    const request = events.find((event) => event.type === "question.asked")!;
+    const question = request.questions[0];
+    respondOpenCodeQuestion(
+      "opencode-live",
+      request.requestId,
+      kind === "answered"
+        ? { kind, answers: { [question.id]: [question.options[0].id] } }
+        : { kind },
+    );
+    idle();
+    await done;
+    expect(harnessHttp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "POST",
+        url: `http://127.0.0.1:4096/question/question_child/${kind === "answered" ? "reply" : "reject"}?directory=%2Frepo`,
+        body: JSON.stringify(kind === "answered" ? { answers: [["Repo"]] } : {}),
+      }),
+    );
+    expect(events).toContainEqual({
+      type: "question.resolved",
+      requestId: request.requestId,
+      decision: kind,
+    });
+  });
 });
 
 it("closes an event stream that ended on its own when the session stops", async () => {

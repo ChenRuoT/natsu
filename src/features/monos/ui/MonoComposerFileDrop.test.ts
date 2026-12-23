@@ -21,10 +21,13 @@ let handlers: Set<(event: { payload: DragDropEvent }) => void>;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("ResizeObserver", class {
-    observe() {}
-    disconnect() {}
-  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   handlers = new Set();
   listen.mockReset();
   listen.mockImplementation(async (handler) => {
@@ -69,8 +72,7 @@ async function render() {
     );
   });
   const pane = container.querySelector<HTMLElement>("[data-session-drop]")!;
-  pane.getBoundingClientRect = () =>
-    ({ left: 0, top: 0, right: 500, bottom: 500 }) as DOMRect;
+  pane.getBoundingClientRect = () => ({ left: 0, top: 0, right: 500, bottom: 500 }) as DOMRect;
   return pane;
 }
 
@@ -82,8 +84,7 @@ async function native(payload: DragDropEvent) {
 
 it("attaches files dropped anywhere on the Mono chat", async () => {
   await render();
-  const layout = () =>
-    container.querySelector<HTMLElement>("[data-layout]")!.dataset.layout;
+  const layout = () => container.querySelector<HTMLElement>("[data-layout]")!.dataset.layout;
   expect(layout()).toBe("inline");
   await native({ type: "over", position: { x: 50, y: 20 } } as DragDropEvent);
   expect(container.textContent).toContain("Drop files to attach");
@@ -102,10 +103,9 @@ it("attaches files dropped anywhere on the Mono chat", async () => {
 it("attaches DOM file drops on the transcript area", async () => {
   await render();
   const transcript = container.querySelector<HTMLElement>("[data-transcript]")!;
-  const file = Object.assign(
-    new File(["image"], "image.png", { type: "image/png" }),
-    { path: "/Users/me/image.png" },
-  );
+  const file = Object.assign(new File(["image"], "image.png", { type: "image/png" }), {
+    path: "/Users/me/image.png",
+  });
   const drop = new Event("drop", { bubbles: true, cancelable: true });
   Object.defineProperty(drop, "dataTransfer", {
     value: { types: ["Files"], files: [file], items: [], dropEffect: "none" },

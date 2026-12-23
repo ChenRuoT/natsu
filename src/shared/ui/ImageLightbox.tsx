@@ -103,8 +103,7 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
       const centerY = box.top + box.height / 2;
       const scale = viewRef.current.scale;
       if (zoom === "zoom-in") zoomAt(scale * KEY_ZOOM_STEP, centerX, centerY);
-      else if (zoom === "zoom-out")
-        zoomAt(scale / KEY_ZOOM_STEP, centerX, centerY);
+      else if (zoom === "zoom-out") zoomAt(scale / KEY_ZOOM_STEP, centerX, centerY);
       else setView(IDENTITY);
     };
 
@@ -188,6 +187,7 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
   const zoomed = view.scale > MIN_SCALE;
 
   return createPortal(
+    // biome-ignore lint/a11y/useKeyWithClickEvents: baseline: pre-existing violation before Biome adoption
     <div
       ref={containerRef}
       role="dialog"
@@ -209,11 +209,7 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
         draggable={false}
         onPointerDown={startDrag}
         className={`max-h-full max-w-full select-none object-contain shadow-2xl ${
-          zoomed
-            ? dragging
-              ? "cursor-grabbing"
-              : "cursor-grab"
-            : "cursor-zoom-in"
+          zoomed ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
         }`}
         style={{
           transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
@@ -237,20 +233,10 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
 
 // Keeps a zoomed image covering the viewport on each axis it overflows, and
 // centered on each axis it doesn't.
-function clampView(
-  view: View,
-  container: HTMLElement,
-  image: HTMLElement | null,
-): View {
+function clampView(view: View, container: HTMLElement, image: HTMLElement | null): View {
   if (!image || view.scale <= MIN_SCALE) return IDENTITY;
-  const maxX = Math.max(
-    0,
-    (image.offsetWidth * view.scale - container.clientWidth) / 2,
-  );
-  const maxY = Math.max(
-    0,
-    (image.offsetHeight * view.scale - container.clientHeight) / 2,
-  );
+  const maxX = Math.max(0, (image.offsetWidth * view.scale - container.clientWidth) / 2);
+  const maxY = Math.max(0, (image.offsetHeight * view.scale - container.clientHeight) / 2);
   return {
     scale: view.scale,
     x: Math.min(maxX, Math.max(-maxX, view.x)),

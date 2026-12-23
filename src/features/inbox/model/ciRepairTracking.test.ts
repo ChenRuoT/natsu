@@ -63,9 +63,9 @@ it("keeps an active repair linked to a project after its folder moves", async ()
 
 it("does not retain a repair that the chat could not start", async () => {
   const { trackCiRepair, getCiRepairs } = await import("./ciRepairTracking");
-  expect(() =>
-    trackCiRepair("/web", request, "busy-chat", () => false),
-  ).toThrow("Could not start this fix");
+  expect(() => trackCiRepair("/web", request, "busy-chat", () => false)).toThrow(
+    "Could not start this fix",
+  );
   expect(getCiRepairs()).toEqual([]);
 });
 
@@ -80,11 +80,7 @@ it("keeps completed repairs after reopening and marks unfinished work as interru
   now.mockRestore();
   vi.resetModules();
   const restored = await import("./ciRepairTracking");
-  expect(
-    restored
-      .getCiRepairs()
-      .map(({ sessionId, phase }) => ({ sessionId, phase })),
-  ).toEqual([
+  expect(restored.getCiRepairs().map(({ sessionId, phase }) => ({ sessionId, phase }))).toEqual([
     { sessionId: "unfinished-chat", phase: "interrupted" },
     { sessionId: "finished-chat", phase: "completed" },
   ]);
@@ -153,9 +149,7 @@ it("keeps a completed repair in memory when storage fills up", async () => {
     finish("completed");
     store.trackCiRepair("/web", request, "new-chat", () => true);
     expect(
-      store
-        .getCiRepairs()
-        .find((repair) => repair.sessionId === "completed-chat")?.phase,
+      store.getCiRepairs().find((repair) => repair.sessionId === "completed-chat")?.phase,
     ).toBe("completed");
   } finally {
     write.mockRestore();

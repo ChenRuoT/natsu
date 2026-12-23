@@ -21,14 +21,7 @@ type Props = {
  * The right-click menu on a terminal's + button. Rows follow the model
  * picker: click opens a terminal, right click also makes the shell the default.
  */
-export function TerminalShellMenu({
-  x,
-  y,
-  current,
-  onOpen,
-  onSetDefault,
-  onClose,
-}: Props) {
+export function TerminalShellMenu({ x, y, current, onOpen, onSetDefault, onClose }: Props) {
   const t = useT();
   const [active, setActive] = useState(() =>
     Math.max(
@@ -48,10 +41,7 @@ export function TerminalShellMenu({
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onOpen(TERMINAL_SHELLS[active].id);
-    } else if (
-      event.key === "ContextMenu" ||
-      (event.shiftKey && event.key === "F10")
-    ) {
+    } else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       event.preventDefault();
       onSetDefault(TERMINAL_SHELLS[active].id);
     }
@@ -90,16 +80,12 @@ export function TerminalShellMenu({
             onSetDefault(shell.id);
           }}
           className={`flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] ${
-            index === active
-              ? "bg-selection text-content"
-              : "text-content hover:bg-content/5"
+            index === active ? "bg-selection text-content" : "text-content hover:bg-content/5"
           }`}
         >
           <ShellIcon shell={shell.id} className="size-4 text-content/70" />
           <span className="min-w-0 flex-1 truncate">{shell.label}</span>
-          {shell.id === current ? (
-            <Check className="size-3.5 shrink-0" strokeWidth={2.25} />
-          ) : null}
+          {shell.id === current ? <Check className="size-3.5 shrink-0" strokeWidth={2.25} /> : null}
         </button>
       ))}
     </Popover>

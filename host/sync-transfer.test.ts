@@ -25,7 +25,7 @@ const sync = (text: string): SessionSync => ({
 
 function read(transfers: SyncTransfers, transfer: string, length: number) {
   const pieces: string[] = [];
-  for (let offset = 0; offset < length;) {
+  for (let offset = 0; offset < length; ) {
     const { data } = transfers.chunk("session", transfer, offset);
     pieces.push(data);
     offset += data.length;
@@ -58,14 +58,8 @@ it("serves a transfer only for its session and forgets it after the last piece",
   const transfers = new SyncTransfers({ inline: 64, chunk: 4096 });
   const response = transfers.respond("session", sync("x".repeat(500)));
   if (response.kind !== "chunked") throw new Error("Expected a transfer");
-  expect(() => transfers.chunk("other", response.transfer, 0)).toThrow(
-    "expired",
-  );
-  expect(() => transfers.chunk("session", response.transfer, -1)).toThrow(
-    "offset",
-  );
+  expect(() => transfers.chunk("other", response.transfer, 0)).toThrow("expired");
+  expect(() => transfers.chunk("session", response.transfer, -1)).toThrow("offset");
   read(transfers, response.transfer, response.length);
-  expect(() => transfers.chunk("session", response.transfer, 0)).toThrow(
-    "expired",
-  );
+  expect(() => transfers.chunk("session", response.transfer, 0)).toThrow("expired");
 });

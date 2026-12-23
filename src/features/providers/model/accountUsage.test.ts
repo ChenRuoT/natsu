@@ -28,10 +28,7 @@ import type { ProviderAccount } from "./providerAccounts";
 const now = Date.parse("2026-09-25T12:00:00Z");
 const HOUR = 3_600_000;
 
-function window(
-  usedPercent: number,
-  resetsAt: number | null = now + HOUR,
-): RateLimitWindow {
+function window(usedPercent: number, resetsAt: number | null = now + HOUR): RateLimitWindow {
   return { usedPercent, windowMinutes: 300, resetsAt };
 }
 
@@ -63,9 +60,7 @@ describe("accountHeadroom", () => {
   });
 
   it("treats a window past its reset time as available", () => {
-    expect(accountHeadroom(limits(window(100, now - 1), window(40)), now)).toBe(
-      60,
-    );
+    expect(accountHeadroom(limits(window(100, now - 1), window(40)), now)).toBe(60);
   });
 
   it("is null without usage windows", () => {
@@ -93,18 +88,13 @@ describe("accountStatus", () => {
 
   it("reads Exhausted with the latest reset of the used-up windows", () => {
     expect(
-      accountStatus(
-        limits(window(100, now + 31 * 60_000), window(100, now + 2 * HOUR)),
-        now,
-      ),
+      accountStatus(limits(window(100, now + 31 * 60_000), window(100, now + 2 * HOUR)), now),
     ).toEqual({ tone: "exhausted", label: "Exhausted", detail: "back in 2h" });
   });
 
   it("reads Checking while the first snapshot loads", () => {
     expect(accountStatus(undefined, now).tone).toBe("checking");
-    expect(
-      accountStatus(limits(null, null, { status: "fetching" }), now).tone,
-    ).toBe("checking");
+    expect(accountStatus(limits(null, null, { status: "fetching" }), now).tone).toBe("checking");
   });
 
   it("surfaces why usage is missing", () => {
@@ -137,9 +127,7 @@ describe("bestAlternativeAccount", () => {
       best: limits(window(5), window(10)),
     };
     const accounts = ["low", "mid", "best"].map(account);
-    expect(
-      bestAlternativeAccount(accounts, (entry) => usage[entry.id], now)?.id,
-    ).toBe("best");
+    expect(bestAlternativeAccount(accounts, (entry) => usage[entry.id], now)?.id).toBe("best");
   });
 
   it("suggests nothing when every other account is low or unknown", () => {
@@ -148,11 +136,7 @@ describe("bestAlternativeAccount", () => {
       unknown: undefined,
     };
     expect(
-      bestAlternativeAccount(
-        ["low", "unknown"].map(account),
-        (entry) => usage[entry.id],
-        now,
-      ),
+      bestAlternativeAccount(["low", "unknown"].map(account), (entry) => usage[entry.id], now),
     ).toBeNull();
   });
 });
@@ -162,6 +146,7 @@ describe("useProviderAccountUsage", () => {
   let root: Root;
   let latest: AccountUsage;
 
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Probe({ enabled }: { enabled: boolean }) {
     latest = useProviderAccountUsage(0, { provider: "claude", enabled });
     return null;
@@ -207,10 +192,7 @@ describe("useProviderAccountUsage", () => {
 
     await act(async () => render(true));
 
-    expect(fetches.claude.mock.calls.map(([id]) => id).sort()).toEqual([
-      "account-work",
-      "default",
-    ]);
+    expect(fetches.claude.mock.calls.map(([id]) => id).sort()).toEqual(["account-work", "default"]);
     expect(latest.usage["claude:account-work"]?.session?.usedPercent).toBe(12);
     expect(latest.refreshing).toBe(false);
 

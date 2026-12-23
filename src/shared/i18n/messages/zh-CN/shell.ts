@@ -83,10 +83,8 @@ export const shellZh: Record<keyof typeof shell, string> = {
   "shell.updater.updateAvailable":
     "Natsu {version} 已可用（当前版本为 {currentVersion}）。{detail}\n\n现在安装吗？",
   "shell.updater.updateAvailableTitle": "有可用更新",
-  "shell.updater.notConfigured":
-    "此构建未配置自动更新。\n\n请在 {url} 下载发布版本。",
-  "shell.updater.targetMissing":
-    "此安装版本暂不支持自动更新。\n\n请在 {url} 下载发布版本。",
+  "shell.updater.notConfigured": "此构建未配置自动更新。\n\n请在 {url} 下载发布版本。",
+  "shell.updater.targetMissing": "此安装版本暂不支持自动更新。\n\n请在 {url} 下载发布版本。",
   "shell.updater.checkFailed": "无法检查更新。\n\n{error}",
   "shell.updater.installFailed": "无法安装更新。\n\n{error}",
   "shell.titleBar.untitledSession": "新会话",
@@ -110,8 +108,7 @@ export const shellZh: Record<keyof typeof shell, string> = {
   "shell.titleBar.monoSettings": "{name} 设置",
   "shell.titleBar.toggleSidebar": "切换侧边栏（{shortcut}）",
   "shell.titleBar.toggleRightSidebar": "切换右侧边栏（{shortcut}）",
-  "shell.titleBar.toggleRightSidebarChanges":
-    "切换右侧边栏（{shortcut}，有未提交的更改）",
+  "shell.titleBar.toggleRightSidebarChanges": "切换右侧边栏（{shortcut}，有未提交的更改）",
   "shell.titleBar.inbox": "收件箱",
   "shell.titleBar.notes": "笔记",
   "shell.titleBar.settings": "设置（{shortcut}）",

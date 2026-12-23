@@ -40,15 +40,25 @@ describe("mobile question replies", () => {
         { kind: "answered", answers: { colour: ["__custom__"] }, custom: { colour: " Teal " } },
         prompt,
       ),
-    ).toEqual({ kind: "answered", answers: { colour: ["__custom__"] }, custom: { colour: "Teal" } });
+    ).toEqual({
+      kind: "answered",
+      answers: { colour: ["__custom__"] },
+      custom: { colour: "Teal" },
+    });
   });
 
   it("skips only when asked to, rejecting answers that leave nothing answered", () => {
     expect(mobileQuestionReply({ kind: "skipped" }, prompt)).toEqual({ kind: "skipped" });
-    expect(mobileQuestionReply({ kind: "answered", answers: { colour: ["green"] } }, prompt)).toBeUndefined();
+    expect(
+      mobileQuestionReply({ kind: "answered", answers: { colour: ["green"] } }, prompt),
+    ).toBeUndefined();
     expect(
       mobileQuestionReply(
-        { kind: "answered", answers: { colour: ["__custom__"] }, custom: { colour: "x".repeat(10_001) } },
+        {
+          kind: "answered",
+          answers: { colour: ["__custom__"] },
+          custom: { colour: "x".repeat(10_001) },
+        },
         prompt,
       ),
     ).toBeUndefined();

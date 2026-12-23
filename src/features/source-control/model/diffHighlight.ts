@@ -1,7 +1,4 @@
-import {
-  highlightDiffFile,
-  type SyntaxToken,
-} from "../../files/editor/syntaxTokens";
+import { highlightDiffFile, type SyntaxToken } from "../../files/editor/syntaxTokens";
 import type { UnifiedBlock, UnifiedLine } from "./unifiedDiff";
 
 type HighlightFile = { path: string; blocks: UnifiedBlock[] };
@@ -16,10 +13,7 @@ type Job = HighlightRequest & {
 };
 
 // Token colours are `--syntax-*` variables, so one result serves both schemes.
-const cache = new WeakMap<
-  UnifiedBlock[],
-  Map<string, Map<UnifiedLine, SyntaxToken[]>>
->();
+const cache = new WeakMap<UnifiedBlock[], Map<string, Map<UnifiedLine, SyntaxToken[]>>>();
 const queued: Job[] = [];
 let worker: Worker | undefined;
 let active: Job | undefined;
@@ -66,13 +60,10 @@ function pump() {
   active = queued.shift()!;
   try {
     if (!worker) {
-      worker = new Worker(
-        new URL("./diffHighlight.worker.ts", import.meta.url),
-        { type: "module" },
-      );
-      worker.onmessage = ({
-        data,
-      }: MessageEvent<{ id: number; tokens: SyntaxToken[][] }>) => {
+      worker = new Worker(new URL("./diffHighlight.worker.ts", import.meta.url), {
+        type: "module",
+      });
+      worker.onmessage = ({ data }: MessageEvent<{ id: number; tokens: SyntaxToken[][] }>) => {
         const job = active;
         if (!job || job.id !== data.id) return;
         const tokens = new Map<UnifiedLine, SyntaxToken[]>();
@@ -83,7 +74,10 @@ function pump() {
             if (pieces?.length) tokens.set(line, pieces);
           }
         let byPath = cache.get(job.file.blocks);
-        if (!byPath) cache.set(job.file.blocks, (byPath = new Map()));
+        if (!byPath) {
+          byPath = new Map();
+          cache.set(job.file.blocks, byPath);
+        }
         byPath.set(job.file.path, tokens);
         active = undefined;
         job.cleanup();

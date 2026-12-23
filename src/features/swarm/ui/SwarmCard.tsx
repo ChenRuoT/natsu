@@ -3,10 +3,7 @@ import { useT } from "../../../shared/i18n/i18n";
 import { HARNESS_TITLE, RUNTIME_MODE_LABEL, type Block } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { findModel, modelEffortLabel } from "../../sessions/model/models";
-import {
-  AssignmentModel,
-  InstructionsField,
-} from "../../orchestration/ui/OrchestrationPreview";
+import { AssignmentModel, InstructionsField } from "../../orchestration/ui/OrchestrationPreview";
 import {
   Check,
   ChevronDown,
@@ -17,7 +14,12 @@ import {
   Swarm,
 } from "../../../shared/ui/icons";
 import { swarm } from "../model/engine";
-import { ACTIVE_CHOICES, TURN_CHOICES, type SwarmPlanMember, type SwarmProposal } from "../model/plan";
+import {
+  ACTIVE_CHOICES,
+  TURN_CHOICES,
+  type SwarmPlanMember,
+  type SwarmProposal,
+} from "../model/plan";
 import {
   SWARM_SPECIALTY_KINDS,
   SWARM_WORK_KINDS,
@@ -55,8 +57,13 @@ function Radios({
   onChange(value: number): void;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex items-center gap-0.5 rounded-md bg-content/5 p-0.5">
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="flex items-center gap-0.5 rounded-md bg-content/5 p-0.5"
+    >
       {values.map((number) => (
+        // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
         <button
           key={number}
           type="button"
@@ -105,13 +112,20 @@ function PlanMember({
           onClick={() => setOpen(!open)}
           className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-content/65 hover:text-content"
         >
-          {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+          {open ? (
+            <ChevronDown className="size-3.5 shrink-0" />
+          ) : (
+            <ChevronRight className="size-3.5 shrink-0" />
+          )}
           <span className="shrink-0 text-[12px] font-medium text-content/80">{member.name}</span>
           <span className="truncate text-[12px] text-content/50" title={member.role}>
             {member.role}
           </span>
           {!member.wake && (
-            <span className="shrink-0 text-[11px] text-content/35" title="Starts when a post reaches it">
+            <span
+              className="shrink-0 text-[11px] text-content/35"
+              title="Starts when a post reaches it"
+            >
               · waits
             </span>
           )}
@@ -152,6 +166,7 @@ function PlanMember({
                   onChange={(event) => onChange({ role: event.target.value })}
                 />
               </label>
+              {/** biome-ignore lint/a11y/noLabelWithoutControl: baseline: pre-existing violation before Biome adoption */}
               <label className="block">
                 <span className={fieldLabel}>First post from the lead</span>
                 <InstructionsField
@@ -163,7 +178,9 @@ function PlanMember({
               </label>
             </>
           ) : (
-            <p className="whitespace-pre-wrap text-[12px] leading-5 text-content/60">{member.brief}</p>
+            <p className="whitespace-pre-wrap text-[12px] leading-5 text-content/60">
+              {member.brief}
+            </p>
           )}
           <p>{member.files.length ? `Writes · ${member.files.join(", ")}` : "Read-only"}</p>
           {!!member.watches.length && <p>Watches · {member.watches.join(", ")}</p>}
@@ -230,9 +247,7 @@ function PreferenceSummary({
       className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-stroke px-3 py-1.5 text-[11px] leading-4 text-content/50"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-        <span className="shrink-0 text-content/40">
-          {t("swarm.card.preferences")}
-        </span>
+        <span className="shrink-0 text-content/40">{t("swarm.card.preferences")}</span>
         {entries.map((entry, index) => (
           <span
             key={entry.kind}
@@ -247,9 +262,7 @@ function PreferenceSummary({
             ) : null}
             <span>
               {t(PREF_KIND_KEY[entry.kind])} {entry.label}
-              {entry.unavailable
-                ? ` (${t("swarm.card.preferenceUnavailable")})`
-                : ""}
+              {entry.unavailable ? ` (${t("swarm.card.preferenceUnavailable")})` : ""}
             </span>
           </span>
         ))}
@@ -304,6 +317,7 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
   const members = run?.members.length ?? proposal.members.length;
   const live = run && (run.status === "active" || run.status === "paused");
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <div
       className="mb-2 overflow-hidden rounded-xl border border-content/10 bg-content/3 font-sans"
       aria-label="Swarm"
@@ -442,8 +456,8 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
       )}
       {proposal.autoStarted && (
         <p data-swarm-auto-started className="px-3 pb-2.5 text-[11px] leading-4 text-content/45">
-          Started without confirmation: this thread is in {RUNTIME_MODE_LABEL[proposal.autoStarted]}, so its
-          members act without asking. Stop ends every member&apos;s turn.
+          Started without confirmation: this thread is in {RUNTIME_MODE_LABEL[proposal.autoStarted]}
+          , so its members act without asking. Stop ends every member&apos;s turn.
         </p>
       )}
       {!run && !planning && proposal.preferences && (
@@ -456,7 +470,10 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
         <ul aria-label="Members" className="border-t border-stroke py-1">
           {proposal.members.map((member, index) => (
             <PlanMember
-              key={`${index}:${member.name}`}
+              key={`${
+                // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+                index
+              }:${member.name}`}
               member={member}
               proposal={proposal}
               editable={editable}
@@ -480,7 +497,11 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
             onClick={() => setShowBoard(!showBoard)}
             className="flex h-8 w-full items-center gap-1.5 border-t border-stroke px-3 text-left text-[11px] text-content/45 hover:bg-content/5 hover:text-content/70"
           >
-            {showBoard ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            {showBoard ? (
+              <ChevronDown className="size-3.5" />
+            ) : (
+              <ChevronRight className="size-3.5" />
+            )}
             {showBoard ? "Hide board" : `Show board · ${run.posts.length} posts`}
           </button>
           {showBoard && (
@@ -504,6 +525,7 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {editable ? (
               <>
+                {/** biome-ignore lint/a11y/noLabelWithoutControl: baseline: pre-existing violation before Biome adoption */}
                 <label className="flex items-center gap-1.5">
                   <span title="Members in a turn at the same time; the rest wait for a free slot">
                     Running at once
@@ -512,9 +534,12 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
                     label="Running at once"
                     values={ACTIVE_CHOICES}
                     value={proposal.limits.active}
-                    onChange={(active) => update({ ...proposal, limits: { ...proposal.limits, active } })}
+                    onChange={(active) =>
+                      update({ ...proposal, limits: { ...proposal.limits, active } })
+                    }
                   />
                 </label>
+                {/** biome-ignore lint/a11y/noLabelWithoutControl: baseline: pre-existing violation before Biome adoption */}
                 <label className="flex items-center gap-1.5">
                   <span title="Member and lead turns together. Once it is spent, members start no new turns and the lead is told; you can add more from the board.">
                     Turn budget
@@ -523,7 +548,9 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
                     label="Turn budget"
                     values={TURN_CHOICES}
                     value={proposal.limits.turns}
-                    onChange={(turns) => update({ ...proposal, limits: { ...proposal.limits, turns } })}
+                    onChange={(turns) =>
+                      update({ ...proposal, limits: { ...proposal.limits, turns } })
+                    }
                   />
                 </label>
               </>

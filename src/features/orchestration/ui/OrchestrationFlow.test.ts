@@ -52,10 +52,7 @@ vi.mock("../model/orchestration", async (importOriginal) => ({
 import { Composer } from "../../sessions/ui/Composer";
 import { AgentTranscript } from "../../sessions/ui/AgentTranscript";
 import { SessionPane } from "../../sessions/ui/SessionPane";
-import {
-  OrchestrationActions,
-  OrchestrationWorkers,
-} from "./OrchestrationActions";
+import { OrchestrationActions, OrchestrationWorkers } from "./OrchestrationActions";
 import { newSession } from "../../sessions/model/session";
 import {
   orchestrator,
@@ -138,9 +135,7 @@ afterEach(() => {
   emptyRuns.length = 0;
 });
 const button = (text: string) =>
-  [...document.querySelectorAll("button")].find((element) =>
-    element.textContent?.includes(text),
-  )!;
+  [...document.querySelectorAll("button")].find((element) => element.textContent?.includes(text))!;
 async function click(element: Element) {
   expect(element).toBeTruthy();
   await act(async () => {
@@ -157,19 +152,13 @@ async function hover(element: Element) {
     element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
   });
 }
-async function input(
-  element: HTMLInputElement | HTMLTextAreaElement,
-  value: string,
-) {
+async function input(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const prototype =
     element instanceof HTMLTextAreaElement
       ? HTMLTextAreaElement.prototype
       : HTMLInputElement.prototype;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(
-      element,
-      value,
-    );
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, value);
     element.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
@@ -199,56 +188,30 @@ describe("orchestration composer and card", () => {
         }),
       ),
     );
-    await click(
-      document.querySelector(
-        'button[aria-label="Add files or choose a mode"]',
-      )!,
-    );
+    await click(document.querySelector('button[aria-label="Add files or choose a mode"]')!);
     expect(button("Plan mode")).toBeTruthy();
     await click(button("Orchestrator"));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(
-      document.querySelector('[aria-label="Turn off Orchestrator mode"]'),
-    ).not.toBeNull();
-    await click(
-      document.querySelector('[aria-label="Turn off Orchestrator mode"]')!,
-    );
-    expect(
-      document.querySelector('[aria-label="Turn off Orchestrator mode"]'),
-    ).toBeNull();
-    await click(
-      document.querySelector(
-        'button[aria-label="Add files or choose a mode"]',
-      )!,
-    );
+    expect(document.querySelector('[aria-label="Turn off Orchestrator mode"]')).not.toBeNull();
+    await click(document.querySelector('[aria-label="Turn off Orchestrator mode"]')!);
+    expect(document.querySelector('[aria-label="Turn off Orchestrator mode"]')).toBeNull();
+    await click(document.querySelector('button[aria-label="Add files or choose a mode"]')!);
     await click(button("Plan mode"));
-    expect(
-      document.querySelector('[title="Turn off Plan mode"]'),
-    ).not.toBeNull();
-    await click(
-      document.querySelector(
-        'button[aria-label="Add files or choose a mode"]',
-      )!,
-    );
+    expect(document.querySelector('[title="Turn off Plan mode"]')).not.toBeNull();
+    await click(document.querySelector('button[aria-label="Add files or choose a mode"]')!);
     await click(button("Orchestrator"));
     expect(document.querySelector('[title="Turn off Plan mode"]')).toBeNull();
     const textarea = container.querySelector("textarea")!;
     await act(async () =>
-      textarea.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-      ),
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
     );
     expect(submit).toHaveBeenCalledWith("Build settings", [], {
       intent: "orchestrate",
     });
-    expect(
-      document.querySelector('[aria-label="Turn off Orchestrator mode"]'),
-    ).toBeNull();
-    expect(
-      vi
-        .mocked(invoke)
-        .mock.calls.some(([command]) => command === "control_enable"),
-    ).toBe(false);
+    expect(document.querySelector('[aria-label="Turn off Orchestrator mode"]')).toBeNull();
+    expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "control_enable")).toBe(
+      false,
+    );
   });
   it("preserves the draft and selected mode when the app rejects submission", async () => {
     const model = modelsFor("codex")[0];
@@ -274,20 +237,14 @@ describe("orchestration composer and card", () => {
         }),
       ),
     );
-    await click(
-      document.querySelector(
-        'button[aria-label="Add files or choose a mode"]',
-      )!,
-    );
+    await click(document.querySelector('button[aria-label="Add files or choose a mode"]')!);
     await click(button("Orchestrator"));
     const textarea = container.querySelector("textarea")!;
     await press(textarea, "Enter");
 
     expect(submit).toHaveBeenCalled();
     expect(textarea.value).toBe("Do not lose this message");
-    expect(
-      document.querySelector('[aria-label="Turn off Orchestrator mode"]'),
-    ).not.toBeNull();
+    expect(document.querySelector('[aria-label="Turn off Orchestrator mode"]')).not.toBeNull();
   });
   it("lets the user change an assignment's model and waits for explicit confirmation", async () => {
     const choices = [
@@ -317,6 +274,7 @@ describe("orchestration composer and card", () => {
       ],
     };
     const confirm = vi.fn(async (_proposal: OrchestrationProposal) => {});
+    // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
     function Card() {
       const [proposal, setProposal] = useState(initial);
       return createElement(
@@ -343,16 +301,12 @@ describe("orchestration composer and card", () => {
     }
     await act(async () => root.render(createElement(Card)));
     expect(container.textContent).toContain("Settings UI");
-    expect(
-      container.querySelector("[data-orchestration-review]"),
-    ).not.toBeNull();
+    expect(container.querySelector("[data-orchestration-review]")).not.toBeNull();
     expect(container.textContent).not.toContain("Readable plan");
     // The lead's summary stays out of the card; the task rows carry the plan.
     expect(container.textContent).not.toContain("Split UI and persistence");
     expect(confirm).not.toHaveBeenCalled();
-    await click(
-      document.querySelector('[aria-label="Model for Settings UI"]')!,
-    );
+    await click(document.querySelector('[aria-label="Model for Settings UI"]')!);
     expect(document.activeElement).toBe(
       document.querySelector('[aria-label="Search assignment models"]'),
     );
@@ -363,49 +317,23 @@ describe("orchestration composer and card", () => {
         .querySelector('[aria-label="Search assignment models"]')
         ?.closest("[data-model-picker]"),
     ).not.toBeNull();
-    await input(
-      document.querySelector('[aria-label="Search assignment models"]')!,
-      "Claude",
-    );
-    expect(
-      document.querySelector("[data-popover-side]")?.textContent,
-    ).not.toContain("Worker One");
+    await input(document.querySelector('[aria-label="Search assignment models"]')!, "Claude");
+    expect(document.querySelector("[data-popover-side]")?.textContent).not.toContain("Worker One");
     // Arrows walk the list, then Enter opens and chooses its effort.
-    await input(
-      document.querySelector('[aria-label="Search assignment models"]')!,
-      "Worker",
-    );
-    await press(
-      document.querySelector('[aria-label="Search assignment models"]')!,
-      "ArrowDown",
-    );
-    await press(
-      document.querySelector('[aria-label="Search assignment models"]')!,
-      "Enter",
-    );
-    expect(
-      document.querySelector('[role="menu"][aria-label="Worker Two effort"]'),
-    ).not.toBeNull();
-    await press(
-      document.querySelector('[aria-label="Search assignment models"]')!,
-      "ArrowUp",
-    );
-    await press(
-      document.querySelector('[aria-label="Search assignment models"]')!,
-      "Enter",
-    );
+    await input(document.querySelector('[aria-label="Search assignment models"]')!, "Worker");
+    await press(document.querySelector('[aria-label="Search assignment models"]')!, "ArrowDown");
+    await press(document.querySelector('[aria-label="Search assignment models"]')!, "Enter");
+    expect(document.querySelector('[role="menu"][aria-label="Worker Two effort"]')).not.toBeNull();
+    await press(document.querySelector('[aria-label="Search assignment models"]')!, "ArrowUp");
+    await press(document.querySelector('[aria-label="Search assignment models"]')!, "Enter");
     expect(container.textContent).toContain("Worker Two · Extra High");
     // The pointer reaches the same rows.
-    await click(
-      document.querySelector('[aria-label="Model for Settings UI"]')!,
-    );
-    const workerTwo = [...document.querySelectorAll('[role="option"]')].find(
-      (row) => row.textContent?.includes("Worker Two"),
+    await click(document.querySelector('[aria-label="Model for Settings UI"]')!);
+    const workerTwo = [...document.querySelectorAll('[role="option"]')].find((row) =>
+      row.textContent?.includes("Worker Two"),
     )!;
     await hover(workerTwo);
-    const effortMenu = document.querySelector(
-      '[role="menu"][aria-label="Worker Two effort"]',
-    )!;
+    const effortMenu = document.querySelector('[role="menu"][aria-label="Worker Two effort"]')!;
     expect(effortMenu).toBeTruthy();
     await click(
       [...effortMenu.querySelectorAll('[role="menuitemradio"]')].find(
@@ -414,17 +342,15 @@ describe("orchestration composer and card", () => {
     );
     expect(container.textContent).toContain("Worker Two · High");
     expect(container.querySelector("textarea")).toBeNull();
-    await click(
-      document.querySelector('[aria-label="Details for Settings UI"]')!,
-    );
+    await click(document.querySelector('[aria-label="Details for Settings UI"]')!);
     await input(
       document.querySelector('[aria-label="Instructions for task 1"]')!,
       "Build the accessible form and check keyboard navigation",
     );
     await click(
-      [
-        ...document.querySelectorAll('[aria-label="Parallel workers"] button'),
-      ].find((option) => option.textContent === "1")!,
+      [...document.querySelectorAll('[aria-label="Parallel workers"] button')].find(
+        (option) => option.textContent === "1",
+      )!,
     );
     expect(confirm).not.toHaveBeenCalled();
     await click(button("Confirm & start"));
@@ -645,10 +571,8 @@ describe("orchestration composer and card", () => {
     const reply = vi.fn();
     const open = vi.fn();
     const noop = () => {};
-    function LeadPane({
-      id = lead.id,
-      undoLocked = false,
-    }: { id?: string; undoLocked?: boolean }) {
+    // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
+    function LeadPane({ id = lead.id, undoLocked = false }: { id?: string; undoLocked?: boolean }) {
       const [selectedId, inspect] = useState<string | null>(null);
       return createElement(
         OrchestrationActions.Provider,
@@ -707,9 +631,7 @@ describe("orchestration composer and card", () => {
     const composer = container.querySelector("textarea")!;
     await input(composer, "Ask the UI worker to check keyboard navigation.");
     await act(async () => {
-      composer.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-      );
+      composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(submit).toHaveBeenCalledWith(
       "lead",
@@ -725,20 +647,12 @@ describe("orchestration composer and card", () => {
           container
             .querySelector("[data-review-undo-locked]")
             ?.getAttribute("data-review-undo-locked"),
-        ).toBe(
-          String(
-            id !== "unrelated" && (status === "active" || status === "paused"),
-          ),
-        );
+        ).toBe(String(id !== "unrelated" && (status === "active" || status === "paused")));
       }
     }
-    await act(async () =>
-      root.render(createElement(LeadPane, { undoLocked: true })),
-    );
+    await act(async () => root.render(createElement(LeadPane, { undoLocked: true })));
     expect(
-      container
-        .querySelector("[data-review-undo-locked]")
-        ?.getAttribute("data-review-undo-locked"),
+      container.querySelector("[data-review-undo-locked]")?.getAttribute("data-review-undo-locked"),
     ).toBe("true");
   });
 
@@ -765,6 +679,7 @@ describe("orchestration composer and card", () => {
         },
       ],
     };
+    // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
     function Card() {
       const [selectedId, inspect] = useState<string | null>(null);
       return createElement(
@@ -778,9 +693,7 @@ describe("orchestration composer and card", () => {
     // A blocked agent expands itself so its model is visible, but the
     // approval still belongs to the lead, not to this card.
     expect(
-      container.querySelector(
-        '[data-orchestration-agent="worker"] [aria-expanded="true"]',
-      ),
+      container.querySelector('[data-orchestration-agent="worker"] [aria-expanded="true"]'),
     ).not.toBeNull();
     expect(container.textContent).toContain("Worker Two");
     expect(button("Allow")).toBeUndefined();
@@ -804,6 +717,7 @@ describe("orchestration composer and card", () => {
     };
     const selectCard = vi.fn();
     const openDetails = vi.fn();
+    // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
     function Card() {
       const [selectedId, inspect] = useState<string | null>(null);
       return createElement(
@@ -820,9 +734,7 @@ describe("orchestration composer and card", () => {
       );
     }
     await act(async () => root.render(createElement(Card)));
-    await click(
-      container.querySelector('[aria-label="Agent details: UI worker"]')!,
-    );
+    await click(container.querySelector('[aria-label="Agent details: UI worker"]')!);
     // Expanding a row is not a request to open the lead's tab.
     expect(selectCard).not.toHaveBeenCalled();
     await click(button("See details"));
@@ -847,6 +759,7 @@ describe("orchestration composer and card", () => {
         status: "running" as const,
       })),
     };
+    // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
     function Card() {
       const [selectedId, inspect] = useState<string | null>(null);
       return createElement(
@@ -857,9 +770,7 @@ describe("orchestration composer and card", () => {
     }
     await act(async () => root.render(createElement(Card)));
     const row = (id: string) =>
-      container.querySelector<HTMLElement>(
-        `[data-orchestration-agent="${id}"] button`,
-      )!;
+      container.querySelector<HTMLElement>(`[data-orchestration-agent="${id}"] button`)!;
     const openIds = () =>
       [...container.querySelectorAll("[data-orchestration-agent]")]
         .filter((entry) => entry.querySelector("[aria-expanded=true]"))

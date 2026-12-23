@@ -9,27 +9,13 @@ import {
   resolveTabGroupMascot,
   TAB_GROUP_COLORS,
 } from "../../workspace/model/tabGroups";
-import {
-  hasPendingApproval,
-  type Block,
-  type Session,
-} from "../../sessions/model/session";
-import {
-  PROJECT_MASCOTS,
-  projectMascot,
-} from "../../projects/model/projectMascots";
+import { hasPendingApproval, type Block, type Session } from "../../sessions/model/session";
+import { PROJECT_MASCOTS, projectMascot } from "../../projects/model/projectMascots";
 import { removeMonoBackground } from "./monoBackground";
-import {
-  t as tNow,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 
 /** The project palette's colors, plus indigo for a Mono's ninth preset. */
-export const MONO_COLORS = [
-  ...TAB_GROUP_COLORS.slice(1),
-  "hsl(245 75% 65%)",
-] as const;
+export const MONO_COLORS = [...TAB_GROUP_COLORS.slice(1), "hsl(245 75% 65%)"] as const;
 
 /**
  * A Mono is a long-lived agent of its own: a name, a mascot and a color, one
@@ -111,27 +97,19 @@ export function migrateLegacyMonoStorage(): void {
     const colors = loadTabGroupColors();
     const customColors = loadTabGroupCustomColors();
     const roster: Mono[] = [];
-    for (const project of new Set([
-      ...Object.keys(agents),
-      ...Object.keys(profiles),
-    ])) {
+    for (const project of new Set([...Object.keys(agents), ...Object.keys(profiles)])) {
       const sessionId = agents[project];
       const profile = record(profiles[project]);
-      if (typeof sessionId !== "string" && profile.claim !== "claimed")
-        continue;
+      if (typeof sessionId !== "string" && profile.claim !== "claimed") continue;
       const seed = projectName(project);
       roster.push({
         id: newMonoId(),
         ...(typeof sessionId === "string" ? { sessionId } : {}),
-        ...(typeof profile.name === "string" && profile.name.trim()
-          ? { name: profile.name }
-          : {}),
-        mascot: projectMascot(seed, resolveTabGroupMascot(project, mascots))
-          .name,
+        ...(typeof profile.name === "string" && profile.name.trim() ? { name: profile.name } : {}),
+        mascot: projectMascot(seed, resolveTabGroupMascot(project, mascots)).name,
         color: resolveTabGroupColor(project, colors, customColors, seed),
         projects: [project],
-        ...(typeof profile.instructions === "string" &&
-        profile.instructions.trim()
+        ...(typeof profile.instructions === "string" && profile.instructions.trim()
           ? { instructions: profile.instructions }
           : {}),
         legacyProject: project,
@@ -153,8 +131,7 @@ function newMonoId(): string {
 
 function parseMono(value: unknown): Mono | undefined {
   const entry = record(value);
-  if (typeof entry.id !== "string" || !/^[A-Za-z0-9-]+$/.test(entry.id))
-    return undefined;
+  if (typeof entry.id !== "string" || !/^[A-Za-z0-9-]+$/.test(entry.id)) return undefined;
   const text = (key: string) =>
     typeof entry[key] === "string" ? (entry[key] as string) : undefined;
   const sessionId = text("sessionId");
@@ -168,9 +145,7 @@ function parseMono(value: unknown): Mono | undefined {
     mascot: text("mascot") ?? PROJECT_MASCOTS[0].name,
     color: text("color") ?? TAB_GROUP_COLORS[1],
     projects: Array.isArray(entry.projects)
-      ? entry.projects.filter(
-          (path): path is string => typeof path === "string" && !!path,
-        )
+      ? entry.projects.filter((path): path is string => typeof path === "string" && !!path)
       : [],
     ...(typeof entry.showStartedSessionsInSidebar === "boolean"
       ? { showStartedSessionsInSidebar: entry.showStartedSessionsInSidebar }
@@ -215,9 +190,10 @@ export function isMonoSession(sessionId: string): boolean {
  * The mascot and color the next Mono gets: ones the others are not using yet,
  * where any are left.
  */
-export function nextMonoLook(
-  roster: readonly Pick<Mono, "mascot" | "color">[] = listMonos(),
-): { mascot: string; color: string } {
+export function nextMonoLook(roster: readonly Pick<Mono, "mascot" | "color">[] = listMonos()): {
+  mascot: string;
+  color: string;
+} {
   const mascots = new Set(roster.map((mono) => mono.mascot));
   const colors = new Set(roster.map((mono) => mono.color));
   const palette = MONO_COLORS;
@@ -226,9 +202,7 @@ export function nextMonoLook(
       PROJECT_MASCOTS.find((mascot) => !mascots.has(mascot.name)) ??
       PROJECT_MASCOTS[roster.length % PROJECT_MASCOTS.length]
     ).name,
-    color:
-      palette.find((color) => !colors.has(color)) ??
-      palette[roster.length % palette.length],
+    color: palette.find((color) => !colors.has(color)) ?? palette[roster.length % palette.length],
   };
 }
 
@@ -274,10 +248,7 @@ function uniqueProjects(paths: readonly string[]): string[] {
   });
 }
 
-export function updateMono(
-  id: string,
-  change: (mono: Mono) => Mono,
-): Mono | undefined {
+export function updateMono(id: string, change: (mono: Mono) => Mono): Mono | undefined {
   const roster = listMonos();
   const index = roster.findIndex((mono) => mono.id === id);
   if (index < 0) return undefined;
@@ -306,9 +277,7 @@ export function reorderMonos(ids: readonly string[]): void {
   const ordered = ids.flatMap((id) => byId.get(id) ?? []);
   const moved = new Set(ordered.map((mono) => mono.id));
   let next = 0;
-  saveRoster(
-    roster.map((mono) => (moved.has(mono.id) ? ordered[next++]! : mono)),
-  );
+  saveRoster(roster.map((mono) => (moved.has(mono.id) ? ordered[next++]! : mono)));
 }
 
 export function saveMonoSessionId(monoId: string, sessionId: string): void {
@@ -356,9 +325,7 @@ export function subscribeMonos(onChange: () => void): () => void {
 export function monosSnapshot(): string {
   migrateLegacyMonoStorage();
   try {
-    return `${localStorage.getItem(ROSTER_KEY) ?? ""}|${JSON.stringify(
-      loadTabGroupLabels(),
-    )}`;
+    return `${localStorage.getItem(ROSTER_KEY) ?? ""}|${JSON.stringify(loadTabGroupLabels())}`;
   } catch {
     return "";
   }
@@ -442,10 +409,7 @@ export const MONO_STATUS_LABEL_KEY = {
  * The projects as a localized phrase for UI text ("app, site and api").
  * Prompts keep using `monoProjectsPhrase`, which stays English.
  */
-export function monoProjectsPhraseIn(
-  projects: readonly MonoProject[],
-  t: TFunction,
-): string {
+export function monoProjectsPhraseIn(projects: readonly MonoProject[], t: TFunction): string {
   const names = projects.map((project) => project.name);
   if (names.length <= 1) return names[0] ?? "";
   return t("mono.projects.and", {
@@ -460,10 +424,7 @@ export function monoProjectsPhraseIn(
  * with the language; the default is the global translator.
  */
 export function monoState(
-  session: Pick<
-    Session,
-    "blocks" | "busy" | "pendingQuestion" | "worktreeRemoved" | "usageLimit"
-  >,
+  session: Pick<Session, "blocks" | "busy" | "pendingQuestion" | "worktreeRemoved" | "usageLimit">,
   t: TFunction = tNow,
 ): MonoState {
   const { blocks, pendingQuestion: question } = session;
@@ -474,10 +435,7 @@ export function monoState(
     };
   }
   if (!session.worktreeRemoved && hasPendingApproval(blocks)) {
-    const approval = latest(
-      blocks,
-      (block) => !!block.approval && !block.approval.decided,
-    );
+    const approval = latest(blocks, (block) => !!block.approval && !block.approval.decided);
     return {
       status: "needs-you",
       activity: approval?.tool?.title
@@ -504,10 +462,7 @@ export function monoState(
   return { status: "working", activity: t("mono.state.thinking") };
 }
 
-function latest(
-  blocks: readonly Block[],
-  match: (block: Block) => boolean,
-): Block | undefined {
+function latest(blocks: readonly Block[], match: (block: Block) => boolean): Block | undefined {
   for (let i = blocks.length - 1; i >= 0; i--) {
     if (match(blocks[i])) return blocks[i];
   }

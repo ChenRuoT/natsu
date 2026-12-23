@@ -67,9 +67,7 @@ async function saveNoteImageAttachments(
         failure ??= err;
       } finally {
         if (temporary) {
-          await invoke("delete_path", { path: sourcePath }).catch(
-            () => undefined,
-          );
+          await invoke("delete_path", { path: sourcePath }).catch(() => undefined);
         }
       }
     }

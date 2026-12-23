@@ -17,9 +17,7 @@ describe("stageChunkText", () => {
     const original = "alpha\nbeta\ngamma\ndelta\n";
     const current = "alpha\nBETA\ngamma\nDELTA\n";
     const beta = Text.of(current.split("\n")).line(2).from;
-    expect(stageChunkText(original, current, beta)).toBe(
-      "alpha\nBETA\ngamma\ndelta\n",
-    );
+    expect(stageChunkText(original, current, beta)).toBe("alpha\nBETA\ngamma\ndelta\n");
   });
 
   it("stages selected added lines and excludes the rest of the hunk", () => {
@@ -120,11 +118,7 @@ describe("overviewTicks", () => {
       Text.of("alpha\nbeta\ngamma\n".split("\n")),
       Text.of("alpha\nBETA\ngamma\n".split("\n")),
     );
-    const modTicks = overviewTicks(
-      Text.of("alpha\nBETA\ngamma\n".split("\n")),
-      modified,
-      null,
-    );
+    const modTicks = overviewTicks(Text.of("alpha\nBETA\ngamma\n".split("\n")), modified, null);
     expect(modTicks[0]?.kind).toBe("mod");
   });
 
@@ -132,12 +126,7 @@ describe("overviewTicks", () => {
     // 180 lines whose first 100 wrap onto three rows. Line 165 is replaced
     // by two lines, so its removed-line widget draws above them.
     const before = Array.from({ length: 180 }, (_, i) => `line ${i + 1}`);
-    const after = [
-      ...before.slice(0, 164),
-      "changed",
-      "added",
-      ...before.slice(165),
-    ];
+    const after = [...before.slice(0, 164), "changed", "added", ...before.slice(165)];
     const original = Text.of([...before, ""]);
     const doc = Text.of([...after, ""]);
     const row = 20;
@@ -159,12 +148,7 @@ describe("overviewTicks", () => {
       },
     };
 
-    const ticks = overviewTicks(
-      doc,
-      Chunk.build(original, doc),
-      original,
-      layout,
-    );
+    const ticks = overviewTicks(doc, Chunk.build(original, doc), original, layout);
     expect(ticks).toHaveLength(1);
     expect(ticks[0]?.kind).toBe("mod");
     // 100 wrapped lines of 60px and 64 single rows of 20px sit above it.
@@ -194,15 +178,9 @@ describe("stateWithGitOriginal", () => {
     expect(() =>
       stateWithGitOriginal("alpha\nBETA\ngamma\n", "alpha\nbeta\ngamma\n"),
     ).not.toThrow();
-    expect(() =>
-      stateWithGitOriginal("alpha\nbeta\ngamma\n", "alpha\ngamma\n"),
-    ).not.toThrow();
-    expect(() =>
-      stateWithGitOriginal("alpha\ngamma\n", "alpha\nbeta\ngamma\n"),
-    ).not.toThrow();
-    expect(() =>
-      stateWithGitOriginal("hello\nworld\n", ""),
-    ).not.toThrow();
+    expect(() => stateWithGitOriginal("alpha\nbeta\ngamma\n", "alpha\ngamma\n")).not.toThrow();
+    expect(() => stateWithGitOriginal("alpha\ngamma\n", "alpha\nbeta\ngamma\n")).not.toThrow();
+    expect(() => stateWithGitOriginal("hello\nworld\n", "")).not.toThrow();
   });
 
   it("keeps incremental edits on the live hunk path", () => {

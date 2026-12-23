@@ -19,9 +19,7 @@ vi.mock("../../settings/model/displayPrefs", () => ({
 }));
 
 const now = Date.parse("2026-10-17T12:00:00Z");
-const snapshot = (
-  overrides: Partial<ProviderRateLimits> = {},
-): ProviderRateLimits => ({
+const snapshot = (overrides: Partial<ProviderRateLimits> = {}): ProviderRateLimits => ({
   provider: "codex",
   status: "ok",
   updatedAt: now,
@@ -121,9 +119,7 @@ describe("mobile account usage", () => {
     const refreshed = await mobileAccountUsage("claude", true);
     expect(desktop.load.mock.calls).toEqual([["claude", "default", true]]);
     expect(refreshed.accounts.default.meters[0].label).toBe("15% left");
-    await expect(mobileAccountUsage("pi", true)).rejects.toThrow(
-      "only available",
-    );
+    await expect(mobileAccountUsage("pi", true)).rejects.toThrow("only available");
   });
 
   it("retains the last available meters when a refresh fails", async () => {

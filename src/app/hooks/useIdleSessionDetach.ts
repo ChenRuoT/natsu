@@ -11,10 +11,7 @@ import { rememberLoadedSession } from "../../features/sessions/data/sessionCache
 import { shouldPersistSession } from "../../features/sessions/data/sessionStore";
 import { sessionChildHarnesses } from "../../features/sessions/model/handoff";
 import type { Session } from "../../features/sessions/model/session";
-import {
-  leafIds,
-  type WorkspaceTab,
-} from "../../features/workspace/model/layout";
+import { leafIds, type WorkspaceTab } from "../../features/workspace/model/layout";
 import { forgetHarnessSession } from "../../integrations/harness/core/registry";
 import { isMonoSession } from "../../features/monos/model/mono";
 import { isHabitRun } from "../../features/monos/model/monoHabits";
@@ -59,18 +56,12 @@ export function useIdleSessionDetach({
     detachTimer.current = null;
     const sessions = sessionsRef.current;
     const { orchestrationRuns, liveAgentsEnabled } = detachInputs.current;
-    const visibleIds = new Set(
-      tabsRef.current.flatMap((tab) => leafIds(tab.layout)),
-    );
+    const visibleIds = new Set(tabsRef.current.flatMap((tab) => leafIds(tab.layout)));
     // Inbox and resident agents own panes independently of project tabs. Keep
     // their drafts and attachments mounted when the user switches views.
     for (const session of sessions) {
       // A habit's hidden run is removed by its scheduler when it ends.
-      if (
-        session.inboxAsk ||
-        isMonoSession(session.id) ||
-        isHabitRun(session.id)
-      )
+      if (session.inboxAsk || isMonoSession(session.id) || isHabitRun(session.id))
         visibleIds.add(session.id);
     }
     // Internal workers stay attached to the lead, even while idle between
@@ -132,17 +123,8 @@ export function useIdleSessionDetach({
 
   useEffect(() => {
     if (detachTimer.current != null) return;
-    detachTimer.current = window.setTimeout(
-      detachIdleSessions,
-      SESSION_DETACH_DELAY_MS,
-    );
-  }, [
-    sessions,
-    tabs,
-    liveAgentsEnabled,
-    orchestrationRuns,
-    detachIdleSessions,
-  ]);
+    detachTimer.current = window.setTimeout(detachIdleSessions, SESSION_DETACH_DELAY_MS);
+  }, [sessions, tabs, liveAgentsEnabled, orchestrationRuns, detachIdleSessions]);
 
   useEffect(
     () => () => {

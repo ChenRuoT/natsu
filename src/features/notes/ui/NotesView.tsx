@@ -64,15 +64,9 @@ let rememberedWidth = DEFAULT_WIDTH;
 let rememberedNoteId: string | null = null;
 
 // Keep pending saves ordered across editor unmounts and reopened notes.
-const noteSaveQueues = new Map<
-  string,
-  { pending: Promise<void>; saved?: Note }
->();
+const noteSaveQueues = new Map<string, { pending: Promise<void>; saved?: Note }>();
 
-function enqueueNoteSave(
-  id: string,
-  save: (latest?: Note) => void | Promise<Note | void>,
-) {
+function enqueueNoteSave(id: string, save: (latest?: Note) => void | Promise<Note | void>) {
   const queue = noteSaveQueues.get(id) ?? { pending: Promise.resolve() };
   const persist = async () => {
     const saved = await save(queue.saved);
@@ -184,9 +178,7 @@ export function NotesView({
 
   const scoped = useMemo(
     () =>
-      scopeProject
-        ? notes.filter((note) => inProjectScope(note.sourceCwd, scopeProject))
-        : notes,
+      scopeProject ? notes.filter((note) => inProjectScope(note.sourceCwd, scopeProject)) : notes,
     [notes, scopeProject],
   );
 
@@ -235,9 +227,7 @@ export function NotesView({
   const onSaved = (note: Note) => {
     setNotes((current) => {
       const next = current.map((item) => (item.id === note.id ? note : item));
-      next.sort(
-        (a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id),
-      );
+      next.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
       return next;
     });
   };
@@ -288,19 +278,13 @@ export function NotesView({
           className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content disabled:opacity-40"
         >
           {creating ? (
-            <LoaderCircle
-              className="size-3.5 animate-spin"
-              strokeWidth={1.75}
-            />
+            <LoaderCircle className="size-3.5 animate-spin" strokeWidth={1.75} />
           ) : (
             <Plus className="size-3.5" strokeWidth={1.75} />
           )}
         </button>
       </div>
-      <div
-        ref={listLock}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-none"
-      >
+      <div ref={listLock} className="min-h-0 flex-1 overflow-y-auto overscroll-none">
         {error && notes.length === 0 ? (
           <p className="px-3 py-2 text-[12px] text-content/50">{error}</p>
         ) : loading && notes.length === 0 ? (
@@ -309,9 +293,7 @@ export function NotesView({
           </div>
         ) : visible.length === 0 ? (
           <p className="px-3 py-2 text-[12px] text-content/50">
-            {query.trim()
-              ? t("notes.notesView.noMatching")
-              : t("notes.notesView.empty")}
+            {query.trim() ? t("notes.notesView.noMatching") : t("notes.notesView.empty")}
           </p>
         ) : (
           <ul className="flex flex-col gap-0.5 p-1.5">
@@ -331,6 +313,7 @@ export function NotesView({
           </ul>
         )}
       </div>
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div
         role="separator"
         aria-orientation="vertical"
@@ -345,6 +328,7 @@ export function NotesView({
   );
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
     <div
       role="region"
       aria-label={t("notes.notesView.notesLabel")}
@@ -359,17 +343,10 @@ export function NotesView({
         >
           {IS_MAC && compactRail ? <div className="w-4 shrink-0" /> : null}
           {IS_MAC && !besideRail ? <div className="w-[78px] shrink-0" /> : null}
-          {besideRail ? null : (
-            <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
-          )}
+          {besideRail ? null : <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />}
           <div className="flex min-w-0 flex-1 items-center gap-2 px-3 text-[13px]">
-            <File
-              className="size-3.5 shrink-0 text-content/45"
-              strokeWidth={1.75}
-            />
-            <span className="min-w-0 truncate text-content">
-              {t("notes.notesView.notesLabel")}
-            </span>
+            <File className="size-3.5 shrink-0 text-content/45" strokeWidth={1.75} />
+            <span className="min-w-0 truncate text-content">{t("notes.notesView.notesLabel")}</span>
           </div>
           {IS_MAC ? null : <WindowControls />}
         </div>
@@ -449,9 +426,7 @@ function NoteDetailTab({
       }`}
     >
       {label}
-      {selected ? (
-        <span className="absolute inset-x-0 bottom-0 h-0.5 bg-content" />
-      ) : null}
+      {selected ? <span className="absolute inset-x-0 bottom-0 h-0.5 bg-content" /> : null}
     </button>
   );
 }
@@ -500,9 +475,7 @@ function NoteCard({
           <span className="min-w-0 flex-1" />
         )}
         {time ? (
-          <span className="shrink-0 text-[11px] tabular-nums text-content/45">
-            {time}
-          </span>
+          <span className="shrink-0 text-[11px] tabular-nums text-content/45">{time}</span>
         ) : null}
       </span>
       <span className="mt-1 line-clamp-1 text-[13px] font-semibold leading-snug text-content">
@@ -524,9 +497,7 @@ function NoteCard({
             </span>
           ))}
           {note.tags.length > 3 ? (
-            <span className="shrink-0 text-[10px] text-content/40">
-              +{note.tags.length - 3}
-            </span>
+            <span className="shrink-0 text-[10px] text-content/40">+{note.tags.length - 3}</span>
           ) : null}
         </span>
       ) : null}
@@ -554,9 +525,7 @@ function NoteDetail({
     return (
       <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-center px-6 text-center">
         <File className="mb-3 size-6 text-content/30" strokeWidth={1.75} />
-        <p className="text-[13px] text-content/45">
-          {t("notes.notesView.selectNote")}
-        </p>
+        <p className="text-[13px] text-content/45">{t("notes.notesView.selectNote")}</p>
       </div>
     );
   }
@@ -590,7 +559,7 @@ function NoteEditor({
 }) {
   const t = useT();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
-  const blank =!note.body.trim() && note.title === "Untitled";
+  const blank = !note.body.trim() && note.title === "Untitled";
   const [mode, setMode] = useMarkdownMode(note.id);
   type Edits = Partial<Pick<Note, "title" | "body" | "tags">>;
   const [edits, setEdits] = useState<Edits>({});
@@ -598,9 +567,7 @@ function NoteEditor({
   const body = edits.body ?? note.body;
   const tags = edits.tags ?? note.tags;
   // Keep only an unsaved choice locally so completed moves survive reopening.
-  const [projectChange, setProjectChange] = useState<{ path: string } | null>(
-    null,
-  );
+  const [projectChange, setProjectChange] = useState<{ path: string } | null>(null);
   const sourceCwd = projectChange?.path ?? note.sourceCwd;
   const [saveError, setSaveError] = useState<string | null>(null);
   const [imageDrag, setImageDrag] = useState(false);
@@ -624,6 +591,7 @@ function NoteEditor({
   onSavedRef.current = onSaved;
   const time = formatRelativeTime(new Date(note.updatedAt).toISOString());
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (blank) setMode("source");
     // New untitled notes open in source so typing isn't behind the preview.
@@ -733,20 +701,12 @@ function NoteEditor({
   }, []);
 
   const addDroppedImages = useCallback(
-    async (
-      load: () => Promise<NoteImageAsset[]>,
-      range: { start: number; end: number },
-    ) => {
+    async (load: () => Promise<NoteImageAsset[]>, range: { start: number; end: number }) => {
       setImageBusy(true);
       setImageDrag(false);
       try {
         const images = await load();
-        const inserted = insertNoteImagesMarkdown(
-          bodyRef.current,
-          range.start,
-          range.end,
-          images,
-        );
+        const inserted = insertNoteImagesMarkdown(bodyRef.current, range.start, range.end, images);
         editNote({ body: inserted.value });
         setSaveError(null);
         scheduleSave();
@@ -807,10 +767,7 @@ function NoteEditor({
         lastDropAt.current = Date.now();
         const range = insertionRange();
         const paths = event.payload.paths;
-        void addDroppedImages(
-          () => saveNoteImagesFromPaths(note.id, paths),
-          range,
-        );
+        void addDroppedImages(() => saveNoteImagesFromPaths(note.id, paths), range);
       })
       .then((fn) => {
         if (cancelled) fn();
@@ -830,8 +787,7 @@ function NoteEditor({
       if (noteRef.current.slugPending) {
         finalizeRef.current = {
           title:
-            (editsRef.current.title ?? noteRef.current.title).trim() ||
-            noteTitle(bodyRef.current),
+            (editsRef.current.title ?? noteRef.current.title).trim() || noteTitle(bodyRef.current),
         };
       }
       void saveNow();
@@ -854,18 +810,13 @@ function NoteEditor({
   };
 
   return (
-    <div
-      ref={lockOverscroll}
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
-    >
+    <div ref={lockOverscroll} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-8 py-8">
         <header className="flex flex-col gap-3">
           <div className="flex min-w-0 items-center gap-2 text-[12px] text-content/50">
             <File className="size-3.5 shrink-0" strokeWidth={1.75} />
             <span>{t("notes.noteEditor.noteLabel")}</span>
-            {note.slug ? (
-              <span className="min-w-0 truncate">{note.slug}</span>
-            ) : null}
+            {note.slug ? <span className="min-w-0 truncate">{note.slug}</span> : null}
             <SearchableProjectPicker
               cwd={sourceCwd ?? "~"}
               recents={recents}
@@ -926,8 +877,7 @@ function NoteEditor({
               type="button"
               onClick={() => {
                 skipSave.current = true;
-                if (saveTimer.current != null)
-                  window.clearTimeout(saveTimer.current);
+                if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
                 void enqueueNoteSave(note.id, () => onDelete(note.id));
               }}
               className="inline-flex items-center gap-1.5 rounded-md px-3 h-7 text-[12px] text-content/70 hover:bg-content/10 hover:text-red-400"
@@ -937,13 +887,8 @@ function NoteEditor({
             </button>
           </div>
           {saveError ? (
-            <div
-              role="alert"
-              className="flex items-center gap-2 text-[12px] text-red-400/90"
-            >
-              <span>
-                {t("notes.noteEditor.saveFailed", { error: saveError })}
-              </span>
+            <div role="alert" className="flex items-center gap-2 text-[12px] text-red-400/90">
+              <span>{t("notes.noteEditor.saveFailed", { error: saveError })}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -973,6 +918,7 @@ function NoteEditor({
             onSelect={() => setMode("source")}
           />
         </div>
+        {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
         <div
           ref={dropZoneRef}
           aria-busy={imageBusy}
@@ -999,17 +945,12 @@ function NoteEditor({
             const files = [...event.dataTransfer.files];
             if (files.length === 0) return;
             const range = insertionRange();
-            void addDroppedImages(
-              () => saveNoteImagesFromFiles(note.id, files),
-              range,
-            );
+            void addDroppedImages(() => saveNoteImagesFromFiles(note.id, files), range);
           }}
         >
           {imageDrag || imageBusy ? (
             <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-lg bg-background-base/80 text-[12px] text-content/70 backdrop-blur-sm">
-              {imageBusy
-                ? t("notes.noteEditor.addingImages")
-                : t("notes.noteEditor.dropImages")}
+              {imageBusy ? t("notes.noteEditor.addingImages") : t("notes.noteEditor.dropImages")}
             </div>
           ) : null}
           {mode === "source" ? (
@@ -1025,9 +966,7 @@ function NoteEditor({
           ) : body.trim() ? (
             <AgentMarkdown text={body} cwd={sourceCwd} hardBreaks />
           ) : (
-            <p className="text-[13px] text-content/45">
-              {t("notes.noteEditor.noDescription")}
-            </p>
+            <p className="text-[13px] text-content/45">{t("notes.noteEditor.noDescription")}</p>
           )}
         </div>
       </div>
@@ -1052,13 +991,12 @@ function NoteTagsEditor({
   };
 
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <div
       className="flex min-w-0 flex-wrap items-center gap-1.5"
       aria-label={t("notes.noteEditor.tags")}
     >
-      <span className="mr-0.5 text-[11px] text-content/45">
-        {t("notes.noteEditor.tags")}
-      </span>
+      <span className="mr-0.5 text-[11px] text-content/45">{t("notes.noteEditor.tags")}</span>
       {tags.map((tag) => (
         <span
           key={tag}
@@ -1109,15 +1047,10 @@ function NoteTagsEditor({
 }
 
 function sameTags(left: readonly string[], right: readonly string[]): boolean {
-  return (
-    left.length === right.length &&
-    left.every((tag, index) => tag === right[index])
-  );
+  return left.length === right.length && left.every((tag, index) => tag === right[index]);
 }
 
 function hasDroppedFiles(data: DataTransfer | null): data is DataTransfer {
   if (!data) return false;
-  return [...data.types].some(
-    (type) => type === "Files" || type === "application/x-moz-file",
-  );
+  return [...data.types].some((type) => type === "Files" || type === "application/x-moz-file");
 }

@@ -9,11 +9,7 @@ import {
   type ProviderRateLimits,
   type RateLimitWindow,
 } from "../model/rateLimits";
-import type {
-  AccountStatus,
-  AccountStatusTone,
-  AccountUsage,
-} from "../model/accountUsage";
+import type { AccountStatus, AccountStatusTone, AccountUsage } from "../model/accountUsage";
 import { RefreshCw } from "../../../shared/ui/icons";
 import { useShowRemainingUsage } from "../../settings/model/displayPrefs";
 import { useT, type MessageKey } from "../../../shared/i18n/i18n";
@@ -47,19 +43,14 @@ export function AccountStatusLabel({
       className={`inline-flex min-w-0 items-center gap-1.5 ${className}`}
       title={status.detail ? `${status.label} · ${status.detail}` : status.label}
     >
-      <span
-        className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[status.tone]}`}
-        aria-hidden
-      />
+      <span className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[status.tone]}`} aria-hidden />
       <span
         className={`${status.tone === "unknown" ? "min-w-0 truncate" : "shrink-0"} ${STATUS_TEXT[status.tone]}`}
       >
         {status.label}
       </span>
       {status.detail ? (
-        <span className="min-w-0 truncate text-content/40">
-          {status.detail}
-        </span>
+        <span className="min-w-0 truncate text-content/40">{status.detail}</span>
       ) : null}
     </span>
   );
@@ -121,8 +112,7 @@ export function AccountUsageMeters({
   const windows = meterWindows(limits);
 
   if (windows.length === 0) {
-    const loading =
-      !limits || limits.status === "idle" || limits.status === "fetching";
+    const loading = !limits || limits.status === "idle" || limits.status === "fetching";
     return (
       <div className="hidden shrink-0 gap-4 sm:flex">
         {loading ? (
@@ -141,21 +131,14 @@ export function AccountUsageMeters({
   return (
     <div className="hidden shrink-0 gap-4 sm:flex">
       {windows.map((entry) => (
-        <UsageMeter
-          key={entry.title}
-          title={entry.title}
-          window={entry.window}
-          now={now}
-        />
+        <UsageMeter key={entry.title} title={entry.title} window={entry.window} now={now} />
       ))}
       {limits?.extraUsageBalance != null ? (
         <div
           className="w-16 text-[10px] leading-3"
           title={t("providers.accountUsage.extraBalanceTitle")}
         >
-          <div className="truncate text-content/40">
-            {t("providers.accountUsage.extraLabel")}
-          </div>
+          <div className="truncate text-content/40">{t("providers.accountUsage.extraLabel")}</div>
           <div className="mt-1 font-medium tabular-nums text-content/70">
             {formatExtraUsageBalance(limits.extraUsageBalance)}
           </div>
@@ -182,9 +165,7 @@ export function UsageMeter({
   const remaining = 100 - pct;
   const shown = showRemaining ? remaining : pct;
   const full = pct >= 100 && (window.resetsAt == null || window.resetsAt > now);
-  const titleText = WINDOW_TITLE_KEYS[title]
-    ? t(WINDOW_TITLE_KEYS[title])
-    : title;
+  const titleText = WINDOW_TITLE_KEYS[title] ? t(WINDOW_TITLE_KEYS[title]) : title;
   const reset =
     window.resetsAt == null
       ? formatWindowLabel(window.windowMinutes)
@@ -221,7 +202,12 @@ export function UsageMeter({
       <PercentageBar
         value={shown}
         fillClassName={barClass(pct)}
-        label={t(showRemaining ? "providers.accountUsage.limitRemaining" : "providers.accountUsage.limitUsed", {title: titleText})}
+        label={t(
+          showRemaining
+            ? "providers.accountUsage.limitRemaining"
+            : "providers.accountUsage.limitUsed",
+          { title: titleText },
+        )}
       />
     </div>
   );

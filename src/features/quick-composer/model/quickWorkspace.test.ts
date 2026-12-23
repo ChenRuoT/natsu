@@ -3,11 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { newSession } from "../../sessions/model/session";
 import type { Worktree } from "../../source-control/model/worktrees";
 import { parseQuickLaunch } from "./quickComposer";
-import {
-  applyQuickWorkspace,
-  quickWorkspaceLaunch,
-  workspaceForProject,
-} from "./quickWorkspace";
+import { applyQuickWorkspace, quickWorkspaceLaunch, workspaceForProject } from "./quickWorkspace";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const tree: Worktree = {
@@ -56,26 +52,24 @@ it("revalidates an existing worktree and starts in it while keeping the project 
   });
   expect(invoke).toHaveBeenCalledWith("git_worktrees", { cwd: base.cwd });
   const launch = parseQuickLaunch({ ...base, ...fields })!;
-  expect(
-    applyQuickWorkspace(newSession("codex", base.cwd), launch),
-  ).toMatchObject({ cwd: base.cwd, worktreeCwd: tree.path });
+  expect(applyQuickWorkspace(newSession("codex", base.cwd), launch)).toMatchObject({
+    cwd: base.cwd,
+    worktreeCwd: tree.path,
+  });
 });
 
 it("rejects worktrees that were removed after selecting them", async () => {
   vi.mocked(invoke).mockResolvedValue({
     worktrees: [{ ...tree, missing: true }],
   });
-  await expect(
-    quickWorkspaceLaunch({ cwd: base.cwd, mode: "current", tree }),
-  ).rejects.toThrow("no longer available");
+  await expect(quickWorkspaceLaunch({ cwd: base.cwd, mode: "current", tree })).rejects.toThrow(
+    "no longer available",
+  );
 });
 
 it("resets the base and existing worktree when the project changes", () => {
   expect(
-    workspaceForProject(
-      { cwd: base.cwd, mode: "worktree", base: "feature", tree },
-      "/tmp/other",
-    ),
+    workspaceForProject({ cwd: base.cwd, mode: "worktree", base: "feature", tree }, "/tmp/other"),
   ).toEqual({ cwd: "/tmp/other", mode: "current" });
 });
 

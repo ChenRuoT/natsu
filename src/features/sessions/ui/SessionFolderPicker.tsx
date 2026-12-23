@@ -1,8 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  type SessionFolderTarget,
-  type SessionFolder,
-} from "../model/sessionFolders";
+import { type SessionFolderTarget, type SessionFolder } from "../model/sessionFolders";
 import { Folder, Plus, X } from "../../../shared/ui/icons";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { useT } from "../../../shared/i18n/i18n";
@@ -23,29 +20,25 @@ export function SessionFolderPicker({ folders, onPick, onDismiss }: Props) {
   const matching = useMemo(() => {
     const needle = name.toLocaleLowerCase();
     if (!needle) return folders;
-    return folders.filter((folder) =>
-      folder.name.toLocaleLowerCase().includes(needle),
-    );
+    return folders.filter((folder) => folder.name.toLocaleLowerCase().includes(needle));
   }, [folders, name]);
   const exact = folders.some(
     (folder) => folder.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
   );
   const rows: SessionFolderTarget[] = [
-    ...matching.map((folder): SessionFolderTarget => ({
-      kind: "existing",
-      folderId: folder.id,
-    })),
-    ...(name && !exact
-      ? ([{ kind: "new", name }] satisfies SessionFolderTarget[])
-      : []),
+    ...matching.map(
+      (folder): SessionFolderTarget => ({
+        kind: "existing",
+        folderId: folder.id,
+      }),
+    ),
+    ...(name && !exact ? ([{ kind: "new", name }] satisfies SessionFolderTarget[]) : []),
   ];
 
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => setActive(0), [query]);
   useEffect(() => {
-    setActive((index) =>
-      rows.length === 0 ? 0 : Math.min(index, rows.length - 1),
-    );
+    setActive((index) => (rows.length === 0 ? 0 : Math.min(index, rows.length - 1)));
   }, [rows.length]);
 
   const pick = (target: SessionFolderTarget | undefined) => {
@@ -75,14 +68,12 @@ export function SessionFolderPicker({ folders, onPick, onDismiss }: Props) {
             }
             if (event.key === "ArrowDown") {
               event.preventDefault();
-              if (rows.length > 0)
-                setActive((index) => (index + 1) % rows.length);
+              if (rows.length > 0) setActive((index) => (index + 1) % rows.length);
               return;
             }
             if (event.key === "ArrowUp") {
               event.preventDefault();
-              if (rows.length > 0)
-                setActive((index) => (index - 1 + rows.length) % rows.length);
+              if (rows.length > 0) setActive((index) => (index - 1 + rows.length) % rows.length);
               return;
             }
             if (event.key === "Enter") {
@@ -118,8 +109,7 @@ export function SessionFolderPicker({ folders, onPick, onDismiss }: Props) {
               row.kind === "existing"
                 ? folders.find((entry) => entry.id === row.folderId)
                 : undefined;
-            const label =
-              row.kind === "existing" ? (folder?.name ?? "") : row.name;
+            const label = row.kind === "existing" ? (folder?.name ?? "") : row.name;
             return (
               <button
                 key={row.kind === "existing" ? `folder:${row.folderId}` : "new"}

@@ -37,15 +37,11 @@ export const MAX_BOARD = 2_000_000;
 const SHOWN = 6_000;
 
 export const busy = (member: SwarmMember) =>
-  member.state === "running" ||
-  member.state === "stopping" ||
-  member.state === "merging";
+  member.state === "running" || member.state === "stopping" || member.state === "merging";
 export const live = (member: SwarmMember) => member.state !== "retired";
-export const readOnly = (member: Pick<SwarmMember, "files">) =>
-  member.files.length === 0;
+export const readOnly = (member: Pick<SwarmMember, "files">) => member.files.length === 0;
 /** Writers edit the lead's folder directly; there is nothing to merge. */
-export const sharedFolder = (run: Pick<SwarmRun, "isolation">) =>
-  run.isolation === "shared";
+export const sharedFolder = (run: Pick<SwarmRun, "isolation">) => run.isolation === "shared";
 
 export const validHandle = (value: string) =>
   /^[a-z0-9][a-z0-9_-]{0,31}$/.test(value) && !RESERVED.has(value);
@@ -58,22 +54,12 @@ export function member(run: SwarmRun, name: string): SwarmMember | undefined {
 /** Whether a post is delivered to a member. */
 export function reaches(post: SwarmPost, to: SwarmMember): boolean {
   if (post.from === to.name) return false;
-  return (
-    post.to.includes(to.name) ||
-    post.to.includes(ALL) ||
-    to.watches.includes(post.from)
-  );
+  return post.to.includes(to.name) || post.to.includes(ALL) || to.watches.includes(post.from);
 }
 
 /** Posts delivered to a member that it has not been given yet. */
-export function inbox(
-  run: SwarmRun,
-  to: SwarmMember,
-  through = run.posts.length,
-): SwarmPost[] {
-  return run.posts.filter(
-    (post) => post.n > to.seen && post.n <= through && reaches(post, to),
-  );
+export function inbox(run: SwarmRun, to: SwarmMember, through = run.posts.length): SwarmPost[] {
+  return run.posts.filter((post) => post.n > to.seen && post.n <= through && reaches(post, to));
 }
 
 const fromLead = (post: SwarmPost) => post.from === LEAD || post.from === USER;
@@ -87,8 +73,7 @@ export const wakes = (post: SwarmPost) => !post.quiet && post.to.length > 0;
 
 /** Whether a member has a reason to run a turn now. */
 export function wanted(run: SwarmRun, to: SwarmMember): boolean {
-  if (to.state === "idle")
-    return !!to.retry || inbox(run, to).some(wakes);
+  if (to.state === "idle") return !!to.retry || inbox(run, to).some(wakes);
   // Natsu or the lead stopped it, so only the lead or the user restarts it,
   // and only by naming it: a post to everyone is not a decision about it.
   if (to.state === "stopped")
@@ -98,21 +83,15 @@ export function wanted(run: SwarmRun, to: SwarmMember): boolean {
   return false;
 }
 
-export const remainingTurns = (run: SwarmRun) =>
-  Math.max(0, run.limits.turns - run.turns);
+export const remainingTurns = (run: SwarmRun) => Math.max(0, run.limits.turns - run.turns);
 
 const running = (run: SwarmRun) =>
-  run.members.filter(
-    (entry) => entry.state === "running" || entry.state === "stopping",
-  ).length;
+  run.members.filter((entry) => entry.state === "running" || entry.state === "stopping").length;
 
 /** Members to start now, oldest waiting mail first, within the limits. */
 export function nextTurns(run: SwarmRun): SwarmMember[] {
   if (run.status !== "active") return [];
-  const slots = Math.min(
-    run.limits.active - running(run),
-    remainingTurns(run),
-  );
+  const slots = Math.min(run.limits.active - running(run), remainingTurns(run));
   if (slots <= 0) return [];
   const waitingSince = (entry: SwarmMember) =>
     entry.retry ? 0 : (inbox(run, entry).find(wakes)?.n ?? 0);
@@ -264,9 +243,7 @@ export function addPost(
     throw new Error(
       `The board holds at most ${MAX_BOARD} characters. Finish this swarm and start another.`,
     );
-  const to = [
-    ...new Set(input.to.map((name) => name.trim().replace(/^@/, "").toLowerCase())),
-  ];
+  const to = [...new Set(input.to.map((name) => name.trim().replace(/^@/, "").toLowerCase()))];
   for (const name of to) {
     if (name === from) throw new Error("A post cannot be addressed to its author.");
     if (name === LEAD || name === ALL) continue;
@@ -293,8 +270,7 @@ export type LeadEvent = { key: string; text: string };
 /** Things Natsu did or noticed that the lead has to hear about. */
 export function runEvents(run: SwarmRun): LeadEvent[] {
   const events: LeadEvent[] = run.members.flatMap((entry) =>
-    entry.state === "stopped" &&
-    (entry.stoppedBy === "boundary" || entry.stoppedBy === "failure")
+    entry.state === "stopped" && (entry.stoppedBy === "boundary" || entry.stoppedBy === "failure")
       ? [
           {
             key: `stop:${entry.name}:${entry.stoppedAt ?? 0}`,
@@ -324,13 +300,9 @@ export type LeadWake = {
 export function leadWake(run: SwarmRun, extra: LeadEvent[] = []): LeadWake | null {
   if (run.status !== "active") return null;
   const announced = new Set(run.announced);
-  const unseen = run.posts.filter(
-    (post) => post.n > run.leadSeen && post.from !== LEAD,
-  );
+  const unseen = run.posts.filter((post) => post.n > run.leadSeen && post.from !== LEAD);
   const mail = unseen.filter((post) => post.to.includes(LEAD) && !post.quiet);
-  const events = [...runEvents(run), ...extra].filter(
-    (event) => !announced.has(event.key),
-  );
+  const events = [...runEvents(run), ...extra].filter((event) => !announced.has(event.key));
   const still = quiet(run);
   if (!mail.length && !events.length && !(still && unseen.length)) return null;
   return { mail, unseen, events, quiet: still };
@@ -359,8 +331,7 @@ export function meter(run: SwarmRun, now: number): string {
   ].join(" ");
 }
 
-const address = (post: SwarmPost) =>
-  post.to.length ? post.to.join(", ") : "board";
+const address = (post: SwarmPost) => (post.to.length ? post.to.join(", ") : "board");
 
 function shown(post: SwarmPost): string {
   const text =
@@ -371,22 +342,28 @@ function shown(post: SwarmPost): string {
 }
 
 function firstLine(text: string): string {
-  const line = text.split("\n").find((entry) => entry.trim())?.trim() ?? "";
+  const line =
+    text
+      .split("\n")
+      .find((entry) => entry.trim())
+      ?.trim() ?? "";
   return line.length > 140 ? `${line.slice(0, 137)}…` : line;
 }
 
 /** Roster lines; `you` marks the reader. */
 export function roster(run: SwarmRun, you?: string): string {
-  const lines = run.members.filter(live).map((entry) =>
-    [
-      `- ${entry.name}${entry.name === you ? " (you)" : ""}: ${entry.role}`,
-      `${entry.harness}/${entry.model}`,
-      readOnly(entry) ? "read-only" : `writes ${entry.files.join(", ")}`,
-      ...(entry.watches.length ? [`watches ${entry.watches.join(", ")}`] : []),
-      ...(entry.workspace ? [`checkout ${entry.workspace.checkoutCwd}`] : []),
-      entry.state,
-    ].join(" · "),
-  );
+  const lines = run.members
+    .filter(live)
+    .map((entry) =>
+      [
+        `- ${entry.name}${entry.name === you ? " (you)" : ""}: ${entry.role}`,
+        `${entry.harness}/${entry.model}`,
+        readOnly(entry) ? "read-only" : `writes ${entry.files.join(", ")}`,
+        ...(entry.watches.length ? [`watches ${entry.watches.join(", ")}`] : []),
+        ...(entry.workspace ? [`checkout ${entry.workspace.checkoutCwd}`] : []),
+        entry.state,
+      ].join(" · "),
+    );
   return [
     ...lines,
     sharedFolder(run)
@@ -446,11 +423,7 @@ export function memberTurn(
   ].filter(Boolean);
   const envelope =
     to.turns === 0
-      ? [
-          ...description,
-          `Goal: ${run.goal}`,
-          `Members:\n${roster(run, to.name)}`,
-        ].join("\n")
+      ? [...description, `Goal: ${run.goal}`, `Members:\n${roster(run, to.name)}`].join("\n")
       : [`Members:\n${roster(run, to.name)}`, board].filter(Boolean).join("\n");
   return `${visible}\n\n${ENVELOPE(envelope)}`;
 }
@@ -513,9 +486,7 @@ export function leadWakeText(run: SwarmRun, wake: LeadWake, now: number): string
     ...(wake.events.length
       ? ["Natsu:\n" + wake.events.map((event) => `- ${event.text}`).join("\n")]
       : []),
-    ...(wake.quiet
-      ? ["The swarm is quiet: no member is running or has a reason to start."]
-      : []),
+    ...(wake.quiet ? ["The swarm is quiet: no member is running or has a reason to start."] : []),
     `Members:\n${roster(run)}`,
   ].join("\n\n");
 }

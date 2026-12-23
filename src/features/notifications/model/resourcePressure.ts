@@ -30,15 +30,12 @@ export function samplePressure(
     sample.stallShare >= 0.1 ? "UI stalls" : "",
   ].filter(Boolean);
   const healthy =
-    (sample.cpuPercent ?? 0) < 65 &&
-    (sample.memoryPressure ?? 0) < 2 &&
-    sample.stallShare < 0.03;
+    (sample.cpuPercent ?? 0) < 65 && (sample.memoryPressure ?? 0) < 2 && sample.stallShare < 0.03;
   const high = reasons.length ? previous.high + 1 : 0;
   const low = healthy ? previous.low + 1 : 0;
   if (!previous.active && high >= 3 && now - previous.lastNotice >= 60_000)
     return { active: true, high, low, lastNotice: now, reasons };
-  if (previous.active && low >= 6)
-    return { ...previous, active: false, high: 0, low, reasons: [] };
+  if (previous.active && low >= 6) return { ...previous, active: false, high: 0, low, reasons: [] };
   return {
     ...previous,
     high,

@@ -34,9 +34,12 @@ import { OMP_FLAVOR, PI_FLAVOR } from "./piFlavor";
 describe("buildPiSpawnArgs", () => {
   it("starts RPC without stripping the user's extensions", () => {
     expect(buildPiSpawnArgs(PI_FLAVOR, {})).toEqual(["--mode", "rpc"]);
-    expect(
-      buildPiSpawnArgs(PI_FLAVOR, { model: "anthropic/claude-sonnet-4" }),
-    ).toEqual(["--mode", "rpc", "--model", "anthropic/claude-sonnet-4"]);
+    expect(buildPiSpawnArgs(PI_FLAVOR, { model: "anthropic/claude-sonnet-4" })).toEqual([
+      "--mode",
+      "rpc",
+      "--model",
+      "anthropic/claude-sonnet-4",
+    ]);
     expect(buildPiSpawnArgs(PI_FLAVOR, { resume: "abc123" })).toEqual([
       "--mode",
       "rpc",
@@ -54,9 +57,12 @@ describe("buildPiSpawnArgs", () => {
   });
 
   it("strips extensions for throwaway catalog probes", () => {
-    expect(
-      buildPiSpawnArgs(PI_FLAVOR, { noSession: true, noExtensions: true }),
-    ).toEqual(["--mode", "rpc", "--no-session", "--no-extensions"]);
+    expect(buildPiSpawnArgs(PI_FLAVOR, { noSession: true, noExtensions: true })).toEqual([
+      "--mode",
+      "rpc",
+      "--no-session",
+      "--no-extensions",
+    ]);
   });
 
   it("isolates throwaway text jobs from tools and project context", () => {
@@ -186,8 +192,7 @@ describe("RPC frames", () => {
       id: "colored-confirm",
       method: "confirm",
       title: "\u001b[38;2;100;150;200mReview\u001b[0m",
-      message:
-        "Open \u001b]8;;https://example.com\u001b\\docs\u001b]8;;\u0007?\n\t[1, 2]",
+      message: "Open \u001b]8;;https://example.com\u001b\\docs\u001b]8;;\u0007?\n\t[1, 2]",
     })!;
     expect(extensionUiTitle(request)).toBe("Review — Open docs?\n\t[1, 2]");
   });
@@ -338,9 +343,7 @@ describe("streaming events", () => {
     });
 
     expect(isAgentSettled({ type: "agent_settled" })).toBe(true);
-    expect(agentEndWillRetry({ type: "agent_end", willRetry: true })).toBe(
-      true,
-    );
+    expect(agentEndWillRetry({ type: "agent_end", willRetry: true })).toBe(true);
     expect(agentEndWillRetry({ type: "agent_end" })).toBe(false);
   });
 });
@@ -350,17 +353,16 @@ describe("tools and models", () => {
     expect(toolKindFromName("bash")).toBe("execute");
     expect(toolKindFromName("edit")).toBe("edit");
     expect(toolKindFromName("todo_write")).toBe("tasks");
-    expect(toolTitle("bash", { command: "git status -s" })).toBe(
-      "git status -s",
-    );
+    expect(toolTitle("bash", { command: "git status -s" })).toBe("git status -s");
     expect(toolTitle("read", { path: "src/a.ts" })).toMatch(/src\/a\.ts/);
     expect(previewFromTool("write", { path: "src/a.ts" })?.kind).toBe("write");
   });
 
   it("keeps earlier tool args when a later update is partial", () => {
-    expect(
-      mergeToolInput({ command: "git status -s" }, { timeout: 30 }),
-    ).toEqual({ command: "git status -s", timeout: 30 });
+    expect(mergeToolInput({ command: "git status -s" }, { timeout: 30 })).toEqual({
+      command: "git status -s",
+      timeout: 30,
+    });
     expect(mergeToolInput({ command: "ls" }, {})).toEqual({ command: "ls" });
   });
 
@@ -441,13 +443,8 @@ describe("tools and models", () => {
     const omp = modelsFromRpcData(OMP_FLAVOR, data)[0];
     const pi = modelsFromRpcData(PI_FLAVOR, data)[0];
 
-    expect(omp?.settings?.map((setting) => setting.id)).toEqual([
-      "thinking",
-      "fast",
-    ]);
-    expect(
-      omp?.settings?.find((setting) => setting.id === "fast"),
-    ).toMatchObject({
+    expect(omp?.settings?.map((setting) => setting.id)).toEqual(["thinking", "fast"]);
+    expect(omp?.settings?.find((setting) => setting.id === "fast")).toMatchObject({
       kind: "toggle",
       value: "false",
     });
@@ -499,12 +496,7 @@ describe("tools and models", () => {
         200000,
       ),
     ).toEqual({ used: 18011, window: 200000 });
-    expect(
-      contextFromUsage(
-        { type: "message_end", message: { role: "user" } },
-        200000,
-      ),
-    ).toBeNull();
+    expect(contextFromUsage({ type: "message_end", message: { role: "user" } }, 200000)).toBeNull();
     expect(
       contextFromUsage(
         {

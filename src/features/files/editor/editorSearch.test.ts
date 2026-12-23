@@ -24,10 +24,7 @@ describe("isHiddenEditorHost", () => {
     expect(
       isHiddenEditorHost({
         closest: (selector) =>
-          selector.includes(".hidden") &&
-          selector.includes("[aria-hidden='true']")
-            ? {}
-            : null,
+          selector.includes(".hidden") && selector.includes("[aria-hidden='true']") ? {} : null,
       }),
     ).toBe(true);
   });

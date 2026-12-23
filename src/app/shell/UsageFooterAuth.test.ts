@@ -14,15 +14,10 @@ const rateLimitsFetch = vi.hoisted(() => ({
 }));
 
 vi.mock("../../integrations/harness/core/auth", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../integrations/harness/core/auth")
-  >()),
+  ...(await importOriginal<typeof import("../../integrations/harness/core/auth")>()),
   loginHarness: auth.loginHarness,
 }));
-vi.mock(
-  "../../features/providers/model/rateLimitsFetch",
-  () => rateLimitsFetch,
-);
+vi.mock("../../features/providers/model/rateLimitsFetch", () => rateLimitsFetch);
 
 import type {
   ProviderRateLimits,
@@ -60,9 +55,7 @@ afterEach(() => {
 });
 
 function button(label: string): HTMLButtonElement {
-  const result = [
-    ...document.querySelectorAll<HTMLButtonElement>("button"),
-  ].find(
+  const result = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (item) => (item.getAttribute("aria-label") ?? item.textContent) === label,
   );
   expect(result, label).toBeDefined();
@@ -92,19 +85,13 @@ function connectedLimits(provider: RateLimitProvider): ProviderRateLimits {
 
 describe("UsageFooter provider authentication", () => {
   it("reuses usage on remount and only fetches again on Refresh", async () => {
-    rateLimitsFetch.fetchCodexRateLimits.mockResolvedValue(
-      connectedLimits("codex"),
-    );
-    await act(async () =>
-      root.render(createElement(UsageFooter, { providers: ["codex"] })),
-    );
+    rateLimitsFetch.fetchCodexRateLimits.mockResolvedValue(connectedLimits("codex"));
+    await act(async () => root.render(createElement(UsageFooter, { providers: ["codex"] })));
     expect(rateLimitsFetch.fetchCodexRateLimits).toHaveBeenCalledTimes(1);
 
     act(() => root.unmount());
     root = createRoot(container);
-    await act(async () =>
-      root.render(createElement(UsageFooter, { providers: ["codex"] })),
-    );
+    await act(async () => root.render(createElement(UsageFooter, { providers: ["codex"] })));
     document.dispatchEvent(new Event("visibilitychange"));
     expect(rateLimitsFetch.fetchCodexRateLimits).toHaveBeenCalledTimes(1);
 
@@ -180,9 +167,7 @@ describe("UsageFooter provider authentication", () => {
       }
       return Promise.resolve();
     });
-    rateLimitsFetch.fetchClaudeRateLimits.mockResolvedValue(
-      signedOutLimits("claude"),
-    );
+    rateLimitsFetch.fetchClaudeRateLimits.mockResolvedValue(signedOutLimits("claude"));
     rateLimitsFetch.fetchCodexRateLimits
       .mockResolvedValueOnce(signedOutLimits("codex"))
       .mockResolvedValueOnce(connectedLimits("codex"));
@@ -197,17 +182,13 @@ describe("UsageFooter provider authentication", () => {
 
     act(() => button("Claude Code usage details").click());
     act(() => button("Sign in to Claude Code").click());
-    await vi.waitFor(() =>
-      expect(auth.loginHarness).toHaveBeenCalledWith("claude"),
-    );
+    await vi.waitFor(() => expect(auth.loginHarness).toHaveBeenCalledWith("claude"));
 
     act(() => button("Codex usage details").click());
     act(() => button("Sign in to Codex").click());
     expect(auth.loginHarness).not.toHaveBeenCalledWith("codex");
 
     await act(async () => rejectClaude?.(new Error("Claude login failed")));
-    await vi.waitFor(() =>
-      expect(auth.loginHarness).toHaveBeenCalledWith("codex"),
-    );
+    await vi.waitFor(() => expect(auth.loginHarness).toHaveBeenCalledWith("codex"));
   });
 });

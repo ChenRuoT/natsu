@@ -59,9 +59,7 @@ export function rotationReason(
 
 /** The user's turns and what the Mono finally said in each. */
 function exchanges(blocks: readonly Block[], afterId?: string): Exchange[] {
-  const after = afterId
-    ? blocks.findIndex((block) => block.id === afterId)
-    : -1;
+  const after = afterId ? blocks.findIndex((block) => block.id === afterId) : -1;
   const out: Exchange[] = [];
   for (const block of blocks.slice(after + 1)) {
     if (block.role === "user" && block.monoSessionCompletion) {
@@ -166,15 +164,10 @@ export function planRotation(
 ): { rotation: MonoRotation; brief: (sessionId: string) => string } {
   const segment = exchanges(blocks, previous?.afterBlockId);
   const verbatim = segment.slice(-VERBATIM_EXCHANGES);
-  const lines = segment
-    .slice(0, -VERBATIM_EXCHANGES || undefined)
-    .map(exchangeLine);
+  const lines = segment.slice(0, -VERBATIM_EXCHANGES || undefined).map(exchangeLine);
   // Earlier lines are verbatim excerpts too, so carrying them is lossless
   // until they age out of the budget; the transcript keeps them for good.
-  const earlier = newestWithin(
-    [...(previous?.earlier ?? []), ...lines],
-    EARLIER_CHARS,
-  );
+  const earlier = newestWithin([...(previous?.earlier ?? []), ...lines], EARLIER_CHARS);
   const carried = [...earlier, ...verbatim.map(exchangeLine)];
   const rotation: MonoRotation = {
     at: now,
@@ -187,8 +180,7 @@ export function planRotation(
     const parts = [
       `This is the same long-lived conversation with the user. It continues in a fresh session so your context stays small; nothing was lost. Pick up where it left off and do not mention the switch unless asked. For anything older or more detailed than this, read the chat itself with \`app sessions.read {"sessionId":"${sessionId}"}\` (pass nextBefore for older pages), and check memory with \`app memory.search\`.`,
     ];
-    if (earlier.length)
-      parts.push(`Earlier, oldest first:\n${earlier.join("\n")}`);
+    if (earlier.length) parts.push(`Earlier, oldest first:\n${earlier.join("\n")}`);
     if (verbatim.length)
       parts.push(
         `Most recent, word for word:\n\n${verbatim
@@ -198,9 +190,7 @@ export function planRotation(
               : exchange.completion
                 ? `You, reviewing session "${exchange.completion}" (${when(exchange.at).replace(/ · $/, "") || "earlier"}):\n${clip(exchange.reply, VERBATIM_REPLY_CHARS)}`
                 : `User (${when(exchange.at).replace(/ · $/, "") || "earlier"}):\n${clip(exchange.user, VERBATIM_USER_CHARS)}${
-                    exchange.reply
-                      ? `\n\nYou:\n${clip(exchange.reply, VERBATIM_REPLY_CHARS)}`
-                      : ""
+                    exchange.reply ? `\n\nYou:\n${clip(exchange.reply, VERBATIM_REPLY_CHARS)}` : ""
                   }`,
           )
           .join("\n\n---\n\n")}`,
@@ -225,10 +215,7 @@ export function loadMonoRotation(sessionId: string): MonoRotation | undefined {
   return readRotations()[sessionId];
 }
 
-export function saveMonoRotation(
-  sessionId: string,
-  rotation: MonoRotation,
-): void {
+export function saveMonoRotation(sessionId: string, rotation: MonoRotation): void {
   try {
     localStorage.setItem(
       ROTATIONS_KEY,

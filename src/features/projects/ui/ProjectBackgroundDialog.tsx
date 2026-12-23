@@ -53,19 +53,12 @@ const LOCKED_LOOK = {
   effect: "gradient-blur",
 } as const;
 
-export function ProjectBackgroundDialog({
-  project,
-  name,
-  locked = false,
-  onClose,
-}: Props) {
+export function ProjectBackgroundDialog({ project, name, locked = false, onClose }: Props) {
   const t = useT();
   const initial = loadProjectChatBackgroundSettings(project);
   const [path, setPath] = useState(initial?.path ?? null);
   const [emptyOpacity, setEmptyOpacity] = useState(
-    locked
-      ? LOCKED_LOOK.emptyOpacity
-      : (initial?.emptyOpacity ?? loadChatBackgroundEmptyOpacity()),
+    locked ? LOCKED_LOOK.emptyOpacity : (initial?.emptyOpacity ?? loadChatBackgroundEmptyOpacity()),
   );
   const [sessionOpacity, setSessionOpacity] = useState(
     locked
@@ -76,9 +69,7 @@ export function ProjectBackgroundDialog({
     locked ? LOCKED_LOOK.scope : (initial?.scope ?? loadChatBackgroundScope()),
   );
   const [effect, setEffect] = useState<NewThreadBackgroundEffect>(
-    locked
-      ? LOCKED_LOOK.effect
-      : (initial?.effect ?? NEW_THREAD_BACKGROUND_EFFECT_DEFAULT),
+    locked ? LOCKED_LOOK.effect : (initial?.effect ?? NEW_THREAD_BACKGROUND_EFFECT_DEFAULT),
   );
   const [revision, setRevision] = useState(projectChatBackgroundImageRevision);
   const [busy, setBusy] = useState(false);
@@ -90,8 +81,7 @@ export function ProjectBackgroundDialog({
     : locked
       ? null
       : chatBackgroundSrc(globalPath);
-  const previewEffect =
-    path || locked ? effect : loadNewThreadBackgroundEffect();
+  const previewEffect = path || locked ? effect : loadNewThreadBackgroundEffect();
 
   const save = (
     nextPath: string,
@@ -220,9 +210,7 @@ export function ProjectBackgroundDialog({
             disabled={busy}
             className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-content/10 px-2.5 py-1.5 text-[12px] text-content/70 hover:bg-content/10 hover:text-content disabled:opacity-40"
           >
-            {busy ? (
-              <Loader className="size-3.5 animate-spin" aria-hidden />
-            ) : null}
+            {busy ? <Loader className="size-3.5 animate-spin" aria-hidden /> : null}
             {path
               ? t("projects.backgroundDialog.changeImage")
               : t("projects.backgroundDialog.chooseImage")}
@@ -234,9 +222,7 @@ export function ProjectBackgroundDialog({
                 ? t("projects.backgroundDialog.overrideHint")
                 : t("projects.backgroundDialog.followsGlobalHint")}
           </p>
-          {error ? (
-            <p className="mt-1.5 text-[12px] text-red-400">{error}</p>
-          ) : null}
+          {error ? <p className="mt-1.5 text-[12px] text-red-400">{error}</p> : null}
         </div>
 
         {path && !locked ? (
@@ -259,9 +245,7 @@ export function ProjectBackgroundDialog({
                     value: option,
                     label: t(NEW_THREAD_BACKGROUND_EFFECT_LABEL_KEYS[option]),
                   }))}
-                  onChange={(next) =>
-                    updateEffect(next as NewThreadBackgroundEffect)
-                  }
+                  onChange={(next) => updateEffect(next as NewThreadBackgroundEffect)}
                   searchable={false}
                   align="end"
                 />
@@ -288,6 +272,7 @@ export function ProjectBackgroundDialog({
                     label: t("projects.backgroundDialog.scopeAll"),
                   },
                 ].map((option) => (
+                  // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
                   <button
                     key={option.value}
                     type="button"
@@ -306,22 +291,16 @@ export function ProjectBackgroundDialog({
               </div>
             </ProjectBackgroundRow>
 
-            <ProjectBackgroundRow
-              label={t("projects.backgroundDialog.emptyVisibility")}
-            >
+            <ProjectBackgroundRow label={t("projects.backgroundDialog.emptyVisibility")}>
               <div className="flex w-56 items-center gap-3">
                 <input
                   type="range"
                   min={Math.round(CHAT_BACKGROUND_OPACITY_MIN * 100)}
                   max={Math.round(CHAT_BACKGROUND_OPACITY_MAX * 100)}
                   value={Math.round(emptyOpacity * 100)}
-                  aria-label={t(
-                    "projects.backgroundDialog.emptyVisibilityLabel",
-                  )}
+                  aria-label={t("projects.backgroundDialog.emptyVisibilityLabel")}
                   className="sidebar-opacity-slider min-w-0 flex-1"
-                  onChange={(event) =>
-                    updateOpacity("empty", Number(event.target.value))
-                  }
+                  onChange={(event) => updateOpacity("empty", Number(event.target.value))}
                 />
                 <span className="w-10 shrink-0 text-right text-[12px] tabular-nums text-content">
                   {Math.round(emptyOpacity * 100)}%
@@ -329,22 +308,16 @@ export function ProjectBackgroundDialog({
               </div>
             </ProjectBackgroundRow>
 
-            <ProjectBackgroundRow
-              label={t("projects.backgroundDialog.sessionVisibility")}
-            >
+            <ProjectBackgroundRow label={t("projects.backgroundDialog.sessionVisibility")}>
               <div className="flex w-56 items-center gap-3">
                 <input
                   type="range"
                   min={Math.round(CHAT_BACKGROUND_OPACITY_MIN * 100)}
                   max={Math.round(CHAT_BACKGROUND_OPACITY_MAX * 100)}
                   value={Math.round(sessionOpacity * 100)}
-                  aria-label={t(
-                    "projects.backgroundDialog.sessionVisibilityLabel",
-                  )}
+                  aria-label={t("projects.backgroundDialog.sessionVisibilityLabel")}
                   className="sidebar-opacity-slider min-w-0 flex-1"
-                  onChange={(event) =>
-                    updateOpacity("session", Number(event.target.value))
-                  }
+                  onChange={(event) => updateOpacity("session", Number(event.target.value))}
                 />
                 <span className="w-10 shrink-0 text-right text-[12px] tabular-nums text-content">
                   {Math.round(sessionOpacity * 100)}%
@@ -369,13 +342,7 @@ export function ProjectBackgroundDialog({
   );
 }
 
-function ProjectBackgroundRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
+function ProjectBackgroundRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4 border-t border-stroke pt-4">
       <span className="text-[13px] font-medium text-content">{label}</span>

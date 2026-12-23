@@ -50,17 +50,11 @@ export function useQuickComposerLaunches(
     });
     const take = () =>
       receive().catch((error) => {
-        console.error(
-          "Quick session delivery failed; session remains queued:",
-          error,
-        );
+        console.error("Quick session delivery failed; session remains queued:", error);
       });
     const onFocus = () => void take();
     const subscriptions: Array<() => void> = [];
-    const subscribe = async (
-      event: string,
-      handler: (event: Event<unknown>) => void,
-    ) => {
+    const subscribe = async (event: string, handler: (event: Event<unknown>) => void) => {
       const stop = await listen(event, handler);
       if (disposed) stop();
       else subscriptions.push(stop);
@@ -75,8 +69,7 @@ export function useQuickComposerLaunches(
             // Only probe the provider the user opened, like the workspace picker.
             if (isHarnessId(event.payload)) {
               await refreshHarnessCatalogs([event.payload]);
-              if (!disposed)
-                void emit(QUICK_COMPOSER_CATALOG_EVENT, liveQuickCatalog());
+              if (!disposed) void emit(QUICK_COMPOSER_CATALOG_EVENT, liveQuickCatalog());
             }
           })
           .catch(() => undefined);

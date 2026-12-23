@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  newSession,
-  type Session,
-} from "../../../features/sessions/model/session";
+import { newSession, type Session } from "../../../features/sessions/model/session";
 import { planTurnKey } from "../../../features/sessions/model/plan";
 import { sanitizeSessionForPersist } from "../../../features/sessions/data/sessionStore";
 import {
@@ -31,9 +28,7 @@ afterEach(() => {
 
 describe("follow-up readiness", () => {
   it("preserves and pauses the backlog when the original turn fails to connect", () => {
-    const queuedMessages = [
-      { id: "waiting", text: "Follow up", attachments: [] },
-    ];
+    const queuedMessages = [{ id: "waiting", text: "Follow up", attachments: [] }];
     const session = applyHarnessEvent(
       {
         ...appendUser(newSession("codex", "/tmp"), "First"),
@@ -53,9 +48,7 @@ describe("follow-up readiness", () => {
     expect(session.turnReady).toBe(true);
     session = stopStreaming(session);
     expect(session.turnReady).toBe(false);
-    expect(applyHarnessEvent(session, { type: "turn.ready" }).turnReady).toBe(
-      false,
-    );
+    expect(applyHarnessEvent(session, { type: "turn.ready" }).turnReady).toBe(false);
     session = appendUser(session, "Next");
     expect(session.turnReady).toBe(false);
   });
@@ -87,10 +80,7 @@ describe("background work", () => {
 
 describe("turn duration", () => {
   it("records the selected provider and model on a user turn", () => {
-    const session = appendUser(
-      newSession("claude", "/tmp", "claude:opus-5"),
-      "hi",
-    );
+    const session = appendUser(newSession("claude", "/tmp", "claude:opus-5"), "hi");
     expect(session.blocks[0]?.turnModel).toEqual({
       harness: "claude",
       id: "claude:opus-5",
@@ -148,9 +138,7 @@ describe("turn duration", () => {
     });
 
     expect(session.busy).toBe(false);
-    expect(
-      session.blocks.find((block) => block.tool?.callId === "agent-1"),
-    ).toMatchObject({
+    expect(session.blocks.find((block) => block.tool?.callId === "agent-1")).toMatchObject({
       streaming: false,
       tool: { kind: "agent", status: "failed" },
     });
@@ -183,9 +171,7 @@ describe("approval lifetime", () => {
 
   it("cancels an unresolved request when its turn stops", () => {
     const session = stopStreaming(waitingForApproval());
-    const tool = session.blocks.find(
-      (block) => block.tool?.callId === "shell-1",
-    );
+    const tool = session.blocks.find((block) => block.tool?.callId === "shell-1");
 
     expect(session.busy).toBe(false);
     expect(tool).toMatchObject({
@@ -198,9 +184,7 @@ describe("approval lifetime", () => {
   it("cancels a stale request before a later turn is appended", () => {
     const stale = { ...waitingForApproval(), busy: false };
     const session = appendUser(stale, "continue");
-    const tool = session.blocks.find(
-      (block) => block.tool?.callId === "shell-1",
-    );
+    const tool = session.blocks.find((block) => block.tool?.callId === "shell-1");
 
     expect(tool?.approval).toEqual({ requestId: 7, decided: "cancelled" });
     expect(session.blocks.at(-1)).toMatchObject({
@@ -224,8 +208,7 @@ describe("streamed markdown", () => {
       "| 1 | 2 |",
     ];
     const session = chunks.reduce(
-      (current, text) =>
-        applyHarnessEvent(current, { type: "message.delta", text }),
+      (current, text) => applyHarnessEvent(current, { type: "message.delta", text }),
       newSession("pi", "/tmp"),
     );
     expect(session.blocks[0]?.text).toBe(chunks.join(""));
@@ -476,9 +459,7 @@ describe("streamed markdown", () => {
       text: "Hello",
       streaming: true,
     });
-    expect(
-      session.blocks.filter((block) => block.role === "system"),
-    ).toHaveLength(5);
+    expect(session.blocks.filter((block) => block.role === "system")).toHaveLength(5);
   });
 
   it("continues reasoning across status but seals it when a tool starts", () => {
@@ -508,9 +489,7 @@ describe("streamed markdown", () => {
       callId: "call",
       status: "completed",
     });
-    expect(
-      session.blocks.filter((block) => block.role === "tool"),
-    ).toMatchObject([
+    expect(session.blocks.filter((block) => block.role === "tool")).toMatchObject([
       { streaming: false, tool: { callId: "call", status: "completed" } },
     ]);
     session = applyHarnessEvent(session, {
@@ -591,8 +570,7 @@ describe("usage limits", () => {
     });
     expect(limited.usageLimit).toEqual({ resetsAt: 5_000 });
     expect(
-      applyHarnessEvent(newSession("codex", "/tmp"), { type: "usage.limited" })
-        .usageLimit,
+      applyHarnessEvent(newSession("codex", "/tmp"), { type: "usage.limited" }).usageLimit,
     ).toEqual({});
   });
 });
@@ -612,11 +590,7 @@ describe("punctuation-only prose", () => {
       callId: "read-2",
       title: "Read index.ts",
     });
-    expect(session.blocks.map((block) => block.role)).toEqual([
-      "user",
-      "tool",
-      "tool",
-    ]);
+    expect(session.blocks.map((block) => block.role)).toEqual(["user", "tool", "tool"]);
   });
 
   it("drops it when the message completes or the turn stops", () => {
@@ -635,9 +609,7 @@ describe("punctuation-only prose", () => {
       session = applyHarnessEvent(session, { type: "message.completed" });
     }
     expect(
-      session.blocks
-        .filter((block) => block.role === "assistant")
-        .map((block) => block.text),
+      session.blocks.filter((block) => block.role === "assistant").map((block) => block.text),
     ).toEqual(["OK.", "42", "👍"]);
   });
 });
@@ -665,9 +637,7 @@ describe("status blocks", () => {
       type: "status",
       text: "Compacting",
     });
-    expect(
-      session.blocks.filter((block) => block.role === "system"),
-    ).toHaveLength(2);
+    expect(session.blocks.filter((block) => block.role === "system")).toHaveLength(2);
   });
 
   it("ignores blank status text", () => {
@@ -737,8 +707,9 @@ describe("status blocks", () => {
       key: "caveman",
       text: "Still working",
     });
-    expect(session.blocks.filter((block) => block.statusKey === "caveman"))
-      .toEqual([expect.objectContaining({ id, text: "Still working" })]);
+    expect(session.blocks.filter((block) => block.statusKey === "caveman")).toEqual([
+      expect.objectContaining({ id, text: "Still working" }),
+    ]);
 
     session = acknowledgeMonoMessage(session, session.queuedMessages![0], {
       mode: "follow-up",
@@ -748,16 +719,16 @@ describe("status blocks", () => {
       key: "caveman",
       text: "Checking the fallback",
     });
-    expect(session.blocks.filter((block) => block.statusKey === "caveman"))
-      .toEqual([expect.objectContaining({ id, text: "Checking the fallback" })]);
+    expect(session.blocks.filter((block) => block.statusKey === "caveman")).toEqual([
+      expect.objectContaining({ id, text: "Checking the fallback" }),
+    ]);
 
     session = applyHarnessEvent(session, {
       type: "status",
       key: "caveman",
       text: "",
     });
-    expect(session.blocks.some((block) => block.statusKey === "caveman"))
-      .toBe(false);
+    expect(session.blocks.some((block) => block.statusKey === "caveman")).toBe(false);
   });
 
   it("starts a new keyed status after a queued Mono message starts a new turn", () => {
@@ -780,8 +751,9 @@ describe("status blocks", () => {
       key: "caveman",
       text: "Next turn",
     });
-    expect(session.blocks.filter((block) => block.statusKey === "caveman")
-      .map((block) => block.text)).toEqual(["First turn", "Next turn"]);
+    expect(
+      session.blocks.filter((block) => block.statusKey === "caveman").map((block) => block.text),
+    ).toEqual(["First turn", "Next turn"]);
   });
 
   it("keeps one row per status key", () => {
@@ -802,9 +774,7 @@ describe("status blocks", () => {
       text: "caveman level: LITE",
     });
     expect(
-      session.blocks
-        .filter((block) => block.role === "system")
-        .map((block) => block.text),
+      session.blocks.filter((block) => block.role === "system").map((block) => block.text),
     ).toEqual(["caveman level: LITE", "ponytail: FULL"]);
   });
 
@@ -941,9 +911,7 @@ describe("task list updates", () => {
       items: [{ id: "2", text: "Implementing the fix", status: "completed" }],
     });
 
-    expect(
-      session.blocks.find((block) => block.role === "tasks")?.taskList?.items,
-    ).toEqual([
+    expect(session.blocks.find((block) => block.role === "tasks")?.taskList?.items).toEqual([
       { id: "1", text: "Inspect", status: "completed" },
       { id: "2", text: "Implement", status: "completed" },
       { id: "3", text: "Verify", status: "pending" },
@@ -967,9 +935,7 @@ describe("task list updates", () => {
       ],
     });
 
-    expect(
-      session.blocks.find((block) => block.role === "tasks")?.taskList?.items,
-    ).toEqual([
+    expect(session.blocks.find((block) => block.role === "tasks")?.taskList?.items).toEqual([
       { id: "2", text: "Implement", status: "completed" },
       { id: "3", text: "Verify", status: "in_progress" },
     ]);
@@ -1046,11 +1012,7 @@ describe("task list updates", () => {
       type: "plan",
       text: "# Proposed approach\n\nUse two layers.",
     });
-    expect(session.blocks.map((block) => block.role)).toEqual([
-      "user",
-      "tasks",
-      "plan",
-    ]);
+    expect(session.blocks.map((block) => block.role)).toEqual(["user", "tasks", "plan"]);
   });
 
   it("streams one plan block and marks the final snapshot ready", () => {
@@ -1124,17 +1086,14 @@ describe("task list updates", () => {
       "tool",
       "plan",
     ]);
-    expect(session.blocks[1]?.text).toBe(
-      "I'll inspect the relevant files first.",
-    );
+    expect(session.blocks[1]?.text).toBe("I'll inspect the relevant files first.");
     expect(session.blocks[3]).toMatchObject({
       text: "# Implementation plan\n\n1. Make the change.\n2. Test it.",
       streaming: false,
       plan: {
         key: "turn:1",
         status: "ready",
-        originalText:
-          "# Implementation plan\n\n1. Make the change.\n2. Test it.",
+        originalText: "# Implementation plan\n\n1. Make the change.\n2. Test it.",
         edited: false,
       },
     });
@@ -1156,11 +1115,7 @@ describe("task list updates", () => {
     const promoted = promoteLastAssistantToPlan(session, "turn:1");
 
     expect(promoted).toBe(session);
-    expect(promoted.blocks.map((block) => block.role)).toEqual([
-      "user",
-      "assistant",
-      "plan",
-    ]);
+    expect(promoted.blocks.map((block) => block.role)).toEqual(["user", "assistant", "plan"]);
   });
 
   it("does not promote a provider billing message into a plan", () => {
@@ -1171,15 +1126,9 @@ describe("task list updates", () => {
     });
     session = applyHarnessEvent(session, { type: "message.completed" });
 
-    const promoted = promoteLastAssistantToPlan(
-      stopStreaming(session),
-      "turn:1",
-    );
+    const promoted = promoteLastAssistantToPlan(stopStreaming(session), "turn:1");
 
-    expect(promoted.blocks.map((block) => block.role)).toEqual([
-      "user",
-      "assistant",
-    ]);
+    expect(promoted.blocks.map((block) => block.role)).toEqual(["user", "assistant"]);
   });
 });
 
@@ -1207,10 +1156,7 @@ describe("plan keys", () => {
 
   it("does not adopt a saved plan block when the turn counter starts over", () => {
     // First run of the app: this is the session's first turn, so gen is 1.
-    let session = appendUser(
-      newSession("claude", "/repo"),
-      "plan the refactor",
-    );
+    let session = appendUser(newSession("claude", "/repo"), "plan the refactor");
     session = applyHarnessEvent(session, {
       type: "plan",
       key: planTurnKey(1),
@@ -1233,10 +1179,7 @@ describe("plan keys", () => {
     });
 
     const plans = reopened.blocks.filter((block) => block.role === "plan");
-    expect(plans.map((block) => block.text)).toEqual([
-      "# Old plan",
-      "# New plan",
-    ]);
+    expect(plans.map((block) => block.text)).toEqual(["# Old plan", "# New plan"]);
     // The new plan belongs to the turn that produced it, not to the old one.
     expect(reopened.blocks.at(-1)?.text).toBe("# New plan");
   });
@@ -1293,10 +1236,7 @@ describe("applyHarnessEvent turn metrics", () => {
 describe("tool enrichment", () => {
   it("retains Edit and Write previews when a tool completes without repeating its input", () => {
     for (const [name, input] of [
-      [
-        "Edit",
-        { file_path: "/notes.md", old_string: "old", new_string: "new" },
-      ],
+      ["Edit", { file_path: "/notes.md", old_string: "old", new_string: "new" }],
       ["Write", { file_path: "/notes.md", content: "  content\n" }],
       ["Write", { file_path: "/notes.md", content: "" }],
     ] as const) {
@@ -1336,9 +1276,7 @@ describe("tool enrichment", () => {
       callId: "call_1",
       preview: { kind: "read", path: "src/App.tsx", fileName: "App.tsx" },
     });
-    const tool = session.blocks.find(
-      (block) => block.tool?.callId === "call_1",
-    );
+    const tool = session.blocks.find((block) => block.tool?.callId === "call_1");
     expect(tool?.text).toBe("Read src/App.tsx");
     expect(tool?.tool?.preview?.path).toBe("src/App.tsx");
   });
@@ -1359,9 +1297,7 @@ describe("tool enrichment", () => {
       kind: "execute",
       status: "pending",
     });
-    const tool = session.blocks.find(
-      (block) => block.tool?.callId === "call_1",
-    );
+    const tool = session.blocks.find((block) => block.tool?.callId === "call_1");
     expect(tool?.text).toBe("ls");
   });
 

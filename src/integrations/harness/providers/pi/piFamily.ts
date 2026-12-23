@@ -11,13 +11,7 @@ import type {
 } from "../../core/nativeCommands";
 import { discoverOmpCommands, ompCommandsFromRpcData } from "./piSkills";
 import { OMP_FLAVOR } from "./piFlavor";
-import {
-  killChild,
-  spawnChild,
-  unwatchChild,
-  watchChild,
-  writeChild,
-} from "../../core/child";
+import { killChild, spawnChild, unwatchChild, watchChild, writeChild } from "../../core/child";
 import type { PiFlavor } from "./piFlavor";
 import { PiRpc } from "./piClient";
 import { piSubagentEvents } from "./piSubagents";
@@ -97,10 +91,7 @@ type Live = {
   planning: boolean;
   onEvent: (event: HarnessEvent) => void;
   approvals: Map<number, PendingApproval>;
-  questions: Map<
-    number,
-    { id: string; resolve: (reply: UserQuestionReply) => void }
-  >;
+  questions: Map<number, { id: string; resolve: (reply: UserQuestionReply) => void }>;
   availableCommands?: NativeCommand[];
   promptId: string | null;
   nextApprovalUiId: number;
@@ -172,28 +163,23 @@ export const ompCommandProvider: NativeCommandProvider = {
     const live = context.sessionId
       ? stateFor(OMP_FLAVOR).liveByThread.get(context.sessionId)
       : undefined;
-    if (
-      !live ||
-      normalizeProjectPath(live.cwd) !== normalizeProjectPath(context.cwd)
-    ) {
+    if (!live || normalizeProjectPath(live.cwd) !== normalizeProjectPath(context.cwd)) {
       return discoverOmpCommands(context.cwd);
     }
     if (live.availableCommands) return live.availableCommands;
-    const response = await live.rpc.request(
-      { type: "get_available_commands" },
-      INIT_TIMEOUT_MS,
-    );
+    const response = await live.rpc.request({ type: "get_available_commands" }, INIT_TIMEOUT_MS);
     return live.availableCommands ?? ompCommandsFromRpcData(response.data);
   },
   subscribe(context, onCommands) {
     const state = stateFor(OMP_FLAVOR);
     const key = commandContextKey(context);
     let listeners = state.commandListeners.get(key);
-    if (!listeners) state.commandListeners.set(key, (listeners = new Set()));
+    if (!listeners) {
+      listeners = new Set();
+      state.commandListeners.set(key, listeners);
+    }
     listeners.add(onCommands);
-    const live = context.sessionId
-      ? state.liveByThread.get(context.sessionId)
-      : undefined;
+    const live = context.sessionId ? state.liveByThread.get(context.sessionId) : undefined;
     if (
       live?.availableCommands &&
       normalizeProjectPath(live.cwd) === normalizeProjectPath(context.cwd)
@@ -208,10 +194,7 @@ export const ompCommandProvider: NativeCommandProvider = {
 };
 
 /** Test seam. */
-export function setPiBinaryResolver(
-  flavor: PiFlavor,
-  fn: () => Promise<{ path: string }>,
-): void {
+export function setPiBinaryResolver(flavor: PiFlavor, fn: () => Promise<{ path: string }>): void {
   stateFor(flavor).resolveBinary = fn;
 }
 
@@ -220,10 +203,7 @@ export function setPiBinaryResolver(
  * loaded (no `--no-extensions`). Todos/subagents packages in `~/.pi/agent`
  * keep working; TUI-only widgets do not appear in Natsu.
  */
-export async function sendTurn(
-  flavor: PiFlavor,
-  input: SendTurnInput,
-): Promise<void> {
+export async function sendTurn(flavor: PiFlavor, input: SendTurnInput): Promise<void> {
   const { cancelledThreads } = stateFor(flavor);
   let live: Live;
   try {
@@ -250,10 +230,7 @@ export async function sendTurn(
   await live.turns;
 }
 
-export async function compactContext(
-  flavor: PiFlavor,
-  input: CompactContextInput,
-): Promise<void> {
+export async function compactContext(flavor: PiFlavor, input: CompactContextInput): Promise<void> {
   const state = stateFor(flavor);
   let live = state.liveByThread.get(input.sessionId);
   if (!live || live.cwd !== input.cwd) {
@@ -270,10 +247,7 @@ export async function compactContext(
     .then(async () => {
       live.cancelled = false;
       live.muteUpdates = false;
-      const response = await live.rpc.request(
-        { type: "compact" },
-        COMPACT_TIMEOUT_MS,
-      );
+      const response = await live.rpc.request({ type: "compact" }, COMPACT_TIMEOUT_MS);
       const data = asRecord(response.data);
       const used = data?.estimatedTokensAfter;
       if (typeof used === "number" && Number.isFinite(used) && used > 0) {
@@ -322,17 +296,13 @@ export async function rewindLastTurn(
   return { submitted: false };
 }
 
-export async function steerTurn(
-  flavor: PiFlavor,
-  input: SteerTurnInput,
-): Promise<void> {
+export async function steerTurn(flavor: PiFlavor, input: SteerTurnInput): Promise<void> {
   const live = stateFor(flavor).liveByThread.get(input.sessionId);
   if (!live?.activeTurn) throw new TurnNotReadyError("No active turn to steer");
   const message = input.text.trim();
   const buildCommand =
     flavor.id === "omp" && message.startsWith("/")
-      ? (input: Parameters<typeof buildPiPrompt>[0]) =>
-          buildPiPrompt({ ...input, streaming: true })
+      ? (input: Parameters<typeof buildPiPrompt>[0]) => buildPiPrompt({ ...input, streaming: true })
       : buildPiSteer;
   const command = buildCommand({
     text: message,
@@ -360,16 +330,10 @@ export function respondQuestion(
   requestId: number,
   reply: UserQuestionReply,
 ): void {
-  stateFor(flavor)
-    .liveByThread.get(sessionId)
-    ?.questions.get(requestId)
-    ?.resolve(reply);
+  stateFor(flavor).liveByThread.get(sessionId)?.questions.get(requestId)?.resolve(reply);
 }
 
-export async function cancelTurn(
-  flavor: PiFlavor,
-  sessionId: string,
-): Promise<void> {
+export async function cancelTurn(flavor: PiFlavor, sessionId: string): Promise<void> {
   const { liveByThread, cancelledThreads } = stateFor(flavor);
   const live = liveByThread.get(sessionId);
   if (!live) {
@@ -381,20 +345,13 @@ export async function cancelTurn(
   live.settleToken += 1;
   for (const [, pending] of live.approvals) pending.resolve("deny");
   live.approvals.clear();
-  for (const question of live.questions.values())
-    question.resolve({ kind: "skipped" });
+  for (const question of live.questions.values()) question.resolve({ kind: "skipped" });
   live.questions.clear();
   await live.rpc.request({ type: "abort" }, 5_000).catch(() => undefined);
-  finishActiveTurn(live, [
-    { type: "message.completed" },
-    { type: "reasoning.completed" },
-  ]);
+  finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
 }
 
-export async function stopSession(
-  flavor: PiFlavor,
-  sessionId: string,
-): Promise<void> {
+export async function stopSession(flavor: PiFlavor, sessionId: string): Promise<void> {
   const { liveByThread, cancelledThreads } = stateFor(flavor);
   cancelledThreads.delete(sessionId);
   const live = liveByThread.get(sessionId);
@@ -404,8 +361,7 @@ export async function stopSession(
     live.settleToken += 1;
     for (const [, pending] of live.approvals) pending.resolve("deny");
     live.approvals.clear();
-    for (const question of live.questions.values())
-      question.resolve({ kind: "skipped" });
+    for (const question of live.questions.values()) question.resolve({ kind: "skipped" });
     live.questions.clear();
     live.activeTurn = false;
     live.turnDone?.();
@@ -417,10 +373,7 @@ export async function stopSession(
   await killChild(sessionId).catch(() => undefined);
 }
 
-export async function forgetSession(
-  flavor: PiFlavor,
-  sessionId: string,
-): Promise<void> {
+export async function forgetSession(flavor: PiFlavor, sessionId: string): Promise<void> {
   stateFor(flavor).resumeByThread.delete(sessionId);
   await stopSession(flavor, sessionId);
 }
@@ -436,18 +389,11 @@ export function bindSession(
   stateFor(flavor).resumeByThread.set(threadId, { sessionId, cwd });
 }
 
-async function ensureLive(
-  flavor: PiFlavor,
-  input: HarnessSessionInput,
-): Promise<Live> {
+async function ensureLive(flavor: PiFlavor, input: HarnessSessionInput): Promise<Live> {
   const { liveByThread, resumeByThread } = stateFor(flavor);
   const existing = liveByThread.get(input.sessionId);
   const wantPlanning = input.intent === "plan";
-  if (
-    existing &&
-    existing.cwd === input.cwd &&
-    existing.planning === wantPlanning
-  ) {
+  if (existing && existing.cwd === input.cwd && existing.planning === wantPlanning) {
     existing.onEvent = input.onEvent;
     await applyModel(flavor, existing, input);
     return existing;
@@ -464,11 +410,7 @@ async function ensureLive(
   }
 
   try {
-    return await startLive(
-      flavor,
-      input,
-      canResume ? resume?.sessionId : undefined,
-    );
+    return await startLive(flavor, input, canResume ? resume?.sessionId : undefined);
   } catch (error) {
     if (!canResume) throw error;
     resumeByThread.delete(input.sessionId);
@@ -544,10 +486,8 @@ async function startLive(
         (current?.onEvent ?? input.onEvent)({ type: "session.ended", code });
       }
       if (current) {
-        for (const question of current.questions.values())
-          question.resolve({ kind: "skipped" });
-        for (const approval of current.approvals.values())
-          approval.resolve("deny");
+        for (const question of current.questions.values()) question.resolve({ kind: "skipped" });
+        for (const approval of current.approvals.values()) approval.resolve("deny");
       }
       current?.turnFailed?.(new Error(`${flavor.label} exited`));
       if (current) {
@@ -576,10 +516,7 @@ async function startLive(
   liveByThread.set(input.sessionId, live);
 
   try {
-    const stateFrame = await rpc.request(
-      { type: "get_state" },
-      INIT_TIMEOUT_MS,
-    );
+    const stateFrame = await rpc.request({ type: "get_state" }, INIT_TIMEOUT_MS);
     bindState(flavor, input.sessionId, live, stateFrame.data);
     await applyModel(flavor, live, input);
     if (live.providerSessionId) {
@@ -596,11 +533,7 @@ async function startLive(
   }
 }
 
-async function runTurn(
-  flavor: PiFlavor,
-  live: Live,
-  input: SendTurnInput,
-): Promise<void> {
+async function runTurn(flavor: PiFlavor, live: Live, input: SendTurnInput): Promise<void> {
   await applyModel(flavor, live, input);
   live.emittedAssistant = "";
   live.emittedReasoning = "";
@@ -637,14 +570,8 @@ async function runTurn(
       turnPromise.then(() => null),
     ]);
     input.onAccepted?.();
-    if (
-      flavor.id === "omp" &&
-      asRecord(response?.data)?.agentInvoked === false
-    ) {
-      finishActiveTurn(live, [
-        { type: "message.completed" },
-        { type: "reasoning.completed" },
-      ]);
+    if (flavor.id === "omp" && asRecord(response?.data)?.agentInvoked === false) {
+      finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
     }
     settlePendingTurn(live);
     await turnPromise;
@@ -676,9 +603,7 @@ function customMessageText(value: unknown): string {
   return value
     .flatMap((part) => {
       const record = asRecord(part);
-      return record?.type === "text" && typeof record.text === "string"
-        ? [record.text]
-        : [];
+      return record?.type === "text" && typeof record.text === "string" ? [record.text] : [];
     })
     .join("\n");
 }
@@ -740,11 +665,7 @@ function handleFrame(
     }
     return;
   }
-  if (
-    flavor.id === "omp" &&
-    rec.type === "extension_ui_request" &&
-    rec.method === "cancel"
-  ) {
+  if (flavor.id === "omp" && rec.type === "extension_ui_request" && rec.method === "cancel") {
     for (const question of live.questions.values()) {
       if (question.id === rec.id) question.resolve({ kind: "skipped" });
     }
@@ -790,11 +711,8 @@ function handleFrame(
       const modelId = stringField(model, "id");
       const thinking = stringField(rec, "thinkingLevel");
       const fastModeEnabled =
-        typeof rec.fastModeEnabled === "boolean"
-          ? rec.fastModeEnabled
-          : undefined;
-      const native =
-        provider && modelId ? piNativeId(provider, modelId) : undefined;
+        typeof rec.fastModeEnabled === "boolean" ? rec.fastModeEnabled : undefined;
+      const native = provider && modelId ? piNativeId(provider, modelId) : undefined;
       if (native) live.nativeModel = native;
       if (isPiThinkingLevel(thinking)) live.thinking = thinking;
       if (fastModeEnabled != null) {
@@ -808,9 +726,7 @@ function handleFrame(
           ? {
               modelSettings: {
                 ...(isPiThinkingLevel(thinking) ? { thinking } : {}),
-                ...(fastModeEnabled != null
-                  ? { fast: String(fastModeEnabled) }
-                  : {}),
+                ...(fastModeEnabled != null ? { fast: String(fastModeEnabled) } : {}),
               },
             }
           : {}),
@@ -831,15 +747,8 @@ function handleFrame(
       return;
     }
     if (type === "prompt_result") {
-      if (
-        live.activeTurn &&
-        rec.id === live.promptId &&
-        rec.agentInvoked === false
-      ) {
-        finishActiveTurn(live, [
-          { type: "message.completed" },
-          { type: "reasoning.completed" },
-        ]);
+      if (live.activeTurn && rec.id === live.promptId && rec.agentInvoked === false) {
+        finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
       }
       return;
     }
@@ -850,9 +759,7 @@ function handleFrame(
       rec.id === live.promptId &&
       rec.success === false
     ) {
-      live.turnFailed?.(
-        new Error(stringField(rec, "error") ?? "OMP command failed"),
-      );
+      live.turnFailed?.(new Error(stringField(rec, "error") ?? "OMP command failed"));
       return;
     }
     if (type === "agent_end" && rec.isTerminal === false) return;
@@ -940,12 +847,7 @@ function handleFrame(
         preview: previewFromTool(tool.name, tool.input, execUpdate.detail),
       });
       if (toolKindFromName(tool.name) === "agent") {
-        for (const event of piSubagentEvents(
-          tool.id,
-          tool.input,
-          rec.partialResult,
-          false,
-        ))
+        for (const event of piSubagentEvents(tool.id, tool.input, rec.partialResult, false))
           live.onEvent(event);
       }
     }
@@ -1008,10 +910,7 @@ async function settleTurn(live: Live): Promise<void> {
   live.settling = true;
   const token = live.settleToken;
   try {
-    const stats = await live.rpc.request(
-      { type: "get_session_stats" },
-      STATS_TIMEOUT_MS,
-    );
+    const stats = await live.rpc.request({ type: "get_session_stats" }, STATS_TIMEOUT_MS);
     if (live.settleToken === token && !live.cancelled) {
       const context = contextFromSessionStats(stats.data);
       if (context) live.onEvent({ type: "context", ...context });
@@ -1020,10 +919,7 @@ async function settleTurn(live: Live): Promise<void> {
     // meter stays on the last streamed usage
   }
   if (live.settleToken === token && !live.cancelled) {
-    finishActiveTurn(live, [
-      { type: "message.completed" },
-      { type: "reasoning.completed" },
-    ]);
+    finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
   }
   if (live.settleToken === token) live.settling = false;
 }
@@ -1043,18 +939,15 @@ async function handleExtensionUi(
   }
 
   if (live.cancelled || live.muteUpdates) {
-    await writeChild(
-      sessionId,
-      JSON.stringify(extensionUiResponse(request, "deny")),
-    ).catch(() => undefined);
+    await writeChild(sessionId, JSON.stringify(extensionUiResponse(request, "deny"))).catch(
+      () => undefined,
+    );
     return;
   }
 
   if (
     flavor.id === "omp" &&
-    (request.method === "select" ||
-      request.method === "input" ||
-      request.method === "editor")
+    (request.method === "select" || request.method === "input" || request.method === "editor")
   ) {
     const uiId = live.nextApprovalUiId++;
     const replyPromise = new Promise<UserQuestionReply>((resolve) => {
@@ -1129,17 +1022,12 @@ async function handleExtensionUi(
   });
   live.approvals.delete(uiId);
   live.onEvent({ type: "approval.resolved", requestId: uiId, decision });
-  await writeChild(
-    sessionId,
-    JSON.stringify(extensionUiResponse(request, decision)),
-  ).catch(() => undefined);
+  await writeChild(sessionId, JSON.stringify(extensionUiResponse(request, decision))).catch(
+    () => undefined,
+  );
 }
 
-async function applyModel(
-  flavor: PiFlavor,
-  live: Live,
-  input: HarnessSessionInput,
-): Promise<void> {
+async function applyModel(flavor: PiFlavor, live: Live, input: HarnessSessionInput): Promise<void> {
   const native = nativeModelId(input.model);
   const ref = parsePiModelRef(native);
   if (ref && native !== live.nativeModel) {
@@ -1151,9 +1039,7 @@ async function applyModel(
     live.nativeModel = native;
     const model = asRecord(result.data);
     const window =
-      model && typeof model.contextWindow === "number"
-        ? model.contextWindow
-        : undefined;
+      model && typeof model.contextWindow === "number" ? model.contextWindow : undefined;
     if (window && window > 0) live.contextWindow = window;
   } else if (ref) {
     live.nativeModel = native;
@@ -1161,9 +1047,7 @@ async function applyModel(
 
   const thinking = input.modelSettings?.thinking;
   if (isPiThinkingLevel(thinking) && thinking !== live.thinking) {
-    await live.rpc
-      .request({ type: "set_thinking_level", level: thinking })
-      .catch(() => undefined);
+    await live.rpc.request({ type: "set_thinking_level", level: thinking }).catch(() => undefined);
     live.thinking = thinking;
   }
 
@@ -1181,8 +1065,7 @@ async function applyModel(
         enabled,
       });
       const data = asRecord(response.data);
-      live.fastModeEnabled =
-        typeof data?.enabled === "boolean" ? data.enabled : enabled;
+      live.fastModeEnabled = typeof data?.enabled === "boolean" ? data.enabled : enabled;
     } catch (error) {
       if (enabled) {
         live.fastModeEnabled = false;
@@ -1215,12 +1098,7 @@ async function applyModel(
   }
 }
 
-function bindState(
-  flavor: PiFlavor,
-  sessionId: string,
-  live: Live,
-  data: unknown,
-): void {
+function bindState(flavor: PiFlavor, sessionId: string, live: Live, data: unknown): void {
   const state = sessionFromState(data);
   const providerSessionId = providerSessionIdFromState(data);
   if (state.contextWindow) live.contextWindow = state.contextWindow;
@@ -1276,11 +1154,7 @@ function upsertTool(
   if (index != null && index >= 0) live.toolsByIndex.set(index, tool);
 }
 
-function updateTool(
-  live: Live,
-  tool: InFlightTool,
-  input: Record<string, unknown>,
-): void {
+function updateTool(live: Live, tool: InFlightTool, input: Record<string, unknown>): void {
   tool.input = mergeToolInput(tool.input, input);
   tool.title = toolTitle(tool.name, tool.input);
   live.onEvent({

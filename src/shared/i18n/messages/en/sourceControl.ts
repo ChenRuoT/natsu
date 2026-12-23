@@ -7,13 +7,10 @@ export const sourceControl = {
   "scm.gitChangesPanel.pullComplete": "Pull complete",
   "scm.gitChangesPanel.pullNeedsUpstream":
     "This branch needs a remote and upstream before it can pull",
-  "scm.gitChangesPanel.confirmDefaultPr":
-    'Create a pull request from default branch "{branch}"?',
-  "scm.gitChangesPanel.confirmDefaultPush":
-    'Push to default branch "{branch}"?',
+  "scm.gitChangesPanel.confirmDefaultPr": 'Create a pull request from default branch "{branch}"?',
+  "scm.gitChangesPanel.confirmDefaultPush": 'Push to default branch "{branch}"?',
   "scm.gitChangesPanel.confirmDeleteUntracked": "Delete untracked file {name}?",
-  "scm.gitChangesPanel.confirmDiscardFile":
-    "Discard changes in {name}? This cannot be undone.",
+  "scm.gitChangesPanel.confirmDiscardFile": "Discard changes in {name}? This cannot be undone.",
   "scm.gitChangesPanel.deleteButton": "Delete",
   "scm.gitChangesPanel.discardButton": "Discard",
   "scm.gitChangesPanel.confirmDiscardAllUnstaged":
@@ -21,10 +18,8 @@ export const sourceControl = {
   "scm.gitChangesPanel.confirmAmendPushed":
     "Amend a commit that is already pushed? Natsu cannot push the result. You will need a force push from the terminal.",
   "scm.gitChangesPanel.amendButton": "Amend",
-  "scm.gitChangesPanel.prContentUnavailable":
-    "Could not prepare pull request content",
-  "scm.gitChangesPanel.amendMessagePlaceholder":
-    "Amend message ({mod}↩ to amend)",
+  "scm.gitChangesPanel.prContentUnavailable": "Could not prepare pull request content",
+  "scm.gitChangesPanel.amendMessagePlaceholder": "Amend message ({mod}↩ to amend)",
   "scm.gitChangesPanel.messagePlaceholder": "Message ({mod}↩ to commit)",
   "scm.gitChangesPanel.cancelGenerate": "Cancel commit message generation",
   "scm.gitChangesPanel.generateMessage": "Generate commit message",
@@ -52,11 +47,9 @@ export const sourceControl = {
   "scm.gitChangesPanel.synchronizingChanges": "Synchronizing Changes...",
   "scm.gitChangesPanel.publishBranchNamed": 'Publish Branch "{branch}"',
   "scm.gitChangesPanel.publishBranch": "Publish Branch",
-  "scm.gitChangesPanel.pullAndPushBetween":
-    "Pull {behind} and push {ahead} commits between {dest}",
+  "scm.gitChangesPanel.pullAndPushBetween": "Pull {behind} and push {ahead} commits between {dest}",
   "scm.gitChangesPanel.pullCommitsFrom.one": "Pull {count} commit from {dest}",
-  "scm.gitChangesPanel.pullCommitsFrom.other":
-    "Pull {count} commits from {dest}",
+  "scm.gitChangesPanel.pullCommitsFrom.other": "Pull {count} commits from {dest}",
   "scm.gitChangesPanel.pushCommitsTo.one": "Push {count} commit to {dest}",
   "scm.gitChangesPanel.pushCommitsTo.other": "Push {count} commits to {dest}",
   "scm.gitChangesPanel.createPrInto": "Create a pull request into {branch}",
@@ -75,8 +68,7 @@ export const sourceControl = {
   "scm.gitChangesPanel.unstageChanges": "Unstage Changes",
   "scm.gitChangesPanel.stageChanges": "Stage Changes",
   "scm.sidebarWorktreeSwitcher.projectFolder": "Project folder",
-  "scm.sidebarWorktreeSwitcher.projectFolderDetail":
-    "Project folder · all sessions",
+  "scm.sidebarWorktreeSwitcher.projectFolderDetail": "Project folder · all sessions",
   "scm.sidebarWorktreeSwitcher.detachedHead": "Detached {head}",
   "scm.sidebarWorktreeSwitcher.detachedWorktree": "Detached worktree",
   "scm.sidebarWorktreeSwitcher.workspace": "Workspace",
@@ -91,21 +83,17 @@ export const sourceControl = {
   "scm.sidebarWorktreeSwitcher.switchWorkingCopy": "Switch working copy",
   "scm.sidebarWorktreeSwitcher.workingCopies": "Working copies",
   "scm.sidebarWorktreeSwitcher.searchWorkingCopies": "Search working copies",
-  "scm.sidebarWorktreeSwitcher.searchPlaceholder":
-    "Search or create a worktree...",
+  "scm.sidebarWorktreeSwitcher.searchPlaceholder": "Search or create a worktree...",
   "scm.sidebarWorktreeSwitcher.loadingWorkingCopies": "Loading working copies…",
-  "scm.sidebarWorktreeSwitcher.noMatchingWorkingCopies":
-    "No matching working copies",
+  "scm.sidebarWorktreeSwitcher.noMatchingWorkingCopies": "No matching working copies",
   "scm.sidebarWorktreeSwitcher.createWorktreeAction": "Create worktree {name}",
   "scm.sidebarWorktreeSwitcher.openTabs.one": "{count} open tab",
   "scm.sidebarWorktreeSwitcher.openTabs.other": "{count} open tabs",
   "scm.sidebarWorktreeSwitcher.openTabsBusy.one": "{count} open tab, working",
-  "scm.sidebarWorktreeSwitcher.openTabsBusy.other":
-    "{count} open tabs, working",
+  "scm.sidebarWorktreeSwitcher.openTabsBusy.other": "{count} open tabs, working",
   "scm.gitPickerTrigger.worktreeBadge": "Worktree",
   "scm.createBranchDialog.title": "New branch",
-  "scm.createBranchDialog.description":
-    "Create and check out a branch in this project.",
+  "scm.createBranchDialog.description": "Create and check out a branch in this project.",
   "scm.createBranchDialog.branchName": "Branch name",
   "scm.createBranchDialog.cancel": "Cancel",
   "scm.createBranchDialog.create": "Create branch",
@@ -154,13 +142,10 @@ export const sourceControl = {
     "{count} commit is not on a remote. They stay on the branch.",
   "scm.deleteWorktreeDialog.unpushedCommits.other":
     "{count} commits are not on a remote. They stay on the branch.",
-  "scm.deleteWorktreeDialog.alsoDeleteSessions":
-    "Also delete associated sessions",
+  "scm.deleteWorktreeDialog.alsoDeleteSessions": "Also delete associated sessions",
   "scm.deleteWorktreeDialog.cancel": "Cancel",
-  "scm.deleteWorktreeDialog.deleteWithSessions.one":
-    "Delete worktree and session",
-  "scm.deleteWorktreeDialog.deleteWithSessions.other":
-    "Delete worktree and sessions",
+  "scm.deleteWorktreeDialog.deleteWithSessions.one": "Delete worktree and session",
+  "scm.deleteWorktreeDialog.deleteWithSessions.other": "Delete worktree and sessions",
   "scm.deleteWorktreeDialog.deleteWorktree": "Delete worktree",
   "scm.createWorktreeDialog.currentCommit": "Current commit",
   "scm.createWorktreeDialog.currentCommitOn": "Current commit ({branch})",
@@ -176,8 +161,7 @@ export const sourceControl = {
   "scm.createWorktreeDialog.newBranchName": "New branch name",
   "scm.createWorktreeDialog.chooseBranch": "Choose a branch…",
   "scm.createWorktreeDialog.searchLocalBranches": "Search local branches…",
-  "scm.createWorktreeDialog.noMatchingLocalBranches":
-    "No matching local branches",
+  "scm.createWorktreeDialog.noMatchingLocalBranches": "No matching local branches",
   "scm.createWorktreeDialog.startFrom": "Start from",
   "scm.createWorktreeDialog.searchBranchesAndRefs": "Search branches and refs…",
   "scm.createWorktreeDialog.createdIn": "Created in {path}",
@@ -210,8 +194,7 @@ export const sourceControl = {
   "scm.branchPicker.branchesListLabel": "Branches",
   "scm.branchPicker.createAndCheckout": "Create and checkout {name}",
   "scm.branchPicker.newBranch": "New branch",
-  "scm.worktreePicker.continueSessionTitle":
-    "Select a branch or worktree to continue this session",
+  "scm.worktreePicker.continueSessionTitle": "Select a branch or worktree to continue this session",
   "scm.worktreePicker.workingCopyTitle": "Working copy: {path}",
   "scm.worktreePicker.chooseWorkingCopy": "Choose working copy",
   "scm.worktreePicker.noBranchSelected": "No branch selected",
@@ -224,8 +207,7 @@ export const sourceControl = {
   "scm.worktreePicker.searchPlaceholder": "Search working copies…",
   "scm.worktreePicker.worktreeDeletedNote":
     "This session’s worktree was deleted. Select a working copy to continue.",
-  "scm.worktreePicker.opensNewSessionNote":
-    "Another working copy opens a new session.",
+  "scm.worktreePicker.opensNewSessionNote": "Another working copy opens a new session.",
   "scm.worktreePicker.loadingWorkingCopies": "Loading working copies…",
   "scm.worktreePicker.detachedHead": "Detached {head}",
   "scm.worktreePicker.projectFolder": "Project folder",
@@ -234,8 +216,7 @@ export const sourceControl = {
   "scm.worktreePicker.createWorktree": "Create worktree…",
   "scm.worktreePicker.switchBranch": "Switch branch in this working copy…",
   "scm.worktreePicker.manageWorktrees": "Manage worktrees…",
-  "scm.worktrees.closeFilesFirst":
-    "Close the files and terminals open in this worktree first.",
+  "scm.worktrees.closeFilesFirst": "Close the files and terminals open in this worktree first.",
   "scm.unifiedDiffDocument.binaryChanged": "Binary file changed",
   "scm.unifiedDiffDocument.tooLarge": "Diff is too large to display",
   "scm.unifiedDiffDocument.noTextualDiff": "No textual diff",

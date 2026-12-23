@@ -29,13 +29,7 @@ function makeEmbers(stepSpanMs: number) {
 }
 
 /** Numbered plan marks tick off as they float up and out of a fresh turn. */
-export function PlanStepsBurst({
-  blockId,
-  startedAt,
-}: {
-  blockId: string;
-  startedAt?: number;
-}) {
+export function PlanStepsBurst({ blockId, startedAt }: { blockId: string; startedAt?: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const active = useTurnCelebration(blockId, startedAt, CELEBRATE_MS);
   const box = useCelebrationBox(ref, active);
@@ -51,6 +45,7 @@ export function PlanStepsBurst({
         <>
           {Array.from({ length: count }, (_, index) => (
             <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
               key={index}
               className="plan-step"
               style={
@@ -64,7 +59,7 @@ export function PlanStepsBurst({
             >
               <span className="plan-step-dot">
                 <span className="plan-step-number">{index + 1}</span>
-                <svg viewBox="0 0 12 12" className="plan-step-check">
+                <svg aria-hidden="true" viewBox="0 0 12 12" className="plan-step-check">
                   <path d={CHECK_PATH} />
                 </svg>
               </span>
@@ -72,7 +67,10 @@ export function PlanStepsBurst({
           ))}
           {embers.map((ember, index) => (
             <span
-              key={`ember-${index}`}
+              key={`ember-${
+                // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+                index
+              }`}
               className="plan-step-ember"
               style={
                 {

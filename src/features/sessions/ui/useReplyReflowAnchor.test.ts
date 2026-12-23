@@ -26,8 +26,7 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
   );
   const host = document.createElement("div");
   const scroller = document.createElement("div");
-  scroller.innerHTML =
-    '<div><div data-chat-message-role="assistant">A visible reply</div></div>';
+  scroller.innerHTML = '<div><div data-chat-message-role="assistant">A visible reply</div></div>';
   document.body.append(host, scroller);
   const text = scroller.querySelector("[data-chat-message-role]")!.firstChild!;
   const whitespace = document.createTextNode(" ");
@@ -38,27 +37,18 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
   let caretOffset = 3;
   let now = 0;
   vi.spyOn(performance, "now").mockImplementation(() => now);
-  vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: Range) {
-      if (this.startContainer === whitespace && width === 100)
-        return { top: 0, width: 0, height: 0 } as DOMRect;
-      return {
-        width: 8,
-        height: 16,
-        top:
-          glyphTop -
-          scroller.scrollTop +
-          (merged && this.startOffset === 3 ? 250 : 0),
-      } as DOMRect;
-    },
-  );
+  vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(function (this: Range) {
+    if (this.startContainer === whitespace && width === 100)
+      return { top: 0, width: 0, height: 0 } as DOMRect;
+    return {
+      width: 8,
+      height: 16,
+      top: glyphTop - scroller.scrollTop + (merged && this.startOffset === 3 ? 250 : 0),
+    } as DOMRect;
+  });
   Object.defineProperty(scroller, "clientWidth", { get: () => width });
-  scroller.getBoundingClientRect = () =>
-    ({ top: 0, left: 0, width, height: 200 }) as DOMRect;
-  const descriptor = Object.getOwnPropertyDescriptor(
-    document,
-    "caretRangeFromPoint",
-  );
+  scroller.getBoundingClientRect = () => ({ top: 0, left: 0, width, height: 200 }) as DOMRect;
+  const descriptor = Object.getOwnPropertyDescriptor(document, "caretRangeFromPoint");
   Object.defineProperty(document, "caretRangeFromPoint", {
     configurable: true,
     value: (_x: number, y: number) => {
@@ -79,6 +69,7 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     adjustments.current = el.scrollTop;
   });
   const following = { current: false };
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Probe({ visible = true }: { visible?: boolean }) {
     useReplyReflowAnchor(scroller, visible, following, remember, adjustments);
     return null;
@@ -216,8 +207,7 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     act(() => root.unmount());
     host.remove();
     scroller.remove();
-    if (descriptor)
-      Object.defineProperty(document, "caretRangeFromPoint", descriptor);
+    if (descriptor) Object.defineProperty(document, "caretRangeFromPoint", descriptor);
     else Reflect.deleteProperty(document, "caretRangeFromPoint");
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

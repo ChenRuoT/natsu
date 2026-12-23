@@ -22,9 +22,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
   }),
 }));
 vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../platform/tauri/platform")
-  >()),
+  ...(await importOriginal<typeof import("../../../platform/tauri/platform")>()),
   get IS_WIN() {
     return platform.isWin;
   },
@@ -116,10 +114,9 @@ function attachmentCount() {
 }
 
 function explorerDrag(detail: ExplorerFilePointerDragDetail) {
-  return new CustomEvent<ExplorerFilePointerDragDetail>(
-    EXPLORER_FILE_POINTER_DRAG_EVENT,
-    { detail },
-  );
+  return new CustomEvent<ExplorerFilePointerDragDetail>(EXPLORER_FILE_POINTER_DRAG_EVENT, {
+    detail,
+  });
 }
 
 beforeEach(() => {
@@ -133,20 +130,18 @@ beforeEach(() => {
     return () => handlers.delete(handler);
   });
   invoke.mockReset();
-  invoke.mockImplementation(
-    async (command: string, args: { paths?: string[] }) => {
-      if (command === "inspect_paths") {
-        return (args.paths ?? []).map((path) => ({
-          path,
-          name: path.split("/").pop() ?? path,
-          size: 12,
-          isDir: false,
-        }));
-      }
-      if (command === "read_file_base64") return "aW1hZ2U=";
-      return [];
-    },
-  );
+  invoke.mockImplementation(async (command: string, args: { paths?: string[] }) => {
+    if (command === "inspect_paths") {
+      return (args.paths ?? []).map((path) => ({
+        path,
+        name: path.split("/").pop() ?? path,
+        size: 12,
+        isDir: false,
+      }));
+    }
+    if (command === "read_file_base64") return "aW1hZ2U=";
+    return [];
+  });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -188,9 +183,7 @@ describe("Composer Explorer file drops", () => {
     expect(invoke).toHaveBeenCalledWith("inspect_paths", {
       paths: ["/project/src/main.ts"],
     });
-    expect(
-      container.querySelector('[title="/project/src/main.ts"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[title="/project/src/main.ts"]')).not.toBeNull();
   });
 });
 
@@ -296,31 +289,27 @@ describe("Composer image drops", () => {
 
   it("waits for a dropped image to finish reading before Send", async () => {
     let release: (() => void) | undefined;
-    invoke.mockImplementation(
-      async (command: string, args: { paths?: string[] }) => {
-        if (command === "inspect_paths") {
-          return (args.paths ?? []).map((path) => ({
-            path,
-            name: "image.png",
-            size: 12,
-            isDir: false,
-          }));
-        }
-        if (command === "read_file_base64") {
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          return "aW1hZ2U=";
-        }
-        return [];
-      },
-    );
+    invoke.mockImplementation(async (command: string, args: { paths?: string[] }) => {
+      if (command === "inspect_paths") {
+        return (args.paths ?? []).map((path) => ({
+          path,
+          name: "image.png",
+          size: 12,
+          isDir: false,
+        }));
+      }
+      if (command === "read_file_base64") {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return "aW1hZ2U=";
+      }
+      return [];
+    });
     await render({ initialDraft: "look" });
     await nativeDrop(["/project/image.png"]);
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="Send"]')!
-        .click();
+      container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click();
     });
     expect(submit).not.toHaveBeenCalled();
 
@@ -379,9 +368,7 @@ describe("Composer image drops", () => {
     invoke.mockResolvedValue([]);
     await nativeDrop(["/project/image.png"]);
 
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "Nothing to attach",
-    );
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Nothing to attach");
   });
 
   it("allows a DOM image drop after an empty native drop", async () => {
@@ -400,10 +387,9 @@ describe("Composer image drops", () => {
 
   it("accepts image items when the browser leaves FileList and types empty", async () => {
     const session = await render();
-    const file = Object.assign(
-      new File(["image"], "image.png", { type: "image/png" }),
-      { path: "/project/image.png" },
-    );
+    const file = Object.assign(new File(["image"], "image.png", { type: "image/png" }), {
+      path: "/project/image.png",
+    });
     await act(async () => {
       domDrag(session, "drop", [], {
         types: [],
@@ -425,9 +411,7 @@ describe("Composer image drops", () => {
       ]);
     });
 
-    expect(
-      invoke.mock.calls.filter(([command]) => command === "inspect_paths"),
-    ).toHaveLength(1);
+    expect(invoke.mock.calls.filter(([command]) => command === "inspect_paths")).toHaveLength(1);
     expect(attachmentCount()).toBe(1);
   });
 });

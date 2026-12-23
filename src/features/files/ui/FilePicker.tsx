@@ -1,9 +1,5 @@
 import { RefreshCw, Search } from "../../../shared/ui/icons";
-import {
-  useT,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { useT, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 import {
   useEffect,
   useMemo,
@@ -23,9 +19,7 @@ import {
 } from "../model/fileIndex";
 import { LAYER } from "../../../shared/lib/layers";
 import { fuzzyMatch, type FuzzyHit } from "../../../shared/lib/fuzzy";
-import {
-  looksLikeProject,
-} from "../../projects/model/recents";
+import { looksLikeProject } from "../../projects/model/recents";
 import type { OpenFileFn } from "../../search/model/search";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -110,13 +104,16 @@ export function FilePicker({
         positions: [],
       }));
     }
-    return actions.flatMap((action) => {
-      const hit = fuzzyMatch(actionQuery, action.label);
-      return hit ? [{ ...action, ...hit }] : [];
-    }).sort((a, b) => b.score - a.score);
+    return actions
+      .flatMap((action) => {
+        const hit = fuzzyMatch(actionQuery, action.label);
+        return hit ? [{ ...action, ...hit }] : [];
+      })
+      .sort((a, b) => b.score - a.score);
   }, [actionQuery, paletteMode, t]);
   const optionCount = paletteMode ? actionResults.length : results.length;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!open) return;
     setQuery(initialQuery);
@@ -153,9 +150,7 @@ export function FilePicker({
   }, [open, cwd, initialQuery]);
 
   useEffect(() => {
-    setActive((index) =>
-      optionCount === 0 ? 0 : Math.min(index, optionCount - 1),
-    );
+    setActive((index) => (optionCount === 0 ? 0 : Math.min(index, optionCount - 1)));
   }, [optionCount]);
 
   useEffect(() => {
@@ -228,13 +223,12 @@ export function FilePicker({
 
   return createPortal(
     <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
+      {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
       <div className="absolute inset-0" onMouseDown={onClose} />
       <div
         role="dialog"
         aria-label={
-          paletteMode
-            ? t("files.filePicker.commandPalette")
-            : t("files.filePicker.goToFile")
+          paletteMode ? t("files.filePicker.commandPalette") : t("files.filePicker.goToFile")
         }
         data-file-picker
         onMouseDown={(e) => e.stopPropagation()}
@@ -249,9 +243,7 @@ export function FilePicker({
               value={query}
               placeholder={t("files.filePicker.placeholder")}
               aria-label={
-                paletteMode
-                  ? t("files.filePicker.commandPalette")
-                  : t("files.filePicker.goToFile")
+                paletteMode ? t("files.filePicker.commandPalette") : t("files.filePicker.goToFile")
               }
               spellCheck={false}
               autoComplete="off"
@@ -312,8 +304,7 @@ function emptyLabel({
   paletteMode: boolean;
   actionCount: number;
 }): string | null {
-  if (paletteMode)
-    return actionCount === 0 ? t("files.filePicker.noMatchingCommands") : null;
+  if (paletteMode) return actionCount === 0 ? t("files.filePicker.noMatchingCommands") : null;
   if (error && fileCount === 0) return error;
   if (!looksLikeProject(cwd)) return t("files.filePicker.openProjectHint");
   if (loading && fileCount === 0) return t("files.filePicker.indexing");
@@ -370,16 +361,9 @@ function ActionList({
               highlighted ? "bg-selection text-content" : "text-content"
             }`}
           >
-            <RefreshCw
-              className="size-4 shrink-0 text-content/50"
-              strokeWidth={1.75}
-            />
+            <RefreshCw className="size-4 shrink-0 text-content/50" strokeWidth={1.75} />
             <span className="min-w-0 flex-1 truncate">
-              <MatchText
-                text={action.label}
-                positions={action.positions}
-                active={Boolean(query)}
-              />
+              <MatchText text={action.label} positions={action.positions} active={Boolean(query)} />
             </span>
             {action.hint ? (
               <kbd className="ml-auto shrink-0 rounded border border-content/10 bg-content/5 px-1.5 py-0.5 font-mono text-[10px] text-content/50">

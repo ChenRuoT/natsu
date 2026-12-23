@@ -51,37 +51,23 @@ function parse(text: string): HostWorktree[] {
 }
 
 function registeredSync(cwd: string): HostWorktree[] {
-  const output = execFileSync(
-    "git",
-    ["worktree", "list", "--porcelain", "-z"],
-    {
-      ...options(cwd),
-      encoding: "utf8",
-    },
-  );
+  const output = execFileSync("git", ["worktree", "list", "--porcelain", "-z"], {
+    ...options(cwd),
+    encoding: "utf8",
+  });
   return parse(output).map((tree) => ({
     ...tree,
     path: available(tree.path) ? realpathSync.native(tree.path) : tree.path,
   }));
 }
 
-export function resolveHostWorktree(
-  projectCwd: string,
-  requested: unknown,
-): string {
-  if (requested == null || requested === "" || requested === projectCwd)
-    return projectCwd;
-  if (
-    typeof requested !== "string" ||
-    requested.includes("\0") ||
-    requested.length > 4096
-  )
+export function resolveHostWorktree(projectCwd: string, requested: unknown): string {
+  if (requested == null || requested === "" || requested === projectCwd) return projectCwd;
+  if (typeof requested !== "string" || requested.includes("\0") || requested.length > 4096)
     throw new Error("Invalid working copy");
   const actual = available(requested) ? realpathSync.native(requested) : requested;
   if (actual === projectCwd) return projectCwd;
-  const target = registeredSync(projectCwd).find(
-    (tree) => tree.path === actual,
-  );
+  const target = registeredSync(projectCwd).find((tree) => tree.path === actual);
   if (!target || !available(target.path))
     throw new Error("Choose an available worktree of this project");
   return realpathSync.native(target.path);
@@ -91,13 +77,8 @@ export async function resolveHostWorktreeAsync(
   projectCwd: string,
   requested: unknown,
 ): Promise<string> {
-  if (requested == null || requested === "" || requested === projectCwd)
-    return projectCwd;
-  if (
-    typeof requested !== "string" ||
-    requested.includes("\0") ||
-    requested.length > 4096
-  )
+  if (requested == null || requested === "" || requested === projectCwd) return projectCwd;
+  if (typeof requested !== "string" || requested.includes("\0") || requested.length > 4096)
     throw new Error("Invalid working copy");
   const actual = available(requested) ? realpathSync.native(requested) : requested;
   if (actual === projectCwd) return projectCwd;
@@ -108,11 +89,7 @@ export async function resolveHostWorktreeAsync(
 }
 
 export async function hostWorktrees(cwd: string): Promise<HostWorktrees> {
-  const { stdout } = await exec(
-    "git",
-    ["worktree", "list", "--porcelain", "-z"],
-    options(cwd),
-  );
+  const { stdout } = await exec("git", ["worktree", "list", "--porcelain", "-z"], options(cwd));
   const worktrees = parse(stdout).map((tree) => ({
     ...tree,
     path: available(tree.path) ? realpathSync.native(tree.path) : tree.path,
@@ -142,21 +119,14 @@ export async function createHostWorktree(
   )
     throw new Error("Enter a valid branch name");
   await exec("git", ["check-ref-format", "--branch", branch], options(cwd));
-  if (
-    typeof base !== "string" ||
-    base.length > 255 ||
-    typeof existing !== "boolean"
-  )
+  if (typeof base !== "string" || base.length > 255 || typeof existing !== "boolean")
     throw new Error("Invalid worktree base");
   const listed = await hostWorktrees(cwd);
   if (listed.worktrees.some((tree) => tree.branch === branch))
-    throw new Error(
-      "This branch already has a working copy. Select it from the picker.",
-    );
+    throw new Error("This branch already has a working copy. Select it from the picker.");
   const slug = `wt-${branch.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
   const path = join(listed.defaultRoot, slug);
-  if (existsSync(path))
-    throw new Error(`${path} already exists. Choose another branch name.`);
+  if (existsSync(path)) throw new Error(`${path} already exists. Choose another branch name.`);
   const refs = (
     await exec(
       "git",
@@ -170,10 +140,7 @@ export async function createHostWorktree(
     ? `refs/heads/${branch}`
     : base === "HEAD"
       ? "HEAD"
-      : refs.find(
-          (ref) =>
-            ref === `refs/heads/${base}` || ref === `refs/remotes/${base}`,
-        );
+      : refs.find((ref) => ref === `refs/heads/${base}` || ref === `refs/remotes/${base}`);
   if (!source || (existing && !refs.includes(source)))
     throw new Error("Choose an available base branch");
   const commit = (
@@ -184,21 +151,15 @@ export async function createHostWorktree(
     )
   ).stdout.trim();
   await mkdir(listed.defaultRoot, { recursive: true });
-  if (existing)
-    await exec("git", ["worktree", "add", "--", path, branch], options(cwd));
+  if (existing) await exec("git", ["worktree", "add", "--", path, branch], options(cwd));
   else
     await exec(
       "git",
       ["worktree", "add", "--no-track", "-b", branch, "--", path, commit],
       options(cwd),
     );
-  const created = (await hostWorktrees(cwd)).worktrees.find(
-    (tree) => tree.path === path,
-  );
-  if (!created)
-    throw new Error(
-      "Worktree created, but could not be found. Refresh the picker.",
-    );
+  const created = (await hostWorktrees(cwd)).worktrees.find((tree) => tree.path === path);
+  if (!created) throw new Error("Worktree created, but could not be found. Refresh the picker.");
   return created;
 }
 
@@ -212,12 +173,7 @@ export async function renameHostWorktreeBranch(
 ): Promise<HostWorktree> {
   if (!/^(?:natsu|mc)\/[a-z0-9]{8}$/.test(expectedBranch))
     throw new Error("This is not an automatically created worktree branch");
-  if (
-    !branch ||
-    branch.length > 120 ||
-    branch.startsWith("-") ||
-    branch.startsWith("@")
-  )
+  if (!branch || branch.length > 120 || branch.startsWith("-") || branch.startsWith("@"))
     throw new Error("Enter a valid branch name");
   await exec("git", ["check-ref-format", "--branch", branch], options(cwd));
   const tree = (await hostWorktrees(cwd)).worktrees.find(
@@ -227,15 +183,8 @@ export async function renameHostWorktreeBranch(
     throw new Error("The worktree branch has changed");
   if (branch === expectedBranch) return tree;
   if (!stillOwned()) throw new Error("The session no longer owns this branch");
-  await exec(
-    "git",
-    ["branch", "-m", expectedBranch, branch],
-    options(tree.path),
-  );
-  const renamed = (await hostWorktrees(cwd)).worktrees.find(
-    (entry) => entry.path === path,
-  );
-  if (!renamed)
-    throw new Error("Branch renamed, but its worktree could not be found");
+  await exec("git", ["branch", "-m", expectedBranch, branch], options(tree.path));
+  const renamed = (await hostWorktrees(cwd)).worktrees.find((entry) => entry.path === path);
+  if (!renamed) throw new Error("Branch renamed, but its worktree could not be found");
   return renamed;
 }

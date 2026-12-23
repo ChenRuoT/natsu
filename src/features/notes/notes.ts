@@ -125,9 +125,7 @@ export async function createNote(input: {
     title: (input.title ?? noteTitle(body)).slice(0, MAX_TITLE),
     body,
     tags: normalizeNoteTags(input.tags ?? []),
-    ...(input.sourceSessionId
-      ? { sourceSessionId: input.sourceSessionId }
-      : {}),
+    ...(input.sourceSessionId ? { sourceSessionId: input.sourceSessionId } : {}),
     ...(input.sourceCwd ? { sourceCwd: input.sourceCwd } : {}),
   });
 }
@@ -168,11 +166,7 @@ export function notesAsProjectFiles(notes: Note[]): ProjectFile[] {
   }));
 }
 
-export function rankNoteFiles(
-  notes: Note[],
-  query: string,
-  limit = MAX_NOTE_PICKER,
-): RankedFile[] {
+export function rankNoteFiles(notes: Note[], query: string, limit = MAX_NOTE_PICKER): RankedFile[] {
   const needle = query.replace(/\/+$/, "").trim().toLowerCase();
   if (!needle) {
     return [...notes]
@@ -192,9 +186,7 @@ export function rankNoteFiles(
     const tagHit =
       titleHit || slugHit
         ? null
-        : note.tags
-            .map((tag) => fuzzyMatch(needle.replace(/^#/, ""), tag))
-            .find(Boolean);
+        : note.tags.map((tag) => fuzzyMatch(needle.replace(/^#/, ""), tag)).find(Boolean);
     const hit = titleHit ?? slugHit ?? tagHit;
     if (!hit) continue;
     scored.push({
@@ -268,8 +260,7 @@ export function noteSlugsInText(text: string): string[] {
   const found: string[] = [];
   const seen = new Set<string>();
   NOTE_SLUG_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = NOTE_SLUG_RE.exec(text))) {
+  for (let match = NOTE_SLUG_RE.exec(text); match; match = NOTE_SLUG_RE.exec(text)) {
     const slug = match[2];
     if (!slug || seen.has(slug)) continue;
     seen.add(slug);
@@ -323,10 +314,7 @@ export function requestAddNoteToChat(note: Note) {
   );
 }
 
-export function composeNoteMessage(
-  card: NoteComposerCard | undefined,
-  text: string,
-): string {
+export function composeNoteMessage(card: NoteComposerCard | undefined, text: string): string {
   if (!card) return text.trim();
   const lead = text.trim() || "Use this note.";
   return injectNotePrompt(lead, [

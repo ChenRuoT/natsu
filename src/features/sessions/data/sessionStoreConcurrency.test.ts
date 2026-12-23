@@ -59,11 +59,7 @@ describe("session persistence concurrency", () => {
     expect(commands).toEqual(["session_upsert"]);
     firstWrite.resolve(undefined);
     await Promise.all([writing, queued, deleting]);
-    expect(commands).toEqual([
-      "session_upsert",
-      "session_upsert",
-      "session_delete",
-    ]);
+    expect(commands).toEqual(["session_upsert", "session_upsert", "session_delete"]);
     await upsertSession(worker);
     for (const [, args] of mocks.invoke.mock.calls
       .slice(1)
@@ -129,18 +125,12 @@ describe("session persistence concurrency", () => {
 
     firstWrite.resolve(undefined);
     await Promise.all([draftWrite, discarding, laterTurn]);
-    expect(commands).toEqual([
-      "session_upsert",
-      "session_delete",
-      "session_upsert",
-    ]);
+    expect(commands).toEqual(["session_upsert", "session_delete", "session_upsert"]);
   });
 
   it("drains queued saves before detaching a removed worktree", async () => {
     const firstWrite = deferred<unknown>();
-    mocks.invoke
-      .mockReturnValueOnce(firstWrite.promise)
-      .mockResolvedValue(undefined);
+    mocks.invoke.mockReturnValueOnce(firstWrite.promise).mockResolvedValue(undefined);
     const { flushSessionWrites, upsertSession } = await loadStore();
     const active = upsertSession(session("s1"));
     await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledOnce());
@@ -202,11 +192,7 @@ describe("session persistence concurrency", () => {
     });
     await Promise.all([writing, finalSnapshot, archiving]);
 
-    expect(commands).toEqual([
-      "session_upsert",
-      "session_upsert",
-      "session_set_archived",
-    ]);
+    expect(commands).toEqual(["session_upsert", "session_upsert", "session_set_archived"]);
     expect(mocks.invoke.mock.calls[1]?.[1]).toMatchObject({
       session: {
         blocks: [{ text: "hello" }, { text: "final buffered output" }],

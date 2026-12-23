@@ -34,9 +34,7 @@ it("builds picker data from the bundled Emojibase copy", async () => {
   const grinning = data.emojis.find((emoji) => emoji.emoji === "😀");
   expect(grinning).toMatchObject({ label: "Grinning face", category: 0 });
   // One tone per skin; skin-tone swatches are not offered on their own.
-  expect(data.emojis.find((emoji) => emoji.emoji === "👋")?.skins?.dark).toBe(
-    "👋🏿",
-  );
+  expect(data.emojis.find((emoji) => emoji.emoji === "👋")?.skins?.dark).toBe("👋🏿");
   expect(data.emojis.some((emoji) => emoji.category === 2)).toBe(false);
   expect(data.skinTones.light).toBe("Light skin tone");
   // Loaded once and shared.
@@ -49,8 +47,7 @@ it("keeps recent picks newest first without repeats", () => {
   rememberEmoji("🎉");
   expect(rememberEmoji("😀")).toEqual(["😀", "🎉"]);
   expect(loadRecentEmoji()).toEqual(["😀", "🎉"]);
-  for (let index = 0; index < 20; index++)
-    rememberEmoji(String.fromCodePoint(0x1f600 + index));
+  for (let index = 0; index < 20; index++) rememberEmoji(String.fromCodePoint(0x1f600 + index));
   expect(loadRecentEmoji()).toHaveLength(16);
 });
 

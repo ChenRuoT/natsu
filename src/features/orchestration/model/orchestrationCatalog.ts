@@ -5,10 +5,7 @@ import {
   probeHarnessAvailability,
 } from "../../../integrations/harness/core/availability";
 import { refreshHarnessCatalogs } from "../../../integrations/harness/core/registry";
-import {
-  validateOrchestrationSettings,
-  type OrchestrationChoice,
-} from "./orchestrationPlan";
+import { validateOrchestrationSettings, type OrchestrationChoice } from "./orchestrationPlan";
 
 /** Currently available harness/model pairs, deduplicated by harness and model id. */
 export function currentChoices(): OrchestrationChoice[] {

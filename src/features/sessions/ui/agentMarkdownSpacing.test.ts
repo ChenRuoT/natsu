@@ -73,8 +73,7 @@ function declaredMargin(el: Element, side: Side): string | null {
       if (property === longhand || property === logical) value = parts[0];
       else if (property === "margin-block")
         value = side === "top" ? parts[0] : (parts[1] ?? parts[0]);
-      else if (property === "margin")
-        value = side === "top" ? parts[0] : (parts[2] ?? parts[0]);
+      else if (property === "margin") value = side === "top" ? parts[0] : (parts[2] ?? parts[0]);
     }
   }
   return value;
@@ -87,9 +86,7 @@ function isZero(margin: string | null): boolean {
 describe("agent-markdown Tailwind sources", () => {
   it("resolves every package source relative to the stylesheet", () => {
     const css = readFileSync(CSS_PATH, "utf8");
-    const sources = [...css.matchAll(/@source\s+"([^"]+)"/g)].map(
-      ([, source]) => source,
-    );
+    const sources = [...css.matchAll(/@source\s+"([^"]+)"/g)].map(([, source]) => source);
 
     expect(sources.length).toBeGreaterThan(0);
     for (const source of sources) {
@@ -126,9 +123,7 @@ describe("agent-markdown paragraph spacing", () => {
 
   it("leaves a gap between consecutive paragraphs and none after the last", () => {
     document.body.innerHTML = renderAgentMarkdown();
-    const paragraphs = [
-      ...document.querySelectorAll<HTMLElement>(".agent-markdown p"),
-    ];
+    const paragraphs = [...document.querySelectorAll<HTMLElement>(".agent-markdown p")];
 
     paragraphs.forEach((paragraph, index) => {
       const above = declaredMargin(paragraph, "top");

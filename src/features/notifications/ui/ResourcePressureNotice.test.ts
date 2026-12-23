@@ -21,8 +21,7 @@ it("monitors silently without a footer and closes its dialog when the footer dis
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   invoke.mockImplementation(async (command: string) => {
-    if (command === "resource_usage")
-      return { cpuPercent: 95, memoryPressure: 1 };
+    if (command === "resource_usage") return { cpuPercent: 95, memoryPressure: 1 };
     if (command === "resource_processes") return [];
     throw new Error(command);
   });
@@ -39,21 +38,16 @@ it("monitors silently without a footer and closes its dialog when the footer dis
   };
   const render = (chipHost?: HTMLElement) =>
     act(async () => {
-      root.render(
-        createElement(ResourcePressureNotice, { ...props, chipHost }),
-      );
+      root.render(createElement(ResourcePressureNotice, { ...props, chipHost }));
     });
   const processPolls = () =>
-    invoke.mock.calls.filter(([command]) => command === "resource_processes")
-      .length;
+    invoke.mock.calls.filter(([command]) => command === "resource_processes").length;
   try {
     await render();
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
     expect(onPressureChange).toHaveBeenLastCalledWith(true);
     expect(document.querySelector(".approval-toast")).toBeNull();
-    expect(
-      document.querySelector('[aria-label="High resource usage"]'),
-    ).toBeNull();
+    expect(document.querySelector('[aria-label="High resource usage"]')).toBeNull();
     expect(container.textContent).toBe("");
     expect(processPolls()).toBe(0);
 
@@ -133,24 +127,16 @@ it("only lists processes when opened and stops a tool only after its button is c
     );
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
     expect(chipHost.textContent).toContain("High usage");
-    expect(
-      invoke.mock.calls.some(([command]) => command !== "resource_usage"),
-    ).toBe(false);
+    expect(invoke.mock.calls.some(([command]) => command !== "resource_usage")).toBe(false);
     await act(async () => chipHost.querySelector("button")!.click());
-    expect(document.querySelectorAll("[data-resource-session]")).toHaveLength(
-      1,
-    );
+    expect(document.querySelectorAll("[data-resource-session]")).toHaveLength(1);
     expect(document.querySelector("details")?.open).toBe(false);
-    expect(document.querySelector("summary")?.textContent).toContain(
-      "3 processes",
-    );
+    expect(document.querySelector("summary")?.textContent).toContain("3 processes");
     expect(document.body.textContent).not.toContain("UI stall time");
     await act(async () => document.querySelector("summary")!.click());
     expect(document.body.textContent).toContain("cargo build");
     const stop = [...document.querySelectorAll("button")].find(
-      (button) =>
-        button.getAttribute("aria-label") ===
-        "Stop build/tool for Build (PID 42)",
+      (button) => button.getAttribute("aria-label") === "Stop build/tool for Build (PID 42)",
     )!;
     rows = [{ ...other, cpuPercent: 180 }, { ...tool, cpuPercent: 10 }, agent];
     await act(async () => vi.advanceTimersByTimeAsync(3_000));

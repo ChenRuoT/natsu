@@ -13,8 +13,7 @@ export const workspace = {
   "workspace.surfaceTabs.stagedTooltip": "Staged changes",
   "workspace.surfaceTabs.workingTreeTooltip": "Working tree changes",
   "workspace.surfaceTabs.sessionChanges": "Session Changes",
-  "workspace.surfaceTabs.sessionChangesTooltip":
-    "Changes captured for this session only",
+  "workspace.surfaceTabs.sessionChangesTooltip": "Changes captured for this session only",
   "workspace.surfaceTabs.agentFallback": "Agent",
   "workspace.surfaceTabs.agentTooltip": "{name} — orchestration agent",
   "workspace.surfaceTabs.commitTooltip": "{sha} — {subject}",
@@ -24,10 +23,8 @@ export const workspace = {
   "workspace.surfaceTabs.terminalTooltip": "{name} — {cwd}",
   "workspace.surfaceTabs.problems.one": "{title} — {count} problem",
   "workspace.surfaceTabs.problems.other": "{title} — {count} problems",
-  "workspace.surfaceTabs.openDefaultFailed":
-    "Could not open the file in its default app: {error}",
-  "workspace.surfaceTabs.fileActionFailed":
-    "Could not complete the file action: {error}",
+  "workspace.surfaceTabs.openDefaultFailed": "Could not open the file in its default app: {error}",
+  "workspace.surfaceTabs.fileActionFailed": "Could not complete the file action: {error}",
   "workspace.surfaceTabs.dragReorder": "Drag to reorder pane",
   "workspace.surfaceTabs.unsavedChanges": "Unsaved changes",
   "workspace.surfaceTabs.closeTab": "Close {label}",
@@ -53,8 +50,7 @@ export const workspace = {
   "workspace.workspacePicker.identityTitle": "Workspace: {label}",
   "workspace.workspacePicker.identityAria": "Workspace {label}",
   "workspace.workspacePicker.newWorktree": "New worktree",
-  "workspace.workspacePicker.buttonTitleShortcut":
-    "Workspace: {label} ({shortcut})",
+  "workspace.workspacePicker.buttonTitleShortcut": "Workspace: {label} ({shortcut})",
   "workspace.workspacePicker.heading": "Workspace",
   "workspace.workspacePicker.existingWorktree": "Existing worktree…",
   "workspace.workspacePicker.worktreeSettingsTitle": "Open worktree settings",
@@ -83,16 +79,14 @@ export const workspace = {
   "quickComposer.composer.projectTitle": "Project (⌘P)",
   "quickComposer.composer.noProject": "No project",
   "quickComposer.composer.attachments": "Attachments",
-  "quickComposer.composer.promptPlaceholder":
-    "Start a {harness} session in {project}…",
+  "quickComposer.composer.promptPlaceholder": "Start a {harness} session in {project}…",
   "quickComposer.composer.openProjectFirst": "Open a project in Natsu first",
   "quickComposer.composer.promptLabel": "Prompt",
   "quickComposer.composer.attachmentsUnsupported":
     "Choose a provider that supports attachments, or remove the attached files.",
   "quickComposer.composer.addAttachment": "Add attachment",
   "quickComposer.composer.attachTitle": "Attach files or take a screenshot",
-  "quickComposer.composer.attachUnsupportedTitle":
-    "This provider does not support attachments",
+  "quickComposer.composer.attachUnsupportedTitle": "This provider does not support attachments",
   "quickComposer.composer.modelTitle": "Model (⌘.)",
   "quickComposer.composer.permissionsTitle": "Permissions",
   "quickComposer.composer.addingAttachment": "Adding attachment…",
@@ -113,19 +107,15 @@ export const workspace = {
   "quickComposer.workspaceControls.fromBase": "From {base}",
   "quickComposer.workspaceControls.noRepo": "No repo",
   "quickComposer.workspaceControls.loading": "Loading…",
-  "quickComposer.workspaceControls.createWorktreeFrom":
-    "Create worktree from {base}",
+  "quickComposer.workspaceControls.createWorktreeFrom": "Create worktree from {base}",
   "quickComposer.workspaceControls.chooseBranch": "Choose branch",
   "quickComposer.permissions.listLabel": "Permissions",
   "quickComposer.permissions.supervisedLabel": "Supervised",
-  "quickComposer.permissions.supervisedHint":
-    "Ask before commands and file changes.",
+  "quickComposer.permissions.supervisedHint": "Ask before commands and file changes.",
   "quickComposer.permissions.autoAcceptEditsLabel": "Auto-accept edits",
-  "quickComposer.permissions.autoAcceptEditsHint":
-    "Auto-approve edits, ask before other actions.",
+  "quickComposer.permissions.autoAcceptEditsHint": "Auto-approve edits, ask before other actions.",
   "quickComposer.permissions.autoLabel": "Auto",
-  "quickComposer.permissions.autoHint":
-    "An AI reviewer can approve or deny actions.",
+  "quickComposer.permissions.autoHint": "An AI reviewer can approve or deny actions.",
   "quickComposer.permissions.fullAccessLabel": "Full access",
   "quickComposer.permissions.fullAccessHint":
     "Allow commands, edits, and supported MCP confirmations in non-plan turns without prompts.",
@@ -137,8 +127,7 @@ export const workspace = {
   "quickComposer.modelSelector.modelsLabel": "Models",
   "quickComposer.modelSelector.removeFavoriteTitle": "Remove from favorites",
   "quickComposer.modelSelector.addFavoriteTitle": "Add to favorites",
-  "quickComposer.modelSelector.removeFavoriteLabel":
-    "Remove {name} from favorites",
+  "quickComposer.modelSelector.removeFavoriteLabel": "Remove {name} from favorites",
   "quickComposer.modelSelector.addFavoriteLabel": "Add {name} to favorites",
   "quickComposer.modelSelector.noMatching": "No matching models",
   "quickComposer.modelSelector.noFavorites": "No favorite models",
@@ -147,8 +136,7 @@ export const workspace = {
   "quickComposer.modelSelector.turnOffFast": "Turn off fast mode",
   "quickComposer.modelSelector.turnOnFast": "Turn on fast mode",
   "quickComposer.modelSelector.resetDefaults": "Reset to saved defaults",
-  "quickComposer.gitPopup.loadFailed":
-    "Couldn’t load branches for this project.",
+  "quickComposer.gitPopup.loadFailed": "Couldn’t load branches for this project.",
   "quickComposer.gitPopup.loading": "Loading branches…",
   "quickComposer.gitPopup.close": "Close",
   "quickComposer.attachments.couldNotAttach": "Could not attach {name}.",
@@ -158,8 +146,7 @@ export const workspace = {
   "notes.notesView.filter": "Filter notes",
   "notes.notesView.newNote": "New note",
   "notes.notesView.noMatching": "No matching notes",
-  "notes.notesView.empty":
-    "No notes yet. Save a turn from the transcript, or create one here.",
+  "notes.notesView.empty": "No notes yet. Save a turn from the transcript, or create one here.",
   "notes.notesView.resizeList": "Resize notes list",
   "notes.notesView.notesLabel": "Notes",
   "notes.notesView.selectNote": "Select a note",
@@ -186,10 +173,8 @@ export const workspace = {
   "notes.miniCard.note": "Note",
   "notes.miniCard.remove": "Remove",
   "notes.miniCard.removeNote": "Remove note {title}",
-  "notes.noteImages.unsupportedImage":
-    "Drop a PNG, JPG, GIF, WebP, or SVG image.",
-  "notes.noteImages.noneAdded":
-    "None of the dropped images could be added to the note.",
+  "notes.noteImages.unsupportedImage": "Drop a PNG, JPG, GIF, WebP, or SVG image.",
+  "notes.noteImages.noneAdded": "None of the dropped images could be added to the note.",
   "search.searchView.scopeAll": "All",
   "search.searchView.scopeConversations": "Conversations",
   "search.searchView.scopeFiles": "Files",
@@ -198,15 +183,12 @@ export const workspace = {
   "search.searchView.label": "Search",
   "search.searchView.placeholder": "Search everything...",
   "search.searchView.noResults": "No results",
-  "search.searchView.emptyHint":
-    "Find files, conversations, messages, and projects.",
+  "search.searchView.emptyHint": "Find files, conversations, messages, and projects.",
   "search.searchView.resultsLabel": "Search results",
   "terminal.gridGames.pacmanLabel": "pac-man",
-  "terminal.gridGames.pacmanPlayLabel":
-    "Pac-man. Arrow keys or WASD to move. Escape to release.",
+  "terminal.gridGames.pacmanPlayLabel": "Pac-man. Arrow keys or WASD to move. Escape to release.",
   "terminal.gridGames.snakeLabel": "snake",
-  "terminal.gridGames.snakePlayLabel":
-    "Snake. Arrow keys or WASD to move. Escape to release.",
+  "terminal.gridGames.snakePlayLabel": "Snake. Arrow keys or WASD to move. Escape to release.",
   "terminal.gridBackground.score": "score {score}",
   "terminal.gridBackground.gameOver": "game over",
   "terminal.gridBackground.release": "release",
@@ -216,8 +198,7 @@ export const workspace = {
   "terminal.gridBackground.modeHard": "hard",
   "terminal.close.runningOne":
     '"{process}" is still running in {label}. Close this terminal anyway?',
-  "terminal.close.runningMany":
-    "These terminals are still running:\n{lines}\n\nClose them anyway?",
+  "terminal.close.runningMany": "These terminals are still running:\n{lines}\n\nClose them anyway?",
   "terminal.dock.sideBottom": "Dock Bottom",
   "terminal.dock.sideTop": "Dock Top",
   "terminal.dock.sideLeft": "Dock Left",

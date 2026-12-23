@@ -43,9 +43,7 @@ describe("buildUnifiedFile", () => {
   });
 
   it("folds unmodified runs outside the context window", () => {
-    const original = Array.from({ length: 20 }, (_, i) => `line-${i + 1}`).join(
-      "\n",
-    );
+    const original = Array.from({ length: 20 }, (_, i) => `line-${i + 1}`).join("\n");
     const current = original.replace("line-10", "LINE-10");
     const diff = buildUnifiedFile(original, current, 3);
     const folds = diff.blocks.filter((block) => block.kind === "fold");
@@ -84,14 +82,7 @@ describe("foldUnifiedLines", () => {
     const hunk = blocks[1];
     expect(hunk.kind).toBe("hunk");
     if (hunk.kind !== "hunk") return;
-    expect(hunk.lines.map((line) => line.text)).toEqual([
-      "c7",
-      "c8",
-      "old",
-      "new",
-      "c10",
-      "c11",
-    ]);
+    expect(hunk.lines.map((line) => line.text)).toEqual(["c7", "c8", "old", "new", "c10", "c11"]);
   });
 
   it("keeps every line visible when context is unlimited", () => {

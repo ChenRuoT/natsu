@@ -75,9 +75,7 @@ afterEach(async () => {
 });
 
 function button(label: string): HTMLButtonElement {
-  const result = [
-    ...document.querySelectorAll<HTMLButtonElement>("button"),
-  ].find(
+  const result = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (item) => (item.getAttribute("aria-label") ?? item.textContent) === label,
   );
   expect(result, label).toBeDefined();
@@ -122,16 +120,12 @@ describe("UsageFooter account per project", () => {
     });
     await openAccountPicker();
     await act(async () => button("Work").click());
-    expect(selectedProviderAccountId("claude", PROJECT_A)).toBe(
-      WORK_ACCOUNT_ID,
-    );
+    expect(selectedProviderAccountId("claude", PROJECT_A)).toBe(WORK_ACCOUNT_ID);
     expect(session.providerAccountId).toBe(WORK_ACCOUNT_ID);
 
     // The user opens project B. App reuses the blank session (onCwdChange).
     session = retargetSessionToProject(session, PROJECT_B);
-    expect(selectedProviderAccountId("claude", PROJECT_B)).toBe(
-      DEFAULT_PROVIDER_ACCOUNT_ID,
-    );
+    expect(selectedProviderAccountId("claude", PROJECT_B)).toBe(DEFAULT_PROVIDER_ACCOUNT_ID);
 
     await renderFooter(session);
     await openAccountPicker();

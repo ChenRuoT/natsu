@@ -18,17 +18,11 @@ import {
   pickAttachments,
   revokeAttachment,
 } from "../../sessions/model/attachments";
-import {
-  getComposerDraft,
-  setComposerDraft,
-} from "../../sessions/model/draftCache";
+import { getComposerDraft, setComposerDraft } from "../../sessions/model/draftCache";
 import { useFileDrop } from "../../sessions/hooks/useFileDrop";
 import { resizeComposer } from "../../sessions/model/composerResize";
 import { useComposerAutocorrect } from "../../settings/model/displayPrefs";
-import {
-  consumeQuoteRequest,
-  type QuoteRequest,
-} from "../../sessions/model/quoteDraft";
+import { consumeQuoteRequest, type QuoteRequest } from "../../sessions/model/quoteDraft";
 import { t as tNow, useT } from "../../../shared/i18n/i18n";
 
 // Loaded on first open, with its emoji data, so neither weighs on startup.
@@ -58,10 +52,7 @@ type Props = {
   onQuoteRequestConsumed?: (id: number) => void;
   onDraftChange?: (text: string) => void;
   /** Returns false when the message wasn't taken, so the draft stays. */
-  onSubmit: (
-    text: string,
-    attachments: Attachment[],
-  ) => boolean | void | Promise<boolean | void>;
+  onSubmit: (text: string, attachments: Attachment[]) => boolean | void | Promise<boolean | void>;
   onFocus?: () => void;
   /**
    * Sits under the input on the right, like the model and its effort, with
@@ -179,10 +170,7 @@ export function MonoComposer({
   };
   const insertEmoji = (emoji: string) => {
     const current = textRef.current;
-    const [start, end] = emojiSelection.current ?? [
-      current.length,
-      current.length,
-    ];
+    const [start, end] = emojiSelection.current ?? [current.length, current.length];
     update(current.slice(0, start) + emoji + current.slice(end));
     setEmojiOpen(false);
     const caret = start + emoji.length;
@@ -191,12 +179,9 @@ export function MonoComposer({
       field.current?.setSelectionRange(caret, caret);
     });
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useLayoutEffect(() => {
-    const next = consumeQuoteRequest(
-      textRef.current,
-      consumedQuote.current,
-      quoteRequest,
-    );
+    const next = consumeQuoteRequest(textRef.current, consumedQuote.current, quoteRequest);
     consumedQuote.current = next.consumedId;
     if (next.changed) {
       update(next.draft);
@@ -217,40 +202,35 @@ export function MonoComposer({
     attachmentsRef.current = next;
     setAttachments(next);
   };
-  const readAttachments = useCallback(
-    (read: () => Promise<Attachment[]>, dropped = false) => {
-      if (submittingRef.current) return;
-      const generation = readGeneration.current;
-      pendingReadsRef.current++;
-      setPendingReads(pendingReadsRef.current);
-      setDropError(null);
-      Promise.resolve()
-        .then(read)
-        .then((incoming) => {
-          if (generation !== readGeneration.current) {
-            incoming.forEach(revokeAttachment);
-            return;
-          }
-          if (incoming.length === 0) {
-            if (dropped) setDropError(tNow("mono.composer.nothingToAttach"));
-            return;
-          }
-          add(incoming);
-        })
-        .catch((reason: unknown) => {
-          if (generation === readGeneration.current)
-            setDropError(
-              reason instanceof Error ? reason.message : String(reason),
-            );
-        })
-        .finally(() => {
-          pendingReadsRef.current--;
-          if (generation === readGeneration.current)
-            setPendingReads(pendingReadsRef.current);
-        });
-    },
-    [],
-  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
+  const readAttachments = useCallback((read: () => Promise<Attachment[]>, dropped = false) => {
+    if (submittingRef.current) return;
+    const generation = readGeneration.current;
+    pendingReadsRef.current++;
+    setPendingReads(pendingReadsRef.current);
+    setDropError(null);
+    Promise.resolve()
+      .then(read)
+      .then((incoming) => {
+        if (generation !== readGeneration.current) {
+          incoming.forEach(revokeAttachment);
+          return;
+        }
+        if (incoming.length === 0) {
+          if (dropped) setDropError(tNow("mono.composer.nothingToAttach"));
+          return;
+        }
+        add(incoming);
+      })
+      .catch((reason: unknown) => {
+        if (generation === readGeneration.current)
+          setDropError(reason instanceof Error ? reason.message : String(reason));
+      })
+      .finally(() => {
+        pendingReadsRef.current--;
+        if (generation === readGeneration.current) setPendingReads(pendingReadsRef.current);
+      });
+  }, []);
   const readDropped = useCallback(
     (read: () => Promise<Attachment[]>) => {
       readAttachments(read, true);
@@ -265,8 +245,7 @@ export function MonoComposer({
     onError: setDropError,
   });
   const send = () => {
-    if (!enabled || submittingRef.current || pendingReadsRef.current > 0)
-      return;
+    if (!enabled || submittingRef.current || pendingReadsRef.current > 0) return;
     const message = textRef.current.trim();
     const draft = textRef.current;
     const files = attachmentsRef.current;
@@ -275,8 +254,7 @@ export function MonoComposer({
     const clear = (accepted: boolean | void) => {
       if (accepted === false) return;
       if (generation !== readGeneration.current) {
-        if (getComposerDraft(sessionId) === draft)
-          setComposerDraft(sessionId, "");
+        if (getComposerDraft(sessionId) === draft) setComposerDraft(sessionId, "");
         return;
       }
       update("");
@@ -292,9 +270,7 @@ export function MonoComposer({
         .then(clear)
         .catch((reason: unknown) => {
           if (generation === readGeneration.current)
-            setDropError(
-              reason instanceof Error ? reason.message : String(reason),
-            );
+            setDropError(reason instanceof Error ? reason.message : String(reason));
         })
         .finally(() => {
           submittingRef.current = false;
@@ -315,10 +291,7 @@ export function MonoComposer({
       onClick={() => readAttachments(pickAttachments)}
       className={className}
     >
-      <Plus
-        className={tool ? "size-4.25" : "size-3.5"}
-        strokeWidth={tool ? 1.5 : 1.75}
-      />
+      <Plus className={tool ? "size-4.25" : "size-3.5"} strokeWidth={tool ? 1.5 : 1.75} />
     </button>
   );
   const input = (className: string) => (
@@ -334,11 +307,7 @@ export function MonoComposer({
       onFocus={onFocus}
       onChange={(event) => update(event.target.value)}
       onKeyDown={(event) => {
-        if (
-          event.key !== "Enter" ||
-          event.shiftKey ||
-          isImeComposition(event.nativeEvent)
-        ) {
+        if (event.key !== "Enter" || event.shiftKey || isImeComposition(event.nativeEvent)) {
           return;
         }
         event.preventDefault();
@@ -357,11 +326,7 @@ export function MonoComposer({
     <button
       type="submit"
       aria-label={t("mono.composer.send")}
-      title={
-        pendingReads
-          ? t("mono.composer.readingAttachments")
-          : t("mono.composer.send")
-      }
+      title={pendingReads ? t("mono.composer.readingAttachments") : t("mono.composer.send")}
       disabled={!ready}
       className={`primary-action grid size-6.5 place-items-center rounded-md transition-[background-color,color,transform] duration-150 active:scale-90 disabled:cursor-default ${className}`}
     >
@@ -400,9 +365,7 @@ export function MonoComposer({
                 onRemove={() => {
                   if (submittingRef.current) return;
                   revokeAttachment(file);
-                  const next = attachmentsRef.current.filter(
-                    (item) => item.id !== file.id,
-                  );
+                  const next = attachmentsRef.current.filter((item) => item.id !== file.id);
                   attachmentsRef.current = next;
                   setAttachments(next);
                 }}
@@ -431,12 +394,8 @@ export function MonoComposer({
             {attachButton(
               `col-start-1 grid size-6.5 place-items-center rounded-md bg-content/8 text-content/55 hover:bg-content/12 hover:text-content ${stacked ? "row-start-2" : "row-start-1"}`,
             )}
-            {input(
-              `row-start-1 ${stacked ? "col-span-3 col-start-1 px-1.5" : "col-start-2"}`,
-            )}
-            {sendButton(
-              `col-start-3 ${stacked ? "row-start-2" : "row-start-1"}`,
-            )}
+            {input(`row-start-1 ${stacked ? "col-span-3 col-start-1 px-1.5" : "col-start-2"}`)}
+            {sendButton(`col-start-3 ${stacked ? "row-start-2" : "row-start-1"}`)}
           </div>
         ) : (
           // Even padding centers send beside one line, and keeps it at the
@@ -478,9 +437,7 @@ export function MonoComposer({
             </Suspense>
           ) : null}
           {tools}
-          <div className="ml-auto flex min-w-0 items-center gap-1">
-            {controls}
-          </div>
+          <div className="ml-auto flex min-w-0 items-center gap-1">{controls}</div>
         </div>
       )}
     </form>

@@ -21,26 +21,21 @@ describe("file attachment preparation", () => {
     ["report.pdf", "application/pdf"],
     ["transcript.md", "text/markdown"],
     ["server.log", "text/plain"],
-  ])(
-    "persists a pasted %s before handing it to the harness",
-    async (name, mimeType) => {
-      const path = `/tmp/natsu-attachments/${name}`;
-      invoke.mockResolvedValue(path);
-      const files = await attachmentsFromFiles([
-        new File(["contents"], name, { type: mimeType }),
-      ]);
-      expect(invoke).toHaveBeenCalledWith("write_attachment", {
-        name,
-        data: "Y29udGVudHM=",
-      });
-      expect(files).toHaveLength(1);
-      expect(files[0]).toMatchObject({ name, mimeType, kind: "file", path });
-      expect(files[0].data).toBeUndefined();
-      expect(await prepareAttachments(files)).toEqual(files);
-      expect(persistableAttachment(files[0]).path).toBe(path);
-      expect(invoke).toHaveBeenCalledTimes(1);
-    },
-  );
+  ])("persists a pasted %s before handing it to the harness", async (name, mimeType) => {
+    const path = `/tmp/natsu-attachments/${name}`;
+    invoke.mockResolvedValue(path);
+    const files = await attachmentsFromFiles([new File(["contents"], name, { type: mimeType })]);
+    expect(invoke).toHaveBeenCalledWith("write_attachment", {
+      name,
+      data: "Y29udGVudHM=",
+    });
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatchObject({ name, mimeType, kind: "file", path });
+    expect(files[0].data).toBeUndefined();
+    expect(await prepareAttachments(files)).toEqual(files);
+    expect(persistableAttachment(files[0]).path).toBe(path);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
 
   it("keeps large disk documents as paths without reading them into the prompt", async () => {
     invoke.mockResolvedValue([
@@ -51,9 +46,7 @@ describe("file attachment preparation", () => {
         isDir: false,
       },
     ]);
-    const files = await prepareAttachments(
-      await attachmentsFromPaths(["/tmp/large.md"]),
-    );
+    const files = await prepareAttachments(await attachmentsFromPaths(["/tmp/large.md"]));
     expect(files[0]).toMatchObject({
       path: "/tmp/large.md",
       mimeType: "text/markdown",
@@ -75,9 +68,7 @@ describe("file attachment preparation", () => {
         ];
       throw new Error("read failed");
     });
-    const files = await prepareAttachments(
-      await attachmentsFromPaths(["/tmp/image.png"]),
-    );
+    const files = await prepareAttachments(await attachmentsFromPaths(["/tmp/image.png"]));
     expect(files[0]).toMatchObject({
       path: "/tmp/image.png",
       mimeType: "image/png",

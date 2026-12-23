@@ -76,9 +76,7 @@ export function PairPhoneDialog({
         </h3>
         <p className="mt-1.5 text-center text-[12px] leading-relaxed text-content/50">
           {richText(t("settings.mobile.pairDialog.instructions"), {
-            action: (chunk) => (
-              <span className="font-medium text-content/80">{chunk}</span>
-            ),
+            action: (chunk) => <span className="font-medium text-content/80">{chunk}</span>,
           })}
         </p>
 
@@ -94,6 +92,7 @@ export function PairPhoneDialog({
             {expired && (
               <div className="absolute inset-0 flex items-center justify-center">
                 <button
+                  type="button"
                   className="rounded-lg bg-black px-3 py-2 text-[13px] font-medium text-white disabled:opacity-40"
                   disabled={busy}
                   onClick={onNewCode}
@@ -112,6 +111,7 @@ export function PairPhoneDialog({
                 : t("settings.mobile.pairDialog.expiresIn", { time: clock })}
             </span>
             <button
+              type="button"
               className={iconButton}
               disabled={expired}
               aria-label={t("settings.mobile.pairDialog.copyLink")}
@@ -125,6 +125,7 @@ export function PairPhoneDialog({
               )}
             </button>
             <button
+              type="button"
               className={iconButton}
               disabled={busy}
               aria-label={t("settings.mobile.pairDialog.makeNewCode")}

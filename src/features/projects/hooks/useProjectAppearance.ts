@@ -19,9 +19,6 @@ function loadAppearance() {
 /** Projects' names, colors and mascots as picked in the project menu. */
 export function useProjectAppearance() {
   const [appearance, setAppearance] = useState(loadAppearance);
-  useEffect(
-    () => subscribeProjectPathsChanged(() => setAppearance(loadAppearance())),
-    [],
-  );
+  useEffect(() => subscribeProjectPathsChanged(() => setAppearance(loadAppearance())), []);
   return appearance;
 }

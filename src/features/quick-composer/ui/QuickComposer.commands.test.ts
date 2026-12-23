@@ -49,10 +49,10 @@ function commands() {
 
 function input(text: string, cursor = text.length) {
   act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!.call(prompt, text);
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      prompt,
+      text,
+    );
     prompt.setSelectionRange(cursor, cursor);
     prompt.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -86,9 +86,7 @@ beforeEach(async () => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () =>
-    root.render(createElement(QuickComposer, { onShown: () => {} })),
-  );
+  await act(async () => root.render(createElement(QuickComposer, { onShown: () => {} })));
   prompt = container.querySelector("textarea")!;
 });
 
@@ -107,17 +105,12 @@ it.each(["Enter", "Tab"])(
     input("/op");
     await key("ArrowDown");
     await key("ArrowUp");
-    expect(
-      commands()?.querySelector('[aria-selected="true"]')?.textContent,
-    ).toContain("Operator");
+    expect(commands()?.querySelector('[aria-selected="true"]')?.textContent).toContain("Operator");
     await key(completionKey);
     expect(prompt.value).toBe("/operator ");
     expect(prompt.selectionStart).toBe(prompt.value.length);
     expect(commands()).toBeNull();
-    expect(invoke).not.toHaveBeenCalledWith(
-      "quick_composer_submit",
-      expect.anything(),
-    );
+    expect(invoke).not.toHaveBeenCalledWith("quick_composer_submit", expect.anything());
 
     input("/operator list my notes");
     await key("Enter");
@@ -133,9 +126,7 @@ it.each(["Enter", "Tab"])(
 
 it("completes a command by mouse while preserving the rest of the prompt and caret", async () => {
   input("  /op list my notes", 5);
-  await act(async () =>
-    commands()!.querySelector<HTMLButtonElement>('[role="option"]')!.click(),
-  );
+  await act(async () => commands()!.querySelector<HTMLButtonElement>('[role="option"]')!.click());
   expect(prompt.value).toBe("  /operator list my notes");
   expect(prompt.selectionStart).toBe("  /operator ".length);
   expect(prompt.selectionEnd).toBe(prompt.selectionStart);
@@ -154,12 +145,7 @@ it("closes command suggestions with Escape before dismissing the composer", asyn
 });
 
 it("does not suggest Operator inside normal text or paths and filters unknown commands", () => {
-  for (const text of [
-    "Explain /op",
-    "/tmp/project",
-    "https://example.com",
-    "> /op",
-  ]) {
+  for (const text of ["Explain /op", "/tmp/project", "https://example.com", "> /op"]) {
     input(text);
     expect(commands()).toBeNull();
   }
@@ -191,10 +177,7 @@ it("does not consume command selection keys during IME composition", async () =>
   await key("Enter", { isComposing: true });
   expect(prompt.value).toBe("/op");
   expect(commands()).not.toBeNull();
-  expect(invoke).not.toHaveBeenCalledWith(
-    "quick_composer_submit",
-    expect.anything(),
-  );
+  expect(invoke).not.toHaveBeenCalledWith("quick_composer_submit", expect.anything());
 });
 
 function modePill() {
@@ -204,8 +187,7 @@ function modePill() {
 it("lists every mode command and launches each in its mode", async () => {
   input("/");
   const listed = commands()!.textContent;
-  for (const name of ["Plan", "Operator", "Orchestrator", "Draft"])
-    expect(listed).toContain(name);
+  for (const name of ["Plan", "Operator", "Orchestrator", "Draft"]) expect(listed).toContain(name);
 
   input("/orch");
   await key("Enter");

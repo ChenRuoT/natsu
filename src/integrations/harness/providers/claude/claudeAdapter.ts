@@ -17,11 +17,7 @@ import {
   generateClaudePrContent,
 } from "./claudeGit";
 import { generateClaudeSessionTitle } from "./claudeTitle";
-import {
-  runClaudeTextPrompt,
-  stopClaudeTextPrompt,
-  warmupClaudeText,
-} from "./claudeText";
+import { runClaudeTextPrompt, stopClaudeTextPrompt, warmupClaudeText } from "./claudeText";
 import { registerHarness, type HarnessAdapter } from "../../core/registry";
 
 export const claudeAdapter: HarnessAdapter = {

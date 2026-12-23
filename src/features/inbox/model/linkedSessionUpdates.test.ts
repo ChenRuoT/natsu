@@ -2,10 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LinkedWorkItem } from "../../sessions/model/session";
 import type { GithubWorkItem } from "./githubTasks";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
-import {
-  linkedSessionUpdateIds,
-  linkedWorkItemUpdateKey,
-} from "./linkedSessionUpdates";
+import { linkedSessionUpdateIds, linkedWorkItemUpdateKey } from "./linkedSessionUpdates";
 
 const linked: LinkedWorkItem = {
   kind: "pr",
@@ -48,16 +45,12 @@ function session(
 describe("linked session updates", () => {
   it("marks a session when its linked item changed after the local session", () => {
     const snapshots = new Map([[linkedWorkItemUpdateKey(linked), remote(200)]]);
-    expect([
-      ...linkedSessionUpdateIds([session("old", 100)], snapshots),
-    ]).toEqual(["old"]);
+    expect([...linkedSessionUpdateIds([session("old", 100)], snapshots)]).toEqual(["old"]);
   });
 
   it("clears naturally once the session advances past the remote update", () => {
     const snapshots = new Map([[linkedWorkItemUpdateKey(linked), remote(200)]]);
-    expect(
-      linkedSessionUpdateIds([session("continued", 201)], snapshots).size,
-    ).toBe(0);
+    expect(linkedSessionUpdateIds([session("continued", 201)], snapshots).size).toBe(0);
   });
 
   it("tracks related sessions independently and ignores archived sessions", () => {
@@ -76,13 +69,9 @@ describe("linked session updates", () => {
 
   it("uses the acknowledged snapshot as the next activity baseline", () => {
     const snapshots = new Map([[linkedWorkItemUpdateKey(linked), remote(200)]]);
-    expect(
-      linkedSessionUpdateIds([session("read", 100)], snapshots, () => 200).size,
-    ).toBe(0);
-    expect(
-      linkedSessionUpdateIds([session("newer", 100)], snapshots, () => 150).has(
-        "newer",
-      ),
-    ).toBe(true);
+    expect(linkedSessionUpdateIds([session("read", 100)], snapshots, () => 200).size).toBe(0);
+    expect(linkedSessionUpdateIds([session("newer", 100)], snapshots, () => 150).has("newer")).toBe(
+      true,
+    );
   });
 });

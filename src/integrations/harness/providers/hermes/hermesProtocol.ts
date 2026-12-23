@@ -1,4 +1,7 @@
-import { promptBlocks, type PromptContentBlock } from "../../../../features/sessions/model/attachments";
+import {
+  promptBlocks,
+  type PromptContentBlock,
+} from "../../../../features/sessions/model/attachments";
 import type { AgentModel } from "../../../../features/sessions/model/models";
 import type { Attachment, RuntimeMode } from "../../../../features/sessions/model/session";
 import { upstreamProviderName } from "../../core/providerNames";
@@ -83,20 +86,13 @@ export function hermesCurrentModelId(result: unknown): string | undefined {
  * are dispatched. The JSON handle is wrapped in the tool call's text content,
  * so recover it before the shared ACP parser caps the detail for display.
  */
-export function hermesBackgroundDispatch(
-  params: unknown,
-): HermesBackgroundDispatch | null {
+export function hermesBackgroundDispatch(params: unknown): HermesBackgroundDispatch | null {
   const envelope = asRecord(params);
   const update = asRecord(envelope?.update) ?? envelope;
   if (!update) return null;
-  const tool =
-    asRecord(update.toolCall) ?? asRecord(update.tool_call) ?? update;
+  const tool = asRecord(update.toolCall) ?? asRecord(update.tool_call) ?? update;
   const callId = String(
-    tool.toolCallId ??
-      tool.tool_call_id ??
-      update.toolCallId ??
-      update.tool_call_id ??
-      "",
+    tool.toolCallId ?? tool.tool_call_id ?? update.toolCallId ?? update.tool_call_id ?? "",
   ).trim();
   if (!callId) return null;
 
@@ -112,15 +108,11 @@ export function hermesBackgroundDispatch(
   for (const candidate of candidates) {
     const dispatch = dispatchRecord(candidate);
     if (!dispatch) continue;
-    const delegationId = String(
-      dispatch.delegation_id ?? dispatch.delegationId ?? callId,
-    ).trim();
-    const rawTranscripts =
-      dispatch.live_transcripts ?? dispatch.liveTranscripts;
+    const delegationId = String(dispatch.delegation_id ?? dispatch.delegationId ?? callId).trim();
+    const rawTranscripts = dispatch.live_transcripts ?? dispatch.liveTranscripts;
     const transcripts = Array.isArray(rawTranscripts)
       ? rawTranscripts.filter(
-          (value): value is string =>
-            typeof value === "string" && value.trim().length > 0,
+          (value): value is string => typeof value === "string" && value.trim().length > 0,
         )
       : [];
     if (!delegationId || transcripts.length === 0) continue;
@@ -180,16 +172,12 @@ function hermesModelProvider(
 ): AgentModel["provider"] {
   const parts = nativeId.split(":");
   if (parts.length < 2) return undefined;
-  const id = parts[0] === "custom" && parts.length > 2
-    ? `${parts[0]}:${parts[1]}`
-    : parts[0];
+  const id = parts[0] === "custom" && parts.length > 2 ? `${parts[0]}:${parts[1]}` : parts[0];
   const described =
     typeof description === "string"
       ? /^Provider:\s*([^•]+)/.exec(description)?.[1]?.trim()
       : undefined;
-  const prefixed = name.includes(" · ")
-    ? name.slice(0, name.indexOf(" · ")).trim()
-    : undefined;
+  const prefixed = name.includes(" · ") ? name.slice(0, name.indexOf(" · ")).trim() : undefined;
   return {
     id,
     name: described || prefixed || upstreamProviderName(id.replace(/^custom:/, "")),
@@ -203,12 +191,8 @@ function stripProviderPrefix(name: string, provider: string): string {
 }
 
 function displayName(nativeId: string): string {
-  const slug = nativeId.includes(":")
-    ? nativeId.slice(nativeId.lastIndexOf(":") + 1)
-    : nativeId;
-  return slug
-    .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+  const slug = nativeId.includes(":") ? nativeId.slice(nativeId.lastIndexOf(":") + 1) : nativeId;
+  return slug.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
 function collectContent(value: unknown, output: unknown[]): void {

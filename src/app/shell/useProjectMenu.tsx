@@ -57,10 +57,7 @@ import {
 import { useTabGroupLogos } from "../../features/projects/hooks/useTabGroupLogos";
 import { ProjectBackgroundDialog } from "../../features/projects/ui/ProjectBackgroundDialog";
 import { RemoveProjectDialog } from "../../features/projects/ui/RemoveProjectDialog";
-import {
-  TabGroupMenu,
-  type TabGroupMenuExtraItem,
-} from "../../features/workspace/ui/TabGroupMenu";
+import { TabGroupMenu, type TabGroupMenuExtraItem } from "../../features/workspace/ui/TabGroupMenu";
 import {
   knownNotificationProject,
   type NotificationProject,
@@ -76,12 +73,7 @@ import { useProjectNotificationPreferences } from "../../features/notifications/
 import { useNotificationProjects } from "../../features/notifications/hooks/useNotificationProjects";
 import { updateNotificationPreferences } from "../../features/notifications/model/notificationPreferences";
 import type { ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
-import {
-  t as tNow,
-  useT,
-  type MessageKey,
-  type TFunction,
-} from "../../shared/i18n/i18n";
+import { t as tNow, useT, type MessageKey, type TFunction } from "../../shared/i18n/i18n";
 
 const REVEAL_LABEL_KEY: MessageKey = IS_MAC
   ? "shell.projectMenu.revealMac"
@@ -242,9 +234,7 @@ export function useProjectMenu({
   const [projectMenu, setProjectMenu] = useState<
     (Point & { path: string; projectKey: string }) | null
   >(null);
-  const [groupMenu, setGroupMenu] = useState<(Point & { id: string }) | null>(
-    null,
-  );
+  const [groupMenu, setGroupMenu] = useState<(Point & { id: string }) | null>(null);
   const [notificationMenu, setNotificationMenu] = useState<
     (Point & { path: string; project: NotificationProject }) | null
   >(null);
@@ -257,31 +247,21 @@ export function useProjectMenu({
     name: string;
   } | null>(null);
   const [menuError, setMenuError] = useState<string | null>(null);
-  const [externalEditors, setExternalEditors] = useState<
-    ExternalEditor[] | null
-  >(null);
+  const [externalEditors, setExternalEditors] = useState<ExternalEditor[] | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   // The menus render straight from storage; re-render when it changes.
   const [, setStorageRevision] = useState(0);
   useEffect(
-    () =>
-      subscribeProjectPathsChanged(() =>
-        setStorageRevision((revision) => revision + 1),
-      ),
+    () => subscribeProjectPathsChanged(() => setStorageRevision((revision) => revision + 1)),
     [],
   );
   const groupLogos = useTabGroupLogos();
   const notificationPreferences = useProjectNotificationPreferences();
   const menuPath = projectMenu?.path;
   useNotificationProjects(menuPath ? [menuPath] : []);
-  const readyNotificationProject = menuPath
-    ? knownNotificationProject(menuPath)
-    : undefined;
+  const readyNotificationProject = menuPath ? knownNotificationProject(menuPath) : undefined;
   const menuMuteStatus = readyNotificationProject
-    ? notificationMuteStatus(
-        notificationPreferences[readyNotificationProject.id],
-        t,
-      )
+    ? notificationMuteStatus(notificationPreferences[readyNotificationProject.id], t)
     : null;
 
   useEffect(() => {
@@ -292,8 +272,7 @@ export function useProjectMenu({
     let active = true;
     void listExternalEditors()
       .then((installed) => {
-        if (active)
-          setExternalEditors(Array.isArray(installed) ? installed : []);
+        if (active) setExternalEditors(Array.isArray(installed) ? installed : []);
       })
       .catch(() => {
         if (active) setExternalEditors([]);
@@ -305,10 +284,7 @@ export function useProjectMenu({
 
   const captureTrigger = (element?: HTMLElement | null) => {
     trigger.current =
-      element ??
-      (document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null);
+      element ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   };
 
   const restoreFocus = () => trigger.current?.focus();
@@ -318,12 +294,7 @@ export function useProjectMenu({
     restoreFocus();
   };
 
-  const open = (
-    path: string,
-    x: number,
-    y: number,
-    triggerElement?: HTMLElement | null,
-  ) => {
+  const open = (path: string, x: number, y: number, triggerElement?: HTMLElement | null) => {
     captureTrigger(triggerElement);
     onOpen?.();
     setGroupMenu(null);
@@ -377,14 +348,10 @@ export function useProjectMenu({
         ...projectMenu,
         project: readyNotificationProject,
       });
-    } else if (
-      action.startsWith("mute:") ||
-      action === "notifications-resume"
-    ) {
+    } else if (action.startsWith("mute:") || action === "notifications-resume") {
       if (!readyNotificationProject) return false;
       const mutedUntil = notificationMuteDeadline(action);
-      if (action !== "notifications-resume" && mutedUntil === undefined)
-        return false;
+      if (action !== "notifications-resume" && mutedUntil === undefined) return false;
       try {
         updateNotificationPreferences([readyNotificationProject.id], {
           mutedUntil,
@@ -395,8 +362,7 @@ export function useProjectMenu({
       }
     } else if (action.startsWith("external-editor:")) {
       const editorId = action.slice("external-editor:".length);
-      if (!externalEditors?.some((editor) => editor.id === editorId))
-        return false;
+      if (!externalEditors?.some((editor) => editor.id === editorId)) return false;
       void openInExternalEditor(editorId, path)
         .then(() => {
           setProjectMenu(null);
@@ -436,11 +402,7 @@ export function useProjectMenu({
         x={projectMenu.x}
         y={projectMenu.y}
         groupId={key}
-        label={resolveTabGroupLabel(
-          key,
-          groupLabels,
-          basename(projectMenu.path),
-        )}
+        label={resolveTabGroupLabel(key, groupLabels, basename(projectMenu.path))}
         colorIndex={resolveTabGroupColorIndex(key, colors, customColors)}
         customColor={resolveTabGroupCustomColor(key, customColors)}
         currentColor={resolveTabGroupColor(
@@ -476,18 +438,13 @@ export function useProjectMenu({
         }
         extraItems={projectMenuExtraItems(
           t,
-          loadPinnedProjects().some((pinned) =>
-            sameProjectPath(pinned, projectMenu.path),
-          ),
+          loadPinnedProjects().some((pinned) => sameProjectPath(pinned, projectMenu.path)),
           Boolean(onRemoveProject),
           Boolean(onOpenNotificationSettings),
           Boolean(readyNotificationProject),
           externalEditors,
           loadProjectGroups(),
-          projectGroupIdForPath(
-            projectMenu.path,
-            loadProjectGroupAssignments(),
-          ),
+          projectGroupIdForPath(projectMenu.path, loadProjectGroupAssignments()),
           railOptions,
         )}
         footer={
@@ -562,9 +519,7 @@ export function useProjectMenu({
           },
         ]}
         onExtraPick={(action) =>
-          action === "delete-project-group"
-            ? deleteProjectGroup(group.id)
-            : undefined
+          action === "delete-project-group" ? deleteProjectGroup(group.id) : undefined
         }
       />
     );

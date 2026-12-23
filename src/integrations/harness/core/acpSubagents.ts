@@ -1,11 +1,6 @@
 import type { HarnessEvent } from "./types";
 import { isFailedStatus } from "../../../features/sessions/model/transcriptActivity";
-import {
-  agentToolTitle,
-  isAgentTool,
-  isAgentToolName,
-  mergeToolPreview,
-} from "./preview";
+import { agentToolTitle, isAgentTool, isAgentToolName, mergeToolPreview } from "./preview";
 
 type Step = Extract<HarnessEvent, { type: "agent.step" }>;
 
@@ -14,10 +9,7 @@ export class AcpSubagents {
   private tools = new Set<string>();
   private owners = new Map<string, string>();
   private pending = new Map<string, Step[]>();
-  private prose = new Map<
-    string,
-    { id: number; kind: "message" | "reasoning"; text: string }
-  >();
+  private prose = new Map<string, { id: number; kind: "message" | "reasoning"; text: string }>();
   private sequence = 0;
 
   isChild(params: unknown): boolean {
@@ -28,8 +20,7 @@ export class AcpSubagents {
     const parent = this.parent(params);
     if (!parent) {
       return events.flatMap<HarnessEvent>((event) => {
-        if (event.type !== "tool.started" && event.type !== "tool.updated")
-          return [event];
+        if (event.type !== "tool.started" && event.type !== "tool.updated") return [event];
         this.tools.add(event.callId);
         const backlog = this.pending.get(event.callId) ?? [];
         this.pending.delete(event.callId);
@@ -52,28 +43,19 @@ export class AcpSubagents {
           // Detail is what a red row opens, so only a call that failed carries
           // one. A settled result is already in the preview, and storing every
           // child's output would weigh the saved session down for nothing.
-          ...(event.type === "tool.updated" && isFailedStatus(event.status) &&
-          event.detail
+          ...(event.type === "tool.updated" && isFailedStatus(event.status) && event.detail
             ? { detail: event.detail }
             : {}),
           preview: event.preview,
         });
-      } else if (
-        event.type === "message.delta" ||
-        event.type === "reasoning.delta"
-      ) {
+      } else if (event.type === "message.delta" || event.type === "reasoning.delta") {
         const kind = event.type === "message.delta" ? "message" : "reasoning";
         let prose = this.prose.get(parent);
-        if (!prose || prose.kind !== kind)
-          prose = { id: ++this.sequence, kind, text: "" };
+        if (!prose || prose.kind !== kind) prose = { id: ++this.sequence, kind, text: "" };
         const update = record(record(params)?.update) ?? record(params);
-        const type =
-          update?.sessionUpdate ?? update?.session_update ?? update?.type;
+        const type = update?.sessionUpdate ?? update?.session_update ?? update?.type;
         const snapshot = type === "agent_message" || type === "agent_thought";
-        prose.text = (snapshot ? event.text : prose.text + event.text).slice(
-          0,
-          2_000,
-        );
+        prose.text = (snapshot ? event.text : prose.text + event.text).slice(0, 2_000);
         this.prose.set(parent, prose);
         output.push({
           type: "agent.step",
@@ -102,8 +84,7 @@ export class AcpSubagents {
         };
     }
     this.pending.set(parent, backlog.slice(-64));
-    if (this.pending.size > 32)
-      this.pending.delete(this.pending.keys().next().value!);
+    if (this.pending.size > 32) this.pending.delete(this.pending.keys().next().value!);
     return [];
   }
 
@@ -113,10 +94,7 @@ export class AcpSubagents {
     const tool = record(update?.toolCall) ?? record(update?.tool_call);
     const sources = [tool, update, envelope];
     const id = text(
-      tool?.toolCallId ??
-        tool?.tool_call_id ??
-        update?.toolCallId ??
-        update?.tool_call_id,
+      tool?.toolCallId ?? tool?.tool_call_id ?? update?.toolCallId ?? update?.tool_call_id,
     );
     let parent: string | undefined;
     for (const source of sources) {
@@ -172,11 +150,8 @@ export function acpAgentInfo(
       update.input ??
       tool.input,
   );
-  const name = text(
-    input?._toolName ?? input?.toolName ?? update.name ?? tool.name,
-  );
-  if (!isAgentTool(kind, title) && !(name && isAgentToolName(name)))
-    return undefined;
+  const name = text(input?._toolName ?? input?.toolName ?? update.name ?? tool.name);
+  if (!isAgentTool(kind, title) && !(name && isAgentToolName(name))) return undefined;
   const model = text(input?.model);
   return {
     kind: "agent",

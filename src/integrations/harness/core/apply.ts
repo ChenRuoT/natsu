@@ -25,10 +25,7 @@ import type { HarnessEvent } from "./types";
 import { usageLimitFromError } from "../../../features/sessions/model/usageLimit";
 
 /** Apply one delivery batch without copying the transcript for every token. */
-export function applyHarnessEvents(
-  session: Session,
-  events: readonly HarnessEvent[],
-): Session {
+export function applyHarnessEvents(session: Session, events: readonly HarnessEvent[]): Session {
   let next = session;
   for (let index = 0; index < events.length; index++) {
     const event = events[index];
@@ -53,10 +50,7 @@ export function applyHarnessEvents(
   return next;
 }
 
-export function applyHarnessEvent(
-  session: Session,
-  event: HarnessEvent,
-): Session {
+export function applyHarnessEvent(session: Session, event: HarnessEvent): Session {
   switch (event.type) {
     case "message.delta":
       return patchStreaming(session, "assistant", event.text, true);
@@ -120,9 +114,7 @@ export function applyHarnessEvent(
           requestId: event.requestId,
           questions: event.questions,
           ...(event.title ? { title: event.title } : {}),
-          ...(event.autoResolveAt != null
-            ? { autoResolveAt: event.autoResolveAt }
-            : {}),
+          ...(event.autoResolveAt != null ? { autoResolveAt: event.autoResolveAt } : {}),
         },
       };
     case "question.updated":
@@ -166,9 +158,7 @@ export function applyHarnessEvent(
           ...session,
           usageLimit: session.usageLimit ?? usageLimitFromError(event.message),
           // Do not drain remaining messages into the same failed connection.
-          queueStatus: session.queuedMessages?.length
-            ? "paused"
-            : session.queueStatus,
+          queueStatus: session.queuedMessages?.length ? "paused" : session.queueStatus,
         }),
         {
           id: crypto.randomUUID(),
@@ -184,9 +174,7 @@ export function applyHarnessEvent(
         session.blocks,
         (block) =>
           block.role === "user" &&
-          !session.queuedMessages?.some(
-            (message) => message.blockId === block.id,
-          ),
+          !session.queuedMessages?.some((message) => message.blockId === block.id),
       );
       if (index < 0) return session;
       const block = session.blocks[index];
@@ -255,30 +243,18 @@ function mergeTurnMetrics(
     ...(event.costUsd != null ? { costUsd: event.costUsd } : {}),
     ...(event.inputTokens != null ? { inputTokens: event.inputTokens } : {}),
     ...(event.outputTokens != null ? { outputTokens: event.outputTokens } : {}),
-    ...(event.cacheReadTokens != null
-      ? { cacheReadTokens: event.cacheReadTokens }
-      : {}),
-    ...(event.cacheWriteTokens != null
-      ? { cacheWriteTokens: event.cacheWriteTokens }
-      : {}),
-    ...(event.cacheHitPercent != null
-      ? { cacheHitPercent: event.cacheHitPercent }
-      : {}),
+    ...(event.cacheReadTokens != null ? { cacheReadTokens: event.cacheReadTokens } : {}),
+    ...(event.cacheWriteTokens != null ? { cacheWriteTokens: event.cacheWriteTokens } : {}),
+    ...(event.cacheHitPercent != null ? { cacheHitPercent: event.cacheHitPercent } : {}),
   };
   const blocks = session.blocks.slice();
   blocks[userIndex] = { ...current, turnMetrics: metrics };
   return { ...session, blocks };
 }
 
-function upsertPlan(
-  session: Session,
-  event: Extract<HarnessEvent, { type: "plan" }>,
-): Session {
+function upsertPlan(session: Session, event: Extract<HarnessEvent, { type: "plan" }>): Session {
   const key = event.key?.trim() || undefined;
-  const lastUser = lastMatchingBlock(
-    session.blocks,
-    (block) => block.role === "user",
-  );
+  const lastUser = lastMatchingBlock(session.blocks, (block) => block.role === "user");
   const existing = lastMatchingBlock(session.blocks, (block, index) => {
     if (block.role !== "plan") return false;
     if (key) {
@@ -327,24 +303,19 @@ function upsertTaskList(
   event: Extract<HarnessEvent, { type: "tasks.updated" }>,
 ): Session {
   const key = event.key?.trim() || undefined;
-  const lastUser = lastMatchingBlock(
-    session.blocks,
-    (block) => block.role === "user",
-  );
+  const lastUser = lastMatchingBlock(session.blocks, (block) => block.role === "user");
   const existing = lastMatchingBlock(session.blocks, (block, index) => {
     if (block.role !== "tasks") return false;
     if (key) {
       if (block.taskList?.key !== key) return false;
       // A list from another provider conversation stays as history.
       return (
-        !event.providerSessionId ||
-        block.taskList?.providerSessionId === event.providerSessionId
+        !event.providerSessionId || block.taskList?.providerSessionId === event.providerSessionId
       );
     }
     return index > lastUser;
   });
-  const previousItems =
-    existing >= 0 ? session.blocks[existing].taskList?.items : undefined;
+  const previousItems = existing >= 0 ? session.blocks[existing].taskList?.items : undefined;
   const items = previousItems
     ? event.merge
       ? mergeTaskListItems(previousItems, event.items)
@@ -363,12 +334,8 @@ function upsertTaskList(
 
   const taskList = {
     ...(key ? { key } : {}),
-    ...(event.providerSessionId
-      ? { providerSessionId: event.providerSessionId }
-      : {}),
-    ...(event.explanation?.trim()
-      ? { explanation: event.explanation.trim() }
-      : {}),
+    ...(event.providerSessionId ? { providerSessionId: event.providerSessionId } : {}),
+    ...(event.explanation?.trim() ? { explanation: event.explanation.trim() } : {}),
     items,
   };
   const text = taskListText(items);
@@ -390,10 +357,7 @@ function upsertTaskList(
   });
 }
 
-function mergeTaskListItems(
-  existing: TaskListItem[],
-  updates: TaskListItem[],
-): TaskListItem[] {
+function mergeTaskListItems(existing: TaskListItem[], updates: TaskListItem[]): TaskListItem[] {
   if (updates.length === 0) return existing;
   const items = existing.slice();
   const indexById = new Map<string, number>();
@@ -404,8 +368,7 @@ function mergeTaskListItems(
 
   for (const update of updates) {
     const index = update.id
-      ? (indexById.get(update.id) ??
-        items.findIndex((item) => item.text === update.text))
+      ? (indexById.get(update.id) ?? items.findIndex((item) => item.text === update.text))
       : items.findIndex((item) => item.text === update.text);
     if (index < 0) {
       items.push(update);
@@ -433,9 +396,7 @@ function preserveTaskListLabels(
   );
   return snapshot.map((item) => {
     const previous = item.id ? existingById.get(item.id) : undefined;
-    return previous && previous.text !== item.text
-      ? { ...item, text: previous.text }
-      : item;
+    return previous && previous.text !== item.text ? { ...item, text: previous.text } : item;
   });
 }
 
@@ -469,9 +430,7 @@ function userTurnFields(extra?: UserTurnExtra) {
     ...(extra?.natsu ? { natsu: true } : {}),
     ...(extra?.intent ? { intent: extra.intent } : {}),
     ...(extra?.appRequestId ? { appRequestId: extra.appRequestId } : {}),
-    ...(extra?.monoSessionCompletion
-      ? { monoSessionCompletion: extra.monoSessionCompletion }
-      : {}),
+    ...(extra?.monoSessionCompletion ? { monoSessionCompletion: extra.monoSessionCompletion } : {}),
   };
 }
 
@@ -533,17 +492,14 @@ export function appendSteerUser(
 }
 
 export function stopStreaming(session: Session, endedAt = Date.now()): Session {
-  const { backgroundTasks: _cleared, ...settled } =
-    settlePendingApprovals(session);
+  const { backgroundTasks: _cleared, ...settled } = settlePendingApprovals(session);
   return {
     ...settled,
     busy: false,
     turnReady: false,
     pendingQuestion: undefined,
     blocks: stampTurnDuration(
-      settled.blocks
-        .filter((block) => !isBareProseStream(block))
-        .map(stopBlockProgress),
+      settled.blocks.filter((block) => !isBareProseStream(block)).map(stopBlockProgress),
       endedAt,
     ),
   };
@@ -573,9 +529,7 @@ function settlePendingApprovals(session: Session): Session {
       {
         ...block,
         streaming: false,
-        ...(block.tool && !toolFinished
-          ? { tool: { ...block.tool, status: "cancelled" } }
-          : {}),
+        ...(block.tool && !toolFinished ? { tool: { ...block.tool, status: "cancelled" } } : {}),
         approval: {
           ...block.approval,
           request: undefined,
@@ -615,15 +569,15 @@ function failStreaming(session: Session): Session {
       return {
         ...block,
         streaming: false,
-        ...(block.tool && open
-          ? { tool: { ...block.tool, status: "failed" } }
-          : {}),
+        ...(block.tool && open ? { tool: { ...block.tool, status: "failed" } } : {}),
         ...(block.approval && !block.approval.decided
-          ? { approval: {
-          ...block.approval,
-          request: undefined,
-          decided: "cancelled" as const,
-        } }
+          ? {
+              approval: {
+                ...block.approval,
+                request: undefined,
+                decided: "cancelled" as const,
+              },
+            }
           : {}),
       };
     }),
@@ -636,10 +590,7 @@ function failStreaming(session: Session): Session {
  * actually ended; progress commentary earlier in the turn must stay normal
  * assistant text.
  */
-export function promoteLastAssistantToPlan(
-  session: Session,
-  key?: string,
-): Session {
+export function promoteLastAssistantToPlan(session: Session, key?: string): Session {
   let lastUser = -1;
   for (let index = session.blocks.length - 1; index >= 0; index -= 1) {
     if (session.blocks[index].role === "user") {
@@ -648,11 +599,7 @@ export function promoteLastAssistantToPlan(
     }
   }
 
-  if (
-    session.blocks.some(
-      (block, index) => index > lastUser && block.role === "plan",
-    )
-  ) {
+  if (session.blocks.some((block, index) => index > lastUser && block.role === "plan")) {
     return session;
   }
 
@@ -721,9 +668,7 @@ function stopBlockProgress(block: Block): Block {
     return stopped;
   }
   const items = current.items.map((item) =>
-    item.status === "in_progress"
-      ? { ...item, status: "pending" as const }
-      : item,
+    item.status === "in_progress" ? { ...item, status: "pending" as const } : item,
   );
   return {
     ...stopped,
@@ -758,9 +703,7 @@ function stampTurnDuration(blocks: Block[], endedAt: number): Block[] {
 function appendStatus(session: Session, text: string): Session {
   const trimmed = text.trim();
   if (!trimmed) return session;
-  const last = [...session.blocks]
-    .reverse()
-    .find((block) => block.role !== "reasoning");
+  const last = [...session.blocks].reverse().find((block) => block.role !== "reasoning");
   if (last?.role === "system" && last.text === trimmed) return session;
   return appendBlock(session, {
     id: crypto.randomUUID(),
@@ -769,11 +712,7 @@ function appendStatus(session: Session, text: string): Session {
   });
 }
 
-function upsertKeyedStatus(
-  session: Session,
-  key: string,
-  text: string,
-): Session {
+function upsertKeyedStatus(session: Session, key: string, text: string): Session {
   const trimmed = text.trim();
   const turnStart = lastMatchingBlock(
     session.blocks,
@@ -840,10 +779,7 @@ function patchStreaming(
   input: string | readonly string[],
   streaming: boolean,
 ): Session {
-  if (
-    role === "reasoning" &&
-    (typeof input === "string" ? !input : input.every((text) => !text))
-  )
+  if (role === "reasoning" && (typeof input === "string" ? !input : input.every((text) => !text)))
     return session;
   let index = session.blocks.length - 1;
   while (
@@ -925,8 +861,7 @@ function attachApproval(
   }
   const preview = event.preview;
   const label =
-    finalToolLabel(session, event.kind, preferLabel(event.title), preview) ||
-    kindTitle(event.kind);
+    finalToolLabel(session, event.kind, preferLabel(event.title), preview) || kindTitle(event.kind);
   return appendBlock(session, {
     id: crypto.randomUUID(),
     role: "tool",
@@ -938,9 +873,9 @@ function attachApproval(
       ...(preview ? { preview } : {}),
     },
     approval: {
-        requestId: event.requestId,
-        ...(event.request ? { request: event.request } : {}),
-      },
+      requestId: event.requestId,
+      ...(event.request ? { request: event.request } : {}),
+    },
   });
 }
 
@@ -949,9 +884,7 @@ function findToolForApproval(
   event: Extract<HarnessEvent, { type: "approval.requested" }>,
 ): number {
   if (event.callId) {
-    const byId = session.blocks.findIndex(
-      (block) => block.tool?.callId === event.callId,
-    );
+    const byId = session.blocks.findIndex((block) => block.tool?.callId === event.callId);
     if (byId >= 0) return byId;
   }
   const needle = normalizeLabel(event.title);
@@ -994,12 +927,7 @@ function upsertTool(
   if (index < 0) {
     const detail = capToolDetail(patch.detail);
     const preview = fillPreview(patch.preview, detail, patch.kind, patch.title);
-    const label = finalToolLabel(
-      session,
-      patch.kind,
-      displayLabel(patch),
-      preview,
-    );
+    const label = finalToolLabel(session, patch.kind, displayLabel(patch), preview);
     return appendBlock(session, {
       id: crypto.randomUUID(),
       role: "tool",
@@ -1145,9 +1073,7 @@ function recordAgentStep(
   session: Session,
   event: Extract<HarnessEvent, { type: "agent.step" }>,
 ): Session {
-  const index = session.blocks.findIndex(
-    (block) => block.tool?.callId === event.callId,
-  );
+  const index = session.blocks.findIndex((block) => block.tool?.callId === event.callId);
   if (index < 0) return session;
   const prev = session.blocks[index];
   const text = capAgentStepText(event.text);
@@ -1189,12 +1115,7 @@ function recordAgentStep(
 
   const next: AgentRunMeta = {
     ...(run?.model ? { model: run.model } : {}),
-    name:
-      event.agentName ||
-      run?.name ||
-      prev.tool?.title ||
-      prev.text ||
-      "Subagent",
+    name: event.agentName || run?.name || prev.tool?.title || prev.text || "Subagent",
     ...((event.agentType ?? run?.agentType)
       ? { agentType: event.agentType ?? run?.agentType }
       : {}),
@@ -1207,8 +1128,7 @@ function recordAgentStep(
 }
 
 function sameAgentRun(a: AgentRunMeta, b: AgentRunMeta): boolean {
-  if (a.name !== b.name || a.agentType !== b.agentType || a.model !== b.model)
-    return false;
+  if (a.name !== b.name || a.agentType !== b.agentType || a.model !== b.model) return false;
   if (a.steps.length !== b.steps.length) return false;
   return a.steps.every((step, index) => sameAgentStep(step, b.steps[index]));
 }
@@ -1231,14 +1151,9 @@ function capAgentStepText(value: string): string {
   return `${text.slice(0, MAX_AGENT_STEP_CHARS)}\u2026`;
 }
 
-function findToolIndex(
-  session: Session,
-  patch: { callId: string; title?: string },
-): number {
+function findToolIndex(session: Session, patch: { callId: string; title?: string }): number {
   if (patch.callId) {
-    const byId = session.blocks.findIndex(
-      (block) => block.tool?.callId === patch.callId,
-    );
+    const byId = session.blocks.findIndex((block) => block.tool?.callId === patch.callId);
     if (byId >= 0) return byId;
   }
   const needle = normalizeLabel(patch.title || "");
@@ -1253,17 +1168,9 @@ function findToolIndex(
 
 function sealLastStream(blocks: Block[]): Block[] {
   let index = blocks.length - 1;
-  while (
-    index >= 0 &&
-    blocks[index].role === "system" &&
-    !blocks[index].interjection
-  )
-    index--;
+  while (index >= 0 && blocks[index].role === "system" && !blocks[index].interjection) index--;
   const last = blocks[index];
-  if (
-    !last?.streaming ||
-    (last.role !== "assistant" && last.role !== "reasoning")
-  ) {
+  if (!last?.streaming || (last.role !== "assistant" && last.role !== "reasoning")) {
     return blocks.slice();
   }
   const next = blocks.slice();
@@ -1273,17 +1180,10 @@ function sealLastStream(blocks: Block[]): Block[] {
 }
 
 function isBareProseStream(block: Block): boolean {
-  return (
-    block.role === "assistant" &&
-    !!block.streaming &&
-    !hasReadableText(block.text)
-  );
+  return block.role === "assistant" && !!block.streaming && !hasReadableText(block.text);
 }
 
-function displayLabel(
-  patch: { title?: string; kind?: string },
-  prev?: Block,
-): string {
+function displayLabel(patch: { title?: string; kind?: string }, prev?: Block): string {
   return (
     preferLabel(patch.title, prev?.tool?.title, prev?.text) ||
     kindTitle(patch.kind ?? prev?.tool?.kind)
@@ -1296,9 +1196,7 @@ function finalToolLabel(
   title: string | undefined,
   preview?: ToolPreview,
 ): string {
-  const path = preview?.path
-    ? displayPath(preview.path, session.cwd)
-    : preview?.fileName;
+  const path = preview?.path ? displayPath(preview.path, session.cwd) : preview?.fileName;
   return (
     composeToolTitle({
       kind,

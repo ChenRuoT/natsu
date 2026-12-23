@@ -35,19 +35,20 @@ export function MarkdownSourceEditor({
         aria-hidden
         className={`pointer-events-none grid font-mono text-[13px] leading-5 text-content/85${lineNumbers ? "" : " py-3"}`}
         style={{
-          gridTemplateColumns: lineNumbers
-            ? `${gutterWidth} minmax(0, 1fr)`
-            : "minmax(0, 1fr)",
+          gridTemplateColumns: lineNumbers ? `${gutterWidth} minmax(0, 1fr)` : "minmax(0, 1fr)",
         }}
       >
         {lines.map((line, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           <Fragment key={index}>
             {lineNumbers ? (
               <div className="select-none pr-2 text-right tabular-nums whitespace-nowrap text-content/40">
                 {index + 1}
               </div>
             ) : null}
-            <div className={`min-h-5 min-w-0 whitespace-pre-wrap wrap-break-word ${lineNumbers ? "pl-3" : "px-3"}`}>
+            <div
+              className={`min-h-5 min-w-0 whitespace-pre-wrap wrap-break-word ${lineNumbers ? "pl-3" : "px-3"}`}
+            >
               {line ? <MarkdownSourceHighlight text={line} /> : "\u00a0"}
             </div>
           </Fragment>
@@ -64,6 +65,7 @@ export function MarkdownSourceEditor({
         ref={textareaRef}
         aria-label={label}
         value={value}
+        // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
         autoFocus={autoFocus}
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}

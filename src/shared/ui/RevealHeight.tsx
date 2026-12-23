@@ -34,17 +34,14 @@ export function RevealHeight({
       return;
     }
     // Without motion there is no animation to end, so leave at once.
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
-      setRendered(false);
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) setRendered(false);
   }, [open]);
 
   if (!rendered && !open) return null;
   return (
     <div
       {...attributes}
-      className={`${className} ${
-        closing ? "reveal-height-out" : growIn ? "reveal-height-in" : ""
-      }`}
+      className={`${className} ${closing ? "reveal-height-out" : growIn ? "reveal-height-in" : ""}`}
       inert={closing || undefined}
       onAnimationEnd={(event) => {
         if (event.target === event.currentTarget && closing) setRendered(false);

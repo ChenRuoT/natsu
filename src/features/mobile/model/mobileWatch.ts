@@ -29,22 +29,12 @@ export type WatchEdit = {
 };
 export type WatchPatch = { id: string; edits: WatchEdit[] };
 
-function editsBetween(
-  before: unknown,
-  after: unknown,
-  path: WatchEdit["path"] = [],
-): WatchEdit[] {
+function editsBetween(before: unknown, after: unknown, path: WatchEdit["path"] = []): WatchEdit[] {
   if (before === after) return [];
-  if (
-    typeof before === "string" &&
-    typeof after === "string" &&
-    after.startsWith(before)
-  )
+  if (typeof before === "string" && typeof after === "string" && after.startsWith(before))
     return [{ path, from: before.length, append: after.slice(before.length) }];
   if (Array.isArray(before) && Array.isArray(after)) {
-    const edits = after.flatMap((value, i) =>
-      editsBetween(before[i], value, [...path, i]),
-    );
+    const edits = after.flatMap((value, i) => editsBetween(before[i], value, [...path, i]));
     for (let i = before.length - 1; i >= after.length; i--)
       edits.push({ path: [...path, i], remove: true });
     return edits;
@@ -96,11 +86,8 @@ export function watchUpdate(
 ): { update: object; baseline: WatchBaseline } | null {
   const usageLimit = JSON.stringify(conversation.usageLimit ?? null);
   const question = JSON.stringify(conversation.question ?? null);
-  const approvals =
-    conversation.approvals && JSON.stringify(conversation.approvals);
-  const turns = new Map(
-    conversation.turns.map((turn) => [turn.id, JSON.stringify(turn)]),
-  );
+  const approvals = conversation.approvals && JSON.stringify(conversation.approvals);
+  const turns = new Map(conversation.turns.map((turn) => [turn.id, JSON.stringify(turn)]));
   const order = conversation.turns.map((turn) => turn.id);
   const changed = conversation.turns.filter(
     (turn) => baseline?.turns.get(turn.id) !== turns.get(turn.id),
@@ -126,14 +113,10 @@ export function watchUpdate(
         if (!previous) return true;
         const patch = {
           id: turn.id,
-          edits: editsBetween(
-            JSON.parse(previous),
-            JSON.parse(turns.get(turn.id)!),
-          ),
+          edits: editsBetween(JSON.parse(previous), JSON.parse(turns.get(turn.id)!)),
         };
         // Small items/replacements are cheaper as a snapshot; long text sends its suffix.
-        if (JSON.stringify(patch).length >= turns.get(turn.id)!.length)
-          return true;
+        if (JSON.stringify(patch).length >= turns.get(turn.id)!.length) return true;
         patches.push(patch);
         return false;
       })
@@ -145,13 +128,11 @@ export function watchUpdate(
       order,
       turns: replaced,
       ...(patches.length ? { patches } : {}),
-      ...(baseline?.usageLimit !== usageLimit ? { usageLimit: conversation.usageLimit ?? null } : {}),
-      ...(baseline?.question !== question
-        ? { question: conversation.question ?? null }
+      ...(baseline?.usageLimit !== usageLimit
+        ? { usageLimit: conversation.usageLimit ?? null }
         : {}),
-      ...(baseline?.approvals !== approvals
-        ? { approvals: conversation.approvals }
-        : {}),
+      ...(baseline?.question !== question ? { question: conversation.question ?? null } : {}),
+      ...(baseline?.approvals !== approvals ? { approvals: conversation.approvals } : {}),
       ...(baseline?.runId !== runId ? { runId } : {}),
     },
     baseline: { busy, older, question, usageLimit, approvals, runId, order, turns },
@@ -180,8 +161,7 @@ export function turnsBefore(
   limit: number,
 ): { start: number; end: number; older: boolean } {
   const end = turnIds.indexOf(before);
-  if (end < 0)
-    throw new Error(tNow("mobile.watch.unavailable"));
+  if (end < 0) throw new Error(tNow("mobile.watch.unavailable"));
   const start = Math.max(0, end - limit);
   return { start, end, older: start > 0 };
 }

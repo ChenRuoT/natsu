@@ -4,12 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Block } from "../model/session";
-import {
-  ownStepBlock,
-  ToolDetailSession,
-  useToolDetail,
-  type ToolDetail,
-} from "./useToolDetail";
+import { ownStepBlock, ToolDetailSession, useToolDetail, type ToolDetail } from "./useToolDetail";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -87,11 +82,7 @@ it("fetches omitted output only once the row opens", async () => {
 
 it("reads a subagent step's output through its parent block", async () => {
   vi.mocked(invoke).mockResolvedValue("step output");
-  const step = ownStepBlock(
-    tool("step-1", { detailOmitted: true }),
-    "agent-block",
-    "step-1",
-  );
+  const step = ownStepBlock(tool("step-1", { detailOmitted: true }), "agent-block", "step-1");
   await show(step, true);
   expect(invoke).toHaveBeenCalledWith("session_tool_detail", {
     sessionId: "s1",

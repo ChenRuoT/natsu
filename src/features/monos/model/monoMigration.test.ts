@@ -32,10 +32,7 @@ it("turns each project's Mono into one of its own that works on that project", a
   const { isMonoSession, listMonos, monoForSession } = await import("./mono");
 
   const monos = listMonos();
-  expect(monos.map((mono) => mono.projects)).toEqual([
-    ["/code/app"],
-    ["/code/site"],
-  ]);
+  expect(monos.map((mono) => mono.projects)).toEqual([["/code/app"], ["/code/site"]]);
   expect(monoForSession("chat-1")).toMatchObject({
     name: "Skull",
     mascot: "skull",
@@ -44,9 +41,7 @@ it("turns each project's Mono into one of its own that works on that project", a
   });
   expect(isMonoSession("chat-1")).toBe(true);
   expect(monos[1].sessionId).toBeUndefined();
-  expect(
-    [...stored.keys()].filter((key) => /agent|monos|profiles/.test(key)),
-  ).toEqual([]);
+  expect([...stored.keys()].filter((key) => /agent|monos|profiles/.test(key))).toEqual([]);
 });
 
 it("migrates only once, so a deleted Mono stays deleted", async () => {

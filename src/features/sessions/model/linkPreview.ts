@@ -72,10 +72,7 @@ function parseHttpUrl(value: string): UserLink | null {
   };
 }
 
-function githubWorkItem(
-  url: URL,
-  displayHost: string,
-): GithubWorkItemLink | null {
+function githubWorkItem(url: URL, displayHost: string): GithubWorkItemLink | null {
   if (displayHost !== "github.com") return null;
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts.length < 4) return null;
@@ -128,9 +125,7 @@ function count(value: string, character: string): number {
   return value.split(character).length - 1;
 }
 
-export function fetchLinkPreviewMetadata(
-  url: string,
-): Promise<LinkPreviewMetadata> {
+export function fetchLinkPreviewMetadata(url: string): Promise<LinkPreviewMetadata> {
   const cached = metadataCache.get(url);
   if (cached) return cached;
 

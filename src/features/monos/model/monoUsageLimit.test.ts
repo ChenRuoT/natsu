@@ -8,10 +8,7 @@ import {
   shouldAskOutgoingAgent,
 } from "../../sessions/model/handoff";
 import { newSession, type Session } from "../../sessions/model/session";
-import {
-  resumeMonoUsageLimit,
-  switchMonoUsageLimitAccount,
-} from "./monoUsageLimit";
+import { resumeMonoUsageLimit, switchMonoUsageLimitAccount } from "./monoUsageLimit";
 
 function limited(patch: Partial<Session> = {}): Session {
   return {
@@ -71,10 +68,7 @@ describe("Mono usage recovery", () => {
     });
     const resumed = resumeMonoUsageLimit(original);
     expect(resumed.blocks).toBe(original.blocks);
-    expect(resumed.queuedMessages?.map((message) => message.id)).toEqual([
-      "first",
-      "second",
-    ]);
+    expect(resumed.queuedMessages?.map((message) => message.id)).toEqual(["first", "second"]);
     expect(resumed.queuedMessages?.[0].attachments).toBe(attachments);
     expect(resumed.queuedMessages?.[0].error).toBeUndefined();
     expect(canDispatchQueuedHead(resumed)).toBe(true);

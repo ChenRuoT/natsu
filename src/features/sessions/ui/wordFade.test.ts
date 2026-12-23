@@ -144,12 +144,9 @@ describe("paced streaming", () => {
 
   it("stops hidden reveal work and shows unseen text immediately on return", () => {
     const frame = vi.spyOn(window, "requestAnimationFrame");
+    // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
     function Probe({ text, active }: { text: string; active: boolean }) {
-      return createElement(
-        "p",
-        null,
-        usePacedText(text, true, true, active).text,
-      );
+      return createElement("p", null, usePacedText(text, true, true, active).text);
     }
     const paint = (text: string, active: boolean) =>
       act(() => root.render(createElement(Probe, { text, active })));
@@ -235,16 +232,8 @@ describe("paced streaming", () => {
     render("", true);
     render(text, true);
     act(() => vi.advanceTimersByTime(2_000));
-    const selectors = [
-      "p",
-      "ul",
-      "li",
-      '[data-streamdown="strong"]',
-      "blockquote",
-    ];
-    const elements = selectors.map((selector) =>
-      container.querySelector(selector),
-    );
+    const selectors = ["p", "ul", "li", '[data-streamdown="strong"]', "blockquote"];
+    const elements = selectors.map((selector) => container.querySelector(selector));
     expect(elements.every(Boolean)).toBe(true);
     expect(container.querySelector("[data-word-fade]")).not.toBeNull();
 
@@ -330,20 +319,15 @@ describe("streamed reveal", () => {
   }
 
   function fadeMs() {
-    const box =
-      container.querySelector<HTMLElement>(".agent-markdown")?.parentElement;
-    return Number.parseFloat(
-      box?.style.getPropertyValue("--word-fade-ms") ?? "",
-    );
+    const box = container.querySelector<HTMLElement>(".agent-markdown")?.parentElement;
+    return Number.parseFloat(box?.style.getPropertyValue("--word-fade-ms") ?? "");
   }
 
   it("shows a burst as soon as it arrives, fading its words in", () => {
     render("", true);
     render("I will review the diff ", true);
     expect(shown()).toBe("I will review the diff");
-    expect(
-      container.querySelector(".agent-markdown.word-fading"),
-    ).not.toBeNull();
+    expect(container.querySelector(".agent-markdown.word-fading")).not.toBeNull();
     expect(container.querySelectorAll("[data-word-fade]")).toHaveLength(5);
   });
 

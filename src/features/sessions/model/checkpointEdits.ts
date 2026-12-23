@@ -7,11 +7,7 @@ export function sessionEditPaths(blocks: readonly Block[]): string[] {
   let start = 0;
   for (let index = blocks.length - 1; index >= 0; index--) {
     const block = blocks[index];
-    if (
-      block.role !== "user" ||
-      block.draft ||
-      (block.sentAt != null && block.startedAt == null)
-    )
+    if (block.role !== "user" || block.draft || (block.sentAt != null && block.startedAt == null))
       continue;
     start = index;
     if (block.text.trim() !== CONTINUE_PROMPT) break;

@@ -1,8 +1,4 @@
-import {
-  t as tNow,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 
 export const APP_VIEW_LABELS = {
   search: "Search",
@@ -52,10 +48,7 @@ export function isViewTab(id: string): boolean {
 }
 
 /** Keep the shared order and append newly opened tabs regardless of type. */
-export function reconcileTitleTabOrder(
-  order: string[],
-  openIds: readonly string[],
-): string[] {
+export function reconcileTitleTabOrder(order: string[], openIds: readonly string[]): string[] {
   const open = new Set(openIds);
   const next = order.filter((id) => open.has(id));
   const seen = new Set(next);
@@ -64,8 +57,7 @@ export function reconcileTitleTabOrder(
     next.push(id);
     seen.add(id);
   }
-  return next.length === order.length &&
-    next.every((id, index) => id === order[index])
+  return next.length === order.length && next.every((id, index) => id === order[index])
     ? order
     : next;
 }

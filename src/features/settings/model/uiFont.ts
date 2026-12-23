@@ -16,10 +16,7 @@ export const DEFAULT_UI_FONT: UiFont = "system";
 let unsavedFont: UiFont | undefined;
 
 function normalizeUiFont(value: unknown): UiFont {
-  return (
-    UI_FONT_OPTIONS.find((option) => option.value === value)?.value ??
-    DEFAULT_UI_FONT
-  );
+  return UI_FONT_OPTIONS.find((option) => option.value === value)?.value ?? DEFAULT_UI_FONT;
 }
 
 export function loadUiFont(): UiFont {
@@ -71,9 +68,5 @@ function subscribeUiFont(onStoreChange: () => void) {
 }
 
 export function useUiFont(): UiFont {
-  return useSyncExternalStore(
-    subscribeUiFont,
-    loadUiFont,
-    () => DEFAULT_UI_FONT,
-  );
+  return useSyncExternalStore(subscribeUiFont, loadUiFont, () => DEFAULT_UI_FONT);
 }

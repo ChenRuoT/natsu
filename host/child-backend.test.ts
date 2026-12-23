@@ -21,8 +21,7 @@ it("resolves every provider and runs only allowed provider commands", async () =
         `harness_resolve_${provider}`,
       );
       expect(resolved.path).toBe(file);
-      if (provider === "antigravity")
-        expect(resolved.args).toEqual(["acp"]);
+      if (provider === "antigravity") expect(resolved.args).toEqual(["acp"]);
     }
     const output = await backend.invoke<string>("harness_exec", {
       command: file,
@@ -114,19 +113,18 @@ it("bridges OpenCode HTTP and event streams on loopback", async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
-  if (!address || typeof address === "string")
-    throw new Error("No server address");
+  if (!address || typeof address === "string") throw new Error("No server address");
   const backend = new HostChildBackend();
   const events: string[] = [];
-  const unlisten = await backend.listen<{ data: string }>(
-    "harness-sse",
-    ({ payload }) => events.push(payload.data),
+  const unlisten = await backend.listen<{ data: string }>("harness-sse", ({ payload }) =>
+    events.push(payload.data),
   );
   try {
     const base = `http://127.0.0.1:${address.port}`;
-    expect(
-      await backend.invoke("harness_http", { url: base, method: "GET" }),
-    ).toEqual({ status: 200, body: '{"ok":true}' });
+    expect(await backend.invoke("harness_http", { url: base, method: "GET" })).toEqual({
+      status: 200,
+      body: '{"ok":true}',
+    });
     await backend.invoke("harness_sse_open", {
       sessionId: "fixture",
       url: `${base}/event`,
@@ -169,51 +167,54 @@ it("runs the resolved Claude version fallback in headless mode", async () => {
   }
 });
 
-it.each([false, true])("stops a provider tree (ignores SIGTERM: %s)", async (stubborn) => {
-  const directory = mkdtempSync(join(tmpdir(), "natsu-provider-tree-"));
-  const file = join(directory, "provider.cjs");
-  writeFileSync(
-    file,
-    `const { spawn } = require('node:child_process');
+it.each([false, true])(
+  "stops a provider tree (ignores SIGTERM: %s)",
+  async (stubborn) => {
+    const directory = mkdtempSync(join(tmpdir(), "natsu-provider-tree-"));
+    const file = join(directory, "provider.cjs");
+    writeFileSync(
+      file,
+      `const { spawn } = require('node:child_process');
 const child = spawn(process.execPath, ['-e', ${JSON.stringify(`${stubborn ? "process.on('SIGTERM', () => {});" : ""} console.log('ready'); setInterval(() => {}, 1000)`)}], { stdio: ['ignore', 'pipe', 'ignore'] });
 child.stdout.once('data', () => console.log(JSON.stringify({ child: child.pid })));
 setInterval(() => {}, 1000);
 `,
-  );
-  const backend = new HostChildBackend();
-  let descendant: number | undefined;
-  const stopListening = await backend.listen<{ line: string }>(
-    "harness-stdout",
-    ({ payload }) => {
-      descendant = JSON.parse(payload.line).child;
-    },
-  );
-  try {
-    await backend.invoke("harness_spawn", {
-      sessionId: "tree",
-      command: file,
-      args: [],
-      cwd: directory,
-    });
-    await vi.waitFor(() => expect(descendant).toBeTruthy());
-    await backend.kill("tree");
-    await vi.waitFor(
-      () => expect(() => process.kill(descendant!, 0)).toThrow(),
-      { timeout: 5000 },
     );
-  } finally {
-    stopListening();
-    await backend.close();
-    if (descendant) {
-      try {
-        process.kill(descendant, "SIGKILL");
-      } catch {
-        /* gone */
+    const backend = new HostChildBackend();
+    let descendant: number | undefined;
+    const stopListening = await backend.listen<{ line: string }>(
+      "harness-stdout",
+      ({ payload }) => {
+        descendant = JSON.parse(payload.line).child;
+      },
+    );
+    try {
+      await backend.invoke("harness_spawn", {
+        sessionId: "tree",
+        command: file,
+        args: [],
+        cwd: directory,
+      });
+      await vi.waitFor(() => expect(descendant).toBeTruthy());
+      await backend.kill("tree");
+      await vi.waitFor(() => expect(() => process.kill(descendant!, 0)).toThrow(), {
+        timeout: 5000,
+      });
+    } finally {
+      stopListening();
+      await backend.close();
+      if (descendant) {
+        try {
+          process.kill(descendant, "SIGKILL");
+        } catch {
+          /* gone */
+        }
       }
+      rmSync(directory, { recursive: true, force: true });
     }
-    rmSync(directory, { recursive: true, force: true });
-  }
-}, 15_000);
+  },
+  15_000,
+);
 
 it("stops a provider tree when its host pipe closes unexpectedly", async () => {
   const directory = mkdtempSync(join(tmpdir(), "natsu-provider-crash-"));

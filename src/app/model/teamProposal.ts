@@ -23,9 +23,8 @@ import {
  */
 export type TeamProposal = OrchestrationProposal | SwarmProposal;
 
-export const isSwarmProposal = (
-  proposal: TeamProposal,
-): proposal is SwarmProposal => (proposal as SwarmProposal).kind === "swarm";
+export const isSwarmProposal = (proposal: TeamProposal): proposal is SwarmProposal =>
+  (proposal as SwarmProposal).kind === "swarm";
 
 export function teamProposalBlock(id: string, proposal: TeamProposal): Block {
   if (!isSwarmProposal(proposal)) return proposalBlock(id, proposal);
@@ -43,8 +42,7 @@ export function withTeamProposal(
   blockId: string,
   proposal: TeamProposal,
 ): Session {
-  if (!isSwarmProposal(proposal))
-    return withOrchestrationProposal(session, blockId, proposal);
+  if (!isSwarmProposal(proposal)) return withOrchestrationProposal(session, blockId, proposal);
   return {
     ...session,
     blocks: session.blocks.map((block) =>
@@ -61,10 +59,7 @@ export function withTeamProposal(
 }
 
 /** Attach the discovered harness/model catalog to a planning card. */
-export function withCatalog(
-  proposal: TeamProposal,
-  settings: OrchestrationSettings,
-): TeamProposal {
+export function withCatalog(proposal: TeamProposal, settings: OrchestrationSettings): TeamProposal {
   return isSwarmProposal(proposal)
     ? { ...proposal, choices: settings.choices }
     : { ...proposal, settings };
@@ -73,11 +68,7 @@ export function withCatalog(
 export function teamPlanningPrompt(proposal: TeamProposal, prompt: string): string {
   return isSwarmProposal(proposal)
     ? swarmPlanningPrompt(prompt, proposal)
-    : orchestrationPlanningPrompt(
-        prompt,
-        proposal.settings,
-        proposal.checkoutCwd ?? proposal.cwd,
-      );
+    : orchestrationPlanningPrompt(prompt, proposal.settings, proposal.checkoutCwd ?? proposal.cwd);
 }
 
 export function teamRepairPrompt(

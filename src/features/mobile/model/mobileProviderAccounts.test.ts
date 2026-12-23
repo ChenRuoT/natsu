@@ -48,16 +48,12 @@ describe("mobile provider accounts", () => {
       ],
       selectedAccounts: { claude: "account-work", codex: "default" },
     });
-    expect(mobileProviderAccounts("/other").selectedAccounts.claude).toBe(
-      "default",
-    );
+    expect(mobileProviderAccounts("/other").selectedAccounts.claude).toBe("default");
   });
 
   it("pins the account for the final provider, including its project default", () => {
     selectProviderAccount("codex", "/project", "account-personal");
-    expect(mobileAccountChoice("codex", "/project", {})).toBe(
-      "account-personal",
-    );
+    expect(mobileAccountChoice("codex", "/project", {})).toBe("account-personal");
     expect(
       mobileAccountChoice("claude", "/project", {
         providerAccountId: "account-work",
@@ -71,17 +67,10 @@ describe("mobile provider accounts", () => {
   });
 
   it("rejects removed profiles, profiles of another provider and malformed IDs", () => {
-    for (const providerAccountId of [
-      "account-work",
-      "missing",
-      "../auth",
-      null,
-      {},
-      7,
-    ]) {
-      expect(() =>
-        mobileAccountChoice("codex", "/project", { providerAccountId }),
-      ).toThrow("Choose another account");
+    for (const providerAccountId of ["account-work", "missing", "../auth", null, {}, 7]) {
+      expect(() => mobileAccountChoice("codex", "/project", { providerAccountId })).toThrow(
+        "Choose another account",
+      );
     }
     removeProviderAccount("claude", "account-work");
     expect(() =>
@@ -89,9 +78,9 @@ describe("mobile provider accounts", () => {
         providerAccountId: "account-work",
       }),
     ).toThrow("no longer available");
-    expect(() =>
-      mobileAccountChoice("pi", "/project", { providerAccountId: "default" }),
-    ).toThrow("does not support");
+    expect(() => mobileAccountChoice("pi", "/project", { providerAccountId: "default" })).toThrow(
+      "does not support",
+    );
     expect(mobileAccountChoice("pi", "/project", {})).toBeUndefined();
   });
 
@@ -103,14 +92,10 @@ describe("mobile provider accounts", () => {
       blocks: [],
     } as unknown as Session;
     expect(mobileSessionAccountId(session)).toBe("account-work");
-    expect(
-      mobileSessionAccountId({ ...session, blocks: [{ role: "user" }] } as Session),
-    ).toBe("default");
-    expect(
-      mobileSessionAccountId({ ...session, providerAccountId: "removed" }),
-    ).toBe("removed");
-    expect(
-      mobileSessionAccountId({ ...session, harness: "pi" }),
-    ).toBeUndefined();
+    expect(mobileSessionAccountId({ ...session, blocks: [{ role: "user" }] } as Session)).toBe(
+      "default",
+    );
+    expect(mobileSessionAccountId({ ...session, providerAccountId: "removed" })).toBe("removed");
+    expect(mobileSessionAccountId({ ...session, harness: "pi" })).toBeUndefined();
   });
 });

@@ -1,12 +1,5 @@
 import { expect, it } from "vitest";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -57,14 +50,12 @@ it.skipIf(process.platform === "win32").each(["darwin", "linux"] as const)(
         run: async (command, args) => {
           calls.push([command, ...args]);
           // A service that is not loaded must not block cleanup.
-          if (args.includes("bootout") || args.includes("disable"))
-            throw new Error("not loaded");
+          if (args.includes("bootout") || args.includes("disable")) throw new Error("not loaded");
         },
       });
       expect(existsSync(service)).toBe(false);
       expect(readFileSync(data, "utf8")).toBe("existing");
-      if (platform === "darwin")
-        expect(calls[0].slice(0, 2)).toEqual(["launchctl", "bootout"]);
+      if (platform === "darwin") expect(calls[0].slice(0, 2)).toEqual(["launchctl", "bootout"]);
       else {
         expect(calls).toContainEqual([
           "systemctl",
@@ -129,59 +120,43 @@ console.log("started");
       for (let i = 0; i < 100 && !existsSync(report); i++)
         await new Promise((resolve) => setTimeout(resolve, 50));
       const child = JSON.parse(readFileSync(report, "utf8"));
-      expect(child.args).toEqual([
-        "serve",
-        "--data-dir",
-        directory,
-        "--port",
-        "4321",
-      ]);
+      expect(child.args).toEqual(["serve", "--data-dir", directory, "--port", "4321"]);
       // A session leader: hanging up the SSH session does not reach it.
       expect(child.session).toBe(child.pid);
       expect(child.path).toBe("/test/bin:/usr/bin");
       for (let i = 0; i < 100; i++) {
-        if (
-          readFileSync(join(directory, "host.log"), "utf8").includes("started")
-        )
-          break;
+        if (readFileSync(join(directory, "host.log"), "utf8").includes("started")) break;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
-      expect(readFileSync(join(directory, "host.log"), "utf8")).toContain(
-        "started",
-      );
+      expect(readFileSync(join(directory, "host.log"), "utf8")).toContain("started");
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
   },
 );
 
-it.skipIf(process.platform === "win32")(
-  "records why the host could not be started",
-  async () => {
-    const directory = mkdtempSync(join(tmpdir(), "natsu-detached-test-"));
-    try {
-      startDetached(
-        {
-          directory,
-          port: 4321,
-          executable: join(directory, "missing-node"),
-          entry: join(directory, "entry.mjs"),
-        },
-        "/usr/bin",
-      );
-      const log = join(directory, "host.log");
-      for (let i = 0; i < 100; i++) {
-        if (readFileSync(log, "utf8").includes("Failed to start host")) break;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      expect(readFileSync(log, "utf8")).toMatch(
-        /Failed to start host: .*ENOENT/,
-      );
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
+it.skipIf(process.platform === "win32")("records why the host could not be started", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "natsu-detached-test-"));
+  try {
+    startDetached(
+      {
+        directory,
+        port: 4321,
+        executable: join(directory, "missing-node"),
+        entry: join(directory, "entry.mjs"),
+      },
+      "/usr/bin",
+    );
+    const log = join(directory, "host.log");
+    for (let i = 0; i < 100; i++) {
+      if (readFileSync(log, "utf8").includes("Failed to start host")) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
-  },
-);
+    expect(readFileSync(log, "utf8")).toMatch(/Failed to start host: .*ENOENT/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 it("unregisters only this user's Windows task", async () => {
   const scripts: string[] = [];

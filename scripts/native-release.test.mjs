@@ -21,32 +21,22 @@ test("all native architectures and installation types have isolated versioned UR
   const result = manifest();
   assert.equal(result.app_id, "com.chenruot.natsu");
   assert.equal(result.channel, "stable");
-  assert.deepEqual(
-    Object.keys(result.platforms).sort(),
-    [...nativeTargets].sort(),
-  );
+  assert.deepEqual(Object.keys(result.platforms).sort(), [...nativeTargets].sort());
   for (const artifact of Object.values(result.platforms)) {
-    assert.match(
-      artifact.url,
-      /^https:\/\/dl\.example\.test\/stable\/0\.16\.0-preview\.2\//,
-    );
+    assert.match(artifact.url, /^https:\/\/dl\.example\.test\/stable\/0\.16\.0-preview\.2\//);
     assert.ok(artifact.url.includes("%20"));
   }
 });
 test("a missing Intel Mac or Linux package prevents publishing the feed", () => {
   for (const target of nativeTargets) {
     assert.throws(
-      () =>
-        manifest({ artifacts: artifacts.filter((a) => a.target !== target) }),
+      () => manifest({ artifacts: artifacts.filter((a) => a.target !== target) }),
       /Missing native package/,
     );
   }
 });
 test("duplicate targets, unsigned packages and path traversal are refused", () => {
-  assert.throws(
-    () => manifest({ artifacts: [...artifacts, artifacts[0]] }),
-    /Duplicate/,
-  );
+  assert.throws(() => manifest({ artifacts: [...artifacts, artifacts[0]] }), /Duplicate/);
   assert.throws(
     () =>
       manifest({

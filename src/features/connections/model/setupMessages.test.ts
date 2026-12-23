@@ -11,9 +11,7 @@ describe("setupMessage", () => {
     const rust = ["src-tauri/src/remote.rs", "src-tauri/src/remote_ssh.rs"]
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");
-    const sent = [...rust.matchAll(/job\.message\("([^"]+)"\)/g)].map(
-      (match) => match[1],
-    );
+    const sent = [...rust.matchAll(/job\.message\("([^"]+)"\)/g)].map((match) => match[1]);
     expect(sent.length).toBeGreaterThan(4);
     for (const message of sent) {
       expect(setupMessage(message, en), message).toBe(message);
@@ -22,8 +20,6 @@ describe("setupMessage", () => {
   });
 
   it("passes unknown text, such as an SSH prompt, through", () => {
-    expect(setupMessage("Enter passphrase for key", zh)).toBe(
-      "Enter passphrase for key",
-    );
+    expect(setupMessage("Enter passphrase for key", zh)).toBe("Enter passphrase for key");
   });
 });

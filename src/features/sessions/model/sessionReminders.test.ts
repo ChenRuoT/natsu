@@ -4,22 +4,16 @@ import { reminderTime } from "./sessionReminders";
 describe("reminder presets", () => {
   it("uses elapsed hours across midnight", () => {
     const now = new Date(2026, 8, 11, 23, 45);
-    expect(reminderTime("reminder:1h", now)).toBe(
-      new Date(2026, 8, 12, 0, 45).getTime(),
-    );
+    expect(reminderTime("reminder:1h", now)).toBe(new Date(2026, 8, 12, 0, 45).getTime());
     expect(reminderTime("reminder:3h", now)).toBe(now.getTime() + 10_800_000);
   });
 
   it("never schedules this evening in the past", () => {
-    expect(
-      reminderTime("reminder:evening", new Date(2026, 8, 11, 17, 59)),
-    ).toBe(new Date(2026, 8, 11, 18).getTime());
-    expect(
-      reminderTime("reminder:evening", new Date(2026, 8, 11, 18)),
-    ).toBeNull();
-    expect(
-      reminderTime("reminder:evening", new Date(2026, 8, 11, 23)),
-    ).toBeNull();
+    expect(reminderTime("reminder:evening", new Date(2026, 8, 11, 17, 59))).toBe(
+      new Date(2026, 8, 11, 18).getTime(),
+    );
+    expect(reminderTime("reminder:evening", new Date(2026, 8, 11, 18))).toBeNull();
+    expect(reminderTime("reminder:evening", new Date(2026, 8, 11, 23))).toBeNull();
   });
 
   it("uses local 9am tomorrow across a year boundary", () => {

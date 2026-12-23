@@ -7,11 +7,7 @@ import {
   listSessionsByProject,
   type SessionSummary,
 } from "../../sessions/data/sessionStore";
-import {
-  newSession,
-  type MonoSpawnedSession,
-  type Session,
-} from "../../sessions/model/session";
+import { newSession, type MonoSpawnedSession, type Session } from "../../sessions/model/session";
 import { MonoSessionList } from "./MonoSessionList";
 
 vi.mock("../../sessions/data/sessionStore", () => ({
@@ -92,12 +88,8 @@ it("shows live cards, updates their status and opens the selected session", asyn
   await render([{ ...child, busy: false }]);
   expect(container.textContent).not.toContain("Working");
   // The sidebar's own card, naming the project its sessions span.
-  expect(container.querySelector("[data-session-card]")?.textContent).toContain(
-    "repo",
-  );
-  await act(async () =>
-    container.querySelector<HTMLElement>("[data-session-card]")!.click(),
-  );
+  expect(container.querySelector("[data-session-card]")?.textContent).toContain("repo");
+  await act(async () => container.querySelector<HTMLElement>("[data-session-card]")!.click());
   expect(onOpenSession).toHaveBeenCalledWith(launch.sessionId);
 });
 
@@ -115,10 +107,7 @@ it("loads closed sessions across projects", async () => {
       updatedAt: 2,
     } as SessionSummary,
   ]);
-  await render(
-    [],
-    [launch, { ...launch, sessionId: "app-second", cwd: "/other" }],
-  );
+  await render([], [launch, { ...launch, sessionId: "app-second", cwd: "/other" }]);
   expect(listSessionsByProject).toHaveBeenCalledWith("/repo");
   expect(listSessionsByProject).toHaveBeenCalledWith("/other");
   expect(container.textContent).toContain("Saved review");
@@ -136,9 +125,7 @@ it("keeps the link usable after a session moves to another project", async () =>
   expect(getSession).toHaveBeenCalledWith(launch.sessionId);
   expect(container.textContent).toContain("Moved review");
   expect(container.textContent).toContain("moved");
-  await act(async () =>
-    container.querySelector<HTMLElement>("[data-session-card]")!.click(),
-  );
+  await act(async () => container.querySelector<HTMLElement>("[data-session-card]")!.click());
   expect(onOpenSession).toHaveBeenCalledWith(launch.sessionId);
 });
 
@@ -168,21 +155,15 @@ it("allows opening when status lookup fails and reports navigation errors", asyn
   onOpenSession.mockRejectedValue(new Error("Could not restore session"));
   await render();
   expect(container.textContent).toContain("Status unavailable");
-  await act(async () =>
-    container.querySelector<HTMLElement>("[data-session-card]")!.click(),
-  );
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    "Could not restore session",
-  );
+  await act(async () => container.querySelector<HTMLElement>("[data-session-card]")!.click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not restore session");
 });
 
 it("shows a draft and then an approval without treating either as completed", async () => {
   const child = {
     ...newSession("codex", "/repo"),
     id: launch.sessionId,
-    blocks: [
-      { id: "draft", role: "user" as const, text: "Review", draft: true },
-    ],
+    blocks: [{ id: "draft", role: "user" as const, text: "Review", draft: true }],
   };
   await render([child]);
   expect(container.textContent).toContain("Draft");
@@ -204,16 +185,12 @@ it("shows a draft and then an approval without treating either as completed", as
 
 it("holds a loading card's place invisibly, and shows a known one at once when remounted", async () => {
   let resolve!: (rows: SessionSummary[]) => void;
-  vi.mocked(listSessionsByProject).mockReturnValue(
-    new Promise((done) => (resolve = done)),
-  );
+  vi.mocked(listSessionsByProject).mockReturnValue(new Promise((done) => (resolve = done)));
   const cached = { ...launch, sessionId: "app-cached" };
   await render([], [cached]);
   // No stand-in card that the real one would swap in for.
   expect(container.textContent).not.toContain("Loading");
-  expect(
-    container.querySelector('[data-mono-session-loading="app-cached"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[data-mono-session-loading="app-cached"]')).not.toBeNull();
   await act(async () =>
     resolve([
       {
@@ -234,9 +211,7 @@ it("holds a loading card's place invisibly, and shows a known one at once when r
   root = createRoot(container);
   vi.mocked(listSessionsByProject).mockReturnValue(new Promise(() => {}));
   await render([], [cached]);
-  expect(container.querySelector("[data-session-card]")?.textContent).toContain(
-    "Cached review",
-  );
+  expect(container.querySelector("[data-session-card]")?.textContent).toContain("Cached review");
 });
 
 it("narrows its cards by search, project and the sidebar's filters", async () => {
@@ -270,9 +245,7 @@ it("narrows its cards by search, project and the sidebar's filters", async () =>
       ),
     );
   const cards = () =>
-    [...container.querySelectorAll("[data-session-card]")].map(
-      (card) => card.textContent ?? "",
-    );
+    [...container.querySelectorAll("[data-session-card]")].map((card) => card.textContent ?? "");
 
   await show({ query: "login" });
   expect(cards()).toHaveLength(1);

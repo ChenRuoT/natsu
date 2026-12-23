@@ -20,23 +20,16 @@ function limited(patch: Partial<Session> = {}): Session {
 describe("usageLimitResumeDue", () => {
   it("waits for the reset plus a grace period", () => {
     expect(usageLimitResumeDue(limited(), 10_000)).toBe(false);
-    expect(
-      usageLimitResumeDue(limited(), 10_000 + USAGE_LIMIT_RESUME_GRACE_MS),
-    ).toBe(true);
+    expect(usageLimitResumeDue(limited(), 10_000 + USAGE_LIMIT_RESUME_GRACE_MS)).toBe(true);
   });
 
   it("only resumes idle sessions the user armed", () => {
     const later = 10_000 + USAGE_LIMIT_RESUME_GRACE_MS;
     expect(usageLimitResumeDue(limited({ busy: true }), later)).toBe(false);
-    expect(
-      usageLimitResumeDue(limited({ usageLimit: { resetsAt: 10_000 } }), later),
-    ).toBe(false);
-    expect(
-      usageLimitResumeDue(
-        limited({ usageLimit: { resumeAtReset: true } }),
-        later,
-      ),
-    ).toBe(false);
+    expect(usageLimitResumeDue(limited({ usageLimit: { resetsAt: 10_000 } }), later)).toBe(false);
+    expect(usageLimitResumeDue(limited({ usageLimit: { resumeAtReset: true } }), later)).toBe(
+      false,
+    );
   });
 });
 
@@ -80,9 +73,7 @@ it("only releases the outbox of an idle usage-limited session", () => {
   expect(resumed.queuedMessages).toEqual([
     { id: "head", text: "Check tests", attachments: [], error: undefined },
   ]);
-  expect(resumeUsageLimitedSession({ ...session, busy: true }).usageLimit).toBe(
-    session.usageLimit,
-  );
+  expect(resumeUsageLimitedSession({ ...session, busy: true }).usageLimit).toBe(session.usageLimit);
   const ordinary = { ...session, usageLimit: undefined };
   expect(resumeUsageLimitedSession(ordinary)).toBe(ordinary);
 });

@@ -10,47 +10,33 @@ describe("Natsu CLI tool calls", () => {
   it("recognizes app actions with absolute, quoted, or bare executables", () => {
     expect(
       natsuToolCall(
-        shell(
-          "/repo/target/debug/Natsu.app/Contents/MacOS/natsu app notes.list --json '{}'",
-        ),
+        shell("/repo/target/debug/Natsu.app/Contents/MacOS/natsu app notes.list --json '{}'"),
       )?.label,
     ).toBe("List notes");
     expect(
-      natsuToolCall(
-        shell(
-          "'/Applications/Natsu App/natsu' app folders.move --input -",
-        ),
-      )?.label,
+      natsuToolCall(shell("'/Applications/Natsu App/natsu' app folders.move --input -"))?.label,
     ).toBe("Move a session");
     expect(
-      natsuToolCall(
-        shell('"C:\\Program Files\\Natsu\\natsu.exe" app notes.list'),
-      )?.label,
+      natsuToolCall(shell('"C:\\Program Files\\Natsu\\natsu.exe" app notes.list'))?.label,
     ).toBe("List notes");
-    expect(natsuToolCall(shell("natsu app --help"))?.label).toBe(
-      "View CLI commands",
+    expect(natsuToolCall(shell("natsu app --help"))?.label).toBe("View CLI commands");
+    expect(natsuToolCall(shell("natsu app sessions.read --json '{}'"))?.label).toBe(
+      "Read a session",
     );
-    expect(
-      natsuToolCall(shell("natsu app sessions.read --json '{}'"))?.label,
-    ).toBe("Read a session");
-    expect(
-      natsuToolCall(shell("natsu app sessions.send --json '{}'"))?.label,
-    ).toBe("Continue a session");
-    expect(
-      natsuToolCall(shell("natsu app sessions.draft --json '{}'"))?.label,
-    ).toBe("Save a draft");
+    expect(natsuToolCall(shell("natsu app sessions.send --json '{}'"))?.label).toBe(
+      "Continue a session",
+    );
+    expect(natsuToolCall(shell("natsu app sessions.draft --json '{}'"))?.label).toBe(
+      "Save a draft",
+    );
     for (const [action, label] of [
       ["sessions.stop", "Stop a session"],
       ["sessions.archive", "Archive a session"],
       ["sessions.delete", "Delete a session"],
     ]) {
-      expect(
-        natsuToolCall(shell(`natsu app ${action} --json '{}'`))?.label,
-      ).toBe(label);
+      expect(natsuToolCall(shell(`natsu app ${action} --json '{}'`))?.label).toBe(label);
     }
-    expect(
-      natsuToolCall(shell("natsu app notes.write --input -"))?.label,
-    ).toBe("Write a note");
+    expect(natsuToolCall(shell("natsu app notes.write --input -"))?.label).toBe("Write a note");
     expect(
       natsuToolCall({
         id: "generic",
@@ -73,9 +59,7 @@ describe("Natsu CLI tool calls", () => {
   });
 
   it("does not restyle unrelated commands or text mentioning the CLI", () => {
-    expect(
-      natsuToolCall(shell("echo natsu app notes.list")),
-    ).toBeUndefined();
+    expect(natsuToolCall(shell("echo natsu app notes.list"))).toBeUndefined();
     expect(natsuToolCall(shell("natsu control list"))).toBeUndefined();
     expect(
       natsuToolCall({
@@ -92,7 +76,7 @@ describe("Natsu CLI tool calls", () => {
       "natsu app notes.list; echo extra",
       "natsu app notes.list | cat",
       "natsu app notes.list\necho extra",
-      "natsu app notes.list --json \"$(echo extra)\"",
+      'natsu app notes.list --json "$(echo extra)"',
     ]) {
       expect(natsuToolCall(shell(command))).toBeUndefined();
     }
@@ -112,21 +96,14 @@ describe("Natsu CLI tool calls", () => {
       }),
     ).toBeUndefined();
     expect(
-      natsuToolCall(
-        shell("natsu app sessions.send --json '{\"prompt\":\"a; b\"}'"),
-      )?.command,
-    ).toBe("natsu app sessions.send --json '{\"prompt\":\"a; b\"}'");
+      natsuToolCall(shell('natsu app sessions.send --json \'{"prompt":"a; b"}\''))?.command,
+    ).toBe('natsu app sessions.send --json \'{"prompt":"a; b"}\'');
   });
 
   it("names a group only when all its tool calls use Natsu", () => {
-    const calls = [
-      shell("natsu app --help"),
-      shell("natsu app notes.list"),
-    ];
+    const calls = [shell("natsu app --help"), shell("natsu app notes.list")];
     expect(natsuWorkSummary(calls, true)).toBe("Using Natsu");
     expect(natsuWorkSummary(calls, false)).toBe("Used Natsu");
-    expect(
-      natsuWorkSummary([...calls, shell("git status")], true),
-    ).toBeUndefined();
+    expect(natsuWorkSummary([...calls, shell("git status")], true)).toBeUndefined();
   });
 });

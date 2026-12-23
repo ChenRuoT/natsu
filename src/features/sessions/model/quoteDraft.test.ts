@@ -10,9 +10,7 @@ import {
 
 describe("appendSelectionQuote", () => {
   it("formats a multiline selection and leaves room for a reply", () => {
-    expect(appendSelectionQuote("", " line one\r\nline two ")).toBe(
-      "> line one\n> line two\n\n",
-    );
+    expect(appendSelectionQuote("", " line one\r\nline two ")).toBe("> line one\n> line two\n\n");
   });
 
   it("preserves intentional blank lines inside a quote", () => {
@@ -42,13 +40,9 @@ describe("composerSeedForAddToChat", () => {
 describe("isMarkdownBlockquotePosition", () => {
   it("recognizes tokens after nested quote markers", () => {
     const text = "plain /one\n> /two\n  >> @file";
-    expect(isMarkdownBlockquotePosition(text, text.indexOf("/one"))).toBe(
-      false,
-    );
+    expect(isMarkdownBlockquotePosition(text, text.indexOf("/one"))).toBe(false);
     expect(isMarkdownBlockquotePosition(text, text.indexOf("/two"))).toBe(true);
-    expect(isMarkdownBlockquotePosition(text, text.indexOf("@file"))).toBe(
-      true,
-    );
+    expect(isMarkdownBlockquotePosition(text, text.indexOf("@file"))).toBe(true);
   });
 });
 
@@ -69,9 +63,10 @@ describe("consumeQuoteRequest", () => {
   });
 
   it("accepts a new id even when the text is identical", () => {
-    expect(
-      consumeQuoteRequest("", 1, { id: 2, text: "selected" }),
-    ).toMatchObject({ consumedId: 2, changed: true });
+    expect(consumeQuoteRequest("", 1, { id: 2, text: "selected" })).toMatchObject({
+      consumedId: 2,
+      changed: true,
+    });
   });
 
   it("inserts plain text without quoting", () => {

@@ -46,8 +46,7 @@ export function useFloatingMono(
     const lastSessions = new Map<string, Session>();
     const publishSession = (monoId: string, fallback?: Session) => {
       const sessionId = findMono(monoId)?.sessionId;
-      const session =
-        current.current.sessions.find((s) => s.id === sessionId) ?? fallback;
+      const session = current.current.sessions.find((s) => s.id === sessionId) ?? fallback;
       if (!session) return;
       lastSessions.set(monoId, session);
       void invoke("mono_chat_publish", {
@@ -63,9 +62,7 @@ export function useFloatingMono(
           lastSessions.delete(monoId);
           continue;
         }
-        const session = current.current.sessions.find(
-          (s) => s.id === mono.sessionId,
-        );
+        const session = current.current.sessions.find((s) => s.id === mono.sessionId);
         if (session && session !== lastSessions.get(monoId)) {
           publishSession(monoId);
         }
@@ -78,8 +75,7 @@ export function useFloatingMono(
       try {
         while (again && !disposed) {
           again = false;
-          const requests =
-            await invoke<FloatingMonoRequest[]>("mono_chat_take");
+          const requests = await invoke<FloatingMonoRequest[]>("mono_chat_take");
           for (const request of requests) {
             if (disposed) break;
             let error: string | null = null;
@@ -107,14 +103,9 @@ export function useFloatingMono(
       }
     };
     const roster = () => {
-      const monos = floatingMonoRoster(
-        current.current.enabled,
-        current.current.sessions,
-      );
+      const monos = floatingMonoRoster(current.current.enabled, current.current.sessions);
       const hosted = monos.flatMap((mono) => {
-        const session = current.current.sessions.find(
-          (s) => s.id === mono.sessionId,
-        );
+        const session = current.current.sessions.find((s) => s.id === mono.sessionId);
         return session ? [{ monoId: mono.id, busy: !!session.busy }] : [];
       });
       return { monos, hosted, mascots: floatingMonoMenuMascots(monos) };
@@ -173,15 +164,10 @@ export function useFloatingMono(
 
   // The native side remembers this too; syncing here keeps it matching the
   // setting if the two ever drift.
-  const menuBarIcon = useSyncExternalStore(
-    subscribeMonoMenuBarIcon,
-    loadMonoMenuBarIcon,
-  );
+  const menuBarIcon = useSyncExternalStore(subscribeMonoMenuBarIcon, loadMonoMenuBarIcon);
   useEffect(() => {
     if (!IS_MAC || !isTauri()) return;
-    void invoke("mono_menu_bar_set_visible", { visible: menuBarIcon }).catch(
-      console.error,
-    );
+    void invoke("mono_menu_bar_set_visible", { visible: menuBarIcon }).catch(console.error);
   }, [menuBarIcon]);
 
   // Follow the same React commits as the main transcript. A polling interval

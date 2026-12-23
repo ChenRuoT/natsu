@@ -1,10 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Loader } from "../../../shared/ui/icons";
-import {
-  gitCommitFileDiff,
-  gitCommitFiles,
-  type GitChangedFile,
-} from "../../../platform/tauri/fs";
+import { gitCommitFileDiff, gitCommitFiles, type GitChangedFile } from "../../../platform/tauri/fs";
 import { forEachConcurrent } from "../../../shared/lib/concurrent";
 import type { UnifiedFileDiff } from "../model/unifiedDiff";
 import { prepareUnifiedDiff } from "../model/diffWorker";
@@ -67,18 +63,13 @@ export function CommitDiff({ cwd, sha, visible = true }: Props) {
           if (disposed || current !== generation) return;
           setFiles(listed);
           const retained = new Set(listed.map((file) => file.relative));
-          setDiffs(
-            (existing) =>
-              new Map([...existing].filter(([id]) => retained.has(id))),
-          );
+          setDiffs((existing) => new Map([...existing].filter(([id]) => retained.has(id))));
           setError(null);
           await forEachConcurrent(
             listed,
             DIFF_LOAD_CONCURRENCY,
             async (file, index) => {
-              const cached = sameScope
-                ? diffsRef.current.get(file.relative)
-                : undefined;
+              const cached = sameScope ? diffsRef.current.get(file.relative) : undefined;
               if (cached && !cached.error) return;
               let loaded: LoadedDiff;
               try {
@@ -103,8 +94,7 @@ export function CommitDiff({ cwd, sha, visible = true }: Props) {
                   binary: false,
                   tooLarge: false,
                   unified: null,
-                  error:
-                    caught instanceof Error ? caught.message : String(caught),
+                  error: caught instanceof Error ? caught.message : String(caught),
                 };
               }
               if (disposed || current !== generation) return;
@@ -116,8 +106,7 @@ export function CommitDiff({ cwd, sha, visible = true }: Props) {
             },
             () => !disposed && current === generation,
           );
-          if (!disposed && current === generation && !failed)
-            completedScope.current = scope;
+          if (!disposed && current === generation && !failed) completedScope.current = scope;
         })
         .catch((caught: unknown) => {
           if (disposed || current !== generation) return;
@@ -184,9 +173,7 @@ export function CommitDiff({ cwd, sha, visible = true }: Props) {
     return (
       <div className="grid h-full place-items-center p-6 text-center">
         <AlertCircle className="mx-auto mb-3 size-5 text-red-400" />
-        <p className="text-[13px] text-content">
-          {t("scm.commitDiff.loadCommitFailed")}
-        </p>
+        <p className="text-[13px] text-content">{t("scm.commitDiff.loadCommitFailed")}</p>
         <p className="mt-1 text-[12px] text-content/50">{error}</p>
       </div>
     );

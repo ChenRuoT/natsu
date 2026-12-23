@@ -11,12 +11,12 @@ import {
   clearTabGroupSettings,
   rebaseProjectTabGroupSettings,
 } from "../../workspace/model/tabGroups";
-import {
-  rebaseProjectGroupAssignment,
-  removeProjectGroupAssignment,
-} from "./projectGroups";
+import { rebaseProjectGroupAssignment, removeProjectGroupAssignment } from "./projectGroups";
 import { rebaseSessionFolderSettings } from "../../sessions/model/sessionFolders";
-import { clearProjectProviders, rebaseProjectProviders } from "../../sessions/model/projectProviders";
+import {
+  clearProjectProviders,
+  rebaseProjectProviders,
+} from "../../sessions/model/projectProviders";
 import {
   clearProjectSidebarTab,
   rebaseProjectSidebarTab,

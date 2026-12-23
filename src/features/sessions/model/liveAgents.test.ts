@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatLiveElapsed,
-  liveAgentsFromSessions,
-} from "./liveAgents";
+import { formatLiveElapsed, liveAgentsFromSessions } from "./liveAgents";
 import { newSession, type Block, type Session } from "./session";
 
 function chat(cwd: string, patch: Partial<Session> = {}): Session {
@@ -34,12 +31,14 @@ describe("liveAgentsFromSessions", () => {
     const monoWorking = chat("~", { id: "mono-working", busy: true });
     const monoWaiting = chat("~", {
       id: "mono-waiting",
-      blocks: [{
-        id: "approval",
-        role: "approval",
-        text: "Run a command",
-        approval: { requestId: 1 },
-      }],
+      blocks: [
+        {
+          id: "approval",
+          role: "approval",
+          text: "Run a command",
+          approval: { requestId: 1 },
+        },
+      ],
     });
     const monoDone = chat("~", { id: "mono-done" });
     const agents = liveAgentsFromSessions(
@@ -63,10 +62,7 @@ describe("liveAgentsFromSessions", () => {
   it("maps a busy turn into a live agent", () => {
     const session = chat("/tmp/agent-terminal", {
       busy: true,
-      blocks: [
-        { id: "u1", role: "user", text: "hello", startedAt: 1_000 },
-        edit("t1"),
-      ],
+      blocks: [{ id: "u1", role: "user", text: "hello", startedAt: 1_000 }, edit("t1")],
     });
     expect(liveAgentsFromSessions([session])).toEqual([
       {
@@ -86,10 +82,7 @@ describe("liveAgentsFromSessions", () => {
   it("puts sessions waiting on approval first", () => {
     const working = chat("/tmp/a", {
       busy: true,
-      blocks: [
-        { id: "u1", role: "user", text: "go", startedAt: 1_000 },
-        edit("t1"),
-      ],
+      blocks: [{ id: "u1", role: "user", text: "go", startedAt: 1_000 }, edit("t1")],
     });
     const waiting = chat("/tmp/b", {
       busy: true,
@@ -103,12 +96,11 @@ describe("liveAgentsFromSessions", () => {
         },
       ],
     });
-    expect(liveAgentsFromSessions([working, waiting]).map((row) => row.id)).toEqual(
-      [waiting.id, working.id],
-    );
-    expect(liveAgentsFromSessions([working, waiting])[0]?.needsApproval).toBe(
-      true,
-    );
+    expect(liveAgentsFromSessions([working, waiting]).map((row) => row.id)).toEqual([
+      waiting.id,
+      working.id,
+    ]);
+    expect(liveAgentsFromSessions([working, waiting])[0]?.needsApproval).toBe(true);
   });
 
   it("treats a parked clarifying question as needing approval", () => {
@@ -145,9 +137,10 @@ describe("liveAgentsFromSessions", () => {
       busy: true,
       blocks: [{ id: "u1", role: "user", text: "go", startedAt: 1_000 }],
     });
-    expect(liveAgentsFromSessions([newer, older]).map((row) => row.cwd)).toEqual(
-      ["/tmp/old", "/tmp/new"],
-    );
+    expect(liveAgentsFromSessions([newer, older]).map((row) => row.cwd)).toEqual([
+      "/tmp/old",
+      "/tmp/new",
+    ]);
   });
 
   it("keeps an unfocused finished session until it is seen", () => {
@@ -164,9 +157,7 @@ describe("liveAgentsFromSessions", () => {
       ],
     });
     expect(liveAgentsFromSessions([finished])).toEqual([]);
-    expect(
-      liveAgentsFromSessions([finished], new Set([finished.id])),
-    ).toEqual([
+    expect(liveAgentsFromSessions([finished], new Set([finished.id]))).toEqual([
       {
         id: finished.id,
         cwd: "/tmp/done",
@@ -198,10 +189,7 @@ describe("liveAgentsFromSessions", () => {
       ],
     });
     expect(
-      liveAgentsFromSessions(
-        [finished, working],
-        new Set([finished.id]),
-      ).map((row) => row.cwd),
+      liveAgentsFromSessions([finished, working], new Set([finished.id])).map((row) => row.cwd),
     ).toEqual(["/tmp/a", "/tmp/b"]);
   });
 });

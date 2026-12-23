@@ -1,9 +1,4 @@
-import {
-  closeHarnessSse,
-  harnessHttp,
-  openHarnessSse,
-  watchSse,
-} from "../../core/child";
+import { closeHarnessSse, harnessHttp, openHarnessSse, watchSse } from "../../core/child";
 import {
   asRecord,
   normalizeOpenCodeV2Event,
@@ -14,10 +9,7 @@ import {
   type OpenCodeApiGeneration,
   type OpenCodePermissionRule,
 } from "./opencodeProtocol";
-import {
-  OpenCodeV2EventTranslator,
-  openCodeV2ContentText,
-} from "./opencodeV2Events";
+import { OpenCodeV2EventTranslator, openCodeV2ContentText } from "./opencodeV2Events";
 
 export class OpenCodeHttpError extends Error {
   readonly status: number;
@@ -39,8 +31,7 @@ export type OpenCodeSession = {
 };
 
 export type OpenCodePromptPart =
-  | { type: "text"; text: string }
-  | { type: "file"; mime: string; filename: string; url: string };
+  { type: "text"; text: string } | { type: "file"; mime: string; filename: string; url: string };
 
 export type OpenCodeMessage = {
   info?: Record<string, unknown>;
@@ -72,10 +63,7 @@ export class OpenCodeClient {
 
   async getSession(sessionID: string): Promise<OpenCodeSession> {
     return normalizeSession(
-      await this.request<OpenCodeSession>(
-        "GET",
-        this.path(`/session/${enc(sessionID)}`),
-      ),
+      await this.request<OpenCodeSession>("GET", this.path(`/session/${enc(sessionID)}`)),
     );
   }
 
@@ -88,10 +76,7 @@ export class OpenCodeClient {
     return messages.map(normalizeV2Message);
   }
 
-  async createSession(input: {
-    title?: string;
-    permission?: unknown;
-  }): Promise<OpenCodeSession> {
+  async createSession(input: { title?: string; permission?: unknown }): Promise<OpenCodeSession> {
     const permission = input.permission as OpenCodePermissionRule[] | undefined;
     return normalizeSession(
       await this.request<OpenCodeSession>("POST", this.path("/session"), {
@@ -100,9 +85,7 @@ export class OpenCodeClient {
           ...(this.generation === "v2"
             ? {
                 location: { directory: this.directory },
-                ...(permission
-                  ? { permissions: toOpenCodeV2PermissionRules(permission) }
-                  : {}),
+                ...(permission ? { permissions: toOpenCodeV2PermissionRules(permission) } : {}),
               }
             : input.permission
               ? { permission: input.permission }
@@ -112,28 +95,19 @@ export class OpenCodeClient {
     );
   }
 
-  async updateSession(
-    sessionID: string,
-    body: Record<string, unknown>,
-  ): Promise<OpenCodeSession> {
+  async updateSession(sessionID: string, body: Record<string, unknown>): Promise<OpenCodeSession> {
     const normalizedBody =
       this.generation === "v2" && Array.isArray(body.permission)
         ? {
             ...body,
             permission: undefined,
-            permissions: toOpenCodeV2PermissionRules(
-              body.permission as OpenCodePermissionRule[],
-            ),
+            permissions: toOpenCodeV2PermissionRules(body.permission as OpenCodePermissionRule[]),
           }
         : body;
     return normalizeSession(
-      await this.request<OpenCodeSession>(
-        "PATCH",
-        this.path(`/session/${enc(sessionID)}`),
-        {
-          body: normalizedBody,
-        },
-      ),
+      await this.request<OpenCodeSession>("PATCH", this.path(`/session/${enc(sessionID)}`), {
+        body: normalizedBody,
+      }),
     );
   }
 
@@ -142,31 +116,22 @@ export class OpenCodeClient {
    * moved, so the move is confirmed before the fork is handed out; a fork that
    * cannot be moved is deleted rather than left behind in the wrong folder.
    */
-  async forkSession(
-    sessionID: string,
-    directory: string,
-  ): Promise<OpenCodeSession> {
+  async forkSession(sessionID: string, directory: string): Promise<OpenCodeSession> {
     const forked = normalizeSession(
       await this.request<OpenCodeSession>(
         "POST",
         this.path(`/session/${enc(sessionID)}/fork`),
-        this.generation === "v2"
-          ? { body: {} }
-          : { query: { directory }, body: {} },
+        this.generation === "v2" ? { body: {} } : { query: { directory }, body: {} },
       ),
     );
     if (this.generation === "v1") return forked;
     try {
-      await this.request<unknown>(
-        "POST",
-        this.path(`/session/${enc(forked.id)}/move`),
-        { body: { directory, delivery: "queue" } },
-      );
+      await this.request<unknown>("POST", this.path(`/session/${enc(forked.id)}/move`), {
+        body: { directory, delivery: "queue" },
+      });
       const moved = await this.getSession(forked.id);
       if (!moved.directory || !sameDirectory(moved.directory, directory)) {
-        throw new Error(
-          `OpenCode did not move the forked session to ${directory}`,
-        );
+        throw new Error(`OpenCode did not move the forked session to ${directory}`);
       }
       return moved;
     } catch (error) {
@@ -178,32 +143,24 @@ export class OpenCodeClient {
   async abortSession(sessionID: string): Promise<void> {
     await this.request<unknown>(
       "POST",
-      this.path(
-        `/session/${enc(sessionID)}/${this.generation === "v2" ? "interrupt" : "abort"}`,
-      ),
+      this.path(`/session/${enc(sessionID)}/${this.generation === "v2" ? "interrupt" : "abort"}`),
       this.generation === "v2" ? { query: { resume: "false" } } : { body: {} },
     ).catch(() => undefined);
   }
 
   /** Drop a throwaway session. Interrupt only stops the run. */
   async deleteSession(sessionID: string): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.path(`/session/${enc(sessionID)}`),
-    ).catch(() => undefined);
+    await this.request<unknown>("DELETE", this.path(`/session/${enc(sessionID)}`)).catch(
+      () => undefined,
+    );
   }
 
   async revertSession(sessionID: string, messageID: string): Promise<void> {
     if (this.generation === "v2") {
-      await this.request<unknown>(
-        "POST",
-        this.path(`/session/${enc(sessionID)}/revert/stage`),
-        { body: { messageID } },
-      );
-      await this.request<unknown>(
-        "POST",
-        this.path(`/session/${enc(sessionID)}/revert/commit`),
-      );
+      await this.request<unknown>("POST", this.path(`/session/${enc(sessionID)}/revert/stage`), {
+        body: { messageID },
+      });
+      await this.request<unknown>("POST", this.path(`/session/${enc(sessionID)}/revert/commit`));
       return;
     }
     await this.request<unknown>("POST", `/session/${enc(sessionID)}/revert`, {
@@ -228,14 +185,10 @@ export class OpenCodeClient {
       );
       return stringField(asRecord(admitted), "id");
     }
-    await this.request<unknown>(
-      "POST",
-      `/session/${enc(sessionID)}/summarize`,
-      {
-        body: model,
-        timeoutMs: 30 * 60_000,
-      },
-    );
+    await this.request<unknown>("POST", `/session/${enc(sessionID)}/summarize`, {
+      body: model,
+      timeoutMs: 30 * 60_000,
+    });
     return undefined;
   }
 
@@ -257,18 +210,14 @@ export class OpenCodeClient {
       );
       return stringField(asRecord(admitted), "id");
     }
-    await this.request<unknown>(
-      "POST",
-      `/session/${enc(input.sessionID)}/prompt_async`,
-      {
-        body: {
-          model: input.model,
-          ...(input.agent ? { agent: input.agent } : {}),
-          ...(input.variant ? { variant: input.variant } : {}),
-          parts: input.parts,
-        },
+    await this.request<unknown>("POST", `/session/${enc(input.sessionID)}/prompt_async`, {
+      body: {
+        model: input.model,
+        ...(input.agent ? { agent: input.agent } : {}),
+        ...(input.variant ? { variant: input.variant } : {}),
+        parts: input.parts,
       },
-    );
+    });
     return undefined;
   }
 
@@ -306,22 +255,15 @@ export class OpenCodeClient {
     });
   }
 
-  async replyPermission(
-    requestID: string,
-    reply: "once" | "always" | "reject",
-  ): Promise<void> {
+  async replyPermission(requestID: string, reply: "once" | "always" | "reject"): Promise<void> {
     if (this.generation === "v2") {
       const sessionID = this.permissionSessions.get(requestID);
       if (!sessionID) {
-        throw new Error(
-          `OpenCode permission ${requestID} has no owning session`,
-        );
+        throw new Error(`OpenCode permission ${requestID} has no owning session`);
       }
       await this.request<unknown>(
         "POST",
-        this.path(
-          `/session/${enc(sessionID)}/permission/${enc(requestID)}/reply`,
-        ),
+        this.path(`/session/${enc(sessionID)}/permission/${enc(requestID)}/reply`),
         { body: { decision: reply } },
       );
       this.permissionSessions.delete(requestID);
@@ -339,9 +281,7 @@ export class OpenCodeClient {
       const answer: Record<string, unknown> = {};
       form.fields.forEach((field, index) => {
         const values = answers[index] ?? [];
-        const mapped = values.map(
-          (value) => field.optionValues.get(value) ?? value,
-        );
+        const mapped = values.map((value) => field.optionValues.get(value) ?? value);
         if (field.type === "number" || field.type === "integer") {
           const text = (mapped[0] ?? "").trim();
           // Blank stays unanswered so the server enforces `required`; text
@@ -362,9 +302,7 @@ export class OpenCodeClient {
       });
       await this.request<unknown>(
         "POST",
-        this.path(
-          `/session/${enc(form.sessionID)}/form/${enc(requestID)}/reply`,
-        ),
+        this.path(`/session/${enc(form.sessionID)}/form/${enc(requestID)}/reply`),
         { body: { answer } },
       );
       this.forms.delete(requestID);
@@ -397,8 +335,7 @@ export class OpenCodeClient {
     onEnd?: (error?: string) => void,
   ): Promise<void> {
     const url = this.url(this.path("/event"));
-    const translator =
-      this.generation === "v2" ? new OpenCodeV2EventTranslator() : null;
+    const translator = this.generation === "v2" ? new OpenCodeV2EventTranslator() : null;
     watchSse(
       sessionId,
       (data) => {
@@ -444,9 +381,7 @@ export class OpenCodeClient {
     agent?: string;
     variant?: string;
   }): Promise<void> {
-    const updates: Promise<void>[] = [
-      this.setModel(input.sessionID, input.model, input.variant),
-    ];
+    const updates: Promise<void>[] = [this.setModel(input.sessionID, input.model, input.variant)];
     if (input.agent) updates.push(this.setAgent(input.sessionID, input.agent));
     await Promise.all(updates);
   }
@@ -458,44 +393,33 @@ export class OpenCodeClient {
   ): Promise<void> {
     const key = `${model.providerID}/${model.modelID}/${variant ?? ""}`;
     if (this.configuredModels.get(sessionID) === key) return;
-    await this.request<unknown>(
-      "POST",
-      this.path(`/session/${enc(sessionID)}/model`),
-      {
-        body: {
-          model: {
-            providerID: model.providerID,
-            id: model.modelID,
-            ...(variant ? { variant } : {}),
-          },
+    await this.request<unknown>("POST", this.path(`/session/${enc(sessionID)}/model`), {
+      body: {
+        model: {
+          providerID: model.providerID,
+          id: model.modelID,
+          ...(variant ? { variant } : {}),
         },
       },
-    );
+    });
     this.configuredModels.set(sessionID, key);
   }
 
   private async setAgent(sessionID: string, agent: string): Promise<void> {
     if (this.configuredAgents.get(sessionID) === agent) return;
-    await this.request<unknown>(
-      "POST",
-      this.path(`/session/${enc(sessionID)}/agent`),
-      { body: { agent } },
-    );
+    await this.request<unknown>("POST", this.path(`/session/${enc(sessionID)}/agent`), {
+      body: { agent },
+    });
     this.configuredAgents.set(sessionID, agent);
   }
 
-  private mapV2InteractiveEvent(
-    event: Record<string, unknown>,
-  ): Record<string, unknown> | null {
+  private mapV2InteractiveEvent(event: Record<string, unknown>): Record<string, unknown> | null {
     const type = stringField(event, "type");
     const properties = asRecord(event.properties) ?? {};
     if (type === "message.updated") {
       const info = asRecord(properties.info) ?? properties;
       const messageType = stringField(info, "type");
-      if (
-        !stringField(info, "role") &&
-        (messageType === "user" || messageType === "assistant")
-      ) {
+      if (!stringField(info, "role") && (messageType === "user" || messageType === "assistant")) {
         const model = asRecord(info.model);
         return {
           ...event,
@@ -504,9 +428,7 @@ export class OpenCodeClient {
             info: {
               ...info,
               role: messageType,
-              providerID:
-                stringField(info, "providerID") ??
-                stringField(model, "providerID"),
+              providerID: stringField(info, "providerID") ?? stringField(model, "providerID"),
               modelID:
                 stringField(info, "modelID") ??
                 stringField(model, "id") ??
@@ -531,9 +453,7 @@ export class OpenCodeClient {
         properties: {
           ...request,
           permission:
-            stringField(request, "permission") ??
-            stringField(request, "action") ??
-            "tool",
+            stringField(request, "permission") ?? stringField(request, "action") ?? "tool",
           patterns: Array.isArray(request.patterns)
             ? request.patterns
             : Array.isArray(request.resources)
@@ -662,9 +582,7 @@ export class OpenCodeClient {
   private headers(json = false): Record<string, string> {
     return {
       ...(json ? { "Content-Type": "application/json" } : {}),
-      ...(this.directory
-        ? { "x-opencode-directory": encodeURIComponent(this.directory) }
-        : {}),
+      ...(this.directory ? { "x-opencode-directory": encodeURIComponent(this.directory) } : {}),
       ...(this.serverPassword
         ? {
             Authorization: `Basic ${btoa(`opencode:${this.serverPassword}`)}`,
@@ -698,10 +616,7 @@ function unwrapData<T>(value: unknown): T {
 
 function promptText(parts: OpenCodePromptPart[]): string {
   return parts
-    .filter(
-      (part): part is Extract<OpenCodePromptPart, { type: "text" }> =>
-        part.type === "text",
-    )
+    .filter((part): part is Extract<OpenCodePromptPart, { type: "text" }> => part.type === "text")
     .map((part) => part.text)
     .join("\n\n");
 }
@@ -713,10 +628,7 @@ function v2PromptBody(
   return {
     text: promptText(parts),
     files: parts
-      .filter(
-        (part): part is Extract<OpenCodePromptPart, { type: "file" }> =>
-          part.type === "file",
-      )
+      .filter((part): part is Extract<OpenCodePromptPart, { type: "file" }> => part.type === "file")
       .map((part) => ({ uri: part.url, name: part.filename })),
     delivery,
   };
@@ -727,8 +639,7 @@ function normalizeSession(session: OpenCodeSession): OpenCodeSession {
   const rec = asRecord(session);
   if (!rec) return session;
   const directory =
-    stringField(rec, "directory") ??
-    stringField(asRecord(rec.location), "directory");
+    stringField(rec, "directory") ?? stringField(asRecord(rec.location), "directory");
   return directory ? { ...session, directory } : session;
 }
 
@@ -737,8 +648,7 @@ function normalizeV2Message(value: unknown): OpenCodeMessage {
   if (!rec) return {};
   if (asRecord(rec.info)) return rec as OpenCodeMessage;
   const type = stringField(rec, "type");
-  const role =
-    type === "user" ? "user" : type === "assistant" ? "assistant" : undefined;
+  const role = type === "user" ? "user" : type === "assistant" ? "assistant" : undefined;
   const files = Array.isArray(rec.files)
     ? rec.files.map((file) => {
         const item = asRecord(file);
@@ -780,9 +690,7 @@ function normalizeV2Message(value: unknown): OpenCodeMessage {
   return {
     info: { ...rec, ...(role ? { role } : {}) },
     parts: [
-      ...(typeof rec.text === "string"
-        ? [{ type: "text", text: rec.text }]
-        : []),
+      ...(typeof rec.text === "string" ? [{ type: "text", text: rec.text }] : []),
       ...content,
       ...files,
     ],
@@ -793,11 +701,7 @@ function rememberPending<K, V>(map: Map<K, V>, key: K, value: V): void {
   rememberBounded(map, key, value, 256);
 }
 
-function httpErrorMessage(
-  status: number,
-  raw: string,
-  parsed: unknown = parseJson(raw),
-): string {
+function httpErrorMessage(status: number, raw: string, parsed: unknown = parseJson(raw)): string {
   const rec = asRecord(parsed);
   const nested = asRecord(rec?.error) ?? asRecord(rec?.data);
   const message =

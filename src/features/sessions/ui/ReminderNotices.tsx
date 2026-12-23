@@ -8,11 +8,7 @@ import {
 import { projectName } from "../../../shared/lib/paths";
 import { useT } from "../../../shared/i18n/i18n";
 import { sessionDisplayTitle } from "../model/session";
-import {
-  formatReminderTime,
-  reminderTime,
-  type SessionReminder,
-} from "../model/sessionReminders";
+import { formatReminderTime, reminderTime, type SessionReminder } from "../model/sessionReminders";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
 import { Clock } from "../../../shared/ui/icons";
 import { sessionReminderPresets } from "./sessionReminderPresets";
@@ -52,10 +48,7 @@ export function ReminderNotices({
     x: number;
     y: number;
   } | null>(null);
-  const notifications = useSyncExternalStore(
-    subscribeNotifications,
-    loadNotificationsEnabled,
-  );
+  const notifications = useSyncExternalStore(subscribeNotifications, loadNotificationsEnabled);
   const visible = reminders.length > 0 || error != null;
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -91,7 +84,7 @@ export function ReminderNotices({
         {error ? (
           <div role="alert" className="px-3 py-2 text-[12px] text-content/70">
             {t("sessions.reminderNotices.loadFailed")}{" "}
-            <button className="underline" onClick={onRetry}>
+            <button type="button" className="underline" onClick={onRetry}>
               {t("sessions.reminderNotices.retry")}
             </button>
           </div>
@@ -100,6 +93,7 @@ export function ReminderNotices({
           {reminders.map((reminder) => (
             <article key={reminder.sessionId} className="px-3 py-2.5">
               <button
+                type="button"
                 className="block w-full text-left"
                 onClick={() => onOpen(reminder)}
               >
@@ -110,22 +104,21 @@ export function ReminderNotices({
                   className="mt-1 block truncate text-[11px] text-content/50"
                   title={formatReminderTime(reminder.dueAt)}
                 >
-                  {projectName(reminder.cwd)} ·{" "}
-                  {formatReminderTime(reminder.dueAt)}
+                  {projectName(reminder.cwd)} · {formatReminderTime(reminder.dueAt)}
                 </span>
               </button>
               <div className="mt-2 flex items-center gap-1.5 text-[11px]">
                 <button
+                  type="button"
                   className="rounded-md bg-content/10 px-2 py-1 hover:bg-content/15"
                   onClick={() => onOpen(reminder)}
                 >
                   {t("sessions.reminderNotices.openSession")}
                 </button>
                 <button
+                  type="button"
                   aria-haspopup="menu"
-                  aria-expanded={
-                    snooze?.reminder.sessionId === reminder.sessionId
-                  }
+                  aria-expanded={snooze?.reminder.sessionId === reminder.sessionId}
                   className="rounded-md px-2 py-1 text-content/65 hover:bg-content/10"
                   onClick={(event) => {
                     const rect = event.currentTarget.getBoundingClientRect();
@@ -135,10 +128,9 @@ export function ReminderNotices({
                   {t("sessions.reminderNotices.snooze")}
                 </button>
                 <button
+                  type="button"
                   className="ml-auto rounded-md px-2 py-1 text-content/50 hover:bg-content/10"
-                  onClick={() =>
-                    onDismiss([reminder.sessionId], reminder.dueAt)
-                  }
+                  onClick={() => onDismiss([reminder.sessionId], reminder.dueAt)}
                 >
                   {t("sessions.reminderNotices.dismiss")}
                 </button>
@@ -148,6 +140,7 @@ export function ReminderNotices({
         </div>
         {!notifications && reminders.length ? (
           <button
+            type="button"
             className="w-full border-t border-stroke px-3 py-2 text-left text-[11px] text-content/50 hover:text-content"
             onClick={onOpenSettings}
           >

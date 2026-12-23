@@ -5,9 +5,7 @@ import { EmptySession } from "./EmptySession";
 
 describe("empty session background", () => {
   it("renders the arcade when no chat background is selected", () => {
-    const markup = renderToStaticMarkup(
-      createElement(EmptySession, { cwd: "/work/demo" }),
-    );
+    const markup = renderToStaticMarkup(createElement(EmptySession, { cwd: "/work/demo" }));
 
     expect(markup).toContain("<canvas");
   });

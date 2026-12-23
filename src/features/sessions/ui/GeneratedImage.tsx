@@ -6,9 +6,7 @@ import { ImageLightbox } from "../../../shared/ui/ImageLightbox";
 import type { GeneratedImageMeta } from "../model/session";
 
 type State =
-  | { status: "loading" }
-  | { status: "ready"; url: string; size: number }
-  | { status: "error" };
+  { status: "loading" } | { status: "ready"; url: string; size: number } | { status: "error" };
 
 export function GeneratedImage({ image }: { image: GeneratedImageMeta }) {
   const t = useT();
@@ -77,9 +75,7 @@ export function GeneratedImage({ image }: { image: GeneratedImageMeta }) {
         <span className="truncate">{image.name}</span>
         <span>{formatFileSize(state.size)}</span>
       </div>
-      {open ? (
-        <ImageLightbox src={state.url} alt={alt} onClose={() => setOpen(false)} />
-      ) : null}
+      {open ? <ImageLightbox src={state.url} alt={alt} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 }

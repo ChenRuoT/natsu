@@ -43,7 +43,11 @@ import {
 } from "../../features/workspace/model/workspaceSnapshot";
 import { loadWindowTransfer } from "./windowTransferBootstrap";
 import type { WindowTransferPayload } from "./windowTransfer";
-import { lastProjectPath, normalizeProjectPath, sameProjectPath } from "../../features/projects/model/recents";
+import {
+  lastProjectPath,
+  normalizeProjectPath,
+  sameProjectPath,
+} from "../../features/projects/model/recents";
 import type { ProjectReturnMemory } from "../../features/projects/model/projectReturn";
 import { t as translateNow } from "../../shared/i18n/i18n";
 
@@ -159,10 +163,7 @@ export async function reportQuitPoll(id: number): Promise<void> {
 }
 
 /** The one quit dialog, shown by whichever window the coordinator picked. */
-export async function askQuitConfirmation(
-  id: number,
-  inFlight: number,
-): Promise<void> {
+export async function askQuitConfirmation(id: number, inFlight: number): Promise<void> {
   let confirmed = false;
   if (!quitDialogOpen) {
     quitDialogOpen = true;
@@ -222,11 +223,7 @@ export function loadBootWorkspace(): Promise<BootWorkspace> {
       const historyHint = listProjectHistory(hintedCwd);
       const windowTransfer = await loadWindowTransfer();
       if (windowTransfer) {
-        const listed = await historyForCwd(
-          windowTransfer.projectCwd,
-          hintedCwd,
-          historyHint,
-        );
+        const listed = await historyForCwd(windowTransfer.projectCwd, hintedCwd, historyHint);
         return {
           windowTransfer,
           resumed: null,
@@ -234,10 +231,7 @@ export function loadBootWorkspace(): Promise<BootWorkspace> {
           historyCwd: listed?.cwd ?? null,
         };
       }
-      const [resumed, hinted] = await Promise.all([
-        loadResumedWorkspace(),
-        historyHint,
-      ]);
+      const [resumed, hinted] = await Promise.all([loadResumedWorkspace(), historyHint]);
       const listed = await historyForCwd(
         resumed?.projectCwd ?? hintedCwd,
         hintedCwd,
@@ -301,9 +295,7 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
     }),
   );
 
-  let workspace = snapshot
-    ? hydrateWorkspaceSnapshot(snapshot, loaded, interrupted)
-    : null;
+  let workspace = snapshot ? hydrateWorkspaceSnapshot(snapshot, loaded, interrupted) : null;
   if (!workspace && refs.length > 0) {
     const sessions: Session[] = [];
     for (const ref of refs) {
@@ -320,9 +312,7 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
       workspace.sessions
         // Idle transcripts already came from disk. Rewriting every open chat
         // here serialized/indexed the entire workspace before first paint.
-        .filter(
-          (session) => interrupted.has(session.id) && shouldPersistSession(session),
-        )
+        .filter((session) => interrupted.has(session.id) && shouldPersistSession(session))
         .map((session) => upsertSession(session).catch(() => null)),
     );
   }
@@ -331,11 +321,7 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
 
 export function bindResumedSessions(sessions: Session[]): void {
   for (const session of sessions) {
-    if (
-      session.worktreeRemoved ||
-      !session.providerSessionId ||
-      !isLiveHarness(session.harness)
-    )
+    if (session.worktreeRemoved || !session.providerSessionId || !isLiveHarness(session.harness))
       continue;
     bindHarnessSession(
       session.harness,
@@ -356,9 +342,7 @@ export async function closeCurrentWindow(): Promise<void> {
   await invoke("destroy_window");
 }
 
-export async function confirmReload(
-  hasUnsavedFiles: boolean,
-): Promise<boolean> {
+export async function confirmReload(hasUnsavedFiles: boolean): Promise<boolean> {
   if (!hasUnsavedFiles) return true;
   return ask(translateNow("shell.appLifecycle.reloadQuestion"), {
     title: "Natsu",
@@ -367,9 +351,7 @@ export async function confirmReload(
   });
 }
 
-export async function persistLiveTranscripts(
-  sessions: Session[],
-): Promise<void> {
+export async function persistLiveTranscripts(sessions: Session[]): Promise<void> {
   await Promise.all(
     sessions
       .filter(shouldPersistSession)
@@ -393,15 +375,13 @@ export async function persistQuitState(
   // A quit ends the process, so a swallowed write is work that never comes
   // back: let it reject and let the caller call the quit off. An unload is a
   // reload, where best effort is enough and failing loudly helps nobody.
-  const write = <T,>(pending: Promise<T>): Promise<T | null> =>
+  const write = <T>(pending: Promise<T>): Promise<T | null> =>
     mode === "quit" ? pending : pending.catch(() => null);
 
   await Promise.all(
     sessions.map(async (session) => {
       if (!shouldPersistSession(session)) return;
-      const payload = interrupted.has(session.id)
-        ? markTurnInterrupted(session)
-        : session;
+      const payload = interrupted.has(session.id) ? markTurnInterrupted(session) : session;
       await write(upsertSession(payload));
     }),
   );
@@ -444,12 +424,10 @@ async function persistBootingResume(workspace: ResumedWorkspace): Promise<void> 
     ),
   ).catch(() => undefined);
   await replaceInFlightSessions(
-    workspace.sessions
-      .filter(wasTurnInterrupted)
-      .map((session) => ({
-        sessionId: session.id,
-        cwd: session.cwd,
-      })),
+    workspace.sessions.filter(wasTurnInterrupted).map((session) => ({
+      sessionId: session.id,
+      cwd: session.cwd,
+    })),
   ).catch(() => undefined);
 }
 
@@ -467,14 +445,11 @@ async function confirmAndCloseWindow(
   try {
     const refs = inFlightRefs(sessions, tabs);
     if (refs.length > 0) {
-      const ok = await ask(
-        translateNow("shell.appLifecycle.closeWindowQuestion"),
-        {
-          title: "Natsu",
-          kind: "warning",
-          okLabel: translateNow("shell.appLifecycle.closeWindowLabel"),
-        },
-      );
+      const ok = await ask(translateNow("shell.appLifecycle.closeWindowQuestion"), {
+        title: "Natsu",
+        kind: "warning",
+        okLabel: translateNow("shell.appLifecycle.closeWindowLabel"),
+      });
       if (!ok) return;
     }
     quitting = true;
@@ -508,15 +483,13 @@ export async function reapWindowRuntime(
   await Promise.all(
     sessions.map((session) =>
       Promise.all(
-        sessionChildHarnesses(session).map((harness) =>
-          forgetHarnessSession(harness, session.id),
-        ),
+        sessionChildHarnesses(session).map((harness) => forgetHarnessSession(harness, session.id)),
       ),
     ),
   );
   await Promise.all(
-    [...terminalFileIds(tabs), ...projectTerminalFileIds(projectTerminals)].map(
-      (id) => killPty(id),
+    [...terminalFileIds(tabs), ...projectTerminalFileIds(projectTerminals)].map((id) =>
+      killPty(id),
     ),
   );
   // Catalog probes, title generators, and usage scrapers are not session

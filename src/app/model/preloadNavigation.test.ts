@@ -10,7 +10,9 @@ let stop: (() => void) | undefined;
 function paint() {
   const callbacks = [...frames.values()];
   frames.clear();
-  callbacks.forEach((callback) => callback(0));
+  callbacks.forEach((callback) => {
+    callback(0);
+  });
 }
 
 beforeEach(() => {
@@ -45,7 +47,9 @@ it("preloads after paint in idle time and tolerates a failed warmup", async () =
   paint();
   expect(inbox).not.toHaveBeenCalled();
   expect(notes).not.toHaveBeenCalled();
-  idle.forEach((callback) => callback());
+  idle.forEach((callback) => {
+    callback();
+  });
   await Promise.resolve();
   expect(inbox).toHaveBeenCalledOnce();
   expect(notes).toHaveBeenCalledOnce();

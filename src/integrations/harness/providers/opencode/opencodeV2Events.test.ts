@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  OpenCodeV2EventTranslator,
-  OpenCodeV2InboxTracker,
-} from "./opencodeV2Events";
+import { OpenCodeV2EventTranslator, OpenCodeV2InboxTracker } from "./opencodeV2Events";
 
 function event(type: string, data: Record<string, unknown>) {
   return {
@@ -21,32 +18,26 @@ describe("OpenCodeV2EventTranslator text streaming", () => {
     const translator = new OpenCodeV2EventTranslator();
 
     translator.translate(event("session.text.started", {}));
-    expect(
-      translator.translate(event("session.text.delta", { delta: "  \n" })),
-    ).toMatchObject({
+    expect(translator.translate(event("session.text.delta", { delta: "  \n" }))).toMatchObject({
       type: "message.part.delta",
       properties: { partID: "msg_1:text:0", delta: "  \n" },
     });
 
     translator.translate(event("session.reasoning.started", {}));
-    expect(
-      translator.translate(event("session.reasoning.delta", { delta: "\n\n" })),
-    ).toMatchObject({
-      type: "message.part.delta",
-      properties: { partID: "msg_1:reasoning:0", delta: "\n\n" },
-    });
+    expect(translator.translate(event("session.reasoning.delta", { delta: "\n\n" }))).toMatchObject(
+      {
+        type: "message.part.delta",
+        properties: { partID: "msg_1:reasoning:0", delta: "\n\n" },
+      },
+    );
   });
 
   it("drops only empty or non-string deltas", () => {
     const translator = new OpenCodeV2EventTranslator();
     translator.translate(event("session.text.started", {}));
 
-    expect(
-      translator.translate(event("session.text.delta", { delta: "" })),
-    ).toBeNull();
-    expect(
-      translator.translate(event("session.text.delta", { delta: 5 })),
-    ).toBeNull();
+    expect(translator.translate(event("session.text.delta", { delta: "" }))).toBeNull();
+    expect(translator.translate(event("session.text.delta", { delta: 5 }))).toBeNull();
   });
 });
 

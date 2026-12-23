@@ -13,14 +13,12 @@ import { diffNavigablePositions, stageChunkAt } from "../editor/editorGit";
 import { FileEditor } from "./FileEditor";
 
 const bridge = vi.hoisted(() => ({
-  invoke: (_command: string, _args?: Record<string, unknown>): unknown =>
-    undefined,
+  invoke: (_command: string, _args?: Record<string, unknown>): unknown => undefined,
 }));
 // Keep the editor and Git behavior real; replace only native transport.
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof TauriCore>()),
-  invoke: async (command: string, args?: Record<string, unknown>) =>
-    bridge.invoke(command, args),
+  invoke: async (command: string, args?: Record<string, unknown>) => bridge.invoke(command, args),
 }));
 
 // Every native call here runs a real git process, and Windows process startup
@@ -40,8 +38,7 @@ describe("CRLF editor Git boundaries", { timeout: 60_000 }, () => {
       env: gitEnvironment,
       stdio: ["pipe", "pipe", "pipe"],
     });
-  const write = (content: string) =>
-    writeFileSync(join(directory, filename), content);
+  const write = (content: string) => writeFileSync(join(directory, filename), content);
   const disk = () => readFileSync(join(directory, filename), "utf8");
   const index = () => git(["show", `:${filename}`]);
   function baseline(content: string, autocrlf = "false") {
@@ -94,9 +91,7 @@ describe("CRLF editor Git boundaries", { timeout: 60_000 }, () => {
               : ["ls-files", "--", filename],
           ).trim() !== "";
         return {
-          original: exists
-            ? git(["show", `${staged ? "HEAD:" : ":"}${filename}`])
-            : "",
+          original: exists ? git(["show", `${staged ? "HEAD:" : ":"}${filename}`]) : "",
           current: staged ? index() : disk(),
           binary: false,
           tooLarge: false,
@@ -134,30 +129,20 @@ describe("CRLF editor Git boundaries", { timeout: 60_000 }, () => {
       ),
     );
     await act(async () =>
-      vi.waitFor(
-        () => expect(container.querySelector(".cm-editor")).not.toBeNull(),
-        GIT_WAIT,
-      ),
+      vi.waitFor(() => expect(container.querySelector(".cm-editor")).not.toBeNull(), GIT_WAIT),
     );
-    return EditorView.findFromDOM(
-      container.querySelector<HTMLElement>(".cm-editor")!,
-    )!;
+    return EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-editor")!)!;
   }
 
   it("shows staged hunks under autocrlf without rewriting staged siblings", async () => {
     const original = "old first\n" + "context\n".repeat(16) + "old last\n";
-    const changed = original
-      .replace("old first", "new first")
-      .replace("old last", "new last");
+    const changed = original.replace("old first", "new first").replace("old last", "new last");
     baseline(original, "true");
     write(changed.replaceAll("\n", "\r\n"));
     git(["add", "--", filename]);
     const view = await render();
     await act(async () =>
-      vi.waitFor(
-        () => expect(diffNavigablePositions(view)).toHaveLength(2),
-        GIT_WAIT,
-      ),
+      vi.waitFor(() => expect(diffNavigablePositions(view)).toHaveLength(2), GIT_WAIT),
     );
     expect(view.state.doc.toString()).toBe(changed);
     await act(async () => expect(await stageChunkAt(view, 0)).toBe(false));
@@ -172,10 +157,7 @@ describe("CRLF editor Git boundaries", { timeout: 60_000 }, () => {
     write("new\r\nline\r\n");
     const view = await render();
     await act(async () =>
-      vi.waitFor(
-        () => expect(container.querySelector('[role="status"]')).not.toBeNull(),
-        GIT_WAIT,
-      ),
+      vi.waitFor(() => expect(container.querySelector('[role="status"]')).not.toBeNull(), GIT_WAIT),
     );
     expect(diffNavigablePositions(view)).toEqual([]);
     expect(git(["diff", "--name-only", "--", filename]).trim()).toBe(filename);
@@ -184,17 +166,12 @@ describe("CRLF editor Git boundaries", { timeout: 60_000 }, () => {
 
   it("keeps the index EOL when staging only one CRLF editor hunk", async () => {
     const original = "old first\n" + "context\n".repeat(16) + "old last\n";
-    const changed = original
-      .replace("old first", "new first")
-      .replace("old last", "new last");
+    const changed = original.replace("old first", "new first").replace("old last", "new last");
     baseline(original);
     write(changed.replaceAll("\n", "\r\n"));
     const view = await render();
     await act(async () =>
-      vi.waitFor(
-        () => expect(diffNavigablePositions(view)).toHaveLength(2),
-        GIT_WAIT,
-      ),
+      vi.waitFor(() => expect(diffNavigablePositions(view)).toHaveLength(2), GIT_WAIT),
     );
     await act(async () => expect(await stageChunkAt(view, 0)).toBe(true));
     expect(index()).toBe(original.replace("old first", "new first"));
@@ -208,10 +185,7 @@ describe("CRLF editor Git boundaries", { timeout: 60_000 }, () => {
     write("first\r\nsecond\r\n");
     const view = await render();
     await act(async () =>
-      vi.waitFor(
-        () => expect(diffNavigablePositions(view)).toHaveLength(1),
-        GIT_WAIT,
-      ),
+      vi.waitFor(() => expect(diffNavigablePositions(view)).toHaveLength(1), GIT_WAIT),
     );
     await act(async () => expect(await stageChunkAt(view, 0)).toBe(true));
     expect(index()).toBe("first\r\nsecond\r\n");

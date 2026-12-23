@@ -35,10 +35,7 @@ const REVIEW_CHANGED = "natsu-review-changed";
 const checkpointQueues = new Map<string, Promise<void>>();
 const activeTurns = new Map<string, { id: string; cwd: string }>();
 
-function enqueueCheckpoint<T>(
-  sessionId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
+function enqueueCheckpoint<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
   const previous = checkpointQueues.get(sessionId) ?? Promise.resolve();
   const result = previous.then(operation, operation);
   const tail = result.then(
@@ -60,14 +57,10 @@ export function flushSessionCheckpoint(sessionId: string): Promise<void> {
 }
 
 export function notifyReviewChanged(sessionId?: string) {
-  window.dispatchEvent(
-    new CustomEvent(REVIEW_CHANGED, { detail: sessionId ?? "" }),
-  );
+  window.dispatchEvent(new CustomEvent(REVIEW_CHANGED, { detail: sessionId ?? "" }));
 }
 
-export function subscribeReviewChanged(
-  listener: (sessionId: string) => void,
-): () => void {
+export function subscribeReviewChanged(listener: (sessionId: string) => void): () => void {
   const handler = (event: Event) => {
     listener((event as CustomEvent<string>).detail ?? "");
   };
@@ -75,10 +68,7 @@ export function subscribeReviewChanged(
   return () => window.removeEventListener(REVIEW_CHANGED, handler);
 }
 
-export function ensureSessionCheckpoint(
-  sessionId: string,
-  cwd: string,
-): Promise<void> {
+export function ensureSessionCheckpoint(sessionId: string, cwd: string): Promise<void> {
   return enqueueCheckpoint(sessionId, () =>
     invoke<void>("session_checkpoint_ensure", { sessionId, cwd }),
   );
@@ -195,20 +185,14 @@ export function applySessionCheckpoint(
  * Record an isolated worker's checkout as it is now, however its files were
  * changed. Resolves to the absolute paths the worker changed.
  */
-export function syncWorkerCheckpoint(
-  sessionId: string,
-  cwd: string,
-): Promise<string[]> {
+export function syncWorkerCheckpoint(sessionId: string, cwd: string): Promise<string[]> {
   return enqueueCheckpoint(sessionId, () =>
     invoke<string[]>("session_checkpoint_sync_worker", { sessionId, cwd }),
   );
 }
 
 /** True only when the checkout still matches its seeded, pre-worker state. */
-export function sessionCheckpointCleanupSafe(
-  sessionId: string,
-  cwd: string,
-): Promise<boolean> {
+export function sessionCheckpointCleanupSafe(sessionId: string, cwd: string): Promise<boolean> {
   return enqueueCheckpoint(sessionId, () =>
     invoke<boolean>("session_checkpoint_cleanup_safe", { sessionId, cwd }),
   );

@@ -14,8 +14,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("./FileEditor", async () => {
   const React = await import("react");
   return {
-    FileEditor: () =>
-      React.createElement("div", { "data-shared-editor": true }, "Editor"),
+    FileEditor: () => React.createElement("div", { "data-shared-editor": true }, "Editor"),
   };
 });
 

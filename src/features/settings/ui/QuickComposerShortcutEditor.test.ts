@@ -109,14 +109,10 @@ it("records a global shortcut, persists it, and restores the default", async () 
 
   await act(async () =>
     container
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Reset quick composer shortcut"]',
-      )!
+      .querySelector<HTMLButtonElement>('[aria-label="Reset quick composer shortcut"]')!
       .click(),
   );
-  expect(data.get("natsu.quickComposerShortcut")).toBe(
-    "Command+Shift+Space",
-  );
+  expect(data.get("natsu.quickComposerShortcut")).toBe("Command+Shift+Space");
   expect(input.value).toBe("⌘⇧Space");
 });
 
@@ -254,9 +250,7 @@ it("re-enables and re-registers the default when a disabled row is reset", async
 
   await act(async () =>
     container
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Reset quick composer shortcut"]',
-      )!
+      .querySelector<HTMLButtonElement>('[aria-label="Reset quick composer shortcut"]')!
       .click(),
   );
   expect(invoke).toHaveBeenCalledWith("quick_composer_set_enabled", {
@@ -322,8 +316,5 @@ it("shows pressed keys without an error and Escape cancels recording", async () 
   );
   expect(input.value).toBe("⌘⇧Space");
   expect(container.textContent).not.toContain("Del disables · Esc cancels");
-  expect(invoke).not.toHaveBeenCalledWith(
-    "quick_composer_set_enabled",
-    expect.anything(),
-  );
+  expect(invoke).not.toHaveBeenCalledWith("quick_composer_set_enabled", expect.anything());
 });

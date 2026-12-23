@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { harnessSupportsAttachments, RUNTIME_MODES } from "../../../../features/sessions/model/session";
+import {
+  harnessSupportsAttachments,
+  RUNTIME_MODES,
+} from "../../../../features/sessions/model/session";
 import { ATTACHMENT_ONLY_PROMPT } from "../../../../features/sessions/model/attachments";
 import * as antigravity from "./antigravityProtocol";
 
 const providers = [
-  { id: "antigravity", protocol: antigravity, mode: antigravity.antigravityModeId,
+  {
+    id: "antigravity",
+    protocol: antigravity,
+    mode: antigravity.antigravityModeId,
     blocks: antigravity.antigravityPromptBlocks,
-    modes: ["default", "accept-edits", "auto", "default"], plan: "plan" },
+    modes: ["default", "accept-edits", "auto", "default"],
+    plan: "plan",
+  },
 ] as const;
 
 describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, modes, plan }) => {
@@ -20,8 +28,12 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
 
   it("delivers image-only prompts and leaves attachments enabled", () => {
     const image = {
-      id: "image", name: "image.png", kind: "image", mimeType: "image/png",
-      size: 4, data: "aGV5",
+      id: "image",
+      name: "image.png",
+      kind: "image",
+      mimeType: "image/png",
+      size: 4,
+      data: "aGV5",
     } as const;
     expect(harnessSupportsAttachments(id)).toBe(true);
     expect(blocks("", [image])).toEqual([
@@ -43,7 +55,9 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
 
   it("resolves config IDs by category without selecting the provider", () => {
     const options = protocol.readConfigOptions([
-      null, {}, { id: "provider", category: "model" },
+      null,
+      {},
+      { id: "provider", category: "model" },
       { id: "model_picker", category: "model", currentValue: "m1" },
       { id: "thinking", category: "thought_level", currentValue: "high" },
     ]);
@@ -57,34 +71,68 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
   });
 
   it("discovers live models and thinking levels, including grouped choices", () => {
-    const models = protocol.modelsFromSessionNew({ configOptions: [
-      { id: "model", category: "model", options: [
-        { group: "provider", options: [
-          { value: "m1", name: "Model One" }, { value: "m2", name: "Model Two" },
-        ] },
-      ] },
-      { id: "thinking", category: "thought_level", currentValue: "high", options: [
-        { value: "low", name: "Low" }, { value: "high", name: "High" },
-        { value: "max", name: "Max" },
-      ] },
-    ] });
+    const models = protocol.modelsFromSessionNew({
+      configOptions: [
+        {
+          id: "model",
+          category: "model",
+          options: [
+            {
+              group: "provider",
+              options: [
+                { value: "m1", name: "Model One" },
+                { value: "m2", name: "Model Two" },
+              ],
+            },
+          ],
+        },
+        {
+          id: "thinking",
+          category: "thought_level",
+          currentValue: "high",
+          options: [
+            { value: "low", name: "Low" },
+            { value: "high", name: "High" },
+            { value: "max", name: "Max" },
+          ],
+        },
+      ],
+    });
     expect(models.map((model) => model.id)).toEqual([`${id}:m1`, `${id}:m2`]);
-    expect(models[0]).toMatchObject({ harness: id, name: "Model One", nativeId: "m1",
-      settings: [{ id: "effort", value: "high", options: [
-        { value: "low", label: "Low" }, { value: "high", label: "High" },
-        { value: "max", label: "Max" },
-      ] }],
+    expect(models[0]).toMatchObject({
+      harness: id,
+      name: "Model One",
+      nativeId: "m1",
+      settings: [
+        {
+          id: "effort",
+          value: "high",
+          options: [
+            { value: "low", label: "Low" },
+            { value: "high", label: "High" },
+            { value: "max", label: "Max" },
+          ],
+        },
+      ],
     });
     expect(protocol.modelsFromSessionNew(null)).toEqual([]);
   });
 
   it("falls back to top-level ACP models without inventing reasoning controls", () => {
-    expect(protocol.modelsFromSessionNew({ models: { availableModels: [
-      { modelId: "gemini-pro-agent", name: "Gemini 3.1 Pro (High)" },
-    ] } })).toEqual([{
-      id: `${id}:gemini-pro-agent`, harness: id, nativeId: "gemini-pro-agent",
-      name: "Gemini 3.1 Pro (High)",
-    }]);
+    expect(
+      protocol.modelsFromSessionNew({
+        models: {
+          availableModels: [{ modelId: "gemini-pro-agent", name: "Gemini 3.1 Pro (High)" }],
+        },
+      }),
+    ).toEqual([
+      {
+        id: `${id}:gemini-pro-agent`,
+        harness: id,
+        nativeId: "gemini-pro-agent",
+        name: "Gemini 3.1 Pro (High)",
+      },
+    ]);
   });
 
   it("uses opaque permission IDs by semantic kind and never fabricates an ID", () => {
@@ -96,28 +144,69 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
       ],
     });
     expect(request).toMatchObject({ callId: "t1", kind: "edit" });
-    expect(protocol.permissionOptionId("allow", request.optionIds, request.optionKinds)).toBe("yes-7");
-    expect(protocol.permissionOptionId("deny", request.optionIds, request.optionKinds)).toBe("no-9");
+    expect(protocol.permissionOptionId("allow", request.optionIds, request.optionKinds)).toBe(
+      "yes-7",
+    );
+    expect(protocol.permissionOptionId("deny", request.optionIds, request.optionKinds)).toBe(
+      "no-9",
+    );
     expect(protocol.permissionOptionId("deny", ["allow_once"])).toBeNull();
     expect(protocol.permissionOptionId("allow", [])).toBeNull();
-    expect(protocol.autoPermissionOption("supervised", "edit", request.optionIds, request.optionKinds)).toBeNull();
-    expect(protocol.autoPermissionOption("auto", "execute", request.optionIds, request.optionKinds)).toBeNull();
-    expect(protocol.autoPermissionOption("auto-accept-edits", "execute", request.optionIds, request.optionKinds)).toBeNull();
-    expect(protocol.autoPermissionOption("auto-accept-edits", "edit", request.optionIds, request.optionKinds)).toBe("yes-7");
-    expect(protocol.autoPermissionOption("full-access", "execute", request.optionIds, request.optionKinds)).toBe("yes-7");
+    expect(
+      protocol.autoPermissionOption("supervised", "edit", request.optionIds, request.optionKinds),
+    ).toBeNull();
+    expect(
+      protocol.autoPermissionOption("auto", "execute", request.optionIds, request.optionKinds),
+    ).toBeNull();
+    expect(
+      protocol.autoPermissionOption(
+        "auto-accept-edits",
+        "execute",
+        request.optionIds,
+        request.optionKinds,
+      ),
+    ).toBeNull();
+    expect(
+      protocol.autoPermissionOption(
+        "auto-accept-edits",
+        "edit",
+        request.optionIds,
+        request.optionKinds,
+      ),
+    ).toBe("yes-7");
+    expect(
+      protocol.autoPermissionOption(
+        "full-access",
+        "execute",
+        request.optionIds,
+        request.optionKinds,
+      ),
+    ).toBe("yes-7");
   });
 
   it("maps text, reasoning, tools and plans without fx-specific result decoding", () => {
     const parse = (update: unknown) => protocol.eventsFromAcpUpdate({ update });
-    expect(parse({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hi" } }))
-      .toEqual([{ type: "message.delta", text: "hi" }]);
-    expect(parse({ sessionUpdate: "agent_thought_chunk", content: { text: "think" } }))
-      .toEqual([{ type: "reasoning.delta", text: "think" }]);
-    expect(parse({ sessionUpdate: "tool_call", toolCallId: "t", title: "Read file", kind: "read", status: "completed" }))
-      .toMatchObject([{ type: "tool.updated", callId: "t", kind: "read", status: "completed" }]);
-    expect(parse({ sessionUpdate: "plan", entries: [{ content: "Check code", status: "pending" }] }))
-      .toMatchObject([{ type: "tasks.updated", items: [{ text: "Check code" }] }]);
-    expect(parse({ sessionUpdate: "available_commands_update", availableCommands: [] })).toEqual([]);
+    expect(
+      parse({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hi" } }),
+    ).toEqual([{ type: "message.delta", text: "hi" }]);
+    expect(parse({ sessionUpdate: "agent_thought_chunk", content: { text: "think" } })).toEqual([
+      { type: "reasoning.delta", text: "think" },
+    ]);
+    expect(
+      parse({
+        sessionUpdate: "tool_call",
+        toolCallId: "t",
+        title: "Read file",
+        kind: "read",
+        status: "completed",
+      }),
+    ).toMatchObject([{ type: "tool.updated", callId: "t", kind: "read", status: "completed" }]);
+    expect(
+      parse({ sessionUpdate: "plan", entries: [{ content: "Check code", status: "pending" }] }),
+    ).toMatchObject([{ type: "tasks.updated", items: [{ text: "Check code" }] }]);
+    expect(parse({ sessionUpdate: "available_commands_update", availableCommands: [] })).toEqual(
+      [],
+    );
   });
 });
 
@@ -128,13 +217,21 @@ describe("antigravity turn usage", () => {
       antigravity.turnMetricsFromPromptResult({
         stopReason: "end_turn",
         usage: {
-          inputTokens: 900, outputTokens: 25, cachedReadTokens: 100,
-          cachedWriteTokens: 0, thoughtTokens: 23, totalTokens: 1025,
+          inputTokens: 900,
+          outputTokens: 25,
+          cachedReadTokens: 100,
+          cachedWriteTokens: 0,
+          thoughtTokens: 23,
+          totalTokens: 1025,
         },
       }),
     ).toEqual({
-      type: "turn.metrics", inputTokens: 900, outputTokens: 25,
-      cacheReadTokens: 100, cacheWriteTokens: 0, cacheHitPercent: 10,
+      type: "turn.metrics",
+      inputTokens: 900,
+      outputTokens: 25,
+      cacheReadTokens: 100,
+      cacheWriteTokens: 0,
+      cacheHitPercent: 10,
     });
     expect(antigravity.turnMetricsFromPromptResult({ stopReason: "end_turn" })).toBeNull();
   });

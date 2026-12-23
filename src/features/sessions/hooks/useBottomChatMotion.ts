@@ -53,10 +53,7 @@ export function stepFollowSpring(
 ): number {
   if (grew < -1) spring.growth = 0;
   else {
-    const observed = Math.min(
-      maxSpeed,
-      Math.max(0, grew) / Math.max(0.25, sampleFrames),
-    );
+    const observed = Math.min(maxSpeed, Math.max(0, grew) / Math.max(0.25, sampleFrames));
     spring.growth += SPRING_GROWTH_EMA * (observed - spring.growth);
   }
   const lead = Math.min(spring.growth * 9, SPRING_MAX_LEAD_PX);
@@ -66,9 +63,7 @@ export function stepFollowSpring(
     frames -= h;
     const diff = Math.max(0, offset - lead);
     velocity +=
-      h *
-      ((SPRING_DAMPING * velocity + SPRING_STIFFNESS * diff) / SPRING_MASS -
-        velocity);
+      h * ((SPRING_DAMPING * velocity + SPRING_STIFFNESS * diff) / SPRING_MASS - velocity);
     velocity = Math.min(velocity, maxSpeed - spring.growth);
     offset = Math.max(0, offset - (velocity + spring.growth) * h);
   }
@@ -132,14 +127,10 @@ export function useBottomChatMotion(
   }, [animateGrowth]);
 
   useLayoutEffect(() => {
-    const content = scroller?.querySelector<HTMLElement>(
-      "[data-transcript-content]",
-    );
+    const content = scroller?.querySelector<HTMLElement>("[data-transcript-content]");
     if (!enabled || !scroller || !content) return;
 
-    const reducedMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    );
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const seen = new Set(latest.current.blocks.map((block) => block.id));
     let scannedBlocks = latest.current.blocks;
     let scannedCount = scannedBlocks.length;
@@ -216,10 +207,7 @@ export function useBottomChatMotion(
           offset,
           grown,
           elapsed / SPRING_FRAME_MS,
-          Math.min(
-            SPRING_MAX_SAMPLE_FRAMES,
-            Math.max(0, now - lastStep) / SPRING_FRAME_MS,
-          ),
+          Math.min(SPRING_MAX_SAMPLE_FRAMES, Math.max(0, now - lastStep) / SPRING_FRAME_MS),
           smoothReveals ? CHAT_FOLLOW_MAX_SPEED : Infinity,
         );
       } else {
@@ -267,8 +255,7 @@ export function useBottomChatMotion(
       } else {
         scroller.scrollTop = scroller.scrollHeight;
         onScrollAdjust?.(scroller);
-        const resized =
-          width !== scroller.clientWidth || height !== scroller.clientHeight;
+        const resized = width !== scroller.clientWidth || height !== scroller.clientHeight;
         width = scroller.clientWidth;
         height = scroller.clientHeight;
         const nextBottom = Math.max(0, scroller.scrollHeight - height);
@@ -287,12 +274,7 @@ export function useBottomChatMotion(
 
         const animated = performance.now() < growthUntil.current;
         // Without entrances the transcript brings a sent prompt in itself.
-        if (
-          resized ||
-          reducedMotion?.matches ||
-          !animated ||
-          (!animateEntrances && sentPrompt)
-        ) {
+        if (resized || reducedMotion?.matches || !animated || (!animateEntrances && sentPrompt)) {
           reset();
         } else {
           const limit = Math.max(0, height * 0.75);
@@ -307,10 +289,7 @@ export function useBottomChatMotion(
             content.style.transform = `translateY(${offset}px)`;
             if (!frame) {
               const now = performance.now();
-              if (
-                settledAt === null ||
-                now - settledAt > SPRING_SETTLE_GRACE_MS
-              ) {
+              if (settledAt === null || now - settledAt > SPRING_SETTLE_GRACE_MS) {
                 spring = followSpring();
                 lastStep = now;
               }
@@ -327,9 +306,7 @@ export function useBottomChatMotion(
         return;
       }
       if (!entering.size) return;
-      for (const message of content.querySelectorAll<HTMLElement>(
-        "[data-chat-message]",
-      )) {
+      for (const message of content.querySelectorAll<HTMLElement>("[data-chat-message]")) {
         const id = message.dataset.chatMessage!;
         if (!entering.delete(id)) continue;
         if (!message.animate) continue;
@@ -354,8 +331,7 @@ export function useBottomChatMotion(
           },
         );
         entrances.add(animation);
-        animation.onfinish = animation.oncancel = () =>
-          entrances.delete(animation);
+        animation.onfinish = animation.oncancel = () => entrances.delete(animation);
       }
     };
     const stop = () => {
@@ -404,14 +380,7 @@ export function useBottomChatMotion(
       reducedMotion?.removeEventListener?.("change", stop);
       stop();
     };
-  }, [
-    scroller,
-    enabled,
-    stickToBottom,
-    holdUntil,
-    smoothReveals,
-    onScrollAdjust,
-  ]);
+  }, [scroller, enabled, stickToBottom, holdUntil, smoothReveals, onScrollAdjust]);
 
   // Run after the transcript's pin/restore effects, before this commit paints.
   useLayoutEffect(() => update.current?.());

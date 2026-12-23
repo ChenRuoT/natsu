@@ -41,14 +41,7 @@ export function PiUsage({
       </span>
     );
   }
-  return (
-    <PiProviderUsage
-      key={provider}
-      provider={provider}
-      now={now}
-      variant={variant}
-    />
-  );
+  return <PiProviderUsage key={provider} provider={provider} now={now} variant={variant} />;
 }
 
 function PiProviderUsage({
@@ -61,9 +54,7 @@ function PiProviderUsage({
   variant: UsageChipVariant;
 }) {
   const t = useT();
-  const [limits, setLimits] = useState(() =>
-    idleRateLimits(piBillingProvider(provider)),
-  );
+  const [limits, setLimits] = useState(() => idleRateLimits(piBillingProvider(provider)));
   const refreshRef = useRef<(force?: boolean) => void>(() => undefined);
   useEffect(() => {
     let disposed = false;
@@ -114,8 +105,7 @@ function PiProviderUsage({
         presentation={{
           sourceLabel: t("shell.piUsage.sourceLabel"),
           harness: "pi",
-          label:
-            provider === "anthropic" ? "Pi · Anthropic" : "Pi · OpenAI Codex",
+          label: provider === "anthropic" ? "Pi · Anthropic" : "Pi · OpenAI Codex",
         }}
       />
       <button

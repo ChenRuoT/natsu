@@ -6,11 +6,7 @@ import { updateNotificationPreferences } from "../../notifications/model/notific
 import { ApprovalToasts } from "./ApprovalToasts";
 
 type Notice = ComponentProps<typeof ApprovalToasts>["notices"][number];
-function notice(
-  id: string,
-  kind: Notice["kind"] = "approval",
-  requestId = 1,
-): Notice {
+function notice(id: string, kind: Notice["kind"] = "approval", requestId = 1): Notice {
   return {
     sessionId: id,
     requestId,
@@ -50,14 +46,10 @@ afterEach(() => {
 const onApproval = vi.fn();
 const onFocusSession = vi.fn();
 function render(notices: Notice[]) {
-  root.render(
-    createElement(ApprovalToasts, { notices, onApproval, onFocusSession }),
-  );
+  root.render(createElement(ApprovalToasts, { notices, onApproval, onFocusSession }));
 }
 function visibleRequests() {
-  return [...document.querySelectorAll(".approval-toast")].map(
-    (item) => item.textContent,
-  );
+  return [...document.querySelectorAll(".approval-toast")].map((item) => item.textContent);
 }
 
 it("hides muted project approval popups while another project's controls remain usable", async () => {
@@ -122,10 +114,8 @@ it.each(["resume", "expiry", "category"] as const)(
     expect(visibleRequests()).toHaveLength(0);
     now += 120_000;
     act(() => {
-      if (reason === "resume")
-        updateNotificationPreferences(ids, { mutedUntil: undefined });
-      else if (reason === "category")
-        updateNotificationPreferences(ids, { disabled: [] });
+      if (reason === "resume") updateNotificationPreferences(ids, { mutedUntil: undefined });
+      else if (reason === "category") updateNotificationPreferences(ids, { disabled: [] });
       else window.dispatchEvent(new Event("focus"));
     });
     expect(visibleRequests()).toHaveLength(0);

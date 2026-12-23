@@ -108,9 +108,7 @@ describe("project chat background settings", () => {
     clearProjectChatBackgroundSetting("/work/alpha");
 
     expect(loadProjectChatBackground("/work/alpha")).toBeNull();
-    expect(loadProjectChatBackground("/work/beta")?.path).toBe(
-      "/backgrounds/beta.webp",
-    );
+    expect(loadProjectChatBackground("/work/beta")?.path).toBe("/backgrounds/beta.webp");
   });
 
   it("stores effects independently and preserves older project images", () => {
@@ -128,12 +126,8 @@ describe("project chat background settings", () => {
       scope: "empty",
     });
 
-    expect(loadProjectChatBackgroundSettings("/work/alpha")?.effect).toBe(
-      "dither",
-    );
-    expect(loadProjectChatBackgroundSettings("/work/beta")?.effect).toBe(
-      "none",
-    );
+    expect(loadProjectChatBackgroundSettings("/work/alpha")?.effect).toBe("dither");
+    expect(loadProjectChatBackgroundSettings("/work/beta")?.effect).toBe("none");
 
     localStorage.setItem(
       KEY,
@@ -144,9 +138,7 @@ describe("project chat background settings", () => {
         },
       }),
     );
-    expect(loadProjectChatBackgroundSettings("/work/alpha")?.effect).toBe(
-      "none",
-    );
+    expect(loadProjectChatBackgroundSettings("/work/alpha")?.effect).toBe("none");
   });
 
   it("does not reprocess the image for effect and visibility updates", () => {

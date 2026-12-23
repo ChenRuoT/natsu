@@ -9,10 +9,7 @@ import { ChevronLeft, type IconComponent } from "../../../shared/ui/icons";
 import { IconButton } from "../../../app/shell/TitleBar";
 import { PROJECT_MASCOTS } from "../../projects/model/projectMascots";
 import { MONO_COLORS } from "../model/mono";
-import {
-  ColorPickerPopover,
-  ColorSwatchRow,
-} from "../../../shared/ui/ColorPickerPopover";
+import { ColorPickerPopover, ColorSwatchRow } from "../../../shared/ui/ColorPickerPopover";
 import { normalizeHex } from "../../../shared/lib/colorUtils";
 import { Popover } from "../../../shared/ui/Popover";
 import { PixelMascot } from "../../projects/ui/PixelMascot";
@@ -58,9 +55,7 @@ export function PageHeader({
           <ChevronLeft className="size-3.5" strokeWidth={1.75} />
         </IconButton>
       ) : null}
-      <h3 className="min-w-0 flex-1 truncate text-[13px] font-medium text-content">
-        {title}
-      </h3>
+      <h3 className="min-w-0 flex-1 truncate text-[13px] font-medium text-content">{title}</h3>
       {children}
     </header>
   );
@@ -78,9 +73,7 @@ export function Section({
   return (
     <section className="border-t border-stroke px-2 pb-4 pt-3">
       <div className="flex items-center justify-between px-2 pb-2">
-        <h4 className="text-[11px] font-medium uppercase tracking-wide text-content/40">
-          {title}
-        </h4>
+        <h4 className="text-[11px] font-medium uppercase tracking-wide text-content/40">{title}</h4>
         {action}
       </div>
       {children}
@@ -88,19 +81,11 @@ export function Section({
   );
 }
 
-export function Property({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
+export function Property({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-start text-[12px]">
       <dt className="flex h-7 items-center text-content/45">{label}</dt>
-      <dd className="flex min-h-7 min-w-0 items-center text-content/85">
-        {children}
-      </dd>
+      <dd className="flex min-h-7 min-w-0 items-center text-content/85">{children}</dd>
     </div>
   );
 }
@@ -127,9 +112,7 @@ export function SwitchRow({
     >
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-[13px] leading-5 text-content/90">{label}</span>
-        <span className="line-clamp-1 text-[12px] leading-5 text-content/40">
-          {description}
-        </span>
+        <span className="line-clamp-1 text-[12px] leading-5 text-content/40">{description}</span>
       </span>
       <button
         type="button"
@@ -156,11 +139,7 @@ export function SwitchRow({
 }
 
 export function Hint({ children }: { children: ReactNode }) {
-  return (
-    <p className="mt-2 px-2 text-[11px] leading-4 text-content/35">
-      {children}
-    </p>
-  );
+  return <p className="mt-2 px-2 text-[11px] leading-4 text-content/35">{children}</p>;
 }
 
 /** A textarea that grows with what is typed, scrolling past `maxHeight`. */
@@ -183,34 +162,18 @@ export function AutoTextarea({
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return (
-    <p className="px-2 py-6 text-center text-[12px] text-content/45">
-      {children}
-    </p>
-  );
+  return <p className="px-2 py-6 text-center text-[12px] text-content/45">{children}</p>;
 }
 
 /**
  * An empty tab: its icon over a line on how it fills, centered in the space
  * the list would take.
  */
-export function EmptyState({
-  icon: Icon,
-  children,
-}: {
-  icon: IconComponent;
-  children: ReactNode;
-}) {
+export function EmptyState({ icon: Icon, children }: { icon: IconComponent; children: ReactNode }) {
   return (
     <div className="flex min-h-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-      <Icon
-        className="size-4.5 text-content/55"
-        strokeWidth={1.75}
-        aria-hidden
-      />
-      <p className="max-w-72 text-[12px] leading-4.5 text-content/55 text-balance">
-        {children}
-      </p>
+      <Icon className="size-4.5 text-content/55" strokeWidth={1.75} aria-hidden />
+      <p className="max-w-72 text-[12px] leading-4.5 text-content/55 text-balance">{children}</p>
     </div>
   );
 }
@@ -238,6 +201,7 @@ export function MascotPicker({
       {PROJECT_MASCOTS.map(({ name }) => {
         const selected = name === current;
         return (
+          // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
           <button
             key={name}
             type="button"
@@ -248,11 +212,7 @@ export function MascotPicker({
             onClick={() => onPick(name)}
             className={`grid min-w-0 place-items-center ${
               large ? "h-12 rounded-lg" : "h-8 rounded-md"
-            } ${
-              selected
-                ? "bg-selection ring-1 ring-content/20"
-                : "hover:bg-content/6"
-            }`}
+            } ${selected ? "bg-selection ring-1 ring-content/20" : "hover:bg-content/6"}`}
           >
             <PixelMascot
               name={name}
@@ -299,6 +259,7 @@ export function ColorPicker({
   const t = useT();
   const presetIndex = MONO_COLORS.findIndex((color) => color === current);
   return (
+    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
     <div ref={anchor} role="group" aria-label={t("mono.panel.color")}>
       <ColorSwatchRow
         className={`grid place-items-center px-1 ${
@@ -402,9 +363,7 @@ export function FileField({
       />
       {conflict ? (
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-[11px] leading-4 text-content/60">
-          <span className="min-w-0 flex-1">
-            {t("mono.panel.conflictChanged", { author })}
-          </span>
+          <span className="min-w-0 flex-1">{t("mono.panel.conflictChanged", { author })}</span>
           <button
             type="button"
             onClick={() => {
@@ -432,10 +391,7 @@ export function FileField({
 /** How much of MEMORY.md loads, against the budget each turn has for it. */
 export function MemoryGauge({ memory }: { memory: string }) {
   const budget = memoryWithinBudget(memory);
-  const share = Math.max(
-    budget.lines / MEMORY_MAX_LINES,
-    budget.bytes / MEMORY_MAX_BYTES,
-  );
+  const share = Math.max(budget.lines / MEMORY_MAX_LINES, budget.bytes / MEMORY_MAX_BYTES);
   const tone = budget.droppedLines
     ? "bg-red-500/70"
     : share >= 0.8

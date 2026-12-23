@@ -27,17 +27,15 @@ function openMenu(tabId: string): HTMLElement {
   act(() => {
     container
       .querySelector(`[data-title-tab-id="${tabId}"] button`)!
-      .dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-      );
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   });
   return document.querySelector<HTMLElement>('[role="menu"]')!;
 }
 
 function menuItem(menu: HTMLElement, label: string): HTMLButtonElement {
-  const item = Array.from(
-    menu.querySelectorAll<HTMLButtonElement>("button"),
-  ).find((button) => button.textContent?.startsWith(label));
+  const item = Array.from(menu.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
+    button.textContent?.startsWith(label),
+  );
   expect(item).toBeDefined();
   return item!;
 }
@@ -85,9 +83,7 @@ describe("title tab context menu", () => {
     expect(menuItem(archiveMenu, "Archive").textContent).toContain(
       "All 2 conversations in this tab",
     );
-    expect(menuItem(archiveMenu, "Archive").textContent).not.toContain(
-      "Permanently",
-    );
+    expect(menuItem(archiveMenu, "Archive").textContent).not.toContain("Permanently");
     pick(archiveMenu, "Archive");
     expect(onArchiveTab).toHaveBeenCalledExactlyOnceWith("other");
     expect(onDeleteTab).not.toHaveBeenCalled();
@@ -124,18 +120,12 @@ describe("title tab context menu", () => {
       menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
       (item) => item.textContent,
     );
-    const left = labels.findIndex((label) =>
-      label?.startsWith("Close Tabs to the Left"),
-    );
+    const left = labels.findIndex((label) => label?.startsWith("Close Tabs to the Left"));
     expect(labels[left + 1]).toBe(`Close All Tabs${MOD}${SHIFT}W`);
     expect(menuItem(menu, "Close All Tabs").disabled).toBe(false);
 
     pick(menu, "Close All Tabs");
-    expect(onCloseAll).toHaveBeenCalledExactlyOnceWith([
-      "left",
-      "active",
-      "right",
-    ]);
+    expect(onCloseAll).toHaveBeenCalledExactlyOnceWith(["left", "active", "right"]);
     expect(onCloseMany).not.toHaveBeenCalled();
   });
 

@@ -95,21 +95,13 @@ function text(value: unknown, label: string, max: number): string {
 
 function list(value: unknown, label: string, max = 64): string[] {
   if (value == null) return [];
-  if (!Array.isArray(value) || value.length > max)
-    throw new Error(`Invalid ${label}`);
-  return [
-    ...new Set(
-      value.filter((item) => item !== "").map((item) => text(item, label, 512)),
-    ),
-  ];
+  if (!Array.isArray(value) || value.length > max) throw new Error(`Invalid ${label}`);
+  return [...new Set(value.filter((item) => item !== "").map((item) => text(item, label, 512)))];
 }
 
-export function validateModelSettings(
-  value: unknown,
-): Record<string, string> | undefined {
+export function validateModelSettings(value: unknown): Record<string, string> | undefined {
   if (value == null) return undefined;
-  if (typeof value !== "object" || Array.isArray(value))
-    throw new Error("Invalid model settings");
+  if (typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid model settings");
   const entries = Object.entries(value);
   if (entries.length > 32) throw new Error("Invalid model settings");
   if (!entries.length) return undefined;
@@ -151,16 +143,13 @@ export function validateSwarmMembers(
           : undefined
         : input.harness
     ) as HarnessId | undefined;
-    if (
-      !harness ||
-      !choices.some((choice) => choice.harness === harness && choice.model === model)
-    )
+    if (!harness || !choices.some((choice) => choice.harness === harness && choice.model === model))
       throw new Error(
         `${name} uses ${harness ?? "an unknown harness"} / ${model}, which is not in the available catalog`,
       );
     const modelSettings = validateModelSettings(input.modelSettings);
-    const watches = list(input.watches, `watches for ${name}`, MAX_MEMBERS).map(
-      (entry) => entry.toLowerCase(),
+    const watches = list(input.watches, `watches for ${name}`, MAX_MEMBERS).map((entry) =>
+      entry.toLowerCase(),
     );
     return {
       name,
@@ -185,7 +174,9 @@ export function validateSwarmMembers(
   members.forEach((entry, index) => {
     const other = members
       .slice(index + 1)
-      .find((next) => entry.files.length && next.files.length && scopesOverlap(entry.files, next.files));
+      .find(
+        (next) => entry.files.length && next.files.length && scopesOverlap(entry.files, next.files),
+      );
     if (other)
       throw new Error(
         `${entry.name} and ${other.name} would both write ${other.files.find((path) => scopesOverlap([path], entry.files))}. Each file has one owner.`,
@@ -213,9 +204,7 @@ function preferencePayload(entry: {
   model: string;
   modelSettings?: Record<string, string>;
 }): { json: string; hasSettings: boolean } {
-  const settingsEntries = entry.modelSettings
-    ? Object.entries(entry.modelSettings)
-    : [];
+  const settingsEntries = entry.modelSettings ? Object.entries(entry.modelSettings) : [];
   const payload: Record<string, unknown> = {
     harness: entry.harness,
     model: entry.model,
@@ -227,9 +216,10 @@ function preferencePayload(entry: {
   return { json: JSON.stringify(payload), hasSettings: false };
 }
 
-function preferencePromptBlock(
-  preferences: SwarmPreferenceSnapshot | undefined,
-): { block?: string; hasModelSettings: boolean } {
+function preferencePromptBlock(preferences: SwarmPreferenceSnapshot | undefined): {
+  block?: string;
+  hasModelSettings: boolean;
+} {
   if (!preferences) return { hasModelSettings: false };
   const roleLines: string[] = [];
   const specialtyLines: string[] = [];
@@ -282,9 +272,7 @@ export function swarmPlanningPrompt(
   >,
 ): string {
   const cwd = proposal.checkoutCwd ?? proposal.cwd;
-  const { block: prefBlock, hasModelSettings } = preferencePromptBlock(
-    proposal.preferences,
-  );
+  const { block: prefBlock, hasModelSettings } = preferencePromptBlock(proposal.preferences);
   const schemaLine = hasModelSettings
     ? 'Return one JSON object inside <natsu_proposal>...</natsu_proposal>, with no Markdown in its fields: {"title":"Short title","summary":"How the work fits together","members":[{"name":"parser","role":"One line","brief":"...","harness":"exact harness ID","model":"exact model ID","modelSettings":{"id":"value"},"files":["src/parse.ts"],"watches":[],"wake":true}]}. "modelSettings" is optional; copy it from a preference when you use that model.'
     : 'Return one JSON object inside <natsu_proposal>...</natsu_proposal>, with no Markdown in its fields: {"title":"Short title","summary":"How the work fits together","members":[{"name":"parser","role":"One line","brief":"...","harness":"exact harness ID","model":"exact model ID","files":["src/parse.ts"],"watches":[],"wake":true}]}';
@@ -355,7 +343,11 @@ export function swarmProposalMarkdown(proposal: SwarmProposal): string {
 /** A reload never turns a half-generated card into an executable plan. */
 export function restoreSwarmProposal(value: SwarmProposal): SwarmProposal {
   if (value.status === "planning")
-    return { ...value, status: "invalid", error: "Planning was interrupted. Plan the swarm again." };
+    return {
+      ...value,
+      status: "invalid",
+      error: "Planning was interrupted. Plan the swarm again.",
+    };
   if (value.status === "starting") return { ...value, status: "ready" };
   return value;
 }

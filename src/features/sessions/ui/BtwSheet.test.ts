@@ -86,6 +86,7 @@ describe("BTW conversation", () => {
   let root: Root;
   let btw: BtwConversation;
 
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Harness(options: Options) {
     btw = useBtwConversation(options);
     return createElement(BtwSheet, { btw });
@@ -106,9 +107,7 @@ describe("BTW conversation", () => {
     );
   }
 
-  const tabs = () => [
-    ...container.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-  ];
+  const tabs = () => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -143,9 +142,7 @@ describe("BTW conversation", () => {
     await render({ onSubmit });
     await act(async () => void btw.openWith("half a thought", { draft: true }));
 
-    const composer = container.querySelector<HTMLTextAreaElement>(
-      "[data-btw-composer]",
-    );
+    const composer = container.querySelector<HTMLTextAreaElement>("[data-btw-composer]");
     expect(composer?.value).toBe("half a thought");
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -153,22 +150,17 @@ describe("BTW conversation", () => {
   it("keeps an unsent question in its own tab while switching", async () => {
     await render({ blocks: session([thread("t1", "Earlier", 1)]) });
     await act(async () => void btw.openWith("half a thought", { draft: true }));
-    expect(
-      container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")
-        ?.value,
-    ).toBe("half a thought");
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe(
+      "half a thought",
+    );
 
     await act(async () => tabs()[0].click());
-    expect(
-      container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")
-        ?.value,
-    ).toBe("");
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe("");
 
     await act(async () => tabs()[1].click());
-    expect(
-      container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")
-        ?.value,
-    ).toBe("half a thought");
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe(
+      "half a thought",
+    );
   });
 
   it("keeps a pending question visible when another draft opens", async () => {
@@ -176,10 +168,7 @@ describe("BTW conversation", () => {
     await act(async () => void btw.openWith("First question"));
     await act(async () => btw.startDraft());
 
-    expect(tabs().map((tab) => tab.textContent)).toEqual([
-      "First question",
-      "New question",
-    ]);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["First question", "New question"]);
     expect(tabs()[0].getAttribute("aria-selected")).toBe("false");
     expect(tabs()[1].getAttribute("aria-selected")).toBe("true");
   });
@@ -189,9 +178,7 @@ describe("BTW conversation", () => {
     await act(async () => void btw.openWith(""));
     const composer = container.querySelector("[data-btw-composer]");
     await act(async () =>
-      composer?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      ),
+      composer?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
     );
     expect(btw.open).toBe(false);
     expect(container.querySelector("[data-btw-overlay]")).toBeNull();
@@ -202,9 +189,7 @@ describe("BTW conversation", () => {
     await act(async () => void btw.openWith(""));
     (document.activeElement as HTMLElement | null)?.blur();
     await act(async () =>
-      document.body.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      ),
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
     );
     expect(btw.open).toBe(false);
   });
@@ -215,10 +200,7 @@ describe("BTW conversation", () => {
     await act(async () => void btw.openWith("something here..."));
 
     expect(onSubmit).toHaveBeenCalledWith(
-      [
-        expect.objectContaining({ id: "u1" }),
-        expect.objectContaining({ id: "a1" }),
-      ],
+      [expect.objectContaining({ id: "u1" }), expect.objectContaining({ id: "a1" })],
       expect.any(String),
       expect.any(String),
       "something here...",
@@ -327,9 +309,7 @@ describe("BTW conversation", () => {
     const running: BtwThread = {
       ...thread("t1", "Still going", 1),
       status: "running",
-      messages: [
-        { id: "t1-q", role: "user", text: "Still going", createdAt: 1 },
-      ],
+      messages: [{ id: "t1-q", role: "user", text: "Still going", createdAt: 1 }],
     };
     await render({ blocks: session([running]), onStop });
     await act(async () => void btw.openWith(""));
@@ -347,10 +327,7 @@ describe("BTW conversation", () => {
 
   it("shows one tab per side thread in the session and switches between them", async () => {
     await render({
-      blocks: session([
-        thread("t1", "First question", 1),
-        thread("t2", "Second question", 2),
-      ]),
+      blocks: session([thread("t1", "First question", 1), thread("t2", "Second question", 2)]),
     });
     await act(async () => void btw.openWith(""));
 
@@ -376,14 +353,10 @@ describe("BTW conversation", () => {
     await act(async () => void btw.openWith(""));
     // Drop the new empty tab first, then the saved thread.
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('button[title="Discard"]')
-        ?.click(),
+      container.querySelector<HTMLButtonElement>('button[title="Discard"]')?.click(),
     );
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('button[title="Delete"]')
-        ?.click(),
+      container.querySelector<HTMLButtonElement>('button[title="Delete"]')?.click(),
     );
 
     expect(onDelete).toHaveBeenCalledWith(

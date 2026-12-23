@@ -31,9 +31,7 @@ describe("sessionConversationPage", () => {
       expect(page.turns).toHaveLength(2);
       expect(page.turns[0].assistant?.text).toBe("It uses a queue.");
       expect(page.turns[1].user.text).toBe(
-        sessionCount
-          ? "Natsu: results from 3 sessions"
-          : "Natsu: session completed: API fix",
+        sessionCount ? "Natsu: results from 3 sessions" : "Natsu: session completed: API fix",
       );
       expect(page.turns[1].assistant?.text).toBe("The API fix passed tests.");
       expect(JSON.stringify(page)).not.toContain("Hidden app instructions");
@@ -56,9 +54,7 @@ describe("sessionConversationPage", () => {
     const recent = sessionConversationPage(session);
     expect(recent.turns.map((turn) => turn.turnId)).toEqual(["u3", "u4", "u5"]);
     expect(recent.nextBefore).toBe("u3");
-    expect(JSON.stringify(recent)).not.toMatch(
-      /secret tool output|private reasoning/,
-    );
+    expect(JSON.stringify(recent)).not.toMatch(/secret tool output|private reasoning/);
     const older = sessionConversationPage(session, {
       before: recent.nextBefore!,
       limit: 2,
@@ -76,15 +72,11 @@ describe("sessionConversationPage", () => {
       text: "A".repeat(1200),
       truncated: true,
     });
-    expect(
-      sessionConversationPage(session, { maxChars: 6000 }).turns[0].user.text,
-    ).toHaveLength(6000);
-    expect(() => sessionConversationPage(session, { limit: 4 })).toThrow(
-      "limit",
+    expect(sessionConversationPage(session, { maxChars: 6000 }).turns[0].user.text).toHaveLength(
+      6000,
     );
-    expect(() =>
-      sessionConversationPage(session, { before: "missing" }),
-    ).toThrow("before");
+    expect(() => sessionConversationPage(session, { limit: 4 })).toThrow("limit");
+    expect(() => sessionConversationPage(session, { before: "missing" })).toThrow("before");
   });
 
   it("omits drafts and shows the latest assistant response in each exchange", () => {

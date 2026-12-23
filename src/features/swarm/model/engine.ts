@@ -1,10 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { HarnessId, Session } from "../../sessions/model/session";
 import { contextPercent } from "../../sessions/model/contextUsage";
-import type {
-  ApprovalDecision,
-  HarnessEvent,
-} from "../../../integrations/harness/core/types";
+import type { ApprovalDecision, HarnessEvent } from "../../../integrations/harness/core/types";
 import { pendingApprovalForSession } from "../../notifications/model/approvalToast";
 import type { UserQuestionReply } from "../../sessions/model/userQuestion";
 import {
@@ -74,11 +71,7 @@ export type SwarmHost = {
   /** Bring a member's checkout into the lead's. */
   merge(run: SwarmRun, member: SwarmMember): Promise<{ files: string[] }>;
   /** Remove a member's checkout; false when it holds changes and must stay. */
-  discard(
-    run: SwarmRun,
-    member: SwarmMember,
-    onlyIfUnchanged: boolean,
-  ): Promise<boolean>;
+  discard(run: SwarmRun, member: SwarmMember, onlyIfUnchanged: boolean): Promise<boolean>;
   /**
    * Record a writer's own checkout as it is now and list the absolute paths
    * it changed there, whichever tool or shell command changed them.
@@ -119,8 +112,7 @@ function parseRun(raw: string): SwarmRun {
 const tauriStore: SwarmStore = {
   save: (run) =>
     invoke("swarm_save", { id: run.id, leadId: run.leadId, state: JSON.stringify(run) }),
-  list: async (leadId) =>
-    (await invoke<string[]>("swarm_list", { leadId })).map(parseRun),
+  list: async (leadId) => (await invoke<string[]>("swarm_list", { leadId })).map(parseRun),
   board: (id, text) => invoke<string>("swarm_board", { id, text }),
   enable: (leadId, cwd, exclusiveLead) =>
     invoke<string>("control_enable", {
@@ -135,8 +127,7 @@ const tauriStore: SwarmStore = {
   isolation: (cwd) => invoke<SwarmIsolation>("swarm_isolation", { cwd }),
 };
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const resumeNote = (reason: string) =>
   `Your previous turn was interrupted (${reason}). Your conversation and checkout are as you left them; continue from there.`;
@@ -147,14 +138,12 @@ const contains = (scope: string, path: string) =>
 function text(value: unknown, label: string, max = 30_000): string {
   if (typeof value !== "string" || !value.trim())
     throw new Error(`Invalid ${label}: provide a non-empty string`);
-  if (value.length > max)
-    throw new Error(`Invalid ${label}: keep it under ${max} characters`);
+  if (value.length > max) throw new Error(`Invalid ${label}: keep it under ${max} characters`);
   return value.trim();
 }
 
 function strings(value: unknown, label: string, max = 64): string[] {
-  if (!Array.isArray(value))
-    throw new Error(`Invalid ${label}: provide an array of strings`);
+  if (!Array.isArray(value)) throw new Error(`Invalid ${label}: provide an array of strings`);
   if (value.length > max) throw new Error(`Invalid ${label}: at most ${max} entries`);
   return [...new Set(value.map((item) => text(item, label, 512)))];
 }
@@ -168,7 +157,10 @@ const REOPEN_TURNS = 20;
 const FIELDS = new Map<string, string[]>([
   ["board", ["after"]],
   ["post", ["to", "text", "quiet"]],
-  ["add", ["name", "role", "brief", "harness", "model", "modelSettings", "files", "watches", "wake"]],
+  [
+    "add",
+    ["name", "role", "brief", "harness", "model", "modelSettings", "files", "watches", "wake"],
+  ],
   ["scope", ["member", "files"]],
   ["merge", ["member", "force"]],
   ["steer", ["member", "text"]],
@@ -184,9 +176,7 @@ export const SWARM_ACTIONS = [...FIELDS.keys()];
 function checkFields(action: string, input: Record<string, unknown>) {
   const allowed = FIELDS.get(action);
   if (!allowed)
-    throw new Error(
-      `Unknown action "${action}". Use one of: ${SWARM_ACTIONS.join(", ")}.`,
-    );
+    throw new Error(`Unknown action "${action}". Use one of: ${SWARM_ACTIONS.join(", ")}.`);
   const unknown = Object.keys(input).filter((key) => !allowed.includes(key));
   if (unknown.length)
     throw new Error(
@@ -204,11 +194,15 @@ function questionAnswers(
   for (const [id, chosen] of Object.entries(value)) {
     const question = questions.find((entry) => entry.id === id);
     if (!question)
-      throw new Error(`Unknown question "${id}". Ask for: ${questions.map((entry) => entry.id).join(", ") || "none"}.`);
+      throw new Error(
+        `Unknown question "${id}". Ask for: ${questions.map((entry) => entry.id).join(", ") || "none"}.`,
+      );
     const ids = strings(chosen, `answers.${id}`, 16);
     const unknown = ids.filter((option) => !question.options.some((entry) => entry.id === option));
     if (unknown.length)
-      throw new Error(`Unknown option for "${id}": ${unknown.join(", ")}. Choose from: ${question.options.map((entry) => entry.id).join(", ")}.`);
+      throw new Error(
+        `Unknown option for "${id}": ${unknown.join(", ")}. Choose from: ${question.options.map((entry) => entry.id).join(", ")}.`,
+      );
     answers[id] = ids;
   }
   if (!Object.keys(answers).length)
@@ -216,16 +210,10 @@ function questionAnswers(
   return answers;
 }
 
-function withMember(
-  run: SwarmRun,
-  name: string,
-  patch: Partial<SwarmMember>,
-): SwarmRun {
+function withMember(run: SwarmRun, name: string, patch: Partial<SwarmMember>): SwarmRun {
   return {
     ...run,
-    members: run.members.map((entry) =>
-      entry.name === name ? { ...entry, ...patch } : entry,
-    ),
+    members: run.members.map((entry) => (entry.name === name ? { ...entry, ...patch } : entry)),
   };
 }
 
@@ -296,20 +284,15 @@ export class SwarmEngine {
   /** The lead's swarm that is active or paused. */
   forLead(leadId: string) {
     return this.runs.find(
-      (run) =>
-        run.leadId === leadId &&
-        (run.status === "active" || run.status === "paused"),
+      (run) => run.leadId === leadId && (run.status === "active" || run.status === "paused"),
     );
   }
   /** The live swarm a session leads or belongs to. */
   forSession(id: string) {
     return this.runs.find(
       (run) =>
-        (run.status === "active" ||
-          run.status === "paused" ||
-          run.members.some(busy)) &&
-        (run.leadId === id ||
-          run.members.some((entry) => entry.sessionId === id && live(entry))),
+        (run.status === "active" || run.status === "paused" || run.members.some(busy)) &&
+        (run.leadId === id || run.members.some((entry) => entry.sessionId === id && live(entry))),
     );
   }
 
@@ -568,9 +551,7 @@ export class SwarmEngine {
   private current(runId: string, name: string, turnId: string) {
     const run = this.run(runId);
     const found = run && member(run, name);
-    return run?.status === "active" &&
-      found?.state === "running" &&
-      found.turn?.id === turnId
+    return run?.status === "active" && found?.state === "running" && found.turn?.id === turnId
       ? { run, member: found }
       : undefined;
   }
@@ -584,7 +565,10 @@ export class SwarmEngine {
       if (
         !host
           .choices()
-          .some((choice) => choice.harness === harness && choice.models.some((entry) => entry.id === model))
+          .some(
+            (choice) =>
+              choice.harness === harness && choice.models.some((entry) => entry.id === model),
+          )
       )
         throw new Error(`${harness}/${model} is no longer available.`);
       const prepared = await host.prepare(at.run, at.member);
@@ -627,8 +611,7 @@ export class SwarmEngine {
    * events only report structured edits; this sees shell writes as well.
    */
   private async strayChanges(run: SwarmRun, found: SwarmMember): Promise<string[]> {
-    if (readOnly(found) || sharedFolder(run) || !found.workspace || !found.writeScopes)
-      return [];
+    if (readOnly(found) || sharedFolder(run) || !found.workspace || !found.writeScopes) return [];
     try {
       const outside = await pathsOutsideScopes(
         await this.requireHost().changes(run, found),
@@ -672,7 +655,9 @@ export class SwarmEngine {
       if (outcome.status !== "completed")
         throw new Error(
           outcome.error ??
-            (outcome.status === "cancelled" ? "The turn was cancelled." : "The turn did not complete."),
+            (outcome.status === "cancelled"
+              ? "The turn was cancelled."
+              : "The turn did not complete."),
         );
       next = withMember(addPost(run, name, replyPost(run, found, outcome.text), now), name, {
         state: "idle",
@@ -715,8 +700,7 @@ export class SwarmEngine {
   ): Promise<boolean> {
     const run = this.run(runId);
     const found = run && member(run, name);
-    if (!run || found?.state !== "running" || (turnId && found.turn?.id !== turnId))
-      return false;
+    if (!run || found?.state !== "running" || (turnId && found.turn?.id !== turnId)) return false;
     await this.commit(withMember(run, name, { state: "stopping" }));
     await this.host?.stop(found.sessionId);
     const latest = this.run(runId)!;
@@ -767,7 +751,13 @@ export class SwarmEngine {
         try {
           resolved = await this.store.resolvePath(absolute);
         } catch (error) {
-          await this.halt(run.id, found.name, turnId, "boundary", `could not verify its write to ${path}: ${messageOf(error)}`);
+          await this.halt(
+            run.id,
+            found.name,
+            turnId,
+            "boundary",
+            `could not verify its write to ${path}: ${messageOf(error)}`,
+          );
           return;
         }
         const key = orchestrationPathKey(resolved);
@@ -880,11 +870,7 @@ export class SwarmEngine {
       throw new Error("Return the lead to its checkout before resuming");
     if (run.members.some((entry) => entry.state === "running" || entry.state === "stopping"))
       throw new Error("Wait for members to stop before resuming");
-    const cli = await this.store.enable(
-      run.leadId,
-      run.workspace.checkoutCwd,
-      sharedFolder(run),
-    );
+    const cli = await this.store.enable(run.leadId, run.workspace.checkoutCwd, sharedFolder(run));
     try {
       await this.requireHost().stop(run.leadId);
       const latest = this.run(runId)!;
@@ -924,8 +910,7 @@ export class SwarmEngine {
     const initial = this.run(runId);
     if (!initial || (initial.status !== "finished" && initial.status !== "stopped"))
       throw new Error("Only a finished or stopped swarm can be continued");
-    if (this.starting.has(initial.leadId))
-      throw new Error("The swarm is already starting");
+    if (this.starting.has(initial.leadId)) throw new Error("The swarm is already starting");
     this.starting.add(initial.leadId);
     try {
       const run = this.run(runId);
@@ -934,15 +919,13 @@ export class SwarmEngine {
       const host = this.requireHost();
       const lead = host.session(run.leadId);
       if (!lead) throw new Error("The lead session is unavailable");
-      if (lead.busy)
-        throw new Error("Wait for the lead's turn to finish before continuing");
+      if (lead.busy) throw new Error("Wait for the lead's turn to finish before continuing");
       const checkout = lead.worktreeCwd ?? lead.cwd;
       if (!sameCheckout(checkout, run.workspace.checkoutCwd))
         throw new Error("Return the lead to its checkout before continuing");
       if (this.forLead(run.leadId))
         throw new Error("Stop the current swarm before continuing another");
-      if (run.members.some(busy))
-        throw new Error("Wait for members to stop before continuing");
+      if (run.members.some(busy)) throw new Error("Wait for members to stop before continuing");
       if (sharedFolder(run)) {
         const blocker = host
           .sessions()
@@ -960,11 +943,7 @@ export class SwarmEngine {
       const targets = to.length ? to : [LEAD];
       // Validate recipients, text, and board limits before touching control grants.
       addPost(run, USER, { to: targets, text: body }, this.clock());
-      const cli = await this.store.enable(
-        run.leadId,
-        run.workspace.checkoutCwd,
-        sharedFolder(run),
-      );
+      const cli = await this.store.enable(run.leadId, run.workspace.checkoutCwd, sharedFolder(run));
       try {
         await host.stop(run.leadId);
         const latest = this.run(runId)!;
@@ -1111,7 +1090,10 @@ export class SwarmEngine {
                 }
               : entry,
           );
-        if (this.runs.length !== before.length || this.runs.some((entry, index) => entry !== before[index]))
+        if (
+          this.runs.length !== before.length ||
+          this.runs.some((entry, index) => entry !== before[index])
+        )
           this.emit();
       });
     this.actions = result.catch(() => undefined);
@@ -1127,7 +1109,9 @@ export class SwarmEngine {
       run.status === "active" || run.status === "paused" || run.members.some(busy);
     if (
       this.runs.some(
-        (run) => live(run) && run.members.some((entry) => entry.sessionId === id && entry.state !== "retired"),
+        (run) =>
+          live(run) &&
+          run.members.some((entry) => entry.sessionId === id && entry.state !== "retired"),
       )
     )
       return "This agent is a Swarm member. Post to it on the Swarm board, or stop the swarm first.";
@@ -1210,8 +1194,7 @@ export class SwarmEngine {
   handle(leadId: string, requestId: string, action: string, input: Record<string, unknown>) {
     checkFields(action, input);
     const run =
-      this.forLead(leadId) ??
-      [...this.runs].reverse().find((entry) => entry.leadId === leadId);
+      this.forLead(leadId) ?? [...this.runs].reverse().find((entry) => entry.leadId === leadId);
     if (!run) throw new Error("This session leads no swarm.");
     return this.dispatch(run.id, requestId, action, input);
   }
@@ -1325,12 +1308,8 @@ export class SwarmEngine {
     const now = () => this.run(runId)!;
     const record = async (next: SwarmRun, result: unknown) => {
       const entries = Object.entries(next.requests);
-      const kept =
-        entries.length >= MAX_RECEIPTS ? entries.slice(-(MAX_RECEIPTS - 1)) : entries;
-      const requests = Object.fromEntries([
-        ...kept,
-        [requestId, { signature, result }],
-      ]);
+      const kept = entries.length >= MAX_RECEIPTS ? entries.slice(-(MAX_RECEIPTS - 1)) : entries;
+      const requests = Object.fromEntries([...kept, [requestId, { signature, result }]]);
       await this.commit({ ...next, requests });
       return result;
     };
@@ -1339,15 +1318,24 @@ export class SwarmEngine {
       const found = member(now(), name);
       if (!found)
         throw new Error(
-          `Unknown member "${name}". Members: ${now().members.filter(live).map((entry) => entry.name).join(", ")}.`,
+          `Unknown member "${name}". Members: ${now()
+            .members.filter(live)
+            .map((entry) => entry.name)
+            .join(", ")}.`,
         );
       return found;
     };
     switch (action) {
       case "post": {
         const to = typeof input.to === "string" ? [input.to] : strings(input.to, "to", 16);
-        if (!to.length) throw new Error('Address the post: "to" is a member name, "all", or a list of names.');
-        const next = addPost(now(), LEAD, { to, text: text(input.text, "text", MAX_POST), quiet: input.quiet === true }, this.clock());
+        if (!to.length)
+          throw new Error('Address the post: "to" is a member name, "all", or a list of names.');
+        const next = addPost(
+          now(),
+          LEAD,
+          { to, text: text(input.text, "text", MAX_POST), quiet: input.quiet === true },
+          this.clock(),
+        );
         return record(next, { n: next.posts.length });
       }
       case "add": {
@@ -1366,21 +1354,36 @@ export class SwarmEngine {
           throw new Error(
             `Choose a harness and model from board.choices. ${harness}: ${allowed.map((choice) => choice.model).join(", ") || "not allowed"}.`,
           );
-        if (!host.choices().some((choice) => choice.harness === harness && choice.models.some((entry) => entry.id === model)))
+        if (
+          !host
+            .choices()
+            .some(
+              (choice) =>
+                choice.harness === harness && choice.models.some((entry) => entry.id === model),
+            )
+        )
           throw new Error(`${harness}/${model} is not available right now.`);
         const modelSettings = validateModelSettings(input.modelSettings);
         const files = strings(input.files ?? [], "files").map((path) =>
           projectRelativeScope(path, run.workspace.checkoutCwd, name),
         );
-        const scopes = files.length ? await this.store.scopes(run.workspace.checkoutCwd, files) : [];
+        const scopes = files.length
+          ? await this.store.scopes(run.workspace.checkoutCwd, files)
+          : [];
         const owner = now().members.find(
-          (entry) => live(entry) && entry.scopes.length && scopes.length && scopesOverlap(entry.scopes, scopes),
+          (entry) =>
+            live(entry) &&
+            entry.scopes.length &&
+            scopes.length &&
+            scopesOverlap(entry.scopes, scopes),
         );
         if (owner)
           throw new Error(
             `${owner.name} already writes ${owner.files.join(", ")}. Each file has one owner: choose other files, or retire ${owner.name} first.`,
           );
-        const watches = strings(input.watches ?? [], "watches", MAX_MEMBERS).map((entry) => entry.toLowerCase());
+        const watches = strings(input.watches ?? [], "watches", MAX_MEMBERS).map((entry) =>
+          entry.toLowerCase(),
+        );
         for (const watched of watches)
           if (!member(now(), watched) || !live(member(now(), watched)!))
             throw new Error(`watches names members of this swarm; unknown or retired: ${watched}.`);
@@ -1406,7 +1409,11 @@ export class SwarmEngine {
           { to: [name], text: text(input.brief, "brief"), quiet: !wake },
           this.clock(),
         );
-        return record(next, { name, n: next.posts.length, ...(files.length ? {} : { readOnly: true }) });
+        return record(next, {
+          name,
+          n: next.posts.length,
+          ...(files.length ? {} : { readOnly: true }),
+        });
       }
       case "scope": {
         const found = target();
@@ -1464,9 +1471,12 @@ export class SwarmEngine {
             merged: false,
             note: `This swarm works in one folder (${now().workspace.checkoutCwd} is not a Git repository with a commit): ${found.name}'s writes are already there. There is nothing to merge.`,
           });
-        if (readOnly(found)) throw new Error(`${found.name} is read-only; it has nothing to merge.`);
+        if (readOnly(found))
+          throw new Error(`${found.name} is read-only; it has nothing to merge.`);
         if (found.state === "running" || found.state === "stopping")
-          throw new Error(`${found.name} is in a turn. Merge it after the turn ends, or stop it first.`);
+          throw new Error(
+            `${found.name} is in a turn. Merge it after the turn ends, or stop it first.`,
+          );
         if (found.state === "merging") throw new Error(`${found.name} is already being merged.`);
         if (found.state === "retired") throw new Error(`${found.name} is retired.`);
         if (found.state === "stopped" && found.stoppedBy === "boundary")
@@ -1474,10 +1484,15 @@ export class SwarmEngine {
             `${found.name} was stopped at a boundary (${found.note}). Post to it so it can correct its checkout, or retire it.`,
           );
         if (!found.workspace)
-          return record(now(), { merged: false, note: `${found.name} has no checkout: nothing changed since its last merge.` });
+          return record(now(), {
+            merged: false,
+            note: `${found.name} has no checkout: nothing changed since its last merge.`,
+          });
         if (input.force !== true) {
           // Only a post that woke its watchers is one they owe a turn to.
-          const last = [...now().posts].reverse().find((post) => post.from === found.name && wakes(post));
+          const last = [...now().posts]
+            .reverse()
+            .find((post) => post.from === found.name && wakes(post));
           const watching = last
             ? now().members.filter(
                 (entry) =>
@@ -1489,14 +1504,18 @@ export class SwarmEngine {
             : [];
           if (watching.length)
             throw new Error(
-              `${watching.map((entry) => entry.name).join(", ")} ${watching.length === 1 ? "watches" : "watch"} ${found.name} and ${watching.length === 1 ? "has" : "have"} not finished a turn since its post #${last!.n}. Wait, or pass "force": true to merge anyway.`,
+              `${watching.map((entry) => entry.name).join(", ")} ${watching.length === 1 ? "watches" : "watch"} ${found.name} and ${watching.length === 1 ? "has" : "have"} not finished a turn since its post #${
+                last!.n
+              }. Wait, or pass "force": true to merge anyway.`,
             );
         }
         const previous: MemberState = found.state;
         await this.commit(withMember(now(), found.name, { state: "merging" }));
         try {
           const merged = await host.merge(now(), member(now(), found.name)!);
-          const cleaned = await host.discard(now(), member(now(), found.name)!, false).catch(() => false);
+          const cleaned = await host
+            .discard(now(), member(now(), found.name)!, false)
+            .catch(() => false);
           // Recycle clean checkouts of other idle writers so their next turn
           // starts from the newly merged lead checkout instead of a stale one.
           const refreshed: string[] = [];
@@ -1511,12 +1530,10 @@ export class SwarmEngine {
           );
           for (const other of candidates) {
             const currentOther = member(now(), other.name);
-            if (!currentOther || currentOther.state !== "idle" || !currentOther.workspace)
-              continue;
+            if (!currentOther || currentOther.state !== "idle" || !currentOther.workspace) continue;
             await this.commit(withMember(now(), other.name, { state: "merging" }));
             try {
-              if (await this.discardIfUnchanged(runId, other.name))
-                refreshed.push(other.name);
+              if (await this.discardIfUnchanged(runId, other.name)) refreshed.push(other.name);
             } finally {
               const afterOther = member(now(), other.name);
               if (afterOther?.state === "merging")
@@ -1527,7 +1544,8 @@ export class SwarmEngine {
           // combination, so say which checkouts this merge did not reach.
           const apart = now()
             .members.filter(
-              (entry) => live(entry) && entry.name !== found.name && !readOnly(entry) && entry.workspace,
+              (entry) =>
+                live(entry) && entry.name !== found.name && !readOnly(entry) && entry.workspace,
             )
             .map((entry) => entry.name);
           return record(
@@ -1553,7 +1571,9 @@ export class SwarmEngine {
       case "steer": {
         const found = target();
         if (found.state !== "running")
-          throw new Error(`${found.name} is ${found.state}; steer only reaches a member during its turn. Post to it instead.`);
+          throw new Error(
+            `${found.name} is ${found.state}; steer only reaches a member during its turn. Post to it instead.`,
+          );
         await host.steer(found.sessionId, text(input.text, "text"));
         return record(now(), { steered: true });
       }
@@ -1581,7 +1601,10 @@ export class SwarmEngine {
             turn: undefined,
             ...(kept ? {} : { workspace: undefined }),
           }),
-          { retired: true, ...(kept ? { kept, note: "Its unmerged changes stay in that checkout." } : {}) },
+          {
+            retired: true,
+            ...(kept ? { kept, note: "Its unmerged changes stay in that checkout." } : {}),
+          },
         );
       }
       case "respond": {
@@ -1600,7 +1623,8 @@ export class SwarmEngine {
       case "answer": {
         const found = target();
         const pending = this.pendingInput(found);
-        if (pending?.kind !== "question") throw new Error(`${found.name} is not waiting on a question.`);
+        if (pending?.kind !== "question")
+          throw new Error(`${found.name} is not waiting on a question.`);
         if (input.requestId !== pending.requestId)
           throw new Error(`Stale requestId. ${found.name} is waiting on ${pending.requestId}.`);
         const reply: UserQuestionReply =

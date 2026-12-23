@@ -17,106 +17,119 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-it.each([false, true])("applies generated worktree names only to retained sessions (deleted: %s)", async (deleted) => {
-  const cwd = mkdtempSync(join(tmpdir(), "natsu-host-names-"));
-  const git = (...args: string[]) => execFileSync("git", args, { cwd });
-  git("init", "-q");
-  git("checkout", "-q", "-b", "main");
-  writeFileSync(join(cwd, "file.txt"), "initial\n");
-  git("add", "file.txt");
-  git(
-    "-c",
-    "user.name=Test",
-    "-c",
-    "user.email=test@example.com",
-    "commit",
-    "-q",
-    "-m",
-    "initial",
-  );
-  const store = new HostStore(join(cwd, "host.db"));
-  const title = vi.fn(async () => ({
-    title: "Fix remote naming",
-    workItem: null,
-  }));
-  let finishBranch!: (branch: string) => void;
-  const branch = vi.fn(() => new Promise<string>((resolve) => { finishBranch = resolve; }));
-  const engine = new HostEngine(store, {
-    codex: {
-      send: async () => {},
-      cancel: async () => {},
-      stop: async () => {},
-      bind: () => {},
-      approve: () => {},
-      answer: () => {},
-      generateTitle: title,
-      generateBranchName: branch,
-    },
-  });
-  const project = store.addProject(cwd, "Test");
-  const root = (await hostWorktrees(cwd)).defaultRoot;
-  cleanups.push(async () => {
-    await engine.close();
-    store.close();
-    rmSync(root, { recursive: true, force: true });
-    rmSync(cwd, { recursive: true, force: true });
-  });
-  const tree = await createHostWorktree(cwd, "natsu/12345678", "HEAD", false);
-  const { sessionId } = engine.command({
-    type: "create",
-    commandId: "create-named",
-    projectId: project.id,
-    worktreeCwd: tree.path,
-    autoWorktreeBranch: tree.branch!,
-    harness: "codex",
-    model: "codex:test",
-    runtimeMode: "supervised",
-  });
-  engine.command({
-    type: "send",
-    commandId: "first",
-    sessionId,
-    text: "Fix remote session and worktree naming",
-  });
-  await vi.waitFor(() => expect(branch).toHaveBeenCalledTimes(1));
-  if (deleted) {
-    await vi.waitFor(() => expect(store.session(sessionId).status).toBe("idle"));
-    store.deleteSession(sessionId);
-    const logged = vi.spyOn(console, "debug").mockImplementation(() => {});
-    try {
-      finishBranch("remote-naming");
-      await vi.waitFor(() => expect(logged).toHaveBeenCalledWith("[natsu] remote worktree branch", expect.any(Error)));
-      expect((await hostWorktrees(cwd)).worktrees.find((item) => item.path === tree.path)?.branch).toBe("natsu/12345678");
-    } finally { logged.mockRestore(); }
-    return;
-  }
-  finishBranch("remote-naming");
-  await vi.waitFor(() => {
-    expect(store.session(sessionId).session).toMatchObject({
-      title: "codex · Fix remote naming",
-      branch: "natsu/remote-naming",
-      worktreeCwd: tree.path,
+it.each([false, true])(
+  "applies generated worktree names only to retained sessions (deleted: %s)",
+  async (deleted) => {
+    const cwd = mkdtempSync(join(tmpdir(), "natsu-host-names-"));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd });
+    git("init", "-q");
+    git("checkout", "-q", "-b", "main");
+    writeFileSync(join(cwd, "file.txt"), "initial\n");
+    git("add", "file.txt");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-q",
+      "-m",
+      "initial",
+    );
+    const store = new HostStore(join(cwd, "host.db"));
+    const title = vi.fn(async () => ({
+      title: "Fix remote naming",
+      workItem: null,
+    }));
+    let finishBranch!: (branch: string) => void;
+    const branch = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          finishBranch = resolve;
+        }),
+    );
+    const engine = new HostEngine(store, {
+      codex: {
+        send: async () => {},
+        cancel: async () => {},
+        stop: async () => {},
+        bind: () => {},
+        approve: () => {},
+        answer: () => {},
+        generateTitle: title,
+        generateBranchName: branch,
+      },
     });
-  });
-  expect(
-    (await hostWorktrees(cwd)).worktrees.find((item) => item.path === tree.path)
-      ?.branch,
-  ).toBe("natsu/remote-naming");
-  expect(title).toHaveBeenCalledTimes(1);
-  expect(branch).toHaveBeenCalledTimes(1);
-  engine.command({
-    type: "send",
-    commandId: "second",
-    sessionId,
-    text: "More work",
-  });
-  await vi.waitFor(() => expect(store.session(sessionId).status).toBe("idle"));
-  expect(title).toHaveBeenCalledTimes(1);
-  expect(branch).toHaveBeenCalledTimes(1);
-  await expect(
-    renameHostWorktreeBranch(cwd, tree.path, "natsu/12345678", "natsu/other"),
-  ).rejects.toThrow("changed");
-});
+    const project = store.addProject(cwd, "Test");
+    const root = (await hostWorktrees(cwd)).defaultRoot;
+    cleanups.push(async () => {
+      await engine.close();
+      store.close();
+      rmSync(root, { recursive: true, force: true });
+      rmSync(cwd, { recursive: true, force: true });
+    });
+    const tree = await createHostWorktree(cwd, "natsu/12345678", "HEAD", false);
+    const { sessionId } = engine.command({
+      type: "create",
+      commandId: "create-named",
+      projectId: project.id,
+      worktreeCwd: tree.path,
+      autoWorktreeBranch: tree.branch!,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    engine.command({
+      type: "send",
+      commandId: "first",
+      sessionId,
+      text: "Fix remote session and worktree naming",
+    });
+    await vi.waitFor(() => expect(branch).toHaveBeenCalledTimes(1));
+    if (deleted) {
+      await vi.waitFor(() => expect(store.session(sessionId).status).toBe("idle"));
+      store.deleteSession(sessionId);
+      const logged = vi.spyOn(console, "debug").mockImplementation(() => {});
+      try {
+        finishBranch("remote-naming");
+        await vi.waitFor(() =>
+          expect(logged).toHaveBeenCalledWith("[natsu] remote worktree branch", expect.any(Error)),
+        );
+        expect(
+          (await hostWorktrees(cwd)).worktrees.find((item) => item.path === tree.path)?.branch,
+        ).toBe("natsu/12345678");
+      } finally {
+        logged.mockRestore();
+      }
+      return;
+    }
+    finishBranch("remote-naming");
+    await vi.waitFor(() => {
+      expect(store.session(sessionId).session).toMatchObject({
+        title: "codex · Fix remote naming",
+        branch: "natsu/remote-naming",
+        worktreeCwd: tree.path,
+      });
+    });
+    expect(
+      (await hostWorktrees(cwd)).worktrees.find((item) => item.path === tree.path)?.branch,
+    ).toBe("natsu/remote-naming");
+    expect(title).toHaveBeenCalledTimes(1);
+    expect(branch).toHaveBeenCalledTimes(1);
+    engine.command({
+      type: "send",
+      commandId: "second",
+      sessionId,
+      text: "More work",
+    });
+    await vi.waitFor(() => expect(store.session(sessionId).status).toBe("idle"));
+    expect(title).toHaveBeenCalledTimes(1);
+    expect(branch).toHaveBeenCalledTimes(1);
+    await expect(
+      renameHostWorktreeBranch(cwd, tree.path, "natsu/12345678", "natsu/other"),
+    ).rejects.toThrow("changed");
+  },
+);
 
 it("creates registered host worktrees and binds new sessions to the selected checkout", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "natsu-host-worktrees-"));
@@ -125,16 +138,7 @@ it("creates registered host worktrees and binds new sessions to the selected che
   git("checkout", "-q", "-b", "main");
   writeFileSync(join(cwd, "file.txt"), "initial\n");
   git("add", "file.txt");
-  git(
-    "-c",
-    "user.name=Test",
-    "-c",
-    "user.email=test@example.com",
-    "commit",
-    "-q",
-    "-m",
-    "initial",
-  );
+  git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "initial");
   git("branch", "existing");
   const store = new HostStore(join(cwd, "host.db"));
   const engine = new HostEngine(store, {
@@ -164,10 +168,7 @@ it("creates registered host worktrees and binds new sessions to the selected che
   });
   expect(resolveHostWorktree(cwd, tree.path)).toBe(tree.path);
   const listed = await hostWorktrees(cwd);
-  expect(listed.worktrees.map((item) => item.branch)).toEqual([
-    "main",
-    "feature/task",
-  ]);
+  expect(listed.worktrees.map((item) => item.branch)).toEqual(["main", "feature/task"]);
   const receipt = engine.command({
     type: "create",
     commandId: "worktree-session",
@@ -189,9 +190,9 @@ it("creates registered host worktrees and binds new sessions to the selected che
       runtimeMode: "supervised",
     }),
   ).toThrow("Choose an available worktree");
-  await expect(
-    createHostWorktree(cwd, "feature/task", "HEAD", false),
-  ).rejects.toThrow("already has a working copy");
+  await expect(createHostWorktree(cwd, "feature/task", "HEAD", false)).rejects.toThrow(
+    "already has a working copy",
+  );
   const existing = await createHostWorktree(cwd, "existing", "HEAD", true);
   expect(existing.branch).toBe("existing");
 });

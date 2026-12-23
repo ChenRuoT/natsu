@@ -21,15 +21,13 @@ vi.mock("./AgentTranscript", () => ({
     probes.transcript(props);
     return createElement(
       "button",
-      { onClick: () => props.onAddToChat("Selected response") },
+      { type: "button", onClick: () => props.onAddToChat("Selected response") },
       "Quote response",
     );
   },
 }));
 vi.mock("../../orchestration/model/orchestration", async (original) => ({
-  ...(await original<
-    typeof import("../../orchestration/model/orchestration")
-  >()),
+  ...(await original<typeof import("../../orchestration/model/orchestration")>()),
   orchestrator: {
     subscribe: () => () => {},
     snapshot: () => probes.runs,
@@ -141,9 +139,7 @@ function render(pane: SessionPaneProps) {
   act(() => root.render(createElement(SessionPane, pane)));
 }
 function field() {
-  return container.querySelector<HTMLTextAreaElement>(
-    '[aria-label="Message Captain"]',
-  )!;
+  return container.querySelector<HTMLTextAreaElement>('[aria-label="Message Captain"]')!;
 }
 
 it("keeps the same input, current draft and attachments when a question appears and closes", async () => {
@@ -152,14 +148,10 @@ it("keeps the same input, current draft and attachments when a question appears 
   pane.onSubmit = vi.fn();
   render(pane);
   const input = field();
-  const inputProps = Object.entries(input).find(([key]) =>
-    key.startsWith("__reactProps"),
-  )![1];
+  const inputProps = Object.entries(input).find(([key]) => key.startsWith("__reactProps"))![1];
   act(() => inputProps.onChange({ target: { value: "Fresh draft" } }));
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Attach files"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Attach files"]')!.click(),
   );
   const questioned = {
     ...pane,
@@ -186,9 +178,7 @@ it("keeps the same input, current draft and attachments when a question appears 
   expect(container.querySelector('[title="/tmp/note.txt"]')).not.toBeNull();
   render(pane);
   expect(field()).toBe(input);
-  act(() =>
-    container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
-  );
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click());
   expect(pane.onSubmit).toHaveBeenCalledWith("chat", "Fresh draft", [
     expect.objectContaining({ id: "file" }),
   ]);
@@ -196,9 +186,9 @@ it("keeps the same input, current draft and attachments when a question appears 
 
 it("routes transcript quotes to the Mono draft", () => {
   render(props());
-  const quote = [
-    ...container.querySelectorAll<HTMLButtonElement>("button"),
-  ].find((button) => button.textContent === "Quote response")!;
+  const quote = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Quote response",
+  )!;
   act(() => quote.click());
   expect(field().value).toBe("> Selected response\n\n");
 });
@@ -209,10 +199,14 @@ it("shows usage recovery above the Mono input and routes the reset option", () =
   pane.session.usageLimit = { resetsAt: Date.now() + 3600_000 };
   pane.onUsageLimitResumeAtReset = vi.fn();
   render(pane);
-  expect(container.querySelector("[data-usage-limit]")?.textContent).toContain("usage limit reached");
+  expect(container.querySelector("[data-usage-limit]")?.textContent).toContain(
+    "usage limit reached",
+  );
   expect(container.querySelector('[aria-label="Choose another model"]')).not.toBeNull();
   expect(field().value).toBe("Keep my draft");
-  const reset = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Resume at reset")!;
+  const reset = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Resume at reset",
+  )!;
   act(() => reset.click());
   expect(pane.onUsageLimitResumeAtReset).toHaveBeenCalledWith("chat", true);
   render({ ...pane, session: { ...pane.session, usageLimit: undefined } });
@@ -239,9 +233,10 @@ it("shows pending messages in the conversation and routes retry from the bubble"
   render(pane);
   expect(container.querySelector("[data-message-queue]")).toBeNull();
   const transcript = probes.transcript.mock.calls.at(-1)![0];
-  expect(
-    transcript.blocks.map((block: { text: string }) => block.text),
-  ).toEqual(["Hello", "Follow up"]);
+  expect(transcript.blocks.map((block: { text: string }) => block.text)).toEqual([
+    "Hello",
+    "Follow up",
+  ]);
   expect(transcript.messageDeliveries.get("first")).toEqual({
     status: "failed",
     error: "Connection lost",
@@ -297,13 +292,9 @@ it("keeps ready completion notifications out of the composer while they deliver"
   };
   render(pane);
   expect(container.querySelector("[data-message-queue]")).toBeNull();
-  expect(container.textContent).not.toContain(
-    "Hidden completion review prompt",
-  );
+  expect(container.textContent).not.toContain("Hidden completion review prompt");
   expect(pane.session.queuedMessages).toEqual([notification]);
-  expect(probes.transcript.mock.calls.at(-1)![0].messageDeliveries.size).toBe(
-    0,
-  );
+  expect(probes.transcript.mock.calls.at(-1)![0].messageDeliveries.size).toBe(0);
   expect(field()).not.toBeNull();
 });
 
@@ -360,8 +351,6 @@ it("keeps rapid sends out of the queue and steer interface", () => {
   expect(transcript.blocks).toBe(pane.session.blocks);
   expect(transcript.messageDeliveries.size).toBe(2);
   expect(container.querySelector("[data-message-queue]")).toBeNull();
-  expect(
-    container.querySelector('[aria-label="Edit queued message"]'),
-  ).toBeNull();
+  expect(container.querySelector('[aria-label="Edit queued message"]')).toBeNull();
   expect(container.textContent).not.toContain("Steer");
 });

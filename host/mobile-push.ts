@@ -125,8 +125,10 @@ export class MobilePush {
       return;
     }
     let seen = this.seen.get(id);
-    if (!seen || seen.runId !== value.runId)
-      this.seen.set(id, (seen = { runId: value.runId, approvals: new Set() }));
+    if (!seen || seen.runId !== value.runId) {
+      seen = { runId: value.runId, approvals: new Set() };
+      this.seen.set(id, seen);
+    }
     const question = value.session.pendingQuestion;
     const asked = question ? String(question.requestId) : undefined;
     if (asked && asked !== seen.question) this.notify(id, "question");
@@ -157,7 +159,9 @@ export class MobilePush {
     void this.send(devices.map(message))
       .then((gone) => this.mobile.forgetTokens(gone))
       .catch((error) =>
-        console.error(`Phone notification not sent: ${error instanceof Error ? error.message : "unknown error"}`),
+        console.error(
+          `Phone notification not sent: ${error instanceof Error ? error.message : "unknown error"}`,
+        ),
       );
   }
 }

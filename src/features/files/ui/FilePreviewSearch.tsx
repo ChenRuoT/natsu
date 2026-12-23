@@ -99,10 +99,7 @@ export function handleFilePreviewFindKey(event: KeyboardEvent): boolean {
     controller.open();
     return true;
   }
-  if (
-    controller.isOpen() &&
-    (event.key === "F3" || (mod && !event.altKey && key === "g"))
-  ) {
+  if (controller.isOpen() && (event.key === "F3" || (mod && !event.altKey && key === "g"))) {
     event.preventDefault();
     (event.shiftKey ? controller.previous : controller.next)();
     return true;
@@ -191,18 +188,14 @@ export function FilePreviewSearch({
     setOpen(false);
     clearHighlights(ownerRef.current);
     requestAnimationFrame(() => {
-      rootRef.current
-        ?.querySelector<HTMLElement>('[aria-label="Markdown preview"]')
-        ?.focus();
+      rootRef.current?.querySelector<HTMLElement>('[aria-label="Markdown preview"]')?.focus();
     });
   }, []);
 
   const step = useCallback((delta: number) => {
     const matches = matchesRef.current;
     if (matches.length === 0) return;
-    const next =
-      (Math.max(0, currentRef.current) + delta + matches.length) %
-      matches.length;
+    const next = (Math.max(0, currentRef.current) + delta + matches.length) % matches.length;
     currentRef.current = next;
     setCurrent(next);
     paintHighlights(ownerRef.current, matches, next);
@@ -280,16 +273,7 @@ export function FilePreviewSearch({
       revealRange(search.matches[nextCurrent], root);
     }
     revealRef.current = false;
-  }, [
-    active,
-    caseSensitive,
-    contentVersion,
-    mutationVersion,
-    open,
-    query,
-    regexp,
-    wholeWord,
-  ]);
+  }, [active, caseSensitive, contentVersion, mutationVersion, open, query, regexp, wholeWord]);
 
   useEffect(
     () => () => {
@@ -347,6 +331,7 @@ export function FilePreviewSearch({
       className="flex h-full min-h-0 flex-col"
     >
       {open ? (
+        // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
         <div
           role="search"
           aria-label={t("files.filePreviewSearch.findInPreview")}
@@ -355,9 +340,7 @@ export function FilePreviewSearch({
         >
           <div
             className={`flex h-[26px] min-w-0 flex-1 items-center rounded-md border bg-content/[0.06] px-2 ${
-              (query && total === 0) || result.invalid
-                ? "border-red-400/55"
-                : "border-content/10"
+              (query && total === 0) || result.invalid ? "border-red-400/55" : "border-content/10"
             }`}
           >
             <input
@@ -376,9 +359,7 @@ export function FilePreviewSearch({
             <span
               aria-live="polite"
               className={`w-[13ch] shrink-0 overflow-hidden pl-2 text-right font-mono text-[11px] tabular-nums text-ellipsis whitespace-nowrap ${
-                (query && total === 0) || result.invalid
-                  ? "text-red-400"
-                  : "text-content/45"
+                (query && total === 0) || result.invalid ? "text-red-400" : "text-content/45"
               }`}
             >
               {count}
@@ -530,9 +511,7 @@ function findPreviewRanges(
 
 function searchPattern(query: string, options: SearchOptions): RegExp | null {
   if (!query) return null;
-  const source = options.regexp
-    ? query
-    : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const source = options.regexp ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   try {
     return new RegExp(source, options.caseSensitive ? "gu" : "giu");
   } catch {
@@ -555,10 +534,7 @@ function previewTextRuns(root: HTMLElement): TextRun[] {
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!(node instanceof Text) || !node.data) continue;
     const parent = node.parentElement;
-    if (
-      !parent ||
-      parent.closest("script, style, noscript, [hidden], [aria-hidden='true']")
-    ) {
+    if (!parent || parent.closest("script, style, noscript, [hidden], [aria-hidden='true']")) {
       continue;
     }
     const key = blockContainer(parent, root);
@@ -575,30 +551,16 @@ function previewTextRuns(root: HTMLElement): TextRun[] {
 }
 
 function blockContainer(element: Element, root: HTMLElement): Element {
-  for (
-    let current: Element | null = element;
-    current;
-    current = current.parentElement
-  ) {
-    if (current === root || BLOCK_ELEMENTS.has(current.localName))
-      return current;
+  for (let current: Element | null = element; current; current = current.parentElement) {
+    if (current === root || BLOCK_ELEMENTS.has(current.localName)) return current;
   }
   return root;
 }
 
-function domRange(
-  run: TextRun,
-  from: number,
-  to: number,
-  document: Document,
-): Range | null {
-  const start = run.segments.find(
-    (segment) => from >= segment.from && from < segment.to,
-  );
+function domRange(run: TextRun, from: number, to: number, document: Document): Range | null {
+  const start = run.segments.find((segment) => from >= segment.from && from < segment.to);
   const endOffset = to - 1;
-  const end = run.segments.find(
-    (segment) => endOffset >= segment.from && endOffset < segment.to,
-  );
+  const end = run.segments.find((segment) => endOffset >= segment.from && endOffset < segment.to);
   if (!start || !end) return null;
   const range = document.createRange();
   range.setStart(start.node, from - start.from);
@@ -657,18 +619,11 @@ function revealRange(range: Range, root: HTMLElement | null) {
   const rangeRect = rangeWithRect.getBoundingClientRect?.();
   if (rangeRect) {
     const scrollerRect = scroller.getBoundingClientRect();
-    if (
-      rangeRect.top >= scrollerRect.top &&
-      rangeRect.bottom <= scrollerRect.bottom
-    ) {
+    if (rangeRect.top >= scrollerRect.top && rangeRect.bottom <= scrollerRect.bottom) {
       return;
     }
     scroller.scrollTo({
-      top:
-        scroller.scrollTop +
-        rangeRect.top -
-        scrollerRect.top -
-        scroller.clientHeight / 2,
+      top: scroller.scrollTop + rangeRect.top - scrollerRect.top - scroller.clientHeight / 2,
     });
     return;
   }

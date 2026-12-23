@@ -39,12 +39,7 @@ function Probe({
   });
 }
 
-function render(
-  pool: TranscriptPool,
-  shown: string | null,
-  onFocus = vi.fn(),
-  strict = false,
-) {
+function render(pool: TranscriptPool, shown: string | null, onFocus = vi.fn(), strict = false) {
   act(() =>
     root.render(
       createElement(
@@ -54,15 +49,13 @@ function render(
           ? createElement(
               "section",
               { key: shown, "data-pane": shown },
-              createElement(
-                PooledTranscript,
-                {
-                  pool,
-                  sessionId: shown,
-                  onMouseDown: onFocus,
-                  children: createElement(Probe, { id: shown, visible: true }),
-                },
-              ),
+              createElement(PooledTranscript, {
+                pool,
+                sessionId: shown,
+                onMouseDown: onFocus,
+                // biome-ignore lint/correctness/noChildrenProp: createElement in .ts test requires children in props
+                children: createElement(Probe, { id: shown, visible: true }),
+              }),
             )
           : null,
         createElement(TranscriptPoolOutlet, { pool }),
@@ -94,10 +87,7 @@ describe("transcript pool", () => {
   it("cycles through a full pool of chats without rebuilding any transcript", () => {
     const pool = new TranscriptPool();
     // A revisit parks the outgoing chat before reclaiming its own entry.
-    const ids = Array.from(
-      { length: TRANSCRIPT_POOL_LIMIT },
-      (_, index) => `chat-${index}`,
-    );
+    const ids = Array.from({ length: TRANSCRIPT_POOL_LIMIT }, (_, index) => `chat-${index}`);
     const instances = new Map<string, string | undefined>();
     for (const id of ids) {
       render(pool, id);
@@ -154,9 +144,7 @@ describe("transcript pool", () => {
     const after = vi.fn();
     render(pool, "a", before);
     render(pool, "a", after);
-    act(() =>
-      probe("a")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })),
-    );
+    act(() => probe("a")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
     expect(before).not.toHaveBeenCalled();
     expect(after).toHaveBeenCalledOnce();
   });
@@ -166,16 +154,9 @@ describe("transcript pool", () => {
     render(pool, "a");
     const instance = probe("a")?.dataset.instance;
     const entry = pool.getSnapshot()[0];
-    act(() =>
-      pool.show(
-        "a",
-        entry.host!,
-        createElement(Probe, { id: "a", visible: false }),
-      ),
-    );
+    act(() => pool.show("a", entry.host!, createElement(Probe, { id: "a", visible: false })));
     expect(probe("a")).toBeNull();
-    const hidden =
-      entry.container.querySelector<HTMLElement>('[data-probe="a"]');
+    const hidden = entry.container.querySelector<HTMLElement>('[data-probe="a"]');
     expect(hidden?.dataset.visible).toBe("false");
     expect(hidden?.dataset.instance).toBe(instance);
     expect(unmounts).toEqual([]);
@@ -252,13 +233,11 @@ describe("transcript pool", () => {
   it("renders in place without a pool", () => {
     act(() =>
       root.render(
-        createElement(
-          PooledTranscript,
-          {
-            sessionId: "a",
-            children: createElement(Probe, { id: "a", visible: true }),
-          },
-        ),
+        createElement(PooledTranscript, {
+          sessionId: "a",
+          // biome-ignore lint/correctness/noChildrenProp: createElement in .ts test requires children in props
+          children: createElement(Probe, { id: "a", visible: true }),
+        }),
       ),
     );
     expect(probe("a")?.parentElement).toBe(container);
@@ -270,9 +249,7 @@ it("bounds parked DOM across many small chats, without evicting the visible one"
   for (const id of ["a", "b", "c", "d"]) render(pool, id);
   const entries = pool.getSnapshot();
   expect(
-    entries
-      .filter((entry) => !entry.host)
-      .reduce((sum, entry) => sum + entry.retainedNodes, 0),
+    entries.filter((entry) => !entry.host).reduce((sum, entry) => sum + entry.retainedNodes, 0),
   ).toBeLessThanOrEqual(4);
   expect(probe("d")).not.toBeNull();
   expect(unmounts).toContain("a");
@@ -282,13 +259,9 @@ it("does not let one oversized DOM evict the other warm transcripts", () => {
   const pool = new TranscriptPool(12, 10);
   render(pool, "small");
   render(pool, "large");
-  for (let i = 0; i < 20; i++)
-    probe("large")!.append(document.createElement("span"));
+  for (let i = 0; i < 20; i++) probe("large")!.append(document.createElement("span"));
   render(pool, "next");
-  expect(pool.getSnapshot().map((entry) => entry.id)).toEqual([
-    "small",
-    "next",
-  ]);
+  expect(pool.getSnapshot().map((entry) => entry.id)).toEqual(["small", "next"]);
   expect(unmounts).toEqual(["large"]);
   render(pool, "small");
   expect(mounts.filter((id) => id === "small")).toHaveLength(1);

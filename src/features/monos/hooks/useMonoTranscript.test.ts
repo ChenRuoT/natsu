@@ -2,15 +2,8 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  findMonoTranscript,
-  getMonoTranscriptPage,
-} from "../../sessions/data/sessionStore";
-import {
-  newSession,
-  type Block,
-  type Session,
-} from "../../sessions/model/session";
+import { findMonoTranscript, getMonoTranscriptPage } from "../../sessions/data/sessionStore";
+import { newSession, type Block, type Session } from "../../sessions/model/session";
 import { useMonoTranscript } from "./useMonoTranscript";
 
 vi.mock("../../sessions/data/sessionStore", () => ({
@@ -21,13 +14,7 @@ let container: HTMLDivElement;
 let root: Root;
 let current: ReturnType<typeof useMonoTranscript>;
 let session: Session;
-function Probe({
-  value,
-  enabled = true,
-}: {
-  value: Session;
-  enabled?: boolean;
-}) {
+function Probe({ value, enabled = true }: { value: Session; enabled?: boolean }) {
   current = useMonoTranscript(value, enabled);
   return null;
 }
@@ -75,9 +62,7 @@ it("loads ten older turns at each cursor without changing the writable session",
     before: 20,
   });
   expect(current.blocks).toHaveLength(20);
-  expect(current.historicalBlockIds).toEqual(
-    new Set(turns(10, 10).map((block) => block.id)),
-  );
+  expect(current.historicalBlockIds).toEqual(new Set(turns(10, 10).map((block) => block.id)));
   expect(session.blocks).toHaveLength(10);
   await act(async () => current.loadEarlier());
   expect(getMonoTranscriptPage).toHaveBeenLastCalledWith(session.id, {
@@ -100,10 +85,7 @@ it("keeps streamed updates authoritative while looking through history", async (
   await act(async () => current.reveal("u10"));
   session = {
     ...session,
-    blocks: [
-      ...session.blocks.slice(0, -1),
-      { ...session.blocks[9], text: "Updated stream" },
-    ],
+    blocks: [...session.blocks.slice(0, -1), { ...session.blocks[9], text: "Updated stream" }],
   };
   act(() => root.render(createElement(Probe, { value: session })));
   expect(current.blocks).toHaveLength(20);
@@ -125,23 +107,17 @@ it("jumps directly to an old page instead of loading every intervening turn", as
   });
   expect(current.blocks).toHaveLength(10);
   expect(current.viewingOlderPage).toBe(true);
-  expect(current.historicalBlockIds).toEqual(
-    new Set(current.blocks.map((block) => block.id)),
-  );
+  expect(current.historicalBlockIds).toEqual(new Set(current.blocks.map((block) => block.id)));
   expect(session.blocks[0].id).toBe("u20");
 });
 
 it("keeps the cursor on failed loads and ignores a late page after returning to latest", async () => {
-  vi.mocked(getMonoTranscriptPage).mockRejectedValueOnce(
-    new Error("Disk busy"),
-  );
+  vi.mocked(getMonoTranscriptPage).mockRejectedValueOnce(new Error("Disk busy"));
   await act(async () => {
     await expect(current.loadEarlier()).rejects.toThrow("Disk busy");
   });
   expect(current.hasEarlier).toBe(true);
-  let resolve!: (
-    page: Awaited<ReturnType<typeof getMonoTranscriptPage>>,
-  ) => void;
+  let resolve!: (page: Awaited<ReturnType<typeof getMonoTranscriptPage>>) => void;
   vi.mocked(getMonoTranscriptPage).mockReturnValueOnce(
     new Promise((done) => {
       resolve = done;
@@ -163,9 +139,7 @@ it("searches archived messages and current text and leaves normal sessions alone
   vi.mocked(findMonoTranscript).mockResolvedValue(["u3", "u20", "u29"]);
   const ids = await current.search!("Question 20");
   expect(ids).toEqual(["u3", "u20"]);
-  act(() =>
-    root.render(createElement(Probe, { value: session, enabled: false })),
-  );
+  act(() => root.render(createElement(Probe, { value: session, enabled: false })));
   expect(current.blocks).toBe(session.blocks);
   expect(current.search).toBeUndefined();
   expect(current.hasEarlier).toBe(false);

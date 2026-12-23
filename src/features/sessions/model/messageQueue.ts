@@ -11,10 +11,7 @@ export function isEditingQueuedHead(session: Session): boolean {
   return Boolean(head && session.editingQueuedMessageId === head.id);
 }
 
-export function dequeueQueuedMessage(
-  session: Session,
-  messageId: string,
-): Session {
+export function dequeueQueuedMessage(session: Session, messageId: string): Session {
   const queuedMessages = (session.queuedMessages ?? []).filter(
     (message) => message.id !== messageId,
   );
@@ -23,9 +20,7 @@ export function dequeueQueuedMessage(
     queuedMessages: queuedMessages.length > 0 ? queuedMessages : undefined,
     queueStatus: queuedMessages.length > 0 ? session.queueStatus : undefined,
     editingQueuedMessageId:
-      session.editingQueuedMessageId === messageId
-        ? undefined
-        : session.editingQueuedMessageId,
+      session.editingQueuedMessageId === messageId ? undefined : session.editingQueuedMessageId,
   };
 }
 
@@ -60,9 +55,7 @@ export function canSteerQueuedHead(session: Session): boolean {
     !session.worktreeRemoved &&
     !session.pendingSwitch &&
     !session.usageLimit &&
-    !(
-      session.pendingQuestion && session.pendingQuestion.autoResolveAt == null
-    ) &&
+    !(session.pendingQuestion && session.pendingQuestion.autoResolveAt == null) &&
     session.queueStatus !== "paused" &&
     session.queueStatus !== "resuming" &&
     !isEditingQueuedHead(session) &&
@@ -79,9 +72,7 @@ export function queuedMessageForSubmit(
   messageId: string,
   mode: "dispatch" | "steer",
 ): QueuedMessage | undefined {
-  const message = session.queuedMessages?.find(
-    (entry) => entry.id === messageId,
-  );
+  const message = session.queuedMessages?.find((entry) => entry.id === messageId);
   if (!message) return undefined;
   if (mode === "steer") return message.monoSessionCompletion ? undefined : message;
   if (queuedHead(session)?.id !== messageId) return undefined;

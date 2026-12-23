@@ -58,10 +58,9 @@ function pump() {
   if (!next) return;
   try {
     if (!worker) {
-      worker = new Worker(
-        new URL("./codeHighlight.worker.ts", import.meta.url),
-        { type: "module" },
-      );
+      worker = new Worker(new URL("./codeHighlight.worker.ts", import.meta.url), {
+        type: "module",
+      });
       worker.onmessage = ({
         data,
       }: MessageEvent<{
@@ -116,10 +115,8 @@ function cancelAbandonedWork() {
       (job) =>
         job !== abandoned &&
         job.callbacks.size > 0 &&
-        normalize(job.options.language) ===
-          normalize(abandoned.options.language) &&
-        JSON.stringify(job.options.themes) ===
-          JSON.stringify(abandoned.options.themes) &&
+        normalize(job.options.language) === normalize(abandoned.options.language) &&
+        JSON.stringify(job.options.themes) === JSON.stringify(abandoned.options.themes) &&
         job.options.code.startsWith(abandoned.options.code),
     );
     if (continued) return;

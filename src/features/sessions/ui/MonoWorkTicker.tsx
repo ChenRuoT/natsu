@@ -28,6 +28,7 @@ export function MonoWorkTicker({
     sequence: 0,
   }));
   const lastTick = useRef(performance.now());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const current = frame.current;
     if (
@@ -37,18 +38,12 @@ export function MonoWorkTicker({
       current.active === status.active
     )
       return;
-    const reduced = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const elapsed = performance.now() - lastTick.current;
     // Bursts coalesce into the latest activity, without interrupting a tick.
     const delay = reduced
       ? 0
-      : Math.max(
-          0,
-          Math.max(frame.previous ? TICK_MS : 0, status.active ? HOLD_MS : 0) -
-            elapsed,
-        );
+      : Math.max(0, Math.max(frame.previous ? TICK_MS : 0, status.active ? HOLD_MS : 0) - elapsed);
     const tick = () => {
       lastTick.current = performance.now();
       setFrame((previous) => ({
@@ -70,9 +65,7 @@ export function MonoWorkTicker({
     const sequence = frame.sequence;
     const timer = window.setTimeout(() => {
       setFrame((current) =>
-        current.sequence === sequence
-          ? { ...current, previous: null }
-          : current,
+        current.sequence === sequence ? { ...current, previous: null } : current,
       );
     }, TICK_MS);
     return () => window.clearTimeout(timer);
@@ -87,22 +80,14 @@ export function MonoWorkTicker({
         data-moving={!!frame.previous}
         aria-hidden="true"
       >
-        {frame.previous ? (
-          <StatusRow status={frame.previous} showIcon={showIcon} />
-        ) : null}
+        {frame.previous ? <StatusRow status={frame.previous} showIcon={showIcon} /> : null}
         <StatusRow status={frame.current} showIcon={showIcon} />
       </div>
     </div>
   );
 }
 
-function StatusRow({
-  status,
-  showIcon,
-}: {
-  status: MonoWorkStatus;
-  showIcon: boolean;
-}) {
+function StatusRow({ status, showIcon }: { status: MonoWorkStatus; showIcon: boolean }) {
   const Icon = {
     run: Terminal,
     edit: PenLine,

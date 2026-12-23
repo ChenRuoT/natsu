@@ -42,9 +42,7 @@ export function droppableLogoFile(
 ): string | null {
   const previous = logos[project];
   if (!previous || previous === keep) return null;
-  const shared = Object.entries(logos).some(
-    ([key, path]) => key !== project && path === previous,
-  );
+  const shared = Object.entries(logos).some(([key, path]) => key !== project && path === previous);
   return shared ? null : previous;
 }
 

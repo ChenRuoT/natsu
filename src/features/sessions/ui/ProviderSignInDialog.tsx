@@ -3,10 +3,7 @@ import { loginHarness } from "../../../integrations/harness/core/auth";
 import { t as tNow, useT } from "../../../shared/i18n/i18n";
 import { HARNESS_TITLE, type HarnessId } from "../model/session";
 import { Modal } from "../../../shared/ui/Modal";
-import {
-  ProviderSignInPanel,
-  type ProviderSignInState,
-} from "./ProviderSignInPanel";
+import { ProviderSignInPanel, type ProviderSignInState } from "./ProviderSignInPanel";
 
 type Props = {
   harness: HarnessId;

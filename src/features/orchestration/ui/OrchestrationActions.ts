@@ -25,11 +25,7 @@ export const OrchestrationWorkers = createContext<{
 
 // Shared by transcript cards in both ordinary and split session panes.
 export const OrchestrationActions = createContext<{
-  update(
-    leadId: string,
-    blockId: string,
-    proposal: OrchestrationProposal,
-  ): void;
+  update(leadId: string, blockId: string, proposal: OrchestrationProposal): void;
   confirm(leadId: string, blockId: string): Promise<void>;
   retry(leadId: string, blockId: string): void;
   open(sessionId: string): void;

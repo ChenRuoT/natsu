@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer, get } from "node:http";
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,8 +9,7 @@ import { ensureRuntimeArchive, fetchViaHttps } from "./runtime-download.mjs";
 
 const bytes = Buffer.from("verified runtime fixture");
 const checksum = createHash("sha256").update(bytes).digest("hex");
-const url =
-  "https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.gz";
+const url = "https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.gz";
 const delays = [1_000, 2_000, 4_000];
 
 async function fixture(t) {
@@ -98,11 +90,7 @@ test("retries network, HTTP and interrupted body failures with bounded backoff b
   });
   assert.equal(await f.load(fetchImpl), f.archive);
   assert.equal(fetchImpl.mock.callCount(), 4);
-  assert.equal(
-    new Set(signals).size,
-    4,
-    "each attempt has its own timeout signal",
-  );
+  assert.equal(new Set(signals).size, 4, "each attempt has its own timeout signal");
   assert.ok(cancelled, "failed HTTP responses are cancelled");
   f.assertDelays();
   await f.assertCached();
@@ -123,9 +111,7 @@ test("retries network, HTTP and interrupted body failures with bounded backoff b
 for (const status of [408, 429, 500, 502, 503, 504]) {
   test(`HTTP ${status} stops after four attempts without caching`, async (t) => {
     const f = await fixture(t);
-    const fetchImpl = t.mock.fn(
-      async () => new Response("unavailable", { status }),
-    );
+    const fetchImpl = t.mock.fn(async () => new Response("unavailable", { status }));
     await assert.rejects(f.load(fetchImpl), (error) =>
       assertFailure(error, 4, new RegExp(`HTTP ${status}`)),
     );
@@ -157,9 +143,7 @@ test("network failure exhaustion preserves the final cause and leaves no cache",
 for (const status of [400, 401, 403, 404]) {
   test(`HTTP ${status} fails immediately without caching`, async (t) => {
     const f = await fixture(t);
-    const fetchImpl = t.mock.fn(
-      async () => new Response("permanent failure", { status }),
-    );
+    const fetchImpl = t.mock.fn(async () => new Response("permanent failure", { status }));
     await assert.rejects(f.load(fetchImpl), (error) =>
       assertFailure(error, 1, new RegExp(`HTTP ${status}`)),
     );
@@ -207,16 +191,9 @@ test("the 120 second deadline includes both fetching headers and reading the bod
   assert.equal(await operation, f.archive);
   assert.equal(fetchImpl.mock.callCount(), 2);
   f.assertDelays([1_000]);
-  assert.match(
-    f.log.mock.calls[0].arguments[0],
-    /Timed out after 120000ms reading response body/,
-  );
+  assert.match(f.log.mock.calls[0].arguments[0], /Timed out after 120000ms reading response body/);
   t.mock.timers.tick(120_000);
-  assert.equal(
-    signals[1].aborted,
-    false,
-    "the successful attempt's timer was cleared",
-  );
+  assert.equal(signals[1].aborted, false, "the successful attempt's timer was cleared");
   await f.assertCached();
 });
 
@@ -302,9 +279,7 @@ test("every cache hit is checked, and corrupt cached archives are replaced with 
 test("checksum mismatches fail immediately and leave neither invalid cached bytes nor temporary files", async (t) => {
   const f = await fixture(t);
   await writeFile(f.archive, "bad cached bytes");
-  const fetchImpl = t.mock.fn(
-    async () => new Response("invalid downloaded bytes"),
-  );
+  const fetchImpl = t.mock.fn(async () => new Response("invalid downloaded bytes"));
   await assert.rejects(f.load(fetchImpl), (error) => {
     assert.match(error.message, /Node runtime checksum mismatch/);
     assert.ok(error.message.includes(url));
@@ -355,175 +330,146 @@ async function nativeTransport(t, handler) {
       }),
   );
   return (requestedUrl, options) =>
-    fetchViaHttps(
-      requestedUrl,
-      options,
-      (actualUrl, requestOptions, onResponse) => {
-        assert.equal(actualUrl, url, "fallback uses the same pinned URL");
-        return get(
-          `http://127.0.0.1:${server.address().port}`,
-          requestOptions,
-          onResponse,
+    fetchViaHttps(requestedUrl, options, (actualUrl, requestOptions, onResponse) => {
+      assert.equal(actualUrl, url, "fallback uses the same pinned URL");
+      return get(`http://127.0.0.1:${server.address().port}`, requestOptions, onResponse);
+    });
+}
+
+for (const phase of ["headers", "body"]) {
+  test(`Windows fallback recovers from a fetch ${phase} timeout through the native transport and verifies its cache`, {
+    timeout: 10_000,
+  }, async (t) => {
+    const f = await fixture(t);
+    let requests = 0;
+    const fallbackFetchImpl = await nativeTransport(t, (_request, response) => {
+      requests++;
+      response.end(bytes);
+    });
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const started = Promise.withResolvers();
+    const fetchImpl = t.mock.fn(async (_url, { signal }) => {
+      const stall = () => {
+        started.resolve();
+        return new Promise((_resolve, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          }),
         );
-      },
-    );
-}
-
-for (const phase of ["headers", "body"]) {
-  test(
-    `Windows fallback recovers from a fetch ${phase} timeout through the native transport and verifies its cache`,
-    { timeout: 10_000 },
-    async (t) => {
-      const f = await fixture(t);
-      let requests = 0;
-      const fallbackFetchImpl = await nativeTransport(
-        t,
-        (_request, response) => {
-          requests++;
-          response.end(bytes);
-        },
-      );
-      t.mock.timers.enable({ apis: ["setTimeout"] });
-      const started = Promise.withResolvers();
-      const fetchImpl = t.mock.fn(async (_url, { signal }) => {
-        const stall = () => {
-          started.resolve();
-          return new Promise((_resolve, reject) =>
-            signal.addEventListener("abort", () => reject(signal.reason), {
-              once: true,
-            }),
-          );
-        };
-        return phase === "headers" ? stall() : { ok: true, arrayBuffer: stall };
-      });
-      const operation = f.load(fetchImpl, { fallbackFetchImpl });
-      await started.promise;
-      t.mock.timers.tick(120_000);
-      await operation;
-      assert.equal(fetchImpl.mock.callCount(), 1);
-      assert.equal(requests, 1);
-      f.assertDelays([1_000]);
-      assert.match(f.log.mock.calls[0].arguments[0], /using Node HTTPS/);
-      await f.assertCached();
-      await f.load(fetchImpl, { fallbackFetchImpl });
-      assert.equal(
-        requests,
-        1,
-        "the verified fallback result is reused offline",
-      );
-      assert.equal(fetchImpl.mock.callCount(), 1);
-    },
-  );
-}
-
-for (const phase of ["headers", "body"]) {
-  test(
-    `native transport abort closes a stalled ${phase} connection`,
-    { timeout: 10_000 },
-    async (t) => {
-      const arrived = Promise.withResolvers();
-      const closed = Promise.withResolvers();
-      const transport = await nativeTransport(t, (_request, response) => {
-        response.once("close", closed.resolve);
-        if (phase === "body") {
-          response.writeHead(200, { "content-length": bytes.length + 100 });
-          response.write(bytes);
-        }
-        arrived.resolve();
-      });
-      const controller = new AbortController();
-      const headers = transport(url, { signal: controller.signal });
-      const operation =
-        phase === "body" ? (await headers).arrayBuffer() : headers;
-      const rejected = assert.rejects(operation, (error) => {
-        // Aborting the request may surface as a reset on its response stream.
-        assert.match(error.code, /^(ABORT_ERR|ECONNRESET)$/);
-        return true;
-      });
-      await arrived.promise;
-      controller.abort(new DOMException("test deadline", "TimeoutError"));
-      await rejected;
-      await closed.promise;
-    },
-  );
-}
-
-test(
-  "native transport retries server errors within the original four-attempt budget",
-  { timeout: 10_000 },
-  async (t) => {
-    const f = await fixture(t);
-    let requests = 0;
-    const fallbackFetchImpl = await nativeTransport(t, (_request, response) => {
-      if (++requests === 1) response.writeHead(503).end("unavailable");
-      else response.end(bytes);
+      };
+      return phase === "headers" ? stall() : { ok: true, arrayBuffer: stall };
     });
-    const fetchImpl = t.mock.fn(async () => {
-      throw new TypeError("fetch failed");
-    });
-    await f.load(fetchImpl, { fallbackFetchImpl });
+    const operation = f.load(fetchImpl, { fallbackFetchImpl });
+    await started.promise;
+    t.mock.timers.tick(120_000);
+    await operation;
     assert.equal(fetchImpl.mock.callCount(), 1);
-    assert.equal(requests, 2);
-    f.assertDelays([1_000, 2_000]);
-    assert.match(
-      f.log.mock.calls[1].arguments[0],
-      /attempt 2\/4, Node HTTPS.*HTTP 503/,
-    );
-    await f.assertCached();
-  },
-);
-
-test(
-  "truncated native response bodies exhaust the remaining attempts and are never cached",
-  { timeout: 10_000 },
-  async (t) => {
-    const f = await fixture(t);
-    let requests = 0;
-    const fallbackFetchImpl = await nativeTransport(t, (_request, response) => {
-      requests++;
-      response.writeHead(200, {
-        "content-length": bytes.length,
-        connection: "close",
-      });
-      response.end(bytes.subarray(0, 3));
-    });
-    const fetchImpl = t.mock.fn(async () => {
-      throw new TypeError("fetch failed");
-    });
-    await assert.rejects(f.load(fetchImpl, { fallbackFetchImpl }), (error) =>
-      assertFailure(error, 4, /Node HTTPS.*aborted/),
-    );
-    assert.equal(fetchImpl.mock.callCount(), 1);
-    assert.equal(requests, 3);
-    f.assertDelays();
-    await f.assertEmpty();
-  },
-);
-
-test(
-  "native fallback bytes must match the pinned checksum before caching",
-  { timeout: 10_000 },
-  async (t) => {
-    const f = await fixture(t);
-    let requests = 0;
-    const fallbackFetchImpl = await nativeTransport(t, (_request, response) => {
-      requests++;
-      response.end("invalid runtime");
-    });
-    await assert.rejects(
-      f.load(
-        async () => {
-          throw new TypeError("fetch failed");
-        },
-        { fallbackFetchImpl },
-      ),
-      /Node runtime checksum mismatch/,
-    );
     assert.equal(requests, 1);
     f.assertDelays([1_000]);
-    await f.assertEmpty();
-  },
-);
+    assert.match(f.log.mock.calls[0].arguments[0], /using Node HTTPS/);
+    await f.assertCached();
+    await f.load(fetchImpl, { fallbackFetchImpl });
+    assert.equal(requests, 1, "the verified fallback result is reused offline");
+    assert.equal(fetchImpl.mock.callCount(), 1);
+  });
+}
+
+for (const phase of ["headers", "body"]) {
+  test(`native transport abort closes a stalled ${phase} connection`, {
+    timeout: 10_000,
+  }, async (t) => {
+    const arrived = Promise.withResolvers();
+    const closed = Promise.withResolvers();
+    const transport = await nativeTransport(t, (_request, response) => {
+      response.once("close", closed.resolve);
+      if (phase === "body") {
+        response.writeHead(200, { "content-length": bytes.length + 100 });
+        response.write(bytes);
+      }
+      arrived.resolve();
+    });
+    const controller = new AbortController();
+    const headers = transport(url, { signal: controller.signal });
+    const operation = phase === "body" ? (await headers).arrayBuffer() : headers;
+    const rejected = assert.rejects(operation, (error) => {
+      // Aborting the request may surface as a reset on its response stream.
+      assert.match(error.code, /^(ABORT_ERR|ECONNRESET)$/);
+      return true;
+    });
+    await arrived.promise;
+    controller.abort(new DOMException("test deadline", "TimeoutError"));
+    await rejected;
+    await closed.promise;
+  });
+}
+
+test("native transport retries server errors within the original four-attempt budget", {
+  timeout: 10_000,
+}, async (t) => {
+  const f = await fixture(t);
+  let requests = 0;
+  const fallbackFetchImpl = await nativeTransport(t, (_request, response) => {
+    if (++requests === 1) response.writeHead(503).end("unavailable");
+    else response.end(bytes);
+  });
+  const fetchImpl = t.mock.fn(async () => {
+    throw new TypeError("fetch failed");
+  });
+  await f.load(fetchImpl, { fallbackFetchImpl });
+  assert.equal(fetchImpl.mock.callCount(), 1);
+  assert.equal(requests, 2);
+  f.assertDelays([1_000, 2_000]);
+  assert.match(f.log.mock.calls[1].arguments[0], /attempt 2\/4, Node HTTPS.*HTTP 503/);
+  await f.assertCached();
+});
+
+test("truncated native response bodies exhaust the remaining attempts and are never cached", {
+  timeout: 10_000,
+}, async (t) => {
+  const f = await fixture(t);
+  let requests = 0;
+  const fallbackFetchImpl = await nativeTransport(t, (_request, response) => {
+    requests++;
+    response.writeHead(200, {
+      "content-length": bytes.length,
+      connection: "close",
+    });
+    response.end(bytes.subarray(0, 3));
+  });
+  const fetchImpl = t.mock.fn(async () => {
+    throw new TypeError("fetch failed");
+  });
+  await assert.rejects(f.load(fetchImpl, { fallbackFetchImpl }), (error) =>
+    assertFailure(error, 4, /Node HTTPS.*aborted/),
+  );
+  assert.equal(fetchImpl.mock.callCount(), 1);
+  assert.equal(requests, 3);
+  f.assertDelays();
+  await f.assertEmpty();
+});
+
+test("native fallback bytes must match the pinned checksum before caching", {
+  timeout: 10_000,
+}, async (t) => {
+  const f = await fixture(t);
+  let requests = 0;
+  const fallbackFetchImpl = await nativeTransport(t, (_request, response) => {
+    requests++;
+    response.end("invalid runtime");
+  });
+  await assert.rejects(
+    f.load(
+      async () => {
+        throw new TypeError("fetch failed");
+      },
+      { fallbackFetchImpl },
+    ),
+    /Node runtime checksum mismatch/,
+  );
+  assert.equal(requests, 1);
+  f.assertDelays([1_000]);
+  await f.assertEmpty();
+});
 
 test("permanent HTTP and checksum failures never invoke a fallback", async (t) => {
   const f = await fixture(t);
@@ -544,56 +490,48 @@ test("permanent HTTP and checksum failures never invoke a fallback", async (t) =
 });
 
 for (const phase of ["headers", "body"]) {
-  test(
-    `stalled native ${phase} exhaust the shared attempt and timeout budget`,
-    { timeout: 10_000 },
-    async (t) => {
-      const f = await fixture(t);
-      const started = Array.from({ length: 3 }, () => Promise.withResolvers());
-      let requests = 0;
-      const transport = await nativeTransport(t, (_request, response) => {
-        if (phase === "headers") started[requests++].resolve();
-        else
-          response
-            .writeHead(200, { "content-length": bytes.length + 100 })
-            .write(bytes);
-      });
-      const fallbackFetchImpl = async (...args) => {
-        const response = await transport(...args);
-        return {
-          ...response,
-          arrayBuffer() {
-            started[requests++].resolve();
-            return response.arrayBuffer();
-          },
-        };
-      };
-      t.mock.timers.enable({ apis: ["setTimeout"] });
-      const fetchImpl = t.mock.fn(async () => {
-        throw new TypeError("fetch failed");
-      });
-      const operation = assert.rejects(
-        f.load(fetchImpl, { fallbackFetchImpl }),
-        (error) => {
-          assertFailure(
-            error,
-            4,
-            new RegExp(
-              `Node HTTPS.*Timed out after 120000ms ${phase === "headers" ? "waiting for response headers" : "reading response body"}`,
-            ),
-          );
-          return true;
+  test(`stalled native ${phase} exhaust the shared attempt and timeout budget`, {
+    timeout: 10_000,
+  }, async (t) => {
+    const f = await fixture(t);
+    const started = Array.from({ length: 3 }, () => Promise.withResolvers());
+    let requests = 0;
+    const transport = await nativeTransport(t, (_request, response) => {
+      if (phase === "headers") started[requests++].resolve();
+      else response.writeHead(200, { "content-length": bytes.length + 100 }).write(bytes);
+    });
+    const fallbackFetchImpl = async (...args) => {
+      const response = await transport(...args);
+      return {
+        ...response,
+        arrayBuffer() {
+          started[requests++].resolve();
+          return response.arrayBuffer();
         },
+      };
+    };
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const fetchImpl = t.mock.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const operation = assert.rejects(f.load(fetchImpl, { fallbackFetchImpl }), (error) => {
+      assertFailure(
+        error,
+        4,
+        new RegExp(
+          `Node HTTPS.*Timed out after 120000ms ${phase === "headers" ? "waiting for response headers" : "reading response body"}`,
+        ),
       );
-      for (let i = 0; i < 3; i++) {
-        await started[i].promise;
-        t.mock.timers.tick(120_000);
-      }
-      await operation;
-      assert.equal(fetchImpl.mock.callCount(), 1);
-      assert.equal(requests, 3);
-      f.assertDelays();
-      await f.assertEmpty();
-    },
-  );
+      return true;
+    });
+    for (let i = 0; i < 3; i++) {
+      await started[i].promise;
+      t.mock.timers.tick(120_000);
+    }
+    await operation;
+    assert.equal(fetchImpl.mock.callCount(), 1);
+    assert.equal(requests, 3);
+    f.assertDelays();
+    await f.assertEmpty();
+  });
 }

@@ -49,16 +49,10 @@ export async function discoverDshModels() {
   );
   try {
     await startDshAcp(probeId, cwd, acp);
-    const created = await acp.request(
-      "session/new",
-      { cwd, mcpServers: [] },
-      REQUEST_TIMEOUT_MS,
-    );
+    const created = await acp.request("session/new", { cwd, mcpServers: [] }, REQUEST_TIMEOUT_MS);
     const sessionId = sessionIdFromResult(created);
     if (sessionId) {
-      await acp
-        .request("session/close", { sessionId }, REQUEST_TIMEOUT_MS)
-        .catch(() => undefined);
+      await acp.request("session/close", { sessionId }, REQUEST_TIMEOUT_MS).catch(() => undefined);
     }
     return dshModelsFromSession(created);
   } finally {

@@ -8,9 +8,7 @@ import { hostProviders } from "./providers";
 import { HARNESSES } from "../src/features/sessions/model/session";
 
 it("exposes every local harness through the remote host contract", () => {
-  expect(Object.keys(hostProviders).sort()).toEqual(
-    [...REMOTE_PROVIDERS].sort(),
-  );
+  expect(Object.keys(hostProviders).sort()).toEqual([...REMOTE_PROVIDERS].sort());
   expect([...REMOTE_PROVIDERS].sort()).toEqual([...HARNESSES].sort());
   for (const provider of REMOTE_PROVIDERS) {
     expect(isRemoteProvider(provider)).toBe(true);

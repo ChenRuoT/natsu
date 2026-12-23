@@ -16,7 +16,8 @@ export function HydrangeaGarden({ paused }: { paused: boolean }) {
     const cellContext = cells.getContext("2d");
     if (!host || !surface || !ctx || !cellContext) return;
 
-    const garden = (field.current ??= createGarden());
+    field.current ??= createGarden();
+    const garden = field.current;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const forced = window.matchMedia("(forced-colors: active)");
     let pitch = 0;
@@ -46,16 +47,10 @@ export function HydrangeaGarden({ paused }: { paused: boolean }) {
       const rows = Math.ceil((host.clientHeight * density) / nextPitch);
       if (!columns || !rows) return;
       const clearRows = Math.ceil(
-        (parseFloat(style.getPropertyValue("--first-launch-titlebar-height")) *
-          density) /
+        (parseFloat(style.getPropertyValue("--first-launch-titlebar-height")) * density) /
           nextPitch,
       );
-      if (
-        nextPitch === pitch &&
-        columns === garden.columns &&
-        rows === garden.rows
-      )
-        return;
+      if (nextPitch === pitch && columns === garden.columns && rows === garden.rows) return;
 
       pitch = nextPitch;
       const gutter = Math.max(1, Math.round(pitch / 5));
@@ -74,11 +69,7 @@ export function HydrangeaGarden({ paused }: { paused: boolean }) {
       }
       cells.width = columns;
       cells.height = rows;
-      image = new ImageData(
-        garden.pixels as Uint8ClampedArray<ArrayBuffer>,
-        columns,
-        rows,
-      );
+      image = new ImageData(garden.pixels as Uint8ClampedArray<ArrayBuffer>, columns, rows);
       surface.width = columns * pitch;
       surface.height = rows * pitch;
       surface.style.width = `${surface.width / density}px`;

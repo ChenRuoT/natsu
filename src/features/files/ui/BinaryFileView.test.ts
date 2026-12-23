@@ -8,8 +8,7 @@ const actions = vi.hoisted(() => ({
   copyFileToClipboard: vi.fn(async () => {}),
   openPathWithDefaultApp: vi.fn(async () => {}),
   readBinaryFile: vi.fn(
-    async () =>
-      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
   ),
 }));
 
@@ -50,11 +49,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderViewer(
-  path = "/repo/art/original image.png",
-  visible = true,
-  strict = false,
-) {
+async function renderViewer(path = "/repo/art/original image.png", visible = true, strict = false) {
   await act(async () => {
     const viewer = createElement(BinaryFileView, {
       path,
@@ -80,32 +75,24 @@ describe("BinaryFileView image copy", () => {
     act(() => image.dispatchEvent(event));
 
     expect(event.defaultPrevented).toBe(true);
-    const menu = document.querySelector<HTMLElement>(
-      '[role="menu"][aria-label="Image actions"]',
+    const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="Image actions"]')!;
+    const copy = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+      (button) => button.textContent === "Copy Original File",
     )!;
-    const copy = Array.from(
-      menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ).find((button) => button.textContent === "Copy Original File")!;
 
     await act(async () => copy.click());
 
-    expect(actions.copyFileToClipboard).toHaveBeenCalledWith(
-      "/repo/art/original image.png",
-    );
+    expect(actions.copyFileToClipboard).toHaveBeenCalledWith("/repo/art/original image.png");
   });
 
   it("copies the original file from the viewer footer", async () => {
     await renderViewer();
 
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Copy original file"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Copy original file"]')!.click(),
     );
 
-    expect(actions.copyFileToClipboard).toHaveBeenCalledWith(
-      "/repo/art/original image.png",
-    );
+    expect(actions.copyFileToClipboard).toHaveBeenCalledWith("/repo/art/original image.png");
     expect(container.querySelector('[aria-label="Copied"]')).not.toBeNull();
   });
 });
@@ -154,35 +141,25 @@ describe("BinaryFileView video playback", () => {
 
   it("offers an external player and retries after a decoding error", async () => {
     await renderViewer("/repo/clip.mov");
-    act(() =>
-      container.querySelector("video")!.dispatchEvent(new Event("error")),
-    );
+    act(() => container.querySelector("video")!.dispatchEvent(new Event("error")));
     expect(container.querySelector("video")).toBeNull();
     expect(container.textContent).toContain("Couldn’t play clip.mov");
     expect(container.textContent).toContain("format or codec is unsupported");
 
     const buttons = [...container.querySelectorAll("button")];
     await act(async () =>
-      buttons
-        .find((button) => button.textContent === "Open externally")!
-        .click(),
+      buttons.find((button) => button.textContent === "Open externally")!.click(),
     );
-    expect(actions.openPathWithDefaultApp).toHaveBeenCalledWith(
-      "/repo/clip.mov",
-    );
+    expect(actions.openPathWithDefaultApp).toHaveBeenCalledWith("/repo/clip.mov");
     vi.mocked(URL.createObjectURL).mockReturnValueOnce("blob:video-retry");
-    await act(async () =>
-      buttons.find((button) => button.textContent === "Retry")!.click(),
-    );
+    await act(async () => buttons.find((button) => button.textContent === "Retry")!.click());
     expect(container.querySelector("video")).not.toBeNull();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:image-preview");
   });
 
   it("does not offer a local external player for remote videos", async () => {
     await renderViewer("remote://env/repo/clip.mp4");
-    act(() =>
-      container.querySelector("video")!.dispatchEvent(new Event("error")),
-    );
+    act(() => container.querySelector("video")!.dispatchEvent(new Event("error")));
     expect(container.textContent).not.toContain("Open externally");
   });
 
@@ -203,9 +180,7 @@ describe("BinaryFileView video playback", () => {
   });
 
   it("keeps the source loading when StrictMode replays its effects", async () => {
-    const load = vi
-      .spyOn(HTMLMediaElement.prototype, "load")
-      .mockImplementation(() => {});
+    const load = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
     const pause = vi.spyOn(HTMLMediaElement.prototype, "pause");
     await renderViewer("/repo/clip.mp4", true, true);
     await act(() => new Promise((resolve) => setTimeout(resolve)));

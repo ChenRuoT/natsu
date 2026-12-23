@@ -13,10 +13,7 @@ export function worktreeFocus(project: string): WorktreeFocus | undefined {
   return focuses[pathKey(project)];
 }
 
-export function setWorktreeFocus(
-  project: string,
-  focus: WorktreeFocus | undefined,
-) {
+export function setWorktreeFocus(project: string, focus: WorktreeFocus | undefined) {
   const next = { ...focuses };
   if (focus) next[pathKey(project)] = focus;
   else delete next[pathKey(project)];
@@ -38,8 +35,5 @@ export function inWorktreeFocus(
   session: { cwd: string; worktreeCwd?: string },
   focus: WorktreeFocus | undefined,
 ): boolean {
-  return (
-    !focus ||
-    pathKey(session.worktreeCwd || session.cwd) === pathKey(focus.path)
-  );
+  return !focus || pathKey(session.worktreeCwd || session.cwd) === pathKey(focus.path);
 }

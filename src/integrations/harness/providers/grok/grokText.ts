@@ -7,12 +7,7 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
-import {
-  grokAuthMethodId,
-  grokEffort,
-  grokTextSpawnArgs,
-  TEXT_MODEL,
-} from "./grokProtocol";
+import { grokAuthMethodId, grokEffort, grokTextSpawnArgs, TEXT_MODEL } from "./grokProtocol";
 import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { mergeStream } from "../../core/streamText";
 import type { HarnessEvent } from "../../core/types";
@@ -159,8 +154,7 @@ async function startLive(
   const acp = new AcpClient(TEXT_CHILD_ID, {
     onNotification: (method, params) => {
       const session = acpRef.session;
-      if (!session || method !== "session/update" || !session.collecting)
-        return;
+      if (!session || method !== "session/update" || !session.collecting) return;
       const previous = session.output;
       session.output = mergeStream(previous, textFromUpdate(params));
       const delta = session.output.slice(previous.length);
@@ -195,14 +189,7 @@ async function startLive(
   );
 
   try {
-    await spawnChild(
-      TEXT_CHILD_ID,
-      path,
-      grokTextSpawnArgs(),
-      cwd,
-      undefined,
-      "grok",
-    );
+    await spawnChild(TEXT_CHILD_ID, path, grokTextSpawnArgs(), cwd, undefined, "grok");
     const init = await acp.request(
       "initialize",
       {
@@ -215,11 +202,7 @@ async function startLive(
     const methodId = grokAuthMethodId(init);
     if (methodId) {
       await acp
-        .request(
-          "authenticate",
-          { methodId, _meta: { headless: true } },
-          REQUEST_TIMEOUT_MS,
-        )
+        .request("authenticate", { methodId, _meta: { headless: true } }, REQUEST_TIMEOUT_MS)
         .catch(() => undefined);
     }
     await openSession(session, cwd, model, modelSettings);
@@ -251,11 +234,7 @@ async function openSession(
   session.acpSessionId = acpSessionId;
 
   await session.acp
-    .request(
-      "session/set_model",
-      { sessionId: acpSessionId, modelId: model },
-      REQUEST_TIMEOUT_MS,
-    )
+    .request("session/set_model", { sessionId: acpSessionId, modelId: model }, REQUEST_TIMEOUT_MS)
     .catch(() => undefined);
   await session.acp
     .request(
@@ -287,40 +266,23 @@ async function dropLive(): Promise<void> {
 }
 
 async function deleteTextSession(session: LiveText): Promise<void> {
-  if (
-    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(session.acpSessionId)
-  )
-    return;
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(session.acpSessionId)) return;
   await execChild(
     session.binaryPath,
     ["--no-auto-update", "sessions", "delete", session.acpSessionId],
     session.cwd,
     "grok",
-  ).catch((error) =>
-    console.debug("[natsu] Grok text session cleanup", error),
-  );
+  ).catch((error) => console.debug("[natsu] Grok text session cleanup", error));
 }
 
-async function handleTextRequest(
-  acp: AcpClient,
-  id: number,
-  method: string,
-  params: unknown,
-) {
+async function handleTextRequest(acp: AcpClient, id: number, method: string, params: unknown) {
   if (method === "session/request_permission") {
     const optionIds = permissionOptionIds(params);
-    const optionId =
-      optionIds.find((value) => /reject|deny|cancel/i.test(value)) ??
-      "reject-once";
-    await acp
-      .respond(id, { outcome: { outcome: "selected", optionId } })
-      .catch(() => undefined);
+    const optionId = optionIds.find((value) => /reject|deny|cancel/i.test(value)) ?? "reject-once";
+    await acp.respond(id, { outcome: { outcome: "selected", optionId } }).catch(() => undefined);
     return;
   }
-  if (
-    method === "_x.ai/ask_user_question" ||
-    method === "x.ai/ask_user_question"
-  ) {
+  if (method === "_x.ai/ask_user_question" || method === "x.ai/ask_user_question") {
     await acp.respond(id, { outcome: "skip_interview" }).catch(() => undefined);
     return;
   }
@@ -352,9 +314,7 @@ function textFromUpdate(params: unknown): string {
       ? (rec.update as Record<string, unknown>)
       : rec;
   if (!update) return "";
-  const kind = String(
-    update.sessionUpdate ?? update.session_update ?? update.type ?? "",
-  );
+  const kind = String(update.sessionUpdate ?? update.session_update ?? update.type ?? "");
   if (kind !== "agent_message_chunk" && kind !== "agent_message") return "";
   return textFromContent(update.content ?? update.text);
 }

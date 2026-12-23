@@ -2,11 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  DateTimePicker,
-  parseLocalDateTime,
-  toLocalDateTime,
-} from "./DateTimePicker";
+import { DateTimePicker, parseLocalDateTime, toLocalDateTime } from "./DateTimePicker";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -25,20 +21,14 @@ afterEach(() => {
 });
 
 function day(date: string) {
-  const button = container.querySelector<HTMLButtonElement>(
-    `button[aria-label="${date}"]`,
-  );
+  const button = container.querySelector<HTMLButtonElement>(`button[aria-label="${date}"]`);
   expect(button, date).not.toBeNull();
   return button!;
 }
 
 it("selects a leap day while keeping the chosen local time", () => {
   const onChange = vi.fn();
-  act(() =>
-    root.render(
-      createElement(DateTimePicker, { value: "2028-02-20T18:30", onChange }),
-    ),
-  );
+  act(() => root.render(createElement(DateTimePicker, { value: "2028-02-20T18:30", onChange })));
   act(() => day("2028-02-29").click());
   expect(onChange).toHaveBeenCalledWith("2028-02-29T18:30");
   expect(container.querySelector('input[type="datetime-local"]')).toBeNull();
@@ -46,11 +36,7 @@ it("selects a leap day while keeping the chosen local time", () => {
 });
 
 function clickControl(label: string) {
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
-      .click(),
-  );
+  act(() => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click());
 }
 
 function key(key: string) {
@@ -74,9 +60,7 @@ it("navigates the calendar by keyboard with one tab stop, month clamping and min
     ),
   );
   expect(document.activeElement).toBe(day("2028-01-31"));
-  expect(
-    container.querySelectorAll('[role="grid"] button[tabindex="0"]'),
-  ).toHaveLength(1);
+  expect(container.querySelectorAll('[role="grid"] button[tabindex="0"]')).toHaveLength(1);
   key("PageDown");
   expect(document.activeElement).toBe(day("2028-02-29"));
   key("ArrowRight");
@@ -118,9 +102,7 @@ it("browses across year boundaries without selecting a date and disables days be
   clickControl("Previous month");
   expect(day("2028-12-25").disabled).toBe(false);
   expect(
-    container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Previous month"]',
-    )!.disabled,
+    container.querySelector<HTMLButtonElement>('button[aria-label="Previous month"]')!.disabled,
   ).toBe(true);
 });
 
@@ -133,16 +115,10 @@ it("keeps keyboard navigation available when the minimum date advances into anot
   };
   act(() => root.render(createElement(DateTimePicker, props)));
   expect(document.activeElement).toBe(day("2028-02-29"));
-  act(() =>
-    root.render(
-      createElement(DateTimePicker, { ...props, minDate: "2028-03-01" }),
-    ),
-  );
+  act(() => root.render(createElement(DateTimePicker, { ...props, minDate: "2028-03-01" })));
   expect(day("2028-03-01").disabled).toBe(false);
   expect(document.activeElement).toBe(day("2028-03-01"));
-  expect(
-    container.querySelectorAll('[role="grid"] button[tabindex="0"]'),
-  ).toHaveLength(1);
+  expect(container.querySelectorAll('[role="grid"] button[tabindex="0"]')).toHaveLength(1);
   expect(props.onChange).not.toHaveBeenCalled();
 });
 

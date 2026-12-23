@@ -40,10 +40,8 @@ export const filesZh: Record<keyof typeof files, string> = {
   "projects.removeProjectDialog.title": "删除“{name}”？",
   "projects.removeProjectDialog.body":
     "删除后将移除此项目的所有对话，并从侧边栏移除。磁盘上的文件夹保持不变，重新打开时，项目会以空白状态恢复。",
-  "projects.removeProjectDialog.savedConversations.one":
-    "将移除 1 个已保存的对话。",
-  "projects.removeProjectDialog.savedConversations.other":
-    "将移除 {count} 个已保存的对话。",
+  "projects.removeProjectDialog.savedConversations.one": "将移除 1 个已保存的对话。",
+  "projects.removeProjectDialog.savedConversations.other": "将移除 {count} 个已保存的对话。",
   "projects.removeProjectDialog.cancel": "取消",
   "projects.removeProjectDialog.delete": "删除",
   "projects.backgroundDialog.title": "背景图片",
@@ -51,8 +49,7 @@ export const filesZh: Record<keyof typeof files, string> = {
   "projects.backgroundDialog.empty": "未选择背景",
   "projects.backgroundDialog.changeImage": "更换图片",
   "projects.backgroundDialog.chooseImage": "选择图片",
-  "projects.backgroundDialog.lockedHint":
-    "显示在 {name} 的对话背后，并以雾化效果淡化。",
+  "projects.backgroundDialog.lockedHint": "显示在 {name} 的对话背后，并以雾化效果淡化。",
   "projects.backgroundDialog.overrideHint": "此图片会覆盖此项目的全局背景。",
   "projects.backgroundDialog.followsGlobalHint": "此项目当前沿用全局外观设置。",
   "projects.backgroundDialog.effectTitle": "背景效果",
@@ -62,8 +59,7 @@ export const filesZh: Record<keyof typeof files, string> = {
   "projects.backgroundDialog.scopeEmpty": "仅空白对话",
   "projects.backgroundDialog.scopeAll": "所有会话",
   "projects.backgroundDialog.emptyVisibility": "空白对话的可见度",
-  "projects.backgroundDialog.emptyVisibilityLabel":
-    "空白对话中项目背景的可见度",
+  "projects.backgroundDialog.emptyVisibilityLabel": "空白对话中项目背景的可见度",
   "projects.backgroundDialog.sessionVisibility": "会话的可见度",
   "projects.backgroundDialog.sessionVisibilityLabel": "会话中项目背景的可见度",
   "projects.backgroundDialog.removeImage": "移除背景图片",
@@ -87,21 +83,16 @@ export const filesZh: Record<keyof typeof files, string> = {
   "projects.projectSearch.excludeLabel": "要排除的文件",
   "projects.projectSearch.searching": "正在搜索…",
   "projects.projectSearch.noResults": "没有结果",
-  "projects.projectSearch.summary.resultFile":
-    "{count} 个结果，位于 {files} 个文件中",
-  "projects.projectSearch.summary.resultFiles":
-    "{count} 个结果，位于 {files} 个文件中",
-  "projects.projectSearch.summary.resultsFile":
-    "{count} 个结果，位于 {files} 个文件中",
-  "projects.projectSearch.summary.resultsFiles":
-    "{count} 个结果，位于 {files} 个文件中",
+  "projects.projectSearch.summary.resultFile": "{count} 个结果，位于 {files} 个文件中",
+  "projects.projectSearch.summary.resultFiles": "{count} 个结果，位于 {files} 个文件中",
+  "projects.projectSearch.summary.resultsFile": "{count} 个结果，位于 {files} 个文件中",
+  "projects.projectSearch.summary.resultsFiles": "{count} 个结果，位于 {files} 个文件中",
   "projects.projectSearch.limited": " （结果已截断）",
   "projects.projectSearch.emptyHint": "输入关键词以搜索整个项目",
   "projects.projectPicker.chooseProject": "选择项目",
   "projects.projectPicker.moveNoteToProject": "将笔记移动到项目",
   "projects.projectPicker.switchProject": "切换项目",
-  "projects.projectPicker.monoAriaLabel":
-    "{action}，当前 Mono {name}，{status}",
+  "projects.projectPicker.monoAriaLabel": "{action}，当前 Mono {name}，{status}",
   "projects.projectPicker.projectAriaLabel": "{action}，当前项目 {label}",
   "projects.projectPicker.chooseProjectForNote": "为笔记选择项目",
   "projects.projectPicker.label": "项目选择器",
@@ -117,8 +108,7 @@ export const filesZh: Record<keyof typeof files, string> = {
   "projects.chatBackground.imagesFilter": "图片",
   "projects.projectLogo.pickTitle": "选择项目图标",
   "projects.projectLogo.imagesFilter": "图片",
-  "projects.locationError.notFound":
-    "未找到项目文件夹：{path}。请重新打开该文件夹以重新连接。",
+  "projects.locationError.notFound": "未找到项目文件夹：{path}。请重新打开该文件夹以重新连接。",
   "files.fileActionError.dismissLabel": "关闭文件操作错误",
   "files.fileActionError.dismiss": "关闭",
   "files.editorSelection.actionsLabel": "所选代码的操作",
@@ -158,16 +148,14 @@ export const filesZh: Record<keyof typeof files, string> = {
   "files.fileTree.collapseAll": "全部折叠",
   "files.fileTree.searchInFiles": "在文件中搜索（{shortcut}）",
   "files.fileTree.treeLabel": "{name} 中的文件",
-  "files.fileTree.nameInputLabel":
-    "输入文件名。按 Enter 确认，按 Escape 取消。",
+  "files.fileTree.nameInputLabel": "输入文件名。按 Enter 确认，按 Escape 取消。",
   "files.fileTree.nameIssue.empty": "必须提供文件或文件夹名称。",
   "files.fileTree.nameIssue.slash": "文件或文件夹名称不能以斜杠开头。",
   "files.fileTree.nameIssue.exists":
     "此位置已存在名为 <strong>{name}</strong> 的文件或文件夹。请选择其他名称。",
   "files.fileTree.nameIssue.invalid":
     "名称 <strong>{name}</strong> 不能用作文件或文件夹名称。请选择其他名称。",
-  "files.fileTree.nameIssue.whitespace":
-    "文件或文件夹名称的开头或末尾包含空白字符。",
+  "files.fileTree.nameIssue.whitespace": "文件或文件夹名称的开头或末尾包含空白字符。",
   "files.filePreview.fallbackName": "文件",
   "files.filePreview.previewLinesLabel": "预览行",
   "files.filePreview.emptyFile": "空文件",
@@ -192,8 +180,7 @@ export const filesZh: Record<keyof typeof files, string> = {
   "files.binaryFile.opening": "正在打开 {name}…",
   "files.binaryFile.couldNotOpen": "无法打开 {name}",
   "files.binaryFile.couldNotPlay": "无法播放 {name}",
-  "files.binaryFile.videoUnsupported":
-    "此视频的格式或编解码器不受支持，或文件已损坏。",
+  "files.binaryFile.videoUnsupported": "此视频的格式或编解码器不受支持，或文件已损坏。",
   "files.binaryFile.videoPreviewLabel": "视频预览：{name}",
   "files.binaryFile.copied": "已复制",
   "files.binaryFile.copyOriginal": "复制原始文件",

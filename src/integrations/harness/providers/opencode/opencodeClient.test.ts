@@ -104,12 +104,7 @@ describe("OpenCodeClient v2", () => {
       status: 200,
       body: JSON.stringify({ data: [] }),
     });
-    const client = new OpenCodeClient(
-      "http://127.0.0.1:4096",
-      "/repo",
-      "v2",
-      "secret",
-    );
+    const client = new OpenCodeClient("http://127.0.0.1:4096", "/repo", "v2", "secret");
 
     await client.listModels();
 
@@ -127,12 +122,7 @@ describe("OpenCodeClient v2", () => {
       status: 200,
       body: JSON.stringify({ data: [] }),
     });
-    const client = new OpenCodeClient(
-      "http://127.0.0.1:4096",
-      "",
-      "v2",
-      "secret",
-    );
+    const client = new OpenCodeClient("http://127.0.0.1:4096", "", "v2", "secret");
 
     await client.listModels();
 
@@ -210,11 +200,9 @@ describe("OpenCodeClient v2", () => {
 
   it("normalizes v2 permission events and routes replies through the session", async () => {
     let receive: ((data: string) => void) | undefined;
-    mocks.watchSse.mockImplementation(
-      (_id: string, callback: (data: string) => void) => {
-        receive = callback;
-      },
-    );
+    mocks.watchSse.mockImplementation((_id: string, callback: (data: string) => void) => {
+      receive = callback;
+    });
     const client = new OpenCodeClient("http://127.0.0.1:4096", "/repo", "v2");
     const events: Record<string, unknown>[] = [];
     await client.subscribeEvents("thread", (event) => events.push(event));
@@ -253,11 +241,9 @@ describe("OpenCodeClient v2", () => {
 
   it("maps v2 forms onto questions and sends keyed answers", async () => {
     let receive: ((data: string) => void) | undefined;
-    mocks.watchSse.mockImplementation(
-      (_id: string, callback: (data: string) => void) => {
-        receive = callback;
-      },
-    );
+    mocks.watchSse.mockImplementation((_id: string, callback: (data: string) => void) => {
+      receive = callback;
+    });
     const client = new OpenCodeClient("http://127.0.0.1:4096", "/repo", "v2");
     const events: Record<string, unknown>[] = [];
     await client.subscribeEvents("thread", (event) => events.push(event));
@@ -309,11 +295,9 @@ describe("OpenCodeClient v2", () => {
 
   it("always answers multiselect fields with a list, even for zero or one choice", async () => {
     let receive: ((data: string) => void) | undefined;
-    mocks.watchSse.mockImplementation(
-      (_id: string, callback: (data: string) => void) => {
-        receive = callback;
-      },
-    );
+    mocks.watchSse.mockImplementation((_id: string, callback: (data: string) => void) => {
+      receive = callback;
+    });
     const client = new OpenCodeClient("http://127.0.0.1:4096", "/repo", "v2");
     await client.subscribeEvents("thread", () => undefined);
     const sendForm = (id: string) =>
@@ -349,21 +333,15 @@ describe("OpenCodeClient v2", () => {
     await client.replyQuestion("frm_1", [["Fast"], ["Quick"]]);
     await client.replyQuestion("frm_2", [[], ["Deep"]]);
     const bodies = mocks.harnessHttp.mock.calls.map(([input]) => input.body);
-    expect(bodies.at(-2)).toBe(
-      JSON.stringify({ answer: { strategy: ["fast"], mode: "Quick" } }),
-    );
-    expect(bodies.at(-1)).toBe(
-      JSON.stringify({ answer: { strategy: [], mode: "Deep" } }),
-    );
+    expect(bodies.at(-2)).toBe(JSON.stringify({ answer: { strategy: ["fast"], mode: "Quick" } }));
+    expect(bodies.at(-1)).toBe(JSON.stringify({ answer: { strategy: [], mode: "Deep" } }));
   });
 
   it("answers boolean form fields only on exact yes/true", async () => {
     let receive: ((data: string) => void) | undefined;
-    mocks.watchSse.mockImplementation(
-      (_id: string, callback: (data: string) => void) => {
-        receive = callback;
-      },
-    );
+    mocks.watchSse.mockImplementation((_id: string, callback: (data: string) => void) => {
+      receive = callback;
+    });
     const client = new OpenCodeClient("http://127.0.0.1:4096", "/repo", "v2");
     await client.subscribeEvents("thread", () => undefined);
     const sendForm = (id: string) =>
@@ -394,11 +372,9 @@ describe("OpenCodeClient v2", () => {
 
   it("leaves blank number fields unanswered and passes non-numbers through", async () => {
     let receive: ((data: string) => void) | undefined;
-    mocks.watchSse.mockImplementation(
-      (_id: string, callback: (data: string) => void) => {
-        receive = callback;
-      },
-    );
+    mocks.watchSse.mockImplementation((_id: string, callback: (data: string) => void) => {
+      receive = callback;
+    });
     const client = new OpenCodeClient("http://127.0.0.1:4096", "/repo", "v2");
     await client.subscribeEvents("thread", () => undefined);
     const sendForm = (id: string) =>

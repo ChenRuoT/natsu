@@ -75,18 +75,12 @@ it("shows the cached automation list immediately and refreshes it without a load
       }),
     ),
   );
-  expect(
-    container.querySelector('[aria-label="Open Daily review"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[aria-label="Open Daily review"]')).not.toBeNull();
   expect(container.querySelector(".animate-spin")).toBeNull();
 
   await act(async () => finish([{ ...automation, name: "Updated review" }]));
-  expect(
-    container.querySelector('[aria-label="Open Updated review"]'),
-  ).not.toBeNull();
-  expect(
-    container.querySelector('[aria-label="Open Daily review"]'),
-  ).toBeNull();
+  expect(container.querySelector('[aria-label="Open Updated review"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Open Daily review"]')).toBeNull();
 });
 
 it("invalidates the cached list when an automation changes", async () => {
@@ -127,8 +121,7 @@ it("lists only automations for the scoped project, plus project-less ones", asyn
       }),
     ),
   );
-  const shown = (name: string) =>
-    container.querySelector(`[aria-label="Open ${name}"]`) != null;
+  const shown = (name: string) => container.querySelector(`[aria-label="Open ${name}"]`) != null;
   expect(shown("Here review")).toBe(true);
   expect(shown("Home review")).toBe(true);
   expect(shown("There review")).toBe(false);

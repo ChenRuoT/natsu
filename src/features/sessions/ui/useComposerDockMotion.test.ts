@@ -27,15 +27,15 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: reduce && query.includes("prefers-reduced-motion"),
   }));
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      return (
-        this.dataset.slot === "center"
-          ? { top: 300, left: 100, width: 600 }
-          : { top: 700, left: 50, width: 700 }
-      ) as DOMRect;
-    },
-  );
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return (
+      this.dataset.slot === "center"
+        ? { top: 300, left: 100, width: 600 }
+        : { top: 700, left: 50, width: 700 }
+    ) as DOMRect;
+  });
   animate = vi.fn(() => ({ cancel: vi.fn() }));
   HTMLElement.prototype.animate = animate as never;
   container = document.createElement("div");

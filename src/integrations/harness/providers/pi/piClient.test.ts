@@ -24,9 +24,7 @@ describe("PiRpc.request", () => {
     mocks.writeChild.mockRejectedValue(new Error("write failed"));
     const rpc = new PiRpc("probe", vi.fn());
 
-    await expect(rpc.request({ type: "get_commands" })).rejects.toThrow(
-      "write failed",
-    );
+    await expect(rpc.request({ type: "get_commands" })).rejects.toThrow("write failed");
     rpc.close();
   });
 
@@ -36,9 +34,7 @@ describe("PiRpc.request", () => {
     mocks.writeChild.mockReturnValue(write.promise);
     const rpc = new PiRpc("probe", vi.fn());
     const request = rpc.request({ type: "get_commands" }, 100);
-    const rejected = expect(request).rejects.toThrow(
-      "Pi get_commands timed out",
-    );
+    const rejected = expect(request).rejects.toThrow("Pi get_commands timed out");
 
     await vi.advanceTimersByTimeAsync(100);
     await rejected;

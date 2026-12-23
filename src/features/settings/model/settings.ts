@@ -1,10 +1,4 @@
-import {
-  ALT,
-  IS_MAC,
-  IS_WIN,
-  MOD,
-  SHIFT,
-} from "../../../platform/tauri/platform";
+import { ALT, IS_MAC, IS_WIN, MOD, SHIFT } from "../../../platform/tauri/platform";
 import {
   canonicalShortcut,
   isGlobalShortcut,
@@ -57,8 +51,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "general",
     group: "app",
     label: "General",
-    description:
-      "The build you are running, how Natsu reaches you, and the panels it shows.",
+    description: "The build you are running, how Natsu reaches you, and the panels it shows.",
     keywords: "version update sounds notifications notes rail",
   },
   {
@@ -72,8 +65,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "connections",
     group: "app",
     label: "Connections",
-    description:
-      "Run agents on your other machines, and pair your phone with this desktop.",
+    description: "Run agents on your other machines, and pair your phone with this desktop.",
     keywords:
       "ssh remote host machine server environment always on mobile phone iphone qr pair router",
   },
@@ -81,17 +73,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "appearance",
     group: "app",
     label: "Appearance",
-    description:
-      "Theme, tint, translucency, workspace layout, and conversation backgrounds.",
-    keywords:
-      "theme dark light color accent glass blur zoom scale wallpaper rail sidebar",
+    description: "Theme, tint, translucency, workspace layout, and conversation backgrounds.",
+    keywords: "theme dark light color accent glass blur zoom scale wallpaper rail sidebar",
   },
   {
     id: "keybindings",
     group: "app",
     label: "Keybindings",
-    description:
-      "Every shortcut the workspace handles, from the app menu and the key handler.",
+    description: "Every shortcut the workspace handles, from the app menu and the key handler.",
     keywords: "shortcut hotkey keyboard binding",
   },
   {
@@ -100,8 +89,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     label: "Chat",
     description:
       "How transcripts read, what the composer does with a follow-up, how files save, and how diffs open.",
-    keywords:
-      "transcript composer prompt message diff review layout format save editor",
+    keywords: "transcript composer prompt message diff review layout format save editor",
   },
   {
     id: "providers",
@@ -109,42 +97,35 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     label: "Providers",
     description:
       "Provider accounts, agent CLIs Natsu can drive, and the model new sessions start with.",
-    keywords:
-      "account sign in login model harness claude codex gemini cli default hooks swarm",
+    keywords: "account sign in login model harness claude codex gemini cli default hooks swarm",
   },
   {
     id: "mcp",
     group: "agents",
     label: "MCP",
-    description:
-      "Find MCP servers across providers and manage their connections.",
-    keywords:
-      "tools servers connections oauth authenticate login claude codex cursor opencode",
+    description: "Find MCP servers across providers and manage their connections.",
+    keywords: "tools servers connections oauth authenticate login claude codex cursor opencode",
   },
   {
     id: "skills",
     group: "agents",
     label: "Skills",
-    description:
-      "Discover and manage file skills from project, personal, and harness folders.",
+    description: "Discover and manage file skills from project, personal, and harness folders.",
     keywords: "skill instructions prompt",
   },
   {
     id: "monos",
     group: "agents",
     label: "Monos",
-    description:
-      "The resident agent beside your tabs, and which projects have one.",
+    description: "The resident agent beside your tabs, and which projects have one.",
     keywords: "mono resident agent mascot claim project title bar",
   },
   {
     id: "inbox",
     group: "workspace",
     label: "Inbox",
-    description:
-      "Manage Inbox services and notification preferences for each project.",
-    keywords:
-      "github gitlab linear jira atlassian azure devops connect token integration",
+    description: "Manage Inbox services and notification preferences for each project.",
+    keywords: "github gitlab linear jira atlassian azure devops connect token integration",
   },
   {
     id: "archive",
@@ -171,18 +152,13 @@ function translatedText() {
   return getLocale() === "zh-CN" ? SETTINGS_TEXT_ZH : null;
 }
 
-export function settingsGroupLabel(group: {
-  id: SettingsGroupId;
-  label: string;
-}): string {
+export function settingsGroupLabel(group: { id: SettingsGroupId; label: string }): string {
   return translatedText()?.groups[group.id] ?? group.label;
 }
 
 export function localizedSection(section: SettingsSection): SettingsSection {
   const text = translatedText()?.sections[section.id];
-  return text
-    ? { ...section, label: text.label, description: text.description }
-    : section;
+  return text ? { ...section, label: text.label, description: text.description } : section;
 }
 
 export function settingsSectionsByGroup(): {
@@ -193,9 +169,9 @@ export function settingsSectionsByGroup(): {
   return SETTINGS_GROUPS.map((group) => ({
     ...group,
     label: settingsGroupLabel(group),
-    sections: SETTINGS_SECTIONS.filter(
-      (section) => section.group === group.id,
-    ).map(localizedSection),
+    sections: SETTINGS_SECTIONS.filter((section) => section.group === group.id).map(
+      localizedSection,
+    ),
   })).filter((group) => group.sections.length > 0);
 }
 
@@ -245,8 +221,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "mono-list",
     section: "monos",
     label: "Your monos",
-    keywords:
-      "mono reset soul name projects sessions sidebar visibility hidden show",
+    keywords: "mono reset soul name projects sessions sidebar visibility hidden show",
   },
   {
     id: "project-worktrees",
@@ -332,8 +307,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "workspace-theme",
     section: "appearance",
     label: "Workspace theme",
-    keywords:
-      "color colour palette scheme preset inset harbor moss ember orchid",
+    keywords: "color colour palette scheme preset inset harbor moss ember orchid",
   },
   {
     id: "accent-color",
@@ -455,8 +429,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "model-controls",
     section: "chat",
     label: "Model controls",
-    keywords:
-      "effort thinking reasoning fast service tier model picker composer",
+    keywords: "effort thinking reasoning fast service tier model picker composer",
   },
   {
     id: "composer-autocorrect",
@@ -586,11 +559,7 @@ export type SettingsSearchResult = {
 };
 
 /** Ranks a label/keyword pair against a lowercased needle; `null` means no match. */
-function matchScore(
-  needle: string,
-  label: string,
-  keywords?: string,
-): number | null {
+function matchScore(needle: string, label: string, keywords?: string): number | null {
   const lower = label.toLowerCase();
   if (lower.startsWith(needle)) return 0;
   if (lower.includes(needle)) return 1;
@@ -636,9 +605,7 @@ export function searchSettings(
     const score = matchScore(
       needle,
       label,
-      translated
-        ? `${entry.label} ${entry.keywords ?? ""} ${translated.keywords}`
-        : entry.keywords,
+      translated ? `${entry.label} ${entry.keywords ?? ""} ${translated.keywords}` : entry.keywords,
     );
     if (score == null) continue;
     scored.push({
@@ -675,19 +642,14 @@ export function searchSettings(
   }
 
   return scored
-    .sort(
-      (a, b) =>
-        a.score - b.score || a.result.label.localeCompare(b.result.label),
-    )
+    .sort((a, b) => a.score - b.score || a.result.label.localeCompare(b.result.label))
     .slice(0, limit)
     .map((item) => item.result);
 }
 
 export const SETTINGS_SECTION_DEFAULT: SettingsSectionId = "general";
 
-export function isSettingsSectionId(
-  value: unknown,
-): value is SettingsSectionId {
+export function isSettingsSectionId(value: unknown): value is SettingsSectionId {
   return SETTINGS_SECTIONS.some((section) => section.id === value);
 }
 
@@ -739,9 +701,7 @@ export const FOLLOW_UP_BEHAVIOR_DEFAULT: FollowUpBehavior = "steer";
 export function loadFollowUpBehavior(): FollowUpBehavior {
   try {
     const raw = localStorage.getItem(FOLLOW_UP_BEHAVIOR_KEY);
-    return raw === "queue" || raw === "steer"
-      ? raw
-      : FOLLOW_UP_BEHAVIOR_DEFAULT;
+    return raw === "queue" || raw === "steer" ? raw : FOLLOW_UP_BEHAVIOR_DEFAULT;
   } catch {
     return FOLLOW_UP_BEHAVIOR_DEFAULT;
   }
@@ -789,18 +749,14 @@ export function saveTabAnimationsEnabled(value: boolean) {
 
 export type CollapsedProjectRailMode = "compact" | "hidden";
 
-export const COLLAPSED_PROJECT_RAIL_MODE_DEFAULT: CollapsedProjectRailMode =
-  "compact";
+export const COLLAPSED_PROJECT_RAIL_MODE_DEFAULT: CollapsedProjectRailMode = "compact";
 
-export const COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT =
-  "natsu:collapsed-project-rail-mode-change";
+export const COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT = "natsu:collapsed-project-rail-mode-change";
 
 export function loadCollapsedProjectRailMode(): CollapsedProjectRailMode {
   try {
     const raw = localStorage.getItem(COLLAPSED_PROJECT_RAIL_MODE_KEY);
-    return raw === "compact" || raw === "hidden"
-      ? raw
-      : COLLAPSED_PROJECT_RAIL_MODE_DEFAULT;
+    return raw === "compact" || raw === "hidden" ? raw : COLLAPSED_PROJECT_RAIL_MODE_DEFAULT;
   } catch {
     return COLLAPSED_PROJECT_RAIL_MODE_DEFAULT;
   }
@@ -814,24 +770,16 @@ export function saveCollapsedProjectRailMode(value: CollapsedProjectRailMode) {
   }
   if (typeof window === "undefined") return;
   window.dispatchEvent(
-    new CustomEvent<CollapsedProjectRailMode>(
-      COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT,
-      { detail: value },
-    ),
+    new CustomEvent<CollapsedProjectRailMode>(COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT, {
+      detail: value,
+    }),
   );
 }
 
 export function subscribeCollapsedProjectRailMode(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
-  window.addEventListener(
-    COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT,
-    onStoreChange,
-  );
-  return () =>
-    window.removeEventListener(
-      COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT,
-      onStoreChange,
-    );
+  window.addEventListener(COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT, onStoreChange);
 }
 
 export type ModelControls = "menu" | "beside";
@@ -873,8 +821,7 @@ export function saveModelControls(value: ModelControls) {
 export function subscribeModelControls(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(MODEL_CONTROLS_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(MODEL_CONTROLS_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(MODEL_CONTROLS_CHANGE_EVENT, onStoreChange);
 }
 
 export const COMPOSER_RUNNER_DEFAULT = true;
@@ -889,9 +836,7 @@ export function loadComposerRunner(): boolean {
 export function saveComposerRunner(value: boolean) {
   writeFlag(COMPOSER_RUNNER_KEY, value);
   if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(COMPOSER_RUNNER_CHANGE_EVENT, { detail: value }),
-  );
+  window.dispatchEvent(new CustomEvent<boolean>(COMPOSER_RUNNER_CHANGE_EVENT, { detail: value }));
 }
 
 const NOTES_ENABLED_KEY = "natsu.notesEnabled";
@@ -908,16 +853,13 @@ export function loadNotesEnabled(): boolean {
 export function saveNotesEnabled(value: boolean) {
   writeFlag(NOTES_ENABLED_KEY, value);
   if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(NOTES_ENABLED_CHANGE_EVENT, { detail: value }),
-  );
+  window.dispatchEvent(new CustomEvent<boolean>(NOTES_ENABLED_CHANGE_EVENT, { detail: value }));
 }
 
 export function subscribeNotesEnabled(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(NOTES_ENABLED_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(NOTES_ENABLED_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(NOTES_ENABLED_CHANGE_EVENT, onStoreChange);
 }
 
 const MONOS_ENABLED_KEY = "natsu.monosEnabled";
@@ -935,16 +877,13 @@ export function loadMonosEnabled(): boolean {
 export function saveMonosEnabled(value: boolean) {
   writeFlag(MONOS_ENABLED_KEY, value);
   if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(MONOS_ENABLED_CHANGE_EVENT, { detail: value }),
-  );
+  window.dispatchEvent(new CustomEvent<boolean>(MONOS_ENABLED_CHANGE_EVENT, { detail: value }));
 }
 
 export function subscribeMonosEnabled(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(MONOS_ENABLED_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(MONOS_ENABLED_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(MONOS_ENABLED_CHANGE_EVENT, onStoreChange);
 }
 
 const MONO_MENU_BAR_KEY = "natsu.monoMenuBarIcon";
@@ -965,8 +904,7 @@ export function saveMonoMenuBarIcon(value: boolean) {
 export function subscribeMonoMenuBarIcon(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(MONO_MENU_BAR_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(MONO_MENU_BAR_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(MONO_MENU_BAR_CHANGE_EVENT, onStoreChange);
 }
 
 const QUICK_COMPOSER_ENABLED_KEY = "natsu.quickComposerEnabled";
@@ -985,9 +923,7 @@ export function saveQuickComposerEnabled(value: boolean) {
 export function loadQuickComposerShortcut(): string {
   try {
     const value = localStorage.getItem(QUICK_COMPOSER_SHORTCUT_KEY);
-    return value && isGlobalShortcut(value)
-      ? value
-      : QUICK_COMPOSER_DEFAULT_SHORTCUT;
+    return value && isGlobalShortcut(value) ? value : QUICK_COMPOSER_DEFAULT_SHORTCUT;
   } catch {
     return QUICK_COMPOSER_DEFAULT_SHORTCUT;
   }
@@ -1010,8 +946,7 @@ const LIVE_AGENTS_ENABLED_KEY = "natsu.liveAgentsEnabled";
 export const LIVE_AGENTS_ENABLED_DEFAULT = true;
 
 /** Fired on `window` when the working-agents rail card setting flips. */
-export const LIVE_AGENTS_ENABLED_CHANGE_EVENT =
-  "natsu:live-agents-enabled-change";
+export const LIVE_AGENTS_ENABLED_CHANGE_EVENT = "natsu:live-agents-enabled-change";
 
 export function loadLiveAgentsEnabled(): boolean {
   return readFlag(LIVE_AGENTS_ENABLED_KEY) ?? LIVE_AGENTS_ENABLED_DEFAULT;
@@ -1030,8 +965,7 @@ export function saveLiveAgentsEnabled(value: boolean) {
 export function subscribeLiveAgentsEnabled(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(LIVE_AGENTS_ENABLED_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(LIVE_AGENTS_ENABLED_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(LIVE_AGENTS_ENABLED_CHANGE_EVENT, onStoreChange);
 }
 
 const CLOSE_TO_TRAY_KEY = "natsu.closeToTray";
@@ -1053,8 +987,7 @@ const GRID_ARCADE_ENABLED_KEY = "natsu.gridArcadeEnabled";
 export const GRID_ARCADE_ENABLED_DEFAULT = true;
 
 /** Fired on `window` when the empty-session games setting flips. */
-export const GRID_ARCADE_ENABLED_CHANGE_EVENT =
-  "natsu:grid-arcade-enabled-change";
+export const GRID_ARCADE_ENABLED_CHANGE_EVENT = "natsu:grid-arcade-enabled-change";
 
 export function loadGridArcadeEnabled(): boolean {
   return readFlag(GRID_ARCADE_ENABLED_KEY) ?? GRID_ARCADE_ENABLED_DEFAULT;
@@ -1073,8 +1006,7 @@ export function saveGridArcadeEnabled(value: boolean) {
 export function subscribeGridArcadeEnabled(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(GRID_ARCADE_ENABLED_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(GRID_ARCADE_ENABLED_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(GRID_ARCADE_ENABLED_CHANGE_EVENT, onStoreChange);
 }
 
 const DIFF_VIEWER_KEY = "natsu.diffViewer";
@@ -1107,16 +1039,13 @@ export function saveDiffViewer(value: DiffViewer) {
     // private mode / quota
   }
   if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<DiffViewer>(DIFF_VIEWER_CHANGE_EVENT, { detail: next }),
-  );
+  window.dispatchEvent(new CustomEvent<DiffViewer>(DIFF_VIEWER_CHANGE_EVENT, { detail: next }));
 }
 
 export function subscribeDiffViewer(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(DIFF_VIEWER_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(DIFF_VIEWER_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(DIFF_VIEWER_CHANGE_EVENT, onStoreChange);
 }
 
 const FORMAT_ON_SAVE_KEY = "natsu.formatOnSave";
@@ -1184,10 +1113,7 @@ export const IDLE_AGENT_LIMIT_DEFAULT: IdleAgentLimit = 3;
 export function loadIdleAgentLimit(): IdleAgentLimit {
   try {
     const raw = Number(localStorage.getItem(IDLE_AGENT_LIMIT_KEY) ?? NaN);
-    return (
-      IDLE_AGENT_LIMITS.find((limit) => limit === raw) ??
-      IDLE_AGENT_LIMIT_DEFAULT
-    );
+    return IDLE_AGENT_LIMITS.find((limit) => limit === raw) ?? IDLE_AGENT_LIMIT_DEFAULT;
   } catch {
     return IDLE_AGENT_LIMIT_DEFAULT;
   }
@@ -1333,9 +1259,7 @@ export type KeybindingOverride = {
 
 export type KeybindingOverrides = Record<string, KeybindingOverride>;
 
-const VALID_COMMANDS = new Set(
-  KEYBINDINGS.filter((row) => !row.fixed).map((row) => row.command),
-);
+const VALID_COMMANDS = new Set(KEYBINDINGS.filter((row) => !row.fixed).map((row) => row.command));
 
 const KEY_CODES: Record<string, string> = {
   " ": "Space",
@@ -1388,9 +1312,7 @@ function defaultShortcutsFor(command: string): string[] {
     }
   }
   const chords = (code: string) => {
-    const value = canonicalShortcut(
-      modifiers.length ? [...modifiers, code].join("+") : code,
-    );
+    const value = canonicalShortcut(modifiers.length ? [...modifiers, code].join("+") : code);
     return value ? [value] : [];
   };
   if (row.keys.includes("…")) {
@@ -1430,10 +1352,7 @@ function validateShortcut(command: string, shortcut: string): string {
 }
 
 /** Shared by both save paths so no chord can be claimed twice. */
-export function validateKeybindingShortcut(
-  command: string,
-  shortcut: string,
-): string {
+export function validateKeybindingShortcut(command: string, shortcut: string): string {
   const canonical = validateShortcut(command, shortcut);
   const owner = shortcutOwners().get(canonical);
   if (owner && owner !== command) {
@@ -1450,11 +1369,8 @@ function parseKeybindingOverrides(raw: string | null): KeybindingOverrides {
   const value = JSON.parse(raw ?? "{}");
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const next: KeybindingOverrides = {};
-  for (const [command, entry] of Object.entries(
-    value as Record<string, unknown>,
-  )) {
-    if (!VALID_COMMANDS.has(command) || !entry || typeof entry !== "object")
-      continue;
+  for (const [command, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (!VALID_COMMANDS.has(command) || !entry || typeof entry !== "object") continue;
     const override = entry as { disabled?: unknown; shortcut?: unknown };
     const disabled = override.disabled === true;
     const shortcut =
@@ -1511,10 +1427,7 @@ export function saveKeybindingOverride(
 export type ShortcutEvent = Pick<KeyboardEvent, "code"> &
   Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
-export function shortcutMatches(
-  shortcut: string,
-  event: ShortcutEvent,
-): boolean {
+export function shortcutMatches(shortcut: string, event: ShortcutEvent): boolean {
   // Copy the fields: real keyboard events expose modifiers as prototype
   // accessors, so spreading the event would silently drop all of them.
   return (
@@ -1548,21 +1461,13 @@ export function keybindingPressed(
   return defaultMatch;
 }
 
-export function keybindingShortcutLabel(
-  command: string,
-  fallback: string,
-): string | null {
+export function keybindingShortcutLabel(command: string, fallback: string): string | null {
   const override = loadKeybindingOverrides()[command];
   if (override?.disabled) return null;
-  return override?.shortcut
-    ? quickComposerShortcutLabel(override.shortcut)
-    : fallback;
+  return override?.shortcut ? quickComposerShortcutLabel(override.shortcut) : fallback;
 }
 
-export function keybindingShortcutTokens(
-  command: string,
-  fallback: string,
-): string | null {
+export function keybindingShortcutTokens(command: string, fallback: string): string | null {
   const override = loadKeybindingOverrides()[command];
   if (override?.disabled) return null;
   return override?.shortcut ? shortcutTokens(override.shortcut) : fallback;
@@ -1604,10 +1509,7 @@ export function currentKeybindings(): KeybindingRow[] {
   });
 }
 
-export function filterKeybindings(
-  rows: KeybindingRow[],
-  query: string,
-): KeybindingRow[] {
+export function filterKeybindings(rows: KeybindingRow[], query: string): KeybindingRow[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return rows;
   return rows.filter(

@@ -1,11 +1,5 @@
 import { HARNESSES, type HarnessId } from "../../sessions/model/session";
-import type {
-  ArcadeMode,
-  ArcadeSprite,
-  GridArcade,
-  LogoPickup,
-  SpeechBubble,
-} from "./gridArcade";
+import type { ArcadeMode, ArcadeSprite, GridArcade, LogoPickup, SpeechBubble } from "./gridArcade";
 
 const BOOT_FADE_MS = 420;
 
@@ -78,14 +72,7 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
-function light(
-  out: Float32Array,
-  cols: number,
-  rows: number,
-  x: number,
-  y: number,
-  value: number,
-) {
+function light(out: Float32Array, cols: number, rows: number, x: number, y: number, value: number) {
   if (x < 0 || y < 0 || x >= cols || y >= rows) return;
   const index = y * cols + x;
   if ((out[index] ?? 0) < value) out[index] = value;
@@ -121,8 +108,7 @@ export function createSnakeArcade(): GridArcade {
 
   const key = (x: number, y: number) => `${x},${y}`;
 
-  const computePlayRows = () =>
-    player ? Math.max(8, rows) : Math.max(8, Math.floor(rows * 0.62));
+  const computePlayRows = () => (player ? Math.max(8, rows) : Math.max(8, Math.floor(rows * 0.62)));
 
   const syncOccupied = () => {
     occupied.clear();
@@ -131,8 +117,7 @@ export function createSnakeArcade(): GridArcade {
 
   const maxLength = () => clamp(Math.floor(cols * 0.4), 16, 80);
 
-  const nextLogoDelay = () =>
-    LOGO_GAP_MIN_MS + Math.random() * (LOGO_GAP_MAX_MS - LOGO_GAP_MIN_MS);
+  const nextLogoDelay = () => LOGO_GAP_MIN_MS + Math.random() * (LOGO_GAP_MAX_MS - LOGO_GAP_MIN_MS);
 
   /** Never the same line twice running. */
   const nextChatter = () => {
@@ -151,20 +136,13 @@ export function createSnakeArcade(): GridArcade {
 
   const speechAlpha = (state: Speech) => {
     const fadeIn = Math.min(1, state.age / SPEECH_FADE_MS);
-    const fadeOut = Math.max(
-      0,
-      1 - (state.age - SPEECH_HOLD_MS) / SPEECH_FADE_MS,
-    );
+    const fadeOut = Math.max(0, 1 - (state.age - SPEECH_HOLD_MS) / SPEECH_FADE_MS);
     return Math.min(fadeIn, fadeOut);
   };
 
   /** True when (x, y) falls inside the logo's footprint. */
   const onLogo = (x: number, y: number) =>
-    !!logo &&
-    x >= logo.x &&
-    x < logo.x + LOGO_CELLS &&
-    y >= logo.y &&
-    y < logo.y + LOGO_CELLS;
+    !!logo && x >= logo.x && x < logo.x + LOGO_CELLS && y >= logo.y && y < logo.y + LOGO_CELLS;
 
   const placePellet = () => {
     for (let attempt = 0; attempt < 60; attempt++) {
@@ -255,14 +233,8 @@ export function createSnakeArcade(): GridArcade {
       const chasingTail = tail && nx === tail.x && ny === tail.y;
       if (occupied.has(key(nx, ny)) && !chasingTail) continue;
 
-      const dx = Math.min(
-        Math.abs(target.x - nx),
-        cols - Math.abs(target.x - nx),
-      );
-      const dy = Math.min(
-        Math.abs(target.y - ny),
-        playRows - Math.abs(target.y - ny),
-      );
+      const dx = Math.min(Math.abs(target.x - nx), cols - Math.abs(target.x - nx));
+      const dy = Math.min(Math.abs(target.y - ny), playRows - Math.abs(target.y - ny));
       const score = -(dx + dy) + Math.random() * 0.15;
       if (score > bestScore) {
         bestScore = score;
@@ -290,8 +262,7 @@ export function createSnakeArcade(): GridArcade {
     };
     const tail = body[body.length - 1];
     const hit =
-      occupied.has(key(next.x, next.y)) &&
-      !(tail && next.x === tail.x && next.y === tail.y);
+      occupied.has(key(next.x, next.y)) && !(tail && next.x === tail.x && next.y === tail.y);
     if (hit || body.length > maxLength()) {
       if (player) score = 0;
       spawnSnake();
@@ -458,11 +429,7 @@ export function createSnakeArcade(): GridArcade {
       }
 
       tickAcc += dt;
-      const tick = player
-        ? playerTick()
-        : body.length > FAST_AT_LENGTH
-          ? TICK_FAST_MS
-          : TICK_MS;
+      const tick = player ? playerTick() : body.length > FAST_AT_LENGTH ? TICK_FAST_MS : TICK_MS;
       while (tickAcc >= tick) {
         tickAcc -= tick;
         advance();

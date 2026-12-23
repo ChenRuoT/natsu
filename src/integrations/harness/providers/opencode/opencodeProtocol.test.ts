@@ -127,11 +127,9 @@ describe("tool failure details", () => {
 
 describe("parseServerUrlFromOutput", () => {
   it("reads the listening URL from server output", () => {
-    expect(
-      parseServerUrlFromOutput(
-        "opencode server listening on http://127.0.0.1:4096",
-      ),
-    ).toBe("http://127.0.0.1:4096");
+    expect(parseServerUrlFromOutput("opencode server listening on http://127.0.0.1:4096")).toBe(
+      "http://127.0.0.1:4096",
+    );
   });
 });
 
@@ -147,9 +145,7 @@ describe("parseOpenCodeVersion / compareSemver", () => {
   it("selects the v1 and v2 API generations and rejects unknown majors", () => {
     expect(assertSupportedOpenCodeVersion("1.14.19")).toBe("v1");
     expect(assertSupportedOpenCodeVersion("2.0.15")).toBe("v2");
-    expect(() => assertSupportedOpenCodeVersion("2.0.14")).toThrow(
-      "Upgrade to v2.0.15",
-    );
+    expect(() => assertSupportedOpenCodeVersion("2.0.14")).toThrow("Upgrade to v2.0.15");
     expect(() => assertSupportedOpenCodeVersion("3.0.0")).toThrow(
       "Natsu supports OpenCode v1 and v2",
     );
@@ -206,12 +202,8 @@ describe("OpenCode CLI inventory parsers", () => {
       { id: "anthropic", name: "Anthropic" },
       { id: "opencode", name: "OpenCode" },
     ]);
-    expect(
-      models[1].settings?.some((setting) => setting.id === "variant"),
-    ).toBe(true);
-    expect(
-      models[0].settings?.find((setting) => setting.id === "agent")?.value,
-    ).toBe("build");
+    expect(models[1].settings?.some((setting) => setting.id === "variant")).toBe(true);
+    expect(models[0].settings?.find((setting) => setting.id === "agent")?.value).toBe("build");
   });
 
   it("parses agent list headers", () => {
@@ -294,15 +286,14 @@ describe("OpenCode CLI inventory parsers", () => {
       provider: { id: "anthropic", name: "Anthropic API" },
       contextWindow: 200_000,
     });
-    expect(
-      models[0]?.settings?.find((setting) => setting.id === "variant"),
-    ).toMatchObject({
+    expect(models[0]?.settings?.find((setting) => setting.id === "variant")).toMatchObject({
       value: "high",
       options: [{ value: "low" }, { value: "high" }],
     });
-    expect(
-      models[0]?.settings?.find((setting) => setting.id === "agent"),
-    ).toMatchObject({ value: "build", options: [{ value: "build" }] });
+    expect(models[0]?.settings?.find((setting) => setting.id === "agent")).toMatchObject({
+      value: "build",
+      options: [{ value: "build" }],
+    });
   });
 
   it("publishes the selectable v2 alias id over the upstream modelID", () => {
@@ -355,29 +346,20 @@ describe("mergeOpenCodeAssistantText", () => {
 });
 
 describe("OpenCode helpers", () => {
-
   it("detects 404 / NotFoundError", () => {
     expect(isOpenCodeNotFound({ status: 404 })).toBe(true);
     expect(isOpenCodeNotFound({ name: "NotFoundError" })).toBe(true);
-    expect(isOpenCodeNotFound({ status: 500, name: "NotFoundError" })).toBe(
-      false,
-    );
+    expect(isOpenCodeNotFound({ status: 500, name: "NotFoundError" })).toBe(false);
   });
 
   it("infers default variant and agent", () => {
     expect(inferDefaultVariant("anthropic", ["low", "high"])).toBe("high");
-    expect(inferDefaultVariant("openai", ["low", "medium", "high"])).toBe(
-      "medium",
-    );
-    expect(inferDefaultAgent([{ name: "plan" }, { name: "build" }])).toBe(
-      "build",
-    );
+    expect(inferDefaultVariant("openai", ["low", "medium", "high"])).toBe("medium");
+    expect(inferDefaultAgent([{ name: "plan" }, { name: "build" }])).toBe("build");
   });
 
   it("prefers medium/high variants on any provider", () => {
-    expect(inferDefaultVariant("some-cloud", ["low", "medium", "high"])).toBe(
-      "medium",
-    );
+    expect(inferDefaultVariant("some-cloud", ["low", "medium", "high"])).toBe("medium");
     expect(inferDefaultVariant("some-cloud", ["low", "high"])).toBe("high");
     expect(inferDefaultVariant("some-cloud", ["low", "xhigh"])).toBeUndefined();
   });

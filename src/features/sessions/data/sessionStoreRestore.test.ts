@@ -4,13 +4,7 @@ import type { Session } from "../model/session";
 /** The saved row's fields this file exercises (the store's own type is private). */
 type SessionRecord = Pick<
   Session,
-  | "id"
-  | "harness"
-  | "model"
-  | "cwd"
-  | "providerSessionId"
-  | "blocks"
-  | "sidebarHidden"
+  "id" | "harness" | "model" | "cwd" | "providerSessionId" | "blocks" | "sidebarHidden"
 >;
 
 const invoke = vi.fn();
@@ -18,8 +12,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invoke(...args),
 }));
 
-const { getSession, readSession, repairSession, applySessionRepair } =
-  await import("./sessionStore");
+const { getSession, readSession, repairSession, applySessionRepair } = await import(
+  "./sessionStore"
+);
 
 /** A saved Codex session holding the one row this PR repairs. */
 function codexRecord(): SessionRecord {
@@ -62,9 +57,7 @@ describe("restoring a session whose repair cannot be persisted", () => {
     const session = await getSession(record.id);
     expect(session?.sidebarHidden).toBe(true);
     expect(session?.blocks[0].text).toBe("list the agents");
-    const repaired = invoke.mock.calls.find(
-      ([cmd]) => cmd === "session_upsert",
-    );
+    const repaired = invoke.mock.calls.find(([cmd]) => cmd === "session_upsert");
     expect(repaired?.[1].session.sidebarHidden).toBe(true);
   });
 
@@ -81,16 +74,13 @@ describe("restoring a session whose repair cannot be persisted", () => {
     invoke.mockImplementation((cmd: string) =>
       Promise.resolve(cmd === "session_get" ? record : null),
     );
-    expect((await getSession("s1"))?.blocks[0].monoSpawnedSessions).toEqual([
-      launch,
-    ]);
+    expect((await getSession("s1"))?.blocks[0].monoSpawnedSessions).toEqual([launch]);
   });
 
   it("still returns the repaired session when the write fails", async () => {
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "session_get") return Promise.resolve(codexRecord());
-      if (cmd === "session_upsert")
-        return Promise.reject(new Error("db locked"));
+      if (cmd === "session_upsert") return Promise.reject(new Error("db locked"));
       return Promise.resolve(null);
     });
 
@@ -109,9 +99,7 @@ describe("restoring a session whose repair cannot be persisted", () => {
 
     const session = await getSession("s1");
     expect(session?.blocks[1].text).toBe("Find files");
-    expect(invoke.mock.calls.some(([cmd]) => cmd === "session_upsert")).toBe(
-      true,
-    );
+    expect(invoke.mock.calls.some(([cmd]) => cmd === "session_upsert")).toBe(true);
   });
 });
 
@@ -147,10 +135,7 @@ describe("progressive session restoration", () => {
     for (const current of [
       {
         ...source,
-        blocks: [
-          ...source.blocks,
-          { id: "new", role: "assistant" as const, text: "Live output" },
-        ],
+        blocks: [...source.blocks, { id: "new", role: "assistant" as const, text: "Live output" }],
       },
       { ...source, blocks: source.blocks.slice(0, 1) },
       { ...source, providerSessionId: "new-provider-session" },

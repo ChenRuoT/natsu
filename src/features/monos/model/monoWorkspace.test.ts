@@ -6,11 +6,7 @@ import { planWorkspaceTabClose } from "../../workspace/model/workspaceTabGroups"
 import { createMono, findMono, saveMonoName, saveMonoSessionId } from "./mono";
 import { planAgentContext, recordAgentContext } from "./monoFiles";
 import { loadMonoRotation, saveMonoRotation } from "./monoRotation";
-import {
-  detachMonoTabs,
-  ensureMonoSession,
-  resetMonoSession,
-} from "./monoWorkspace";
+import { detachMonoTabs, ensureMonoSession, resetMonoSession } from "./monoWorkspace";
 
 beforeEach(() => {
   const stored = new Map<string, string>();
@@ -106,10 +102,7 @@ it("shares concurrent first opens of the same Mono", async () => {
 it("allows retrying an open after the home lookup fails", async () => {
   const monoId = createMono().id;
   const host = {
-    home: vi
-      .fn()
-      .mockRejectedValueOnce(new Error("Not ready"))
-      .mockResolvedValue("/home"),
+    home: vi.fn().mockRejectedValueOnce(new Error("Not ready")).mockResolvedValue("/home"),
     load: vi.fn(),
     create: vi.fn(createSession),
     add: vi.fn(),
@@ -126,12 +119,8 @@ it("deletes the Mono's chat before replacing it with an empty provider session",
     busy: true,
     providerSessionId: "old-provider",
     providerAccountId: "old-account",
-    blocks: [
-      { id: "message", role: "user" as const, text: "Old conversation" },
-    ],
-    queuedMessages: [
-      { id: "queued", text: "Old queued message", attachments: [] },
-    ],
+    blocks: [{ id: "message", role: "user" as const, text: "Old conversation" }],
+    queuedMessages: [{ id: "queued", text: "Old queued message", attachments: [] }],
     context: { used: 90_000 },
   };
   const monoId = monoFor(current.cwd, current.id);
@@ -175,9 +164,10 @@ it("deletes the Mono's chat before replacing it with an empty provider session",
   expect(sessionOf(monoId)).toBe(fresh.id);
   expect(findMono(monoId)?.name).toBe("Broski");
   expect(loadMonoRotation(current.id)).toBeUndefined();
-  expect(
-    planAgentContext(current.id, current.providerSessionId, files),
-  ).toEqual({ soul: true, memory: true });
+  expect(planAgentContext(current.id, current.providerSessionId, files)).toEqual({
+    soul: true,
+    memory: true,
+  });
   expect(sessionOf(otherId)).toBe("other-mono");
   expect(loadMonoRotation("other-mono")).toEqual(rotation);
   expect(planAgentContext("other-mono", "other-provider", files)).toEqual({
@@ -198,9 +188,9 @@ it("keeps the original chat and context if deletion fails", async () => {
   const stop = vi.fn(async () => current);
   const remove = vi.fn().mockRejectedValue(new Error("Storage unavailable"));
   const replace = vi.fn();
-  await expect(
-    resetMonoSession(current, { stop, remove, replace }),
-  ).rejects.toThrow("Storage unavailable");
+  await expect(resetMonoSession(current, { stop, remove, replace })).rejects.toThrow(
+    "Storage unavailable",
+  );
   expect(sessionOf(monoId)).toBe(current.id);
   expect(loadMonoRotation(current.id)).toEqual(rotation);
   expect(replace).not.toHaveBeenCalled();
@@ -212,9 +202,9 @@ it("does not delete a conversation when stopping it fails", async () => {
   const stop = vi.fn().mockRejectedValue(new Error("Could not stop the reply"));
   const remove = vi.fn();
   const replace = vi.fn();
-  await expect(
-    resetMonoSession(current, { stop, remove, replace }),
-  ).rejects.toThrow("Could not stop the reply");
+  await expect(resetMonoSession(current, { stop, remove, replace })).rejects.toThrow(
+    "Could not stop the reply",
+  );
   expect(remove).not.toHaveBeenCalled();
   expect(replace).not.toHaveBeenCalled();
   expect(sessionOf(monoId)).toBe(current.id);
@@ -226,9 +216,7 @@ it("leaves ordinary tabs, their selection, and their sessions untouched", () => 
   const tabs = [tab];
   const sessions = [session];
   const create = vi.fn(createSession);
-  expect(
-    detachMonoTabs(tabs, sessions, tab.id, session.cwd, create),
-  ).toBeUndefined();
+  expect(detachMonoTabs(tabs, sessions, tab.id, session.cwd, create)).toBeUndefined();
   expect(tabs).toEqual([tab]);
   expect(sessions).toEqual([session]);
   expect(create).not.toHaveBeenCalled();
@@ -238,13 +226,7 @@ it("restores New session when the earlier agent tab was the project's only tab",
   const agent = chat("resident");
   monoFor(agent.cwd, agent.id);
   const oldTab = newTab(agent.id);
-  const migration = detachMonoTabs(
-    [oldTab],
-    [agent],
-    oldTab.id,
-    agent.cwd,
-    createSession,
-  )!;
+  const migration = detachMonoTabs([oldTab], [agent], oldTab.id, agent.cwd, createSession)!;
   expect(migration.agentViewId).toBe(agent.id);
   expect(migration.tabs).toHaveLength(1);
   const blank = migration.addedSessions[0];
@@ -312,13 +294,7 @@ it("preserves files and ordinary panes from a split agent tab", () => {
       files: [{ id: "file", path: "/project/file.ts", cwd: agent.cwd }],
     },
   ];
-  const migration = detachMonoTabs(
-    [oldTab],
-    [agent],
-    oldTab.id,
-    agent.cwd,
-    createSession,
-  )!;
+  const migration = detachMonoTabs([oldTab], [agent], oldTab.id, agent.cwd, createSession)!;
   expect(migration.tabs[0].id).toBe(oldTab.id);
   expect(leafIds(migration.tabs[0].layout)).toEqual(["file-pane"]);
   expect(migration.tabs[0].focusedId).toBe("file-pane");

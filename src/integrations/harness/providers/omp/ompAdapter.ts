@@ -11,11 +11,7 @@ import {
 } from "./omp";
 import { refreshOmpCatalog } from "../pi/piCatalog";
 import { generateOmpSessionTitle } from "../pi/piTitle";
-import {
-  runOmpTextPrompt,
-  stopOmpTextPrompt,
-  warmupOmpText,
-} from "../pi/piText";
+import { runOmpTextPrompt, stopOmpTextPrompt, warmupOmpText } from "../pi/piText";
 import { registerHarness, type HarnessAdapter } from "../../core/registry";
 import { ompCommandProvider, respondQuestion } from "../pi/piFamily";
 import { OMP_FLAVOR } from "../pi/piFlavor";

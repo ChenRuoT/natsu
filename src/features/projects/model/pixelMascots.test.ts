@@ -28,9 +28,7 @@ it("puts every eye in a hole of its frame", () => {
 
 it("falls back to the ghost for unknown names", () => {
   expect(pixelSprite("unicorn")).toBe(pixelSprite("ghost"));
-  expect(pixelLayers("unicorn", "#ff8800")).toEqual(
-    pixelLayers("ghost", "#ff8800"),
-  );
+  expect(pixelLayers("unicorn", "#ff8800")).toEqual(pixelLayers("ghost", "#ff8800"));
 });
 
 it("gives every mascot open and closed eyes", () => {

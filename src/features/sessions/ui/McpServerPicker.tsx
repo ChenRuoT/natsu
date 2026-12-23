@@ -3,10 +3,7 @@ import { ChevronDown, Search, Settings } from "../../../shared/ui/icons";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { useT } from "../../../shared/i18n/i18n";
 import { HarnessIcon } from "./HarnessIcon";
-import {
-  MCP_PROVIDER_LABELS,
-  type McpConnection,
-} from "../../settings/model/mcp";
+import { MCP_PROVIDER_LABELS, type McpConnection } from "../../settings/model/mcp";
 import { mcpPickerServers } from "../model/mcpPicker";
 import type { HarnessId } from "../model/session";
 
@@ -48,6 +45,7 @@ export function McpServerPicker({
   useEffect(() => {
     search.current?.focus();
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     setActive(selectable[0] ?? 0);
   }, [query, connections, harness, claudeStatus]);
@@ -56,10 +54,7 @@ export function McpServerPicker({
   }, [active]);
   useEffect(() => {
     const dismissOutside = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !picker.current?.contains(event.target)
-      ) {
+      if (event.target instanceof Node && !picker.current?.contains(event.target)) {
         onDismiss("outside");
       }
     };
@@ -105,11 +100,7 @@ export function McpServerPicker({
               if (selectable.length === 0) return;
               const index = selectable.indexOf(active);
               const offset = event.key === "ArrowDown" ? 1 : -1;
-              setActive(
-                selectable[
-                  (index + offset + selectable.length) % selectable.length
-                ],
-              );
+              setActive(selectable[(index + offset + selectable.length) % selectable.length]);
             }
             if (event.key === "Enter") {
               event.preventDefault();
@@ -174,17 +165,11 @@ export function McpServerPicker({
                 className={`flex h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${available ? (active === index ? "bg-selection text-content" : "text-content hover:bg-content/5") : "cursor-default text-content/40"}`}
               >
                 <HarnessIcon
-                  harness={
-                    server.provider === "claude_desktop"
-                      ? "claude"
-                      : server.provider
-                  }
+                  harness={server.provider === "claude_desktop" ? "claude" : server.provider}
                   className="size-4 shrink-0"
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px]">
-                    {server.name}
-                  </span>
+                  <span className="block truncate text-[13px]">{server.name}</span>
                   <span className="block truncate text-[11px] text-content/45">
                     {MCP_PROVIDER_LABELS[server.provider]} · {server.scope}
                   </span>

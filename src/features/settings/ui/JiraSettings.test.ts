@@ -20,8 +20,7 @@ beforeEach(() => {
   root = createRoot(container);
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation(async (command, args) => {
-    if (command === "jira_status")
-      return { connected: false, site: "", email: "" };
+    if (command === "jira_status") return { connected: false, site: "", email: "" };
     if (command === "jira_set_config") {
       const config = args as { site: string; email: string; token: string };
       return {
@@ -30,8 +29,7 @@ beforeEach(() => {
         email: config.email,
       };
     }
-    if (command === "jira_list_projects")
-      return [{ id: "10000", key: "ENG", name: "Engineering" }];
+    if (command === "jira_list_projects") return [{ id: "10000", key: "ENG", name: "Engineering" }];
     throw new Error(`Unexpected command: ${command}`);
   });
 });
@@ -43,14 +41,9 @@ afterEach(async () => {
 });
 
 async function input(label: string, value: string) {
-  const field = container.querySelector<HTMLInputElement>(
-    `input[aria-label="${label}"]`,
-  )!;
+  const field = container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(field, value);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
@@ -76,18 +69,14 @@ it("connects Jira, synchronizes project filters, and disconnects", async () => {
     token: "secret",
   });
   expect(container.textContent).toContain("ada@example.com");
-  const email = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Reveal email"]',
-  )!;
+  const email = container.querySelector<HTMLButtonElement>('[aria-label="Reveal email"]')!;
   expect(email.querySelector("span")?.className).toContain("blur-[5px]");
   await act(async () => email.click());
   expect(email.getAttribute("aria-label")).toBe("Hide email");
   await act(async () => email.click());
   expect(email.getAttribute("aria-label")).toBe("Reveal email");
   expect(container.querySelector('input[type="password"]')).toBeNull();
-  const project = container.querySelector<HTMLInputElement>(
-    'input[type="checkbox"]',
-  )!;
+  const project = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
   expect(project.checked).toBe(true);
   await act(async () => project.click());
   expect(loadHiddenJiraProjectIds()).toEqual(["10000"]);
@@ -101,9 +90,7 @@ it("connects Jira, synchronizes project filters, and disconnects", async () => {
     email: "",
     token: "",
   });
-  expect(
-    container.querySelector<HTMLInputElement>('input[type="password"]')!.value,
-  ).toBe("");
+  expect(container.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe("");
 });
 
 it("shows authentication errors without claiming a successful connection", async () => {
@@ -111,13 +98,9 @@ it("shows authentication errors without claiming a successful connection", async
   await input("Jira site", "acme");
   await input("Atlassian email", "ada@example.com");
   await input("Jira API token", "bad-token");
-  vi.mocked(invoke).mockRejectedValueOnce(
-    new Error("Jira email or API token is invalid"),
-  );
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("Jira email or API token is invalid"));
   await submit();
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "invalid",
-  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("invalid");
   expect(container.querySelector("form")).not.toBeNull();
   expect(container.textContent).not.toContain("Projects");
 });

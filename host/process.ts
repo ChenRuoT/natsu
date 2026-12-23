@@ -32,10 +32,7 @@ const binaryNames: Record<RemoteProvider, string[]> = {
 const providerDirectories = (provider: RemoteProvider): string[] => {
   const home = homedir();
   const extra: Partial<Record<RemoteProvider, string[]>> = {
-    claude: [
-      join(home, ".claude", "local"),
-      join(home, ".local", "share", "claude"),
-    ],
+    claude: [join(home, ".claude", "local"), join(home, ".local", "share", "claude")],
     grok: [join(home, ".grok", "bin")],
     opencode: [join(home, ".opencode", "bin")],
     fx: [join(home, ".fx", "bin")],
@@ -43,17 +40,13 @@ const providerDirectories = (provider: RemoteProvider): string[] => {
       join(home, ".hermes", "hermes-agent", "venv", "bin"),
       join(home, ".hermes", "hermes-agent", ".venv", "bin"),
     ],
-    antigravity: process.platform === "win32"
-      ? [join(process.env.LOCALAPPDATA || join(home, "AppData", "Local"), "agy", "bin")]
-      : [],
+    antigravity:
+      process.platform === "win32"
+        ? [join(process.env.LOCALAPPDATA || join(home, "AppData", "Local"), "agy", "bin")]
+        : [],
     devin: [
       process.platform === "win32"
-        ? join(
-            process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"),
-            "devin",
-            "cli",
-            "bin",
-          )
+        ? join(process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "devin", "cli", "bin")
         : join(home, ".local", "bin"),
     ],
   };
@@ -81,8 +74,7 @@ async function matchesProvider(
 ): Promise<boolean> {
   if (provider === "cursor" && name === "agent") {
     try {
-      if ((await readlink(candidate)).toLowerCase().includes("cursor-agent"))
-        return true;
+      if ((await readlink(candidate)).toLowerCase().includes("cursor-agent")) return true;
     } catch {
       /* not a symlink */
     }
@@ -90,12 +82,7 @@ async function matchesProvider(
   }
   if (provider === "pi" && name === "pi") return isPiLaunchCandidate(candidate);
   if (provider === "fx")
-    return fileContains(candidate, [
-      "vercel-labs/fx",
-      "fx_model",
-      "createfxagent",
-      "fx acp",
-    ]);
+    return fileContains(candidate, ["vercel-labs/fx", "fx_model", "createfxagent", "fx acp"]);
   return true;
 }
 
@@ -112,9 +99,7 @@ async function fileContains(
   })) {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     const length = Math.min(bytes.length, maxBytes - read);
-    const text = (
-      carry + bytes.subarray(0, length).toString("latin1")
-    ).toLowerCase();
+    const text = (carry + bytes.subarray(0, length).toString("latin1")).toLowerCase();
     if (markers.some((marker) => text.includes(marker))) return true;
     carry = text.slice(-64);
     read += length;
@@ -174,20 +159,18 @@ async function isPiLaunchCandidate(candidate: string): Promise<boolean> {
 }
 
 /** Resolve executable launcher for remote provider without running it. */
-export async function resolveProvider(
-  provider: RemoteProvider,
-): Promise<string> {
+export async function resolveProvider(provider: RemoteProvider): Promise<string> {
   const windows = process.platform === "win32";
-  const extensions = !windows ? [""] : provider === "antigravity"
-    ? [".exe"] : [".exe", ".cmd", ".bat", ".com"];
+  const extensions = !windows
+    ? [""]
+    : provider === "antigravity"
+      ? [".exe"]
+      : [".exe", ".cmd", ".bat", ".com"];
   for (const directory of providerDirectories(provider)) {
     if (!directory) continue;
     for (const name of binaryNames[provider]) {
       for (const extension of extensions) {
-        const candidate = join(
-          directory.replace(/^"|"$/g, ""),
-          name + extension,
-        );
+        const candidate = join(directory.replace(/^"|"$/g, ""), name + extension);
         try {
           await access(candidate, windows ? constants.F_OK : constants.X_OK);
           if (!(await stat(candidate)).isFile()) continue;
@@ -236,8 +219,7 @@ export async function providerLaunch(
     const relative = npmEntries[provider];
     if (!relative) throw new Error("Unsupported Windows provider launcher");
     const entry = join(dirname(command), relative);
-    if (!(await stat(entry)).isFile())
-      throw new Error("Missing npm provider entry point");
+    if (!(await stat(entry)).isFile()) throw new Error("Missing npm provider entry point");
     return { command: process.execPath, args: [entry, ...args] };
   }
   if (/\.(cjs|mjs|js)$/i.test(command))

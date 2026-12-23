@@ -1,9 +1,6 @@
 import { unwrapShellCommand } from "../../../integrations/harness/core/shellIntent";
 import { natsuToolCall } from "../../sessions/model/natsuToolCall";
-import {
-  isProseBlock,
-  type TurnItem,
-} from "../../sessions/model/transcriptActivity";
+import { isProseBlock, type TurnItem } from "../../sessions/model/transcriptActivity";
 import {
   HARNESSES,
   sessionDraftBlock,
@@ -13,9 +10,7 @@ import {
   type Session,
 } from "../../sessions/model/session";
 
-export function sanitizeMonoSpawnedSessions(
-  value: unknown,
-): MonoSpawnedSession[] {
+export function sanitizeMonoSpawnedSessions(value: unknown): MonoSpawnedSession[] {
   if (!Array.isArray(value)) return [];
   const result = new Map<string, MonoSpawnedSession>();
   for (const item of value) {
@@ -50,16 +45,10 @@ export function recordMonoSpawnedSession(
   turnId: string,
   launched: MonoSpawnedSession,
 ): Session {
-  const index = mono.blocks.findIndex(
-    (block) => block.id === turnId && block.role === "user",
-  );
+  const index = mono.blocks.findIndex((block) => block.id === turnId && block.role === "user");
   if (index < 0) return mono;
   const block = mono.blocks[index];
-  if (
-    block.monoSpawnedSessions?.some(
-      (entry) => entry.sessionId === launched.sessionId,
-    )
-  )
+  if (block.monoSpawnedSessions?.some((entry) => entry.sessionId === launched.sessionId))
     return mono;
   const blocks = mono.blocks.slice();
   blocks[index] = {
@@ -85,10 +74,7 @@ function sessionReceipt(block: Block): SessionReceipt {
     launches: sanitizeMonoSpawnedSessions(block.monoSpawnedSessions),
     listed: [],
   };
-  if (
-    block.tool &&
-    ["completed", "success"].includes(block.tool.status ?? "")
-  ) {
+  if (block.tool && ["completed", "success"].includes(block.tool.status ?? "")) {
     const command =
       block.tool.preview?.kind === "shell"
         ? block.tool.preview.title
@@ -102,10 +88,7 @@ function sessionReceipt(block: Block): SessionReceipt {
           },
         })
       : undefined;
-    if (
-      call &&
-      ["sessions.start", "sessions.list", "sessions.send"].includes(call.action)
-    ) {
+    if (call && ["sessions.start", "sessions.list", "sessions.send"].includes(call.action)) {
       try {
         const receipt = JSON.parse(block.tool.detail ?? "");
         if (
@@ -121,12 +104,7 @@ function sessionReceipt(block: Block): SessionReceipt {
               title: receipt.result.title ?? "Agent session",
             },
           ])[0];
-          if (
-            entry &&
-            !found.launches.some(
-              (existing) => existing.sessionId === entry.sessionId,
-            )
-          )
+          if (entry && !found.launches.some((existing) => existing.sessionId === entry.sessionId))
             found.launches.push(entry);
         } else if (
           call.action === "sessions.list" &&
@@ -183,8 +161,7 @@ export function monoSpawnedSessions(
 }
 
 /** Where a launched session stands, for its card in the Mono's chat. */
-export type LaunchedSessionState =
-  "working" | "input" | "draft" | "failed" | "stopped" | "done";
+export type LaunchedSessionState = "working" | "input" | "draft" | "failed" | "stopped" | "done";
 
 export type LaunchedSessionView = {
   state: LaunchedSessionState;
@@ -217,10 +194,9 @@ export function launchAnchors(
   const atEnd: MonoSpawnedSession[] = [];
   if (launches.length === 0) return { afterItem, atEnd };
   const launched = items.map((item) =>
-    monoSpawnedSessions(
-      item.type === "block" ? [item.block] : item.blocks,
-      launches,
-    ).map((entry) => entry.sessionId),
+    monoSpawnedSessions(item.type === "block" ? [item.block] : item.blocks, launches).map(
+      (entry) => entry.sessionId,
+    ),
   );
   for (const launch of launches) {
     // The tool call that started it; the prompt also lists it, as a fallback.
@@ -235,8 +211,7 @@ export function launchAnchors(
       at < 0
         ? -1
         : items.findIndex(
-            (item, index) =>
-              index > at && item.type === "block" && isProseBlock(item.block),
+            (item, index) => index > at && item.type === "block" && isProseBlock(item.block),
           );
     if (reply < 0) atEnd.push(launch);
     else afterItem.set(reply, [...(afterItem.get(reply) ?? []), launch]);

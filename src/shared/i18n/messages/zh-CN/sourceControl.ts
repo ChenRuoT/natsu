@@ -7,14 +7,11 @@ export const sourceControlZh: Record<keyof typeof sourceControl, string> = {
   "scm.gitChangesPanel.pulling": "正在拉取…",
   "scm.gitChangesPanel.pull": "拉取",
   "scm.gitChangesPanel.pullComplete": "拉取完成",
-  "scm.gitChangesPanel.pullNeedsUpstream":
-    "此分支需要先设置远程仓库和上游分支，才能拉取",
-  "scm.gitChangesPanel.confirmDefaultPr":
-    "要从默认分支“{branch}”创建拉取请求吗？",
+  "scm.gitChangesPanel.pullNeedsUpstream": "此分支需要先设置远程仓库和上游分支，才能拉取",
+  "scm.gitChangesPanel.confirmDefaultPr": "要从默认分支“{branch}”创建拉取请求吗？",
   "scm.gitChangesPanel.confirmDefaultPush": "要推送到默认分支“{branch}”吗？",
   "scm.gitChangesPanel.confirmDeleteUntracked": "删除未跟踪的文件 {name}？",
-  "scm.gitChangesPanel.confirmDiscardFile":
-    "放弃 {name} 中的更改？此操作无法撤销。",
+  "scm.gitChangesPanel.confirmDiscardFile": "放弃 {name} 中的更改？此操作无法撤销。",
   "scm.gitChangesPanel.deleteButton": "删除",
   "scm.gitChangesPanel.discardButton": "放弃",
   "scm.gitChangesPanel.confirmDiscardAllUnstaged":
@@ -23,8 +20,7 @@ export const sourceControlZh: Record<keyof typeof sourceControl, string> = {
     "要修改已经推送的提交吗？Natsu 无法推送修改后的结果，你需要在终端中执行强制推送。",
   "scm.gitChangesPanel.amendButton": "修改",
   "scm.gitChangesPanel.prContentUnavailable": "无法准备拉取请求的内容",
-  "scm.gitChangesPanel.amendMessagePlaceholder":
-    "修改提交信息（{mod}↩ 确认修改）",
+  "scm.gitChangesPanel.amendMessagePlaceholder": "修改提交信息（{mod}↩ 确认修改）",
   "scm.gitChangesPanel.messagePlaceholder": "提交信息（{mod}↩ 提交）",
   "scm.gitChangesPanel.cancelGenerate": "取消生成提交信息",
   "scm.gitChangesPanel.generateMessage": "生成提交信息",
@@ -95,10 +91,8 @@ export const sourceControlZh: Record<keyof typeof sourceControl, string> = {
   "scm.sidebarWorktreeSwitcher.createWorktreeAction": "创建工作树 {name}",
   "scm.sidebarWorktreeSwitcher.openTabs.one": "{count} 个打开的标签页",
   "scm.sidebarWorktreeSwitcher.openTabs.other": "{count} 个打开的标签页",
-  "scm.sidebarWorktreeSwitcher.openTabsBusy.one":
-    "{count} 个打开的标签页，运行中",
-  "scm.sidebarWorktreeSwitcher.openTabsBusy.other":
-    "{count} 个打开的标签页，运行中",
+  "scm.sidebarWorktreeSwitcher.openTabsBusy.one": "{count} 个打开的标签页，运行中",
+  "scm.sidebarWorktreeSwitcher.openTabsBusy.other": "{count} 个打开的标签页，运行中",
   "scm.gitPickerTrigger.worktreeBadge": "工作树",
   "scm.createBranchDialog.title": "新建分支",
   "scm.createBranchDialog.description": "在此项目中创建并检出分支。",
@@ -129,25 +123,18 @@ export const sourceControlZh: Record<keyof typeof sourceControl, string> = {
   "scm.sessionChangesDiff.loadChangesFailed": "无法加载会话更改",
   "scm.sessionChangesDiff.noSessionChanges": "没有会话更改",
   "scm.deleteWorktreeDialog.title": "删除工作树？",
-  "scm.deleteWorktreeDialog.permanentNote":
-    "这将永久删除工作树及其中的所有内容。",
-  "scm.deleteWorktreeDialog.sessionsDeleted.one":
-    "使用此工作树的 {count} 个会话将被永久删除。",
-  "scm.deleteWorktreeDialog.sessionsDeleted.other":
-    "使用此工作树的 {count} 个会话将被永久删除。",
+  "scm.deleteWorktreeDialog.permanentNote": "这将永久删除工作树及其中的所有内容。",
+  "scm.deleteWorktreeDialog.sessionsDeleted.one": "使用此工作树的 {count} 个会话将被永久删除。",
+  "scm.deleteWorktreeDialog.sessionsDeleted.other": "使用此工作树的 {count} 个会话将被永久删除。",
   "scm.deleteWorktreeDialog.sessionsKept.one":
     "使用此工作树的 {count} 个会话将被保留。请选择分支或工作树以继续这些会话。",
   "scm.deleteWorktreeDialog.sessionsKept.other":
     "使用此工作树的 {count} 个会话将被保留。请选择分支或工作树以继续这些会话。",
-  "scm.deleteWorktreeDialog.discardedChanges":
-    "此处所有未提交和未跟踪的更改都将被丢弃。",
-  "scm.deleteWorktreeDialog.uncheckedChanges":
-    "无法检查更改。此处任何未提交的内容都将被丢弃。",
-  "scm.deleteWorktreeDialog.branchKept":
-    "<strong>{branch}</strong> 分支及其提交将被保留。",
+  "scm.deleteWorktreeDialog.discardedChanges": "此处所有未提交和未跟踪的更改都将被丢弃。",
+  "scm.deleteWorktreeDialog.uncheckedChanges": "无法检查更改。此处任何未提交的内容都将被丢弃。",
+  "scm.deleteWorktreeDialog.branchKept": "<strong>{branch}</strong> 分支及其提交将被保留。",
   "scm.deleteWorktreeDialog.branchKeptPlain": "分支将被保留。",
-  "scm.deleteWorktreeDialog.unpushedCommits.one":
-    "{count} 个提交尚未推送到远程，将保留在分支上。",
+  "scm.deleteWorktreeDialog.unpushedCommits.one": "{count} 个提交尚未推送到远程，将保留在分支上。",
   "scm.deleteWorktreeDialog.unpushedCommits.other":
     "{count} 个提交尚未推送到远程，将保留在分支上。",
   "scm.deleteWorktreeDialog.alsoDeleteSessions": "同时删除相关的会话",
@@ -213,8 +200,7 @@ export const sourceControlZh: Record<keyof typeof sourceControl, string> = {
   "scm.worktreePicker.workingCopies": "工作副本",
   "scm.worktreePicker.searchWorkingCopies": "搜索工作副本",
   "scm.worktreePicker.searchPlaceholder": "搜索工作副本…",
-  "scm.worktreePicker.worktreeDeletedNote":
-    "此会话的工作树已被删除。请选择一个工作副本以继续。",
+  "scm.worktreePicker.worktreeDeletedNote": "此会话的工作树已被删除。请选择一个工作副本以继续。",
   "scm.worktreePicker.opensNewSessionNote": "选择其他工作副本会打开新会话。",
   "scm.worktreePicker.loadingWorkingCopies": "正在加载工作副本…",
   "scm.worktreePicker.detachedHead": "分离 HEAD {head}",
@@ -240,8 +226,7 @@ export const sourceControlZh: Record<keyof typeof sourceControl, string> = {
   "scm.unifiedDiffView.nextHunkHint": "下一个修改块 (Alt+↓)",
   "scm.unifiedDiffView.expandAll": "展开所有文件",
   "scm.unifiedDiffView.collapseAll": "折叠所有文件",
-  "scm.unifiedDiffView.truncated":
-    "差异内容过大，无法完整显示。部分补丁不可用。",
+  "scm.unifiedDiffView.truncated": "差异内容过大，无法完整显示。部分补丁不可用。",
   "scm.unifiedDiffView.unifiedDiff": "统一差异",
   "scm.unifiedDiffView.scrollHorizontally": "水平滚动差异",
   "scm.unifiedDiffView.oldColumn": "旧",

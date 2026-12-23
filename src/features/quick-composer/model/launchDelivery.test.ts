@@ -32,10 +32,7 @@ function setup() {
 it("serializes mount/focus/event triggers and acknowledges each accepted launch", async () => {
   const { receive, options, queue } = setup();
   await Promise.all([receive(), receive(), receive()]);
-  expect(options.accept.mock.calls.map((call) => call[1])).toEqual([
-    "first",
-    "second",
-  ]);
+  expect(options.accept.mock.calls.map((call) => call[1])).toEqual(["first", "second"]);
   expect(queue).toHaveLength(0);
 });
 it("retries a failed acceptance without another event", async () => {
@@ -45,11 +42,7 @@ it("retries a failed acceptance without another event", async () => {
   expect(options.ack).not.toHaveBeenCalled();
   expect(queue).toHaveLength(2);
   await vi.advanceTimersByTimeAsync(250);
-  expect(options.accept.mock.calls.map((call) => call[1])).toEqual([
-    "first",
-    "first",
-    "second",
-  ]);
+  expect(options.accept.mock.calls.map((call) => call[1])).toEqual(["first", "first", "second"]);
   expect(queue).toHaveLength(0);
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -72,19 +65,16 @@ it.each([
   { id: 123, request },
   { id: "", request },
   "invalid envelope",
-])(
-  "does not automatically retry or acknowledge invalid payloads: %j",
-  async (value) => {
-    const { receive, options } = setup();
-    options.take.mockResolvedValue(value);
-    await expect(receive()).rejects.toThrow("Invalid queued session");
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(options.take).toHaveBeenCalledTimes(1);
-    expect(options.accept).not.toHaveBeenCalled();
-    expect(options.ack).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
-  },
-);
+])("does not automatically retry or acknowledge invalid payloads: %j", async (value) => {
+  const { receive, options } = setup();
+  options.take.mockResolvedValue(value);
+  await expect(receive()).rejects.toThrow("Invalid queued session");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(options.take).toHaveBeenCalledTimes(1);
+  expect(options.accept).not.toHaveBeenCalled();
+  expect(options.ack).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
 it("stops automatic retries if a subsequent take returns an invalid payload", async () => {
   const { receive, options } = setup();
   options.take

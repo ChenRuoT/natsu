@@ -6,16 +6,9 @@ import {
   type MonoSpawnedSession,
   type Session,
 } from "../../features/sessions/model/session";
-import {
-  findMono,
-  listMonos,
-  monoLook,
-} from "../../features/monos/model/mono";
+import { findMono, listMonos, monoLook } from "../../features/monos/model/mono";
 import { loadMonoFiles } from "../../features/monos/model/monoFiles";
-import {
-  artifactCards,
-  type ArtifactCard,
-} from "../../features/artifacts/artifacts";
+import { artifactCards, type ArtifactCard } from "../../features/artifacts/artifacts";
 import {
   afterRun,
   claimHabit,
@@ -65,12 +58,7 @@ export type MonoHabitHost = {
     launches?: MonoSpawnedSession[],
   ): void;
   /** Puts an approval the run is waiting on to the user, in the Mono's chat. */
-  askApproval(
-    monoSessionId: string,
-    habit: Habit,
-    runId: string,
-    block: Block,
-  ): void;
+  askApproval(monoSessionId: string, habit: Habit, runId: string, block: Block): void;
   /** Withdraws the run's unanswered approvals from the chat once it ends. */
   endApprovals(runId: string): void;
 };
@@ -83,8 +71,7 @@ function finalReply(session: Session | undefined): string {
   for (let i = session.blocks.length - 1; i >= 0; i--) {
     const block = session.blocks[i];
     if (block.role === "user") break;
-    if (block.role === "assistant" && !block.tool && block.text.trim())
-      return block.text;
+    if (block.role === "assistant" && !block.tool && block.text.trim()) return block.text;
   }
   return "";
 }
@@ -120,8 +107,7 @@ async function watchRun(
       host
         .sessions()
         .find((session) => session.id === runId)
-        ?.blocks.filter((block) => block.approval && !block.approval.decided) ??
-      [];
+        ?.blocks.filter((block) => block.approval && !block.approval.decided) ?? [];
     for (const block of pending)
       if (!isRelayed(runId, block.approval!.requestId))
         host.askApproval(monoId, habit, runId, block);
@@ -159,11 +145,7 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
     // A check asked for mid-run happens as soon as that run ends.
     let checkAgain = false;
 
-    const runHabit = async (
-      monoId: string,
-      monoSessionId: string,
-      habitId: string,
-    ) => {
+    const runHabit = async (monoId: string, monoSessionId: string, habitId: string) => {
       const host = hostRef.current;
       const mono = await host.open(monoSessionId);
       if (!mono || stopped || !findMono(monoId)) return;
@@ -179,13 +161,7 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
       const run: Session = {
         // Nobody is watching a habit's run, so it cannot stop to ask before
         // each step. Anything the harness still asks goes to the user below.
-        ...newSession(
-          mono.harness,
-          mono.cwd,
-          mono.model,
-          "full-access",
-          mono.modelSettings,
-        ),
+        ...newSession(mono.harness, mono.cwd, mono.model, "full-access", mono.modelSettings),
         title: `${look.name} · ${habit.name}`,
         ephemeral: true,
       };
@@ -196,9 +172,7 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
       try {
         // /operator gives the run the same app access the Mono has.
         const prompt = `/operator ${habitRunPrompt(look, files, habit, now)}`;
-        outcome = await watchRun(host, mono.id, habit, run.id, () =>
-          host.run(run.id, prompt),
-        );
+        outcome = await watchRun(host, mono.id, habit, run.id, () => host.run(run.id, prompt));
       } catch (error) {
         outcome = {
           status: "failed",
@@ -206,20 +180,15 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
           error: error instanceof Error ? error.message : String(error),
         };
       }
-      const reply =
-        finalReply(host.sessions().find((s) => s.id === run.id)) ||
-        outcome.text;
-      const artifacts = artifactCards(
-        host.sessions().find((s) => s.id === run.id)?.blocks ?? [],
-      );
+      const reply = finalReply(host.sessions().find((s) => s.id === run.id)) || outcome.text;
+      const artifacts = artifactCards(host.sessions().find((s) => s.id === run.id)?.blocks ?? []);
       const launches = habitRunLaunches(run.id);
       host.endApprovals(run.id);
       await host.remove(run.id).catch(() => undefined);
       clearHabitRun(run.id);
       setHabitRunning(habit.id);
 
-      const report =
-        outcome.status === "completed" ? habitReport(reply) : undefined;
+      const report = outcome.status === "completed" ? habitReport(reply) : undefined;
       // Sessions it started are listed only through the Mono's chat, so a
       // run that started one posts even when it has nothing else to say.
       if (report || launches.length)
@@ -227,9 +196,7 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
           monoSessionId,
           habit,
           report ??
-            (launches.length === 1
-              ? "Started a session."
-              : `Started ${launches.length} sessions.`),
+            (launches.length === 1 ? "Started a session." : `Started ${launches.length} sessions.`),
           look.name,
           artifacts,
           launches,
@@ -238,12 +205,7 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
         habits: habits.map((entry) =>
           entry.id === habit.id
             ? afterRun(entry, Date.now(), {
-                kind:
-                  outcome.status !== "completed"
-                    ? "failed"
-                    : report
-                      ? "posted"
-                      : "quiet",
+                kind: outcome.status !== "completed" ? "failed" : report ? "posted" : "quiet",
                 ...(outcome.status !== "completed"
                   ? { error: outcome.error ?? "The run did not finish." }
                   : {}),
@@ -275,9 +237,7 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
           if (!run.length && !skipped.length) continue;
           if (skipped.length) {
             await updateHabits(id, (habits) => {
-              const stale = new Set(
-                dueHabits(habits, Date.now()).skipped.map((habit) => habit.id),
-              );
+              const stale = new Set(dueHabits(habits, Date.now()).skipped.map((habit) => habit.id));
               return {
                 habits: habits.map((habit) =>
                   stale.has(habit.id) ? afterRun(habit, Date.now()) : habit,
@@ -308,8 +268,7 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
       stopped = true;
       window.clearInterval(timer);
       stopChecks();
-      if ((window as OwnedWindow)[OWNER] === owner)
-        delete (window as OwnedWindow)[OWNER];
+      if ((window as OwnedWindow)[OWNER] === owner) delete (window as OwnedWindow)[OWNER];
     };
   }, [enabled]);
 }

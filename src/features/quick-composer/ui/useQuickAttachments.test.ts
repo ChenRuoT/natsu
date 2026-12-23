@@ -19,9 +19,7 @@ let api: ReturnType<typeof useQuickAttachments>;
 let root: Root;
 let container: HTMLDivElement;
 let supported = true;
-let nativeEvent: (event: {
-  payload: { type: string; paths?: string[] };
-}) => void;
+let nativeEvent: (event: { payload: { type: string; paths?: string[] } }) => void;
 const onError = vi.fn();
 /** What a file manager would have put on the native clipboard. */
 let clipboardPaths: string[];
@@ -286,10 +284,7 @@ it("accepts a native drop and suppresses its duplicate DOM drop", async () => {
     } as never);
   });
   expect(api.files).toHaveLength(1);
-  expect(invoke).not.toHaveBeenCalledWith(
-    "write_attachment",
-    expect.anything(),
-  );
+  expect(invoke).not.toHaveBeenCalledWith("write_attachment", expect.anything());
 });
 
 it("attaches a screenshot and preserves the draft on cancellation or failure", async () => {

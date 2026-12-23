@@ -31,8 +31,7 @@ afterEach(() => {
 });
 
 it("shows all four modes and applies the selected permissions", () => {
-  const options =
-    container.querySelectorAll<HTMLButtonElement>('[role="option"]');
+  const options = container.querySelectorAll<HTMLButtonElement>('[role="option"]');
   expect(options).toHaveLength(4);
   expect(options[0].getAttribute("aria-selected")).toBe("true");
   act(() => options[3].click());
@@ -43,16 +42,8 @@ it("shows all four modes and applies the selected permissions", () => {
 it("selects permissions with arrow keys and Enter", () => {
   const menu = container.querySelector('[role="listbox"]')!;
   expect(document.activeElement).toBe(menu);
-  act(() =>
-    menu.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
-    ),
-  );
-  act(() =>
-    menu.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-    ),
-  );
+  act(() => menu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+  act(() => menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   expect(onChange).toHaveBeenCalledWith("auto-accept-edits");
   expect(onClose).toHaveBeenCalledOnce();
 });
@@ -61,9 +52,7 @@ it("dismisses on Escape without changing permissions", () => {
   act(() =>
     container
       .querySelector('[role="listbox"]')!
-      .dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      ),
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
   );
   expect(onChange).not.toHaveBeenCalled();
   expect(onClose).toHaveBeenCalledOnce();

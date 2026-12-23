@@ -13,12 +13,16 @@ let stop: (() => void) | undefined;
 function paint() {
   const callbacks = [...frames.values()];
   frames.clear();
-  callbacks.forEach((callback) => callback(0));
+  callbacks.forEach((callback) => {
+    callback(0);
+  });
 }
 async function runIdle() {
   const callbacks = [...idle.values()];
   idle.clear();
-  callbacks.forEach((callback) => callback());
+  callbacks.forEach((callback) => {
+    callback();
+  });
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();

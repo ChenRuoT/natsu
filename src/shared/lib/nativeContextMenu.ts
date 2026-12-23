@@ -41,10 +41,7 @@ export type ContextMenuEventLike = Pick<
   "target" | "defaultPrevented" | "clientX" | "clientY" | "shiftKey"
 >;
 
-export type ContextMenuSelection = Pick<
-  Selection,
-  "isCollapsed" | "rangeCount" | "getRangeAt"
->;
+export type ContextMenuSelection = Pick<Selection, "isCollapsed" | "rangeCount" | "getRangeAt">;
 
 function targetElement(target: EventTarget | null): Element | null {
   const node = target as Node | null;
@@ -63,22 +60,13 @@ function hasNativeMenu(element: Element): boolean {
  * (on macOS it first selects the word under the pointer), so this follows the
  * same hit test instead of asking whether anything is selected at all.
  */
-function isOnSelection(
-  selection: ContextMenuSelection | null,
-  x: number,
-  y: number,
-): boolean {
+function isOnSelection(selection: ContextMenuSelection | null, x: number, y: number): boolean {
   if (!selection || selection.isCollapsed) return false;
   for (let i = 0; i < selection.rangeCount; i++) {
     const rects = selection.getRangeAt(i).getClientRects();
     for (let j = 0; j < rects.length; j++) {
       const rect = rects[j];
-      if (
-        x >= rect.left &&
-        x <= rect.right &&
-        y >= rect.top &&
-        y <= rect.bottom
-      ) {
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
         return true;
       }
     }

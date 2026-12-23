@@ -44,15 +44,9 @@ const markdown =
 let container: HTMLDivElement;
 let root: Root;
 
-function button(
-  label: string,
-  scope: ParentNode = document,
-): HTMLButtonElement {
-  const found = Array.from(
-    scope.querySelectorAll<HTMLButtonElement>("button"),
-  ).find(
-    (item) =>
-      item.getAttribute("aria-label") === label || item.textContent === label,
+function button(label: string, scope: ParentNode = document): HTMLButtonElement {
+  const found = Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(
+    (item) => item.getAttribute("aria-label") === label || item.textContent === label,
   );
   expect(found, `Button: ${label}`).toBeDefined();
   return found!;
@@ -68,9 +62,7 @@ async function click(label: string) {
 }
 
 async function render() {
-  await act(async () =>
-    root.render(createElement(SkillsPage, { cwd: "D:/repo" })),
-  );
+  await act(async () => root.render(createElement(SkillsPage, { cwd: "D:/repo" })));
 }
 
 function deferred<T>() {
@@ -118,9 +110,7 @@ describe("Settings skill preview", () => {
               id: "skill-preview",
               // Observe committed DOM before passive effects clear stale state.
               onRender: () => {
-                const panel = container.querySelector(
-                  '[aria-label="Skill preview"]',
-                );
+                const panel = container.querySelector('[aria-label="Skill preview"]');
                 if (panel?.querySelector("h2")?.textContent === "Other guide") {
                   frames.push(panel.textContent ?? "");
                 }
@@ -133,18 +123,14 @@ describe("Settings skill preview", () => {
       if (previousState === "document") {
         vi.mocked(invoke).mockResolvedValueOnce("# Previous document");
       } else {
-        vi.mocked(invoke).mockRejectedValueOnce(
-          new Error("Previous read failed"),
-        );
+        vi.mocked(invoke).mockRejectedValueOnce(new Error("Previous read failed"));
       }
       await click("Project guide");
       const previousText =
-        previousState === "document"
-          ? "Previous document"
-          : "Previous read failed";
-      expect(
-        container.querySelector('[aria-label="Skill preview"]')?.textContent,
-      ).toContain(previousText);
+        previousState === "document" ? "Previous document" : "Previous read failed";
+      expect(container.querySelector('[aria-label="Skill preview"]')?.textContent).toContain(
+        previousText,
+      );
       vi.mocked(invoke).mockImplementationOnce(() => pending.promise);
       await click("Other guide");
       expect(frames.length).toBeGreaterThan(0);
@@ -153,9 +139,9 @@ describe("Settings skill preview", () => {
         expect(frame).toContain("Loading skill");
       }
       await act(async () => pending.resolve("# Selected document"));
-      expect(
-        container.querySelector('[aria-label="Skill preview"] h1')?.textContent,
-      ).toBe("Selected document");
+      expect(container.querySelector('[aria-label="Skill preview"] h1')?.textContent).toBe(
+        "Selected document",
+      );
     },
   );
 
@@ -181,9 +167,7 @@ describe("Settings skill preview", () => {
     vi.mocked(invoke).mockResolvedValueOnce([skills[2]]);
     await click("Refresh skills");
     await click("Close skill preview");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe(
-      "Filter skills",
-    );
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Filter skills");
   });
 
   it.each([
@@ -210,22 +194,16 @@ describe("Settings skill preview", () => {
         ),
       );
       if (preview) await click("Project guide");
-      const previewPanel = container.querySelector(
-        '[aria-label="Skill preview"]',
-      );
+      const previewPanel = container.querySelector('[aria-label="Skill preview"]');
       await click("Add skill");
-      expect(document.activeElement?.getAttribute("aria-label")).toBe(
-        "Skill name",
-      );
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Skill name");
       if (control !== "Skill name") {
-        const input = container.querySelector<HTMLInputElement>(
-          '[aria-label="Skill name"]',
-        )!;
+        const input = container.querySelector<HTMLInputElement>('[aria-label="Skill name"]')!;
         act(() => {
-          Object.getOwnPropertyDescriptor(
-            HTMLInputElement.prototype,
-            "value",
-          )!.set!.call(input, "escape-test");
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+            input,
+            "pressEscape-test",
+          );
           input.dispatchEvent(new Event("input", { bubbles: true }));
         });
         const target = Array.from(
@@ -236,7 +214,7 @@ describe("Settings skill preview", () => {
         act(() => target!.focus());
         expect(document.activeElement).toBe(target);
       }
-      const escape = () =>
+      const pressEscape = () =>
         act(() =>
           document.activeElement!.dispatchEvent(
             new KeyboardEvent("keydown", {
@@ -246,22 +224,18 @@ describe("Settings skill preview", () => {
             }),
           ),
         );
-      escape();
+      pressEscape();
       expect(container.querySelector("form")).toBeNull();
-      expect(container.querySelector('[aria-label="Skill preview"]')).toBe(
-        previewPanel,
-      );
+      expect(container.querySelector('[aria-label="Skill preview"]')).toBe(previewPanel);
       expect(document.activeElement === button("Add skill")).toBe(true);
       expect(closeSettings).not.toHaveBeenCalled();
       if (preview) {
-        escape();
-        expect(
-          container.querySelector('[aria-label="Skill preview"]'),
-        ).toBeNull();
+        pressEscape();
+        expect(container.querySelector('[aria-label="Skill preview"]')).toBeNull();
         expect(document.activeElement === button("Project guide")).toBe(true);
         expect(closeSettings).not.toHaveBeenCalled();
       }
-      escape();
+      pressEscape();
       expect(closeSettings).toHaveBeenCalledOnce();
     },
   );
@@ -275,22 +249,19 @@ describe("Settings skill preview", () => {
     const panel = container.querySelector('[aria-label="Skill preview"]')!;
     const metadata = panel.querySelector("details");
     expect(metadata).not.toBeNull();
-    expect(metadata?.querySelector("summary")?.textContent).toBe(
-      "Skill metadata",
-    );
+    expect(metadata?.querySelector("summary")?.textContent).toBe("Skill metadata");
     expect(metadata?.textContent).toContain("allowed-tools:\n  - Read");
     expect(
-      Array.from(
-        panel.querySelectorAll("h1, h2, h3"),
-        (heading) => heading.textContent,
-      ),
+      Array.from(panel.querySelectorAll("h1, h2, h3"), (heading) => heading.textContent),
     ).toEqual(["Project guide", "Instructions"]);
-    expect(
-      Array.from(panel.querySelectorAll("th"), (cell) => cell.textContent),
-    ).toEqual(["Check", "Result"]);
-    expect(
-      Array.from(panel.querySelectorAll("td"), (cell) => cell.textContent),
-    ).toEqual(["Tests", "Passed"]);
+    expect(Array.from(panel.querySelectorAll("th"), (cell) => cell.textContent)).toEqual([
+      "Check",
+      "Result",
+    ]);
+    expect(Array.from(panel.querySelectorAll("td"), (cell) => cell.textContent)).toEqual([
+      "Tests",
+      "Passed",
+    ]);
     await click("Source");
     expect(panel.querySelector("pre")?.textContent).toBe(source);
     await click("Preview");
@@ -365,9 +336,7 @@ describe("Settings skill preview", () => {
     await render();
     await click("Project guide");
     const close = button("Close skill preview");
-    const preview = document.querySelector<HTMLElement>(
-      '[aria-label="Markdown preview"]',
-    );
+    const preview = document.querySelector<HTMLElement>('[aria-label="Markdown preview"]');
     expect(preview?.tabIndex).toBe(0);
     const tab = new KeyboardEvent("keydown", {
       key: "Tab",
@@ -380,10 +349,7 @@ describe("Settings skill preview", () => {
     await click("Other guide");
     expect(document.activeElement).toBe(button("Other guide"));
     await click("Source");
-    expect(
-      document.querySelector<HTMLElement>('[aria-label="Markdown source"]')
-        ?.tabIndex,
-    ).toBe(0);
+    expect(document.querySelector<HTMLElement>('[aria-label="Markdown source"]')?.tabIndex).toBe(0);
     await click("Preview");
   });
 
@@ -391,14 +357,12 @@ describe("Settings skill preview", () => {
     "closes with %s, restores opener focus and preserves the filter",
     async (action) => {
       await render();
-      const filter = container.querySelector<HTMLInputElement>(
-        '[aria-label="Filter skills"]',
-      )!;
+      const filter = container.querySelector<HTMLInputElement>('[aria-label="Filter skills"]')!;
       act(() => {
-        Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          "value",
-        )!.set!.call(filter, "project");
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          filter,
+          "project",
+        );
         filter.dispatchEvent(new Event("input", { bubbles: true }));
       });
       const opener = await click("Project guide");
@@ -427,22 +391,16 @@ describe("Settings skill preview", () => {
       await render();
       vi.mocked(invoke).mockRejectedValueOnce(error);
       await click("Project guide");
-      const alert = document.querySelector(
-        '[aria-label="Skill preview"] [role="alert"]',
-      );
+      const alert = document.querySelector('[aria-label="Skill preview"] [role="alert"]');
       expect(alert?.textContent).toContain("Could not read SKILL.md");
-      expect(alert?.textContent).toContain(
-        error instanceof Error ? error.message : error,
-      );
+      expect(alert?.textContent).toContain(error instanceof Error ? error.message : error);
       expect(document.querySelector('[role="status"]')).toBeNull();
       await click("Close skill preview");
       await click("Other guide");
-      expect(
-        document.querySelector('[aria-label="Skill preview"] [role="alert"]'),
-      ).toBeNull();
-      expect(
-        document.querySelector('[aria-label="Skill preview"] h1')?.textContent,
-      ).toBe("Full instructions");
+      expect(document.querySelector('[aria-label="Skill preview"] [role="alert"]')).toBeNull();
+      expect(document.querySelector('[aria-label="Skill preview"] h1')?.textContent).toBe(
+        "Full instructions",
+      );
     },
   );
 
@@ -454,28 +412,24 @@ describe("Settings skill preview", () => {
       await render();
       vi.mocked(invoke).mockImplementationOnce(() => previous.promise);
       await click("Project guide");
-      expect(document.querySelector('[role="status"]')?.textContent).toContain(
-        "Loading skill",
-      );
+      expect(document.querySelector('[role="status"]')?.textContent).toContain("Loading skill");
       vi.mocked(invoke).mockImplementationOnce(() => current.promise);
       await click("Other guide");
       await act(async () => current.resolve("# Current instructions"));
-      expect(
-        document.querySelector('[aria-label="Skill preview"] h1')?.textContent,
-      ).toBe("Current instructions");
+      expect(document.querySelector('[aria-label="Skill preview"] h1')?.textContent).toBe(
+        "Current instructions",
+      );
       await act(async () => {
         if (outcome === "resolves") previous.resolve("# Old instructions");
         else previous.reject(new Error("Old read failed"));
       });
-      expect(
-        document.querySelector('[aria-label="Skill preview"] h1')?.textContent,
-      ).toBe("Current instructions");
-      expect(
-        document.querySelector('[aria-label="Skill preview"]')?.textContent,
-      ).not.toContain("Old instructions");
-      expect(
-        document.querySelector('[aria-label="Skill preview"] [role="alert"]'),
-      ).toBeNull();
+      expect(document.querySelector('[aria-label="Skill preview"] h1')?.textContent).toBe(
+        "Current instructions",
+      );
+      expect(document.querySelector('[aria-label="Skill preview"]')?.textContent).not.toContain(
+        "Old instructions",
+      );
+      expect(document.querySelector('[aria-label="Skill preview"] [role="alert"]')).toBeNull();
     },
   );
 
@@ -483,9 +437,9 @@ describe("Settings skill preview", () => {
     await render();
     for (const skill of [skills[0], skills[2]]) {
       await click(`Preview skill ${skill.name}`);
-      expect(
-        document.querySelector('[aria-label="Skill preview"]')?.textContent,
-      ).toContain(skill.path);
+      expect(document.querySelector('[aria-label="Skill preview"]')?.textContent).toContain(
+        skill.path,
+      );
       expect(invoke).toHaveBeenCalledWith("read_text_file", {
         path: skill.path,
       });
@@ -513,9 +467,7 @@ describe("Settings skill preview", () => {
     expect(loadDisabledSkillPaths()).toEqual([skills[1].path]);
     expect(
       container
-        .querySelector(
-          '[aria-label="Include Personal guide in Natsu catalog"]',
-        )
+        .querySelector('[aria-label="Include Personal guide in Natsu catalog"]')
         ?.getAttribute("aria-checked"),
     ).toBe("false");
     expect(button("Copy path of Personal guide")).toBeDefined();

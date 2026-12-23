@@ -48,17 +48,29 @@ describe("parseDevinUsage", () => {
 });
 
 describe("parseAntigravityUsage", () => {
-  const bucket = (id: string, window: string | null, remainingFraction: number, resetTime: string | null = null) => ({
-    id, name: `${id} quota`, window, remainingFraction, resetTime,
+  const bucket = (
+    id: string,
+    window: string | null,
+    remainingFraction: number,
+    resetTime: string | null = null,
+  ) => ({
+    id,
+    name: `${id} quota`,
+    window,
+    remainingFraction,
+    resetTime,
   });
 
   it("keeps every group and summarises the tightest window per kind", () => {
     const limits = parseAntigravityUsage({
       groups: [
-        { name: "Gemini", buckets: [
-          bucket("a", "five_hour", 0, "2026-12-02T13:00:00Z"),
-          bucket("b", "weekly", 0.8),
-        ] },
+        {
+          name: "Gemini",
+          buckets: [
+            bucket("a", "five_hour", 0, "2026-12-02T13:00:00Z"),
+            bucket("b", "weekly", 0.8),
+          ],
+        },
         { name: "Other", buckets: [bucket("c", "weekly", 0.25), bucket("d", "5h", 0.5)] },
       ],
     });
@@ -113,9 +125,7 @@ describe("formatResetDuration", () => {
 
 describe("formatResetCountdown", () => {
   it("prefixes remaining time", () => {
-    expect(formatResetCountdown(2 * 3_600_000 + 33 * 60_000)).toBe(
-      "Resets in 2h 33m",
-    );
+    expect(formatResetCountdown(2 * 3_600_000 + 33 * 60_000)).toBe("Resets in 2h 33m");
     expect(formatResetCountdown(0)).toBe("Resets now");
   });
 });
@@ -138,10 +148,7 @@ describe("formatRateLimitWindowChipLabel", () => {
 
   it("falls back to the window size when no reset timestamp exists", () => {
     expect(
-      formatRateLimitWindowChipLabel(
-        { usedPercent: 42, windowMinutes: 300, resetsAt: null },
-        now,
-      ),
+      formatRateLimitWindowChipLabel({ usedPercent: 42, windowMinutes: 300, resetsAt: null }, now),
     ).toBe("5h");
     expect(
       formatRateLimitWindowChipLabel(
@@ -213,9 +220,7 @@ describe("parseClaudeOAuthUsage", () => {
     });
     expect(limits.weekly?.usedPercent).toBe(41);
     expect(limits.weekly?.windowMinutes).toBe(10_080);
-    expect(limits.weekly?.resetsAt).toBe(
-      Date.parse("2026-09-01T00:00:00.000Z"),
-    );
+    expect(limits.weekly?.resetsAt).toBe(Date.parse("2026-09-01T00:00:00.000Z"));
   });
 
   it("returns an error for garbage", () => {
@@ -227,9 +232,7 @@ describe("parseClaudeOAuthUsage", () => {
 
 describe("mapUsageWindow", () => {
   it("accepts camelCase Codex-shaped windows", () => {
-    expect(
-      mapUsageWindow({ usedPercent: 12, resetsAt: 1_738_425_600 }, 300),
-    ).toEqual({
+    expect(mapUsageWindow({ usedPercent: 12, resetsAt: 1_738_425_600 }, 300)).toEqual({
       usedPercent: 12,
       windowMinutes: 300,
       resetsAt: 1_738_425_600_000,
@@ -364,9 +367,7 @@ describe("parseOpencodeGoUsage", () => {
     expect(limits.weekly?.windowMinutes).toBe(10_080);
     expect(limits.monthly?.usedPercent).toBe(12);
     expect(limits.monthly?.windowMinutes).toBe(43_200);
-    expect(limits.session?.resetsAt).toBe(
-      Date.parse("2026-09-16T16:27:38.287Z"),
-    );
+    expect(limits.session?.resetsAt).toBe(Date.parse("2026-09-16T16:27:38.287Z"));
   });
 
   it("drops non-ok windows instead of claiming usage", () => {
@@ -418,16 +419,9 @@ describe("rateLimitWindowTooltip", () => {
     [100, "0%"],
     [-10, "100%"],
     [110, "0%"],
-  ])(
-    "clamps %s used before showing remaining usage",
-    (usedPercent, remaining) => {
-      expect(
-        rateLimitWindowTooltip(
-          { usedPercent, windowMinutes: 10_080, resetsAt: null },
-          0,
-          true,
-        ),
-      ).toBe(`${remaining} remaining · wk window`);
-    },
-  );
+  ])("clamps %s used before showing remaining usage", (usedPercent, remaining) => {
+    expect(
+      rateLimitWindowTooltip({ usedPercent, windowMinutes: 10_080, resetsAt: null }, 0, true),
+    ).toBe(`${remaining} remaining · wk window`);
+  });
 });

@@ -98,9 +98,7 @@ describe("LinkedWorkItemPanel tab persistence", () => {
 
     await act(async () => render(false));
     expect(container.querySelector("aside")?.classList).toContain("hidden");
-    expect(container.querySelector("aside")?.getAttribute("aria-hidden")).toBe(
-      "true",
-    );
+    expect(container.querySelector("aside")?.getAttribute("aria-hidden")).toBe("true");
 
     await act(async () => render(true));
     await act(async () => {});

@@ -167,11 +167,7 @@ describe("pane enter animation", () => {
     expect(enterFrom("a")).toBeUndefined();
     expect(enterFrom("b")).toBe("right");
 
-    render(split("right", leaf("a"), split("down", leaf("b"), leaf("c"))), [
-      "a",
-      "b",
-      "c",
-    ]);
+    render(split("right", leaf("a"), split("down", leaf("b"), leaf("c"))), ["a", "b", "c"]);
     expect(enterFrom("c")).toBe("bottom");
   });
 
@@ -182,10 +178,7 @@ describe("pane enter animation", () => {
     expect(enterFrom("b")).toBe("left");
     // The new pane grows from the left edge and pushes its neighbour over.
     const boxes = animations.filter((entry) => entry.target.dataset.paneId);
-    expect(boxes.map((entry) => entry.target.dataset.paneId)).toEqual([
-      "b",
-      "a",
-    ]);
+    expect(boxes.map((entry) => entry.target.dataset.paneId)).toEqual(["b", "a"]);
     expect(boxes[0].keyframes[0]).toMatchObject({ width: "0%" });
 
     act(() => animations[0].finish());

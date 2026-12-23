@@ -56,11 +56,7 @@ export function TranscriptSelectionMenu({
             onSelect={() => onAddToChat(selection.text)}
             onDismiss={onDismiss}
           >
-            <MessageSquarePlus
-              aria-hidden="true"
-              className="size-3.5"
-              strokeWidth={1.75}
-            />
+            <MessageSquarePlus aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
           </SelectionAction>
         ) : null}
         {onAddToNotes ? (
@@ -69,11 +65,7 @@ export function TranscriptSelectionMenu({
             onSelect={() => onAddToNotes(selection.text)}
             onDismiss={onDismiss}
           >
-            <FilePlusCorner
-              aria-hidden="true"
-              className="size-3.5"
-              strokeWidth={1.75}
-            />
+            <FilePlusCorner aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
           </SelectionAction>
         ) : null}
       </div>
@@ -121,10 +113,7 @@ function SelectionAction({
         {label}
       </button>
       {error && (
-        <span
-          role="alert"
-          className="max-w-xs px-2.5 py-1 text-xs text-content/70"
-        >
+        <span role="alert" className="max-w-xs px-2.5 py-1 text-xs text-content/70">
           {t("sessions.transcriptSelectionMenu.saveFailed", { error })}
         </span>
       )}

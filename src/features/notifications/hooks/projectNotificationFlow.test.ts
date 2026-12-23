@@ -4,10 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { inboxItemKey, type InboxItem } from "../../inbox/model/githubTasks";
-import {
-  isInboxEntryUnseen,
-  markInboxItemSeen,
-} from "../../inbox/model/inboxSeen";
+import { isInboxEntryUnseen, markInboxItemSeen } from "../../inbox/model/inboxSeen";
 import {
   loadNotificationPreferences,
   updateNotificationPreferences,
@@ -17,10 +14,7 @@ import {
   rememberNotificationProjects,
 } from "../model/notificationProjects";
 import { ProjectNotificationSettings } from "../ui/ProjectNotificationSettings";
-import {
-  useInboxActivity,
-  type InboxActivity,
-} from "../../inbox/hooks/useInboxUnseen";
+import { useInboxActivity, type InboxActivity } from "../../inbox/hooks/useInboxUnseen";
 
 // Only provider I/O and the audio device are replaced. Notification policy,
 // polling, persisted preferences, unread tracking, and Settings are real.
@@ -61,22 +55,17 @@ function entry(index: number) {
 }
 async function pollUpdated(...indices: number[]) {
   const updatedAt = new Date(Date.now() + 1000).toISOString();
-  items = items.map((item, index) =>
-    indices.includes(index) ? { ...item, updatedAt } : item,
-  );
+  items = items.map((item, index) => (indices.includes(index) ? { ...item, updatedAt } : item));
   await act(async () => vi.advanceTimersByTimeAsync(2 * 60_000));
 }
 function projectRow(name: string) {
   return container
-    .querySelector(
-      `button[aria-label="Notification categories for acme/${name}"]`,
-    )!
+    .querySelector(`button[aria-label="Notification categories for acme/${name}"]`)!
     .closest("fieldset")!;
 }
 function click(scope: ParentNode, label: string) {
   const button = [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
-    (item) =>
-      item.getAttribute("aria-label") === label || item.textContent === label,
+    (item) => item.getAttribute("aria-label") === label || item.textContent === label,
   );
   expect(button, label).toBeDefined();
   act(() => button!.click());
@@ -107,9 +96,7 @@ beforeEach(() => {
     projectPath: `/${name}`,
   }));
   rememberNotificationProjects(items.map(inboxNotificationProject));
-  listInboxItems
-    .mockReset()
-    .mockImplementation(async () => ({ items, errors: {} }));
+  listInboxItems.mockReset().mockImplementation(async () => ({ items, errors: {} }));
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -133,9 +120,7 @@ it("honors category choices before and after a project mute while another projec
   click(projectRow("one"), "Notification categories for acme/one");
   act(() =>
     projectRow("one")
-      .querySelector<HTMLInputElement>(
-        '[aria-label="Issues and Linear tasks for acme/one"]',
-      )!
+      .querySelector<HTMLInputElement>('[aria-label="Issues and Linear tasks for acme/one"]')!
       .click(),
   );
   await pollUpdated(2);
@@ -212,9 +197,7 @@ it("bulk mutes through Settings and resumes just one project without losing unre
   await mount();
   click(container, "Select projects");
   act(() =>
-    container
-      .querySelector<HTMLInputElement>('[aria-label="Select all projects"]')!
-      .click(),
+    container.querySelector<HTMLInputElement>('[aria-label="Select all projects"]')!.click(),
   );
   mute(container.querySelector('[aria-label="Mute selected projects"]')!);
   await pollUpdated(0, 1);

@@ -1,8 +1,4 @@
-import {
-  execFile,
-  spawn,
-  type ChildProcessWithoutNullStreams,
-} from "node:child_process";
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
@@ -13,10 +9,7 @@ import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { ChildBackend } from "../src/integrations/harness/core/child";
 import { devinAskEditsConfig } from "../src/integrations/harness/providers/devin/devinProtocol";
-import {
-  isRemoteProvider,
-  type RemoteProvider,
-} from "../src/features/connections/model/protocol";
+import { isRemoteProvider, type RemoteProvider } from "../src/features/connections/model/protocol";
 import { providerLaunch, requireAntigravityAcp, resolveProvider } from "./process";
 
 const exec = promisify(execFile);
@@ -41,8 +34,7 @@ const DEVIN_EXEC_ARGS: readonly (readonly string[])[] = [["auth", "status"]];
 
 function execArgsAllowed(provider: RemoteProvider, args: string[]): boolean {
   const matches = (allowed: readonly string[]) =>
-    allowed.length === args.length &&
-    allowed.every((arg, index) => arg === args[index]);
+    allowed.length === args.length && allowed.every((arg, index) => arg === args[index]);
   return (
     ALLOWED_EXEC_ARGS.some(matches) ||
     (provider === "opencode" && OPENCODE_EXEC_ARGS.some(matches)) ||
@@ -59,7 +51,11 @@ function execArgsAllowed(provider: RemoteProvider, args: string[]): boolean {
 /** The user config file Devin itself reads. */
 function devinUserConfigPath(): string {
   if (process.platform === "win32")
-    return join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "devin", "config.json");
+    return join(
+      process.env.APPDATA || join(homedir(), "AppData", "Roaming"),
+      "devin",
+      "config.json",
+    );
   return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "devin", "config.json");
 }
 
@@ -111,9 +107,7 @@ export class HostChildBackend implements ChildBackend {
   };
   private closing = false;
 
-  constructor(
-    private readonly binaries: Partial<Record<RemoteProvider, string>> = {},
-  ) {
+  constructor(private readonly binaries: Partial<Record<RemoteProvider, string>> = {}) {
     this.events.setMaxListeners(0);
   }
 
@@ -138,10 +132,7 @@ export class HostChildBackend implements ChildBackend {
     return path;
   }
 
-  async listen<T>(
-    event: string,
-    handler: (event: { payload: T }) => void,
-  ): Promise<() => void> {
+  async listen<T>(event: string, handler: (event: { payload: T }) => void): Promise<() => void> {
     this.events.on(event, handler);
     return () => {
       this.events.off(event, handler);
@@ -152,15 +143,11 @@ export class HostChildBackend implements ChildBackend {
     this.events.emit(event, { payload });
   }
 
-  async invoke<T>(
-    command: string,
-    args: Record<string, unknown> = {},
-  ): Promise<T> {
+  async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
     const id = String(args.sessionId ?? "");
     if (command.startsWith("harness_resolve_")) {
       const provider = command.slice("harness_resolve_".length);
-      if (!isRemoteProvider(provider))
-        throw new Error(`Unsupported provider: ${provider}`);
+      if (!isRemoteProvider(provider)) throw new Error(`Unsupported provider: ${provider}`);
       return {
         path: await this.resolve(provider),
         ...(provider === "antigravity" ? { args: ["acp"] } : {}),
@@ -170,8 +157,7 @@ export class HostChildBackend implements ChildBackend {
     switch (command) {
       case "harness_exec": {
         const provider = args.binaryProvider;
-        if (!isRemoteProvider(provider))
-          throw new Error("Unsupported headless catalog command");
+        if (!isRemoteProvider(provider)) throw new Error("Unsupported headless catalog command");
         const commandPath = await this.resolve(provider);
         if (
           args.command !== commandPath ||
@@ -213,9 +199,7 @@ export class HostChildBackend implements ChildBackend {
           body: args.body as string | undefined,
           redirect: "error",
           signal: AbortSignal.timeout(
-            typeof args.timeoutMs === "number"
-              ? Math.max(1, args.timeoutMs)
-              : 30_000,
+            typeof args.timeoutMs === "number" ? Math.max(1, args.timeoutMs) : 30_000,
           ),
         });
         return { status: response.status, body: await response.text() } as T;
@@ -242,16 +226,14 @@ export class HostChildBackend implements ChildBackend {
         if (!info.isFile() || info.size > 8 * 1024 * 1024)
           throw new Error("File is not a readable text file of at most 8 MiB");
         const bytes = await readFile(path);
-        if (bytes.includes(0))
-          throw new Error("Binary file is not readable as text");
+        if (bytes.includes(0)) throw new Error("Binary file is not readable as text");
         return new TextDecoder("utf-8", { fatal: true }).decode(bytes) as T;
       }
       case "harness_spawn":
         return (await this.start(id, args)) as T;
       case "harness_write": {
         const child = this.children.get(id);
-        if (!child || child.stdin.destroyed)
-          throw new Error("Provider process is not running");
+        if (!child || child.stdin.destroyed) throw new Error("Provider process is not running");
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(
             () => reject(new Error("Provider stdin write timed out")),
@@ -295,9 +277,7 @@ export class HostChildBackend implements ChildBackend {
         signal: controller.signal,
       });
       if (!response.ok || !response.body)
-        throw new Error(
-          `OpenCode event stream returned HTTP ${response.status}`,
-        );
+        throw new Error(`OpenCode event stream returned HTTP ${response.status}`);
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -309,8 +289,7 @@ export class HostChildBackend implements ChildBackend {
         buffer += decoder.decode(next.value, { stream: true });
         if (buffer.length > 8 * 1024 * 1024)
           throw new Error("OpenCode event stream frame is too large");
-        let index: number;
-        while ((index = buffer.indexOf("\n")) >= 0) {
+        for (let index = buffer.indexOf("\n"); index >= 0; index = buffer.indexOf("\n")) {
           const line = buffer.slice(0, index).replace(/\r$/, "");
           buffer = buffer.slice(index + 1);
           if (!line) {
@@ -339,25 +318,16 @@ export class HostChildBackend implements ChildBackend {
     }
   }
 
-  private async start(
-    id: string,
-    args: Record<string, unknown>,
-  ): Promise<number> {
+  private async start(id: string, args: Record<string, unknown>): Promise<number> {
     if (this.closing) throw new Error("Host is stopping");
     await this.kill(id);
     if (this.closing) throw new Error("Host is stopping");
     const account = args.account as { id?: string } | undefined;
     if (account?.id && account.id !== "default")
-      throw new Error(
-        "Named provider accounts are not supported by this host yet",
-      );
+      throw new Error("Named provider accounts are not supported by this host yet");
     let commandArgs = args.args as string[];
     if (args.devinAskEdits) {
-      if (
-        args.binaryProvider !== "devin" ||
-        commandArgs.length !== 1 ||
-        commandArgs[0] !== "acp"
-      )
+      if (args.binaryProvider !== "devin" || commandArgs.length !== 1 || commandArgs[0] !== "acp")
         throw new Error("Edit approvals are only supported for `devin acp`");
       // `--config` is a global option, so it precedes the subcommand.
       commandArgs = [...(await devinAskEditsArgs()), ...commandArgs];
@@ -405,8 +375,7 @@ export class HostChildBackend implements ChildBackend {
     child[stream].setEncoding("utf8");
     child[stream].on("data", (data: string) => {
       buffer += data;
-      let index: number;
-      while ((index = buffer.indexOf("\n")) >= 0) {
+      for (let index = buffer.indexOf("\n"); index >= 0; index = buffer.indexOf("\n")) {
         const line = buffer.slice(0, index).replace(/\r$/, "");
         buffer = buffer.slice(index + 1);
         if (line.length > 8 * 1024 * 1024) {
@@ -421,15 +390,11 @@ export class HostChildBackend implements ChildBackend {
       }
     });
     child[stream].on("end", () => {
-      if (buffer)
-        this.emit(`harness-${stream}`, { sessionId: id, line: buffer });
+      if (buffer) this.emit(`harness-${stream}`, { sessionId: id, line: buffer });
     });
   }
 
-  private signal(
-    child: ChildProcessWithoutNullStreams,
-    signal: NodeJS.Signals,
-  ): void {
+  private signal(child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals): void {
     try {
       if (process.platform === "win32") child.kill(signal);
       else if (child.pid) process.kill(-child.pid, signal);
@@ -448,11 +413,7 @@ export class HostChildBackend implements ChildBackend {
       if (child.pid && child.exitCode === null && child.signalCode === null) {
         try {
           await exec(
-            join(
-              process.env.SystemRoot ?? "C:\\Windows",
-              "System32",
-              "taskkill.exe",
-            ),
+            join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
             ["/PID", String(child.pid), "/T", "/F"],
             { windowsHide: true, timeout: 10_000 },
           );

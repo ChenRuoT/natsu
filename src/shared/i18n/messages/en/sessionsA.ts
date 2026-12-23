@@ -2,14 +2,12 @@ export const sessionsA = {
   "sessions.agentTranscript.loadingEarlier": "Loading earlier messages…",
   "sessions.agentTranscript.loadEarlierFailed":
     "Couldn't load earlier messages. Scroll up to retry.",
-  "sessions.agentTranscript.loadEarlierRetry":
-    "Couldn't load messages. Try again",
+  "sessions.agentTranscript.loadEarlierRetry": "Couldn't load messages. Try again",
   "sessions.agentTranscript.loadEarlier": "Load earlier messages",
   "sessions.agentTranscript.thinking": "Thinking…",
   "sessions.agentTranscript.waitingForApproval": "Waiting for approval",
   "sessions.agentTranscript.runningInBackground": "running in background",
-  "sessions.agentTranscript.tasksRunningInBackground":
-    "{count} tasks running in background",
+  "sessions.agentTranscript.tasksRunningInBackground": "{count} tasks running in background",
   "sessions.agentTranscript.hideActivity": "Hide activity",
   "sessions.agentTranscript.showActivity": "Show activity",
   "sessions.agentTranscript.copyResponse": "Copy response",
@@ -48,14 +46,11 @@ export const sessionsA = {
   "sessions.agentTranscript.waitingForSwarmLead": "Waiting for the Swarm lead",
   "sessions.agentTranscript.waitingForAnswers": "Waiting for answers",
   "sessions.agentTranscript.waitingForAnswersEllipsis": "Waiting for answers…",
-  "sessions.agentTranscript.waitingForBackgroundTask":
-    "Waiting for background task…",
-  "sessions.agentTranscript.waitingForBackgroundTasks":
-    "Waiting for {count} background tasks…",
+  "sessions.agentTranscript.waitingForBackgroundTask": "Waiting for background task…",
+  "sessions.agentTranscript.waitingForBackgroundTasks": "Waiting for {count} background tasks…",
   "sessions.agentTranscript.hideTheWork": "Hide the work",
   "sessions.agentTranscript.showTheWork": "Show the work",
-  "sessions.agentTranscript.activityChronological":
-    "Activity in chronological order",
+  "sessions.agentTranscript.activityChronological": "Activity in chronological order",
   "sessions.agentTranscript.hideSteps": "Hide the steps for {title}",
   "sessions.agentTranscript.showSteps": "Show the steps for {title}",
   "sessions.agentTranscript.hideSubagentWork": "Hide {name}'s work",
@@ -75,10 +70,8 @@ export const sessionsA = {
   "sessions.agentTranscript.hideFullNote": "Hide the full note",
   "sessions.agentTranscript.hideErrorDetails": "Hide error details for {label}",
   "sessions.agentTranscript.showErrorDetails": "Show error details for {label}",
-  "sessions.agentTranscript.hideNatsuErrorDetails":
-    "Hide error details for Natsu: {label}",
-  "sessions.agentTranscript.showNatsuErrorDetails":
-    "Show error details for Natsu: {label}",
+  "sessions.agentTranscript.hideNatsuErrorDetails": "Hide error details for Natsu: {label}",
+  "sessions.agentTranscript.showNatsuErrorDetails": "Show error details for Natsu: {label}",
   "sessions.agentTranscript.natsuRun": "Run",
   "sessions.agentTranscript.natsuRunning": "Running",
   "sessions.agentTranscript.natsuRan": "Ran",
@@ -97,25 +90,20 @@ export const sessionsA = {
   "sessions.agentTranscript.allow": "Allow",
   "sessions.agentTranscript.deny": "Deny",
   "sessions.agentTranscript.preparingHandoff": "Preparing a handoff",
-  "sessions.agentTranscript.preparingHandoffTo":
-    "Preparing a handoff to {harness}",
+  "sessions.agentTranscript.preparingHandoffTo": "Preparing a handoff to {harness}",
   "sessions.agentTranscript.continuedWith": "Continued with {label}",
   "sessions.composer.dropFiles": "Drop files to attach",
-  "sessions.composer.placeholderWorktreeRemoved":
-    "Select a branch or worktree to continue…",
+  "sessions.composer.placeholderWorktreeRemoved": "Select a branch or worktree to continue…",
   "sessions.composer.placeholderInbox": "Add a note, or send to start…",
   "sessions.composer.placeholderNote": "Add a message, or send…",
   "sessions.composer.placeholderHandoff": "Add context, or send to continue…",
-  "sessions.composer.placeholderDefault":
-    "Ask, build, / for commands, @ for references... ",
+  "sessions.composer.placeholderDefault": "Ask, build, / for commands, @ for references... ",
   "sessions.composer.addFilesOrMode": "Add files or choose a mode",
   "sessions.composer.addToMessage": "Add to message",
   "sessions.composer.uploadFile": "Upload file",
   "sessions.composer.attachFilesOrImages": "Attach files or images",
-  "sessions.composer.updateHostToAttach":
-    "Update this machine’s host to attach files",
-  "sessions.composer.harnessNoAttachments":
-    "{harness} does not support attachments",
+  "sessions.composer.updateHostToAttach": "Update this machine’s host to attach files",
+  "sessions.composer.harnessNoAttachments": "{harness} does not support attachments",
   "sessions.composer.planMode": "Plan mode",
   "sessions.composer.planModeHint": "Review a plan before building",
   "sessions.composer.operator": "Operator",
@@ -133,8 +121,7 @@ export const sessionsA = {
   "sessions.composer.send": "Send",
   "sessions.composer.stop": "Stop",
   "sessions.composer.stopEditingLastMessage": "Stop editing last message",
-  "sessions.accessPicker.changesNextTurnSuffix":
-    " Changes apply to the next turn.",
+  "sessions.accessPicker.changesNextTurnSuffix": " Changes apply to the next turn.",
   "sessions.accessPicker.label": "Access",
   "sessions.accessPicker.busyNotice":
     "Access changes apply to the next turn. Stop and resend to apply them now.",
@@ -145,10 +132,8 @@ export const sessionsA = {
   "sessions.agentMarkdown.openInDefaultApp": "Open in Default App",
   "sessions.agentMarkdown.copyPath": "Copy Path",
   "sessions.agentMarkdown.copyRelativePath": "Copy Relative Path",
-  "sessions.agentMarkdown.openDefaultFailed":
-    "Could not open the file in its default app: {error}",
-  "sessions.agentMarkdown.fileActionFailed":
-    "Could not complete the file action: {error}",
+  "sessions.agentMarkdown.openDefaultFailed": "Could not open the file in its default app: {error}",
+  "sessions.agentMarkdown.fileActionFailed": "Could not complete the file action: {error}",
   "sessions.agentMarkdown.fileLinkActions": "File link actions",
   "sessions.agentMarkdown.copied": "Copied",
   "sessions.agentMarkdown.copyCode": "Copy code",
@@ -159,21 +144,18 @@ export const sessionsA = {
   "sessions.agentTabView.noLongerRunning":
     "This agent is no longer running. Its work is summarised in the lead conversation.",
   "sessions.deleteSessionDialog.title": "Delete session?",
-  "sessions.deleteSessionDialog.alsoDeleteWorktree":
-    "Also delete the unused worktree",
+  "sessions.deleteSessionDialog.alsoDeleteWorktree": "Also delete the unused worktree",
   "sessions.deleteSessionDialog.worktreeKeptHint":
     "The branch is kept. If files have uncommitted changes, the worktree stays.",
   "sessions.deleteSessionDialog.cancel": "Cancel",
   "sessions.deleteSessionDialog.confirm": "Delete session",
   "sessions.linkWorkItemDialog.pasteHint":
     "Paste the full github.com URL. The linked item will appear on the session card.",
-  "sessions.linkWorkItemDialog.invalidUrl":
-    "Enter a valid GitHub issue or pull request URL.",
+  "sessions.linkWorkItemDialog.invalidUrl": "Enter a valid GitHub issue or pull request URL.",
   "sessions.linkWorkItemDialog.editTitle": "Edit GitHub link",
   "sessions.linkWorkItemDialog.linkTitle": "Link GitHub issue or PR",
   "sessions.linkWorkItemDialog.urlLabel": "Issue or pull request URL",
-  "sessions.linkWorkItemDialog.ariaUrlLabel":
-    "GitHub issue or pull request URL",
+  "sessions.linkWorkItemDialog.ariaUrlLabel": "GitHub issue or pull request URL",
   "sessions.linkWorkItemDialog.removeLink": "Remove link",
   "sessions.linkWorkItemDialog.cancel": "Cancel",
   "sessions.linkWorkItemDialog.updateLink": "Update link",
@@ -184,22 +166,18 @@ export const sessionsA = {
   "sessions.fileMentionPicker.note": "Note",
   "sessions.fileMentionPicker.indexing": "Indexing files…",
   "sessions.fileMentionPicker.noMatchingNotes": "No matching files or notes",
-  "sessions.fileMentionPicker.noMatchingFolders":
-    "No matching files or folders",
+  "sessions.fileMentionPicker.noMatchingFolders": "No matching files or folders",
   "sessions.fileMentionPicker.noNotesFound": "No files or notes found",
   "sessions.fileMentionPicker.noFoldersFound": "No files or folders found",
   "sessions.fileMentionPicker.filesAndNotes": "Files and notes",
   "sessions.fileMentionPicker.filesAndFolders": "Files and folders",
   "sessions.contextMeter.noContextYet": "No context used yet",
-  "sessions.contextMeter.compactWait":
-    "Wait for the current operation to finish",
+  "sessions.contextMeter.compactWait": "Wait for the current operation to finish",
   "sessions.contextMeter.compactAction": "Compact this conversation's context",
   "sessions.contextMeter.compactNow": "Compact now",
   "sessions.contextMeter.contextUsage": "Context usage",
-  "sessions.contextMeter.actionsLabel":
-    "{headline}, {detail}. Open context actions",
-  "sessions.emptySession.titleInProject":
-    "What should we work on in {project}?",
+  "sessions.contextMeter.actionsLabel": "{headline}, {detail}. Open context actions",
+  "sessions.emptySession.titleInProject": "What should we work on in {project}?",
   "sessions.emptySession.title": "What should we work on?",
   "sessions.generatedImage.loading": "Loading generated image…",
   "sessions.generatedImage.loadFailed": "Could not open generated image.",
@@ -235,16 +213,12 @@ export const sessionsA = {
   "sessions.btwSheet.backToConversation": "Back to the conversation",
   "sessions.btwSheet.backToConversationEsc": "Back to the conversation (Esc)",
   "sessions.btwSheet.couldNotFinish": "Couldn’t finish",
-  "sessions.btwSheet.answerFailed":
-    "{harness} could not answer this side question.",
+  "sessions.btwSheet.answerFailed": "{harness} could not answer this side question.",
   "sessions.btwSheet.retry": "Retry",
   "sessions.btwSheet.placeholder": "Ask a side question…",
   "sessions.btwSheet.inputLabel": "By-the-way question",
-  "sessions.compact.description":
-    "Summarize older conversation context to free space.",
-  "sessions.draftCommand.description":
-    "Save this message without starting the agent.",
-  "sessions.btw.description":
-    "Ask a read-only side question about the current turn.",
+  "sessions.compact.description": "Summarize older conversation context to free space.",
+  "sessions.draftCommand.description": "Save this message without starting the agent.",
+  "sessions.btw.description": "Ask a read-only side question about the current turn.",
   "sessions.btw.turnUnavailable": "The completed turn is no longer available.",
 } as const;

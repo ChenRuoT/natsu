@@ -2,15 +2,13 @@ import type { sessionsA } from "../en/sessionsA";
 
 export const sessionsAZh: Record<keyof typeof sessionsA, string> = {
   "sessions.agentTranscript.loadingEarlier": "正在加载更早的消息…",
-  "sessions.agentTranscript.loadEarlierFailed":
-    "无法加载更早的消息。向上滚动以重试。",
+  "sessions.agentTranscript.loadEarlierFailed": "无法加载更早的消息。向上滚动以重试。",
   "sessions.agentTranscript.loadEarlierRetry": "无法加载消息，请重试",
   "sessions.agentTranscript.loadEarlier": "加载更早的消息",
   "sessions.agentTranscript.thinking": "思考中…",
   "sessions.agentTranscript.waitingForApproval": "等待批准",
   "sessions.agentTranscript.runningInBackground": "在后台运行",
-  "sessions.agentTranscript.tasksRunningInBackground":
-    "{count} 个任务在后台运行",
+  "sessions.agentTranscript.tasksRunningInBackground": "{count} 个任务在后台运行",
   "sessions.agentTranscript.hideActivity": "隐藏活动",
   "sessions.agentTranscript.showActivity": "显示活动",
   "sessions.agentTranscript.copyResponse": "复制回复",
@@ -49,8 +47,7 @@ export const sessionsAZh: Record<keyof typeof sessionsA, string> = {
   "sessions.agentTranscript.waitingForAnswers": "等待回答",
   "sessions.agentTranscript.waitingForAnswersEllipsis": "等待回答…",
   "sessions.agentTranscript.waitingForBackgroundTask": "等待后台任务…",
-  "sessions.agentTranscript.waitingForBackgroundTasks":
-    "等待 {count} 个后台任务…",
+  "sessions.agentTranscript.waitingForBackgroundTasks": "等待 {count} 个后台任务…",
   "sessions.agentTranscript.hideTheWork": "隐藏工作过程",
   "sessions.agentTranscript.showTheWork": "显示工作过程",
   "sessions.agentTranscript.activityChronological": "按时间顺序排列的活动",
@@ -73,10 +70,8 @@ export const sessionsAZh: Record<keyof typeof sessionsA, string> = {
   "sessions.agentTranscript.hideFullNote": "隐藏完整备注",
   "sessions.agentTranscript.hideErrorDetails": "隐藏 {label} 的错误详情",
   "sessions.agentTranscript.showErrorDetails": "显示 {label} 的错误详情",
-  "sessions.agentTranscript.hideNatsuErrorDetails":
-    "隐藏 Natsu 的错误详情：{label}",
-  "sessions.agentTranscript.showNatsuErrorDetails":
-    "显示 Natsu 的错误详情：{label}",
+  "sessions.agentTranscript.hideNatsuErrorDetails": "隐藏 Natsu 的错误详情：{label}",
+  "sessions.agentTranscript.showNatsuErrorDetails": "显示 Natsu 的错误详情：{label}",
   "sessions.agentTranscript.natsuRun": "运行",
   "sessions.agentTranscript.natsuRunning": "运行中",
   "sessions.agentTranscript.natsuRan": "已运行",
@@ -102,8 +97,7 @@ export const sessionsAZh: Record<keyof typeof sessionsA, string> = {
   "sessions.composer.placeholderInbox": "添加备注，或直接发送以开始…",
   "sessions.composer.placeholderNote": "添加消息，或直接发送…",
   "sessions.composer.placeholderHandoff": "添加上下文，或直接发送以继续…",
-  "sessions.composer.placeholderDefault":
-    "提问、构建，输入 / 使用命令，输入 @ 引用… ",
+  "sessions.composer.placeholderDefault": "提问、构建，输入 / 使用命令，输入 @ 引用… ",
   "sessions.composer.addFilesOrMode": "添加文件或选择模式",
   "sessions.composer.addToMessage": "添加到消息",
   "sessions.composer.uploadFile": "上传文件",
@@ -147,8 +141,7 @@ export const sessionsAZh: Record<keyof typeof sessionsA, string> = {
   "sessions.agentMarkdown.markdownSource": "Markdown 源码",
   "sessions.agentTabView.swarmReadOnly": "Swarm 成员 · 只读",
   "sessions.agentTabView.orchestratorReadOnly": "由编排器运行 · 只读",
-  "sessions.agentTabView.noLongerRunning":
-    "该 Agent 已停止运行，其工作摘要保存在主会话的对话中。",
+  "sessions.agentTabView.noLongerRunning": "该 Agent 已停止运行，其工作摘要保存在主会话的对话中。",
   "sessions.deleteSessionDialog.title": "删除会话？",
   "sessions.deleteSessionDialog.alsoDeleteWorktree": "同时删除未使用的工作树",
   "sessions.deleteSessionDialog.worktreeKeptHint":
@@ -157,8 +150,7 @@ export const sessionsAZh: Record<keyof typeof sessionsA, string> = {
   "sessions.deleteSessionDialog.confirm": "删除会话",
   "sessions.linkWorkItemDialog.pasteHint":
     "粘贴完整的 github.com 链接。关联的条目会显示在会话卡片上。",
-  "sessions.linkWorkItemDialog.invalidUrl":
-    "请输入有效的 GitHub 议题或拉取请求链接。",
+  "sessions.linkWorkItemDialog.invalidUrl": "请输入有效的 GitHub 议题或拉取请求链接。",
   "sessions.linkWorkItemDialog.editTitle": "编辑 GitHub 链接",
   "sessions.linkWorkItemDialog.linkTitle": "关联 GitHub 议题或 PR",
   "sessions.linkWorkItemDialog.urlLabel": "议题或拉取请求链接",

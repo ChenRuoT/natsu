@@ -27,9 +27,7 @@ describe("chat background image", () => {
 
   it("copies a picked image into app storage", async () => {
     mocks.open.mockResolvedValue("/Pictures/aurora.webp");
-    mocks.invoke.mockResolvedValue(
-      "/app-data/backgrounds/chat-background.webp",
-    );
+    mocks.invoke.mockResolvedValue("/app-data/backgrounds/chat-background.webp");
 
     await expect(pickAndSaveChatBackground()).resolves.toBe(
       "/app-data/backgrounds/chat-background.webp",
@@ -55,9 +53,9 @@ describe("chat background image", () => {
     mocks.open.mockResolvedValue("/Pictures/grid.png");
     mocks.invoke.mockResolvedValue("/app-data/backgrounds/project-abc.png");
 
-    await expect(
-      pickAndSaveProjectChatBackground("/work/agent-terminal"),
-    ).resolves.toBe("/app-data/backgrounds/project-abc.png");
+    await expect(pickAndSaveProjectChatBackground("/work/agent-terminal")).resolves.toBe(
+      "/app-data/backgrounds/project-abc.png",
+    );
     expect(mocks.invoke).toHaveBeenCalledWith("save_project_chat_background", {
       project: "/work/agent-terminal",
       sourcePath: "/Pictures/grid.png",
@@ -69,10 +67,9 @@ describe("chat background image", () => {
 
     await clearProjectChatBackground("/work/agent-terminal");
 
-    expect(mocks.invoke).toHaveBeenCalledWith(
-      "remove_project_chat_background",
-      { project: "/work/agent-terminal" },
-    );
+    expect(mocks.invoke).toHaveBeenCalledWith("remove_project_chat_background", {
+      project: "/work/agent-terminal",
+    });
   });
 
   it("cache-busts project background URLs after replacement", () => {

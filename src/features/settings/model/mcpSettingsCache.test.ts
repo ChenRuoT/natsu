@@ -47,12 +47,8 @@ it("publishes discovery before slow health and shares both requests across consu
     expect(invoke).toHaveBeenCalledTimes(2);
     await loadMcpSettings("/repo");
     expect(invoke).toHaveBeenCalledTimes(2);
-    resolveHealth(
-      "docs: local - Connected\nremote: https://example.com - Needs authentication",
-    );
-    await vi.waitFor(() =>
-      expect(getCachedMcpSettings("/repo")?.servers).toHaveLength(2),
-    );
+    resolveHealth("docs: local - Connected\nremote: https://example.com - Needs authentication");
+    await vi.waitFor(() => expect(getCachedMcpSettings("/repo")?.servers).toHaveLength(2));
     expect(onChange.mock.calls.at(-1)?.[0].servers[0].status).toBe("Connected");
   } finally {
     stop();
@@ -90,9 +86,7 @@ it("ignores health from a request superseded by refresh", async () => {
   );
   health[0]("docs: local - Failed\nstale: local - Connected");
   await Promise.resolve();
-  expect(
-    getCachedMcpSettings("/repo")?.servers.map((server) => server.name),
-  ).toEqual(["docs"]);
+  expect(getCachedMcpSettings("/repo")?.servers.map((server) => server.name)).toEqual(["docs"]);
   expect(getCachedMcpSettings("/repo")?.servers[0].status).toBe("Connected");
 });
 
@@ -104,9 +98,7 @@ it("keeps configured rows when health fails and preserves disabled status", asyn
   );
   await loadMcpSettings("/repo");
   await vi.waitFor(() =>
-    expect(getCachedMcpSettings("/repo")?.claudeError).toContain(
-      "Health unavailable",
-    ),
+    expect(getCachedMcpSettings("/repo")?.claudeError).toContain("Health unavailable"),
   );
   expect(getCachedMcpSettings("/repo")?.servers[0].status).toBe("Disabled");
   expect(getCachedMcpSettings("/repo")?.error).toBe("");

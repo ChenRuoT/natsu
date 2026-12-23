@@ -34,10 +34,7 @@ import {
   relayIdentity,
   relayPath,
 } from "./mobile-link";
-import {
-  REMOTE_PROVIDERS,
-  type RemoteProvider,
-} from "../src/features/connections/model/protocol";
+import { REMOTE_PROVIDERS, type RemoteProvider } from "../src/features/connections/model/protocol";
 import { connectionInfo, installService, uninstallService } from "./service";
 import { version as packageVersion } from "../package.json";
 import { protectWindowsDirectory } from "./windows";
@@ -47,21 +44,16 @@ const version = process.env.NATSU_HOST_VERSION || packageVersion;
 process.umask(0o077);
 // npm-based providers can launch Node subprocesses without a separate Node
 // installation. Keep the packaged runtime first in the host's own PATH.
-process.env.PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(
-  delimiter,
-);
+process.env.PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(delimiter);
 const args = process.argv.slice(2);
 const command = args[0] ?? "help";
 const option = (name: string, fallback: string): string => {
   const i = args.indexOf(`--${name}`);
   if (i < 0) return fallback;
-  if (!args[i + 1] || args[i + 1].startsWith("--"))
-    throw new Error(`Missing --${name} value`);
+  if (!args[i + 1] || args[i + 1].startsWith("--")) throw new Error(`Missing --${name} value`);
   return args[i + 1];
 };
-const directory = resolve(
-  option("data-dir", join(homedir(), ".natsu-host")),
-);
+const directory = resolve(option("data-dir", join(homedir(), ".natsu-host")));
 const port = Number(option("port", "3774"));
 const statePath = join(directory, "running.json");
 type Running = { pid: number; port: number; secret: string };
@@ -109,8 +101,7 @@ Options: --data-dir <directory> --port <port> (default 3774)
 Connect another computer using an SSH forward to the loopback port.`);
     return;
   }
-  if (!Number.isInteger(port) || port < 1 || port > 65535)
-    throw new Error("Invalid port");
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid port");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (process.platform === "win32") await protectWindowsDirectory(directory);
   else chmodSync(directory, 0o700);
@@ -139,8 +130,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     return;
   }
   if (command === "service") {
-    if (args[1] !== "install")
-      throw new Error("Use: service install, or service uninstall");
+    if (args[1] !== "install") throw new Error("Use: service install, or service uninstall");
     console.log(
       JSON.stringify(
         await installService({
@@ -171,14 +161,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     const log = openSync(join(directory, "host.log"), "a", 0o600);
     const child = spawn(
       process.execPath,
-      [
-        fileURLToPath(import.meta.url),
-        "serve",
-        "--data-dir",
-        directory,
-        "--port",
-        String(port),
-      ],
+      [fileURLToPath(import.meta.url), "serve", "--data-dir", directory, "--port", String(port)],
       {
         detached: true,
         windowsHide: true,
@@ -214,19 +197,12 @@ Connect another computer using an SSH forward to the loopback port.`);
     return;
   }
   if (command === "devices") {
-    console.log(
-      JSON.stringify(
-        store.db.prepare("SELECT id, name FROM devices").all(),
-        null,
-        2,
-      ),
-    );
+    console.log(JSON.stringify(store.db.prepare("SELECT id, name FROM devices").all(), null, 2));
     store.close();
     return;
   }
   if (command === "revoke") {
-    if (!args[1] || args[1].startsWith("--"))
-      throw new Error("Provide a device ID to revoke");
+    if (!args[1] || args[1].startsWith("--")) throw new Error("Provide a device ID to revoke");
     const revoked = store.revokeDevice(args[1]);
     store.close();
     if (!revoked) throw new Error("Device not found");
@@ -276,38 +252,43 @@ Connect another computer using an SSH forward to the loopback port.`);
     let stop: () => Promise<void>;
     // A separate local administrative credential cannot be used as a paired
     // client credential, and is never sent to the desktop.
-    const server = createHostServer(engine, available, (request, response) => {
-      if (
-        request.method !== "POST" ||
-        request.headers.origin ||
-        request.headers.authorization !== `Bearer ${secret}`
-      ) {
-        response.writeHead(403).end();
-        return;
-      }
-      let body = "";
-      request.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 128) request.destroy();
-      });
-      request.on("end", () => {
-        try {
-          const action = JSON.parse(body).action;
-          if (action !== "status" && action !== "stop") {
-            response.writeHead(400).end();
-            return;
-          }
-          response.end("{}");
-          if (action === "stop") void stop();
-        } catch {
-          response.writeHead(400).end();
+    const server = createHostServer(
+      engine,
+      available,
+      (request, response) => {
+        if (
+          request.method !== "POST" ||
+          request.headers.origin ||
+          request.headers.authorization !== `Bearer ${secret}`
+        ) {
+          response.writeHead(403).end();
+          return;
         }
-      });
-    }, {
-      host: mobile,
-      secret: mobileSecret,
-      admin: new HostMobileAdmin(mobile, mobileRelay),
-    });
+        let body = "";
+        request.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 128) request.destroy();
+        });
+        request.on("end", () => {
+          try {
+            const action = JSON.parse(body).action;
+            if (action !== "status" && action !== "stop") {
+              response.writeHead(400).end();
+              return;
+            }
+            response.end("{}");
+            if (action === "stop") void stop();
+          } catch {
+            response.writeHead(400).end();
+          }
+        });
+      },
+      {
+        host: mobile,
+        secret: mobileSecret,
+        admin: new HostMobileAdmin(mobile, mobileRelay),
+      },
+    );
     stop = async () => {
       if (stopping) return;
       stopping = true;
@@ -325,11 +306,7 @@ Connect another computer using an SSH forward to the loopback port.`);
       server.once("error", reject);
       server.listen(port, "127.0.0.1", resolve);
     });
-    writeFileSync(
-      statePath,
-      JSON.stringify({ pid: process.pid, port, secret }),
-      { mode: 0o600 },
-    );
+    writeFileSync(statePath, JSON.stringify({ pid: process.pid, port, secret }), { mode: 0o600 });
     mobileRelay.start();
     process.once("SIGTERM", () => {
       void stop();
@@ -337,9 +314,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     process.once("SIGINT", () => {
       void stop();
     });
-    console.log(
-      `Natsu Host ${store.environmentId} listening on 127.0.0.1:${port}`,
-    );
+    console.log(`Natsu Host ${store.environmentId} listening on 127.0.0.1:${port}`);
     console.log(
       `Providers: ${available.join(", ") || "none found; install and authenticate a supported provider on this host"}`,
     );
@@ -367,7 +342,9 @@ async function mobileCommand(mobile: HostMobile) {
     );
     if (!advertised.length) {
       if (isWildcard(listen.host))
-        throw new Error("Listening on every interface: give the addresses phones dial with --advertise");
+        throw new Error(
+          "Listening on every interface: give the addresses phones dial with --advertise",
+        );
       advertised.push(listen);
     }
     await mobile.enable(listenAddress(listen), advertised);
@@ -380,7 +357,9 @@ async function mobileCommand(mobile: HostMobile) {
   }
   if (action === "disable") {
     mobile.disable();
-    console.log("Mobile access disabled. Paired phones stay paired; enable again to let them back in.");
+    console.log(
+      "Mobile access disabled. Paired phones stay paired; enable again to let them back in.",
+    );
     return;
   }
   if (action === "invite") {

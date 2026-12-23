@@ -67,9 +67,7 @@ it("saves only the selected project's categories while preserving its mute deadl
   updateNotificationPreferences(["repository:github.com/me/private"], {
     mutedUntil: null,
   });
-  await act(async () =>
-    root.render(createElement(ProjectNotificationSettings, { cwd: "" })),
-  );
+  await act(async () => root.render(createElement(ProjectNotificationSettings, { cwd: "" })));
 
   act(() => categoriesButton("me/private").click());
   for (const category of [
@@ -80,21 +78,13 @@ it("saves only the selected project's categories while preserving its mute deadl
     act(() => checkbox(`${category} for me/private`).click());
   }
 
-  expect(
-    checkbox("Pull requests / Merge requests for me/private").checked,
-  ).toBe(true);
-  expect(checkbox("Issues and Linear tasks for me/private").checked).toBe(
-    false,
-  );
-  expect(
-    loadNotificationPreferences()["repository:github.com/me/private"],
-  ).toEqual({
+  expect(checkbox("Pull requests / Merge requests for me/private").checked).toBe(true);
+  expect(checkbox("Issues and Linear tasks for me/private").checked).toBe(false);
+  expect(loadNotificationPreferences()["repository:github.com/me/private"]).toEqual({
     disabled: ["issues", "agentFinished", "agentInput"],
     mutedUntil: null,
   });
-  expect(
-    loadNotificationPreferences()["repository:github.com/work/app"],
-  ).toBeUndefined();
+  expect(loadNotificationPreferences()["repository:github.com/work/app"]).toBeUndefined();
 });
 
 it("offers only issue notifications for a Linear project", async () => {
@@ -107,20 +97,14 @@ it("offers only issue notifications for a Linear project", async () => {
       paths: [],
     },
   ]);
-  await act(async () =>
-    root.render(createElement(ProjectNotificationSettings, { cwd: "" })),
-  );
+  await act(async () => root.render(createElement(ProjectNotificationSettings, { cwd: "" })));
   act(() => categoriesButton("Roadmap").click());
   const issue = checkbox("Issues and Linear tasks for Roadmap");
   expect(
-    issue
-      .closest("fieldset")
-      ?.querySelectorAll('input[aria-label$=" for Roadmap"]'),
+    issue.closest("fieldset")?.querySelectorAll('input[aria-label$=" for Roadmap"]'),
   ).toHaveLength(1);
   act(() => issue.click());
-  expect(
-    loadNotificationPreferences()["linear:project:roadmap"]?.disabled,
-  ).toEqual(["issues"]);
+  expect(loadNotificationPreferences()["linear:project:roadmap"]?.disabled).toEqual(["issues"]);
 });
 
 it("keeps local projects while offering only local notification categories", async () => {
@@ -133,9 +117,7 @@ it("keeps local projects while offering only local notification categories", asy
       paths: ["/fun"],
     },
   ]);
-  await act(async () =>
-    root.render(createElement(ProjectNotificationSettings, { cwd: "/fun" })),
-  );
+  await act(async () => root.render(createElement(ProjectNotificationSettings, { cwd: "/fun" })));
 
   const local = categoriesButton("fun");
   expect(local.textContent).toContain("Local project · All categories enabled");
@@ -144,15 +126,9 @@ it("keeps local projects while offering only local notification categories", asy
   expect(checkbox("Agent approvals and questions for fun").checked).toBe(true);
   expect(checkbox("Reminders for fun").checked).toBe(true);
   expect(
-    container.querySelector(
-      'input[aria-label="Pull requests / Merge requests for fun"]',
-    ),
+    container.querySelector('input[aria-label="Pull requests / Merge requests for fun"]'),
   ).toBeNull();
-  expect(
-    container.querySelector(
-      'input[aria-label="Issues and Linear tasks for fun"]',
-    ),
-  ).toBeNull();
+  expect(container.querySelector('input[aria-label="Issues and Linear tasks for fun"]')).toBeNull();
 });
 
 it("discovers recent projects and focuses the project requested by a quick action", async () => {
@@ -179,26 +155,16 @@ it("discovers recent projects and focuses the project requested by a quick actio
   expect(checkbox("Agent finished for newwork").checked).toBe(true);
   const target = checkbox("Agent finished for newprivate").closest("fieldset");
   expect(document.activeElement).toBe(target);
-  expect(categoriesButton("newprivate").getAttribute("aria-expanded")).toBe(
-    "true",
-  );
-  expect(categoriesButton("newwork").getAttribute("aria-expanded")).toBe(
-    "false",
-  );
+  expect(categoriesButton("newprivate").getAttribute("aria-expanded")).toBe("true");
+  expect(categoriesButton("newwork").getAttribute("aria-expanded")).toBe("false");
 });
 
 it("keeps projects collapsed until opened and preserves choices when switching projects", async () => {
-  await act(async () =>
-    root.render(createElement(ProjectNotificationSettings, { cwd: "" })),
-  );
+  await act(async () => root.render(createElement(ProjectNotificationSettings, { cwd: "" })));
   const personal = categoriesButton("me/private");
   const work = categoriesButton("work/app");
-  const personalPanel = document.getElementById(
-    personal.getAttribute("aria-controls")!,
-  )!;
-  const workPanel = document.getElementById(
-    work.getAttribute("aria-controls")!,
-  )!;
+  const personalPanel = document.getElementById(personal.getAttribute("aria-controls")!)!;
+  const workPanel = document.getElementById(work.getAttribute("aria-controls")!)!;
   expect(personalPanel.hidden).toBe(true);
   expect(workPanel.hidden).toBe(true);
 
@@ -210,9 +176,7 @@ it("keeps projects collapsed until opened and preserves choices when switching p
   expect(personalPanel.hidden).toBe(true);
   expect(workPanel.hidden).toBe(false);
   act(() => personal.click());
-  expect(checkbox("Issues and Linear tasks for me/private").checked).toBe(
-    false,
-  );
+  expect(checkbox("Issues and Linear tasks for me/private").checked).toBe(false);
   act(() => personal.click());
   expect(personalPanel.hidden).toBe(true);
   expect(workPanel.hidden).toBe(true);
@@ -230,12 +194,8 @@ it("mutes several selected projects without changing another project's notificat
       paths: [],
     },
   ]);
-  await act(async () =>
-    root.render(createElement(ProjectNotificationSettings, { cwd: "" })),
-  );
-  expect(
-    container.querySelector('input[aria-label="Select me/private"]'),
-  ).toBeNull();
+  await act(async () => root.render(createElement(ProjectNotificationSettings, { cwd: "" })));
+  expect(container.querySelector('input[aria-label="Select me/private"]')).toBeNull();
   const selectProjects = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === "Select projects",
   );
@@ -244,28 +204,21 @@ it("mutes several selected projects without changing another project's notificat
   act(() => checkbox("Select me/private").click());
   act(() => checkbox("Select me/other").click());
   const bulk = container.querySelector('[aria-label="Mute selected projects"]');
-  act(() =>
-    (
-      bulk?.querySelector(
-        '[aria-label="Mute notifications"]',
-      ) as HTMLButtonElement
-    ).click(),
-  );
-  const eightHours = [...document.querySelectorAll('[role="menuitem"]')].find(
-    (button) => button.textContent?.startsWith("8 hours ("),
+  act(() => {
+    (bulk?.querySelector('[aria-label="Mute notifications"]') as HTMLButtonElement | null)?.click();
+  });
+  const eightHours = [...document.querySelectorAll('[role="menuitem"]')].find((button) =>
+    button.textContent?.startsWith("8 hours ("),
   );
   expect(eightHours).toBeInstanceOf(HTMLButtonElement);
   act(() => (eightHours as HTMLButtonElement).click());
-  expect(
-    loadNotificationPreferences()["repository:github.com/me/private"]
-      ?.mutedUntil,
-  ).toBe(Date.parse("2026-09-14T16:00:00Z"));
-  expect(
-    loadNotificationPreferences()["repository:github.com/me/other"]?.mutedUntil,
-  ).toBe(Date.parse("2026-09-14T16:00:00Z"));
-  expect(
-    loadNotificationPreferences()["repository:github.com/work/app"],
-  ).toBeUndefined();
+  expect(loadNotificationPreferences()["repository:github.com/me/private"]?.mutedUntil).toBe(
+    Date.parse("2026-09-14T16:00:00Z"),
+  );
+  expect(loadNotificationPreferences()["repository:github.com/me/other"]?.mutedUntil).toBe(
+    Date.parse("2026-09-14T16:00:00Z"),
+  );
+  expect(loadNotificationPreferences()["repository:github.com/work/app"]).toBeUndefined();
 });
 
 it.each(["manual", "expiry"])(
@@ -277,29 +230,19 @@ it.each(["manual", "expiry"])(
       mutedUntil: resumeMode === "manual" ? null : Date.now() + 60_000,
       disabled: ["issues"],
     });
-    await act(async () =>
-      root.render(createElement(ProjectNotificationSettings, { cwd: "" })),
-    );
-    const project = checkbox("Issues and Linear tasks for me/private").closest(
-      "fieldset",
-    )!;
+    await act(async () => root.render(createElement(ProjectNotificationSettings, { cwd: "" })));
+    const project = checkbox("Issues and Linear tasks for me/private").closest("fieldset")!;
     act(() => categoriesButton("me/private").click());
-    expect(categoriesButton("me/private").textContent).toContain(
-      "All notifications paused",
-    );
+    expect(categoriesButton("me/private").textContent).toContain("All notifications paused");
     const pr = checkbox("Pull requests / Merge requests for me/private");
-    const description = document.getElementById(
-      pr.getAttribute("aria-describedby") ?? "",
-    );
+    const description = document.getElementById(pr.getAttribute("aria-describedby") ?? "");
     expect(description?.textContent).toContain(
       "Your category choices apply when notifications resume.",
     );
     expect(pr.checked).toBe(true);
     expect(pr.disabled).toBe(false);
     act(() => checkbox("Reminders for me/private").click());
-    expect(categoriesButton("me/private").textContent).toContain(
-      "All notifications paused",
-    );
+    expect(categoriesButton("me/private").textContent).toContain("All notifications paused");
     const resume = [...project.querySelectorAll("button")].find(
       (button) => button.textContent === "Resume notifications",
     );
@@ -309,44 +252,30 @@ it.each(["manual", "expiry"])(
     } else {
       await act(async () => vi.advanceTimersByTimeAsync(60_000));
     }
-    expect(categoriesButton("me/private").textContent).toContain(
-      "3 of 5 enabled",
-    );
+    expect(categoriesButton("me/private").textContent).toContain("3 of 5 enabled");
     expect(project.textContent).not.toContain("All notifications paused");
     expect(pr.hasAttribute("aria-describedby")).toBe(false);
-    expect(checkbox("Issues and Linear tasks for me/private").checked).toBe(
-      false,
-    );
-    expect(
-      loadNotificationPreferences()["repository:github.com/me/private"],
-    ).toMatchObject({ disabled: ["issues", "reminders"] });
+    expect(checkbox("Issues and Linear tasks for me/private").checked).toBe(false);
+    expect(loadNotificationPreferences()["repository:github.com/me/private"]).toMatchObject({
+      disabled: ["issues", "reminders"],
+    });
   },
 );
 
 it("dismisses the mute menu and custom date picker without changing preferences", async () => {
-  await act(async () =>
-    root.render(createElement(ProjectNotificationSettings, { cwd: "" })),
-  );
-  const project = checkbox("Issues and Linear tasks for me/private").closest(
-    "fieldset",
-  )!;
-  const trigger = project.querySelector<HTMLButtonElement>(
-    '[aria-label="Mute notifications"]',
-  )!;
+  await act(async () => root.render(createElement(ProjectNotificationSettings, { cwd: "" })));
+  const project = checkbox("Issues and Linear tasks for me/private").closest("fieldset")!;
+  const trigger = project.querySelector<HTMLButtonElement>('[aria-label="Mute notifications"]')!;
   act(() => trigger.click());
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
-  act(() =>
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    ),
-  );
+  act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   expect(document.querySelector('[role="menu"]')).toBeNull();
   expect(document.activeElement).toBe(trigger);
 
   act(() => trigger.click());
-  const custom = [
-    ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-  ].find((button) => button.textContent === "Choose date and time")!;
+  const custom = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+    (button) => button.textContent === "Choose date and time",
+  )!;
   act(() => custom.click());
   const dialog = document.querySelector(
     '[role="dialog"][aria-label="Mute project notifications"]',
@@ -359,7 +288,5 @@ it("dismisses the mute menu and custom date picker without changing preferences"
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(trigger);
-  expect(
-    loadNotificationPreferences()["repository:github.com/me/private"],
-  ).toBeUndefined();
+  expect(loadNotificationPreferences()["repository:github.com/me/private"]).toBeUndefined();
 });

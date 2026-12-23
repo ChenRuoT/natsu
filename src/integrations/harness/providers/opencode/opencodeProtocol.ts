@@ -108,24 +108,18 @@ export function compareSemver(left: string, right: string): number {
   return 0;
 }
 
-export function openCodeApiGeneration(
-  version: string,
-): OpenCodeApiGeneration | null {
+export function openCodeApiGeneration(version: string): OpenCodeApiGeneration | null {
   const major = Number.parseInt(version.split(".")[0] ?? "", 10);
   if (major === 1) {
     return compareSemver(version, MINIMUM_OPENCODE_VERSION) >= 0 ? "v1" : null;
   }
   if (major === 2) {
-    return compareSemver(version, MINIMUM_OPENCODE_V2_VERSION) >= 0
-      ? "v2"
-      : null;
+    return compareSemver(version, MINIMUM_OPENCODE_V2_VERSION) >= 0 ? "v2" : null;
   }
   return null;
 }
 
-export function assertSupportedOpenCodeVersion(
-  version: string | null,
-): OpenCodeApiGeneration {
+export function assertSupportedOpenCodeVersion(version: string | null): OpenCodeApiGeneration {
   if (!version) {
     throw new Error(
       `Unable to determine OpenCode version. Natsu requires v${MINIMUM_OPENCODE_VERSION} or newer.`,
@@ -144,24 +138,16 @@ export function assertSupportedOpenCodeVersion(
       `OpenCode v${version} is too old. Upgrade to v${MINIMUM_OPENCODE_V2_VERSION} or newer.`,
     );
   }
-  throw new Error(
-    `OpenCode v${version} is not supported. Natsu supports OpenCode v1 and v2.`,
-  );
+  throw new Error(`OpenCode v${version} is not supported. Natsu supports OpenCode v1 and v2.`);
 }
 
 export function sameDirectory(left: string, right: string): boolean {
-  const normalize = (value: string) =>
-    value.replace(/\\/g, "/").replace(/\/+$/, "");
+  const normalize = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "");
   return normalize(left) === normalize(right);
 }
 
 /** Inserts into an insertion-ordered map, dropping the oldest entry past `limit`. */
-export function rememberBounded<K, V>(
-  map: Map<K, V>,
-  key: K,
-  value: V,
-  limit: number,
-): void {
+export function rememberBounded<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
   map.set(key, value);
   dropOldest(map, limit);
 }
@@ -206,9 +192,7 @@ export function isOpenCodeNotFound(cause: unknown): boolean {
   return false;
 }
 
-export function buildOpenCodePermissionRules(
-  runtimeMode: RuntimeMode,
-): OpenCodePermissionRule[] {
+export function buildOpenCodePermissionRules(runtimeMode: RuntimeMode): OpenCodePermissionRule[] {
   if (runtimeMode === "full-access") {
     return [{ permission: "*", pattern: "*", action: "allow" }];
   }
@@ -235,9 +219,7 @@ export function toOpenCodeV2PermissionRules(
   }));
 }
 
-export function toOpenCodePermissionReply(
-  decision: "allow" | "deny",
-): "once" | "reject" {
+export function toOpenCodePermissionReply(decision: "allow" | "deny"): "once" | "reject" {
   return decision === "allow" ? "once" : "reject";
 }
 
@@ -248,8 +230,7 @@ export function toFileUrl(path: string): string {
 }
 
 export type OpenCodePromptPart =
-  | { type: "text"; text: string }
-  | { type: "file"; mime: string; filename: string; url: string };
+  { type: "text"; text: string } | { type: "file"; mime: string; filename: string; url: string };
 
 /**
  * OpenCode forwards native file parts to the selected model provider. Keep
@@ -286,9 +267,7 @@ export function toOpenCodePromptParts(
     });
   }
   return [
-    ...(textParts.length > 0
-      ? [{ type: "text" as const, text: textParts.join("\n\n") }]
-      : []),
+    ...(textParts.length > 0 ? [{ type: "text" as const, text: textParts.join("\n\n") }] : []),
     ...parts,
   ];
 }
@@ -298,9 +277,7 @@ export function mergeOpenCodeAssistantText(
   nextText: string,
 ): { latestText: string; deltaToEmit: string } {
   const latestText =
-    previousText &&
-    previousText.length > nextText.length &&
-    previousText.startsWith(nextText)
+    previousText && previousText.length > nextText.length && previousText.startsWith(nextText)
       ? previousText
       : nextText;
   return {
@@ -326,10 +303,7 @@ function commonPrefixLength(left: string, right: string): number {
 
 export { titleCaseSlug };
 
-export function inferDefaultVariant(
-  providerID: string,
-  variants: string[],
-): string | undefined {
+export function inferDefaultVariant(providerID: string, variants: string[]): string | undefined {
   if (variants.length === 1) return variants[0];
   if (providerID === "anthropic" || providerID.startsWith("google")) {
     return variants.includes("high") ? "high" : undefined;
@@ -367,11 +341,7 @@ const VARIANT_ORDER = [
 
 /** Human label for an OpenCode variant value, matching Codex/Cursor effort labels. */
 export function openCodeVariantLabel(value: string): string {
-  return (
-    VARIANT_LABELS[value] ??
-    VARIANT_LABELS[value.toLowerCase()] ??
-    titleCaseSlug(value)
-  );
+  return VARIANT_LABELS[value] ?? VARIANT_LABELS[value.toLowerCase()] ?? titleCaseSlug(value);
 }
 
 /** Sort variant values from lowest to highest effort; unknown values sort last. */
@@ -393,7 +363,11 @@ export function inferDefaultAgent(agents: Array<{ name: string }>): string | und
 export function toolKindFromName(toolName: string): string {
   const normalized = toolName.toLowerCase();
   if (isTaskListToolName(toolName)) return "tasks";
-  if (normalized.includes("bash") || normalized.includes("command") || normalized.includes("shell")) {
+  if (
+    normalized.includes("bash") ||
+    normalized.includes("command") ||
+    normalized.includes("shell")
+  ) {
     return "shell";
   }
   if (
@@ -414,11 +388,7 @@ export function toolKindFromName(toolName: string): string {
     return "search";
   }
   if (normalized === "skill" || normalized === "skills") return "skill";
-  if (
-    normalized === "agent" ||
-    normalized === "task" ||
-    normalized === "subagent"
-  ) {
+  if (normalized === "agent" || normalized === "task" || normalized === "subagent") {
     return "agent";
   }
   return toolName;
@@ -532,7 +502,9 @@ export function turnMetricsFromMessageInfo(
   const cacheableInput = inputTokens + cacheReadTokens + cacheWriteTokens;
   if (!inputTokens && !outputTokens && !cacheableInput) return undefined;
   return {
-    ...(typeof info?.cost === "number" && Number.isFinite(info.cost) && info.cost >= 0 ? { costUsd: info.cost } : {}),
+    ...(typeof info?.cost === "number" && Number.isFinite(info.cost) && info.cost >= 0
+      ? { costUsd: info.cost }
+      : {}),
     ...(inputTokens ? { inputTokens } : {}),
     ...(outputTokens ? { outputTokens } : {}),
     ...(cacheReadTokens ? { cacheReadTokens } : {}),
@@ -548,9 +520,7 @@ export function turnMetricsFromMessageInfo(
  * subagent runs as its own session, so this is what ties the child's stream
  * back to the row that started it.
  */
-export function openCodeChildSessionId(
-  part: OpenCodePart,
-): string | undefined {
+export function openCodeChildSessionId(part: OpenCodePart): string | undefined {
   const state = part.state ?? {};
   const metadata = asRecord(state.metadata);
   const input = asRecord(state.input);
@@ -585,19 +555,14 @@ export function eventSessionId(event: Record<string, unknown>): string | undefin
   );
 }
 
-export function normalizeOpenCodeV2Event(
-  event: Record<string, unknown>,
-): Record<string, unknown> {
+export function normalizeOpenCodeV2Event(event: Record<string, unknown>): Record<string, unknown> {
   if ("properties" in event) return event;
   const data = asRecord(event.data);
   if (!data) return event;
   return { ...event, properties: data };
 }
 
-export function textDeltaEvent(
-  part: OpenCodePart,
-  text: string,
-): HarnessEvent | null {
+export function textDeltaEvent(part: OpenCodePart, text: string): HarnessEvent | null {
   if (!text) return null;
   if (part.type === "reasoning") return { type: "reasoning.delta", text };
   return { type: "message.delta", text };

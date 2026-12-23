@@ -42,9 +42,7 @@ export function announceHarnessUpdated(harness: HarnessId): Promise<void> {
   return emit(HARNESS_UPDATED_EVENT, { harness, source: updateEventSource });
 }
 
-export function onHarnessUpdated(
-  handler: (harness: HarnessId) => void,
-): Promise<UnlistenFn> {
+export function onHarnessUpdated(handler: (harness: HarnessId) => void): Promise<UnlistenFn> {
   return listen<HarnessUpdatedEvent>(HARNESS_UPDATED_EVENT, (event) => {
     // The sender awaited its local refresh before announcing the update.
     if (event.payload.source === updateEventSource) return;

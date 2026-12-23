@@ -73,20 +73,13 @@ import {
   saveChangesView,
   type ChangesView,
 } from "../../settings/model/appearance";
-import {
-  generateCommitMessage,
-  generatePrContent,
-} from "../../../integrations/harness";
+import { generateCommitMessage, generatePrContent } from "../../../integrations/harness";
 import { invalidateWatchedFiles } from "../../files/model/fileWatch";
 import { MOD } from "../../../platform/tauri/platform";
 import { applyProjectDiffStats } from "../hooks/useProjectDiffStats";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { isRemoteProjectPath } from "../../projects/model/recents";
-import {
-  t as tNow,
-  useT,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, useT, type TFunction } from "../../../shared/i18n/i18n";
 
 const GIT_POLL_MS = 2000;
 
@@ -201,10 +194,7 @@ export function GitChangesPanel({
   }
 
   return (
-    <div
-      ref={paneRef}
-      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
-    >
+    <div ref={paneRef} className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <PaneHeader
         compact={compactHeader}
         role="toolbar"
@@ -212,10 +202,7 @@ export function GitChangesPanel({
       >
         <span className="shrink-0">{t("scm.gitChangesPanel.heading")}</span>
         {status ? (
-          <span
-            role="status"
-            className="min-w-0 truncate text-[11px] text-content/50"
-          >
+          <span role="status" className="min-w-0 truncate text-[11px] text-content/50">
             {status}
           </span>
         ) : null}
@@ -225,14 +212,10 @@ export function GitChangesPanel({
               <GitBranch className="size-3 shrink-0" strokeWidth={1.75} />
               <span className="min-w-0 truncate">{index.branch}</span>
               {index.ahead > 0 ? (
-                <span className="shrink-0 tabular-nums text-content/40">
-                  ↑{index.ahead}
-                </span>
+                <span className="shrink-0 tabular-nums text-content/40">↑{index.ahead}</span>
               ) : null}
               {index.behind > 0 ? (
-                <span className="shrink-0 tabular-nums text-content/40">
-                  ↓{index.behind}
-                </span>
+                <span className="shrink-0 tabular-nums text-content/40">↓{index.behind}</span>
               ) : null}
             </span>
             <button
@@ -264,19 +247,12 @@ export function GitChangesPanel({
                   type="button"
                   role="menuitem"
                   disabled={busy !== null || !canPull}
-                  title={
-                    canPull
-                      ? undefined
-                      : t("scm.gitChangesPanel.pullNeedsUpstream")
-                  }
+                  title={canPull ? undefined : t("scm.gitChangesPanel.pullNeedsUpstream")}
                   onClick={() => void pull()}
                   className="flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] text-content hover:bg-content/10 disabled:opacity-40"
                 >
                   {busy === "pull" ? (
-                    <Loader
-                      className="size-3.5 animate-spin"
-                      strokeWidth={1.75}
-                    />
+                    <Loader className="size-3.5 animate-spin" strokeWidth={1.75} />
                   ) : (
                     <RefreshCw className="size-3.5" strokeWidth={1.75} />
                   )}
@@ -395,20 +371,14 @@ function ChangedFiles({
   const [view, setView] = useState<ChangesView>(changesView);
   const { pr, reload: reloadPr } = usePrStatus(cwd, index?.branch);
   const staged = useMemo(() => files.filter((file) => file.staged), [files]);
-  const unstaged = useMemo(
-    () => files.filter((file) => file.unstaged),
-    [files],
-  );
+  const unstaged = useMemo(() => files.filter((file) => file.unstaged), [files]);
   const hasRemote = Boolean(index?.remote);
   const hasOpenPr = pr?.state === "open";
   const diverged = (index?.ahead ?? 0) > 0 && (index?.behind ?? 0) > 0;
   const onDefault =
-    !!index?.branch &&
-    !!index.defaultBranch &&
-    index.branch === index.defaultBranch;
+    !!index?.branch && !!index.defaultBranch && index.branch === index.defaultBranch;
   const canGenerate = files.length > 0 && !busy && !isRemoteProjectPath(cwd);
-  const canCommit =
-    (staged.length > 0 || amend) && message.trim().length > 0 && !busy;
+  const canCommit = (staged.length > 0 || amend) && message.trim().length > 0 && !busy;
   const canCreatePr =
     hasRemote &&
     !!index?.branch &&
@@ -422,20 +392,14 @@ function ChangedFiles({
   const canViewPr = hasOpenPr && !!pr?.url;
   const canPublish = hasRemote && !index?.upstream;
   const canSync =
-    hasRemote &&
-    Boolean(index?.upstream) &&
-    ((index?.ahead ?? 0) > 0 || (index?.behind ?? 0) > 0);
-  const canCommitPush =
-    canCommit && hasRemote && !diverged && (!amend || !index?.headPushed);
+    hasRemote && Boolean(index?.upstream) && ((index?.ahead ?? 0) > 0 || (index?.behind ?? 0) > 0);
+  const canCommitPush = canCommit && hasRemote && !diverged && (!amend || !index?.headPushed);
   const canCommitPushPr = canCommitPush && !hasOpenPr && !onDefault;
   const canEditMessage = !busy;
 
   useEffect(() => {
     if (!amendTarget) return;
-    if (
-      amendTarget.branch === index?.branch &&
-      amendTarget.head === index?.head
-    ) {
+    if (amendTarget.branch === index?.branch && amendTarget.head === index?.head) {
       return;
     }
     setAmendTarget(null);
@@ -492,10 +456,7 @@ function ChangedFiles({
     );
   };
 
-  const run = async (
-    file: GitChangedFile,
-    action: "stage" | "unstage" | "discard",
-  ) => {
+  const run = async (file: GitChangedFile, action: "stage" | "unstage" | "discard") => {
     if (busy) return;
     if (action === "discard") {
       const name = basename(file.relative);
@@ -553,9 +514,7 @@ function ChangedFiles({
       if (action === "stage") await gitStageAll(cwd);
       else if (action === "unstage") await gitUnstageAll(cwd);
       else await gitDiscardAll(cwd);
-      onMutated(
-        action === "discard" ? unstaged.map((file) => file.path) : undefined,
-      );
+      onMutated(action === "discard" ? unstaged.map((file) => file.path) : undefined);
     } catch (error) {
       fail(error);
     } finally {
@@ -570,9 +529,7 @@ function ChangedFiles({
       if (action === "stage") await gitStageFile(cwd, relative);
       else await gitUnstageFile(cwd, relative);
       onMutated(
-        files
-          .filter((file) => file.relative.startsWith(`${relative}/`))
-          .map((file) => file.path),
+        files.filter((file) => file.relative.startsWith(`${relative}/`)).map((file) => file.path),
       );
     } catch (error) {
       fail(error);
@@ -587,11 +544,7 @@ function ChangedFiles({
     generateAbortRef.current = controller;
     setBusy("generate");
     try {
-      const generated = await generateCommitMessage(
-        cwd,
-        textHarness,
-        controller.signal,
-      );
+      const generated = await generateCommitMessage(cwd, textHarness, controller.signal);
       if (!controller.signal.aborted) setMessage(generated);
     } catch (error) {
       if (!controller.signal.aborted) fail(error);
@@ -637,10 +590,7 @@ function ChangedFiles({
 
   const commit = async (push: boolean, createPr = false) => {
     if (!canCommit) return;
-    if (
-      (push || createPr) &&
-      !(await confirmDefault(createPr ? "pr" : "push"))
-    ) {
+    if ((push || createPr) && !(await confirmDefault(createPr ? "pr" : "push"))) {
       return;
     }
     if (!(await confirmAmend())) return;
@@ -688,15 +638,8 @@ function ChangedFiles({
     const content = isRemoteProjectPath(cwd)
       ? await remotePrContent(cwd)
       : await generatePrContent(cwd, textHarness);
-    if (!content)
-      throw new Error(tNow("scm.gitChangesPanel.prContentUnavailable"));
-    const url = await gitPrCreate(
-      cwd,
-      content.title,
-      content.body,
-      content.base,
-      content.head,
-    );
+    if (!content) throw new Error(tNow("scm.gitChangesPanel.prContentUnavailable"));
+    const url = await gitPrCreate(cwd, content.title, content.body, content.base, content.head);
     const number = Number(/\/pull\/(\d+)(?:[/?#]|$)/.exec(url)?.[1]);
     if (Number.isInteger(number) && number > 0) recordPrActivity(number);
     await openUrl(url.trim());
@@ -720,9 +663,7 @@ function ChangedFiles({
   };
 
   return (
-    <aside
-      className={`flex min-h-0 min-w-0 flex-col ${fill ? "flex-1" : "shrink-0"}`}
-    >
+    <aside className={`flex min-h-0 min-w-0 flex-col ${fill ? "flex-1" : "shrink-0"}`}>
       <div className="shrink-0 border-b border-stroke p-2">
         <div className="relative">
           <textarea
@@ -737,11 +678,7 @@ function ChangedFiles({
             disabled={!canEditMessage}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={(event) => {
-              if (
-                (event.metaKey || event.ctrlKey) &&
-                event.key === "Enter" &&
-                canCommit
-              ) {
+              if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canCommit) {
                 event.preventDefault();
                 void commit(false);
               }
@@ -761,9 +698,7 @@ function ChangedFiles({
                 : t("scm.gitChangesPanel.generateMessage")
             }
             disabled={busy !== "generate" && !canGenerate}
-            onClick={() =>
-              busy === "generate" ? cancelGenerate() : void generate()
-            }
+            onClick={() => (busy === "generate" ? cancelGenerate() : void generate())}
             className="group absolute top-1 right-1 grid size-5 place-items-center rounded-md bg-content/10 text-content hover:bg-content/20 hover:text-content disabled:opacity-40"
           >
             {busy === "generate" ? (
@@ -788,15 +723,11 @@ function ChangedFiles({
             disabled={!canCommit}
             onClick={() => void commit(false)}
             className={`flex h-7 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-l-md text-[12px] font-medium ${
-              canCommit
-                ? "bg-content text-background-base"
-                : "bg-content/40 text-background-base"
+              canCommit ? "bg-content text-background-base" : "bg-content/40 text-background-base"
             }`}
           >
             <Check className="size-3.5" strokeWidth={2} />
-            {amend
-              ? t("scm.gitChangesPanel.amendCommit")
-              : t("scm.gitChangesPanel.commit")}
+            {amend ? t("scm.gitChangesPanel.amendCommit") : t("scm.gitChangesPanel.commit")}
           </button>
 
           <button
@@ -851,9 +782,7 @@ function ChangedFiles({
               >
                 {t("scm.gitChangesPanel.amendLastCommit")}
                 <span className="grid size-3.5 shrink-0 place-items-center">
-                  {amend ? (
-                    <Check className="size-3.5" strokeWidth={2} />
-                  ) : null}
+                  {amend ? <Check className="size-3.5" strokeWidth={2} /> : null}
                 </span>
               </button>
             </Popover>
@@ -879,10 +808,7 @@ function ChangedFiles({
           />
         ) : null}
       </div>
-      <div
-        ref={lockOverscroll}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-none py-1"
-      >
+      <div ref={lockOverscroll} className="min-h-0 flex-1 overflow-y-auto overscroll-none py-1">
         {files.length === 0 ? (
           <p className="px-3 py-2 text-[12px] text-content/45">
             {index
@@ -1018,10 +944,7 @@ export function usePrStatus(
   return { pr, reload };
 }
 
-function cachedPr(
-  cwd: string,
-  branch: string | null | undefined,
-): GitPr | null {
+function cachedPr(cwd: string, branch: string | null | undefined): GitPr | null {
   if (!cwd || cwd === "~" || !branch) return null;
   return prByCwd.get(cwd) ?? null;
 }
@@ -1084,8 +1007,7 @@ export function GitSyncActions({
   if (!hasRemote) return null;
   const ahead = index.ahead;
   const behind = index.behind;
-  const dest =
-    index.upstream ?? `${index.remote ?? "origin"}/${index.branch ?? "HEAD"}`;
+  const dest = index.upstream ?? `${index.remote ?? "origin"}/${index.branch ?? "HEAD"}`;
   const syncing = busy === "sync";
   const syncTitle = syncing
     ? t("scm.gitChangesPanel.synchronizingChanges")
@@ -1139,16 +1061,11 @@ export function GitSyncActions({
           className={secondary}
         >
           {syncing ? (
-            <Loader
-              className="size-3.5 shrink-0 animate-spin"
-              strokeWidth={1.75}
-            />
+            <Loader className="size-3.5 shrink-0 animate-spin" strokeWidth={1.75} />
           ) : (
             <CloudUpload className="size-3.5 shrink-0" strokeWidth={1.75} />
           )}
-          <span className="min-w-0 truncate">
-            {t("scm.gitChangesPanel.publishBranch")}
-          </span>
+          <span className="min-w-0 truncate">{t("scm.gitChangesPanel.publishBranch")}</span>
         </button>
       ) : canSync ? (
         <button
@@ -1162,18 +1079,12 @@ export function GitSyncActions({
             className={`size-3.5 shrink-0 ${syncing ? "animate-spin" : ""}`}
             strokeWidth={1.75}
           />
-          <span className="min-w-0 truncate">
-            {t("scm.gitChangesPanel.syncChanges")}
-          </span>
+          <span className="min-w-0 truncate">{t("scm.gitChangesPanel.syncChanges")}</span>
           {behind > 0 ? (
-            <span className="shrink-0 tabular-nums text-content/55">
-              ↓{behind}
-            </span>
+            <span className="shrink-0 tabular-nums text-content/55">↓{behind}</span>
           ) : null}
           {ahead > 0 ? (
-            <span className="shrink-0 tabular-nums text-content/55">
-              ↑{ahead}
-            </span>
+            <span className="shrink-0 tabular-nums text-content/55">↑{ahead}</span>
           ) : null}
         </button>
       ) : null}
@@ -1186,10 +1097,7 @@ export function GitSyncActions({
           className={secondary}
         >
           {busy === "pr" ? (
-            <Loader
-              className="size-3.5 shrink-0 animate-spin"
-              strokeWidth={1.75}
-            />
+            <Loader className="size-3.5 shrink-0 animate-spin" strokeWidth={1.75} />
           ) : (
             <GitPullRequest className="size-3.5 shrink-0" strokeWidth={1.75} />
           )}
@@ -1245,15 +1153,9 @@ export function FileSection({
           className="flex min-w-0 flex-1 items-center gap-1 text-left"
         >
           {open ? (
-            <ChevronDown
-              className="size-3.5 shrink-0 text-content/50"
-              strokeWidth={1.75}
-            />
+            <ChevronDown className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
           ) : (
-            <ChevronRight
-              className="size-3.5 shrink-0 text-content/50"
-              strokeWidth={1.75}
-            />
+            <ChevronRight className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
           )}
           <span className="min-w-0 truncate text-[10px] font-semibold tracking-[0.04em] text-content/55 uppercase">
             {title}
@@ -1277,11 +1179,7 @@ export function FileSection({
           )}
         </IconAction>
         {headerActions.map((action) => (
-          <IconAction
-            key={action.title}
-            title={action.title}
-            onClick={action.onClick}
-          >
+          <IconAction key={action.title} title={action.title} onClick={action.onClick}>
             {action.icon}
           </IconAction>
         ))}
@@ -1326,10 +1224,7 @@ type ChangeRowProps = {
   selectedKind?: GitFileDiffKind;
   busy: string | null;
   onOpenFile: (path: string, kind: GitFileDiffKind, pin?: boolean) => void;
-  onAction: (
-    file: GitChangedFile,
-    action: "stage" | "unstage" | "discard",
-  ) => void;
+  onAction: (file: GitChangedFile, action: "stage" | "unstage" | "discard") => void;
   onFolderAction: (relative: string, action: "stage" | "unstage") => void;
 };
 
@@ -1439,9 +1334,7 @@ function ChangeDirRow({
             )}
           </span>
           <FileTypeIcon name={dir.name} isDir isOpen={open} size={16} />
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
-            {dir.name}
-          </span>
+          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{dir.name}</span>
         </button>
         <div className="hidden shrink-0 items-center group-focus-within:flex group-hover:flex">
           <IconAction
@@ -1455,12 +1348,7 @@ function ChangeDirRow({
                   })
             }
             disabled={rest.busy !== null}
-            onClick={() =>
-              rest.onFolderAction(
-                dir.path,
-                kind === "staged" ? "unstage" : "stage",
-              )
-            }
+            onClick={() => rest.onFolderAction(dir.path, kind === "staged" ? "unstage" : "stage")}
           >
             {kind === "staged" ? (
               <Minus className="size-3.5" strokeWidth={1.75} />
@@ -1480,12 +1368,7 @@ function ChangeDirRow({
       </div>
       {open ? (
         <ul>
-          <ChangeDirChildren
-            dir={dir}
-            depth={depth + 1}
-            kind={kind}
-            {...rest}
-          />
+          <ChangeDirChildren dir={dir} depth={depth + 1} kind={kind} {...rest} />
         </ul>
       ) : null}
     </li>
@@ -1531,9 +1414,7 @@ function buildChangeTree(files: GitChangedFile[]): ChangeDir {
 /** Sorts each level (folders first) and rolls descendant status upward. */
 function sortChangeDir(dir: ChangeDir): string | null {
   dir.dirs.sort((a, b) => a.name.localeCompare(b.name));
-  dir.files.sort((a, b) =>
-    basename(a.relative).localeCompare(basename(b.relative)),
-  );
+  dir.files.sort((a, b) => basename(a.relative).localeCompare(basename(b.relative)));
   let status: string | null = null;
   let mixed = false;
   const merge = (next: string | null) => {
@@ -1563,10 +1444,7 @@ function ChangeRow({
   /** Set in tree view: nesting level, and the folder path moves to the tree. */
   depth?: number;
   onOpenFile: (path: string, kind: GitFileDiffKind, pin?: boolean) => void;
-  onAction: (
-    file: GitChangedFile,
-    action: "stage" | "unstage" | "discard",
-  ) => void;
+  onAction: (file: GitChangedFile, action: "stage" | "unstage" | "discard") => void;
 }) {
   const t = useT();
   const name = basename(file.relative);
@@ -1579,11 +1457,7 @@ function ChangeRow({
         style={tree ? { paddingLeft: 8 + depth * 12 } : undefined}
         className={`group flex h-7 w-full items-center gap-1 pr-2 leading-none ${
           tree ? "" : "pl-2"
-        } ${
-          active
-            ? "bg-selection text-content"
-            : "text-content hover:bg-content/5"
-        }`}
+        } ${active ? "bg-selection text-content" : "text-content hover:bg-content/5"}`}
       >
         <button
           type="button"
@@ -1600,9 +1474,7 @@ function ChangeRow({
           <FileTypeIcon name={name} isDir={false} size={16} />
           <span className="min-w-0 flex-1 truncate">
             <span className="text-[13px] font-medium">{name}</span>
-            {dir ? (
-              <span className="ml-1.5 text-[11px] text-content/40">{dir}</span>
-            ) : null}
+            {dir ? <span className="ml-1.5 text-[11px] text-content/40">{dir}</span> : null}
           </span>
         </button>
         <div

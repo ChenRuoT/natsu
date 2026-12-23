@@ -8,11 +8,7 @@ import { LiveAgentsPreview } from "./LiveAgentsPreview";
 let container: HTMLDivElement;
 let root: Root;
 
-function agent(
-  id: string,
-  cwd: string,
-  patch: Partial<LiveAgent> = {},
-): LiveAgent {
+function agent(id: string, cwd: string, patch: Partial<LiveAgent> = {}): LiveAgent {
   return {
     id,
     cwd,
@@ -66,27 +62,18 @@ describe("LiveAgentsPreview", () => {
       groupMascots: {},
     });
 
-    const cards = Array.from(
-      container.querySelectorAll<HTMLElement>("[data-live-agent-card]"),
-    );
-    expect(cards.map((card) => card.dataset.liveAgentCard)).toEqual([
-      "a-1",
-      "b-1",
-      "a-2",
-      "b-2",
-    ]);
+    const cards = Array.from(container.querySelectorAll<HTMLElement>("[data-live-agent-card]"));
+    expect(cards.map((card) => card.dataset.liveAgentCard)).toEqual(["a-1", "b-1", "a-2", "b-2"]);
     expect(cards[0].textContent).toContain("Alpha");
     expect(cards[1].textContent).toContain("Beta");
     expect(cards[0].querySelector(".mascot-active")).not.toBeNull();
     expect(container.textContent).toContain("1 more");
 
-    const more = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("1 more"),
+    const more = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("1 more"),
     )!;
     act(() => more.click());
-    expect(container.querySelectorAll("[data-live-agent-card]")).toHaveLength(
-      5,
-    );
+    expect(container.querySelectorAll("[data-live-agent-card]")).toHaveLength(5);
   });
 
   it("selects an agent from the activity list", () => {
@@ -100,11 +87,7 @@ describe("LiveAgentsPreview", () => {
       groupMascots: {},
     });
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[data-live-agent-card="b"]')!
-        .click(),
-    );
+    act(() => container.querySelector<HTMLButtonElement>('[data-live-agent-card="b"]')!.click());
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("b");
   });
 

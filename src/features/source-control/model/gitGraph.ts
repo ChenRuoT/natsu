@@ -88,13 +88,7 @@ const CIRCLE_STROKE_WIDTH = 2;
 export const GRAPH_ROW_PX = SWIMLANE_HEIGHT;
 
 /** Lane colors, cycled as new branches appear. */
-export const COLOR_REGISTRY = [
-  "#FFB000",
-  "#DC267F",
-  "#994F00",
-  "#40B0A6",
-  "#B66DFF",
-] as const;
+export const COLOR_REGISTRY = ["#FFB000", "#DC267F", "#994F00", "#40B0A6", "#B66DFF"] as const;
 
 /** Current branch. */
 export const HISTORY_ITEM_REF_COLOR = "#75BEFF";
@@ -113,17 +107,14 @@ function refId(ref: { name: string; kind: string }): string {
   return `${ref.kind}:${ref.name}`;
 }
 
-function buildColorMap(
-  commits: GraphCommit[],
-): Map<string, string | undefined> {
+function buildColorMap(commits: GraphCommit[]): Map<string, string | undefined> {
   const colorMap = new Map<string, string | undefined>();
   const head = commits.find((commit) => commit.head);
   const local = head?.refs?.find((ref) => ref.kind === "local");
   const remote = local
     ? head?.refs?.find(
         (ref) =>
-          ref.kind === "remote" &&
-          (ref.name === local.name || ref.name.endsWith(`/${local.name}`)),
+          ref.kind === "remote" && (ref.name === local.name || ref.name.endsWith(`/${local.name}`)),
       )
     : undefined;
   const currentLocalId = local ? refId(local) : undefined;
@@ -182,8 +173,7 @@ function currentRefIds(commits: GraphCommit[]): {
   const remote = local
     ? head?.refs?.find(
         (ref) =>
-          ref.kind === "remote" &&
-          (ref.name === local.name || ref.name.endsWith(`/${local.name}`)),
+          ref.kind === "remote" && (ref.name === local.name || ref.name.endsWith(`/${local.name}`)),
       )
     : undefined;
   return {
@@ -201,9 +191,9 @@ export function layoutGitGraph(commits: GraphCommit[]): HistoryItemViewModel[] {
 
   for (const commit of commits) {
     const kind = commit.head ? "HEAD" : "node";
-    const inputSwimlanes = (
-      viewModels[viewModels.length - 1]?.outputSwimlanes ?? []
-    ).map((lane) => ({ ...lane }));
+    const inputSwimlanes = (viewModels[viewModels.length - 1]?.outputSwimlanes ?? []).map(
+      (lane) => ({ ...lane }),
+    );
     const outputSwimlanes: Swimlane[] = [];
     const parentIds = commit.parents.filter(Boolean);
     let firstParentAdded = false;
@@ -214,8 +204,7 @@ export function layoutGitGraph(commits: GraphCommit[]): HistoryItemViewModel[] {
           if (!firstParentAdded) {
             outputSwimlanes.push({
               id: parentIds[0] ?? node.id,
-              color:
-                getLabelColorIdentifier(commit.refs, colorMap) ?? node.color,
+              color: getLabelColorIdentifier(commit.refs, colorMap) ?? node.color,
             });
             firstParentAdded = true;
           }
@@ -231,9 +220,7 @@ export function layoutGitGraph(commits: GraphCommit[]): HistoryItemViewModel[] {
         color = getLabelColorIdentifier(commit.refs, colorMap);
       } else {
         const parent = commits.find((item) => item.sha === parentIds[i]);
-        color = parent
-          ? getLabelColorIdentifier(parent.refs, colorMap)
-          : undefined;
+        color = parent ? getLabelColorIdentifier(parent.refs, colorMap) : undefined;
       }
       if (!color) {
         colorIndex = rot(colorIndex + 1, COLOR_REGISTRY.length);
@@ -249,11 +236,8 @@ export function layoutGitGraph(commits: GraphCommit[]): HistoryItemViewModel[] {
       const id = refId(ref);
       let color = colorMap.get(id);
       if (colorMap.has(id) && color === undefined) {
-        const inputIndex = inputSwimlanes.findIndex(
-          (node) => node.id === commit.sha,
-        );
-        const circleIndex =
-          inputIndex !== -1 ? inputIndex : inputSwimlanes.length;
+        const inputIndex = inputSwimlanes.findIndex((node) => node.id === commit.sha);
+        const circleIndex = inputIndex !== -1 ? inputIndex : inputSwimlanes.length;
         color =
           circleIndex < outputSwimlanes.length
             ? outputSwimlanes[circleIndex]?.color
@@ -286,9 +270,7 @@ function findLastIndex(nodes: Swimlane[], id: string): number {
 }
 
 export function historyItemIndex(viewModel: HistoryItemViewModel): number {
-  const inputIndex = viewModel.inputSwimlanes.findIndex(
-    (node) => node.id === viewModel.sha,
-  );
+  const inputIndex = viewModel.inputSwimlanes.findIndex((node) => node.id === viewModel.sha);
   return inputIndex !== -1 ? inputIndex : viewModel.inputSwimlanes.length;
 }
 
@@ -301,9 +283,7 @@ export function historyItemGraph(
   const centerY = rowHeight / 2;
   const verticalPadding = (rowHeight - SWIMLANE_HEIGHT) / 2;
   const { parentIds, inputSwimlanes, outputSwimlanes, kind } = viewModel;
-  const inputIndex = inputSwimlanes.findIndex(
-    (node) => node.id === viewModel.sha,
-  );
+  const inputIndex = inputSwimlanes.findIndex((node) => node.id === viewModel.sha);
   const circleIndex = inputIndex !== -1 ? inputIndex : inputSwimlanes.length;
   const circleColor =
     circleIndex < outputSwimlanes.length
@@ -363,8 +343,7 @@ export function historyItemGraph(
     if (!parentId) continue;
     const parentOutputIndex = findLastIndex(outputSwimlanes, parentId);
     if (parentOutputIndex === -1) continue;
-    const color =
-      outputSwimlanes[parentOutputIndex]?.color ?? HISTORY_ITEM_REF_FALLBACK;
+    const color = outputSwimlanes[parentOutputIndex]?.color ?? HISTORY_ITEM_REF_FALLBACK;
     pushPath(
       [
         `M ${SWIMLANE_WIDTH * parentOutputIndex} ${centerY}`,
@@ -385,10 +364,7 @@ export function historyItemGraph(
   }
 
   if (parentIds.length > 0) {
-    pushPath(
-      `M ${SWIMLANE_WIDTH * (circleIndex + 1)} ${centerY} V ${rowHeight}`,
-      circleColor,
-    );
+    pushPath(`M ${SWIMLANE_WIDTH * (circleIndex + 1)} ${centerY} V ${rowHeight}`, circleColor);
   }
 
   const cx = SWIMLANE_WIDTH * (circleIndex + 1);
@@ -434,9 +410,7 @@ export function historyItemGraph(
   }
 
   return {
-    width:
-      SWIMLANE_WIDTH *
-      (Math.max(inputSwimlanes.length, outputSwimlanes.length, 1) + 1),
+    width: SWIMLANE_WIDTH * (Math.max(inputSwimlanes.length, outputSwimlanes.length, 1) + 1),
     height: rowHeight,
     paths,
     circles,

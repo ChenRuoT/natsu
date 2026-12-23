@@ -71,8 +71,8 @@ it("shows the complete chronological trail", () => {
     { id: "reply", role: "assistant", text: "Your instructions are updated." },
   ]);
   expect(
-    Array.from(container.querySelectorAll("[data-mono-activity-block]")).map(
-      (el) => el.getAttribute("data-mono-activity-block"),
+    Array.from(container.querySelectorAll("[data-mono-activity-block]")).map((el) =>
+      el.getAttribute("data-mono-activity-block"),
     ),
   ).toEqual(["thinking", "intro", "read", "progress", "write", "reply"]);
 });

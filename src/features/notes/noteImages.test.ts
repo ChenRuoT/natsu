@@ -31,9 +31,7 @@ describe("note image markdown", () => {
       name: "flow.png",
       markdownPath: "/note-assets/note-1/456-flow.png",
     };
-    expect(
-      insertNoteImagesMarkdown("Top\nreplace\nBottom", 4, 12, [image, second]),
-    ).toEqual({
+    expect(insertNoteImagesMarkdown("Top\nreplace\nBottom", 4, 12, [image, second])).toEqual({
       value: [
         "Top",
         "",

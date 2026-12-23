@@ -67,8 +67,7 @@ export type MonoSpawnedSession = {
   model: string;
 };
 
-export type TaskListItemStatus =
-  "pending" | "in_progress" | "completed" | "cancelled";
+export type TaskListItemStatus = "pending" | "in_progress" | "completed" | "cancelled";
 
 export type TaskListItem = {
   /** Stable provider identity, when available, for merging status-only updates. */
@@ -426,8 +425,7 @@ export type Block = {
   monoReaction?: string;
 };
 
-export type RuntimeMode =
-  "supervised" | "auto-accept-edits" | "auto" | "full-access";
+export type RuntimeMode = "supervised" | "auto-accept-edits" | "auto" | "full-access";
 
 /** One GitHub issue or pull request associated with a coding session. */
 export type LinkedWorkItem = {
@@ -652,16 +650,11 @@ function projectSessionChoice(
 ): { harness: HarnessId; model?: string } {
   const project = loadProjectProviderSettings(cwd);
   const seedHarness = seed?.harness ?? "claude";
-  const harness = firstEnabledHarness(
-    cwd,
-    project.defaultHarness ?? seedHarness,
-  );
+  const harness = firstEnabledHarness(cwd, project.defaultHarness ?? seedHarness);
   const model =
     project.models?.[harness] ??
     (project.defaultHarness === harness ? project.defaultModel : undefined) ??
-    (project.defaultHarness == null && harness === seedHarness
-      ? seed?.model
-      : undefined);
+    (project.defaultHarness == null && harness === seedHarness ? seed?.model : undefined);
   return { harness, model };
 }
 
@@ -670,13 +663,9 @@ function projectSessionChoice(
  * over the seed's; a provider the project has hidden is swapped for its first
  * enabled one.
  */
-export function newSessionForProject(
-  seed: Session | undefined,
-  cwd: string,
-): Session {
+export function newSessionForProject(seed: Session | undefined, cwd: string): Session {
   const { harness, model } = projectSessionChoice(seed, cwd);
-  const carriesSeed =
-    model != null && model === seed?.model && harness === seed?.harness;
+  const carriesSeed = model != null && model === seed?.model && harness === seed?.harness;
   return newSession(
     harness,
     cwd,
@@ -691,14 +680,10 @@ export function newSessionForProject(
  * that project's provider defaults while keeping its id, blocks and composer
  * seed.
  */
-export function retargetSessionToProject(
-  session: Session,
-  cwd: string,
-): Session {
+export function retargetSessionToProject(session: Session, cwd: string): Session {
   const { harness, model } = projectSessionChoice(session, cwd);
   const resolved = resolveModel(harness, model ?? preferredModelId(harness));
-  const carriesSeed =
-    model != null && model === session.model && harness === session.harness;
+  const carriesSeed = model != null && model === session.model && harness === session.harness;
   return {
     ...session,
     cwd,
@@ -715,17 +700,12 @@ export function retargetSessionToProject(
     // The account was chosen for the old project. The new project reads its
     // own stored choice, so a stamp carried over would show the wrong account.
     ...(cwd === session.cwd ? {} : { providerAccountId: undefined }),
-    ...(resolved.id === session.model
-      ? {}
-      : { context: dropContextWindow(session.context) }),
+    ...(resolved.id === session.model ? {} : { context: dropContextWindow(session.context) }),
   };
 }
 
 /** New conversation carrying another session's harness, model and settings. */
-export function newSessionLike(
-  seed: Session | undefined,
-  cwd: string,
-): Session {
+export function newSessionLike(seed: Session | undefined, cwd: string): Session {
   return newSession(
     seed?.harness ?? "claude",
     cwd,
@@ -764,15 +744,9 @@ export function formatSessionTitle(harness: HarnessId, title: string): string {
 }
 
 /** True when the stored title is still a placeholder the LLM may replace. */
-export function canReplaceSessionTitle(
-  current: string,
-  harness: HarnessId,
-  seed: string,
-): boolean {
+export function canReplaceSessionTitle(current: string, harness: HarnessId, seed: string): boolean {
   return (
-    current === seed ||
-    current === HARNESS_LABEL[harness] ||
-    current === HARNESS_TITLE[harness]
+    current === seed || current === HARNESS_LABEL[harness] || current === HARNESS_TITLE[harness]
   );
 }
 
@@ -788,28 +762,18 @@ export function sessionNeedsInput(session: Session): boolean {
 }
 
 /** The single unsent user turn held by a session, when present. */
-export function sessionDraftBlock(
-  session: Pick<Session, "blocks">,
-): Block | undefined {
+export function sessionDraftBlock(session: Pick<Session, "blocks">): Block | undefined {
   return session.blocks.find((block) => block.role === "user" && block.draft);
 }
 
 /** Remove one saved draft without disturbing the conversation before it. */
-export function removeSessionDraft(
-  session: Session,
-  draftBlockId: string,
-): Session | undefined {
+export function removeSessionDraft(session: Session, draftBlockId: string): Session | undefined {
   const draft = session.blocks.find(
-    (block) =>
-      block.id === draftBlockId && block.role === "user" && block.draft,
+    (block) => block.id === draftBlockId && block.role === "user" && block.draft,
   );
   if (!draft) return undefined;
   const blocks = session.blocks.filter((block) => block.id !== draftBlockId);
-  const draftTitle = titleFromPrompt(
-    draft.text,
-    session.harness,
-    draft.attachments,
-  );
+  const draftTitle = titleFromPrompt(draft.text, session.harness, draft.attachments);
   return {
     ...session,
     blocks,
@@ -831,9 +795,6 @@ export function sessionDisplayTitle(title: string, harness: HarnessId): string {
 }
 
 /** Working copy the agent and session git UIs should use. */
-export function sessionWorkCwd(session: {
-  cwd: string;
-  worktreeCwd?: string;
-}): string {
+export function sessionWorkCwd(session: { cwd: string; worktreeCwd?: string }): string {
   return session.worktreeCwd || session.cwd;
 }

@@ -19,7 +19,10 @@ import {
   hydrateWorkspaceSnapshot,
   parseWorkspaceSnapshot,
 } from "../../features/workspace/model/workspaceSnapshot";
-import { loadWorkspaceSnapshot, saveWorkspaceSnapshot } from "../../features/sessions/data/sessionStore";
+import {
+  loadWorkspaceSnapshot,
+  saveWorkspaceSnapshot,
+} from "../../features/sessions/data/sessionStore";
 import { reconcileProjectReturn } from "../../features/projects/model/projectReturn";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -97,8 +100,7 @@ describe("project choices through lifecycle saves", () => {
 
   it("keeps both project choices in the final quit save after autosave", async () => {
     const state = workspace();
-    const { handleQuitRequested, setQuitWorkspace } =
-      await import("./appLifecycle");
+    const { handleQuitRequested, setQuitWorkspace } = await import("./appLifecycle");
     await saveWorkspaceSnapshot(
       collectWorkspaceSnapshot(
         state.tabs,
@@ -121,11 +123,7 @@ describe("project choices through lifecycle saves", () => {
       await handleQuitRequested();
       expect([...(lastSavedMemory() ?? [])]).toEqual([...state.memory]);
       expect(
-        vi
-          .mocked(invoke)
-          .mock.calls.filter(
-            ([command]) => command === "workspace_set_snapshot",
-          ),
+        vi.mocked(invoke).mock.calls.filter(([command]) => command === "workspace_set_snapshot"),
       ).toHaveLength(2);
     } finally {
       release();
@@ -134,8 +132,7 @@ describe("project choices through lifecycle saves", () => {
 
   it("reads committed selection from live getters before autosave", async () => {
     const state = workspace();
-    const { handleQuitRequested, setQuitWorkspace } =
-      await import("./appLifecycle");
+    const { handleQuitRequested, setQuitWorkspace } = await import("./appLifecycle");
     state.activeTabId = "tab-a1";
     state.projectCwd = "/alpha";
     const readMemory = () => reconcileProjectReturn(state);
@@ -207,12 +204,17 @@ describe("project choices through lifecycle saves", () => {
     const { handleQuitRequested } = await import("./appLifecycle");
     await handleQuitRequested();
     expect([...(lastSavedMemory() ?? [])]).toEqual([...state.memory]);
-    const args = vi.mocked(invoke).mock.calls
-      .filter(([command]) => command === "workspace_set_snapshot").at(-1)?.[1];
-    const saved = args && typeof args === "object" && "snapshot" in args
-      ? parseWorkspaceSnapshot(args.snapshot) : null;
-    expect(saved?.sessions.find((session) => session.id === "a1")?.worktreeCwd)
-      .toBe("/alpha-worktrees/feature");
+    const args = vi
+      .mocked(invoke)
+      .mock.calls.filter(([command]) => command === "workspace_set_snapshot")
+      .at(-1)?.[1];
+    const saved =
+      args && typeof args === "object" && "snapshot" in args
+        ? parseWorkspaceSnapshot(args.snapshot)
+        : null;
+    expect(saved?.sessions.find((session) => session.id === "a1")?.worktreeCwd).toBe(
+      "/alpha-worktrees/feature",
+    );
   });
 });
 
@@ -247,11 +249,9 @@ describe("closing a busy window", () => {
       expect(forgetHarnessSession).toHaveBeenCalledWith("cursor", session.id);
       expect(killAllChildren).not.toHaveBeenCalled();
       expect(invoke).toHaveBeenCalledWith("destroy_window");
-      expect(
-        vi
-          .mocked(invoke)
-          .mock.calls.some(([command]) => command === "confirm_quit"),
-      ).toBe(false);
+      expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "confirm_quit")).toBe(
+        false,
+      );
     } finally {
       release();
     }
@@ -294,9 +294,7 @@ describe("coordinated quit", () => {
   }
 
   function invokedWith(command: string) {
-    return vi
-      .mocked(invoke)
-      .mock.calls.find(([name]) => name === command)?.[1];
+    return vi.mocked(invoke).mock.calls.find(([name]) => name === command)?.[1];
   }
 
   it("reports this window's live turns to the coordinator", async () => {
@@ -312,7 +310,12 @@ describe("coordinated quit", () => {
   it("counts a running Inbox Ask, which cannot be resumed", async () => {
     const session = newSession("cursor", "C:/test");
     session.busy = true;
-    session.inboxAsk = { key: "github:example.test:/o/r/issues/1", title: "Issue", url: "https://example.test/o/r/issues/1", provider: "github" };
+    session.inboxAsk = {
+      key: "github:example.test:/o/r/issues/1",
+      title: "Issue",
+      url: "https://example.test/o/r/issues/1",
+      provider: "github",
+    };
     const tab = newTab(session.id);
     const release = setQuitWorkspace(
       () => [session],
@@ -372,11 +375,9 @@ describe("coordinated quit", () => {
       await commitQuit(9);
       expect(invokedWith("workspace_set_snapshot")).toBeDefined();
       expect(invokedWith("quit_ready")).toEqual({ id: 9, persisted: true });
-      expect(
-        vi
-          .mocked(invoke)
-          .mock.calls.some(([command]) => command === "confirm_quit"),
-      ).toBe(false);
+      expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "confirm_quit")).toBe(
+        false,
+      );
     } finally {
       release();
     }
@@ -396,14 +397,11 @@ describe("confirming reload", () => {
 
   it("allows reload after unsaved changes are confirmed", async () => {
     await expect(confirmReload(true)).resolves.toBe(true);
-    expect(ask).toHaveBeenCalledWith(
-      "Reload Natsu and discard unsaved changes?",
-      {
-        title: "Natsu",
-        kind: "warning",
-        okLabel: "Reload",
-      },
-    );
+    expect(ask).toHaveBeenCalledWith("Reload Natsu and discard unsaved changes?", {
+      title: "Natsu",
+      kind: "warning",
+      okLabel: "Reload",
+    });
   });
 
   it("cancels reload when unsaved changes are kept", async () => {
@@ -454,9 +452,7 @@ describe("remembering the terminal dock side across restarts", () => {
 
   it("saves the chosen side on a coordinated quit", async () => {
     const state = dockWorkspace("right");
-    const { handleQuitRequested, setQuitWorkspace } = await import(
-      "./appLifecycle"
-    );
+    const { handleQuitRequested, setQuitWorkspace } = await import("./appLifecycle");
     const release = setQuitWorkspace(
       () => state.sessions,
       () => state.tabs,

@@ -59,10 +59,7 @@ export function WorktreePicker({
     data,
     error: loadError,
     refresh,
-  } = useProjectWorktrees(
-    cwd,
-    enabled && (worktreeRemoved || !!branches?.current || inWorktree),
-  );
+  } = useProjectWorktrees(cwd, enabled && (worktreeRemoved || !!branches?.current || inWorktree));
   useEffect(() => {
     if (!open) return;
     const frame = requestAnimationFrame(() => search.current?.focus());
@@ -96,17 +93,13 @@ export function WorktreePicker({
   };
   const rows =
     data?.worktrees.filter((tree) =>
-      `${tree.branch ?? "detached"} ${tree.path}`
-        .toLowerCase()
-        .includes(query.toLowerCase()),
+      `${tree.branch ?? "detached"} ${tree.path}`.toLowerCase().includes(query.toLowerCase()),
     ) ?? [];
   // Default to the current working copy, including when rows arrive after open.
   // Track navigation by path so background refreshes cannot move the highlight.
   const active = Math.max(
     0,
-    rows.findIndex(
-      (tree) => pathKey(tree.path) === pathKey(activePath ?? executionCwd),
-    ),
+    rows.findIndex((tree) => pathKey(tree.path) === pathKey(activePath ?? executionCwd)),
   );
   const activeRowPath = rows[active]?.path;
   useEffect(() => {
@@ -130,9 +123,7 @@ export function WorktreePicker({
   return (
     <div ref={anchor} className="relative flex min-w-0 shrink">
       <GitPickerTrigger
-        disabled={
-          !enabled || (!worktreeRemoved && !branches?.current && !inWorktree)
-        }
+        disabled={!enabled || (!worktreeRemoved && !branches?.current && !inWorktree)}
         title={
           worktreeRemoved
             ? t("scm.worktreePicker.continueSessionTitle")
@@ -197,10 +188,7 @@ export function WorktreePicker({
                   e.preventDefault();
                   const next = Math.max(
                     0,
-                    Math.min(
-                      rows.length - 1,
-                      active + (e.key === "ArrowDown" ? 1 : -1),
-                    ),
+                    Math.min(rows.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)),
                   );
                   setActivePath(rows[next]?.path);
                 }
@@ -239,10 +227,7 @@ export function WorktreePicker({
                 ref={index === active ? activeOption : undefined}
                 type="button"
                 role="option"
-                aria-selected={
-                  !worktreeRemoved &&
-                  pathKey(tree.path) === pathKey(executionCwd)
-                }
+                aria-selected={!worktreeRemoved && pathKey(tree.path) === pathKey(executionCwd)}
                 disabled={busy || tree.missing}
                 onMouseEnter={() => setActivePath(tree.path)}
                 onClick={() => void select(tree)}
@@ -262,16 +247,13 @@ export function WorktreePicker({
                       })}
                   </span>
                   <span className="block truncate text-[10px] text-content/40">
-                    {tree.isMain
-                      ? t("scm.worktreePicker.projectFolder")
-                      : prettyCwd(tree.path)}
+                    {tree.isMain ? t("scm.worktreePicker.projectFolder") : prettyCwd(tree.path)}
                     {tree.missing ? t("scm.worktreePicker.missingSuffix") : ""}
                   </span>
                 </span>
-                {!worktreeRemoved &&
-                  pathKey(tree.path) === pathKey(executionCwd) && (
-                    <Check className="size-3.5" />
-                  )}
+                {!worktreeRemoved && pathKey(tree.path) === pathKey(executionCwd) && (
+                  <Check className="size-3.5" />
+                )}
               </button>
             ))}
             {data && !rows.length && (

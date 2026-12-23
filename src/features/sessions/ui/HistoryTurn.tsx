@@ -1,9 +1,4 @@
-import {
-  useCallback,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { historyHosts } from "./useMeasuredHistory";
 
@@ -17,11 +12,7 @@ export function HistoryTurn({
   className: string;
   children: ReactNode;
 }) {
-  const server = useSyncExternalStore(
-    noSubscription,
-    clientSnapshot,
-    serverSnapshot,
-  );
+  const server = useSyncExternalStore(noSubscription, clientSnapshot, serverSnapshot);
   const [attached, setAttached] = useState(false);
   const [host] = useState(() => {
     if (typeof document === "undefined") return null;

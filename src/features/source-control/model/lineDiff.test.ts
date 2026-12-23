@@ -7,10 +7,12 @@ import { buildUnifiedFile } from "./unifiedDiff";
 
 /** A large file: many distinct lines, like real source. */
 function bigFile(lines: number): string {
-  return Array.from(
-    { length: lines },
-    (_, index) => `  const value${index} = compute(${index}, "${index * 7}");`,
-  ).join("\n") + "\n";
+  return (
+    Array.from(
+      { length: lines },
+      (_, index) => `  const value${index} = compute(${index}, "${index * 7}");`,
+    ).join("\n") + "\n"
+  );
 }
 
 /** Edits spread through the whole file, the case char-level diff gives up on. */
@@ -74,17 +76,9 @@ describe("buildUnifiedFile on large files", () => {
     const { next } = scatterEdits(original);
     const diff = buildUnifiedFile(original, next);
     const firstAdd = diff.lines.find((line) => line.kind === "add")!;
-    const staged = stageChunkText(
-      original,
-      next,
-      firstAdd.pos!,
-      null,
-      LINE_DIFF_CONFIG,
-    );
+    const staged = stageChunkText(original, next, firstAdd.pos!, null, LINE_DIFF_CONFIG);
     const stagedDiff = buildUnifiedFile(original, staged!);
     expect(stagedDiff.additions).toBe(1);
-    expect(stagedDiff.lines.find((line) => line.kind === "add")?.text).toBe(
-      firstAdd.text,
-    );
+    expect(stagedDiff.lines.find((line) => line.kind === "add")?.text).toBe(firstAdd.text);
   });
 });

@@ -63,12 +63,7 @@ export type Automation = {
 
 export type AutomationUpsert = Omit<
   Automation,
-  | "lastRunAt"
-  | "lastRunStatus"
-  | "lastRunError"
-  | "lastSessionId"
-  | "createdAt"
-  | "updatedAt"
+  "lastRunAt" | "lastRunStatus" | "lastRunError" | "lastSessionId" | "createdAt" | "updatedAt"
 >;
 
 export type AutomationRunTrigger = "scheduled" | "manual" | "event";
@@ -104,15 +99,11 @@ export function formatAutomationRunAt(at: number): string {
 }
 
 export function formatAutomationRunDuration(
-  run: Pick<
-    AutomationRun,
-    "status" | "createdAt" | "startedAt" | "completedAt"
-  >,
+  run: Pick<AutomationRun, "status" | "createdAt" | "startedAt" | "completedAt">,
   now = Date.now(),
 ): string {
   const live = run.status === "pending" || run.status === "running";
-  const start =
-    run.startedAt ?? (run.status === "pending" ? undefined : run.createdAt);
+  const start = run.startedAt ?? (run.status === "pending" ? undefined : run.createdAt);
   const end = run.completedAt ?? (live && start ? now : undefined);
   if (!start || end == null || end < start) return "—";
   const minutes = Math.floor((end - start) / 60_000);
@@ -169,12 +160,7 @@ export const AUTOMATION_WEEKDAY_KEYS = [
 ] as const satisfies readonly MessageKey[];
 
 export function isScheduleKind(value: string): value is AutomationScheduleKind {
-  return (
-    value === "hourly" ||
-    value === "daily" ||
-    value === "weekdays" ||
-    value === "weekly"
-  );
+  return value === "hourly" || value === "daily" || value === "weekdays" || value === "weekly";
 }
 
 export function createAutomationTrigger(
@@ -187,8 +173,7 @@ export function createAutomationTrigger(
     kind,
     event,
     scheduleKind:
-      extras.scheduleKind ??
-      (kind === "time" && isScheduleKind(event) ? event : "weekdays"),
+      extras.scheduleKind ?? (kind === "time" && isScheduleKind(event) ? event : "weekdays"),
     minute: extras.minute ?? 0,
     time: extras.time ?? "09:00",
     dayOfWeek: extras.dayOfWeek ?? 1,
@@ -232,8 +217,7 @@ export function applyTriggers(
   draft: AutomationDraft,
   triggers: AutomationTrigger[],
 ): AutomationDraft {
-  const primary =
-    triggers.find((trigger) => trigger.kind === "time") ?? triggers[0];
+  const primary = triggers.find((trigger) => trigger.kind === "time") ?? triggers[0];
   return {
     ...draft,
     triggers,
@@ -252,9 +236,7 @@ export function nextTriggersRunAt(
 ): number {
   const times = triggers.filter((trigger) => trigger.kind === "time");
   if (times.length === 0) return after + YEAR_MS;
-  return Math.min(
-    ...times.map((trigger) => nextAutomationRunAt(trigger, after)),
-  );
+  return Math.min(...times.map((trigger) => nextAutomationRunAt(trigger, after)));
 }
 
 export function overdueTriggerOccurrences(
@@ -280,9 +262,7 @@ export function gmtOffsetLabel(date = new Date()): string {
   const absolute = Math.abs(minutes);
   const hours = Math.floor(absolute / 60);
   const rest = absolute % 60;
-  return rest === 0
-    ? `GMT${sign}${hours}`
-    : `GMT${sign}${hours}:${String(rest).padStart(2, "0")}`;
+  return rest === 0 ? `GMT${sign}${hours}` : `GMT${sign}${hours}:${String(rest).padStart(2, "0")}`;
 }
 
 export function nextRunPreview(at: number, t: TFunction = tNow): string {
@@ -298,16 +278,12 @@ export function nextRunPreview(at: number, t: TFunction = tNow): string {
   const zone =
     new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
       .formatToParts(date)
-      .find((part) => part.type === "timeZoneName")?.value ??
-    gmtOffsetLabel(date);
+      .find((part) => part.type === "timeZoneName")?.value ?? gmtOffsetLabel(date);
   return t("automations.schedule.nextRun", { day, time, zone });
 }
 
 export function nextAutomationRunAt(
-  schedule: Pick<
-    AutomationDraft,
-    "scheduleKind" | "minute" | "time" | "dayOfWeek"
-  >,
+  schedule: Pick<AutomationDraft, "scheduleKind" | "minute" | "time" | "dayOfWeek">,
   after = Date.now(),
 ): number {
   const start = new Date(after);
@@ -316,21 +292,18 @@ export function nextAutomationRunAt(
   if (schedule.scheduleKind === "hourly") {
     const candidate = new Date(start);
     candidate.setMinutes(clamp(schedule.minute, 0, 59), 0, 0);
-    if (candidate.getTime() <= after)
-      candidate.setHours(candidate.getHours() + 1);
+    if (candidate.getTime() <= after) candidate.setHours(candidate.getHours() + 1);
     return candidate.getTime();
   }
 
   const candidate = new Date(start);
   candidate.setHours(hour, minute, 0, 0);
   if (schedule.scheduleKind === "daily") {
-    if (candidate.getTime() <= after)
-      candidate.setDate(candidate.getDate() + 1);
+    if (candidate.getTime() <= after) candidate.setDate(candidate.getDate() + 1);
     return candidate.getTime();
   }
   if (schedule.scheduleKind === "weekdays") {
-    if (candidate.getTime() <= after)
-      candidate.setDate(candidate.getDate() + 1);
+    if (candidate.getTime() <= after) candidate.setDate(candidate.getDate() + 1);
     while (candidate.getDay() === 0 || candidate.getDay() === 6) {
       candidate.setDate(candidate.getDate() + 1);
     }
@@ -345,10 +318,7 @@ export function nextAutomationRunAt(
 }
 
 export function automationScheduleLabel(
-  automation: Pick<
-    Automation,
-    "scheduleKind" | "minute" | "time" | "dayOfWeek"
-  >,
+  automation: Pick<Automation, "scheduleKind" | "minute" | "time" | "dayOfWeek">,
   t: TFunction = tNow,
 ): string {
   const time = formatClock(automation.time);
@@ -417,16 +387,12 @@ export function draftFromTemplate(
   },
 ): AutomationDraft {
   const draft = newAutomationDraft(cwd, harness, model);
-  const trigger = createAutomationTrigger(
-    template.trigger.kind,
-    template.trigger.event,
-    {
-      scheduleKind: template.trigger.scheduleKind,
-      time: template.trigger.time,
-      dayOfWeek: template.trigger.dayOfWeek,
-      minute: template.trigger.minute,
-    },
-  );
+  const trigger = createAutomationTrigger(template.trigger.kind, template.trigger.event, {
+    scheduleKind: template.trigger.scheduleKind,
+    time: template.trigger.time,
+    dayOfWeek: template.trigger.dayOfWeek,
+    minute: template.trigger.minute,
+  });
   return applyTriggers(
     {
       ...draft,
@@ -476,9 +442,7 @@ export async function listAutomations(): Promise<Automation[]> {
   return next;
 }
 
-export async function saveAutomation(
-  draft: AutomationDraft,
-): Promise<Automation> {
+export async function saveAutomation(draft: AutomationDraft): Promise<Automation> {
   const synced = applyTriggers(draft, draft.triggers);
   const automation: AutomationUpsert = {
     ...synced,
@@ -502,9 +466,7 @@ export async function deleteAutomation(id: string): Promise<void> {
   emitLocalChange();
 }
 
-export function listAutomationRuns(
-  automationId: string,
-): Promise<AutomationRun[]> {
+export function listAutomationRuns(automationId: string): Promise<AutomationRun[]> {
   return invoke("automation_runs_list", { automationId });
 }
 
@@ -515,9 +477,7 @@ export function recoverAutomationRuns(
   return invoke("automation_runs_recover", { startedBefore, now });
 }
 
-export async function createManualAutomationRun(
-  automationId: string,
-): Promise<AutomationRun> {
+export async function createManualAutomationRun(automationId: string): Promise<AutomationRun> {
   const run = await invoke<AutomationRun>("automation_run_now", {
     automationId,
     now: Date.now(),
@@ -526,9 +486,7 @@ export async function createManualAutomationRun(
   return run;
 }
 
-export async function claimDueAutomations(
-  now = Date.now(),
-): Promise<DueAutomationRun[]> {
+export async function claimDueAutomations(now = Date.now()): Promise<DueAutomationRun[]> {
   const automations = await listAutomations();
   const due = automations.filter(
     (automation) =>
@@ -541,22 +499,15 @@ export async function claimDueAutomations(
     const triggers = automationTriggers(automation);
     // Bound each polling pass so a long offline period cannot monopolize the
     // webview. Any remaining overdue occurrences stay due for the next pass.
-    for (const occurrence of overdueTriggerOccurrences(
-      triggers,
-      automation.nextRunAt,
-      now,
-    )) {
+    for (const occurrence of overdueTriggerOccurrences(triggers, automation.nextRunAt, now)) {
       let result: DueAutomationRun | null;
       try {
-        result = await invoke<DueAutomationRun | null>(
-          "automations_claim_due",
-          {
-            automationId: automation.id,
-            expectedNextRunAt: occurrence.scheduledFor,
-            nextRunAt: occurrence.nextRunAt,
-            now,
-          },
-        );
+        result = await invoke<DueAutomationRun | null>("automations_claim_due", {
+          automationId: automation.id,
+          expectedNextRunAt: occurrence.scheduledFor,
+          nextRunAt: occurrence.nextRunAt,
+          now,
+        });
       } catch {
         // Keep earlier successful claims launchable. This occurrence remains
         // due because the backend transaction did not accept it.

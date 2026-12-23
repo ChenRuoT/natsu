@@ -22,8 +22,7 @@ vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
 }));
 
 vi.mock("../../files/ui/FileTypeIcon", () => ({
-  FileTypeIcon: ({ name }: { name: string }) =>
-    createElement("span", { "data-icon": name }),
+  FileTypeIcon: ({ name }: { name: string }) => createElement("span", { "data-icon": name }),
 }));
 
 let container: HTMLDivElement;
@@ -40,9 +39,7 @@ function render() {
 }
 
 function openSecondMenu() {
-  const tab = container.querySelector<HTMLButtonElement>(
-    '[role="tab"][title="/repo/src/app.ts"]',
-  )!;
+  const tab = container.querySelector<HTMLButtonElement>('[role="tab"][title="/repo/src/app.ts"]')!;
   act(() => {
     tab.parentElement!.dispatchEvent(
       new MouseEvent("contextmenu", {
@@ -53,24 +50,20 @@ function openSecondMenu() {
       }),
     );
   });
-  return document.querySelector<HTMLElement>(
-    '[role="menu"][aria-label="File tab actions"]',
-  )!;
+  return document.querySelector<HTMLElement>('[role="menu"][aria-label="File tab actions"]')!;
 }
 
 async function pick(label: string) {
   const menu = openSecondMenu();
-  const item = Array.from(
-    menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-  ).find((button) => button.textContent === label)!;
+  const item = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+    (button) => button.textContent === label,
+  )!;
   await act(async () => item.click());
 }
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(
-    () => {},
-  );
+  vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
   props = {
     files,
     activeFileId: "first",
@@ -166,9 +159,9 @@ describe("file tab context menu", () => {
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
       );
     });
-    const item = Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ).find((button) => button.textContent === "Close Others");
+    const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+      (button) => button.textContent === "Close Others",
+    );
     expect(item?.disabled).toBe(true);
   });
 });

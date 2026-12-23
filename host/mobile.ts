@@ -1,10 +1,4 @@
-import {
-  X509Certificate,
-  createHash,
-  randomBytes,
-  randomUUID,
-  verify,
-} from "node:crypto";
+import { X509Certificate, createHash, randomBytes, randomUUID, verify } from "node:crypto";
 import { hostname } from "node:os";
 import { statSync } from "node:fs";
 import type {
@@ -110,8 +104,7 @@ export function fingerprint(certificate: string): string {
 
 function decodeIdentity(value: string): Buffer {
   if (value.length > 16_384) throw new Error("Identity is too large");
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(value))
-    throw new Error("Invalid identity encoding");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(value)) throw new Error("Invalid identity encoding");
   return Buffer.from(value, "base64");
 }
 
@@ -121,11 +114,7 @@ function decodeIdentity(value: string): Buffer {
  * message as `natsu_mobile_link::verify_proof`. Returns the certificate's
  * fingerprint, which becomes the device's identity.
  */
-export function verifyProof(
-  certificate: string,
-  invitation: string,
-  proof: string,
-): string {
+export function verifyProof(certificate: string, invitation: string, proof: string): string {
   let cert: X509Certificate;
   try {
     cert = new X509Certificate(decodeIdentity(certificate));
@@ -153,9 +142,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function text(value: unknown, max = 256): string | undefined {
-  return typeof value === "string" && value.length > 0 && value.length <= max
-    ? value
-    : undefined;
+  return typeof value === "string" && value.length > 0 && value.length <= max ? value : undefined;
 }
 
 export class HostMobile {
@@ -179,8 +166,7 @@ export class HostMobile {
       CREATE TABLE IF NOT EXISTS mobile_push (device_id TEXT PRIMARY KEY, token TEXT NOT NULL, disabled TEXT NOT NULL, locale TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS mobile_refs (ref TEXT PRIMARY KEY, session_id TEXT NOT NULL, at INTEGER NOT NULL);`);
     const listener = (sessionId: string) => {
-      for (const watch of this.watches.values())
-        if (watch.sessionId === sessionId) watch.wake?.();
+      for (const watch of this.watches.values()) if (watch.sessionId === sessionId) watch.wake?.();
     };
     store.saved.add(listener);
     this.unsubscribe = () => store.saved.delete(listener);
@@ -200,18 +186,17 @@ export class HostMobile {
   // MARK: configuration
 
   private meta(key: string): string | undefined {
-    const row = this.store.db
-      .prepare("SELECT value FROM metadata WHERE key=?")
-      .get(key);
+    const row = this.store.db.prepare("SELECT value FROM metadata WHERE key=?").get(key);
     return row ? String(row.value) : undefined;
   }
 
   private setMeta(key: string, value: string | undefined) {
-    if (value === undefined)
-      this.store.db.prepare("DELETE FROM metadata WHERE key=?").run(key);
+    if (value === undefined) this.store.db.prepare("DELETE FROM metadata WHERE key=?").run(key);
     else
       this.store.db
-        .prepare("INSERT INTO metadata VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .prepare(
+          "INSERT INTO metadata VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )
         .run(key, value);
   }
 
@@ -242,7 +227,9 @@ export class HostMobile {
     const saved = this.savedIdentity();
     if (saved) return saved;
     if (this.devices().length)
-      throw new Error("Host mobile identity is missing. Revoke paired phones before making a new one.");
+      throw new Error(
+        "Host mobile identity is missing. Revoke paired phones before making a new one.",
+      );
     const identity = await this.makeIdentity();
     this.setMeta("mobile.identity", JSON.stringify(identity));
     return identity;
@@ -263,7 +250,9 @@ export class HostMobile {
 
   devices(): MobileDevice[] {
     return this.store.db
-      .prepare("SELECT id, name, fingerprint, created_at AS createdAt FROM mobile_devices ORDER BY created_at")
+      .prepare(
+        "SELECT id, name, fingerprint, created_at AS createdAt FROM mobile_devices ORDER BY created_at",
+      )
       .all() as unknown as MobileDevice[];
   }
 
@@ -278,7 +267,9 @@ export class HostMobile {
 
   private device(peer: string): MobileDevice | undefined {
     return this.store.db
-      .prepare("SELECT id, name, fingerprint, created_at AS createdAt FROM mobile_devices WHERE fingerprint=?")
+      .prepare(
+        "SELECT id, name, fingerprint, created_at AS createdAt FROM mobile_devices WHERE fingerprint=?",
+      )
       .get(peer) as unknown as MobileDevice | undefined;
   }
 
@@ -334,13 +325,14 @@ export class HostMobile {
     if (!certificate) throw new Error("Missing device identity");
     if (!proof) throw new Error("Missing device proof");
     const device = verifyProof(certificate, peer, proof);
-    const name = (typeof params.name === "string" ? params.name : "Phone")
-      .trim()
-      .slice(0, 80) || "Phone";
+    const name =
+      (typeof params.name === "string" ? params.name : "Phone").trim().slice(0, 80) || "Phone";
     const id = randomUUID();
     this.store.transaction(() => {
       this.store.db
-        .prepare("DELETE FROM mobile_push WHERE device_id IN (SELECT id FROM mobile_devices WHERE fingerprint=?)")
+        .prepare(
+          "DELETE FROM mobile_push WHERE device_id IN (SELECT id FROM mobile_devices WHERE fingerprint=?)",
+        )
         .run(device);
       this.store.db.prepare("DELETE FROM mobile_devices WHERE fingerprint=?").run(device);
       this.store.db
@@ -356,8 +348,7 @@ export class HostMobile {
   /** Answers one phone request; throws the error text the phone shows. */
   async request(peer: string, input: unknown): Promise<unknown> {
     const request = record(input);
-    if (request.version !== MOBILE_VERSION)
-      throw new Error("Update Natsu on both devices");
+    if (request.version !== MOBILE_VERSION) throw new Error("Update Natsu on both devices");
     const method = text(request.method, 64);
     if (!method) throw new Error("Invalid mobile method");
     if (!request.params || typeof request.params !== "object" || Array.isArray(request.params))
@@ -494,7 +485,9 @@ export class HostMobile {
 
   private sessionPage(params: Record<string, unknown>) {
     const projectId = String(params.projectId ?? "");
-    const query = String(params.query ?? "").trim().toLowerCase();
+    const query = String(params.query ?? "")
+      .trim()
+      .toLowerCase();
     const offset = Math.max(0, Math.floor(Number(params.offset) || 0));
     const limit = Math.min(SESSION_PAGE_MAX, Math.max(1, Math.floor(Number(params.limit) || 30)));
     const since = Number(params.since) || 0;
@@ -521,10 +514,7 @@ export class HostMobile {
   }
 
   /** A conversation as the phone shows it, built from `range` of its turns. */
-  private conversation(
-    value: HostSession,
-    range?: (turnIds: string[]) => [number, number],
-  ) {
+  private conversation(value: HostSession, range?: (turnIds: string[]) => [number, number]) {
     const session = value.session;
     const busy = value.status === "running" || !!session.busy;
     return {
@@ -621,7 +611,9 @@ export class HostMobile {
     commandId: string,
     device: MobileDevice,
   ): Promise<unknown> {
-    const signature = createHash("sha256").update(JSON.stringify([method, params])).digest("hex");
+    const signature = createHash("sha256")
+      .update(JSON.stringify([method, params]))
+      .digest("hex");
     const reused = "Command ID was already used with different input";
     const row = this.store.db
       .prepare("SELECT signature, result FROM mobile_commands WHERE id=?")
@@ -662,7 +654,9 @@ export class HostMobile {
     if (!id) throw new Error("Missing command ID");
     const commandId = `mobile:${device.id}:${id}`;
     if (this.active.has(commandId)) return { state: "running" };
-    const row = this.store.db.prepare("SELECT result FROM mobile_commands WHERE id=?").get(commandId);
+    const row = this.store.db
+      .prepare("SELECT result FROM mobile_commands WHERE id=?")
+      .get(commandId);
     if (row) return { state: "done", result: JSON.parse(String(row.result)) };
     // The host may have stopped between carrying it out and noting the outcome.
     if (this.store.accepted(commandId)) return { state: "done", result: null };
@@ -846,13 +840,20 @@ export class HostMobile {
     projectId: string,
     current: HostSession | undefined,
     params: Record<string, unknown>,
-  ): Promise<{ harness: RemoteProvider; model: string; modelSettings: Record<string, string>; runtimeMode: RuntimeMode }> {
+  ): Promise<{
+    harness: RemoteProvider;
+    model: string;
+    modelSettings: Record<string, string>;
+    runtimeMode: RuntimeMode;
+  }> {
     const { providers, models } = this.engine();
     this.store.project(projectId);
     const base =
       current?.session ??
       this.store.summaries(projectId).find((summary) => !summary.draft && summary.model);
-    const catalog = await models(projectId).catch(() => ({ models: {}, errors: {} }) as HostModelCatalog);
+    const catalog = await models(projectId).catch(
+      () => ({ models: {}, errors: {} }) as HostModelCatalog,
+    );
     const harness = (
       providers.includes(params.harness as RemoteProvider)
         ? params.harness
@@ -865,7 +866,10 @@ export class HostMobile {
       text(params.model, 200) ??
       (base?.harness === harness ? base.model : undefined) ??
       catalog.models[harness]?.[0]?.id;
-    if (!model) throw new Error(`No ${HARNESS_TITLE[harness as HarnessId] ?? harness} model is available on this host`);
+    if (!model)
+      throw new Error(
+        `No ${HARNESS_TITLE[harness as HarnessId] ?? harness} model is available on this host`,
+      );
     const settings = record(params.modelSettings);
     const modelSettings = Object.fromEntries(
       Object.entries(
@@ -918,7 +922,8 @@ export class HostMobile {
       return;
     }
     const token = text(params.token);
-    if (!token || !/^Expo(nent)?PushToken\[[^\]]+\]$/.test(token)) throw new Error("Invalid push token");
+    if (!token || !/^Expo(nent)?PushToken\[[^\]]+\]$/.test(token))
+      throw new Error("Invalid push token");
     const disabled = (Array.isArray(params.disabled) ? params.disabled : [])
       .filter((value): value is string => typeof value === "string" && value.length <= 64)
       .slice(0, 16);
@@ -931,14 +936,21 @@ export class HostMobile {
   subscriptions(category: string): PushSubscription[] {
     if (!this.config()) return [];
     return this.store.db
-      .prepare("SELECT token, disabled, locale FROM mobile_push WHERE device_id IN (SELECT id FROM mobile_devices)")
+      .prepare(
+        "SELECT token, disabled, locale FROM mobile_push WHERE device_id IN (SELECT id FROM mobile_devices)",
+      )
       .all()
       .filter((row) => {
         const off = JSON.parse(String(row.disabled)) as string[];
         // Before questions and approvals were told apart, one switch covered both.
-        return !off.includes(category) && !(category !== "agentFinished" && off.includes("agentInput"));
+        return (
+          !off.includes(category) && !(category !== "agentFinished" && off.includes("agentInput"))
+        );
       })
-      .map((row) => ({ token: String(row.token), locale: row.locale === "zh-CN" ? "zh-CN" : "en" }));
+      .map((row) => ({
+        token: String(row.token),
+        locale: row.locale === "zh-CN" ? "zh-CN" : "en",
+      }));
   }
 
   forgetTokens(tokens: string[]) {
@@ -973,10 +985,8 @@ export class HostMobile {
   /** Starts a `conversation.watch`; the relay then polls {@link next}. */
   watch(peer: string, input: unknown): string {
     const request = record(input);
-    if (request.version !== MOBILE_VERSION)
-      throw new Error("Update Natsu on both devices");
-    if (request.method !== "conversation.watch")
-      throw new Error("Unsupported mobile operation");
+    if (request.version !== MOBILE_VERSION) throw new Error("Update Natsu on both devices");
+    if (request.method !== "conversation.watch") throw new Error("Unsupported mobile operation");
     if (!this.config()) throw new Error("Mobile access disabled");
     if (!this.device(peer)) throw new Error("Device revoked or not paired");
     const params = record(request.params);
@@ -984,7 +994,10 @@ export class HostMobile {
     if (!sessionId) throw new Error("Missing workspace item");
     this.session(sessionId);
     this.expire();
-    if ([...this.watches.values()].filter((watch) => watch.peer === peer).length >= MAX_WATCHES_PER_DEVICE)
+    if (
+      [...this.watches.values()].filter((watch) => watch.peer === peer).length >=
+      MAX_WATCHES_PER_DEVICE
+    )
       throw new Error("Host is busy; try again");
     const id = randomBytes(16).toString("hex");
     this.watches.set(id, {
@@ -1050,11 +1063,7 @@ export class HostMobile {
         older = window.older;
         return [window.start, turnIds.length];
       });
-      const next = watchUpdate(
-        watch.baseline,
-        { ...conversation, older },
-        watch.incremental,
-      );
+      const next = watchUpdate(watch.baseline, { ...conversation, older }, watch.incremental);
       if (!next) return null;
       watch.baseline = next.baseline;
       return next.update;
@@ -1069,8 +1078,7 @@ export class HostMobile {
   }
 
   private endWatches(peer: string) {
-    for (const [id, watch] of this.watches)
-      if (watch.peer === peer) this.closeWatch(id);
+    for (const [id, watch] of this.watches) if (watch.peer === peer) this.closeWatch(id);
   }
 
   private expire() {

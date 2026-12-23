@@ -3,10 +3,7 @@ import * as shiki from "shiki";
 import type { BundledLanguage } from "shiki";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { describe, expect, it, vi } from "vitest";
-import {
-  createBoundedCodePlugin,
-  type BoundedCodePlugin,
-} from "./codeHighlightPlugin";
+import { createBoundedCodePlugin, type BoundedCodePlugin } from "./codeHighlightPlugin";
 
 vi.mock("shiki", async (importOriginal) => {
   const actual = await importOriginal<typeof import("shiki")>();
@@ -32,9 +29,7 @@ function highlight(
 }
 
 function text(result: HighlightResult): string {
-  return result.tokens
-    .map((line) => line.map((token) => token.content).join(""))
-    .join("\n");
+  return result.tokens.map((line) => line.map((token) => token.content).join("")).join("\n");
 }
 
 describe("bounded code highlight plugin", () => {
@@ -101,14 +96,8 @@ describe("bounded code highlight plugin", () => {
 
   it.each([
     ["typescript", "/* multiline\r\ncomment */\r\nconst done = true;\r\n"],
-    [
-      "typescript",
-      "/* multiline\ncomment */\nconst message = `hello\nworld`;\nconst done = true;",
-    ],
-    [
-      "markdown",
-      "# Prompt\n\n**bold** and [link](url)\n```typescript\nconst x = 1;\n```\n\nEnd.",
-    ],
+    ["typescript", "/* multiline\ncomment */\nconst message = `hello\nworld`;\nconst done = true;"],
+    ["markdown", "# Prompt\n\n**bold** and [link](url)\n```typescript\nconst x = 1;\n```\n\nEnd."],
     ["python", 'text = """first\nsecond\nthird"""\nprint(text)'],
   ])(
     "matches full %s highlighting as multiline syntax streams",
@@ -129,16 +118,10 @@ describe("bounded code highlight plugin", () => {
               dark: "dark-plus",
             },
           });
-          expect((await highlight(plugin, code, language)).tokens).toEqual(
-            expected.tokens,
-          );
+          expect((await highlight(plugin, code, language)).tokens).toEqual(expected.tokens);
         }
         // Replacing or shortening the source must discard the old checkpoint.
-        for (const code of [
-          source.replace("\n", " changed\n"),
-          source.slice(0, 5),
-          source,
-        ]) {
+        for (const code of [source.replace("\n", " changed\n"), source.slice(0, 5), source]) {
           expect((await highlight(plugin, code, language)).tokens).toEqual(
             highlighter.codeToTokens(code, {
               lang: language as BundledLanguage,
@@ -159,10 +142,7 @@ describe("bounded code highlight plugin", () => {
   it("reuses completed line tokens while rehighlighting the unfinished line", async () => {
     const plugin = createBoundedCodePlugin();
     const first = await highlight(plugin, "const first = 1;\nconst second");
-    const next = await highlight(
-      plugin,
-      "const first = 1;\nconst second = 2;\nconst third",
-    );
+    const next = await highlight(plugin, "const first = 1;\nconst second = 2;\nconst third");
     expect(next.tokens[0]).toBe(first.tokens[0]);
     expect(next.tokens[1]).not.toBe(first.tokens[1]);
     expect(text(next)).toBe("const first = 1;\nconst second = 2;\nconst third");
@@ -249,10 +229,7 @@ describe("bounded code highlight plugin", () => {
 
   it("keeps the cache bounded while a fence streams in", async () => {
     const plugin = createBoundedCodePlugin({ maxEntries: 8 });
-    const source = Array.from(
-      { length: 40 },
-      (_, i) => `const value${i} = ${i};`,
-    ).join("\n");
+    const source = Array.from({ length: 40 }, (_, i) => `const value${i} = ${i};`).join("\n");
     // Streamdown highlights again on every update of an open fence.
     for (let end = 20; end <= source.length; end += 20) {
       await highlight(plugin, source.slice(0, end));
@@ -301,9 +278,7 @@ describe("bounded code highlight plugin", () => {
     const plugin = createBoundedCodePlugin();
     const colored = await highlight(plugin, "const x = 1;", "typescript");
     const colors = new Set(
-      colored.tokens
-        .flat()
-        .map((token) => token.htmlStyle?.color ?? token.color),
+      colored.tokens.flat().map((token) => token.htmlStyle?.color ?? token.color),
     );
     expect(colors.size).toBeGreaterThan(1);
     const plain = await highlight(plugin, "anything", "not-a-language");

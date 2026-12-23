@@ -25,7 +25,10 @@ describe("mobileAttachments", () => {
       kind: "file",
       path: "/tmp/natsu-attachments/notes.txt",
     });
-    expect(invoke).toHaveBeenCalledWith("write_attachment", { name: "notes.txt", data: btoa("hello") });
+    expect(invoke).toHaveBeenCalledWith("write_attachment", {
+      name: "notes.txt",
+      data: btoa("hello"),
+    });
   });
 
   it("has none when the phone sent none", async () => {
@@ -36,7 +39,9 @@ describe("mobileAttachments", () => {
 
   it("refuses malformed or too many files", async () => {
     await expect(mobileAttachments([{ name: "", data: "" }])).rejects.toThrow("name");
-    await expect(mobileAttachments([{ name: "a.png", data: "%%%" }])).rejects.toThrow("could not be read");
+    await expect(mobileAttachments([{ name: "a.png", data: "%%%" }])).rejects.toThrow(
+      "could not be read",
+    );
     const many = Array.from({ length: 11 }, (_, i) => ({ name: `${i}.txt`, data: "" }));
     await expect(mobileAttachments(many)).rejects.toThrow("up to 10");
   });

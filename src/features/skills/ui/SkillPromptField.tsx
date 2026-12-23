@@ -57,10 +57,7 @@ export function SkillPromptField({ value, harness, cwd, onChange }: Props) {
       ),
     [harness, skills, slash?.query],
   );
-  const skillNames = useMemo(
-    () => new Set(skills.map((skill) => skill.invocation)),
-    [skills],
-  );
+  const skillNames = useMemo(() => new Set(skills.map((skill) => skill.invocation)), [skills]);
 
   useEffect(() => {
     setActive(0);
@@ -121,9 +118,7 @@ export function SkillPromptField({ value, harness, cwd, onChange }: Props) {
     if (event.key === "ArrowUp") {
       event.preventDefault();
       if (rankedSkills.length > 0) {
-        setActive(
-          (index) => (index - 1 + rankedSkills.length) % rankedSkills.length,
-        );
+        setActive((index) => (index - 1 + rankedSkills.length) % rankedSkills.length);
       }
       return;
     }
@@ -182,6 +177,7 @@ export function SkillPromptField({ value, harness, cwd, onChange }: Props) {
           anchorRef={slashAnchorRef}
         />
       </div>
+      {/** biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption */}
       <textarea
         ref={fieldRef}
         rows={1}
@@ -231,8 +227,7 @@ function SkillPromptHighlight({
         const end = start + part.text.length;
         offset = end;
         const anchorAt = slash?.start;
-        const anchorInside =
-          anchorAt !== undefined && anchorAt >= start && anchorAt < end;
+        const anchorInside = anchorAt !== undefined && anchorAt >= start && anchorAt < end;
         const localAnchor = anchorInside ? anchorAt - start : -1;
         const content = anchorInside ? (
           <>
@@ -247,10 +242,12 @@ function SkillPromptHighlight({
         );
 
         return part.skill ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           <span key={index} className="text-skill">
             {content}
           </span>
         ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
           <span key={index}>{content}</span>
         );
       })}

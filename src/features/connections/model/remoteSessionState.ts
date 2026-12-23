@@ -15,8 +15,6 @@ export function remoteSessionState(
     ...host,
     id: shell.id,
     cwd: shell.cwd,
-    worktreeCwd: host.cwd === project.cwd
-      ? undefined
-      : remotePath(project.environmentId, host.cwd),
+    worktreeCwd: host.cwd === project.cwd ? undefined : remotePath(project.environmentId, host.cwd),
   };
 }

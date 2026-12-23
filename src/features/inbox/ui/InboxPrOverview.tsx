@@ -1,9 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  LoaderCircle,
-} from "../../../shared/ui/icons";
+import { ChevronDown, ChevronRight, LoaderCircle } from "../../../shared/ui/icons";
 import { FileTypeIcon } from "../../files/ui/FileTypeIcon";
 import { formatInteger } from "../../../shared/lib/numbers";
 import { AgentMarkdown } from "../../sessions/ui/AgentMarkdown";
@@ -30,8 +26,7 @@ export function descriptionExcerpt(body: string): DescriptionExcerpt {
     (body.match(/!\[[^\]]*\]\([^)]*\)/g)?.length ?? 0) +
     (body.match(/<img\b/gi)?.length ?? 0) +
     (body.match(/<video\b/gi)?.length ?? 0);
-  const hasBlocks =
-    /^\s*(```|~~~|\|.*\|)/m.test(body) || /<details\b/i.test(body);
+  const hasBlocks = /^\s*(```|~~~|\|.*\|)/m.test(body) || /<details\b/i.test(body);
   const lines = body
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/(```|~~~)[\s\S]*?(\1|$)/g, "")
@@ -42,10 +37,7 @@ export function descriptionExcerpt(body: string): DescriptionExcerpt {
     .split("\n")
     .map((line) =>
       line
-        .replace(
-          /^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/,
-          "",
-        )
+        .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/, "")
         .replace(/(\*\*|__|~~|`)/g, "")
         .replace(/^\s*([-*_]\s*){3,}$/, "")
         .replace(/^\s*\|.*\|\s*$/, "")
@@ -58,28 +50,17 @@ export function descriptionExcerpt(body: string): DescriptionExcerpt {
   return {
     text,
     images,
-    truncated:
-      clipped || lines.length > EXCERPT_LINES || images > 0 || hasBlocks,
+    truncated: clipped || lines.length > EXCERPT_LINES || images > 0 || hasBlocks,
   };
 }
 
-export function InboxDescriptionSummary({
-  body,
-  cwd,
-}: {
-  body: string;
-  cwd: string;
-}) {
+export function InboxDescriptionSummary({ body, cwd }: { body: string; cwd: string }) {
   const t = useT();
   const excerpt = useMemo(() => descriptionExcerpt(body), [body]);
   const [expanded, setExpanded] = useState(false);
 
   if (!body.trim()) {
-    return (
-      <p className="text-[13px] text-content/45">
-        {t("inbox.prOverview.noDescription")}
-      </p>
-    );
+    return <p className="text-[13px] text-content/45">{t("inbox.prOverview.noDescription")}</p>;
   }
   if (!excerpt.truncated) {
     return <AgentMarkdown text={body} cwd={cwd} allowRemoteMedia />;
@@ -96,9 +77,7 @@ export function InboxDescriptionSummary({
           {excerpt.text}
         </p>
       ) : (
-        <p className="text-[13px] text-content/45">
-          {t("inbox.prOverview.mediaOnly")}
-        </p>
+        <p className="text-[13px] text-content/45">{t("inbox.prOverview.mediaOnly")}</p>
       )}
       <button
         type="button"
@@ -107,14 +86,10 @@ export function InboxDescriptionSummary({
         className="inline-flex items-center gap-1 self-start text-[12px] text-content/50 hover:text-content"
       >
         <ChevronDown
-          className={`size-3.5 transition-transform ${
-            expanded ? "rotate-180" : ""
-          }`}
+          className={`size-3.5 transition-transform ${expanded ? "rotate-180" : ""}`}
           strokeWidth={1.75}
         />
-        {expanded
-          ? t("inbox.prOverview.showLess")
-          : t("inbox.prOverview.showFull")}
+        {expanded ? t("inbox.prOverview.showLess") : t("inbox.prOverview.showFull")}
         {!expanded && excerpt.images > 0 ? (
           <span className="text-content/35">
             {excerpt.images === 1
@@ -140,18 +115,13 @@ export function InboxPrChangesGlance({
 }) {
   const t = useT();
   const files = diff?.files ?? [];
-  const maxChurn = Math.max(
-    1,
-    ...files.map((file) => file.additions + file.deletions),
-  );
+  const maxChurn = Math.max(1, ...files.map((file) => file.additions + file.deletions));
   const shown = files.slice(0, GLANCE_FILES);
 
   return (
     <section data-inbox-pr-glance className="flex flex-col gap-2">
       <div className="flex items-center gap-2 text-[12px] text-content/50">
-        <h2 className="text-content/70">
-          {t("inbox.prOverview.changedFiles")}
-        </h2>
+        <h2 className="text-content/70">{t("inbox.prOverview.changedFiles")}</h2>
         {diff ? (
           <>
             <span className="tabular-nums">
@@ -162,20 +132,13 @@ export function InboxPrChangesGlance({
                   })}
             </span>
             <span className="flex items-center gap-1.5 text-[11px] font-semibold tabular-nums">
-              <span className="text-diff-add-fg">
-                +{formatInteger(diff.additions)}
-              </span>
-              <span className="text-diff-del-fg">
-                -{formatInteger(diff.deletions)}
-              </span>
+              <span className="text-diff-add-fg">+{formatInteger(diff.additions)}</span>
+              <span className="text-diff-del-fg">-{formatInteger(diff.deletions)}</span>
             </span>
           </>
         ) : null}
         {loading ? (
-          <LoaderCircle
-            className="size-3 animate-spin text-content/35"
-            strokeWidth={1.75}
-          />
+          <LoaderCircle className="size-3 animate-spin text-content/35" strokeWidth={1.75} />
         ) : null}
         {files.length > 0 ? (
           <button
@@ -193,9 +156,7 @@ export function InboxPrChangesGlance({
       {error && !diff ? (
         <p className="text-[12px] text-content/45">{error}</p>
       ) : diff && files.length === 0 ? (
-        <p className="text-[12px] text-content/45">
-          {t("inbox.prOverview.noFileChanges")}
-        </p>
+        <p className="text-[12px] text-content/45">{t("inbox.prOverview.noFileChanges")}</p>
       ) : shown.length > 0 ? (
         <ul className="flex flex-col overflow-hidden rounded-lg border border-stroke">
           {shown.map((file) => {
@@ -206,10 +167,7 @@ export function InboxPrChangesGlance({
             const width = Math.max(8, Math.round((churn / maxChurn) * 48));
             const added = churn > 0 ? (file.additions / churn) * width : 0;
             return (
-              <li
-                key={file.path}
-                className="border-b border-stroke last:border-b-0"
-              >
+              <li key={file.path} className="border-b border-stroke last:border-b-0">
                 <button
                   type="button"
                   title={file.path}
@@ -218,9 +176,7 @@ export function InboxPrChangesGlance({
                 >
                   <FileTypeIcon name={name} isDir={false} size={16} />
                   <span className="flex min-w-0 flex-1 font-mono text-[12px]">
-                    <span className="min-w-0 truncate text-content/40">
-                      {dir}
-                    </span>
+                    <span className="min-w-0 truncate text-content/40">{dir}</span>
                     <span className="shrink-0 text-content/85">{name}</span>
                   </span>
                   <span
@@ -228,22 +184,15 @@ export function InboxPrChangesGlance({
                     className="flex h-1.5 shrink-0 overflow-hidden rounded-full @max-[420px]/linked:hidden"
                     style={{ width }}
                   >
-                    <span
-                      className="shrink-0 bg-diff-add/80"
-                      style={{ width: added }}
-                    />
+                    <span className="shrink-0 bg-diff-add/80" style={{ width: added }} />
                     <span className="flex-1 bg-diff-del/80" />
                   </span>
                   <span className="flex w-20 shrink-0 items-center justify-end gap-1.5 text-[11px] font-semibold tabular-nums">
                     {file.additions > 0 ? (
-                      <span className="text-diff-add-fg">
-                        +{formatInteger(file.additions)}
-                      </span>
+                      <span className="text-diff-add-fg">+{formatInteger(file.additions)}</span>
                     ) : null}
                     {file.deletions > 0 ? (
-                      <span className="text-diff-del-fg">
-                        -{formatInteger(file.deletions)}
-                      </span>
+                      <span className="text-diff-del-fg">-{formatInteger(file.deletions)}</span>
                     ) : null}
                   </span>
                 </button>

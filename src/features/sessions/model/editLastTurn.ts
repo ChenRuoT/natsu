@@ -1,20 +1,9 @@
-import type {
-  Attachment,
-  Block,
-  EditedResendRejection,
-  HarnessId,
-  Session,
-} from "./session";
+import type { Attachment, Block, EditedResendRejection, HarnessId, Session } from "./session";
 import { isOperatorUserTurn, operatorUserPrompt } from "./operatorCommand";
 
 /** Harnesses that can rewind provider state before resending an edited prompt. */
 export function harnessSupportsEditLastTurn(harness: HarnessId): boolean {
-  return (
-    harness === "pi" ||
-    harness === "omp" ||
-    harness === "codex" ||
-    harness === "opencode"
-  );
+  return harness === "pi" || harness === "omp" || harness === "codex" || harness === "opencode";
 }
 
 /** Index of the user block that starts the latest turn. */
@@ -60,9 +49,7 @@ export type EditedResendPreparation = {
   providerTurnId?: string;
 };
 
-export function prepareEditedResend(
-  session: Session,
-): EditedResendPreparation | null {
+export function prepareEditedResend(session: Session): EditedResendPreparation | null {
   if (!canEditLastTurn(session)) return null;
   const block = lastUserTurnBlock(session.blocks);
   if (!block) return null;
@@ -112,9 +99,7 @@ export function createEditedResendAttempt(
     },
     replace: replaceEditedResend,
     recoverAfterFailure(current) {
-      return providerRewound && !accepted
-        ? replaceEditedResend(current)
-        : current;
+      return providerRewound && !accepted ? replaceEditedResend(current) : current;
     },
     reject() {
       if (accepted || rejected) return;
@@ -155,9 +140,7 @@ export function lastTurnRecall(session: Session): LastTurnRecall | null {
   const block = lastUserTurnBlock(session.blocks);
   if (!block?.text.trim() && !block?.attachments?.length) return null;
   return {
-    text: isOperatorUserTurn(block)
-      ? `/operator ${operatorUserPrompt(block)}`
-      : block.text,
+    text: isOperatorUserTurn(block) ? `/operator ${operatorUserPrompt(block)}` : block.text,
     attachments: block.attachments ?? [],
   };
 }

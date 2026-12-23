@@ -7,10 +7,7 @@ import {
   SidebarWorktreeSwitcher,
   type ProjectMenuFlyout,
 } from "../../features/source-control/ui/SidebarWorktreeSwitcher";
-import {
-  CurrentProjectIcon,
-  useProjectLabel,
-} from "../../features/projects/ui/CurrentProjectIcon";
+import { CurrentProjectIcon, useProjectLabel } from "../../features/projects/ui/CurrentProjectIcon";
 import { OrchestrationSidebarAgents } from "../../features/orchestration/ui/OrchestrationSidebarAgents";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -71,10 +68,7 @@ import {
   type SidebarTabId,
 } from "../../features/settings/model/appearance";
 import { formatInteger } from "../../shared/lib/numbers";
-import {
-  type GitFileDiffKind,
-  type GitHistoryCommit,
-} from "../../platform/tauri/fs";
+import { type GitFileDiffKind, type GitHistoryCommit } from "../../platform/tauri/fs";
 import { MOD, SHIFT } from "../../platform/tauri/platform";
 import { useTrafficLightsVisible } from "../../platform/tauri/useTrafficLightsVisible";
 import { copyText } from "../../platform/tauri/clipboard";
@@ -89,10 +83,7 @@ import {
   pruneSessionSelection,
   toggleSessionSelection,
 } from "../../features/sessions/model/sessionSelection";
-import {
-  paneDropFromPoint,
-  setExternalPaneDrop,
-} from "../../features/workspace/model/paneDrop";
+import { paneDropFromPoint, setExternalPaneDrop } from "../../features/workspace/model/paneDrop";
 import type { PaneEdge } from "../../features/workspace/model/layout";
 import { suppressTextSelection } from "../../shared/lib/drag";
 import { LAYER } from "../../shared/lib/layers";
@@ -145,10 +136,7 @@ import {
   saveSessionSidebarFilters,
   type SessionSidebarFilters,
 } from "../../features/sessions/model/sessionFilters";
-import type {
-  HarnessId,
-  LinkedWorkItem,
-} from "../../features/sessions/model/session";
+import type { HarnessId, LinkedWorkItem } from "../../features/sessions/model/session";
 import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import {
@@ -176,14 +164,8 @@ import {
   sameProjectPath,
   type RecentProject,
 } from "../../features/projects/model/recents";
-import {
-  ColorPickerPopover,
-  ColorSwatchRow,
-} from "../../shared/ui/ColorPickerPopover";
-import {
-  ExplorerMenu,
-  type ExplorerMenuItem,
-} from "../../features/files/ui/ExplorerMenu";
+import { ColorPickerPopover, ColorSwatchRow } from "../../shared/ui/ColorPickerPopover";
+import { ExplorerMenu, type ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
 import { FileTree } from "../../features/files/ui/FileTree";
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import { SessionCardPreview } from "../../features/sessions/ui/SessionCardPreview";
@@ -234,12 +216,7 @@ import {
   unreadLabel,
   type MonoRailProps,
 } from "./MonoRailSection";
-import {
-  t as tNow,
-  useT,
-  type MessageKey,
-  type TFunction,
-} from "../../shared/i18n/i18n";
+import { t as tNow, useT, type MessageKey, type TFunction } from "../../shared/i18n/i18n";
 import {
   refreshRemoteProjectSessions,
   remoteRequest,
@@ -261,8 +238,7 @@ const PEEK_EDGE = 6;
 /** Grace before a peek closes, so the pointer can cross a gap to the panel. */
 const PEEK_CLOSE_DELAY = 180;
 /** An open menu, not a hover preview, which keeps a peek out. */
-const PEEK_HOLDING_MENU =
-  "[data-popover-side]:not([role=tooltip]):not(:has([role=tooltip]))";
+const PEEK_HOLDING_MENU = "[data-popover-side]:not([role=tooltip]):not(:has([role=tooltip]))";
 const MAX_WIDTH = 560;
 const DEFAULT_WIDTH = 260;
 const REMINDERS_COLOR = "#f59e0b";
@@ -286,10 +262,7 @@ const COMPACT_TAB_ICONS: Record<SidebarTab, typeof PanelLeft> = {
   changes: GitBranch,
 };
 
-function projectPathBusy(
-  paths: Iterable<string> | undefined,
-  cwd: string,
-): boolean {
+function projectPathBusy(paths: Iterable<string> | undefined, cwd: string): boolean {
   if (!paths) return false;
   for (const path of paths) {
     if (sameProjectPath(path, cwd)) return true;
@@ -323,23 +296,13 @@ type Props = {
   onRemoteSessionDeleted?: (sessionId: string) => void;
   onSessionNavigationOrder?: (ids: readonly string[]) => void;
   onPrefetchSession?: (sessionId: string) => void;
-  onPlaceSessionOnPane?: (
-    sessionId: string,
-    targetId: string,
-    edge: PaneEdge,
-  ) => void;
+  onPlaceSessionOnPane?: (sessionId: string, targetId: string, edge: PaneEdge) => void;
   onRenameSession?: (sessionId: string, title: string) => void;
   onArchiveSession?: (sessionId: string, archived: boolean) => void;
-  onArchiveSessions?: (
-    sessionIds: readonly string[],
-    archived: boolean,
-  ) => void;
+  onArchiveSessions?: (sessionIds: readonly string[], archived: boolean) => void;
   onPinSession?: (sessionId: string, pinned: boolean) => void;
   onPinSessions?: (sessionIds: readonly string[], pinned: boolean) => void;
-  onSetSessionLinkedWorkItem?: (
-    sessionId: string,
-    item: LinkedWorkItem | undefined,
-  ) => void;
+  onSetSessionLinkedWorkItem?: (sessionId: string, item: LinkedWorkItem | undefined) => void;
   reminders?: readonly SessionReminder[];
   onSetReminders?: (sessionIds: readonly string[], dueAt: number) => void;
   onCancelReminders?: (sessionIds: readonly string[]) => void;
@@ -548,9 +511,7 @@ function SidebarComponent({
       });
       refreshRemoteProjectSessions();
     } catch (error) {
-      window.alert(
-        tNow("shell.sidebar.remoteUpdateFailed", { error: String(error) }),
-      );
+      window.alert(tNow("shell.sidebar.remoteUpdateFailed", { error: String(error) }));
     }
   };
   const remoteDelete = async (sessionIds: readonly string[]) => {
@@ -579,9 +540,7 @@ function SidebarComponent({
       }
       refreshRemoteProjectSessions();
     } catch (error) {
-      window.alert(
-        tNow("shell.sidebar.remoteDeleteFailed", { error: String(error) }),
-      );
+      window.alert(tNow("shell.sidebar.remoteDeleteFailed", { error: String(error) }));
       refreshRemoteProjectSessions();
     }
   };
@@ -589,9 +548,7 @@ function SidebarComponent({
     ? (sessionId: string) => onSelectRemoteSession?.(cwd, sessionId)
     : onSelectLocalSession;
   const onPrefetchSession = remoteProject ? undefined : onPrefetchLocalSession;
-  const onPlaceSessionOnPane = remoteProject
-    ? undefined
-    : onPlaceLocalSessionOnPane;
+  const onPlaceSessionOnPane = remoteProject ? undefined : onPlaceLocalSessionOnPane;
   const onRenameSession = remoteProject
     ? (sessionId: string, title: string) => {
         void remoteChange(sessionId, { title });
@@ -604,9 +561,7 @@ function SidebarComponent({
     : onArchiveLocalSession;
   const onArchiveSessions = remoteProject
     ? (sessionIds: readonly string[], archived: boolean) => {
-        void Promise.all(
-          sessionIds.map((id) => remoteChange(id, { archived })),
-        );
+        void Promise.all(sessionIds.map((id) => remoteChange(id, { archived })));
       }
     : onArchiveLocalSessions;
   const onPinSession = remoteProject
@@ -634,27 +589,17 @@ function SidebarComponent({
         void remoteChange(sessionId, { linkedWorkItem: item ?? null });
       }
     : onSetLocalSessionLinkedWorkItem;
-  const activeRemoteId = activeSessionId
-    ? remoteSessionFor(activeSessionId)
-    : undefined;
-  const activeListedSessionId = remoteProject
-    ? activeRemoteId
-    : activeSessionId;
+  const activeRemoteId = activeSessionId ? remoteSessionFor(activeSessionId) : undefined;
+  const activeListedSessionId = remoteProject ? activeRemoteId : activeSessionId;
   const listedBusySessionIds = remoteProject
     ? new Set(
         remote.sessions
-          .filter(
-            (session) => session.status === "running" && !session.needsInput,
-          )
+          .filter((session) => session.status === "running" && !session.needsInput)
           .map((session) => session.id),
       )
     : busySessionIds;
   const listedApprovalSessionIds = remoteProject
-    ? new Set(
-        remote.sessions
-          .filter((session) => session.needsInput)
-          .map((session) => session.id),
-      )
+    ? new Set(remote.sessions.filter((session) => session.needsInput).map((session) => session.id))
     : approvalSessionIds;
   const projectSessions: SessionSummary[] = useMemo(
     () =>
@@ -689,10 +634,7 @@ function SidebarComponent({
     undefined;
   const gitRoot =
     remoteProject && hostProject
-      ? remotePath(
-          hostProject.environmentId,
-          remoteExecutionCwd ?? hostProject.cwd,
-        )
+      ? remotePath(hostProject.environmentId, remoteExecutionCwd ?? hostProject.cwd)
       : gitCwd || cwd;
   const minWidth = inset ? INSET_MIN_WIDTH : MIN_WIDTH;
   const resize = useDragResize({
@@ -718,8 +660,7 @@ function SidebarComponent({
     [resize.width, minWidth, setSidebarWidth],
   );
   const [tabOrder, setTabOrder] = useState<SidebarTab[]>(loadSidebarTabOrder);
-  const [rightTabOrder, setRightTabOrder] =
-    useState<RightPanelTab[]>(loadRightPanelTabOrder);
+  const [rightTabOrder, setRightTabOrder] = useState<RightPanelTab[]>(loadRightPanelTabOrder);
   const [now, setNow] = useState(() => Date.now());
   const sessionsLock = useLockOverscroll<HTMLDivElement>();
   const sessionsScrollRef = useRef<HTMLDivElement>(null);
@@ -728,12 +669,8 @@ function SidebarComponent({
     y: number;
     sessionId: string;
   } | null>(null);
-  const [linkingSession, setLinkingSession] = useState<SessionSummary | null>(
-    null,
-  );
-  const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const [linkingSession, setLinkingSession] = useState<SessionSummary | null>(null);
+  const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(() => new Set());
   const contextSelectionRef = useRef(false);
   const selectionAnchorRef = useRef<string | null>(null);
   const [folderMenu, setFolderMenu] = useState<{
@@ -741,9 +678,7 @@ function SidebarComponent({
     y: number;
     folderId: string;
   } | null>(null);
-  const [renamingSessionId, setRenamingSessionId] = useState<string | null>(
-    null,
-  );
+  const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [sessionFolders, setSessionFolders] = useState<SessionFolder[]>(() =>
     loadSessionFolders(cwd),
@@ -751,18 +686,12 @@ function SidebarComponent({
   const [pinnedSessionsCollapsed, setPinnedSessionsCollapsed] = useState(() =>
     loadPinnedSessionsCollapsed(cwd),
   );
-  const [reminderSessionsCollapsed, setReminderSessionsCollapsed] = useState(
-    () => loadReminderSessionsCollapsed(cwd),
+  const [reminderSessionsCollapsed, setReminderSessionsCollapsed] = useState(() =>
+    loadReminderSessionsCollapsed(cwd),
   );
-  const [sessionDrop, setSessionDrop] = useState<SessionListDropTarget | null>(
-    null,
-  );
-  const [sessionFilters, setSessionFilters] = useState(
-    loadSessionSidebarFilters,
-  );
-  const [filterMenu, setFilterMenu] = useState<{ x: number; y: number } | null>(
-    null,
-  );
+  const [sessionDrop, setSessionDrop] = useState<SessionListDropTarget | null>(null);
+  const [sessionFilters, setSessionFilters] = useState(loadSessionSidebarFilters);
+  const [filterMenu, setFilterMenu] = useState<{ x: number; y: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sessionListLimit, setSessionListLimit] = useState(LIST_PAGE_SIZE);
   const loadMoreRef = useRef<HTMLLIElement>(null);
@@ -771,10 +700,7 @@ function SidebarComponent({
   const busyIdsRef = useRef(busySessionIds);
   const focusedSessionIdRef = useRef(activeSessionId);
   const unseenFinishedLocalRef = useRef<Set<string>>(new Set());
-  if (
-    busyIdsRef.current !== busySessionIds ||
-    focusedSessionIdRef.current !== activeSessionId
-  ) {
+  if (busyIdsRef.current !== busySessionIds || focusedSessionIdRef.current !== activeSessionId) {
     unseenFinishedLocalRef.current = nextUnseenFinishedSessions({
       previousBusyIds: busyIdsRef.current,
       busyIds: busySessionIds,
@@ -784,8 +710,7 @@ function SidebarComponent({
     busyIdsRef.current = busySessionIds;
     focusedSessionIdRef.current = activeSessionId;
   }
-  const unseenFinishedIds =
-    unseenFinishedIdsProp ?? unseenFinishedLocalRef.current;
+  const unseenFinishedIds = unseenFinishedIdsProp ?? unseenFinishedLocalRef.current;
   // Revisits render straight from cache, so this is only ever true the first
   // time a project is opened.
   const pendingFirstLoad = remoteProject
@@ -810,24 +735,17 @@ function SidebarComponent({
   // /operator launches were once hidden like a Mono's by mistake. A Mono's
   // chat is never listed, so its hidden launches stay hidden.
   const shownSessionIds = new Set(
-    listableSessions
-      .filter((session) => !session.sidebarHidden)
-      .map((session) => session.id),
+    listableSessions.filter((session) => !session.sidebarHidden).map((session) => session.id),
   );
   const listedSessions = listableSessions.filter(
-    (session) =>
-      !session.sidebarHidden ||
-      !!startedSessionCaller(session.id, shownSessionIds),
+    (session) => !session.sidebarHidden || !!startedSessionCaller(session.id, shownSessionIds),
   );
   const visibleSessions = [
     ...filterSessionsByQuery(
       filterSessionsByStatus(
         filterSessionsByTime(
           filterSessionsByHarness(
-            filterSessionsByArchive(
-              listedSessions,
-              sessionFilters.showArchived,
-            ),
+            filterSessionsByArchive(listedSessions, sessionFilters.showArchived),
             sessionFilters.hiddenHarnesses,
           ),
           sessionFilters.time,
@@ -843,26 +761,20 @@ function SidebarComponent({
   ].sort(compareSessionSummaries);
   // The inset list hangs the sessions an /operator thread started under it,
   // like an orchestrator's agents, rather than listing them on their own.
-  const startedSessions = inset
-    ? groupStartedSessions(visibleSessions)
-    : NO_STARTED_SESSIONS;
+  const startedSessions = inset ? groupStartedSessions(visibleSessions) : NO_STARTED_SESSIONS;
   // Launches the sidebar has already shown for this project. Anything newer
   // grows in under its caller; what is there when a project opens does not.
   const knownStarted = useRef<{ cwd: string; ids: Set<string> } | null>(null);
   if (!knownStarted.current || knownStarted.current.cwd !== cwd)
     knownStarted.current = { cwd, ids: new Set(startedSessions.childIds) };
   const freshStarted = new Set(
-    [...startedSessions.childIds].filter(
-      (id) => !knownStarted.current!.ids.has(id),
-    ),
+    [...startedSessions.childIds].filter((id) => !knownStarted.current!.ids.has(id)),
   );
   useEffect(() => {
     for (const id of freshStarted) knownStarted.current?.ids.add(id);
   });
   const listedVisibleSessions = startedSessions.childIds.size
-    ? visibleSessions.filter(
-        (session) => !startedSessions.childIds.has(session.id),
-      )
+    ? visibleSessions.filter((session) => !startedSessions.childIds.has(session.id))
     : visibleSessions;
   const filtersActive = hasActiveSessionFilters(sessionFilters);
   const searchNarrowed = Boolean(searchQuery.trim());
@@ -876,10 +788,9 @@ function SidebarComponent({
       .map((reminder) => reminder.sessionId),
     collapsed: reminderSessionsCollapsed,
   };
-  const ungroupedVisible = ungroupedSessions(
-    listedVisibleSessions,
-    sessionFolders,
-  ).filter((session) => !reminderIds.has(session.id));
+  const ungroupedVisible = ungroupedSessions(listedVisibleSessions, sessionFolders).filter(
+    (session) => !reminderIds.has(session.id),
+  );
   const activeUngroupedIndex = ungroupedVisible.findIndex(
     (session) => session.id === activeListedSessionId,
   );
@@ -903,13 +814,9 @@ function SidebarComponent({
     pinnedSessionsCollapsed,
     reminderGroup,
   );
-  const firstLooseSessionIndex = sessionListEntries.findIndex(
-    (entry) => entry.kind === "session",
-  );
+  const firstLooseSessionIndex = sessionListEntries.findIndex((entry) => entry.kind === "session");
   // Reminders, folders and Pinned come first, under one label.
-  const firstGroupIndex = sessionListEntries.findIndex(
-    (entry) => entry.kind !== "session",
-  );
+  const firstGroupIndex = sessionListEntries.findIndex((entry) => entry.kind !== "session");
   const groupFollows = (index: number) => {
     const next = sessionListEntries[index + 1];
     return !!next && next.kind !== "session";
@@ -926,14 +833,13 @@ function SidebarComponent({
       previous = label;
     });
   }
-  const sessionNavigationIds = sessionListNavigationIds(
-    fullSessionListEntries,
-    searchNarrowed,
-  );
+  const sessionNavigationIds = sessionListNavigationIds(fullSessionListEntries, searchNarrowed);
   const sessionNavigationKey = sessionNavigationIds.join("\0");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     onSessionNavigationOrder?.(sessionNavigationIds);
   }, [onSessionNavigationOrder, sessionNavigationKey]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (tab !== "sessions") {
       selectionAnchorRef.current = null;
@@ -941,15 +847,10 @@ function SidebarComponent({
       return;
     }
     const available = new Set(sessionNavigationIds);
-    if (
-      selectionAnchorRef.current &&
-      !available.has(selectionAnchorRef.current)
-    ) {
+    if (selectionAnchorRef.current && !available.has(selectionAnchorRef.current)) {
       selectionAnchorRef.current = null;
     }
-    setSelectedSessionIds((current) =>
-      pruneSessionSelection(current, available),
-    );
+    setSelectedSessionIds((current) => pruneSessionSelection(current, available));
   }, [cwd, tab, sessionNavigationKey]);
   const hasMoreSessions = shownUngroupedCount < ungroupedVisible.length;
   const sessionListKey = `${cwd}\0${sessionFilters.showArchived}\0${sessionFilters.time}\0${sessionFilters.hiddenHarnesses.join(",")}\0${sessionFilters.status.working}\0${sessionFilters.status.needsApproval}\0${sessionFilters.status.done}\0${searchQuery}`;
@@ -959,9 +860,7 @@ function SidebarComponent({
   const onReorderTabs = (ids: SidebarTab[]) => {
     const reordered = new Set(ids);
     let index = 0;
-    const next = tabOrder.map((itemId) =>
-      reordered.has(itemId) ? ids[index++] : itemId,
-    );
+    const next = tabOrder.map((itemId) => (reordered.has(itemId) ? ids[index++] : itemId));
     setTabOrder(next);
     saveSidebarTabOrder(next);
   };
@@ -993,16 +892,11 @@ function SidebarComponent({
   // recreate every project row and restart their Git-stat subscriptions.
   const railMounted = useRef(railVisible);
   if (railVisible) railMounted.current = true;
-  const compactRailVisible =
-    compactProjectRail && showProjectRail && !railVisible;
+  const compactRailVisible = compactProjectRail && showProjectRail && !railVisible;
   const inProject = looksLikeProject(cwd);
   const showSidebarFooter = !projectRailOpen;
   const otherViewActive =
-    searchActive ||
-    inboxActive ||
-    notesActive ||
-    automationsActive ||
-    settingsOpen;
+    searchActive || inboxActive || notesActive || automationsActive || settingsOpen;
   // A remembered Mono sits underneath these views; select it only while visible.
   const railMonos = monos
     ? { ...monos, activeId: otherViewActive ? undefined : monos.activeId }
@@ -1014,9 +908,7 @@ function SidebarComponent({
   // automations, and lets new users open their first project and Settings.
   // It stays available without a project; only settings take its place.
   // The classic sidebar only has project-scoped tools and sessions.
-  const sidebarAvailable = inset
-    ? !settingsOpen
-    : !otherViewActive && !monoViewActive && inProject;
+  const sidebarAvailable = inset ? !settingsOpen : !otherViewActive && !monoViewActive && inProject;
   const sidebarVisible = open && sidebarAvailable;
   // With the sidebar collapsed beside the compact rail, its tab shortcuts
   // open the sidebar temporarily until the user clicks away.
@@ -1027,8 +919,7 @@ function SidebarComponent({
   // A dismissed drawer stays mounted while it slides shut. Anything that takes
   // its place (the pinned sidebar, another view) drops it at once.
   const [drawerMounted, setDrawerMounted] = useState(false);
-  const drawerClosing =
-    drawerMounted && !drawerVisible && drawerMode && sidebarAvailable;
+  const drawerClosing = drawerMounted && !drawerVisible && drawerMode && sidebarAvailable;
   const drawerRendered = drawerVisible || drawerClosing;
   const drawerAnimation = useRef<Animation | null>(null);
   // The inset layout peeks a collapsed sidebar out over the workspace while
@@ -1060,10 +951,7 @@ function SidebarComponent({
   if (panesOpen && paneTab === "files") {
     explorer.current = { cwd: gitRoot, rootLabel: explorerRootLabel };
   }
-  const gitStatuses = useGitFileStatuses(
-    gitRoot,
-    panesOpen && paneTab === "files",
-  );
+  const gitStatuses = useGitFileStatuses(gitRoot, panesOpen && paneTab === "files");
   const changeStats = useProjectDiffStats(gitRoot, panesOpen);
 
   useEffect(() => {
@@ -1084,9 +972,7 @@ function SidebarComponent({
       return;
     }
     const full =
-      drawer.firstElementChild instanceof HTMLElement
-        ? drawer.firstElementChild.offsetWidth
-        : 0;
+      drawer.firstElementChild instanceof HTMLElement ? drawer.firstElementChild.offsetWidth : 0;
     const from = drawerAnimation.current
       ? drawer.getBoundingClientRect().width
       : drawerClosing
@@ -1094,9 +980,7 @@ function SidebarComponent({
         : 0;
     drawerAnimation.current?.cancel();
     drawerAnimation.current = null;
-    const reduceMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (typeof drawer.animate !== "function" || reduceMotion) {
       if (drawerClosing) setDrawerMounted(false);
       return;
@@ -1148,16 +1032,12 @@ function SidebarComponent({
       : peekClosing
         ? shown
         : hidden;
-    const fromDim = running
-      ? getComputedStyle(backdrop).opacity
-      : peekClosing
-        ? "1"
-        : "0";
-    running?.forEach((animation) => animation.cancel());
+    const fromDim = running ? getComputedStyle(backdrop).opacity : peekClosing ? "1" : "0";
+    running?.forEach((animation) => {
+      animation.cancel();
+    });
     peekAnimation.current = null;
-    const reduceMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (typeof panel.animate !== "function" || reduceMotion) {
       if (peekClosing) setPeekMounted(false);
       return;
@@ -1221,8 +1101,7 @@ function SidebarComponent({
       scheduleClose();
     };
     const onPointerLeave = () => {
-      if (peekOpenRef.current && !document.querySelector(PEEK_HOLDING_MENU))
-        scheduleClose();
+      if (peekOpenRef.current && !document.querySelector(PEEK_HOLDING_MENU)) scheduleClose();
     };
     // A click anywhere else puts the sidebar away at once.
     const onPointerDown = (event: PointerEvent) => {
@@ -1249,10 +1128,7 @@ function SidebarComponent({
     return () => {
       cancelClose();
       window.removeEventListener("pointermove", onPointerMove);
-      document.documentElement.removeEventListener(
-        "pointerleave",
-        onPointerLeave,
-      );
+      document.documentElement.removeEventListener("pointerleave", onPointerLeave);
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
@@ -1328,16 +1204,14 @@ function SidebarComponent({
     if (remoteProject && !remote.loaded) return;
     const known = new Set(projectSessions.map((session) => session.id));
     const completedFolderSessions = new Map<string, string>();
-    for (const session of remoteProject ? [] : openSessions)
-      known.add(session.id);
+    for (const session of remoteProject ? [] : openSessions) known.add(session.id);
     if (activeListedSessionId) known.add(activeListedSessionId);
     if (remoteProject && activeSessionId) known.add(activeSessionId);
     if (remoteProject) {
       for (const folder of sessionFolders) {
         for (const shellId of folder.sessionIds) {
           const hostId = remoteSessionFor(shellId);
-          if (hostId && known.has(hostId))
-            completedFolderSessions.set(shellId, hostId);
+          if (hostId && known.has(hostId)) completedFolderSessions.set(shellId, hostId);
         }
       }
     }
@@ -1360,9 +1234,7 @@ function SidebarComponent({
       const migrated = completedFolderSessions.size
         ? current.map((folder) => ({
             ...folder,
-            sessionIds: folder.sessionIds.map(
-              (id) => completedFolderSessions.get(id) ?? id,
-            ),
+            sessionIds: folder.sessionIds.map((id) => completedFolderSessions.get(id) ?? id),
           }))
         : current;
       const next = pruneSessionFolders(migrated, known);
@@ -1396,6 +1268,7 @@ function SidebarComponent({
     }
   }, [tab]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!sessionMenu && !folderMenu && !filterMenu) return;
     const onScroll = () => {
@@ -1458,11 +1331,7 @@ function SidebarComponent({
   };
 
   const menuSessionIds = sessionMenu
-    ? orderedSessionActionIds(
-        sessionMenu.sessionId,
-        selectedSessionIds,
-        sessionNavigationIds,
-      )
+    ? orderedSessionActionIds(sessionMenu.sessionId, selectedSessionIds, sessionNavigationIds)
     : [];
   const menuSessions = menuSessionIds.flatMap((sessionId) => {
     const session = listedSessions.find((entry) => entry.id === sessionId);
@@ -1479,12 +1348,9 @@ function SidebarComponent({
   const allMenuSessionsPinned =
     menuSessions.length > 0 && menuSessions.every((session) => session.pinned);
   const allMenuSessionsArchived =
-    menuSessions.length > 0 &&
-    menuSessions.every((session) => session.archived);
+    menuSessions.length > 0 && menuSessions.every((session) => session.archived);
   const menuSessionFolder =
-    menuSessionIds.length === 1
-      ? folderContaining(sessionFolders, menuSessionIds[0])
-      : undefined;
+    menuSessionIds.length === 1 ? folderContaining(sessionFolders, menuSessionIds[0]) : undefined;
   const anyMenuSessionFoldered = menuSessionIds.some((sessionId) =>
     sessionFolders.some((folder) => folder.sessionIds.includes(sessionId)),
   );
@@ -1597,9 +1463,7 @@ function SidebarComponent({
       label: t("shell.sidebar.sessionMenu.addToFolder", { name: folder.name }),
       checked:
         menuSessionIds.length > 0 &&
-        menuSessionIds.every((sessionId) =>
-          folder.sessionIds.includes(sessionId),
-        ),
+        menuSessionIds.every((sessionId) => folder.sessionIds.includes(sessionId)),
     })),
     ...(canRemoveMenuSessionsFromFolders
       ? [
@@ -1612,10 +1476,7 @@ function SidebarComponent({
           },
         ]
       : []),
-    ...(onArchiveSession ||
-    onArchiveSessions ||
-    onDeleteSession ||
-    onDeleteSessions
+    ...(onArchiveSession || onArchiveSessions || onDeleteSession || onDeleteSessions
       ? [
           { kind: "sep" as const },
           ...(onArchiveSession || onArchiveSessions
@@ -1644,10 +1505,7 @@ function SidebarComponent({
       : []),
   ];
 
-  const onSessionContextMenu = (
-    sessionId: string,
-    e: ReactMouseEvent<HTMLDivElement>,
-  ) => {
+  const onSessionContextMenu = (sessionId: string, e: ReactMouseEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     contextSelectionRef.current = !selectedSessionIds.has(sessionId);
@@ -1667,10 +1525,7 @@ function SidebarComponent({
     setSelectedSessionIds(new Set());
   };
 
-  const onFolderContextMenu = (
-    folderId: string,
-    e: ReactMouseEvent<HTMLButtonElement>,
-  ) => {
+  const onFolderContextMenu = (folderId: string, e: ReactMouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setFilterMenu(null);
@@ -1712,8 +1567,7 @@ function SidebarComponent({
       return;
     }
     if (id === "copy-harness-session-id" || id === "copy-natsu-session-id") {
-      const value =
-        id === "copy-harness-session-id" ? providerSessionId : sessionId;
+      const value = id === "copy-harness-session-id" ? providerSessionId : sessionId;
       if (value) {
         void copyText(value).catch((error) => {
           console.error("Failed to copy session ID:", error);
@@ -1726,10 +1580,7 @@ function SidebarComponent({
       return;
     }
     if (id === "folder-new") {
-      const { folders, id: createdId } = createFolderWithSessions(
-        sessionFolders,
-        sessionIds,
-      );
+      const { folders, id: createdId } = createFolderWithSessions(sessionFolders, sessionIds);
       if (!createdId) return;
       commitSessionFolders(folders);
       setRenamingFolderId(createdId);
@@ -1746,10 +1597,7 @@ function SidebarComponent({
     }
     if (id === "folder-remove") {
       commitSessionFolders(
-        sessionIds.reduce(
-          (current, id) => removeSessionFromFolder(current, id),
-          sessionFolders,
-        ),
+        sessionIds.reduce((current, id) => removeSessionFromFolder(current, id), sessionFolders),
       );
       return;
     }
@@ -1785,27 +1633,16 @@ function SidebarComponent({
 
   const onFolderColorChange = (colorIndex: number | null) => {
     if (!folderMenu) return;
-    commitSessionFolders(
-      setFolderColor(sessionFolders, folderMenu.folderId, colorIndex),
-    );
+    commitSessionFolders(setFolderColor(sessionFolders, folderMenu.folderId, colorIndex));
   };
 
   const onFolderCustomColorChange = (color: string) => {
     if (!folderMenu) return;
-    commitSessionFolders(
-      setFolderCustomColor(sessionFolders, folderMenu.folderId, color),
-    );
+    commitSessionFolders(setFolderCustomColor(sessionFolders, folderMenu.folderId, color));
   };
 
-  const onSessionListDrop = (
-    draggedId: string,
-    target: SessionListDropTarget,
-  ) => {
-    const { folders, createdId } = applySessionListDrop(
-      sessionFolders,
-      draggedId,
-      target,
-    );
+  const onSessionListDrop = (draggedId: string, target: SessionListDropTarget) => {
+    const { folders, createdId } = applySessionListDrop(sessionFolders, draggedId, target);
     if (folders === sessionFolders) return;
     commitSessionFolders(folders);
     if (createdId) setRenamingFolderId(createdId);
@@ -1821,18 +1658,11 @@ function SidebarComponent({
     contextSelectionRef.current = false;
     setSessionMenu(null);
     if (event.shiftKey) {
-      const visibleIds = sessionListNavigationIds(
-        sessionListEntries,
-        searchNarrowed,
-      );
-      if (
-        selectionAnchorRef.current &&
-        !visibleIds.includes(selectionAnchorRef.current)
-      ) {
+      const visibleIds = sessionListNavigationIds(sessionListEntries, searchNarrowed);
+      if (selectionAnchorRef.current && !visibleIds.includes(selectionAnchorRef.current)) {
         selectionAnchorRef.current = null;
       }
-      const anchor =
-        selectionAnchorRef.current ?? activeListedSessionId ?? sessionId;
+      const anchor = selectionAnchorRef.current ?? activeListedSessionId ?? sessionId;
       const start = visibleIds.indexOf(anchor);
       const end = visibleIds.indexOf(sessionId);
       const range =
@@ -1841,10 +1671,7 @@ function SidebarComponent({
           : visibleIds.slice(Math.min(start, end), Math.max(start, end) + 1);
       selectionAnchorRef.current = start < 0 ? sessionId : anchor;
       setSelectedSessionIds(
-        (current) =>
-          new Set(
-            event.ctrlKey || event.metaKey ? [...current, ...range] : range,
-          ),
+        (current) => new Set(event.ctrlKey || event.metaKey ? [...current, ...range] : range),
       );
       return;
     }
@@ -1892,8 +1719,7 @@ function SidebarComponent({
       ) => cardHandlers.current.onSessionCardSelect(sessionId, event),
       openWorkItem: (item: LinkedWorkItem, sessionId: string) =>
         cardHandlers.current.onOpenInboxItem?.(item, sessionId),
-      prefetch: (sessionId: string) =>
-        cardHandlers.current.onPrefetchSession?.(sessionId),
+      prefetch: (sessionId: string) => cardHandlers.current.onPrefetchSession?.(sessionId),
       placeOnPane: (sessionId: string, targetId: string, edge: PaneEdge) =>
         cardHandlers.current.onPlaceSessionOnPane?.(sessionId, targetId, edge),
       listDrop: (draggedId: string, target: SessionListDropTarget) =>
@@ -1902,10 +1728,8 @@ function SidebarComponent({
         cardHandlers.current.onSessionContextMenu(sessionId, e),
       archive: (sessionId: string, archived: boolean) =>
         cardHandlers.current.onArchiveSession?.(sessionId, archived),
-      rename: (sessionId: string) =>
-        cardHandlers.current.setRenamingSessionId(sessionId),
-      delete: (sessionId: string) =>
-        cardHandlers.current.onDeleteSession?.(sessionId),
+      rename: (sessionId: string) => cardHandlers.current.setRenamingSessionId(sessionId),
+      delete: (sessionId: string) => cardHandlers.current.onDeleteSession?.(sessionId),
     }),
     [],
   );
@@ -1929,17 +1753,13 @@ function SidebarComponent({
     // Open while the thread or one of its sessions is the one in view, chosen
     // or working, as an orchestrator's agents are.
     const inPlay = (id: string) =>
-      id === highlightedSessionId ||
-      selectedSessionIds.has(id) ||
-      listedBusySessionIds.has(id);
-    const open =
-      inPlay(session.id) || started.some((child) => inPlay(child.id));
+      id === highlightedSessionId || selectedSessionIds.has(id) || listedBusySessionIds.has(id);
+    const open = inPlay(session.id) || started.some((child) => inPlay(child.id));
     const card = renderSessionRow(session, compact, {
       startedCount: started.length,
       startedOpen: open,
       startedInView: started.some(
-        (child) =>
-          child.id === highlightedSessionId || selectedSessionIds.has(child.id),
+        (child) => child.id === highlightedSessionId || selectedSessionIds.has(child.id),
       ),
     });
     return (
@@ -2017,18 +1837,10 @@ function SidebarComponent({
         startedInView={startedInView}
         now={now}
         onSelect={cardActions.select}
-        onOpenWorkItem={
-          onOpenInboxItem && !remoteProject
-            ? cardActions.openWorkItem
-            : undefined
-        }
+        onOpenWorkItem={onOpenInboxItem && !remoteProject ? cardActions.openWorkItem : undefined}
         onPrefetch={onPrefetchSession ? cardActions.prefetch : undefined}
-        onPlaceOnPane={
-          onPlaceSessionOnPane ? cardActions.placeOnPane : undefined
-        }
-        onListDrop={
-          reminderIds.has(session.id) ? undefined : cardActions.listDrop
-        }
+        onPlaceOnPane={onPlaceSessionOnPane ? cardActions.placeOnPane : undefined}
+        onListDrop={reminderIds.has(session.id) ? undefined : cardActions.listDrop}
         onListDropTargetChange={setSessionDrop}
         onContextMenu={cardActions.contextMenu}
         onArchive={onArchiveSession ? cardActions.archive : undefined}
@@ -2094,9 +1906,7 @@ function SidebarComponent({
   const changeAdditions = changeStats?.additions ?? 0;
   const changeDeletions = changeStats?.deletions ?? 0;
   const hasChanges = (changeStats?.files ?? 0) > 0;
-  const hasUnseenFinished = listedSessions.some((session) =>
-    unseenFinishedIds.has(session.id),
-  );
+  const hasUnseenFinished = listedSessions.some((session) => unseenFinishedIds.has(session.id));
   const hasChangeStats = changeAdditions > 0 || changeDeletions > 0;
   const changesLabel = hasChangeStats
     ? [
@@ -2138,9 +1948,7 @@ function SidebarComponent({
           {isChangesTab && hasChangeStats ? (
             <DiffStat additions={changeAdditions} deletions={changeDeletions} />
           ) : (
-            <span className="block truncate leading-label">
-              {t(TAB_LABELS[itemId])}
-            </span>
+            <span className="block truncate leading-label">{t(TAB_LABELS[itemId])}</span>
           )}
         </button>
       </div>
@@ -2207,8 +2015,7 @@ function SidebarComponent({
   // The inset sidebar's spaces: the projects in the rail's order, the same
   // one Project: Previous / Next steps through.
   const spaceProjects = useMemo(
-    () =>
-      inset ? projectRailItems(recents, cwd).map((item) => item.path) : [],
+    () => (inset ? projectRailItems(recents, cwd).map((item) => item.path) : []),
     [inset, recents, cwd],
   );
   const swipeDestination = useRef<{ from: string; to: string } | null>(null);
@@ -2250,11 +2057,7 @@ function SidebarComponent({
     to: string;
     nodes: { node: HTMLElement; scrollTop: number }[];
   } | null>(null);
-  if (
-    inset &&
-    !sameProjectPath(previousSpace.current, cwd) &&
-    outgoingSpace.current?.to !== cwd
-  ) {
+  if (inset && !sameProjectPath(previousSpace.current, cwd) && outgoingSpace.current?.to !== cwd) {
     outgoingSpace.current = {
       to: cwd,
       nodes: slideRefs.current.flatMap((el) => {
@@ -2357,8 +2160,7 @@ function SidebarComponent({
     const toIndex = spaces.findIndex((path) => sameProjectPath(path, cwd));
     if (fromIndex < 0 || toIndex < 0) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    if (slideRefs.current.some((el) => el && typeof el.animate !== "function"))
-      return;
+    if (slideRefs.current.some((el) => el && typeof el.animate !== "function")) return;
     // The copies sit on an overlay over the sidebar, each where its live
     // counterpart now is, covering it until the push starts.
     const aside = slideRefs.current[0]?.closest("aside");
@@ -2367,8 +2169,7 @@ function SidebarComponent({
       overlay = document.createElement("div");
       overlay.setAttribute("aria-hidden", "true");
       overlay.inert = true;
-      overlay.className =
-        "pointer-events-none absolute inset-0 z-20 overflow-hidden";
+      overlay.className = "pointer-events-none absolute inset-0 z-20 overflow-hidden";
       const asideRect = aside.getBoundingClientRect();
       outgoing.nodes.forEach(({ node, scrollTop }, index) => {
         const live = slideRefs.current[index];
@@ -2392,11 +2193,7 @@ function SidebarComponent({
     spaceSlide.current = {
       // A step past either end wraps around but keeps moving the same way.
       direction:
-        step && sameProjectPath(step.to, cwd)
-          ? step.direction
-          : toIndex > fromIndex
-            ? 1
-            : -1,
+        step && sameProjectPath(step.to, cwd) ? step.direction : toIndex > fromIndex ? 1 : -1,
       overlay,
       swipe,
       started: false,
@@ -2441,10 +2238,7 @@ function SidebarComponent({
         )}
       </div>
       {/* Inset, a new session is the + at the end of the title bar's tabs. */}
-      <WorkspaceTitleActions
-        onSearch={onGoToFile}
-        onNew={inset ? undefined : onNew}
-      />
+      <WorkspaceTitleActions onSearch={onGoToFile} onNew={inset ? undefined : onNew} />
       {headerProjectMenu.element}
     </div>
   );
@@ -2472,9 +2266,7 @@ function SidebarComponent({
 
   const navList = inset ? (
     <SidebarNavList
-      search={
-        onSearch ? { active: searchActive, onClick: onSearch } : undefined
-      }
+      search={onSearch ? { active: searchActive, onClick: onSearch } : undefined}
       items={[
         onOpenInbox && {
           label: t("shell.sidebar.nav.inbox"),
@@ -2485,9 +2277,7 @@ function SidebarComponent({
           onOpenContextMenu: (x, y) => {
             headerProjectMenu.close();
             insetInboxTrigger.current =
-              document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null;
+              document.activeElement instanceof HTMLElement ? document.activeElement : null;
             setInsetInboxMenu({ x, y });
           },
         },
@@ -2558,10 +2348,7 @@ function SidebarComponent({
             selectedPath={selectedDiffPath}
             selectedKind={selectedDiffKind}
             selectedSha={selectedCommitSha}
-            onOpenFile={
-              onOpenDiff ??
-              ((path) => onOpenFile(path, undefined, { exact: true }))
-            }
+            onOpenFile={onOpenDiff ?? ((path) => onOpenFile(path, undefined, { exact: true }))}
             onOpenAllChanges={onOpenAllChanges ?? (() => {})}
             onOpenCommit={onOpenCommit ?? (() => {})}
           />
@@ -2570,29 +2357,28 @@ function SidebarComponent({
     </>
   );
 
-  const graphPane = paneHost && paneTab === "graph" ? (
-    <div
-      role="tabpanel"
-      aria-label={t("shell.sidebar.tab.graph")}
-      className="flex min-h-0 flex-1 flex-col overflow-hidden"
-    >
-      <GitHistoryGraph
-        cwd={gitRoot}
-        enabled={panesOpen}
-        selectedSha={selectedCommitSha}
-        onOpenCommit={onOpenCommit ?? (() => {})}
-      />
-    </div>
-  ) : null;
+  const graphPane =
+    paneHost && paneTab === "graph" ? (
+      <div
+        role="tabpanel"
+        aria-label={t("shell.sidebar.tab.graph")}
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      >
+        <GitHistoryGraph
+          cwd={gitRoot}
+          enabled={panesOpen}
+          selectedSha={selectedCommitSha}
+          onOpenCommit={onOpenCommit ?? (() => {})}
+        />
+      </div>
+    ) : null;
 
   const sidebarContent = (
     <aside
       ref={setSidebarRef}
       // The inset card's own edge separates it from the sidebar.
       className={`relative flex h-full min-h-0 shrink-0 flex-col${
-        inset
-          ? " inset-sidebar overflow-x-clip"
-          : " body-glass border-r border-stroke"
+        inset ? " inset-sidebar overflow-x-clip" : " body-glass border-r border-stroke"
       }`}
     >
       {/* The inset layout keeps the open-rail header either way: its menu
@@ -2626,9 +2412,7 @@ function SidebarComponent({
                 canGoForward={canGoForward}
                 onGoBack={onGoBack}
                 onGoForward={onGoForward}
-                onTogglePanel={
-                  compactProjectRail ? undefined : onToggleProjectRail
-                }
+                onTogglePanel={compactProjectRail ? undefined : onToggleProjectRail}
               />
             </div>
           )}
@@ -2665,6 +2449,7 @@ function SidebarComponent({
           ) : null}
         </>
       )}
+      {/** biome-ignore lint/complexity/noUselessFragments: baseline: pre-existing violation before Biome adoption */}
       <>
         {paneHost ? null : filesPane}
         {tab === "sessions" && cwd && cwd !== "~" && !inset ? (
@@ -2733,8 +2518,7 @@ function SidebarComponent({
               than as progress. This is checked before the empty state so that
               cannot claim "No sessions yet" before the rows have landed.
             */}
-              {pendingFirstLoad ? null : status === "error" &&
-                projectSessions.length === 0 ? (
+              {pendingFirstLoad ? null : status === "error" && projectSessions.length === 0 ? (
                 <p className="px-3 py-2 text-[12px] text-content/50">
                   {t("shell.sidebar.loadSessionsFailed")}
                 </p>
@@ -2747,38 +2531,29 @@ function SidebarComponent({
                     just typed, so it stays a quiet line of text. Only the genuine
                     "this project has nothing in it" case earns the illustration. */}
                   {narrowedByUser ? (
-                    <p
-                      className={`${inset ? "px-2" : "px-3"} py-2 text-[12px] text-content/50`}
-                    >
+                    <p className={`${inset ? "px-2" : "px-3"} py-2 text-[12px] text-content/50`}>
                       {searchNarrowed
                         ? t("shell.sidebar.noMatchingSessions")
                         : t("shell.sidebar.noFilterMatches")}
                     </p>
                   ) : remoteProject && !remote.machine ? (
-                    <p
-                      className={`${inset ? "px-2" : "px-3"} py-2 text-[12px] text-content/45`}
-                    >
+                    <p className={`${inset ? "px-2" : "px-3"} py-2 text-[12px] text-content/45`}>
                       {t("shell.sidebar.remoteNotConnected")}
                     </p>
                   ) : (
-                    <SessionsEmpty
-                      message={t("shell.sidebar.sessionsEmptyMessage")}
-                    />
+                    <SessionsEmpty message={t("shell.sidebar.sessionsEmptyMessage")} />
                   )}
                 </div>
               ) : (
                 <ul
                   data-session-list
-                  className={`flex flex-col pb-10 ${
-                    inset ? "gap-px px-2 pt-1" : "gap-0.5 p-1.5"
-                  }`}
+                  className={`flex flex-col pb-10 ${inset ? "gap-px px-2 pt-1" : "gap-0.5 p-1.5"}`}
                 >
                   {sessionListEntries.map((entry, index) => {
                     if (entry.kind === "pinned" || entry.kind === "reminders") {
                       const isReminders = entry.kind === "reminders";
                       const expanded = searchNarrowed || !entry.collapsed;
-                      const beforeUngrouped =
-                        sessionListEntries[index + 1]?.kind === "session";
+                      const beforeUngrouped = sessionListEntries[index + 1]?.kind === "session";
                       const groupItem = (
                         <li
                           key={`${entry.kind}-sessions`}
@@ -2794,13 +2569,7 @@ function SidebarComponent({
                                 : ""
                           }`}
                         >
-                          <div
-                            className={
-                              inset
-                                ? ""
-                                : "overflow-hidden rounded-md bg-content/5"
-                            }
-                          >
+                          <div className={inset ? "" : "overflow-hidden rounded-md bg-content/5"}>
                             <FolderRow
                               folder={
                                 isReminders
@@ -2831,9 +2600,7 @@ function SidebarComponent({
                                   />
                                 ) : (
                                   <Pin
-                                    className={
-                                      inset ? "size-4" : "size-3.5 text-content"
-                                    }
+                                    className={inset ? "size-4" : "size-3.5 text-content"}
                                     strokeWidth={1.75}
                                   />
                                 )
@@ -2851,11 +2618,7 @@ function SidebarComponent({
                               }}
                             />
                             {expanded ? (
-                              <ul
-                                className={`flex flex-col gap-px ${
-                                  inset ? "pt-px" : "p-1"
-                                }`}
-                              >
+                              <ul className={`flex flex-col gap-px ${inset ? "pt-px" : "p-1"}`}>
                                 {entry.sessions.map((session) => (
                                   <SessionListItem
                                     key={session.id}
@@ -2883,19 +2646,14 @@ function SidebarComponent({
                       );
                     }
                     if (entry.kind === "folder") {
-                      const expanded =
-                        searchNarrowed || !entry.folder.collapsed;
+                      const expanded = searchNarrowed || !entry.folder.collapsed;
                       const shellFill = folderShellFill(
                         entry.folder.colorIndex,
                         entry.folder.customColor,
                       );
-                      const folderIndex = visibleFolderIds.indexOf(
-                        entry.folder.id,
-                      );
-                      const beforeUngrouped =
-                        sessionListEntries[index + 1]?.kind === "session";
-                      const draggingFolder =
-                        folderSortable.draggingId === entry.folder.id;
+                      const folderIndex = visibleFolderIds.indexOf(entry.folder.id);
+                      const beforeUngrouped = sessionListEntries[index + 1]?.kind === "session";
+                      const draggingFolder = folderSortable.draggingId === entry.folder.id;
                       const showFolderDropStart =
                         folderSortable.draggingId &&
                         folderSortable.toIndex === folderIndex &&
@@ -2909,9 +2667,7 @@ function SidebarComponent({
                       const folderItem = (
                         <li
                           key={entry.folder.id}
-                          ref={(el) =>
-                            folderSortable.setItemRef(entry.folder.id, el)
-                          }
+                          ref={(el) => folderSortable.setItemRef(entry.folder.id, el)}
                           data-session-folder={entry.folder.id}
                           className={`relative ${
                             inset
@@ -2933,31 +2689,18 @@ function SidebarComponent({
                             className={
                               inset
                                 ? ""
-                                : `overflow-hidden rounded-md ${
-                                    shellFill ? "" : "bg-content/5"
-                                  }`
+                                : `overflow-hidden rounded-md ${shellFill ? "" : "bg-content/5"}`
                             }
-                            style={
-                              shellFill && !inset
-                                ? { background: shellFill }
-                                : undefined
-                            }
+                            style={shellFill && !inset ? { background: shellFill } : undefined}
                           >
                             {renamingFolderId === entry.folder.id ? (
                               <FolderRenameRow
                                 folder={entry.folder}
                                 memberCount={entry.sessions.length}
-                                dropTarget={isSessionDrop(
-                                  "folder",
-                                  entry.folder.id,
-                                )}
+                                dropTarget={isSessionDrop("folder", entry.folder.id)}
                                 onCommit={(name) => {
                                   commitSessionFolders(
-                                    renameFolder(
-                                      sessionFolders,
-                                      entry.folder.id,
-                                      name,
-                                    ),
+                                    renameFolder(sessionFolders, entry.folder.id, name),
                                   );
                                   setRenamingFolderId(null);
                                 }}
@@ -2969,10 +2712,7 @@ function SidebarComponent({
                                 sessions={entry.sessions}
                                 expanded={expanded}
                                 dense={inset}
-                                dropTarget={isSessionDrop(
-                                  "folder",
-                                  entry.folder.id,
-                                )}
+                                dropTarget={isSessionDrop("folder", entry.folder.id)}
                                 busy={entry.sessions.some((session) =>
                                   listedBusySessionIds.has(session.id),
                                 )}
@@ -2983,10 +2723,7 @@ function SidebarComponent({
                                   listedApprovalSessionIds.has(session.id),
                                 )}
                                 onPointerDown={(event) =>
-                                  folderSortable.onItemPointerDown(
-                                    entry.folder.id,
-                                    event,
-                                  )
+                                  folderSortable.onItemPointerDown(entry.folder.id, event)
                                 }
                                 onToggle={() => {
                                   if (folderSortable.consumeClick()) return;
@@ -3002,18 +2739,12 @@ function SidebarComponent({
                                 onContextMenu={(event) =>
                                   onFolderContextMenu(entry.folder.id, event)
                                 }
-                                onRename={() =>
-                                  setRenamingFolderId(entry.folder.id)
-                                }
+                                onRename={() => setRenamingFolderId(entry.folder.id)}
                               />
                             )}
                             {expanded ? (
                               <>
-                                <ul
-                                  className={`flex flex-col gap-px ${
-                                    inset ? "pt-px" : "p-1"
-                                  }`}
-                                >
+                                <ul className={`flex flex-col gap-px ${inset ? "pt-px" : "p-1"}`}>
                                   {entry.sessions.map((session) => (
                                     <SessionListItem
                                       key={session.id}
@@ -3026,28 +2757,17 @@ function SidebarComponent({
                                   ))}
                                 </ul>
                                 {onNew ? (
-                                  <div
-                                    className={
-                                      inset
-                                        ? "pt-px"
-                                        : "border-t border-stroke p-1"
-                                    }
-                                  >
+                                  <div className={inset ? "pt-px" : "border-t border-stroke p-1"}>
                                     <button
                                       type="button"
                                       data-no-drag
                                       data-tauri-drag-region="false"
                                       title={t("shell.sidebar.newSession")}
                                       aria-label={t("shell.sidebar.newSession")}
-                                      onClick={() =>
-                                        onNewInFolder(entry.folder.id)
-                                      }
+                                      onClick={() => onNewInFolder(entry.folder.id)}
                                       className="relative flex w-full items-center gap-1 rounded-md border border-transparent px-2.5 py-1.5 text-left text-content/45 hover:bg-content/10 hover:text-content"
                                     >
-                                      <Plus
-                                        className="size-3 shrink-0"
-                                        strokeWidth={1.75}
-                                      />
+                                      <Plus className="size-3 shrink-0" strokeWidth={1.75} />
                                       <span className="text-[13px] font-semibold leading-snug">
                                         {t("shell.sidebar.newSession")}
                                       </span>
@@ -3085,14 +2805,10 @@ function SidebarComponent({
                     return ageLabel ? (
                       <Fragment key={entry.session.id}>
                         <li
-                          className={`list-none ${
-                            index === firstLooseSessionIndex ? "" : "mt-3"
-                          }`}
+                          className={`list-none ${index === firstLooseSessionIndex ? "" : "mt-3"}`}
                         >
                           <SidebarSectionLabel label={ageLabel}>
-                            {index === firstLooseSessionIndex
-                              ? sessionsFilterButton
-                              : null}
+                            {index === firstLooseSessionIndex ? sessionsFilterButton : null}
                           </SidebarSectionLabel>
                         </li>
                         {item}
@@ -3105,11 +2821,7 @@ function SidebarComponent({
                     <li className="list-none">{sessionsLabel}</li>
                   ) : null}
                   {hasMoreSessions ? (
-                    <li
-                      ref={loadMoreRef}
-                      aria-hidden
-                      className="h-px list-none"
-                    />
+                    <li ref={loadMoreRef} aria-hidden className="h-px list-none" />
                   ) : null}
                 </ul>
               )}
@@ -3223,10 +2935,7 @@ function SidebarComponent({
       {linkingSession ? (
         <LinkSessionWorkItemDialog
           initial={linkingSession.linkedWorkItem}
-          sessionTitle={sessionDisplayTitle(
-            linkingSession.title,
-            linkingSession.harness,
-          )}
+          sessionTitle={sessionDisplayTitle(linkingSession.title, linkingSession.harness)}
           onSave={(item) => {
             onSetSessionLinkedWorkItem?.(linkingSession.id, item);
             setLinkingSession(null);
@@ -3234,6 +2943,7 @@ function SidebarComponent({
           onClose={() => setLinkingSession(null)}
         />
       ) : null}
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div
         role="separator"
         aria-orientation="vertical"
@@ -3242,11 +2952,7 @@ function SidebarComponent({
         aria-valuemin={minWidth}
         aria-valuemax={MAX_WIDTH}
         className={`absolute inset-y-0 -right-px z-10 w-1.5 cursor-col-resize touch-none${
-          inset
-            ? ""
-            : resize.dragging
-              ? " bg-content/15"
-              : " hover:bg-content/10"
+          inset ? "" : resize.dragging ? " bg-content/15" : " hover:bg-content/10"
         }`}
         onPointerDown={resize.onPointerDown}
         onDoubleClick={resize.onDoubleClick}
@@ -3341,9 +3047,7 @@ function SidebarComponent({
   return (
     <div
       className={`flex h-full shrink-0 ${
-        railVisible || compactRailVisible || sidebarVisible || drawerRendered
-          ? ""
-          : "hidden"
+        railVisible || compactRailVisible || sidebarVisible || drawerRendered ? "" : "hidden"
       }`}
     >
       {rails}
@@ -3486,9 +3190,7 @@ function SidebarProjectPicker({
   automationsActive?: boolean;
   inboxUnseen?: boolean;
 }) {
-  const [inboxMenu, setInboxMenu] = useState<{ x: number; y: number } | null>(
-    null,
-  );
+  const [inboxMenu, setInboxMenu] = useState<{ x: number; y: number } | null>(null);
   const inboxTrigger = useRef<HTMLElement | null>(null);
   const t = useT();
   return (
@@ -3526,18 +3228,12 @@ function SidebarProjectPicker({
         ) : null}
         {onOpenInbox ? (
           <IconButton
-            label={
-              inboxUnseen
-                ? t("shell.sidebar.inboxNewItems")
-                : t("shell.sidebar.nav.inbox")
-            }
+            label={inboxUnseen ? t("shell.sidebar.inboxNewItems") : t("shell.sidebar.nav.inbox")}
             active={inboxActive}
             onClick={onOpenInbox}
             onOpenContextMenu={(x, y) => {
               inboxTrigger.current =
-                document.activeElement instanceof HTMLElement
-                  ? document.activeElement
-                  : null;
+                document.activeElement instanceof HTMLElement ? document.activeElement : null;
               setInboxMenu({ x, y });
             }}
           >
@@ -3677,18 +3373,12 @@ function CompactProjectRail({
       onCreate: monos.onCreate,
     };
   }, [monos, monoItems, monosPinned]);
-  const [inboxMenu, setInboxMenu] = useState<{ x: number; y: number } | null>(
-    null,
-  );
+  const [inboxMenu, setInboxMenu] = useState<{ x: number; y: number } | null>(null);
   const inboxTrigger = useRef<HTMLElement | null>(null);
   const action = (active: boolean, open?: () => void) =>
     active && onLeaveActive ? onLeaveActive : open;
   const workspaceActive =
-    !searchActive &&
-    !inboxActive &&
-    !notesActive &&
-    !automationsActive &&
-    !monoViewActive;
+    !searchActive && !inboxActive && !notesActive && !automationsActive && !monoViewActive;
   const openWorkspaceTab = (nextTab: SidebarTab) => {
     if (!workspaceActive) onLeaveActive?.();
     onTabChange(nextTab);
@@ -3728,6 +3418,7 @@ function CompactProjectRail({
         />
         {monos && monosPinned && monoItems.length ? (
           <>
+            {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
             <div
               role="group"
               aria-label={t("shell.sidebar.monosGroup")}
@@ -3742,11 +3433,7 @@ function CompactProjectRail({
                   color={mono.color}
                   status={mono.status}
                   active={mono.id === monos.activeId}
-                  unseen={
-                    mono.id === monos.activeId
-                      ? 0
-                      : (monos.unseenCounts?.get(mono.id) ?? 0)
-                  }
+                  unseen={mono.id === monos.activeId ? 0 : (monos.unseenCounts?.get(mono.id) ?? 0)}
                   onClick={() => monos.onOpen(mono.id)}
                 />
               ))}
@@ -3798,8 +3485,7 @@ function CompactProjectRail({
               icon={COMPACT_TAB_ICONS[itemId]}
               active={workspaceActive && tabShown && activeTab === itemId}
               dot={
-                (itemId === "changes" && hasChanges) ||
-                (itemId === "sessions" && hasUnseenFinished)
+                (itemId === "changes" && hasChanges) || (itemId === "sessions" && hasUnseenFinished)
               }
               onClick={() => openWorkspaceTab(itemId)}
             />
@@ -3813,20 +3499,14 @@ function CompactProjectRail({
           onClick={action(searchActive, onSearch)}
         />
         <CompactRailAction
-          label={
-            inboxUnseen
-              ? t("shell.sidebar.inboxNewItems")
-              : t("shell.sidebar.nav.inbox")
-          }
+          label={inboxUnseen ? t("shell.sidebar.inboxNewItems") : t("shell.sidebar.nav.inbox")}
           icon={Inbox}
           active={inboxActive}
           dot={inboxUnseen}
           onClick={action(inboxActive, onOpenInbox)}
           onOpenContextMenu={(x, y) => {
             inboxTrigger.current =
-              document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null;
+              document.activeElement instanceof HTMLElement ? document.activeElement : null;
             setInboxMenu({ x, y });
           }}
         />
@@ -3854,7 +3534,11 @@ function CompactProjectRail({
           icon={Settings}
           onClick={onOpenSettings}
         />
-        <CompactRailAction label={settingsSectionLabel("statistics")} icon={ChartBreakoutSquare} onClick={onOpenStatistics} />
+        <CompactRailAction
+          label={settingsSectionLabel("statistics")}
+          icon={ChartBreakoutSquare}
+          onClick={onOpenStatistics}
+        />
       </div>
       {inboxMenu ? (
         <InboxNotificationMenu
@@ -3897,19 +3581,13 @@ function CompactRailMono({
     <button
       type="button"
       data-rail-tip={name}
-      data-rail-tip-detail={
-        unseen
-          ? `${statusLabel} · ${unreadLabel(unseen, t)}`
-          : statusLabel
-      }
+      data-rail-tip-detail={unseen ? `${statusLabel} · ${unreadLabel(unseen, t)}` : statusLabel}
       aria-label={unseen ? `${label}, ${unreadLabel(unseen, t)}` : label}
       aria-current={active ? "true" : undefined}
       data-compact-rail-mono
       onClick={onClick}
       className={`relative grid size-8 shrink-0 place-items-center rounded-md active:scale-[0.97] ${
-        active
-          ? "bg-selection"
-          : "opacity-65 hover:bg-content/10 hover:opacity-100"
+        active ? "bg-selection" : "opacity-65 hover:bg-content/10 hover:opacity-100"
       }`}
     >
       <MonoRailMascot name={mascot} color={color} status={status} />
@@ -3954,17 +3632,14 @@ function CompactRailAction({
   onOpenContextMenu?: (x: number, y: number) => void;
 }) {
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <button
       type="button"
       role={tab ? "tab" : undefined}
       data-rail-tip={tooltip ? tipLabel : undefined}
       data-rail-tip-detail={tooltip ? shortcut : undefined}
-      data-rail-tip-additions={
-        tooltip && diff?.additions ? diff.additions : undefined
-      }
-      data-rail-tip-deletions={
-        tooltip && diff?.deletions ? diff.deletions : undefined
-      }
+      data-rail-tip-additions={tooltip && diff?.additions ? diff.additions : undefined}
+      data-rail-tip-deletions={tooltip && diff?.deletions ? diff.deletions : undefined}
       aria-label={shortcut ? `${label} (${shortcut})` : label}
       aria-selected={tab ? active : undefined}
       aria-pressed={tab ? undefined : active}
@@ -3983,11 +3658,7 @@ function CompactRailAction({
       onKeyDown={
         onOpenContextMenu
           ? (event) => {
-              if (
-                event.key !== "ContextMenu" &&
-                !(event.shiftKey && event.key === "F10")
-              )
-                return;
+              if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
               event.preventDefault();
               event.stopPropagation();
               event.currentTarget.focus();
@@ -4002,15 +3673,9 @@ function CompactRailAction({
           : "text-content/50 hover:bg-content/10 hover:text-content"
       } disabled:cursor-default disabled:opacity-35`}
     >
-      <Icon
-        className={`size-4 ${dot ? "compact-rail-icon-with-dot" : ""}`}
-        strokeWidth={1.75}
-      />
+      <Icon className={`size-4 ${dot ? "compact-rail-icon-with-dot" : ""}`} strokeWidth={1.75} />
       {dot ? (
-        <span
-          aria-hidden
-          className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-accent"
-        />
+        <span aria-hidden className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-accent" />
       ) : null}
     </button>
   );
@@ -4032,12 +3697,7 @@ function ProjectSpacesBar({
   cwd: string;
   busyProjectPaths?: Iterable<string>;
   onSelectProject: (path: string) => void;
-  onProjectContextMenu: (
-    path: string,
-    x: number,
-    y: number,
-    trigger: HTMLElement,
-  ) => void;
+  onProjectContextMenu: (path: string, x: number, y: number, trigger: HTMLElement) => void;
 }) {
   const t = useT();
   const projectTooltip = useRailTooltip("top");
@@ -4094,9 +3754,7 @@ function ProjectSpacesBar({
     const disabled = direction < 0 ? first <= 0 : first >= lastStart;
     const Icon = direction < 0 ? ChevronLeft : ChevronRight;
     const label =
-      direction < 0
-        ? t("shell.sidebar.previousProjects")
-        : t("shell.sidebar.moreProjects");
+      direction < 0 ? t("shell.sidebar.previousProjects") : t("shell.sidebar.moreProjects");
     return (
       <button
         type="button"
@@ -4136,9 +3794,7 @@ function ProjectSpacesBar({
               busy={projectPathBusy(busyProjectPaths, path)}
               shortcuts={shortcuts}
               onSelect={() => onSelectProject(path)}
-              onContextMenu={(x, y, trigger) =>
-                onProjectContextMenu(path, x, y, trigger)
-              }
+              onContextMenu={(x, y, trigger) => onProjectContextMenu(path, x, y, trigger)}
             />
           ))}
         </div>
@@ -4183,33 +3839,19 @@ function ProjectSpaceButton({
         onContextMenu(event.clientX, event.clientY, event.currentTarget);
       }}
       onKeyDown={(event) => {
-        if (
-          event.key !== "ContextMenu" &&
-          !(event.shiftKey && event.key === "F10")
-        )
-          return;
+        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
         event.preventDefault();
         event.stopPropagation();
         const rect = event.currentTarget.getBoundingClientRect();
         onContextMenu(rect.left, rect.bottom, event.currentTarget);
       }}
       className={`relative grid h-5 min-w-0 flex-1 place-items-center rounded-md transition-[opacity,background-color] duration-200 ease-out motion-reduce:transition-none ${
-        active
-          ? "bg-content/10 opacity-100"
-          : "opacity-45 hover:bg-content/5 hover:opacity-100"
+        active ? "bg-content/10 opacity-100" : "opacity-45 hover:bg-content/5 hover:opacity-100"
       }`}
     >
-      <CurrentProjectIcon
-        cwd={path}
-        busy={busy}
-        className="size-3"
-        mascotClassName="size-2.5"
-      />
+      <CurrentProjectIcon cwd={path} busy={busy} className="size-3" mascotClassName="size-2.5" />
       {busy && !active ? (
-        <span
-          aria-hidden
-          className="absolute right-1 top-0.5 size-1.5 rounded-full bg-accent"
-        />
+        <span aria-hidden className="absolute right-1 top-0.5 size-1.5 rounded-full bg-accent" />
       ) : null}
     </button>
   );
@@ -4273,14 +3915,9 @@ function RightPanel({
                 }`}
               >
                 {isChangesTab && hasChangeStats ? (
-                  <DiffStat
-                    additions={changeAdditions}
-                    deletions={changeDeletions}
-                  />
+                  <DiffStat additions={changeAdditions} deletions={changeDeletions} />
                 ) : (
-                  <span className="block truncate leading-label">
-                    {t(TAB_LABELS[itemId])}
-                  </span>
+                  <span className="block truncate leading-label">{t(TAB_LABELS[itemId])}</span>
                 )}
               </button>
             </div>
@@ -4301,20 +3938,16 @@ function sessionAgeLabel(updatedAt: number, now: number, t: TFunction): string {
   const startOfToday = today.getTime();
   if (updatedAt >= startOfToday) return t("shell.sidebar.ageToday");
   if (updatedAt >= startOfToday - DAY_MS) return t("shell.sidebar.ageYesterday");
-  if (updatedAt >= startOfToday - 6 * DAY_MS)
-    return t("shell.sidebar.ageLast7Days");
+  if (updatedAt >= startOfToday - 6 * DAY_MS) return t("shell.sidebar.ageLast7Days");
   return t("shell.sidebar.ageOlder");
 }
 
 /** The session among `ids` that started `id` through the app CLI, if any. */
-export function startedSessionCaller(
-  id: string,
-  ids: ReadonlySet<string>,
-): string | undefined {
+export function startedSessionCaller(id: string, ids: ReadonlySet<string>): string | undefined {
   if (!id.startsWith("app-")) return undefined;
   const rest = id.slice("app-".length);
   // The longest listed prefix, since IDs and request IDs both use hyphens.
-  for (let index = rest.lastIndexOf("-"); index > 0;) {
+  for (let index = rest.lastIndexOf("-"); index > 0; ) {
     const candidate = rest.slice(0, index);
     if (candidate !== id && ids.has(candidate)) return candidate;
     index = rest.lastIndexOf("-", index - 1);
@@ -4357,13 +3990,7 @@ export function groupStartedSessions<T extends { id: string }>(
 }
 
 /** A quiet heading over a group in the inset sidebar, actions at its end. */
-function SidebarSectionLabel({
-  label,
-  children,
-}: {
-  label: string;
-  children?: ReactNode;
-}) {
+function SidebarSectionLabel({ label, children }: { label: string; children?: ReactNode }) {
   return (
     <div className="flex h-7 shrink-0 items-center gap-1 px-2 text-[12px] font-medium text-content/50">
       <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -4418,46 +4045,30 @@ function SidebarNavList({
           <div className="mt-0.5" />
         </>
       ) : null}
-      {shown.map(
-        ({ label, icon, shortcut, active, dot, onClick, onOpenContextMenu }) => (
-          <RailAction
-            key={label}
-            label={label}
-            icon={icon}
-            shortcut={shortcut}
-            active={active}
-            dot={dot}
-            ariaLabel={
-              dot ? t("shell.sidebar.newItemsAria", { label }) : undefined
-            }
-            onClick={onClick}
-            onOpenContextMenu={onOpenContextMenu}
-          />
-        ),
-      )}
+      {shown.map(({ label, icon, shortcut, active, dot, onClick, onOpenContextMenu }) => (
+        <RailAction
+          key={label}
+          label={label}
+          icon={icon}
+          shortcut={shortcut}
+          active={active}
+          dot={dot}
+          ariaLabel={dot ? t("shell.sidebar.newItemsAria", { label }) : undefined}
+          onClick={onClick}
+          onOpenContextMenu={onOpenContextMenu}
+        />
+      ))}
     </nav>
   );
 }
 
-function WorkspaceTitleActions({
-  onSearch,
-  onNew,
-}: {
-  onSearch?: () => void;
-  onNew?: () => void;
-}) {
+function WorkspaceTitleActions({ onSearch, onNew }: { onSearch?: () => void; onNew?: () => void }) {
   const t = useT();
   if (!onSearch && !onNew) return null;
   return (
-    <div
-      className="flex shrink-0 items-center gap-0.5"
-      data-tauri-drag-region="false"
-    >
+    <div className="flex shrink-0 items-center gap-0.5" data-tauri-drag-region="false">
       {onSearch ? (
-        <IconButton
-          label={t("shell.sidebar.goToFile", { shortcut: `${MOD}P` })}
-          onClick={onSearch}
-        >
+        <IconButton label={t("shell.sidebar.goToFile", { shortcut: `${MOD}P` })} onClick={onSearch}>
           <Search className="size-3.5" strokeWidth={1.75} />
         </IconButton>
       ) : null}
@@ -4538,10 +4149,8 @@ function FolderColorSwatches({
   onChange: (index: number | null) => void;
   onCustomChange: (color: string) => void;
 }) {
-  const paletteColor =
-    colorIndex != null ? TAB_GROUP_COLORS[colorIndex] : TAB_GROUP_COLORS[0];
-  const pickerValue =
-    customColor ?? normalizeHex(paletteColor ?? TAB_GROUP_COLORS[0]);
+  const paletteColor = colorIndex != null ? TAB_GROUP_COLORS[colorIndex] : TAB_GROUP_COLORS[0];
+  const pickerValue = customColor ?? normalizeHex(paletteColor ?? TAB_GROUP_COLORS[0]);
   return (
     <div className="px-1 py-1">
       <ColorSwatchRow
@@ -4681,9 +4290,7 @@ function FolderRow({
         {expanded ? (
           groupIcon ? (
             <>
-              <span className="group-hover:hidden group-focus-visible:hidden">
-                {groupIcon}
-              </span>
+              <span className="group-hover:hidden group-focus-visible:hidden">{groupIcon}</span>
               <ChevronDown
                 className={`hidden ${dense ? "size-4" : "size-3.5 text-content"} group-hover:block group-focus-visible:block`}
                 strokeWidth={1.75}
@@ -4699,10 +4306,7 @@ function FolderRow({
           <>
             <span className="group-hover:hidden group-focus-visible:hidden">
               {groupIcon ?? (
-                <Folder
-                  className={dense ? "size-4" : "size-3.5 text-content"}
-                  strokeWidth={1.75}
-                />
+                <Folder className={dense ? "size-4" : "size-3.5 text-content"} strokeWidth={1.75} />
               )}
             </span>
             <ChevronRight
@@ -4838,6 +4442,7 @@ function SessionListItem({
   // Decided once per row: effects can replay (StrictMode, reordering), and a
   // row that already slid in must not do it again.
   const played = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useLayoutEffect(() => {
     if (played.current) return;
     played.current = true;
@@ -4845,8 +4450,7 @@ function SessionListItem({
     const fresh =
       state.cwd === cwd &&
       !state.seen.has(session.id) &&
-      (session.createdAt === 0 ||
-        Date.now() - session.createdAt < SESSION_INSERT_WINDOW_MS);
+      (session.createdAt === 0 || Date.now() - session.createdAt < SESSION_INSERT_WINDOW_MS);
     state.seen.add(session.id);
     const el = ref.current;
     const content = el?.firstElementChild;
@@ -4861,8 +4465,7 @@ function SessionListItem({
     // The card takes its place at once; everything below starts where it was
     // and slides down, uncovering it as it fades in.
     const offset =
-      el.offsetHeight +
-      (parseFloat(getComputedStyle(el.parentElement ?? el).rowGap) || 0);
+      el.offsetHeight + (parseFloat(getComputedStyle(el.parentElement ?? el).rowGap) || 0);
     const timing = {
       duration: 380,
       easing: "cubic-bezier(0.32, 0.72, 0, 1)",
@@ -4872,11 +4475,7 @@ function SessionListItem({
       node && !node.hasAttribute("data-session-list");
       node = node.parentElement
     ) {
-      for (
-        let below = node.nextElementSibling;
-        below;
-        below = below.nextElementSibling
-      ) {
+      for (let below = node.nextElementSibling; below; below = below.nextElementSibling) {
         if (!(below instanceof HTMLElement)) continue;
         below.animate(
           [{ transform: `translateY(${-offset}px)` }, { transform: "none" }],
@@ -4962,10 +4561,7 @@ export const SessionCard = memo(function SessionCard({
   onPlaceOnPane?: (sessionId: string, targetId: string, edge: PaneEdge) => void;
   onListDrop?: (draggedId: string, target: SessionListDropTarget) => void;
   onListDropTargetChange?: (target: SessionListDropTarget | null) => void;
-  onContextMenu?: (
-    sessionId: string,
-    e: ReactMouseEvent<HTMLDivElement>,
-  ) => void;
+  onContextMenu?: (sessionId: string, e: ReactMouseEvent<HTMLDivElement>) => void;
   onArchive?: (sessionId: string, archived: boolean) => void;
   onRename?: (sessionId: string) => void;
   onDelete?: (sessionId: string) => void;
@@ -4980,8 +4576,7 @@ export const SessionCard = memo(function SessionCard({
   const orchestrationTooltipRootRef = useRef<HTMLDivElement>(null);
   const orchestrationTooltipId = useId();
   const [dragging, setDragging] = useState(false);
-  const [orchestrationTooltipOpen, setOrchestrationTooltipOpen] =
-    useState(false);
+  const [orchestrationTooltipOpen, setOrchestrationTooltipOpen] = useState(false);
   const cancelPreviewClose = useCallback(() => {
     if (previewCloseTimer.current != null) {
       window.clearTimeout(previewCloseTimer.current);
@@ -5004,14 +4599,12 @@ export const SessionCard = memo(function SessionCard({
   useEffect(() => cancelPreviewClose, [cancelPreviewClose]);
   const orchestration = session.orchestration;
   const draft = !!session.draft;
-  const orchestrationExpanded =
-    !!orchestration && (isActive || isSelected || busy);
+  const orchestrationExpanded = !!orchestration && (isActive || isSelected || busy);
   // An orchestrator or /operator thread opens a rail of work below it.
   const expandable =
     dense &&
     !nested &&
-    ((!!orchestration && !orchestrationExpanded) ||
-      (startedCount > 0 && !startedOpen));
+    ((!!orchestration && !orchestrationExpanded) || (startedCount > 0 && !startedOpen));
   const markHover = expandable ? " group-hover:hidden" : "";
   // Marked on the right like a linked issue or PR, in its mode's colour.
   // An identifier for tests and styling, not display text.
@@ -5054,8 +4647,7 @@ export const SessionCard = memo(function SessionCard({
     cardShown.current = true;
   }, []);
   const orchestrationDone =
-    orchestration?.tasks.filter((task) => task.status === "completed").length ??
-    0;
+    orchestration?.tasks.filter((task) => task.status === "completed").length ?? 0;
   const title = sessionDisplayTitle(session.title, session.harness);
   const gitLabel = session.worktreeRemoved
     ? t("scm.worktreePicker.noBranchSelected")
@@ -5063,9 +4655,7 @@ export const SessionCard = memo(function SessionCard({
   const time = formatRelative(session.updatedAt, now, t);
   const headerRow = !(compact && !orchestrationExpanded) && !modelInFooter;
   const model =
-    compact && !orchestrationExpanded
-      ? null
-      : resolveModel(session.harness, session.model).name;
+    compact && !orchestrationExpanded ? null : resolveModel(session.harness, session.model).name;
   const statusClass = needsApproval
     ? "text-amber-400"
     : busy
@@ -5076,16 +4666,12 @@ export const SessionCard = memo(function SessionCard({
           ? "text-content/55"
           : "text-content/45";
   const status = (
-    <span
-      className={`flex shrink-0 items-center gap-1 text-[11px] tabular-nums ${statusClass}`}
-    >
+    <span className={`flex shrink-0 items-center gap-1 text-[11px] tabular-nums ${statusClass}`}>
       {needsApproval ? (
         <>
           <CircleAlert className="size-3" strokeWidth={1.75} />
           <span>
-            {orchestration
-              ? t("shell.sidebar.needsInput")
-              : t("shell.sidebar.needApproval")}
+            {orchestration ? t("shell.sidebar.needsInput") : t("shell.sidebar.needApproval")}
           </span>
         </>
       ) : busy ? (
@@ -5111,6 +4697,7 @@ export const SessionCard = memo(function SessionCard({
 
   const linkedWorkItem = session.linkedWorkItem;
   const linkedUpdateDot = linkedUpdate ? (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <span
       title={
         linkedWorkItem?.kind === "pr"
@@ -5234,9 +4821,7 @@ export const SessionCard = memo(function SessionCard({
         }
       }
       setListTarget(
-        onListDrop
-          ? sessionListDropFromPoint(ev.clientX, ev.clientY, session.id)
-          : null,
+        onListDrop ? sessionListDropFromPoint(ev.clientX, ev.clientY, session.id) : null,
       );
       if (!onPlaceOnPane) return;
       const over = paneDropFromPoint(ev.clientX, ev.clientY);
@@ -5279,9 +4864,7 @@ export const SessionCard = memo(function SessionCard({
       if (!active) return;
       skipClickUntil.current = performance.now() + 400;
       if (!commit) return;
-      const listOver = onListDrop
-        ? sessionListDropFromPoint(lastX, lastY, session.id)
-        : null;
+      const listOver = onListDrop ? sessionListDropFromPoint(lastX, lastY, session.id) : null;
       if (listOver) {
         onListDrop?.(session.id, listOver);
         return;
@@ -5343,6 +4926,8 @@ export const SessionCard = memo(function SessionCard({
   return (
     <>
       <div className="group relative">
+        {/** biome-ignore lint/a11y/useKeyWithClickEvents: baseline: pre-existing violation before Biome adoption */}
+        {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
         <div
           ref={previewAnchor}
           title={dense ? undefined : title}
@@ -5394,6 +4979,7 @@ export const SessionCard = memo(function SessionCard({
           {dropTarget ? (
             <div className="pointer-events-none absolute inset-0 rounded-md bg-accent/20" />
           ) : null}
+          {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
           <div
             role="button"
             tabIndex={0}
@@ -5434,18 +5020,14 @@ export const SessionCard = memo(function SessionCard({
                 {/* A working session spins in place of its provider's mark,
                   then shows a check until it is seen. */}
                 {busy ? (
-                  <span
-                    className={`grid size-4 shrink-0 place-items-center${markHover}`}
-                  >
+                  <span className={`grid size-4 shrink-0 place-items-center${markHover}`}>
                     <TerminalSpinner
                       aria-label={t("shell.sidebar.workingAria")}
                       className="inline-block w-3.5 select-none text-center text-[11px] leading-none text-accent"
                     />
                   </span>
                 ) : done ? (
-                  <span
-                    className={`grid size-4 shrink-0 place-items-center${markHover}`}
-                  >
+                  <span className={`grid size-4 shrink-0 place-items-center${markHover}`}>
                     <Check
                       role="img"
                       aria-label={t("shell.sidebar.done")}
@@ -5460,10 +5042,7 @@ export const SessionCard = memo(function SessionCard({
                   />
                 )}
                 {session.pinned ? (
-                  <Pin
-                    className="-mx-0.5 size-3.5 shrink-0 text-content/45"
-                    strokeWidth={1.75}
-                  />
+                  <Pin className="-mx-0.5 size-3.5 shrink-0 text-content/45" strokeWidth={1.75} />
                 ) : null}
                 <ParticleText
                   text={title}
@@ -5518,9 +5097,7 @@ export const SessionCard = memo(function SessionCard({
                     so the row keeps its alignment. */}
                   <span
                     className={`flex items-center text-[11px] tabular-nums text-content/40 ${
-                      onArchive
-                        ? "group-focus-within:hidden group-hover:hidden"
-                        : ""
+                      onArchive ? "group-focus-within:hidden group-hover:hidden" : ""
                     }`}
                   >
                     {needsApproval ? (
@@ -5551,13 +5128,8 @@ export const SessionCard = memo(function SessionCard({
             {!dense && headerRow ? (
               <span className="relative flex items-center gap-2">
                 <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <HarnessIcon
-                    harness={session.harness}
-                    className="size-3.5 shrink-0"
-                  />
-                  <span className="min-w-0 truncate text-[11px] text-content/50">
-                    {model}
-                  </span>
+                  <HarnessIcon harness={session.harness} className="size-3.5 shrink-0" />
+                  <span className="min-w-0 truncate text-[11px] text-content/50">{model}</span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {linkedUpdateDot}
@@ -5567,15 +5139,10 @@ export const SessionCard = memo(function SessionCard({
             ) : null}
             {dense ? null : (
               <span
-                className={`relative flex min-w-0 items-center gap-1.5 ${
-                  headerRow ? "mt-1" : ""
-                }`}
+                className={`relative flex min-w-0 items-center gap-1.5 ${headerRow ? "mt-1" : ""}`}
               >
                 {session.pinned ? (
-                  <Pin
-                    className="size-3 shrink-0 text-content/45"
-                    strokeWidth={1.75}
-                  />
+                  <Pin className="size-3 shrink-0 text-content/45" strokeWidth={1.75} />
                 ) : null}
                 <ParticleText
                   text={title}
@@ -5591,10 +5158,7 @@ export const SessionCard = memo(function SessionCard({
             )}
           </div>
           {orchestrationExpanded && !dense ? (
-            <OrchestrationSidebarAgents
-              leadId={session.id}
-              summary={orchestration!}
-            />
+            <OrchestrationSidebarAgents leadId={session.id} summary={orchestration!} />
           ) : null}
           {dense ? null : (
             <span className="relative mt-1 flex items-center gap-2">
@@ -5609,11 +5173,7 @@ export const SessionCard = memo(function SessionCard({
               ) : gitLabel ? (
                 <span
                   className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-content/45"
-                  title={
-                    session.worktreeCwd
-                      ? `${gitLabel}\n${session.worktreeCwd}`
-                      : gitLabel
-                  }
+                  title={session.worktreeCwd ? `${gitLabel}\n${session.worktreeCwd}` : gitLabel}
                 >
                   <GitBranch className="size-3 shrink-0" strokeWidth={1.75} />
                   <span className="min-w-0 truncate">
@@ -5634,10 +5194,7 @@ export const SessionCard = memo(function SessionCard({
                     <span className="max-w-0 truncate pr-0 opacity-0 transition-[max-width,opacity,padding] duration-200 ease-out group-focus-within:max-w-32 group-focus-within:pr-1.5 group-focus-within:opacity-100 group-hover:max-w-32 group-hover:pr-1.5 group-hover:opacity-100 motion-reduce:transition-none">
                       {model}
                     </span>
-                    <HarnessIcon
-                      harness={session.harness}
-                      className="size-3.5 shrink-0"
-                    />
+                    <HarnessIcon harness={session.harness} className="size-3.5 shrink-0" />
                   </span>
                 ) : null}
                 {onArchive ? (
@@ -5673,6 +5230,7 @@ export const SessionCard = memo(function SessionCard({
                   </span>
                 ) : null}
                 {orchestration ? (
+                  // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
                   <div
                     ref={orchestrationTooltipRootRef}
                     className="relative shrink-0"
@@ -5684,25 +5242,21 @@ export const SessionCard = memo(function SessionCard({
                       data-no-drag
                       data-tauri-drag-region="false"
                       data-orchestration-icon
-                      aria-label={
-                        t(
-                          orchestration.swarm
-                            ? orchestration.tasks.length === 1
-                              ? "shell.sidebar.swarmIconAria.one"
-                              : "shell.sidebar.swarmIconAria.other"
-                            : orchestration.tasks.length === 1
-                              ? "shell.sidebar.orchestratorIconAria.one"
-                              : "shell.sidebar.orchestratorIconAria.other",
-                          {
-                            count: orchestration.tasks.length,
-                            done: orchestrationDone,
-                          },
-                        )
-                      }
+                      aria-label={t(
+                        orchestration.swarm
+                          ? orchestration.tasks.length === 1
+                            ? "shell.sidebar.swarmIconAria.one"
+                            : "shell.sidebar.swarmIconAria.other"
+                          : orchestration.tasks.length === 1
+                            ? "shell.sidebar.orchestratorIconAria.one"
+                            : "shell.sidebar.orchestratorIconAria.other",
+                        {
+                          count: orchestration.tasks.length,
+                          done: orchestrationDone,
+                        },
+                      )}
                       aria-describedby={
-                        orchestrationTooltipOpen
-                          ? orchestrationTooltipId
-                          : undefined
+                        orchestrationTooltipOpen ? orchestrationTooltipId : undefined
                       }
                       onPointerDown={(event) => event.stopPropagation()}
                       onFocus={() => setOrchestrationTooltipOpen(true)}
@@ -5771,10 +5325,7 @@ export const SessionCard = memo(function SessionCard({
                     key={task.sessionId}
                     className="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-1"
                   >
-                    <HarnessIcon
-                      harness={task.harness}
-                      className="size-3.5 shrink-0 opacity-75"
-                    />
+                    <HarnessIcon harness={task.harness} className="size-3.5 shrink-0 opacity-75" />
                     <span className="min-w-0 flex-1 truncate text-[11px] text-content/75">
                       {task.title}
                     </span>
@@ -5806,10 +5357,7 @@ export const SessionCard = memo(function SessionCard({
       {orchestration && dense ? (
         // Opening under a row already on screen grows in and pushes the
         // list down; one the list loads with is simply there.
-        <RevealHeight
-          open={orchestrationExpanded}
-          animateIn={cardShown.current}
-        >
+        <RevealHeight open={orchestrationExpanded} animateIn={cardShown.current}>
           {/* One item, padding and all, for the reveal to grow. */}
           <div>
             <OrchestrationSidebarAgents
@@ -5839,9 +5387,7 @@ function SessionRenameRow({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
-  const [value, setValue] = useState(() =>
-    sessionDisplayTitle(session.title, session.harness),
-  );
+  const [value, setValue] = useState(() => sessionDisplayTitle(session.title, session.harness));
 
   useEffect(() => {
     const input = inputRef.current;
@@ -5900,13 +5446,7 @@ function SessionRenameRow({
   );
 }
 
-function DiffStat({
-  additions,
-  deletions,
-}: {
-  additions: number;
-  deletions: number;
-}) {
+function DiffStat({ additions, deletions }: { additions: number; deletions: number }) {
   const containerRef = useRef<HTMLSpanElement>(null);
   const contentRef = useRef<HTMLSpanElement>(null);
   const hasChanges = additions > 0 || deletions > 0;
@@ -5925,8 +5465,7 @@ function DiffStat({
     // The gap uses em units, so the complete label scales with its font size.
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        if (entry.target === container)
-          availableWidth = entry.contentRect.width;
+        if (entry.target === container) availableWidth = entry.contentRect.width;
         else textWidth = entry.contentRect.width;
       }
       if (!availableWidth || !textWidth || frame) return;
@@ -5934,10 +5473,7 @@ function DiffStat({
         frame = 0;
         const next = Math.max(
           0.1,
-          Math.min(
-            11,
-            Math.floor((fontSize * availableWidth * 10) / textWidth) / 10,
-          ),
+          Math.min(11, Math.floor((fontSize * availableWidth * 10) / textWidth) / 10),
         );
         if (next === fontSize) return;
         content.style.fontSize = `${next}px`;
@@ -5992,6 +5528,7 @@ function TightDiffNumber({ value }: { value: number }) {
     <>
       {first}
       {rest.map((part, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
         <span key={index}>
           <span className="-mr-px">,</span>
           {part}
@@ -6006,17 +5543,12 @@ function formatGitLabel(repo?: string, branch?: string): string {
   return branch || repo || "";
 }
 
-function formatRelative(
-  value: number,
-  now: number,
-  t: TFunction = tNow,
-): string {
+function formatRelative(value: number, now: number, t: TFunction = tNow): string {
   if (!Number.isFinite(value) || value <= 0) return "";
   const seconds = Math.max(0, Math.round((now - value) / 1000));
   if (seconds < 60) return t("wiring.sidebar.relativeNow");
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60)
-    return t("wiring.sidebar.relativeMinutes", { count: minutes });
+  if (minutes < 60) return t("wiring.sidebar.relativeMinutes", { count: minutes });
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
     const rest = minutes % 60;

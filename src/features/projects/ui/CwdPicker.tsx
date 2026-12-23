@@ -52,10 +52,7 @@ const HOVER_CLOSE_MS = 100;
 /* Both menus sit outside the trigger, so neither counts as a click-away. */
 const SELF = "[data-cwd-picker],[data-cwd-submenu]";
 
-type Row =
-  | { kind: "recent"; path: string }
-  | { kind: "more" }
-  | { kind: "new-terminal" };
+type Row = { kind: "recent"; path: string } | { kind: "more" } | { kind: "new-terminal" };
 
 export function CwdPicker({
   cwd,
@@ -89,13 +86,9 @@ export function CwdPicker({
   const inProject = looksLikeProject(cwd);
   const label = prettyCwd(cwd);
   // Read the saved rail order on opening, including changes made while Notes is open.
-  const projects =
-    mode === "move" ? projectRailItems(recents, activeCwd ?? "") : recents;
-  const otherRecents = projects.filter(
-    (item) => !inProject || !sameProjectPath(item.path, cwd),
-  );
-  const previewRecents =
-    mode === "move" ? otherRecents : otherRecents.slice(0, PREVIEW);
+  const projects = mode === "move" ? projectRailItems(recents, activeCwd ?? "") : recents;
+  const otherRecents = projects.filter((item) => !inProject || !sameProjectPath(item.path, cwd));
+  const previewRecents = mode === "move" ? otherRecents : otherRecents.slice(0, PREVIEW);
   const overflowRecents = mode === "move" ? [] : otherRecents.slice(PREVIEW);
   const hasMore = overflowRecents.length > 0;
 
@@ -133,8 +126,7 @@ export function CwdPicker({
   };
 
   const scheduleCloseMore = () => {
-    if (closeMoreTimer.current != null)
-      window.clearTimeout(closeMoreTimer.current);
+    if (closeMoreTimer.current != null) window.clearTimeout(closeMoreTimer.current);
     closeMoreTimer.current = window.setTimeout(() => {
       closeMoreTimer.current = null;
       setMoreOpen(false);
@@ -194,16 +186,11 @@ export function CwdPicker({
     }
   };
 
-  const newTerminalIndex = onNewTerminal
-    ? previewRecents.length + (hasMore ? 1 : 0)
-    : -1;
+  const newTerminalIndex = onNewTerminal ? previewRecents.length + (hasMore ? 1 : 0) : -1;
   const moreIndex = hasMore ? previewRecents.length : -1;
 
   return (
-    <div
-      ref={root}
-      className={`relative flex h-full min-w-0${className ? ` ${className}` : ""}`}
-    >
+    <div ref={root} className={`relative flex h-full min-w-0${className ? ` ${className}` : ""}`}>
       <button
         type="button"
         title={cwd}
@@ -240,9 +227,7 @@ export function CwdPicker({
         )}
         {chevron ? (
           <ChevronDown
-            className={`size-3 shrink-0 text-content/50 ${
-              open ? "rotate-180" : ""
-            }`}
+            className={`size-3 shrink-0 text-content/50 ${open ? "rotate-180" : ""}`}
             strokeWidth={1.75}
           />
         ) : null}
@@ -260,10 +245,7 @@ export function CwdPicker({
           data-cwd-picker
           className="flex flex-col overflow-hidden"
         >
-          <div
-            ref={lockOverscroll}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-none py-1"
-          >
+          <div ref={lockOverscroll} className="min-h-0 flex-1 overflow-y-auto overscroll-none py-1">
             {inProject ? (
               <>
                 <p className="px-2.5 pb-1 pt-2 text-[10px] uppercase tracking-widest text-content/50">
@@ -273,9 +255,7 @@ export function CwdPicker({
                   <p className="truncate text-[13px] text-content">
                     {renderProjectLabel?.(cwd) ?? basename(cwd)}
                   </p>
-                  <p className="truncate font-mono text-[11px]">
-                    {prettyParent(cwd)}
-                  </p>
+                  <p className="truncate font-mono text-[11px]">{prettyParent(cwd)}</p>
                 </div>
               </>
             ) : null}
@@ -343,13 +323,8 @@ export function CwdPicker({
                     : "text-content/80 hover:bg-content/5"
                 }`}
               >
-                <span className="text-[13px]">
-                  {t("projects.cwdPicker.moreProjects")}
-                </span>
-                <ChevronRight
-                  className="size-3.5 shrink-0"
-                  strokeWidth={1.75}
-                />
+                <span className="text-[13px]">{t("projects.cwdPicker.moreProjects")}</span>
+                <ChevronRight className="size-3.5 shrink-0" strokeWidth={1.75} />
               </button>
             ) : null}
           </div>
@@ -370,12 +345,8 @@ export function CwdPicker({
                     : "text-content/80 hover:bg-content/5"
                 }`}
               >
-                <span className="text-[13px]">
-                  {t("projects.cwdPicker.newTerminal")}
-                </span>
-                <span className="shrink-0 font-mono text-[11px] text-content/45">
-                  {MOD}`
-                </span>
+                <span className="text-[13px]">{t("projects.cwdPicker.newTerminal")}</span>
+                <span className="shrink-0 font-mono text-[11px] text-content/45">{MOD}`</span>
               </button>
             </div>
           ) : null}

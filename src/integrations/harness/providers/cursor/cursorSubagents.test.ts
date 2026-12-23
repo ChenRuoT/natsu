@@ -47,15 +47,12 @@ function savedSession() {
 }
 
 describe("Cursor stored subagents", () => {
-  it.each([
-    "Task: Subagent task",
-    ": Subagent task",
-    "Subagent",
-    "Task",
-    "Agent",
-  ])("rejects the placeholder %s as a name", (title) => {
-    expect(cursorAgentLabel(title)).toBeUndefined();
-  });
+  it.each(["Task: Subagent task", ": Subagent task", "Subagent", "Task", "Agent"])(
+    "rejects the placeholder %s as a name",
+    (title) => {
+      expect(cursorAgentLabel(title)).toBeUndefined();
+    },
+  );
 
   it("restores a saved row's name, steps, previews and completed status", async () => {
     const recovered = await recoverCursorSubagents(savedSession());
@@ -69,9 +66,7 @@ describe("Cursor stored subagents", () => {
       status: "completed",
     });
     expect(recovered.busy).toBeFalsy();
-    expect((await recoverCursorSubagents(recovered)).blocks).toEqual(
-      recovered.blocks,
-    );
+    expect((await recoverCursorSubagents(recovered)).blocks).toEqual(recovered.blocks);
   });
 
   it("preserves a useful task description and failed parent status", async () => {

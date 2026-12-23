@@ -66,9 +66,7 @@ export async function applyUiScale(value: number) {
     document.documentElement.style.setProperty("zoom", String(next));
   }
   if (typeof window !== "undefined") {
-    window.dispatchEvent(
-      new CustomEvent<number>(UI_SCALE_CHANGE_EVENT, { detail: next }),
-    );
+    window.dispatchEvent(new CustomEvent<number>(UI_SCALE_CHANGE_EVENT, { detail: next }));
   }
   return next;
 }

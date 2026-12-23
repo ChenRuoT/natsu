@@ -36,7 +36,7 @@ vi.mock("../../sessions/ui/AgentTranscript", () => ({
       blocks.map((b) => b.text).join(" "),
       createElement(
         "button",
-        { "data-open-doc": "", onClick: () => onOpenArtifact("doc-1") },
+        { type: "button", "data-open-doc": "", onClick: () => onOpenArtifact("doc-1") },
         "Open document",
       ),
     ),
@@ -119,9 +119,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 async function render() {
-  await act(async () =>
-    root.render(createElement(FloatingMonoChat, { onShown: () => {} })),
-  );
+  await act(async () => root.render(createElement(FloatingMonoChat, { onShown: () => {} })));
 }
 
 it("shows this window's Mono with its status beneath the name", async () => {
@@ -130,13 +128,9 @@ it("shows this window's Mono with its status beneath the name", async () => {
   expect(container.querySelector("select")).toBeNull();
   const name = container.querySelector("header h1")!;
   expect(name.textContent).toBe("Captain");
-  expect(name.nextElementSibling?.getAttribute("data-mono-status")).toBe(
-    "idle",
-  );
+  expect(name.nextElementSibling?.getAttribute("data-mono-status")).toBe("idle");
   expect(container.querySelectorAll("[data-mono-status]")).toHaveLength(1);
-  expect(
-    container.querySelector('[aria-label="Message Captain"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[aria-label="Message Captain"]')).not.toBeNull();
 });
 
 it("lists every Mono beside the chat and switches or adds from there", async () => {
@@ -144,16 +138,12 @@ it("lists every Mono beside the chat and switches or adds from there", async () 
   const rail = container.querySelector("[data-floating-mono-rail]")!;
   const current = rail.querySelector('[aria-current="true"]');
   expect(current?.getAttribute("aria-label")).toBe("Captain");
-  await act(async () =>
-    rail.querySelector<HTMLButtonElement>('[aria-label="Scout"]')!.click(),
-  );
+  await act(async () => rail.querySelector<HTMLButtonElement>('[aria-label="Scout"]')!.click());
   expect(native.invoke).toHaveBeenCalledWith("mono_chat_switch", {
     from: "first",
     to: "second",
   });
-  await act(async () =>
-    rail.querySelector<HTMLButtonElement>('[aria-label="New mono"]')!.click(),
-  );
+  await act(async () => rail.querySelector<HTMLButtonElement>('[aria-label="New mono"]')!.click());
   expect(native.invoke).toHaveBeenCalledWith("mono_chat_action", {
     monoId: "first",
     action: { kind: "create" },
@@ -168,12 +158,10 @@ it("switches Monos inside the same frame, loading only the conversation", async 
   expect(container.querySelector("[data-floating-mono]")).toBe(frame);
   expect(container.querySelector("[data-floating-mono-rail]")).toBe(rail);
   expect(container.querySelector("header h1")?.textContent).toBe("Scout");
-  expect(
-    container.querySelector("[data-floating-mono-loader]")?.textContent,
-  ).toBe("Loading conversation…");
-  expect(
-    rail?.querySelector('[aria-current="true"]')?.getAttribute("aria-label"),
-  ).toBe("Scout");
+  expect(container.querySelector("[data-floating-mono-loader]")?.textContent).toBe(
+    "Loading conversation…",
+  );
+  expect(rail?.querySelector('[aria-current="true"]')?.getAttribute("aria-label")).toBe("Scout");
   act(() => receive({ payload: snapshot(1) }));
   expect(container.textContent).toContain("Scout's conversation");
 });
@@ -188,12 +176,10 @@ it("keeps one loading screen through initial lookup and roster updates until the
     if (command === "mono_chat_ready") {
       // Native presentation is requested after React commits the loader,
       // without waiting on animation frames in a hidden webview.
-      expect(
-        container.querySelector("[data-floating-mono-loading]"),
-      ).not.toBeNull();
-      expect(
-        container.querySelector("[data-floating-mono-loader]")?.textContent,
-      ).toBe("Loading conversation…");
+      expect(container.querySelector("[data-floating-mono-loading]")).not.toBeNull();
+      expect(container.querySelector("[data-floating-mono-loader]")?.textContent).toBe(
+        "Loading conversation…",
+      );
     }
     return Promise.resolve();
   });
@@ -209,16 +195,14 @@ it("keeps one loading screen through initial lookup and roster updates until the
   expect(container.querySelector("[data-floating-mono-loading]")).toBe(loader);
   act(() => receive({ payload: { ...opening, monos: [...monos] } }));
   expect(container.querySelector("[data-floating-mono-loading]")).toBe(loader);
-  expect(
-    container.querySelector("[data-floating-mono-loader]")?.textContent,
-  ).toBe("Loading conversation…");
+  expect(container.querySelector("[data-floating-mono-loader]")?.textContent).toBe(
+    "Loading conversation…",
+  );
 
   act(() => receive({ payload: snapshot(0) }));
   expect(container.querySelector("[data-floating-mono-loading]")).toBeNull();
   expect(container.textContent).toContain("Captain's conversation");
-  expect(
-    container.querySelector('[aria-label="Message Captain"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[aria-label="Message Captain"]')).not.toBeNull();
 });
 
 it("shows the empty chat only after a new conversation has finished opening", async () => {
@@ -234,9 +218,7 @@ it("shows the empty chat only after a new conversation has finished opening", as
   act(() => receive({ payload: empty }));
   expect(container.querySelector("[data-floating-mono-loading]")).toBeNull();
   expect(container.textContent).toContain("Say hello to Captain");
-  expect(
-    container.querySelector('[aria-label="Message Captain"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[aria-label="Message Captain"]')).not.toBeNull();
 });
 
 it("shows an opening failure instead of keeping the loader indefinitely", async () => {
@@ -244,14 +226,10 @@ it("shows an opening failure instead of keeping the loader indefinitely", async 
     if (command === "mono_chat_state") throw new Error("Workspace unavailable");
   });
   await render();
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Workspace unavailable",
-  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Workspace unavailable");
   expect(container.querySelector('[aria-busy="false"]')).not.toBeNull();
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Hide chat"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Hide chat"]')!.click(),
   );
   expect(native.hide).toHaveBeenCalledOnce();
 });
@@ -259,15 +237,10 @@ it("shows an opening failure instead of keeping the loader indefinitely", async 
 it("keeps the draft when the workspace rejects delivery", async () => {
   await render();
   native.invoke.mockImplementation(async (command) => {
-    if (command === "mono_chat_action")
-      throw new Error("Workspace unavailable");
+    if (command === "mono_chat_action") throw new Error("Workspace unavailable");
   });
-  const field = container.querySelector<HTMLTextAreaElement>(
-    '[aria-label="Message Captain"]',
-  )!;
-  const props = Object.entries(field).find(([key]) =>
-    key.startsWith("__reactProps"),
-  )![1];
+  const field = container.querySelector<HTMLTextAreaElement>('[aria-label="Message Captain"]')!;
+  const props = Object.entries(field).find(([key]) => key.startsWith("__reactProps"))![1];
   act(() => props.onChange({ target: { value: "Please keep this" } }));
   await act(async () =>
     container
@@ -275,9 +248,7 @@ it("keeps the draft when the workspace rejects delivery", async () => {
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
   );
   expect(field.value).toBe("Please keep this");
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Workspace unavailable",
-  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Workspace unavailable");
 });
 
 it("ignores a stale initial snapshot after a newer update arrives", async () => {
@@ -310,19 +281,12 @@ it("reads a Mono's document in a sheet over the chat and slides it away", async 
       };
   });
   await render();
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>("[data-open-doc]")!.click(),
-  );
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-doc]")!.click());
   const sheet = container.querySelector('[data-artifact-sheet="doc-1"]');
-  expect(
-    sheet?.querySelector('[role="dialog"]')?.getAttribute("aria-label"),
-  ).toBe("Menu plan");
+  expect(sheet?.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Menu plan");
   expect(sheet?.textContent).toContain("Soup first.");
   // Reading in place never asks the main window to take over.
-  expect(native.invoke).not.toHaveBeenCalledWith(
-    "mono_chat_action",
-    expect.anything(),
-  );
+  expect(native.invoke).not.toHaveBeenCalledWith("mono_chat_action", expect.anything());
   act(() => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   });

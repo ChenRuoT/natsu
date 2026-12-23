@@ -36,9 +36,7 @@ it("cancels running and queued obsolete work and gives the visible file priority
   const cancelled = prepareUnifiedDiff("a", "b", obsolete.signal).catch(
     (error: Error) => error.name,
   );
-  const queued = prepareUnifiedDiff("a", "c", obsolete.signal).catch(
-    (error: Error) => error.name,
-  );
+  const queued = prepareUnifiedDiff("a", "c", obsolete.signal).catch((error: Error) => error.name);
   const background = prepareUnifiedDiff("a", "history", current.signal, 1);
   const visible = prepareUnifiedDiff("a", "visible", current.signal, 0);
   const previous = TestWorker.instances[0];

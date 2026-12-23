@@ -44,9 +44,7 @@ function render(props: Partial<Parameters<typeof MonoRailSection>[0]> = {}) {
 
 const intro = () => document.body.querySelector('[aria-label="Meet Monos"]');
 const button = (label: string) =>
-  [...document.body.querySelectorAll("button")].find(
-    (entry) => entry.textContent === label,
-  )!;
+  [...document.body.querySelectorAll("button")].find((entry) => entry.textContent === label)!;
 
 it("shows the intro card in place of the list while there is no mono", () => {
   const onCreate = render();
@@ -75,9 +73,7 @@ it("counts a mono's unread replies, except the one open", () => {
   const badge = () => container.querySelector("[data-mono-unread]");
   render({ unseenCounts: new Map([[mono.id, 3]]) });
   expect(badge()?.textContent).toBe("3");
-  expect(
-    container.querySelector(`[aria-label*="3 new replies"]`),
-  ).not.toBeNull();
+  expect(container.querySelector(`[aria-label*="3 new replies"]`)).not.toBeNull();
 
   render({ unseenCounts: new Map([[mono.id, 120]]) });
   expect(badge()?.textContent).toBe("99+");

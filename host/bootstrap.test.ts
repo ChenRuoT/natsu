@@ -1,12 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import {
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-  mkdirSync,
-  rmSync,
-  existsSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -15,8 +8,7 @@ import { version } from "../package.json";
 
 const directories: string[] = [];
 afterEach(() => {
-  for (const dir of directories.splice(0))
-    rmSync(dir, { recursive: true, force: true });
+  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 function fixture(badChecksum = false) {
@@ -50,33 +42,31 @@ function fixture(badChecksum = false) {
     .replace("@@VERSION@@", quote(version))
     .replace("@@RELEASE@@", "'https://example.invalid/releases'");
   const run = (forceUpgrade = false) =>
-    new Promise<{ code: number | null; out: string; error: string }>(
-      (resolve, reject) => {
-        const child = spawn("sh", ["-s"], {
-          env: {
-            ...process.env,
-            PATH: `${bin}:/usr/bin:/bin`,
-            NATSU_TEST_ARCHIVE: archive,
-            NATSU_TEST_CHECKSUM: join(dir, "checksum"),
-            NATSU_TEST_EVENTS: join(dir, "events"),
-            NATSU_TEST_DOWNLOADS: join(dir, "downloads"),
-            NATSU_HOST_FORCE_UPGRADE: forceUpgrade ? "1" : "0",
-          },
-          signal: AbortSignal.timeout(10_000),
-        });
-        let out = "";
-        let error = "";
-        child.stdout.on("data", (data) => {
-          out += data;
-        });
-        child.stderr.on("data", (data) => {
-          error += data;
-        });
-        child.on("error", reject);
-        child.on("close", (code) => resolve({ code, out, error }));
-        child.stdin.end(script);
-      },
-    );
+    new Promise<{ code: number | null; out: string; error: string }>((resolve, reject) => {
+      const child = spawn("sh", ["-s"], {
+        env: {
+          ...process.env,
+          PATH: `${bin}:/usr/bin:/bin`,
+          NATSU_TEST_ARCHIVE: archive,
+          NATSU_TEST_CHECKSUM: join(dir, "checksum"),
+          NATSU_TEST_EVENTS: join(dir, "events"),
+          NATSU_TEST_DOWNLOADS: join(dir, "downloads"),
+          NATSU_HOST_FORCE_UPGRADE: forceUpgrade ? "1" : "0",
+        },
+        signal: AbortSignal.timeout(10_000),
+      });
+      let out = "";
+      let error = "";
+      child.stdout.on("data", (data) => {
+        out += data;
+      });
+      child.stderr.on("data", (data) => {
+        error += data;
+      });
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ code, out, error }));
+      child.stdin.end(script);
+    });
   return { dir, base, run };
 }
 it.skipIf(process.platform === "win32")(
@@ -89,9 +79,7 @@ it.skipIf(process.platform === "win32")(
     expect(JSON.parse(first.out).port).toBe(3774);
     expect(existsSync(join(base, "bin/natsu-host"))).toBe(true);
     expect((await run()).code).toBe(0);
-    expect(
-      readFileSync(join(dir, "downloads"), "utf8").trim().split("\n"),
-    ).toHaveLength(2);
+    expect(readFileSync(join(dir, "downloads"), "utf8").trim().split("\n")).toHaveLength(2);
   },
 );
 it.skipIf(process.platform === "win32")(
@@ -101,15 +89,13 @@ it.skipIf(process.platform === "win32")(
     expect((await run()).code).toBe(0);
     const oldRuntime = readFileSync(join(base, "runtime-path"), "utf8");
     expect((await run(true)).code).toBe(0);
-    expect(readFileSync(join(base, "runtime-path"), "utf8")).not.toBe(
-      oldRuntime,
-    );
-    expect(
-      readFileSync(join(dir, "events"), "utf8").trim().split("\n"),
-    ).toEqual(["service install", "service uninstall", "service install"]);
-    expect(
-      readFileSync(join(dir, "downloads"), "utf8").trim().split("\n"),
-    ).toHaveLength(4);
+    expect(readFileSync(join(base, "runtime-path"), "utf8")).not.toBe(oldRuntime);
+    expect(readFileSync(join(dir, "events"), "utf8").trim().split("\n")).toEqual([
+      "service install",
+      "service uninstall",
+      "service install",
+    ]);
+    expect(readFileSync(join(dir, "downloads"), "utf8").trim().split("\n")).toHaveLength(4);
   },
 );
 it.skipIf(process.platform === "win32")(

@@ -18,12 +18,7 @@ import {
   type HabitRun,
 } from "../model/monoHabits";
 
-import {
-  t as tNow,
-  useT,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, useT, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 
 const dayTime = new Intl.DateTimeFormat(undefined, {
   weekday: "short",
@@ -37,11 +32,7 @@ const dateTime = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
 });
 
-export function when(
-  at: number,
-  now = Date.now(),
-  t: TFunction = tNow,
-): string {
+export function when(at: number, now = Date.now(), t: TFunction = tNow): string {
   const date = new Date(at);
   const today = new Date(now);
   if (date.toDateString() === today.toDateString())
@@ -51,9 +42,7 @@ export function when(
         minute: "2-digit",
       }).format(at),
     });
-  return now - at < 6 * 24 * 60 * 60 * 1000
-    ? dayTime.format(at)
-    : dateTime.format(at);
+  return now - at < 6 * 24 * 60 * 60 * 1000 ? dayTime.format(at) : dateTime.format(at);
 }
 
 function duration(ms: number, t: TFunction = tNow): string {
@@ -66,10 +55,7 @@ function duration(ms: number, t: TFunction = tNow): string {
     : t("mono.time.minutes", { minutes });
 }
 
-const OUTCOME: Record<
-  HabitRun["outcome"],
-  { labelKey: MessageKey; dot: string }
-> = {
+const OUTCOME: Record<HabitRun["outcome"], { labelKey: MessageKey; dot: string }> = {
   posted: {
     labelKey: "mono.habit.outcome.posted",
     dot: "bg-[var(--mono-color)]",
@@ -139,18 +125,12 @@ export function HabitPage({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-none">
         <dl className="flex flex-col gap-0.5 px-4 py-3 text-[12px]">
           <Row label={t("mono.habit.runsLabel")}>
-            {habit.enabled
-              ? habitScheduleText(habit.schedule, t)
-              : t("mono.habit.paused")}
+            {habit.enabled ? habitScheduleText(habit.schedule, t) : t("mono.habit.paused")}
           </Row>
           {starting ? (
-            <Row label={t("mono.habit.nextLabel")}>
-              {t("mono.habit.startingRow")}
-            </Row>
+            <Row label={t("mono.habit.nextLabel")}>{t("mono.habit.startingRow")}</Row>
           ) : habit.enabled ? (
-            <Row label={t("mono.habit.nextLabel")}>
-              {when(habit.nextRunAt, Date.now(), t)}
-            </Row>
+            <Row label={t("mono.habit.nextLabel")}>{when(habit.nextRunAt, Date.now(), t)}</Row>
           ) : null}
         </dl>
 
@@ -163,9 +143,7 @@ export function HabitPage({
         <Section title={t("mono.habit.recentRuns")}>
           {runningSince != null ? <RunningRow since={runningSince} /> : null}
           {runs.length === 0 && runningSince == null ? (
-            <p className="px-2 py-3 text-[12px] text-content/40">
-              {t("mono.habit.notRunYet")}
-            </p>
+            <p className="px-2 py-3 text-[12px] text-content/40">{t("mono.habit.notRunYet")}</p>
           ) : (
             <ul className="flex flex-col gap-px">
               {runs.map((run) => (
@@ -201,9 +179,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /** When the habit's current run started, or undefined while it is idle. */
 export function useHabitRunning(habitId: string): number | undefined {
-  return useSyncExternalStore(subscribeHabitsRunning, () =>
-    habitRunningSince(habitId),
-  );
+  return useSyncExternalStore(subscribeHabitsRunning, () => habitRunningSince(habitId));
 }
 
 /** How long it has been running, ticking each second. */
@@ -222,9 +198,7 @@ function RunningRow({ since }: { since: number }) {
   return (
     <div className="flex items-center gap-2.5 rounded-md px-2 py-2 text-[12px]">
       <span className="size-2 shrink-0 animate-pulse rounded-full bg-[var(--mono-color)]" />
-      <span className="flex-1 text-content/85">
-        {t("mono.habit.runningNow")}
-      </span>
+      <span className="flex-1 text-content/85">{t("mono.habit.runningNow")}</span>
       <span className="text-content/40">
         <RunningFor since={since} />
       </span>
@@ -252,9 +226,7 @@ function RunRow({ run, cwd }: { run: HabitRun; cwd: string }) {
         }`}
       >
         <span className={`size-2 shrink-0 rounded-full ${outcome.dot}`} />
-        <span className="min-w-0 flex-1 truncate text-content/85">
-          {t(outcome.labelKey)}
-        </span>
+        <span className="min-w-0 flex-1 truncate text-content/85">{t(outcome.labelKey)}</span>
         <span className="shrink-0 tabular-nums text-content/40">
           {when(run.at, Date.now(), t)}
           {run.durationMs ? ` · ${duration(run.durationMs, t)}` : ""}

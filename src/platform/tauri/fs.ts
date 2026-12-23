@@ -6,10 +6,7 @@ import type { InterjectionMeta } from "../../features/sessions/model/session";
 
 export { REMOTE_PATH_PREFIX } from "../../shared/lib/remotePaths";
 
-type RemoteCommandRunner = (
-  command: string,
-  args: Record<string, unknown>,
-) => Promise<unknown>;
+type RemoteCommandRunner = (command: string, args: Record<string, unknown>) => Promise<unknown>;
 let remoteRunner: RemoteCommandRunner | undefined;
 
 /** Set once by the connections feature, which knows the connected machines. */
@@ -33,9 +30,7 @@ export function invokeWorkspace<T>(command: string, args?: Record<string, unknow
       : false;
   if (args && (PATH_ARGS.some((key) => isRemotePath(args[key])) || remoteOptions)) {
     if (!remoteRunner)
-      return Promise.reject(
-        new Error("Connect this project’s machine to open its files."),
-      );
+      return Promise.reject(new Error("Connect this project’s machine to open its files."));
     return remoteRunner(command, args) as Promise<T>;
   }
   return invokeLocal<T>(command, args);
@@ -132,10 +127,7 @@ export function listExternalEditors(): Promise<ExternalEditor[]> {
   return invoke<ExternalEditor[]>("list_external_editors");
 }
 
-export function openInExternalEditor(
-  editorId: string,
-  cwd: string,
-): Promise<void> {
+export function openInExternalEditor(editorId: string, cwd: string): Promise<void> {
   return invoke<void>("open_in_external_editor", { editorId, cwd });
 }
 
@@ -302,10 +294,7 @@ export function gitHistory(cwd: string, limit = 200): Promise<GitHistory> {
   return invoke<GitHistory>("git_history", { cwd, limit });
 }
 
-export function gitCommitFiles(
-  cwd: string,
-  sha: string,
-): Promise<GitChangedFile[]> {
+export function gitCommitFiles(cwd: string, sha: string): Promise<GitChangedFile[]> {
   return invoke<GitChangedFile[]>("git_commit_files", { cwd, sha });
 }
 
@@ -317,11 +306,7 @@ export function gitCommitFileDiff(
   return invoke<GitFileDiff>("git_commit_file_diff", { cwd, sha, relative });
 }
 
-export function gitStageContents(
-  cwd: string,
-  relative: string,
-  contents: string,
-): Promise<void> {
+export function gitStageContents(cwd: string, relative: string, contents: string): Promise<void> {
   return invoke<void>("git_stage_contents", { cwd, relative, contents });
 }
 
@@ -352,9 +337,7 @@ export function gitUnstageAll(cwd: string): Promise<void> {
 export type GitFileLocation = { root: string; relative: string };
 
 /** Each path's repository root and repo-relative path, or null outside git. */
-export function gitLocateFiles(
-  paths: string[],
-): Promise<(GitFileLocation | null)[]> {
+export function gitLocateFiles(paths: string[]): Promise<(GitFileLocation | null)[]> {
   return invoke<(GitFileLocation | null)[]>("git_locate_files", { paths });
 }
 
@@ -366,7 +349,10 @@ export function gitCommit(
   paths?: string[],
 ): Promise<void> {
   return invoke<void>("git_commit", {
-    cwd, message, amend, ...(paths === undefined ? {} : { paths }),
+    cwd,
+    message,
+    amend,
+    ...(paths === undefined ? {} : { paths }),
   });
 }
 
@@ -380,9 +366,13 @@ export type GitStagedContext = {
   patch: string;
 };
 
-export function gitStagedContext(cwd: string, paths?: readonly string[]): Promise<GitStagedContext> {
+export function gitStagedContext(
+  cwd: string,
+  paths?: readonly string[],
+): Promise<GitStagedContext> {
   return invoke<GitStagedContext>("git_staged_context", {
-    cwd, ...(paths === undefined ? {} : { paths }),
+    cwd,
+    ...(paths === undefined ? {} : { paths }),
   });
 }
 
@@ -447,11 +437,7 @@ export function gitBranches(cwd: string): Promise<GitBranches> {
   return invoke<GitBranches>("git_branches", { cwd });
 }
 
-export function gitCheckout(
-  cwd: string,
-  name: string,
-  remote?: string | null,
-): Promise<string> {
+export function gitCheckout(cwd: string, name: string, remote?: string | null): Promise<string> {
   return invoke<string>("git_checkout", { cwd, name, remote: remote ?? null });
 }
 
@@ -491,11 +477,7 @@ export function subscribeGitChanged(listener: () => void): () => void {
   return () => window.removeEventListener(GIT_CHANGED, listener);
 }
 
-export function createPath(
-  parent: string,
-  name: string,
-  isDir: boolean,
-): Promise<string> {
+export function createPath(parent: string, name: string, isDir: boolean): Promise<string> {
   return invoke<string>("create_path", { parent, name, isDir }).then(slash);
 }
 
@@ -521,9 +503,7 @@ export function movePath(from: string, destParent: string): Promise<string> {
  * files.
  */
 export function clipboardFilePaths(): Promise<string[]> {
-  return invoke<string[]>("clipboard_file_paths").then((paths) =>
-    paths.map(slash),
-  );
+  return invoke<string[]>("clipboard_file_paths").then((paths) => paths.map(slash));
 }
 
 /** Put the original file on the macOS clipboard, preserving its name and type. */
@@ -567,9 +547,7 @@ export async function pickFiles(title = "Attach files"): Promise<string[] | null
     title,
   });
   if (Array.isArray(selected)) {
-    const paths = selected
-      .filter((path): path is string => Boolean(path))
-      .map(slash);
+    const paths = selected.filter((path): path is string => Boolean(path)).map(slash);
     return paths.length > 0 ? paths : null;
   }
   if (typeof selected === "string" && selected) return [slash(selected)];
@@ -580,11 +558,7 @@ export function cloneRepo(url: string, parent: string): Promise<string> {
   return invoke<string>("clone_repo", { url, parent }).then(slash);
 }
 
-export function readFilePreview(
-  path: string,
-  maxLines = 6,
-  startLine?: number,
-): Promise<string[]> {
+export function readFilePreview(path: string, maxLines = 6, startLine?: number): Promise<string[]> {
   return invoke<string[]>("read_file_preview", {
     path,
     maxLines,
@@ -637,8 +611,7 @@ export async function readBinaryFile(path: string): Promise<Uint8Array> {
  * included. A connected machine already keeps every read inside its projects.
  */
 export function readProjectImage(root: string, path: string): Promise<Uint8Array> {
-  if (root.startsWith(REMOTE_PATH_PREFIX))
-    return readBinaryFile(joinPath(root, path));
+  if (root.startsWith(REMOTE_PATH_PREFIX)) return readBinaryFile(joinPath(root, path));
   return invokeLocal<ArrayBuffer>("read_project_image", { root, path }).then(
     (buffer) => new Uint8Array(buffer),
   );

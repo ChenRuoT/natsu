@@ -37,10 +37,7 @@ import {
   type ReactNode,
 } from "react";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
-import {
-  ColorPickerPopover,
-  ColorSwatchRow,
-} from "../../../shared/ui/ColorPickerPopover";
+import { ColorPickerPopover, ColorSwatchRow } from "../../../shared/ui/ColorPickerPopover";
 import {
   LOCALE_OPTIONS,
   getLocale,
@@ -169,12 +166,7 @@ import {
   pickAndSaveChatBackground,
   removeChatBackground,
 } from "../../projects/model/chatBackground";
-import {
-  DEFAULT_UI_FONT,
-  saveUiFont,
-  UI_FONT_OPTIONS,
-  useUiFont,
-} from "../model/uiFont";
+import { DEFAULT_UI_FONT, saveUiFont, UI_FONT_OPTIONS, useUiFont } from "../model/uiFont";
 import {
   applyUiScale,
   loadUiScale,
@@ -248,12 +240,7 @@ import {
   type SwarmSpecialtyKind,
   type SwarmWorkKind,
 } from "../../swarm/model/preferences";
-import {
-  pathKey,
-  prettyCwd,
-  projectKey,
-  projectName,
-} from "../../../shared/lib/paths";
+import { pathKey, prettyCwd, projectKey, projectName } from "../../../shared/lib/paths";
 import { revealPath } from "../../../platform/tauri/fs";
 import { IS_LINUX, IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
 import {
@@ -325,16 +312,8 @@ import {
   saveSessionSidebarFilters,
 } from "../../sessions/model/sessionFilters";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
-import {
-  clearInboxCache,
-  githubStatus,
-  type GithubStatus,
-} from "../../inbox/model/githubTasks";
-import {
-  disconnectGitlab,
-  gitlabConnected,
-  saveGitlabConfig,
-} from "../../inbox/model/gitlab";
+import { clearInboxCache, githubStatus, type GithubStatus } from "../../inbox/model/githubTasks";
+import { disconnectGitlab, gitlabConnected, saveGitlabConfig } from "../../inbox/model/gitlab";
 import {
   azureDevOpsConnected,
   disconnectAzureDevOps,
@@ -469,10 +448,7 @@ import {
 import { SkillsPage } from "../../skills/ui/SkillsPage";
 import { ProjectNotificationSettings } from "../../notifications/ui/ProjectNotificationSettings";
 import { WorktreesPage } from "../../source-control/ui/WorktreesPage";
-import {
-  removeWorktree,
-  type RemoveWorktree,
-} from "../../source-control/model/worktrees";
+import { removeWorktree, type RemoveWorktree } from "../../source-control/model/worktrees";
 import type { Session } from "../../sessions/model/session";
 
 /**
@@ -500,9 +476,7 @@ type Props = {
   liveSessions?: Session[];
   onRemoveWorktree?: RemoveWorktree;
   onCheckWorktreeRemoval?: RemoveWorktree;
-  onDeleteWorktreeSessions?: (
-    sessionIds: readonly string[],
-  ) => Promise<boolean>;
+  onDeleteWorktreeSessions?: (sessionIds: readonly string[]) => Promise<boolean>;
   besideRail?: boolean;
   /**
    * The inset layout's title bar slot. When given, the breadcrumb and actions
@@ -566,9 +540,7 @@ export function SettingsView({
     if (!revealed) return;
     // A project quick action lets the project card focus itself after discovery.
     if (!(revealed === "project-notifications" && notificationProjectPath)) {
-      document
-        .getElementById(settingDomId(revealed))
-        ?.scrollIntoView?.({ block: "center" });
+      document.getElementById(settingDomId(revealed))?.scrollIntoView?.({ block: "center" });
     }
     const timer = window.setTimeout(() => setRevealed(null), 1800);
     return () => window.clearTimeout(timer);
@@ -606,20 +578,14 @@ export function SettingsView({
           inTitleBar ? "pr-3 pl-1" : "px-3"
         }`}
       >
-        <span className="shrink-0 text-content/45">
-          {t("settings.general.breadcrumbRoot")}
-        </span>
+        <span className="shrink-0 text-content/45">{t("settings.general.breadcrumbRoot")}</span>
         <span aria-hidden className="shrink-0 text-content/25">
           /
         </span>
-        <span className="min-w-0 truncate text-content">
-          {settingsSectionLabel(section)}
-        </span>
+        <span className="min-w-0 truncate text-content">{settingsSectionLabel(section)}</span>
       </div>
       <div
-        className={`flex shrink-0 items-center gap-1.5 ${
-          inTitleBar ? "pr-4" : "pr-2"
-        }`}
+        className={`flex shrink-0 items-center gap-1.5 ${inTitleBar ? "pr-4" : "pr-2"}`}
         data-tauri-drag-region="false"
       >
         {section === "appearance" ? (
@@ -638,6 +604,7 @@ export function SettingsView({
   );
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
     <div
       role="region"
       aria-label={t("settings.general.regionLabel")}
@@ -647,9 +614,7 @@ export function SettingsView({
       {headerHost !== undefined ? (
         headerHost &&
         createPortal(
-          <div className="flex h-full min-w-0 flex-1 items-center">
-            {settingsHeader}
-          </div>,
+          <div className="flex h-full min-w-0 flex-1 items-center">{settingsHeader}</div>,
           headerHost,
         )
       ) : (
@@ -686,30 +651,20 @@ export function SettingsView({
                 description={settingsSectionDescription(section)}
               />
               {section === "statistics" ? <StatisticsPage /> : null}
-              {section === "general" ? (
-                <GeneralPage onOpenWhatsNew={onOpenWhatsNew} />
-              ) : null}
+              {section === "general" ? <GeneralPage onOpenWhatsNew={onOpenWhatsNew} /> : null}
               {section === "connections" ? (
                 <div className="flex flex-col gap-10">
                   <ConnectionsSettings />
                   <MobileSettings />
                 </div>
               ) : null}
-              {section === "appearance" ? (
-                <AppearancePage appearance={appearance} />
-              ) : null}
+              {section === "appearance" ? <AppearancePage appearance={appearance} /> : null}
               {section === "chat" ? <ChatPage /> : null}
               {section === "keybindings" ? <KeybindingsPage /> : null}
               {section === "monos" ? <MonosPage /> : null}
-              {section === "mcp" ? (
-                <McpSettings cwd={cwd} recents={recents} />
-              ) : null}
+              {section === "mcp" ? <McpSettings cwd={cwd} recents={recents} /> : null}
               {section === "providers" ? (
-                <ProvidersPage
-                  cwd={cwd}
-                  recents={recents}
-                  onReveal={onReveal}
-                />
+                <ProvidersPage cwd={cwd} recents={recents} onReveal={onReveal} />
               ) : null}
               {section === "worktrees" ? (
                 <WorktreesPage
@@ -770,9 +725,7 @@ function SettingsSearch({
       searchSettings(
         query,
         undefined,
-        insetLayout
-          ? INSET_LAYOUT_HIDDEN_SETTINGS
-          : CLASSIC_LAYOUT_HIDDEN_SETTINGS,
+        insetLayout ? INSET_LAYOUT_HIDDEN_SETTINGS : CLASSIC_LAYOUT_HIDDEN_SETTINGS,
       ),
     [query, insetLayout],
   );
@@ -854,9 +807,7 @@ function SettingsSearch({
           className="overflow-y-auto overscroll-contain p-1"
         >
           {results.length === 0 ? (
-            <p className="px-2 py-1.5 text-[12px] text-content/45">
-              {t("settings.search.empty")}
-            </p>
+            <p className="px-2 py-1.5 text-[12px] text-content/45">{t("settings.search.empty")}</p>
           ) : (
             results.map((result, index) => (
               <button
@@ -868,16 +819,12 @@ function SettingsSearch({
                 onMouseEnter={() => setActive(index)}
                 onClick={() => go(result)}
                 className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] ${
-                  index === active
-                    ? "bg-selection text-content"
-                    : "text-content hover:bg-content/5"
+                  index === active ? "bg-selection text-content" : "text-content hover:bg-content/5"
                 }`}
               >
                 <span className="min-w-0 flex-1 truncate">{result.label}</span>
                 <span className="shrink-0 text-[11px] text-content/40">
-                  {result.settingId
-                    ? result.sectionLabel
-                    : t("settings.search.pageLabel")}
+                  {result.settingId ? result.sectionLabel : t("settings.search.pageLabel")}
                 </span>
               </button>
             ))
@@ -888,33 +835,20 @@ function SettingsSearch({
   );
 }
 
-function GeneralPage({
-  onOpenWhatsNew,
-}: {
-  onOpenWhatsNew: (version: string) => void;
-}) {
+function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string) => void }) {
   const t = useT();
   const [soundsEnabled, setSoundsEnabled] = useState(loadSoundsEnabled);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(
-    loadNotificationsEnabled,
+  const [notificationsEnabled, setNotificationsEnabled] = useState(loadNotificationsEnabled);
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>(
+    cachedNotificationPermission,
   );
-  const [notificationPermission, setNotificationPermission] =
-    useState<NotificationPermission>(cachedNotificationPermission);
   const [notesEnabled, setNotesEnabled] = useState(loadNotesEnabled);
-  const [liveAgentsEnabled, setLiveAgentsEnabled] = useState(
-    loadLiveAgentsEnabled,
-  );
+  const [liveAgentsEnabled, setLiveAgentsEnabled] = useState(loadLiveAgentsEnabled);
   const [fileTabMode, setFileTabMode] = useState<FileTabMode>(loadFileTabMode);
-  const [tabAnimationsEnabled, setTabAnimationsEnabled] = useState(
-    loadTabAnimationsEnabled,
-  );
+  const [tabAnimationsEnabled, setTabAnimationsEnabled] = useState(loadTabAnimationsEnabled);
   const [closeToTray, setCloseToTray] = useState(loadCloseToTray);
-  const [quickComposerEnabled, setQuickComposerEnabled] = useState(
-    loadQuickComposerEnabled,
-  );
-  const [quickComposerError, setQuickComposerError] = useState<string | null>(
-    null,
-  );
+  const [quickComposerEnabled, setQuickComposerEnabled] = useState(loadQuickComposerEnabled);
+  const [quickComposerError, setQuickComposerError] = useState<string | null>(null);
 
   // The user may flip the switch in System Settings and come back: re-read
   // the OS state whenever the window regains focus while the toggle is on.
@@ -1067,9 +1001,7 @@ function GeneralPage({
             })}
           >
             {quickComposerError ? (
-              <span className="text-[12px] text-content/45">
-                {quickComposerError}
-              </span>
+              <span className="text-[12px] text-content/45">{quickComposerError}</span>
             ) : null}
             <Toggle
               label={t("settings.general.quickComposerLabel")}
@@ -1114,21 +1046,15 @@ function GeneralPage({
 function ChatPage() {
   const t = useT();
   const pacedReveal = usePacedReveal();
-  const [transcriptLayout, setTranscriptLayout] =
-    useState<TranscriptLayout>(loadTranscriptLayout);
-  const [transcriptAnchor, setTranscriptAnchor] =
-    useState(loadTranscriptAnchor);
-  const [followUpBehavior, setFollowUpBehavior] =
-    useState<FollowUpBehavior>(loadFollowUpBehavior);
-  const [modelControls, setModelControls] =
-    useState<ModelControls>(loadModelControls);
+  const [transcriptLayout, setTranscriptLayout] = useState<TranscriptLayout>(loadTranscriptLayout);
+  const [transcriptAnchor, setTranscriptAnchor] = useState(loadTranscriptAnchor);
+  const [followUpBehavior, setFollowUpBehavior] = useState<FollowUpBehavior>(loadFollowUpBehavior);
+  const [modelControls, setModelControls] = useState<ModelControls>(loadModelControls);
   const [diffViewer, setDiffViewer] = useState<DiffViewer>(loadDiffViewer);
   const [formatOnSave, setFormatOnSave] = useState(loadFormatOnSave);
   const [composerRunner, setComposerRunner] = useState(loadComposerRunner);
   const composerAutocorrect = useComposerAutocorrect();
-  const [gridArcadeEnabled, setGridArcadeEnabled] = useState(
-    loadGridArcadeEnabled,
-  );
+  const [gridArcadeEnabled, setGridArcadeEnabled] = useState(loadGridArcadeEnabled);
 
   useEffect(() => {
     const onAnchor = (event: Event) => {
@@ -1365,10 +1291,7 @@ function InboxPage({
   const revealed = useContext(RevealedSetting);
   return (
     <>
-      <div
-        id={settingDomId("project-notifications")}
-        data-setting-id="project-notifications"
-      >
+      <div id={settingDomId("project-notifications")} data-setting-id="project-notifications">
         <ProjectNotificationSettings
           cwd={cwd}
           recents={recents}
@@ -1407,10 +1330,7 @@ function InboxPage({
         id="azuredevops"
         title={
           <span className="flex items-center gap-2">
-            <InboxProviderMark
-              provider="azuredevops"
-              className="size-4 shrink-0"
-            />
+            <InboxProviderMark provider="azuredevops" className="size-4 shrink-0" />
             ADO
           </span>
         }
@@ -1493,10 +1413,7 @@ function GithubSettings() {
 
   return (
     <>
-      <Row
-        label={t("settings.inbox.github.connection")}
-        description={description}
-      >
+      <Row label={t("settings.inbox.github.connection")} description={description}>
         <span className="text-[12px] text-content/50">{label}</span>
         {!checking && !status?.installed ? (
           <SecondaryButton
@@ -1508,9 +1425,7 @@ function GithubSettings() {
           </SecondaryButton>
         ) : null}
         <SecondaryButton onClick={() => void checkStatus()} disabled={checking}>
-          {checking
-            ? t("settings.inbox.github.checking")
-            : t("settings.inbox.github.checkAgain")}
+          {checking ? t("settings.inbox.github.checking") : t("settings.inbox.github.checkAgain")}
         </SecondaryButton>
       </Row>
       {error ? (
@@ -1539,8 +1454,7 @@ function GitlabSettings() {
         setUrl(status.url);
       })
       .catch((err: unknown) => {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       });
     return () => {
       cancelled = true;
@@ -1589,13 +1503,8 @@ function GitlabSettings() {
       >
         {connected ? (
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-            <span className="max-w-56 truncate text-[12px] text-content/50">
-              {url}
-            </span>
-            <SecondaryButton
-              onClick={() => void onDisconnect()}
-              disabled={busy}
-            >
+            <span className="max-w-56 truncate text-[12px] text-content/50">{url}</span>
+            <SecondaryButton onClick={() => void onDisconnect()} disabled={busy}>
               {t("settings.inbox.gitlab.disconnect")}
             </SecondaryButton>
           </div>
@@ -1628,13 +1537,8 @@ function GitlabSettings() {
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
               />
             </label>
-            <SecondaryButton
-              onClick={() => void onSave()}
-              disabled={busy || !token.trim()}
-            >
-              {busy
-                ? t("settings.inbox.gitlab.saving")
-                : t("settings.inbox.gitlab.connect")}
+            <SecondaryButton onClick={() => void onSave()} disabled={busy || !token.trim()}>
+              {busy ? t("settings.inbox.gitlab.saving") : t("settings.inbox.gitlab.connect")}
             </SecondaryButton>
           </div>
         )}
@@ -1665,8 +1569,7 @@ function AzureDevOpsSettings() {
         if (status.url) setUrl(status.url);
       })
       .catch((err: unknown) => {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       });
     return () => {
       cancelled = true;
@@ -1715,13 +1618,8 @@ function AzureDevOpsSettings() {
       >
         {connected ? (
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-            <span className="max-w-56 truncate text-[12px] text-content/50">
-              {url}
-            </span>
-            <SecondaryButton
-              onClick={() => void onDisconnect()}
-              disabled={busy}
-            >
+            <span className="max-w-56 truncate text-[12px] text-content/50">{url}</span>
+            <SecondaryButton onClick={() => void onDisconnect()} disabled={busy}>
               {t("settings.inbox.azure.disconnect")}
             </SecondaryButton>
           </div>
@@ -1754,13 +1652,8 @@ function AzureDevOpsSettings() {
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
               />
             </label>
-            <SecondaryButton
-              onClick={() => void onSave()}
-              disabled={busy || !token.trim()}
-            >
-              {busy
-                ? t("settings.inbox.azure.saving")
-                : t("settings.inbox.azure.connect")}
+            <SecondaryButton onClick={() => void onSave()} disabled={busy || !token.trim()}>
+              {busy ? t("settings.inbox.azure.saving") : t("settings.inbox.azure.connect")}
             </SecondaryButton>
           </div>
         )}
@@ -1888,13 +1781,8 @@ function LinearSettings() {
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
               />
             </label>
-            <SecondaryButton
-              onClick={() => void onSave()}
-              disabled={busy || !token.trim()}
-            >
-              {busy
-                ? t("settings.inbox.linear.saving")
-                : t("settings.inbox.linear.connect")}
+            <SecondaryButton onClick={() => void onSave()} disabled={busy || !token.trim()}>
+              {busy ? t("settings.inbox.linear.saving") : t("settings.inbox.linear.connect")}
             </SecondaryButton>
           </div>
         )}
@@ -1924,13 +1812,9 @@ function LinearSettings() {
                 >
                   <span className="min-w-0 flex-1 truncate">
                     {team.name}
-                    {team.key ? (
-                      <span className="ml-1.5 text-content/40">{team.key}</span>
-                    ) : null}
+                    {team.key ? <span className="ml-1.5 text-content/40">{team.key}</span> : null}
                   </span>
-                  {checked ? (
-                    <Check className="size-3.5 shrink-0" strokeWidth={2.25} />
-                  ) : null}
+                  {checked ? <Check className="size-3.5 shrink-0" strokeWidth={2.25} /> : null}
                 </button>
               );
             })}
@@ -1941,11 +1825,7 @@ function LinearSettings() {
   );
 }
 
-function UpdateRow({
-  onOpenWhatsNew,
-}: {
-  onOpenWhatsNew: (version: string) => void;
-}) {
+function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string) => void }) {
   const [snapshot, setSnapshot] = useState<UpdaterSnapshot>({
     phase: "idle",
     currentVersion: "…",
@@ -1969,8 +1849,7 @@ function UpdateRow({
     };
   }, []);
 
-  const busy =
-    snapshot.phase === "checking" || snapshot.phase === "downloading";
+  const busy = snapshot.phase === "checking" || snapshot.phase === "downloading";
   const hasUpdate = snapshot.phase === "available";
 
   const onClick = async () => {
@@ -2009,9 +1888,7 @@ function UpdateRow({
       label={
         <span className="flex items-baseline gap-2">
           {t("settings.general.version")}
-          <span className="font-mono text-[12px] text-content/45">
-            {snapshot.currentVersion}
-          </span>
+          <span className="font-mono text-[12px] text-content/45">{snapshot.currentVersion}</span>
         </span>
       }
       description={status}
@@ -2031,9 +1908,7 @@ function UpdateRow({
           ) : (
             <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden />
           )}
-          {hasUpdate
-            ? t("settings.general.updateDownload")
-            : t("settings.general.updateCheck")}
+          {hasUpdate ? t("settings.general.updateDownload") : t("settings.general.updateCheck")}
         </SecondaryButton>
       </div>
     </Row>
@@ -2044,22 +1919,16 @@ type AppearanceSettings = ReturnType<typeof useAppearanceSettings>;
 
 function useAppearanceSettings(
   controlledCollapsedProjectRailMode?: CollapsedProjectRailMode,
-  onControlledCollapsedProjectRailModeChange?: (
-    mode: CollapsedProjectRailMode,
-  ) => void,
+  onControlledCollapsedProjectRailModeChange?: (mode: CollapsedProjectRailMode) => void,
 ) {
-  const [themePreference, setThemePreference] =
-    useState<ThemePreference>(loadThemePreference);
+  const [themePreference, setThemePreference] = useState<ThemePreference>(loadThemePreference);
   const [accentColor, setAccentColor] = useState(loadAccentColor);
-  const [workspaceTheme, setWorkspaceTheme] =
-    useState<WorkspaceThemeId>(loadWorkspaceTheme);
+  const [workspaceTheme, setWorkspaceTheme] = useState<WorkspaceThemeId>(loadWorkspaceTheme);
   const [opacity, setOpacity] = useState(loadSidebarOpacity);
   const [blur, setBlur] = useState(loadSidebarBlur);
   const [themeHue, setThemeHue] = useState(loadThemeHue);
   const [themeSaturation, setThemeSaturation] = useState(loadThemeSaturation);
-  const [themeDarkLightness, setThemeDarkLightness] = useState(
-    loadThemeDarkLightness,
-  );
+  const [themeDarkLightness, setThemeDarkLightness] = useState(loadThemeDarkLightness);
   const [bodyGlass, setBodyGlass] = useState(loadBodyGlass);
   const [insetGlass, setInsetGlass] = useState(loadInsetGlass);
   const insetLayout = useSyncExternalStore(
@@ -2067,26 +1936,22 @@ function useAppearanceSettings(
     loadInsetLayout,
     () => INSET_LAYOUT_DEFAULT,
   );
-  const [showExcludedFiles, setShowExcludedFiles] = useState(
-    loadShowExcludedFiles,
-  );
-  const [chatBackgroundPath, setChatBackgroundPath] = useState(
-    loadChatBackgroundPath,
-  );
+  const [showExcludedFiles, setShowExcludedFiles] = useState(loadShowExcludedFiles);
+  const [chatBackgroundPath, setChatBackgroundPath] = useState(loadChatBackgroundPath);
   const [chatBackgroundEmptyOpacity, setChatBackgroundEmptyOpacity] = useState(
     loadChatBackgroundEmptyOpacity,
   );
-  const [chatBackgroundSessionOpacity, setChatBackgroundSessionOpacity] =
-    useState(loadChatBackgroundSessionOpacity);
+  const [chatBackgroundSessionOpacity, setChatBackgroundSessionOpacity] = useState(
+    loadChatBackgroundSessionOpacity,
+  );
   const [chatBackgroundScope, setChatBackgroundScope] =
     useState<ChatBackgroundScope>(loadChatBackgroundScope);
   const [diffPalette, setDiffPalette] = useState<DiffPalette>(loadDiffPalette);
-  const [newThreadBackgroundEffect, setBackgroundEffect] =
-    useState<NewThreadBackgroundEffect>(loadNewThreadBackgroundEffect);
-  const [chatBackgroundBusy, setChatBackgroundBusy] = useState(false);
-  const [chatBackgroundError, setChatBackgroundError] = useState<string | null>(
-    null,
+  const [newThreadBackgroundEffect, setBackgroundEffect] = useState<NewThreadBackgroundEffect>(
+    loadNewThreadBackgroundEffect,
   );
+  const [chatBackgroundBusy, setChatBackgroundBusy] = useState(false);
+  const [chatBackgroundError, setChatBackgroundError] = useState<string | null>(null);
   const [uiScale, setUiScale] = useState(loadUiScale);
   const [storedCollapsedProjectRailMode, setStoredCollapsedProjectRailMode] =
     useState<CollapsedProjectRailMode>(loadCollapsedProjectRailMode);
@@ -2172,9 +2037,7 @@ function useAppearanceSettings(
       applyChatBackground(path);
       setChatBackgroundPath(path);
     } catch (error) {
-      setChatBackgroundError(
-        error instanceof Error ? error.message : String(error),
-      );
+      setChatBackgroundError(error instanceof Error ? error.message : String(error));
     } finally {
       setChatBackgroundBusy(false);
     }
@@ -2189,9 +2052,7 @@ function useAppearanceSettings(
       applyChatBackground(null);
       setChatBackgroundPath(null);
     } catch (error) {
-      setChatBackgroundError(
-        error instanceof Error ? error.message : String(error),
-      );
+      setChatBackgroundError(error instanceof Error ? error.message : String(error));
     } finally {
       setChatBackgroundBusy(false);
     }
@@ -2221,13 +2082,10 @@ function useAppearanceSettings(
     setDiffPalette(next);
   }, []);
 
-  const onNewThreadBackgroundEffect = useCallback(
-    (next: NewThreadBackgroundEffect) => {
-      setNewThreadBackgroundEffect(next);
-      setBackgroundEffect(next);
-    },
-    [],
-  );
+  const onNewThreadBackgroundEffect = useCallback((next: NewThreadBackgroundEffect) => {
+    setNewThreadBackgroundEffect(next);
+    setBackgroundEffect(next);
+  }, []);
 
   const onUiScale = useCallback((percent: number) => {
     const next = saveUiScale(percent / 100);
@@ -2256,12 +2114,8 @@ function useAppearanceSettings(
     onInsetLayout(INSET_LAYOUT_DEFAULT);
     onInsetGlass(INSET_GLASS_DEFAULT);
     onShowExcludedFiles(SHOW_EXCLUDED_FILES_DEFAULT);
-    onChatBackgroundEmptyOpacity(
-      Math.round(CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT * 100),
-    );
-    onChatBackgroundSessionOpacity(
-      Math.round(CHAT_BACKGROUND_SESSION_OPACITY_DEFAULT * 100),
-    );
+    onChatBackgroundEmptyOpacity(Math.round(CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT * 100));
+    onChatBackgroundSessionOpacity(Math.round(CHAT_BACKGROUND_SESSION_OPACITY_DEFAULT * 100));
     onChatBackgroundScope(CHAT_BACKGROUND_SCOPE_DEFAULT);
     onDiffPalette(DIFF_PALETTE_DEFAULT);
     onNewThreadBackgroundEffect(NEW_THREAD_BACKGROUND_EFFECT_DEFAULT);
@@ -2352,10 +2206,7 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
 
   return (
     <>
-      <Group
-        title={t("settings.language.title")}
-        description={t("settings.language.description")}
-      >
+      <Group title={t("settings.language.title")} description={t("settings.language.description")}>
         <Row
           id="language"
           label={t("settings.language.label")}
@@ -2376,9 +2227,7 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
       <Group
         title={t("settings.theme.title")}
         description={
-          inset
-            ? t("settings.theme.descriptionInset")
-            : t("settings.theme.descriptionClassic")
+          inset ? t("settings.theme.descriptionInset") : t("settings.theme.descriptionClassic")
         }
       >
         <Row
@@ -2410,15 +2259,10 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
                 options={WORKSPACE_THEMES.map((theme) => ({
                   value: theme.id,
                   label: workspaceThemeLabel(theme, t),
-                  icon: (
-                    <WorkspaceThemeSwatch
-                      palette={glassDisabled ? theme.light : theme.dark}
-                    />
-                  ),
+                  icon: <WorkspaceThemeSwatch palette={glassDisabled ? theme.light : theme.dark} />,
                 }))}
                 onChange={(value) => {
-                  if (isWorkspaceThemeId(value))
-                    appearance.onWorkspaceTheme(value);
+                  if (isWorkspaceThemeId(value)) appearance.onWorkspaceTheme(value);
                 }}
               />
             </div>
@@ -2432,9 +2276,7 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
               IS_LINUX
                 ? t("settings.appearance.transparentWindow.descriptionLinux")
                 : glassDisabled
-                  ? t(
-                      "settings.appearance.transparentWindow.descriptionLightMode",
-                    )
+                  ? t("settings.appearance.transparentWindow.descriptionLightMode")
                   : t("settings.appearance.transparentWindow.description")
             }
           >
@@ -2451,10 +2293,7 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
           label={t("settings.appearance.accentColor.label")}
           description={t("settings.appearance.accentColor.description")}
         >
-          <AccentColorPicker
-            value={appearance.accentColor}
-            onChange={appearance.onAccentColor}
-          />
+          <AccentColorPicker value={appearance.accentColor} onChange={appearance.onAccentColor} />
         </Row>
         <Row
           id="diff-colors"
@@ -2500,9 +2339,7 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
                 display={`${appearance.themeHue}°`}
                 min={THEME_HUE_MIN}
                 max={THEME_HUE_MAX}
-                onChange={(value) =>
-                  appearance.onTint(value, appearance.themeSaturation)
-                }
+                onChange={(value) => appearance.onTint(value, appearance.themeSaturation)}
               />
             </Row>
             <Row
@@ -2516,9 +2353,7 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
                 display={`${appearance.themeSaturation}%`}
                 min={THEME_SATURATION_MIN}
                 max={THEME_SATURATION_MAX}
-                onChange={(value) =>
-                  appearance.onTint(appearance.themeHue, value)
-                }
+                onChange={(value) => appearance.onTint(appearance.themeHue, value)}
               />
             </Row>
             <Row
@@ -2687,19 +2522,11 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
   );
 }
 
-function ChatBackgroundCard({
-  appearance,
-}: {
-  appearance: AppearanceSettings;
-}) {
+function ChatBackgroundCard({ appearance }: { appearance: AppearanceSettings }) {
   const src = chatBackgroundSrc(appearance.chatBackgroundPath);
   const hasImage = Boolean(appearance.chatBackgroundPath && src);
-  const emptyVisibility = Math.round(
-    appearance.chatBackgroundEmptyOpacity * 100,
-  );
-  const sessionVisibility = Math.round(
-    appearance.chatBackgroundSessionOpacity * 100,
-  );
+  const emptyVisibility = Math.round(appearance.chatBackgroundEmptyOpacity * 100);
+  const sessionVisibility = Math.round(appearance.chatBackgroundSessionOpacity * 100);
   const busy = appearance.chatBackgroundBusy;
   const t = useT();
 
@@ -2748,9 +2575,7 @@ function ChatBackgroundCard({
               ) : (
                 <ImagePlus className="size-5" aria-hidden />
               )}
-              <span className="text-[12px]">
-                {t("settings.appearance.chatBackground.choose")}
-              </span>
+              <span className="text-[12px]">{t("settings.appearance.chatBackground.choose")}</span>
             </button>
           )}
         </div>
@@ -2760,9 +2585,7 @@ function ChatBackgroundCard({
               onClick={() => void appearance.onChooseChatBackground()}
               disabled={busy}
             >
-              {busy ? (
-                <Loader className="size-3.5 animate-spin" aria-hidden />
-              ) : null}
+              {busy ? <Loader className="size-3.5 animate-spin" aria-hidden /> : null}
               {t("settings.appearance.chatBackground.change")}
             </SecondaryButton>
             <SecondaryButton
@@ -2775,9 +2598,7 @@ function ChatBackgroundCard({
           </div>
         ) : null}
         {appearance.chatBackgroundError ? (
-          <p className="mt-2 text-[12px] text-red-400">
-            {appearance.chatBackgroundError}
-          </p>
+          <p className="mt-2 text-[12px] text-red-400">{appearance.chatBackgroundError}</p>
         ) : null}
       </div>
       {hasImage ? (
@@ -2785,9 +2606,7 @@ function ChatBackgroundCard({
           <Row
             label={t("settings.appearance.chatBackground.effect.label")}
             description={t(
-              NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTION_KEYS[
-                appearance.newThreadBackgroundEffect
-              ],
+              NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTION_KEYS[appearance.newThreadBackgroundEffect],
             )}
           >
             <Segmented
@@ -2803,9 +2622,7 @@ function ChatBackgroundCard({
           </Row>
           <Row
             label={t("settings.appearance.chatBackground.scope.label")}
-            description={t(
-              "settings.appearance.chatBackground.scope.description",
-            )}
+            description={t("settings.appearance.chatBackground.scope.description")}
           >
             <Segmented
               label={t("settings.appearance.chatBackground.scope.ariaLabel")}
@@ -2824,17 +2641,11 @@ function ChatBackgroundCard({
             />
           </Row>
           <Row
-            label={t(
-              "settings.appearance.chatBackground.emptyVisibility.label",
-            )}
-            description={t(
-              "settings.appearance.chatBackground.emptyVisibility.description",
-            )}
+            label={t("settings.appearance.chatBackground.emptyVisibility.label")}
+            description={t("settings.appearance.chatBackground.emptyVisibility.description")}
           >
             <Slider
-              label={t(
-                "settings.appearance.chatBackground.emptyVisibility.sliderLabel",
-              )}
+              label={t("settings.appearance.chatBackground.emptyVisibility.sliderLabel")}
               value={emptyVisibility}
               display={`${emptyVisibility}%`}
               min={Math.round(CHAT_BACKGROUND_OPACITY_MIN * 100)}
@@ -2843,17 +2654,11 @@ function ChatBackgroundCard({
             />
           </Row>
           <Row
-            label={t(
-              "settings.appearance.chatBackground.sessionVisibility.label",
-            )}
-            description={t(
-              "settings.appearance.chatBackground.sessionVisibility.description",
-            )}
+            label={t("settings.appearance.chatBackground.sessionVisibility.label")}
+            description={t("settings.appearance.chatBackground.sessionVisibility.description")}
           >
             <Slider
-              label={t(
-                "settings.appearance.chatBackground.sessionVisibility.sliderLabel",
-              )}
+              label={t("settings.appearance.chatBackground.sessionVisibility.sliderLabel")}
               value={sessionVisibility}
               display={`${sessionVisibility}%`}
               min={Math.round(CHAT_BACKGROUND_OPACITY_MIN * 100)}
@@ -2871,11 +2676,9 @@ type ShortcutModifier = "metaKey" | "ctrlKey" | "altKey" | "shiftKey";
 
 function shortcutModifier(event: KeyboardEvent): ShortcutModifier | null {
   if (event.key === "Meta" || event.code.startsWith("Meta")) return "metaKey";
-  if (event.key === "Control" || event.code.startsWith("Control"))
-    return "ctrlKey";
+  if (event.key === "Control" || event.code.startsWith("Control")) return "ctrlKey";
   if (event.key === "Alt" || event.code.startsWith("Alt")) return "altKey";
-  if (event.key === "Shift" || event.code.startsWith("Shift"))
-    return "shiftKey";
+  if (event.key === "Shift" || event.code.startsWith("Shift")) return "shiftKey";
   return null;
 }
 
@@ -2931,11 +2734,11 @@ function ShortcutEditor({
     setRecording(true);
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!recording) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      const bare =
-        !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+      const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
       // An unmodified Tab leaves the recorder instead of trapping focus.
       if (bare && event.code === "Tab") {
         setRecording(false);
@@ -2962,11 +2765,7 @@ function ShortcutEditor({
         shiftKey: event.shiftKey || held.current.shiftKey,
       };
       setPreview(
-        quickComposerShortcutPreview(
-          modifiers,
-          modifier ? undefined : event.code,
-          event.key,
-        ),
+        quickComposerShortcutPreview(modifiers, modifier ? undefined : event.code, event.key),
       );
       if (modifier) return;
       const next = shortcutFromKeyEvent({ ...modifiers, code: event.code });
@@ -3069,10 +2868,7 @@ function QuickComposerShortcutEditor() {
   };
   const reset = async () => {
     // Reset restores the whole default state, including the enabled flag.
-    validateKeybindingShortcut(
-      "App: Quick Composer",
-      QUICK_COMPOSER_DEFAULT_SHORTCUT,
-    );
+    validateKeybindingShortcut("App: Quick Composer", QUICK_COMPOSER_DEFAULT_SHORTCUT);
     await setQuickComposerShortcut(true, QUICK_COMPOSER_DEFAULT_SHORTCUT);
     saveQuickComposerEnabled(true);
     saveQuickComposerShortcut(QUICK_COMPOSER_DEFAULT_SHORTCUT);
@@ -3083,9 +2879,7 @@ function QuickComposerShortcutEditor() {
     <ShortcutEditor
       name={t("settings.keybindings.quickComposerName")}
       display={enabled ? quickComposerShortcutLabel(shortcut) : null}
-      resetVisible={
-        enabled !== true || shortcut !== QUICK_COMPOSER_DEFAULT_SHORTCUT
-      }
+      resetVisible={enabled !== true || shortcut !== QUICK_COMPOSER_DEFAULT_SHORTCUT}
       onApply={apply}
       onDisable={async () => {
         await setQuickComposerShortcut(false);
@@ -3109,11 +2903,9 @@ const KEYBINDING_COMMAND_KEYS: Record<string, MessageKey> = {
   "App: Settings": "settings.keybindings.command.appSettings",
   "App: Switch Model": "settings.keybindings.command.appSwitchModel",
   "App: Toggle Mono": "settings.keybindings.command.appToggleMono",
-  "App: Toggle Session Sidebar":
-    "settings.keybindings.command.appToggleSessionSidebar",
+  "App: Toggle Session Sidebar": "settings.keybindings.command.appToggleSessionSidebar",
   "App: Toggle Sidebar": "settings.keybindings.command.appToggleSidebar",
-  "Composer: Toggle Workspace":
-    "settings.keybindings.command.composerToggleWorkspace",
+  "Composer: Toggle Workspace": "settings.keybindings.command.composerToggleWorkspace",
   "Editor: Find": "settings.keybindings.command.editorFind",
   "Editor: Replace": "settings.keybindings.command.editorReplace",
   "Pane: Close": "settings.keybindings.command.paneClose",
@@ -3127,11 +2919,9 @@ const KEYBINDING_COMMAND_KEYS: Record<string, MessageKey> = {
   "Project: Previous": "settings.keybindings.command.projectPrevious",
   "Session: Archive": "settings.keybindings.command.sessionArchive",
   "Session: Next": "settings.keybindings.command.sessionNext",
-  "Session: Next in Current Tab":
-    "settings.keybindings.command.sessionNextInCurrentTab",
+  "Session: Next in Current Tab": "settings.keybindings.command.sessionNextInCurrentTab",
   "Session: Previous": "settings.keybindings.command.sessionPrevious",
-  "Session: Previous in Current Tab":
-    "settings.keybindings.command.sessionPreviousInCurrentTab",
+  "Session: Previous in Current Tab": "settings.keybindings.command.sessionPreviousInCurrentTab",
   "Session: Stop": "settings.keybindings.command.sessionStop",
   "Tab: Activate 1–8": "settings.keybindings.command.tabActivate1to8",
   "Tab: Activate Last": "settings.keybindings.command.tabActivateLast",
@@ -3159,23 +2949,15 @@ const KEYBINDING_WHEN_KEYS: Record<string, MessageKey> = {
   "Draft session composer": "settings.keybindings.when.draftComposer",
   "Project with a mono": "settings.keybindings.when.projectWithMono",
   "sessionFocus && !overlay": "settings.keybindings.when.sessionFocusNoOverlay",
-  "sessionBusy && !terminalFocus":
-    "settings.keybindings.when.sessionBusyNoTerminal",
-  "!overlay && (!textFocus || emptyComposer)":
-    "settings.keybindings.when.idleTextOrEmptyComposer",
+  "sessionBusy && !terminalFocus": "settings.keybindings.when.sessionBusyNoTerminal",
+  "!overlay && (!textFocus || emptyComposer)": "settings.keybindings.when.idleTextOrEmptyComposer",
   "!editorFocus": "settings.keybindings.when.notEditorFocus",
   editorFocus: "settings.keybindings.when.editorFocus",
 };
 
 /** Display text for a command id or when-clause; unknown values pass through. */
-function keybindingText(
-  value: string,
-  keys: Record<string, MessageKey>,
-  t: TFunction,
-): string {
-  return Object.prototype.hasOwnProperty.call(keys, value)
-    ? t(keys[value])
-    : value;
+function keybindingText(value: string, keys: Record<string, MessageKey>, t: TFunction): string {
+  return Object.prototype.hasOwnProperty.call(keys, value) ? t(keys[value]) : value;
 }
 
 function KeybindingShortcutEditor({
@@ -3187,10 +2969,7 @@ function KeybindingShortcutEditor({
   command: string;
   display: string | null;
   modified: boolean;
-  onSave: (
-    command: string,
-    override: KeybindingOverride,
-  ) => void | Promise<void>;
+  onSave: (command: string, override: KeybindingOverride) => void | Promise<void>;
 }) {
   const t = useT();
   return (
@@ -3209,14 +2988,8 @@ function KeybindingsPage() {
   const t = useT();
   const [query, setQuery] = useState("");
   const [overrides, setOverrides] = useState(loadKeybindingOverrides);
-  useEffect(
-    () => subscribeKeybindings(() => setOverrides(loadKeybindingOverrides())),
-    [],
-  );
-  const rows = useMemo(
-    () => filterKeybindings(currentKeybindings(), query),
-    [query, overrides],
-  );
+  useEffect(() => subscribeKeybindings(() => setOverrides(loadKeybindingOverrides())), []);
+  const rows = useMemo(() => filterKeybindings(currentKeybindings(), query), [query, overrides]);
 
   const save = async (command: string, override: KeybindingOverride) => {
     const next = saveKeybindingOverride(command, override);
@@ -3253,15 +3026,9 @@ function KeybindingsPage() {
       }
     >
       <div className="flex items-center border-b border-stroke bg-content/5 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-content/40">
-        <span className="min-w-0 flex-1">
-          {t("settings.keybindings.columnCommand")}
-        </span>
-        <span className="w-40 shrink-0">
-          {t("settings.keybindings.columnKeybinding")}
-        </span>
-        <span className="w-28 shrink-0">
-          {t("settings.keybindings.columnWhen")}
-        </span>
+        <span className="min-w-0 flex-1">{t("settings.keybindings.columnCommand")}</span>
+        <span className="w-40 shrink-0">{t("settings.keybindings.columnKeybinding")}</span>
+        <span className="w-28 shrink-0">{t("settings.keybindings.columnWhen")}</span>
       </div>
       {rows.length === 0 ? (
         <p className="px-4 py-3 text-[12px] text-content/45">
@@ -3276,9 +3043,7 @@ function KeybindingsPage() {
               key={row.command}
               className="flex h-11 items-center border-b border-content/5 px-4 text-[12px] last:border-b-0"
             >
-              <span
-                className={`min-w-0 flex-1 truncate ${disabled ? "text-content/45" : ""}`}
-              >
+              <span className={`min-w-0 flex-1 truncate ${disabled ? "text-content/45" : ""}`}>
                 {keybindingText(row.command, KEYBINDING_COMMAND_KEYS, t)}
               </span>
               {row.fixed ? (
@@ -3316,10 +3081,7 @@ function binaryInspectionError(
   t: TFunction,
 ): string | null {
   if (inspection.error) return inspection.error;
-  if (
-    provider === "codex" &&
-    !/^codex-cli\s+\d+\.\d+\.\d+/.test(inspection.version ?? "")
-  ) {
+  if (provider === "codex" && !/^codex-cli\s+\d+\.\d+\.\d+/.test(inspection.version ?? "")) {
     return t("settings.providers.binary.invalidCodexVersion");
   }
   if (provider === "opencode") {
@@ -3344,26 +3106,16 @@ function binaryInspectionError(
   return null;
 }
 
-function ProviderBinaryControl({
-  provider,
-}: {
-  provider: ConfigurableBinaryProvider;
-}) {
+function ProviderBinaryControl({ provider }: { provider: ConfigurableBinaryProvider }) {
   const t = useT();
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const editInput = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(
-    () => loadProviderBinaryPath(provider) ?? "",
-  );
-  const [overridden, setOverridden] = useState(() =>
-    Boolean(loadProviderBinaryPath(provider)),
-  );
-  const [inspection, setInspection] = useState<
-    HarnessBinaryInspection & { overridden: boolean }
-  >();
+  const [draft, setDraft] = useState(() => loadProviderBinaryPath(provider) ?? "");
+  const [overridden, setOverridden] = useState(() => Boolean(loadProviderBinaryPath(provider)));
+  const [inspection, setInspection] = useState<HarnessBinaryInspection & { overridden: boolean }>();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revealError, setRevealError] = useState<string | null>(null);
@@ -3417,7 +3169,7 @@ function ProviderBinaryControl({
     if (working) return;
     const value = draft.trim();
     if (!value) {
-      await useAuto();
+      await resetToAuto();
       return;
     }
     const next = await inspect(value);
@@ -3436,7 +3188,7 @@ function ProviderBinaryControl({
     dismiss(true);
   };
 
-  const useAuto = async () => {
+  const resetToAuto = async () => {
     if (working) return;
     const next = await inspect(null);
     if (!next || binaryInspectionError(provider, next, t)) return;
@@ -3483,9 +3235,7 @@ function ProviderBinaryControl({
           setEditing(false);
         }}
         className={`grid size-6 place-items-center rounded hover:bg-content/10 focus-visible:outline-2 focus-visible:outline-accent ${
-          restartRequired
-            ? "text-amber-300"
-            : "text-content/35 hover:text-content"
+          restartRequired ? "text-amber-300" : "text-content/35 hover:text-content"
         }`}
       >
         <FolderOpen className="size-3.5" strokeWidth={1.75} />
@@ -3546,10 +3296,7 @@ function ProviderBinaryControl({
           </div>
           {editing ? (
             <form className="mt-2" onSubmit={submit}>
-              <label
-                htmlFor={`${provider}-binary-path`}
-                className="text-[11px] text-content/50"
-              >
+              <label htmlFor={`${provider}-binary-path`} className="text-[11px] text-content/50">
                 {t("settings.providers.binary.pathLabel")}
               </label>
               <input
@@ -3558,10 +3305,10 @@ function ProviderBinaryControl({
                 type="text"
                 value={draft}
                 placeholder={
-                  inspection?.path ??
-                  t("settings.providers.binary.autoDetectedPlaceholder")
+                  inspection?.path ?? t("settings.providers.binary.autoDetectedPlaceholder")
                 }
                 disabled={working}
+                // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
                 autoFocus
                 onChange={(event) => setDraft(event.target.value)}
                 className="mt-1.5 h-8 w-full rounded-md border border-content/10 bg-content/[0.04] px-2 font-mono text-[11px] text-content outline-none placeholder:font-sans placeholder:text-content/35 focus:border-accent/45 disabled:opacity-50"
@@ -3570,10 +3317,7 @@ function ProviderBinaryControl({
                 {t("settings.providers.binary.pathHelp")}
               </p>
               {error ? (
-                <span
-                  role="alert"
-                  className="mt-1.5 block text-[11px] text-red-400"
-                >
+                <span role="alert" className="mt-1.5 block text-[11px] text-red-400">
                   {error}
                 </span>
               ) : null}
@@ -3589,10 +3333,7 @@ function ProviderBinaryControl({
                   {t("settings.providers.common.cancelButton")}
                 </SecondaryButton>
                 {overridden ? (
-                  <SecondaryButton
-                    disabled={working}
-                    onClick={() => void useAuto()}
-                  >
+                  <SecondaryButton disabled={working} onClick={() => void resetToAuto()}>
                     {t("settings.providers.binary.useAutoDetectedButton")}
                   </SecondaryButton>
                 ) : null}
@@ -3654,9 +3395,7 @@ function ProviderBinaryControl({
                             provider: title,
                           })
                     }
-                    onClick={() =>
-                      void inspect(overridden ? draft.trim() || null : null)
-                    }
+                    onClick={() => void inspect(overridden ? draft.trim() || null : null)}
                   >
                     <RefreshCw className="size-3.5" strokeWidth={1.75} />
                     {overridden
@@ -3672,11 +3411,7 @@ function ProviderBinaryControl({
                   onClick={() => {
                     if (inspection) {
                       void revealPath(inspection.path).catch((cause) => {
-                        setRevealError(
-                          cause instanceof Error
-                            ? cause.message
-                            : String(cause),
-                        );
+                        setRevealError(cause instanceof Error ? cause.message : String(cause));
                       });
                     }
                   }}
@@ -3728,24 +3463,16 @@ function ProvidersPage({
   const [choice, setChoice] = useState(loadLastModelChoice);
   const [defaultModels, setDefaultModels] = useState(loadDefaultModels);
   const [claudeHooks, setClaudeHooks] = useState(loadClaudeHooks);
-  const [idleAgentLimit, setIdleAgentLimit] =
-    useState<IdleAgentLimit>(loadIdleAgentLimit);
+  const [idleAgentLimit, setIdleAgentLimit] = useState<IdleAgentLimit>(loadIdleAgentLimit);
   const [scope, setScope] = useState<string>(GLOBAL_PROVIDER_SCOPE);
-  const [hiddenGlobally, setHiddenGlobally] = useState(
-    loadHiddenPickerProviders,
-  );
+  const [hiddenGlobally, setHiddenGlobally] = useState(loadHiddenPickerProviders);
 
   const scopeOptions = useMemo(() => {
     const options: { value: string; label: string; icon?: ReactNode }[] = [
       {
         value: GLOBAL_PROVIDER_SCOPE,
         label: t("settings.providers.page.scopeGlobal"),
-        icon: (
-          <Globe
-            className="size-3.5 shrink-0 text-content/60"
-            strokeWidth={1.75}
-          />
-        ),
+        icon: <Globe className="size-3.5 shrink-0 text-content/60" strokeWidth={1.75} />,
       },
     ];
     const seen = new Set<string>();
@@ -3768,10 +3495,7 @@ function ProvidersPage({
   // A project without overrides inherits the global default provider, the same
   // way `defaultSessionChoice` resolves it for new conversations.
   const effectiveDefaultHarness = project
-    ? firstEnabledHarness(
-        project,
-        projectSettings.defaultHarness ?? choice?.harness ?? "cursor",
-      )
+    ? firstEnabledHarness(project, projectSettings.defaultHarness ?? choice?.harness ?? "cursor")
     : (choice?.harness ?? null);
 
   const [probingAvailability, setProbingAvailability] = useState(
@@ -3840,9 +3564,7 @@ function ProvidersPage({
     }
     savePickerProviderVisible(harness, visible);
     setHiddenGlobally((prev) =>
-      visible
-        ? prev.filter((id) => id !== harness)
-        : [...new Set([...prev, harness])],
+      visible ? prev.filter((id) => id !== harness) : [...new Set([...prev, harness])],
     );
   };
 
@@ -3873,26 +3595,20 @@ function ProvidersPage({
       >
         {HARNESSES.map((harness) => {
           const inPicker = project
-            ? !(projectSettings.hidden ?? []).includes(harness) &&
-              !hiddenGlobally.includes(harness)
+            ? !(projectSettings.hidden ?? []).includes(harness) && !hiddenGlobally.includes(harness)
             : !hiddenGlobally.includes(harness);
           // A globally hidden provider stays out of every project's picker, so
           // the project toggle is shown locked rather than appearing to work.
-          const pickerLocked =
-            project != null && hiddenGlobally.includes(harness);
+          const pickerLocked = project != null && hiddenGlobally.includes(harness);
           const selectedModel = project
             ? (projectSettings.models?.[harness] ??
               (projectSettings.defaultHarness === harness
                 ? projectSettings.defaultModel
                 : undefined) ??
               defaultModels[harness] ??
-              (choice?.harness === harness
-                ? choice.model
-                : defaultModelId(harness)))
+              (choice?.harness === harness ? choice.model : defaultModelId(harness)))
             : (defaultModels[harness] ??
-              (choice?.harness === harness
-                ? choice.model
-                : defaultModelId(harness)));
+              (choice?.harness === harness ? choice.model : defaultModelId(harness)));
           const isDefault = project
             ? effectiveDefaultHarness === harness
             : choice?.harness === harness;
@@ -3912,10 +3628,7 @@ function ProvidersPage({
         })}
       </Group>
 
-      <SwarmModelPreferencesSettings
-        probing={probingAvailability}
-        onReveal={onReveal}
-      />
+      <SwarmModelPreferencesSettings probing={probingAvailability} onReveal={onReveal} />
 
       <Group title={t("settings.providers.page.advancedTitle")}>
         <Row
@@ -3928,10 +3641,7 @@ function ProvidersPage({
             value={String(idleAgentLimit)}
             options={IDLE_AGENT_LIMITS.map((limit) => ({
               value: String(limit),
-              label:
-                limit === 0
-                  ? t("settings.providers.page.idleAgentsNone")
-                  : String(limit),
+              label: limit === 0 ? t("settings.providers.page.idleAgentsNone") : String(limit),
             }))}
             onChange={onIdleAgentLimit}
           />
@@ -4056,14 +3766,9 @@ export function SwarmModelPreferencesSettings({
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium text-content">{label}</div>
-            <p className="mt-1 text-[12px] leading-relaxed text-content/45">
-              {hint}
-            </p>
+            <p className="mt-1 text-[12px] leading-relaxed text-content/45">{hint}</p>
             {resolved.status === "unavailable" ? (
-              <p
-                role="status"
-                className="mt-1 text-[11px] leading-relaxed text-amber-500/90"
-              >
+              <p role="status" className="mt-1 text-[11px] leading-relaxed text-amber-500/90">
                 {t("settings.swarmModels.unavailable")}
               </p>
             ) : null}
@@ -4073,20 +3778,13 @@ export function SwarmModelPreferencesSettings({
               <span className="text-[12px] text-content/45">
                 {t("settings.swarmModels.checking")}
               </span>
-            ) : singleModel &&
-              onlyChoice &&
-              singleHasEffort &&
-              onlyModel &&
-              onlyEffort ? (
+            ) : singleModel && onlyChoice && singleHasEffort && onlyModel && onlyEffort ? (
               <>
                 <span
                   className="flex h-7 items-center gap-1.5 rounded-md bg-content/5 px-2 text-[11px] text-content/55"
                   title={HARNESS_TITLE[onlyChoice.harness]}
                 >
-                  <HarnessIcon
-                    harness={onlyChoice.harness}
-                    className="size-3.5 shrink-0"
-                  />
+                  <HarnessIcon harness={onlyChoice.harness} className="size-3.5 shrink-0" />
                   <span className="truncate">
                     {onlyChoice.name} · {HARNESS_TITLE[onlyChoice.harness]}
                   </span>
@@ -4097,8 +3795,7 @@ export function SwarmModelPreferencesSettings({
                   })}
                   value={
                     resolved.status === "available"
-                      ? (resolved.modelSettings?.[onlyEffort.id] ??
-                        onlyEffort.value)
+                      ? (resolved.modelSettings?.[onlyEffort.id] ?? onlyEffort.value)
                       : ""
                   }
                   options={[
@@ -4119,9 +3816,7 @@ export function SwarmModelPreferencesSettings({
                     onSave({
                       harness: onlyChoice.harness,
                       model: onlyChoice.model,
-                      ...(Object.keys(merged).length > 0
-                        ? { modelSettings: merged }
-                        : {}),
+                      ...(Object.keys(merged).length > 0 ? { modelSettings: merged } : {}),
                     });
                   }}
                 />
@@ -4130,16 +3825,10 @@ export function SwarmModelPreferencesSettings({
               <AssignmentModel
                 task={{
                   title: label,
-                  harness:
-                    pref?.harness ??
-                    (singleModel ? onlyChoice?.harness : undefined),
-                  model:
-                    pref?.model ??
-                    (singleModel ? onlyChoice?.model : undefined),
+                  harness: pref?.harness ?? (singleModel ? onlyChoice?.harness : undefined),
+                  model: pref?.model ?? (singleModel ? onlyChoice?.model : undefined),
                   modelSettings:
-                    resolved.status === "available"
-                      ? resolved.modelSettings
-                      : pref?.modelSettings,
+                    resolved.status === "available" ? resolved.modelSettings : pref?.modelSettings,
                 }}
                 choices={choices}
                 disabled={choices.length <= 1}
@@ -4148,9 +3837,7 @@ export function SwarmModelPreferencesSettings({
                   onSave({
                     harness: selected.harness,
                     model: selected.model,
-                    ...(Object.keys(modelSettings).length > 0
-                      ? { modelSettings }
-                      : {}),
+                    ...(Object.keys(modelSettings).length > 0 ? { modelSettings } : {}),
                   })
                 }
               />
@@ -4283,10 +3970,7 @@ function ProviderAccountsSettings() {
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(
-    () => subscribeProviderAccounts(() => setVersion((value) => value + 1)),
-    [],
-  );
+  useEffect(() => subscribeProviderAccounts(() => setVersion((value) => value + 1)), []);
 
   const startAdd = (provider: ProviderAccountProvider) => {
     setError(null);
@@ -4321,9 +4005,7 @@ function ProviderAccountsSettings() {
       setEditor(null);
     } catch (caught) {
       setError(
-        caught instanceof Error
-          ? caught.message
-          : t("settings.providers.accounts.saveFailed"),
+        caught instanceof Error ? caught.message : t("settings.providers.accounts.saveFailed"),
       );
     } finally {
       setWorking(null);
@@ -4353,17 +4035,12 @@ function ProviderAccountsSettings() {
       await removeProviderAccountCredentials(account.provider, account.id);
       removeProviderAccount(account.provider, account.id);
       clearCachedRateLimits(account.provider, account.id);
-      if (
-        editor?.provider === account.provider &&
-        editor.accountId === account.id
-      ) {
+      if (editor?.provider === account.provider && editor.accountId === account.id) {
         setEditor(null);
       }
     } catch (caught) {
       setError(
-        caught instanceof Error
-          ? caught.message
-          : t("settings.providers.accounts.removeFailed"),
+        caught instanceof Error ? caught.message : t("settings.providers.accounts.removeFailed"),
       );
     } finally {
       setWorking(null);
@@ -4387,10 +4064,7 @@ function ProviderAccountsSettings() {
         const accounts = providerAccounts(provider);
         const adding = editor?.provider === provider && !editor.accountId;
         return (
-          <div
-            key={provider}
-            className="border-b border-content/5 last:border-b-0"
-          >
+          <div key={provider} className="border-b border-content/5 last:border-b-0">
             <div className="flex items-center gap-4 px-4 py-3.5">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-content/[0.05] ring-1 ring-inset ring-content/[0.06]">
@@ -4424,9 +4098,7 @@ function ProviderAccountsSettings() {
             </div>
             <div className="border-t border-content/5 bg-content/[0.015] pl-10">
               {accounts.map((account) => {
-                const editing =
-                  editor?.provider === provider &&
-                  editor.accountId === account.id;
+                const editing = editor?.provider === provider && editor.accountId === account.id;
                 const removing = working === `remove:${provider}:${account.id}`;
                 const limits = usage.usage[accountUsageKey(account)];
                 const identity = limits?.claudeAuthMethod ? null : identities[identityKey(account)];
@@ -4437,9 +4109,7 @@ function ProviderAccountsSettings() {
                     editor={editor}
                     working={Boolean(working)}
                     onLabel={(label) =>
-                      setEditor((current) =>
-                        current ? { ...current, label } : current,
-                      )
+                      setEditor((current) => (current ? { ...current, label } : current))
                     }
                     onCancel={() => setEditor(null)}
                     onSubmit={submitEditor}
@@ -4486,12 +4156,9 @@ function ProviderAccountsSettings() {
                       <button
                         type="button"
                         disabled={Boolean(working)}
-                        aria-label={t(
-                          "settings.providers.accounts.renameLabel",
-                          {
-                            name: account.label,
-                          },
-                        )}
+                        aria-label={t("settings.providers.accounts.renameLabel", {
+                          name: account.label,
+                        })}
                         title={t("settings.providers.accounts.renameTitle")}
                         onClick={() => startRename(account)}
                         className="grid size-7 place-items-center rounded-md text-content/40 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96] disabled:opacity-35"
@@ -4502,12 +4169,9 @@ function ProviderAccountsSettings() {
                         <button
                           type="button"
                           disabled={Boolean(working)}
-                          aria-label={t(
-                            "settings.providers.accounts.removeLabel",
-                            {
-                              name: account.label,
-                            },
-                          )}
+                          aria-label={t("settings.providers.accounts.removeLabel", {
+                            name: account.label,
+                          })}
                           title={t("settings.providers.accounts.removeTitle")}
                           onClick={() => void removeAccount(account)}
                           className="grid size-7 place-items-center rounded-md text-content/35 transition-transform duration-150 hover:bg-red-400/10 hover:text-red-400 active:scale-[0.96] disabled:opacity-35"
@@ -4528,9 +4192,7 @@ function ProviderAccountsSettings() {
                   editor={editor}
                   working={Boolean(working)}
                   onLabel={(label) =>
-                    setEditor((current) =>
-                      current ? { ...current, label } : current,
-                    )
+                    setEditor((current) => (current ? { ...current, label } : current))
                   }
                   onCancel={() => setEditor(null)}
                   onSubmit={submitEditor}
@@ -4577,10 +4239,9 @@ function ProviderAccountEditor({
         className="flex items-center pr-1 h-8 min-w-0 flex-1 overflow-hidden rounded-md border border-content/10 bg-content/[0.04] focus-within:border-accent/45"
       >
         <label className="h-full min-w-0 flex-1">
-          <span className="sr-only">
-            {t("settings.providers.editor.accountNameLabel")}
-          </span>
+          <span className="sr-only">{t("settings.providers.editor.accountNameLabel")}</span>
           <input
+            // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
             autoFocus
             type="text"
             maxLength={48}
@@ -4633,11 +4294,7 @@ function ProjectScopeIcon({ path }: { path: string }) {
   const logoPath = resolveTabGroupLogo(key, logos);
   if (logoPath) {
     return (
-      <ProjectLogoIcon
-        path={logoPath}
-        className="size-4 rounded-sm"
-        imageClassName="size-4"
-      />
+      <ProjectLogoIcon path={logoPath} className="size-4 rounded-sm" imageClassName="size-4" />
     );
   }
   return (
@@ -4673,8 +4330,7 @@ function ProviderRow({
   const t = useT();
   const models = modelsFor(harness);
   const available = isHarnessAvailable(harness);
-  const current =
-    models.length > 0 ? resolveModel(harness, selectedModel) : null;
+  const current = models.length > 0 ? resolveModel(harness, selectedModel) : null;
 
   useEffect(() => {
     if (!available || hasLiveCatalog(harness)) return;
@@ -4758,19 +4414,12 @@ function ProviderRow({
 
 function useArchivedProjects(): ArchivedProject[] {
   const [items, setItems] = useState(loadArchivedProjects);
-  useEffect(
-    () => subscribeArchivedProjects(() => setItems(loadArchivedProjects())),
-    [],
-  );
+  useEffect(() => subscribeArchivedProjects(() => setItems(loadArchivedProjects())), []);
   return items;
 }
 
 function archivedProjectLabel(path: string): string {
-  return resolveTabGroupLabel(
-    projectKey(path),
-    loadTabGroupLabels(),
-    projectName(path),
-  );
+  return resolveTabGroupLabel(projectKey(path), loadTabGroupLabels(), projectName(path));
 }
 
 function ArchivePage({
@@ -4795,10 +4444,7 @@ function ArchivePage({
   const t = useT();
   const archivedProjects = useArchivedProjects();
   const archived = useMemo(
-    () =>
-      sessions
-        .filter((session) => session.archived)
-        .sort((a, b) => b.updatedAt - a.updatedAt),
+    () => sessions.filter((session) => session.archived).sort((a, b) => b.updatedAt - a.updatedAt),
     [sessions],
   );
 
@@ -4825,9 +4471,7 @@ function ArchivePage({
               className="flex items-center gap-3 border-b border-content/5 px-4 py-2.5 last:border-b-0"
             >
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px]">
-                  {archivedProjectLabel(project.path)}
-                </div>
+                <div className="truncate text-[13px]">{archivedProjectLabel(project.path)}</div>
                 <div className="truncate text-[11px] text-content/40">
                   {prettyCwd(project.path)}
                 </div>
@@ -4879,10 +4523,7 @@ function ArchivePage({
               key={session.id}
               className="flex items-center gap-3 border-b border-content/5 px-4 py-2.5 last:border-b-0"
             >
-              <HarnessIcon
-                harness={session.harness}
-                className="size-3.5 shrink-0"
-              />
+              <HarnessIcon harness={session.harness} className="size-3.5 shrink-0" />
               <button
                 type="button"
                 onClick={() => onOpenSession(session.id)}
@@ -4893,15 +4534,10 @@ function ArchivePage({
               <span className="shrink-0 text-[11px] text-content/35 tabular-nums">
                 {formatDate(session.updatedAt)}
               </span>
-              <SecondaryButton
-                onClick={() => onArchiveSession(session.id, false)}
-              >
+              <SecondaryButton onClick={() => onArchiveSession(session.id, false)}>
                 {t("settings.archive.unarchiveButton")}
               </SecondaryButton>
-              <SecondaryButton
-                danger
-                onClick={() => onDeleteSession(session.id)}
-              >
+              <SecondaryButton danger onClick={() => onDeleteSession(session.id)}>
                 {t("settings.archive.deleteButton")}
               </SecondaryButton>
             </div>
@@ -4938,11 +4574,7 @@ function formatDate(value: number): string {
 
 /** Monos on or off, and each Mono the user has. */
 function MonosPage() {
-  const enabled = useSyncExternalStore(
-    subscribeMonosEnabled,
-    loadMonosEnabled,
-    () => true,
-  );
+  const enabled = useSyncExternalStore(subscribeMonosEnabled, loadMonosEnabled, () => true);
   const menuBarIcon = useSyncExternalStore(
     subscribeMonoMenuBarIcon,
     loadMonoMenuBarIcon,
@@ -4961,11 +4593,7 @@ function MonosPage() {
           label={t("settings.monos.showLabel")}
           description={t("settings.monos.showDescription")}
         >
-          <Toggle
-            label={t("settings.monos.showLabel")}
-            on={enabled}
-            onChange={saveMonosEnabled}
-          />
+          <Toggle label={t("settings.monos.showLabel")} on={enabled} onChange={saveMonosEnabled} />
         </Row>
         <Row
           id="rail-monos-pinned"
@@ -5001,9 +4629,7 @@ function MonosPage() {
         {monos.length ? (
           monos.map((mono) => <MonoRow key={mono.id} mono={mono} />)
         ) : (
-          <p className="px-4 py-3.5 text-[12px] text-content/45">
-            {t("settings.monos.noMonos")}
-          </p>
+          <p className="px-4 py-3.5 text-[12px] text-content/45">{t("settings.monos.noMonos")}</p>
         )}
       </Group>
     </>
@@ -5017,12 +4643,7 @@ function MonoRow({ mono }: { mono: Mono }) {
     <Row
       label={
         <span className="flex min-w-0 items-center gap-2">
-          <PixelMascot
-            name={look.mascot}
-            color={look.color}
-            still
-            className="size-4 shrink-0"
-          />
+          <PixelMascot name={look.mascot} color={look.color} still className="size-4 shrink-0" />
           <span className="truncate">{look.name}</span>
         </span>
       }
@@ -5076,22 +4697,12 @@ function MonoRow({ mono }: { mono: Mono }) {
   );
 }
 
-function PageHeader({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
+function PageHeader({ title, description }: { title: string; description: string }) {
   return (
     <header className="pb-4">
-      <h1 className="text-[20px] font-semibold leading-tight text-content">
-        {title}
-      </h1>
+      <h1 className="text-[20px] font-semibold leading-tight text-content">{title}</h1>
       {description ? (
-        <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-content/45">
-          {description}
-        </p>
+        <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-content/45">{description}</p>
       ) : null}
     </header>
   );
@@ -5128,9 +4739,7 @@ function Group({
         <div className="min-w-0 flex-1">
           <h2 className="text-[13px] font-semibold text-content">{title}</h2>
           {description ? (
-            <p className="mt-1 text-[12px] leading-relaxed text-content/45">
-              {description}
-            </p>
+            <p className="mt-1 text-[12px] leading-relaxed text-content/45">{description}</p>
           ) : null}
         </div>
         {action ? <div className="shrink-0 pb-0.5">{action}</div> : null}
@@ -5172,9 +4781,7 @@ function Row({
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-medium text-content">{label}</div>
         {description ? (
-          <p className="mt-1 text-[12px] leading-relaxed text-content/45">
-            {description}
-          </p>
+          <p className="mt-1 text-[12px] leading-relaxed text-content/45">{description}</p>
         ) : null}
       </div>
       <div className="settings-row-control flex min-w-0 max-w-[60%] shrink-0 flex-wrap items-center justify-end gap-2">
@@ -5207,12 +4814,9 @@ function Segmented<T extends string>({
       }}
     >
       {options.map((option) => (
+        // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
         <button
-          id={
-            optionIdPrefix
-              ? `${optionIdPrefix}-${option.value.toLowerCase()}`
-              : undefined
-          }
+          id={optionIdPrefix ? `${optionIdPrefix}-${option.value.toLowerCase()}` : undefined}
           key={option.value}
           type="button"
           role="radio"
@@ -5251,9 +4855,7 @@ function Slider({
   disabled?: boolean;
 }) {
   return (
-    <div
-      className={`flex w-56 max-w-full items-center gap-3 ${disabled ? "opacity-40" : ""}`}
-    >
+    <div className={`flex w-56 max-w-full items-center gap-3 ${disabled ? "opacity-40" : ""}`}>
       <input
         type="range"
         min={min}
@@ -5315,9 +4917,7 @@ function AccentColorPicker({
   const root = useRef<HTMLDivElement>(null);
   const t = useT();
   const colorIndex = value
-    ? ACCENT_COLOR_PRESETS.indexOf(
-        value as (typeof ACCENT_COLOR_PRESETS)[number],
-      )
+    ? ACCENT_COLOR_PRESETS.indexOf(value as (typeof ACCENT_COLOR_PRESETS)[number])
     : -1;
   const presetIndex = value == null ? 0 : colorIndex >= 0 ? colorIndex + 1 : -1;
 
@@ -5356,10 +4956,7 @@ function AccentColorPicker({
           onDismiss={() => setOpen(false)}
           className="px-2 pb-2"
         >
-          <ColorPickerPopover
-            value={value ?? ACCENT_COLOR_PRESETS[0]}
-            onChange={onChange}
-          />
+          <ColorPickerPopover value={value ?? ACCENT_COLOR_PRESETS[0]} onChange={onChange} />
         </Popover>
       ) : null}
     </div>
@@ -5448,8 +5045,7 @@ function Select({
   const activeOption = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const selected = options.find((option) => option.value === value);
-  const activeId =
-    options[active] != null ? `${listId}-opt-${active}` : undefined;
+  const activeId = options[active] != null ? `${listId}-opt-${active}` : undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -5461,6 +5057,7 @@ function Select({
     );
   }, [open, value, options]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (open) onOpen?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5525,13 +5122,9 @@ function Select({
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           {selected?.icon ? (
-            <span className="grid size-4 shrink-0 place-items-center">
-              {selected.icon}
-            </span>
+            <span className="grid size-4 shrink-0 place-items-center">{selected.icon}</span>
           ) : null}
-          <span className="min-w-0 truncate">
-            {selected ? selected.label : value}
-          </span>
+          <span className="min-w-0 truncate">{selected ? selected.label : value}</span>
         </span>
         <ChevronDown
           className={`size-3.5 shrink-0 text-content/50 transition-transform ${open ? "rotate-180" : ""}`}
@@ -5579,14 +5172,10 @@ function Select({
                 }`}
               >
                 {option.icon ? (
-                  <span className="grid size-4 shrink-0 place-items-center">
-                    {option.icon}
-                  </span>
+                  <span className="grid size-4 shrink-0 place-items-center">{option.icon}</span>
                 ) : null}
                 <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                {isSelected ? (
-                  <Check className="size-3.5 shrink-0" strokeWidth={2.25} />
-                ) : null}
+                {isSelected ? <Check className="size-3.5 shrink-0" strokeWidth={2.25} /> : null}
               </button>
             );
           })}

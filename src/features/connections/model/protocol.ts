@@ -62,10 +62,7 @@ export type HostSession = {
   /** Host-only: the revision at which each block last changed. */
   blockRevisions?: Record<string, number>;
 };
-export type HostSessionSummary = Omit<
-  HostSession,
-  "session" | "blockRevisions"
-> & {
+export type HostSessionSummary = Omit<HostSession, "session" | "blockRevisions"> & {
   id: string;
   title: string;
   harness: RemoteProvider;
@@ -117,20 +114,12 @@ export type SessionSyncChunk = { data: string };
 export type SessionSyncResponse = SessionSync | SessionSyncTransfer;
 
 /** Throws when the delta does not apply to `known`; request a snapshot then. */
-export function applySessionSync(
-  known: HostSession | undefined,
-  sync: SessionSync,
-): HostSession {
+export function applySessionSync(known: HostSession | undefined, sync: SessionSync): HostSession {
   if (sync.kind === "snapshot") return sync.value;
-  if (
-    !known ||
-    known.revision !== (sync.kind === "delta" ? sync.base : sync.revision)
-  )
+  if (!known || known.revision !== (sync.kind === "delta" ? sync.base : sync.revision))
     throw new Error("Session sync base does not match");
   if (sync.kind === "unchanged") return known;
-  const blocks = new Map(
-    known.session.blocks.map((block) => [block.id, block]),
-  );
+  const blocks = new Map(known.session.blocks.map((block) => [block.id, block]));
   for (const block of sync.blocks) blocks.set(block.id, block);
   return {
     ...sync.value,
@@ -230,10 +219,7 @@ export type SshSetup = {
 };
 
 export function isRemoteProvider(value: unknown): value is RemoteProvider {
-  return (
-    typeof value === "string" &&
-    REMOTE_PROVIDERS.some((provider) => provider === value)
-  );
+  return typeof value === "string" && REMOTE_PROVIDERS.some((provider) => provider === value);
 }
 
 export function requireHostDescriptor(value: HostDescriptor): HostDescriptor {

@@ -17,11 +17,7 @@ import {
   generateOpenCodePrContent,
 } from "./opencodeGit";
 import { generateOpenCodeSessionTitle } from "./opencodeTitle";
-import {
-  runOpenCodeTextPrompt,
-  stopOpenCodeTextPrompt,
-  warmupOpenCodeText,
-} from "./opencodeText";
+import { runOpenCodeTextPrompt, stopOpenCodeTextPrompt, warmupOpenCodeText } from "./opencodeText";
 import { registerHarness, type HarnessAdapter } from "../../core/registry";
 
 export const openCodeAdapter: HarnessAdapter = {

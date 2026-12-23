@@ -53,25 +53,15 @@ import {
 import { IS_MAC, IS_WIN, MOD, SHIFT } from "../../platform/tauri/platform";
 import { useTrafficLightsVisible } from "../../platform/tauri/useTrafficLightsVisible";
 import type { RecentProject } from "../../features/projects/model/recents";
-import {
-  ExplorerMenu,
-  type ExplorerMenuItem,
-} from "../../features/files/ui/ExplorerMenu";
+import { ExplorerMenu, type ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
 import {
   paneDropFromPoint,
   setExternalPaneDrop,
   useExternalTitleTabDrop,
 } from "../../features/workspace/model/paneDrop";
 import type { PaneEdge } from "../../features/workspace/model/layout";
-import {
-  appViewLabel,
-  type AppView,
-} from "../../features/workspace/model/appViewTabs";
-import {
-  t as translateNow,
-  useT,
-  type TFunction,
-} from "../../shared/i18n/i18n";
+import { appViewLabel, type AppView } from "../../features/workspace/model/appViewTabs";
+import { t as translateNow, useT, type TFunction } from "../../shared/i18n/i18n";
 
 const APP_VIEW_ICONS = {
   search: Search,
@@ -180,8 +170,7 @@ type Props = {
 
 function sessionMeta(tab: Tab, t: TFunction = translateNow): string {
   if (tab.more.length === 1) return tab.more[0];
-  if (tab.sessionCount > 1)
-    return t("shell.titleBar.sessionCount", { count: tab.sessionCount });
+  if (tab.sessionCount > 1) return t("shell.titleBar.sessionCount", { count: tab.sessionCount });
   return "";
 }
 
@@ -301,11 +290,7 @@ function TabHarnesses({
   return (
     <span className="flex shrink-0 items-center">
       {shown.map((harness, i) => {
-        const status = busy.has(harness)
-          ? "busy"
-          : done.has(harness)
-            ? "done"
-            : "idle";
+        const status = busy.has(harness) ? "busy" : done.has(harness) ? "done" : "idle";
         return (
           <span
             key={harness}
@@ -317,10 +302,7 @@ function TabHarnesses({
             {status === "busy" ? (
               <TerminalSpinner className="inline-block w-3.5 select-none text-center text-[11px] leading-none text-accent" />
             ) : status === "done" ? (
-              <CheckCircle
-                className="size-3.5 shrink-0 text-teal-400"
-                strokeWidth={2}
-              />
+              <CheckCircle className="size-3.5 shrink-0 text-teal-400" strokeWidth={2} />
             ) : (
               <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
             )}
@@ -373,6 +355,7 @@ function TitleTabItem({
       : tooltip;
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       ref={(el) => {
         sortable.setItemRef(tab.id, el);
@@ -442,9 +425,7 @@ function TitleTabItem({
           />
         ) : tab.terminal || !fileIcon ? (
           <Terminal
-            className={`size-3.5 shrink-0 ${
-              active ? "text-content" : "text-content/55"
-            }`}
+            className={`size-3.5 shrink-0 ${active ? "text-content" : "text-content/55"}`}
             strokeWidth={1.75}
           />
         ) : (
@@ -465,6 +446,7 @@ function TitleTabItem({
               {headline}
             </TabLabel>
             {tab.dirty ? (
+              // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
               <span
                 className="size-1.5 shrink-0 rounded-full bg-content/70"
                 title={t("shell.titleBar.unsavedChanges")}
@@ -500,18 +482,9 @@ function TitleTabItem({
   );
 }
 
-function TabStripChevron({
-  side,
-  onClick,
-}: {
-  side: "left" | "right";
-  onClick: () => void;
-}) {
+function TabStripChevron({ side, onClick }: { side: "left" | "right"; onClick: () => void }) {
   const t = useT();
-  const label =
-    side === "left"
-      ? t("shell.titleBar.scrollLeft")
-      : t("shell.titleBar.scrollRight");
+  const label = side === "left" ? t("shell.titleBar.scrollLeft") : t("shell.titleBar.scrollRight");
   const Icon = side === "left" ? ChevronLeft : ChevronRight;
   return (
     <button
@@ -573,11 +546,7 @@ export function IconButton({
       onKeyDown={
         onOpenContextMenu
           ? (event) => {
-              if (
-                event.key !== "ContextMenu" &&
-                !(event.shiftKey && event.key === "F10")
-              )
-                return;
+              if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
               event.preventDefault();
               event.stopPropagation();
               if (disabled) return;
@@ -708,11 +677,7 @@ export function MonoViewActions({
         <button
           type="button"
           aria-pressed={overviewOpen}
-          title={
-            overviewOpen
-              ? t("shell.titleBar.hideOverview")
-              : t("shell.titleBar.showOverview")
-          }
+          title={overviewOpen ? t("shell.titleBar.hideOverview") : t("shell.titleBar.showOverview")}
           data-tauri-drag-region="false"
           onClick={onToggleOverview}
           className={`flex h-6 items-center gap-1.5 rounded-md px-2 text-[12px] ${
@@ -726,10 +691,7 @@ export function MonoViewActions({
         </button>
       ) : null}
       {onOpenSettings ? (
-        <IconButton
-          label={t("shell.titleBar.monoSettings", { name })}
-          onClick={onOpenSettings}
-        >
+        <IconButton label={t("shell.titleBar.monoSettings", { name })} onClick={onOpenSettings}>
           <Settings className="size-3.5" strokeWidth={1.75} />
         </IconButton>
       ) : null}
@@ -750,10 +712,7 @@ export function OverlayNav({
   return (
     <div className="flex shrink-0 items-center px-1.5">
       {onBack ? (
-        <IconButton
-          label={t("shell.titleBar.back", { shortcut: `${MOD}[` })}
-          onClick={onBack}
-        >
+        <IconButton label={t("shell.titleBar.back", { shortcut: `${MOD}[` })} onClick={onBack}>
           <ChevronLeft className="size-3.5" strokeWidth={1.75} />
         </IconButton>
       ) : null}
@@ -817,20 +776,15 @@ function TitleBarComponent({
   const tabStripRef = useRef<HTMLDivElement | null>(null);
   const paneDropArmed = useRef(false);
   const appTabIds = useRef(new Set<string>());
-  appTabIds.current = new Set(
-    tabs.filter((tab) => tab.appView || tab.mono).map((tab) => tab.id),
-  );
-  const externalTabDrop = useMemo<
-    ReorderExternalDrop<string> | undefined
-  >(() => {
+  appTabIds.current = new Set(tabs.filter((tab) => tab.appView || tab.mono).map((tab) => tab.id));
+  const externalTabDrop = useMemo<ReorderExternalDrop<string> | undefined>(() => {
     // A sideways drag sags, so only a deliberate pull below the tab bar
     // targets a pane. Once armed it stays armed until the pointer is back
     // over the tabs.
     const pulledBelowTabs = (event: PointerEvent) => {
       const bottom = tabStripRef.current?.getBoundingClientRect().bottom ?? 0;
       if (event.clientY <= bottom) paneDropArmed.current = false;
-      else if (event.clientY >= bottom + PANE_DROP_PULL)
-        paneDropArmed.current = true;
+      else if (event.clientY >= bottom + PANE_DROP_PULL) paneDropArmed.current = true;
       return paneDropArmed.current;
     };
     return onPlaceOnPane
@@ -885,9 +839,7 @@ function TitleBarComponent({
     const next = el
       ? tabStripOverflow(el.scrollLeft, el.clientWidth, el.scrollWidth)
       : { left: false, right: false };
-    setTabOverflow((prev) =>
-      prev.left === next.left && prev.right === next.right ? prev : next,
-    );
+    setTabOverflow((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
   }, []);
   const scrollTabsBy = useCallback((direction: -1 | 1) => {
     const el = tabStripRef.current;
@@ -923,10 +875,7 @@ function TitleBarComponent({
     syncTabOverflow();
   }, [activeId, syncTabOverflow, tabs]);
 
-  const activeTab = useMemo(
-    () => tabs.find((t) => t.id === activeId),
-    [activeId, tabs],
-  );
+  const activeTab = useMemo(() => tabs.find((t) => t.id === activeId), [activeId, tabs]);
   const systemTitle = useMemo(() => {
     const activeName = activeTab
       ? activeTab.appView
@@ -954,9 +903,7 @@ function TitleBarComponent({
     } catch {}
   }, [systemTitle]);
 
-  const contextTab = tabMenu
-    ? tabs.find((tab) => tab.id === tabMenu.tabId)
-    : undefined;
+  const contextTab = tabMenu ? tabs.find((tab) => tab.id === tabMenu.tabId) : undefined;
   const contextCloseIds = contextTab
     ? {
         others: titleTabContextCloseIds(tabs, contextTab.id, "others"),
@@ -1074,8 +1021,7 @@ function TitleBarComponent({
   // An open project is labeled in the sidebar, above Sessions / Explorer /
   // Changes. Without a project that sidebar is gone, so the picker stays here.
   // The inset sidebar's header menu switches projects.
-  const showProjectButton =
-    !inset && railClosed && Boolean(onSelectProject) && !showCurrentProject;
+  const showProjectButton = !inset && railClosed && Boolean(onSelectProject) && !showCurrentProject;
   const showTrailingActions =
     !inset &&
     !mono &&
@@ -1137,18 +1083,12 @@ function TitleBarComponent({
         {showTrailingActions ? (
           <div className="flex items-center gap-0.5 px-2">
             {projectless && railClosed && onOpenInbox ? (
-              <IconButton
-                label={t("shell.titleBar.inbox")}
-                onClick={onOpenInbox}
-              >
+              <IconButton label={t("shell.titleBar.inbox")} onClick={onOpenInbox}>
                 <Inbox className="size-3.5" strokeWidth={1.75} />
               </IconButton>
             ) : null}
             {projectless && railClosed && onOpenNotes ? (
-              <IconButton
-                label={t("shell.titleBar.notes")}
-                onClick={onOpenNotes}
-              >
+              <IconButton label={t("shell.titleBar.notes")} onClick={onOpenNotes}>
                 <StickyNote className="size-3.5" strokeWidth={1.75} />
               </IconButton>
             ) : null}
@@ -1246,10 +1186,7 @@ function TitleBarComponent({
           </div>
         </>
       ) : null}
-      {!inset &&
-      !sessionSidebarOpen &&
-      !projectless &&
-      onToggleSessionSidebar ? (
+      {!inset && !sessionSidebarOpen && !projectless && onToggleSessionSidebar ? (
         <div className="flex shrink-0 items-center px-1.5">
           {trafficLightsVisible && railClosed && !compactRail && !inset ? (
             <div className="w-[70px] shrink-0" />
@@ -1273,9 +1210,7 @@ function TitleBarComponent({
           onNewTerminal={onNewTerminal}
           buttonClassName="flex h-full min-w-0 max-w-64 shrink items-center gap-2 px-6 text-left text-sm font-medium leading-tight"
         >
-          <span className="min-w-0 truncate text-content/50">
-            {t("shell.titleBar.noProject")}
-          </span>
+          <span className="min-w-0 truncate text-content/50">{t("shell.titleBar.noProject")}</span>
         </CwdPicker>
       ) : null}
 
@@ -1328,18 +1263,14 @@ function TitleBarComponent({
                       <span
                         data-pane-tab-drop-hint
                         className={`pointer-events-none absolute inset-y-1 z-50 w-0.5 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)] ${
-                          paneToTabDrop.position === "before"
-                            ? "left-0"
-                            : "right-0"
+                          paneToTabDrop.position === "before" ? "left-0" : "right-0"
                         }`}
                       />
                     ) : null}
                     <TitleTabItem
                       tab={tab}
                       active={!entry.closing && tab.id === activeId}
-                      closable={
-                        !entry.closing && titleTabClosable(tab, tabs.length)
-                      }
+                      closable={!entry.closing && titleTabClosable(tab, tabs.length)}
                       canDrag={!entry.closing && canDrag}
                       sortable={sortable}
                       onSelect={onSelect}
@@ -1433,10 +1364,7 @@ export const TitleBar = memo(TitleBarComponent);
 function MonoTitle({ look, state }: { look: MonoLook; state: MonoState }) {
   const t = useT();
   return (
-    <div
-      data-mono-title
-      className="flex min-w-0 flex-1 items-center gap-2 px-4"
-    >
+    <div data-mono-title className="flex min-w-0 flex-1 items-center gap-2 px-4">
       <PixelMascot
         name={look.mascot}
         color={look.color}
@@ -1444,9 +1372,7 @@ function MonoTitle({ look, state }: { look: MonoLook; state: MonoState }) {
         still={state.status === "idle"}
         className="size-4 shrink-0"
       />
-      <span className="min-w-0 truncate text-[13px] font-medium text-content">
-        {look.name}
-      </span>
+      <span className="min-w-0 truncate text-[13px] font-medium text-content">{look.name}</span>
       <span
         data-mono-status={state.status}
         className={`shrink-0 text-[12px] ${

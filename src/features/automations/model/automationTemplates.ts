@@ -10,20 +10,10 @@ export const AUTOMATION_TEMPLATE_CATEGORIES = [
   { id: "environment", labelKey: "automations.templates.category.environment" },
 ] as const satisfies readonly { id: string; labelKey: MessageKey }[];
 
-export type AutomationTemplateCategoryId =
-  (typeof AUTOMATION_TEMPLATE_CATEGORIES)[number]["id"];
+export type AutomationTemplateCategoryId = (typeof AUTOMATION_TEMPLATE_CATEGORIES)[number]["id"];
 
 export type AutomationTemplateIcon =
-  | "search"
-  | "alert"
-  | "file"
-  | "check"
-  | "lock"
-  | "pr"
-  | "inbox"
-  | "gauge"
-  | "terminal"
-  | "note";
+  "search" | "alert" | "file" | "check" | "lock" | "pr" | "inbox" | "gauge" | "terminal" | "note";
 
 export type AutomationTemplate = {
   id: string;
@@ -51,8 +41,7 @@ export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
     popular: true,
     icon: "alert",
     name: "Find critical bugs",
-    description:
-      "Analyze recent commits for high-severity correctness bugs and submit safe fixes",
+    description: "Analyze recent commits for high-severity correctness bugs and submit safe fixes",
     trigger: {
       kind: "time",
       event: "weekdays",
@@ -293,8 +282,7 @@ Do not add new test infrastructure. Do not "fix" flakes by weakening assertions.
     category: "research",
     icon: "note",
     name: "Weekly changelog",
-    description:
-      "Summarize the week's commits into a changelog humans can actually read",
+    description: "Summarize the week's commits into a changelog humans can actually read",
     trigger: {
       kind: "time",
       event: "weekly",
@@ -336,8 +324,7 @@ Fix the small, clearly correct issues. Report the rest with file paths. Do not d
     category: "environment",
     icon: "terminal",
     name: "Environment doctor",
-    description:
-      "Verify the project still installs and boots from a clean working copy",
+    description: "Verify the project still installs and boots from a clean working copy",
     trigger: {
       kind: "time",
       event: "weekly",
@@ -435,9 +422,7 @@ export const AUTOMATION_TEMPLATE_MESSAGES: Record<
   },
 };
 
-export function templatesForCategory(
-  category: AutomationTemplateCategoryId,
-): AutomationTemplate[] {
+export function templatesForCategory(category: AutomationTemplateCategoryId): AutomationTemplate[] {
   if (category === "popular") {
     return AUTOMATION_TEMPLATES.filter((template) => template.popular);
   }

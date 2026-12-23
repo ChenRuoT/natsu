@@ -62,57 +62,57 @@ export function useGithubPrChecks(params: {
 
   const refresh = useCallback(() => setManualTick((tick) => tick + 1), []);
 
-  const run = useCallback((mode?: "auto") => {
-    const automatic = mode === "auto";
-    // One request per PR revision; a trigger landing while it runs coalesces
-    // into a single follow-up instead of being dropped or overlapped. A manual
-    // load always outranks a queued poll tick.
-    const flight = flightRef.current;
-    if (flight && flight.epoch === epochRef.current) {
-      if (!automatic || queuedRef.current == null) {
-        queuedRef.current = automatic ? "auto" : "manual";
+  const run = useCallback(
+    (mode?: "auto") => {
+      const automatic = mode === "auto";
+      // One request per PR revision; a trigger landing while it runs coalesces
+      // into a single follow-up instead of being dropped or overlapped. A manual
+      // load always outranks a queued poll tick.
+      const flight = flightRef.current;
+      if (flight && flight.epoch === epochRef.current) {
+        if (!automatic || queuedRef.current == null) {
+          queuedRef.current = automatic ? "auto" : "manual";
+        }
+        return;
       }
-      return;
-    }
-    queuedRef.current = null;
-    const ticket = { epoch: epochRef.current };
-    flightRef.current = ticket;
-    const initial = !hasDataRef.current;
-    if (initial) setLoading(true);
-    else setRefreshing(true);
-    fetchGithubPrChecks(cwd, repo, number)
-      .then((next) => {
-        if (!mountedRef.current || ticket.epoch !== epochRef.current) return;
-        hasDataRef.current = true;
-        // headOid and checks land together, so two commits never mix.
-        setChecks(next);
-        setError(null);
-        setStale(false);
-      })
-      .catch((reason: unknown) => {
-        if (!mountedRef.current || ticket.epoch !== epochRef.current) return;
-        setError(reason instanceof Error ? reason.message : String(reason));
-        if (hasDataRef.current) setStale(true);
-      })
-      .finally(() => {
-        if (flightRef.current !== ticket) return;
-        flightRef.current = null;
-        if (!mountedRef.current || ticket.epoch !== epochRef.current) return;
-        setLoading(false);
-        setRefreshing(false);
-        const queued = queuedRef.current;
-        if (!queued) return;
-        queuedRef.current = null;
-        // An automatic follow-up waits for an open PR and a visible document;
-        // visibilitychange or the next tick picks the work back up.
-        if (
-          queued === "auto" &&
-          (document.hidden || !openRef.current || !pollRef.current)
-        )
-          return;
-        runRef.current(queued === "auto" ? "auto" : undefined);
-      });
-  }, [cwd, repo, number]);
+      queuedRef.current = null;
+      const ticket = { epoch: epochRef.current };
+      flightRef.current = ticket;
+      const initial = !hasDataRef.current;
+      if (initial) setLoading(true);
+      else setRefreshing(true);
+      fetchGithubPrChecks(cwd, repo, number)
+        .then((next) => {
+          if (!mountedRef.current || ticket.epoch !== epochRef.current) return;
+          hasDataRef.current = true;
+          // headOid and checks land together, so two commits never mix.
+          setChecks(next);
+          setError(null);
+          setStale(false);
+        })
+        .catch((reason: unknown) => {
+          if (!mountedRef.current || ticket.epoch !== epochRef.current) return;
+          setError(reason instanceof Error ? reason.message : String(reason));
+          if (hasDataRef.current) setStale(true);
+        })
+        .finally(() => {
+          if (flightRef.current !== ticket) return;
+          flightRef.current = null;
+          if (!mountedRef.current || ticket.epoch !== epochRef.current) return;
+          setLoading(false);
+          setRefreshing(false);
+          const queued = queuedRef.current;
+          if (!queued) return;
+          queuedRef.current = null;
+          // An automatic follow-up waits for an open PR and a visible document;
+          // visibilitychange or the next tick picks the work back up.
+          if (queued === "auto" && (document.hidden || !openRef.current || !pollRef.current))
+            return;
+          runRef.current(queued === "auto" ? "auto" : undefined);
+        });
+    },
+    [cwd, repo, number],
+  );
   const runRef = useRef(run);
   runRef.current = run;
 

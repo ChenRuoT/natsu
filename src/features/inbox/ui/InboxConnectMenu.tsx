@@ -1,7 +1,4 @@
-import {
-  INBOX_SOURCE_LABELS,
-  type ConnectableInboxSource,
-} from "../model/inboxFilters";
+import { INBOX_SOURCE_LABELS, type ConnectableInboxSource } from "../model/inboxFilters";
 import { InboxProviderMark } from "./InboxProviderMark";
 import { Popover, type PopoverAnchor } from "../../../shared/ui/Popover";
 import { useT } from "../../../shared/i18n/i18n";
@@ -46,10 +43,7 @@ export function InboxConnectMenu({
           }}
           className="flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] leading-none text-content hover:bg-content/5"
         >
-          <InboxProviderMark
-            provider={source}
-            className="block size-3.5 shrink-0"
-          />
+          <InboxProviderMark provider={source} className="block size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate">
             {t("inbox.connectMenu.connect", {
               source: INBOX_SOURCE_LABELS[source],

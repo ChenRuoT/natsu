@@ -9,17 +9,13 @@ import {
  * protocols never need to know which process owns their children. */
 export interface ChildBackend {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
-  listen<T>(
-    event: string,
-    handler: (event: { payload: T }) => void,
-  ): Promise<UnlistenFn>;
+  listen<T>(event: string, handler: (event: { payload: T }) => void): Promise<UnlistenFn>;
 }
 
 let backend: ChildBackend | undefined;
 
 export function configureChildBackend(next: ChildBackend): void {
-  if (bridge || users)
-    throw new Error("Configure the child backend before starting the bridge");
+  if (bridge || users) throw new Error("Configure the child backend before starting the bridge");
   backend = next;
 }
 
@@ -81,19 +77,11 @@ export function restoreMonoCodexAgentState(
   });
 }
 
-function invoke<T>(
-  command: string,
-  args?: Record<string, unknown>,
-): Promise<T> {
-  return backend
-    ? backend.invoke<T>(command, args)
-    : tauriInvoke<T>(command, args);
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return backend ? backend.invoke<T>(command, args) : tauriInvoke<T>(command, args);
 }
 
-function listen<T>(
-  event: string,
-  handler: (event: { payload: T }) => void,
-): Promise<UnlistenFn> {
+function listen<T>(event: string, handler: (event: { payload: T }) => void): Promise<UnlistenFn> {
   return backend ? backend.listen(event, handler) : tauriListen(event, handler);
 }
 
@@ -102,8 +90,7 @@ type LinePayload = { sessionId: string; line: string };
 // the remote host still sends them one at a time.
 type LinesPayload = LinePayload | { sessionId: string; lines: string[] };
 type ExitPayload = { sessionId: string; code: number | null; pid?: number };
-type SsePayload =
-  { sessionId: string; data: string } | { sessionId: string; events: string[] };
+type SsePayload = { sessionId: string; data: string } | { sessionId: string; events: string[] };
 type SseEndPayload = { sessionId: string; error?: string | null };
 
 type LineHandler = (line: string) => void;
@@ -124,10 +111,7 @@ const sseBuffer = new Map<string, string[]>();
 const ownedChildren = new Set<string>();
 const ownedSse = new Set<string>();
 const livePid = new Map<string, number>();
-const pendingExit = new Map<
-  string,
-  Array<{ code: number | null; pid: number }>
->();
+const pendingExit = new Map<string, Array<{ code: number | null; pid: number }>>();
 
 /** True when this exit belongs to the child we currently have spawned. */
 export function isCurrentChildExit(
@@ -145,11 +129,7 @@ let bridgeAttempt: symbol | null = null;
 let users = 0;
 let teardownTimer: ReturnType<typeof setTimeout> | undefined;
 
-function pushBounded(
-  map: Map<string, string[]>,
-  sessionId: string,
-  item: string,
-) {
+function pushBounded(map: Map<string, string[]>, sessionId: string, item: string) {
   const queued = map.get(sessionId) ?? [];
   queued.push(item);
   if (queued.length > MAX_BUFFERED) {
@@ -235,7 +215,9 @@ function ensureBridge() {
     ),
   ]).catch((error: unknown) => {
     failed = true;
-    installed.splice(0).forEach((unlisten) => unlisten());
+    installed.splice(0).forEach((unlisten) => {
+      unlisten();
+    });
     if (bridgeAttempt === attempt) {
       bridge = null;
       bridgeAttempt = null;
@@ -261,7 +243,13 @@ function teardownBridge() {
   ownedSse.clear();
   livePid.clear();
   pendingExit.clear();
-  void pending?.then((fns) => fns.forEach((fn) => fn())).catch(() => undefined);
+  void pending
+    ?.then((fns) =>
+      fns.forEach((fn) => {
+        fn();
+      }),
+    )
+    .catch(() => undefined);
 }
 
 export function startHarnessBridge(): () => void {
@@ -328,11 +316,7 @@ export function unwatchChild(sessionId: string) {
   pendingExit.delete(sessionId);
 }
 
-export function watchSse(
-  sessionId: string,
-  onData: SseHandler,
-  onEnd?: SseEndHandler,
-) {
+export function watchSse(sessionId: string, onData: SseHandler, onEnd?: SseEndHandler) {
   const queued = sseBuffer.get(sessionId);
   sseBuffer.delete(sessionId);
   sseHandlers.set(sessionId, onData);
@@ -361,9 +345,7 @@ export async function spawnChild(
   livePid.delete(sessionId);
   pendingExit.delete(sessionId);
   ownedChildren.add(sessionId);
-  const binaryPath = binaryProvider
-    ? runtimeProviderBinaryPath(binaryProvider)
-    : undefined;
+  const binaryPath = binaryProvider ? runtimeProviderBinaryPath(binaryProvider) : undefined;
   const pid = await invoke<number>("harness_spawn", {
     sessionId,
     command,
@@ -418,9 +400,7 @@ async function resolveHarnessBinary(
   binaryPath?: string | null,
 ): Promise<ResolvedHarnessBinary> {
   const configuredPath =
-    binaryPath === undefined
-      ? runtimeProviderBinaryPath(provider)
-      : binaryPath?.trim();
+    binaryPath === undefined ? runtimeProviderBinaryPath(provider) : binaryPath?.trim();
   if (configuredPath) {
     return invoke("harness_resolve_configured", {
       provider,
@@ -444,63 +424,43 @@ async function resolveHarnessBinary(
   return invoke(command[provider]);
 }
 
-export function resolveCursorBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
+export function resolveCursorBinary(binaryPath?: string | null): Promise<{ path: string }> {
   return resolveHarnessBinary("cursor", binaryPath);
 }
 
-export function resolveCodexBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
+export function resolveCodexBinary(binaryPath?: string | null): Promise<{ path: string }> {
   return resolveHarnessBinary("codex", binaryPath);
 }
 
-export function resolveOpenCodeBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
+export function resolveOpenCodeBinary(binaryPath?: string | null): Promise<{ path: string }> {
   return resolveHarnessBinary("opencode", binaryPath);
 }
 
-export function resolveClaudeBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
+export function resolveClaudeBinary(binaryPath?: string | null): Promise<{ path: string }> {
   return resolveHarnessBinary("claude", binaryPath);
 }
 
-export function resolvePiBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
+export function resolvePiBinary(binaryPath?: string | null): Promise<{ path: string }> {
   return resolveHarnessBinary("pi", binaryPath);
 }
 
-export function resolveOmpBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
+export function resolveOmpBinary(binaryPath?: string | null): Promise<{ path: string }> {
   return resolveHarnessBinary("omp", binaryPath);
 }
 
-export function resolveFxBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
+export function resolveFxBinary(binaryPath?: string | null): Promise<{ path: string }> {
   return resolveHarnessBinary("fx", binaryPath);
 }
 
-export function resolveGrokBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
+export function resolveGrokBinary(binaryPath?: string | null): Promise<{ path: string }> {
   return resolveHarnessBinary("grok", binaryPath);
 }
 
-export function resolveHermesBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
+export function resolveHermesBinary(binaryPath?: string | null): Promise<{ path: string }> {
   return resolveHarnessBinary("hermes", binaryPath);
 }
 
-export function resolveDevinBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
+export function resolveDevinBinary(binaryPath?: string | null): Promise<{ path: string }> {
   return resolveHarnessBinary("devin", binaryPath);
 }
 
@@ -520,10 +480,7 @@ export function harnessScratchDir(): Promise<string> {
 }
 
 /** Persist an in-memory attachment so a harness that takes file paths can read it. */
-export function writeHarnessAttachment(
-  name: string,
-  data: string,
-): Promise<string> {
+export function writeHarnessAttachment(name: string, data: string): Promise<string> {
   return invoke<string>("write_attachment", { name, data });
 }
 
@@ -589,13 +546,7 @@ export function inspectHarnessBinary(
     }
     try {
       const version = (
-        await execChild(
-          resolved.path,
-          ["--version"],
-          undefined,
-          provider,
-          binaryPath,
-        )
+        await execChild(resolved.path, ["--version"], undefined, provider, binaryPath)
       ).trim();
       return /\d+\.\d+\.\d+/.test(version)
         ? { path: resolved.path, version }
@@ -610,9 +561,7 @@ export function inspectHarnessBinary(
 }
 
 /** Runs the CLI's own self-update against the binary Natsu uses. */
-export async function updateHarnessCli(
-  provider: ConfigurableBinaryProvider,
-): Promise<void> {
+export async function updateHarnessCli(provider: ConfigurableBinaryProvider): Promise<void> {
   const resolved = await resolveHarnessBinary(provider);
   await invoke("harness_update", {
     command: resolved.path,

@@ -29,9 +29,7 @@ describe.each([
   { provider: "gitlab", commandPrefix: "gitlab" },
   { provider: "azuredevops", commandPrefix: "azure_devops" },
 ] as const)("$provider inbox fetching", ({ provider, commandPrefix }) => {
-  const list = vi.fn(async ({ kind }: { kind: GithubTaskKind }) => [
-    workItem("", kind),
-  ]);
+  const list = vi.fn(async ({ kind }: { kind: GithubTaskKind }) => [workItem("", kind)]);
   let connected: boolean;
   const projects = [
     { path: "/tmp/first/" },
@@ -93,25 +91,17 @@ describe.each([
       });
       expect(list).toHaveBeenCalledTimes(2);
       for (const kind of ["issue", "pr"]) {
-        expect(invoke).toHaveBeenCalledWith(
-          `${commandPrefix}_list_work_items`,
-          {
-            cwd: "/tmp/first",
-            kind,
-            assignedToMe: false,
-            state,
-            limit: state === "all" ? 100 : undefined,
-          },
-        );
+        expect(invoke).toHaveBeenCalledWith(`${commandPrefix}_list_work_items`, {
+          cwd: "/tmp/first",
+          kind,
+          assignedToMe: false,
+          state,
+          limit: state === "all" ? 100 : undefined,
+        });
       }
-      expect(invoke).not.toHaveBeenCalledWith(
-        `${commandPrefix}_list_todos`,
-        expect.anything(),
-      );
+      expect(invoke).not.toHaveBeenCalledWith(`${commandPrefix}_list_todos`, expect.anything());
       expect(
-        vi
-          .mocked(invoke)
-          .mock.calls.filter(([cmd]) => cmd === `${commandPrefix}_repo`),
+        vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === `${commandPrefix}_repo`),
       ).toHaveLength(4);
     },
   );
@@ -155,16 +145,11 @@ describe.each([
   );
 
   it("preserves the repository supplied by a work item", async () => {
-    list.mockImplementation(async ({ kind }) => [
-      workItem("canonical/repo", kind),
-    ]);
+    list.mockImplementation(async ({ kind }) => [workItem("canonical/repo", kind)]);
 
     const result = await listInboxItems(projects, query);
 
-    expect(result.items.map((item) => item.repo)).toEqual([
-      "canonical/repo",
-      "canonical/repo",
-    ]);
+    expect(result.items.map((item) => item.repo)).toEqual(["canonical/repo", "canonical/repo"]);
   });
 
   it.each([false, true])(
@@ -175,9 +160,7 @@ describe.each([
         return [workItem("acme/web", kind)];
       });
 
-      await expect(
-        listInboxItems(projects, { ...query, assignedToMe }),
-      ).resolves.toEqual({
+      await expect(listInboxItems(projects, { ...query, assignedToMe })).resolves.toEqual({
         items: [
           {
             ...workItem("acme/web", "pr"),
@@ -197,9 +180,7 @@ describe.each([
         throw new Error(`${kind} unavailable`);
       });
 
-      await expect(
-        listInboxItems(projects, { ...query, assignedToMe }),
-      ).resolves.toEqual({
+      await expect(listInboxItems(projects, { ...query, assignedToMe })).resolves.toEqual({
         items: [],
         errors: { [provider]: "issue unavailable" },
       });
@@ -207,9 +188,7 @@ describe.each([
   );
 
   it("returns an empty inbox when no local repositories resolve", async () => {
-    await expect(
-      listInboxItems([{ path: "/tmp/missing" }], query),
-    ).resolves.toEqual({
+    await expect(listInboxItems([{ path: "/tmp/missing" }], query)).resolves.toEqual({
       items: [],
       errors: {},
     });
@@ -217,9 +196,7 @@ describe.each([
   });
 
   it("fetches assigned items even without local projects", async () => {
-    list.mockImplementation(async ({ kind }) => [
-      workItem("other/remote", kind),
-    ]);
+    list.mockImplementation(async ({ kind }) => [workItem("other/remote", kind)]);
 
     const result = await listInboxItems([], { ...query, assignedToMe: true });
 
@@ -242,9 +219,6 @@ describe.each([
       errors: {},
     });
     expect(list).not.toHaveBeenCalled();
-    expect(invoke).not.toHaveBeenCalledWith(
-      `${commandPrefix}_repo`,
-      expect.anything(),
-    );
+    expect(invoke).not.toHaveBeenCalledWith(`${commandPrefix}_repo`, expect.anything());
   });
 });

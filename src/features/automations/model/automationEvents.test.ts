@@ -6,11 +6,7 @@ import {
   inboxAppearedEvent,
   matchInboxAutomations,
 } from "./automationEvents";
-import {
-  createAutomationTrigger,
-  newAutomationDraft,
-  type Automation,
-} from "./automations";
+import { createAutomationTrigger, newAutomationDraft, type Automation } from "./automations";
 import type { InboxItem } from "../../inbox/model/githubTasks";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -55,15 +51,26 @@ function automation(
 
 describe("inbox automation events", () => {
   it("matches account-wide Jira issues and keeps their event identity after a project move", () => {
-    const jira = item({ provider: "jira", kind: "jira", id: "10042", identifier: "ENG-42", repo: "ENG", projectPath: "" });
+    const jira = item({
+      provider: "jira",
+      kind: "jira",
+      id: "10042",
+      identifier: "ENG-42",
+      repo: "ENG",
+      projectPath: "",
+    });
     const trigger = { ...createAutomationTrigger("jira", "issue_created"), repos: ["ENG"] };
     expect(inboxAppearedEvent(jira)).toEqual({ kind: "jira", event: "issue_created" });
     expect(automationEventKey(jira)).toBe("jira:issue:10042");
-    expect(automationEventKey({ ...jira, identifier: "OPS-17", repo: "OPS", number: 17 })).toBe("jira:issue:10042");
+    expect(automationEventKey({ ...jira, identifier: "OPS-17", repo: "OPS", number: 17 })).toBe(
+      "jira:issue:10042",
+    );
     const matches = matchInboxAutomations([automation({ triggers: [trigger] })], [jira]);
     expect(matches).toHaveLength(1);
     expect(matches[0].prompt).toContain("Work on this Jira issue:");
-    expect(matchInboxAutomations([automation({ triggers: [trigger] })], [{ ...jira, repo: "OPS" }])).toEqual([]);
+    expect(
+      matchInboxAutomations([automation({ triggers: [trigger] })], [{ ...jira, repo: "OPS" }]),
+    ).toEqual([]);
   });
 
   it("maps opened PRs, drafts, and issues", () => {
@@ -76,9 +83,7 @@ describe("inbox automation events", () => {
       event: "draft_opened",
     });
     expect(
-      inboxAppearedEvent(
-        item({ kind: "issue", url: "https://github.com/acme/web/issues/12" }),
-      ),
+      inboxAppearedEvent(item({ kind: "issue", url: "https://github.com/acme/web/issues/12" })),
     ).toEqual({ kind: "github", event: "issue_opened" });
     expect(
       inboxAppearedEvent(
@@ -145,16 +150,12 @@ describe("inbox automation events", () => {
     const review = automation({
       triggers: [createAutomationTrigger("github", "pull_request_opened")],
     });
-    expect(
-      matchInboxAutomations([review], [item({ draft: true })]),
-    ).toEqual([]);
+    expect(matchInboxAutomations([review], [item({ draft: true })])).toEqual([]);
     const drafts = automation({
       id: "draft-id",
       triggers: [createAutomationTrigger("github", "draft_opened")],
     });
-    expect(matchInboxAutomations([drafts], [item({ draft: true })])).toHaveLength(
-      1,
-    );
+    expect(matchInboxAutomations([drafts], [item({ draft: true })])).toHaveLength(1);
   });
 
   it("keeps automations scoped to their project", () => {
@@ -178,9 +179,7 @@ describe("inbox automation events", () => {
     expect(match?.eventKey).toBe("github:issue:acme/web:12");
     expect(match?.prompt).toContain("Triage the newly opened GitHub issue.");
     expect(match?.prompt).toContain("Work on this GitHub issue:");
-    expect(
-      matchInboxAutomations([triage], [item()]),
-    ).toEqual([]);
+    expect(matchInboxAutomations([triage], [item()])).toEqual([]);
   });
 
   it("fires GitLab merge requests into the matching project", () => {
@@ -231,9 +230,7 @@ describe("inbox automation events", () => {
 
   it("fires Azure DevOps pull requests into the matching project", () => {
     const review = automation({
-      triggers: [
-        createAutomationTrigger("azuredevops", "pull_request_appeared"),
-      ],
+      triggers: [createAutomationTrigger("azuredevops", "pull_request_appeared")],
     });
     const [match] = matchInboxAutomations(
       [review],
@@ -375,9 +372,7 @@ describe("inbox automation events", () => {
       ],
     });
     expect(matchInboxAutomations([review], [item(), item()])).toHaveLength(1);
-    expect(automationEventKey(item({ repo: "ACME/web" }))).toBe(
-      "github:pr:acme/web:12",
-    );
+    expect(automationEventKey(item({ repo: "ACME/web" }))).toBe("github:pr:acme/web:12");
   });
 
   it("retries a failed backend event claim on a later poll", async () => {

@@ -10,9 +10,7 @@ const store = vi.hoisted(() => ({
   upsertSession: vi.fn(),
 }));
 vi.mock("../../features/sessions/data/sessionStore", async (original) => ({
-  ...(await original<
-    typeof import("../../features/sessions/data/sessionStore")
-  >()),
+  ...(await original<typeof import("../../features/sessions/data/sessionStore")>()),
   ...store,
 }));
 vi.mock("../../integrations/harness/core/registry", () => ({}));
@@ -54,9 +52,7 @@ it("restores ten idle tabs without rewriting their transcripts before first pain
 
 it("still persists the interruption marker for a recovered running turn", async () => {
   const sessions = savedWorkspace();
-  store.listInFlightSessions.mockResolvedValue([
-    { sessionId: sessions[0].id, cwd: "/repo" },
-  ]);
+  store.listInFlightSessions.mockResolvedValue([{ sessionId: sessions[0].id, cwd: "/repo" }]);
   const { loadResumedWorkspace } = await import("./appLifecycle");
   const restored = await loadResumedWorkspace();
   expect(store.upsertSession).toHaveBeenCalledTimes(1);

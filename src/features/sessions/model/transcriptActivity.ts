@@ -8,11 +8,7 @@ import {
   isWeakToolTitle,
 } from "../../../integrations/harness/core/preview";
 import { leafName } from "../../files/model/fileName";
-import {
-  displayPath,
-  pathKey,
-  resolveWorkspacePath,
-} from "../../../shared/lib/paths";
+import { displayPath, pathKey, resolveWorkspacePath } from "../../../shared/lib/paths";
 import { INTERRUPT_MESSAGE } from "./inFlight";
 import type { Block, ToolPreview } from "./session";
 import { allModels } from "./models";
@@ -34,12 +30,7 @@ export function needsApproval(block: Block): boolean {
 /** Statuses a provider uses for a call that did not work. */
 export function isFailedStatus(status?: string): boolean {
   const value = status?.toLowerCase() ?? "";
-  return (
-    value === "failed" ||
-    value === "error" ||
-    value === "cancelled" ||
-    value === "canceled"
-  );
+  return value === "failed" || value === "error" || value === "cancelled" || value === "canceled";
 }
 
 export function toolCallState(block: Block): ToolCallState {
@@ -50,12 +41,7 @@ export function toolCallState(block: Block): ToolCallState {
   if (isFailedStatus(status)) return "rejected";
   if (needsApproval(block)) return "pending";
   if (status === "completed" || status === "success") return "accepted";
-  if (
-    block.streaming ||
-    status === "in_progress" ||
-    status === "pending" ||
-    status === "running"
-  ) {
+  if (block.streaming || status === "in_progress" || status === "pending" || status === "running") {
     return "pending";
   }
   if (decided === "allow" || decided === "cancelled" || !status) {
@@ -64,15 +50,9 @@ export function toolCallState(block: Block): ToolCallState {
   return "pending";
 }
 
-export function toolCallLabel(
-  block: Block,
-  cwd?: string,
-  t: TFunction = tNow,
-): string {
+export function toolCallLabel(block: Block, cwd?: string, t: TFunction = tNow): string {
   const preview = block.tool?.preview;
-  const path = preview?.path
-    ? displayPath(preview.path, cwd)
-    : preview?.fileName;
+  const path = preview?.path ? displayPath(preview.path, cwd) : preview?.fileName;
   return (
     composeToolTitle({
       kind: block.tool?.kind,
@@ -85,11 +65,7 @@ export function toolCallLabel(
   );
 }
 
-export function isIncompleteTool(
-  block: Block,
-  label: string,
-  state: ToolCallState,
-): boolean {
+export function isIncompleteTool(block: Block, label: string, state: ToolCallState): boolean {
   if (state !== "pending") return false;
   const kind = block.tool?.kind?.toLowerCase();
   if (kind && kind !== "other") return false;
@@ -109,13 +85,7 @@ export function isHiddenTool(block: Block): boolean {
   // canonical tasks block is the user-facing representation, so keep the
   // provider-internal call out of the activity stack.
   if (block.tool?.kind?.toLowerCase() === "tasks") return true;
-  if (
-    isEditTool(
-      block.tool?.kind,
-      block.text || block.tool?.title,
-      block.tool?.preview,
-    )
-  ) {
+  if (isEditTool(block.tool?.kind, block.text || block.tool?.title, block.tool?.preview)) {
     return false;
   }
   const state = toolCallState(block);
@@ -128,10 +98,7 @@ export function isHiddenTool(block: Block): boolean {
  * the interrupt's literal text, so it is recognised by content as well.
  */
 export function isNoticeBlock(block: Block): boolean {
-  return (
-    block.role === "system" &&
-    (!!block.notice || block.text === INTERRUPT_MESSAGE)
-  );
+  return block.role === "system" && (!!block.notice || block.text === INTERRUPT_MESSAGE);
 }
 
 /** Turn chrome the trail absorbed: a status ping, not a notice. */
@@ -157,11 +124,7 @@ export function isActivityBlock(block: Block): boolean {
   }
   if (block.role !== "tool" && block.role !== "approval") return false;
   if (
-    isEditTool(
-      block.tool?.kind,
-      block.text || block.tool?.title,
-      block.tool?.preview,
-    ) &&
+    isEditTool(block.tool?.kind, block.text || block.tool?.title, block.tool?.preview) &&
     needsApproval(block)
   ) {
     return false;
@@ -266,8 +229,7 @@ export function resolveToolCallDisplay(
   // filename both fails to resolve and shoulders out a real path the write
   // preview already has.
   const trustedLabelTarget =
-    labelTarget &&
-    (!isFileVerb(labelVerb) || !!resolveWorkspacePath(labelTarget, cwd))
+    labelTarget && (!isFileVerb(labelVerb) || !!resolveWorkspacePath(labelTarget, cwd))
       ? labelTarget
       : undefined;
   const action =
@@ -285,10 +247,7 @@ export function resolveToolCallDisplay(
   const target =
     trustedLabelTarget ??
     writeTarget ??
-    (action === "Read" ||
-    action === "List" ||
-    action === "Edit" ||
-    action === "Write"
+    (action === "Read" || action === "List" || action === "Edit" || action === "Write"
       ? preview?.path
         ? displayPath(preview.path, cwd)
         : preview?.fileName
@@ -378,10 +337,7 @@ function groupTranscriptTurns(
  * A message sent mid-turn opens a turn of its own in `groupTurns`, but it
  * joined the turn already running: when that turn started.
  */
-export function joinedTurnStart(
-  turns: Block[][],
-  index: number,
-): number | undefined {
+export function joinedTurnStart(turns: Block[][], index: number): number | undefined {
   for (let i = index; i >= 0; i--) {
     const first = turns[i]?.[0];
     if (first?.role !== "user") return undefined;
@@ -397,8 +353,7 @@ export function isMonoCompletionPrompt(block: Block): boolean {
   return (
     !!block.internal &&
     (!!block.monoSessionCompletion ||
-      (block.role === "user" &&
-        !!block.appRequestId?.startsWith("mono-completion-")))
+      (block.role === "user" && !!block.appRequestId?.startsWith("mono-completion-")))
   );
 }
 
@@ -434,10 +389,7 @@ export function monoTurnLatestStart(turn: Block[]): number | undefined {
  * one set of actions. Only a new stretch, which gets its own day and time,
  * starts a fresh message.
  */
-export function groupMonoChatTurns(
-  blocks: Block[],
-  managed = false,
-): Block[][] {
+export function groupMonoChatTurns(blocks: Block[], managed = false): Block[][] {
   const groups: Block[][] = [];
   for (const turn of groupMonoTurns(blocks, managed)) {
     const previous = groups[groups.length - 1];
@@ -459,10 +411,7 @@ export function groupMonoChatTurns(
 export function monoTurnRuns(turn: Block[]): Block[][] {
   const runs: Block[][] = [];
   turn.forEach((block, index) => {
-    if (
-      index === 0 ||
-      (isMonoCompletionPrompt(block) && block.startedAt != null)
-    )
+    if (index === 0 || (isMonoCompletionPrompt(block) && block.startedAt != null))
       runs.push([block]);
     else runs[runs.length - 1].push(block);
   });
@@ -496,15 +445,10 @@ export function groupMonoTurns(blocks: Block[], managed = false): Block[][] {
  * reader sees them land and knows where to watch, fold in once there is
  * nothing left to watch — what remains is the prompt, the work, and the answer.
  */
-export function groupTurnItems(
-  blocks: Block[],
-  options?: { settled?: boolean },
-): TurnItem[] {
+export function groupTurnItems(blocks: Block[], options?: { settled?: boolean }): TurnItem[] {
   const settled = options?.settled ?? false;
   const visible = withoutSupersededInitialThinking(
-    blocks.filter(
-      (block) => !isIgnoredTurnBlock(block) && !isHiddenTool(block),
-    ),
+    blocks.filter((block) => !isIgnoredTurnBlock(block) && !isHiddenTool(block)),
   );
   const items: TurnItem[] = [];
   let activity: Block[] = [];
@@ -521,10 +465,7 @@ export function groupTurnItems(
     // is still going. Once the turn settles they are work like any other call
     // — except one that died: a failed run keeps its own row under the fold,
     // where it opens itself onto the reason rather than folding out of sight.
-    if (
-      isSubagentBlock(block) &&
-      (!settled || toolCallState(block) === "rejected")
-    ) {
+    if (isSubagentBlock(block) && (!settled || toolCallState(block) === "rejected")) {
       flush();
       const last = items[items.length - 1];
       if (last?.type === "subagents") last.blocks.push(block);
@@ -576,9 +517,7 @@ export function groupMonoTurnItems(
     ...blocks.filter((block) => block.role === "user"),
     ...blocks.filter((block) => block.role !== "user"),
   ]);
-  const start = items.findIndex(
-    (item) => item.type !== "block" || item.block.role !== "user",
-  );
+  const start = items.findIndex((item) => item.type !== "block" || item.block.role !== "user");
   if (start < 0) return items;
   let end = -1;
   const boundary = yieldedAt(items);
@@ -587,9 +526,7 @@ export function groupMonoTurnItems(
     // Status pings after an answer are not new work that should absorb it.
     if (
       item.type !== "block"
-        ? item.blocks.some(
-            (block) => isToolBlock(block) || isThinkingBlock(block),
-          )
+        ? item.blocks.some((block) => isToolBlock(block) || isThinkingBlock(block))
         : isToolBlock(item.block) || (options?.live && isProseBlock(item.block))
     )
       end = index;
@@ -609,9 +546,7 @@ export function groupMonoTurnItems(
       !(item.type === "block" && followUpReplies.has(item.block.id)) &&
       // A reply already delivered before background work resumed stays put.
       !(boundary < items.length && index === boundary - 1) &&
-      (item.type !== "block" ||
-        isProseBlock(item.block) ||
-        isToolBlock(item.block))
+      (item.type !== "block" || isProseBlock(item.block) || isToolBlock(item.block))
     ) {
       work.push(...(item.type === "block" ? [item.block] : item.blocks));
     } else {
@@ -654,17 +589,10 @@ function withoutSupersededInitialThinking(blocks: Block[]): Block[] {
 export function initialThinkingIndex(items: TurnItem[]): number {
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
-    if (
-      item.type === "block" &&
-      (item.block.role === "user" || item.block.role === "system")
-    ) {
+    if (item.type === "block" && (item.block.role === "user" || item.block.role === "system")) {
       continue;
     }
-    if (
-      item.type === "activity" &&
-      item.blocks.length > 0 &&
-      item.blocks.every(isThinkingBlock)
-    ) {
+    if (item.type === "activity" && item.blocks.length > 0 && item.blocks.every(isThinkingBlock)) {
       return index;
     }
     return -1;
@@ -683,10 +611,7 @@ function isIgnoredTurnBlock(block: Block): boolean {
 export function turnCopyText(blocks: Block[]): string {
   return blocks
     .filter(
-      (block) =>
-        block.role === "assistant" ||
-        block.role === "tasks" ||
-        block.role === "plan",
+      (block) => block.role === "assistant" || block.role === "tasks" || block.role === "plan",
     )
     .map((block) => block.text.replace(/\r\n?/g, "\n").trim())
     .filter(Boolean)
@@ -708,9 +633,7 @@ export function lastActivityIndex(items: TurnItem[]): number {
 export function activityStillRunning(blocks: Block[]): boolean {
   return blocks.some(
     (block) =>
-      (isToolBlock(block) &&
-        !isHiddenTool(block) &&
-        toolCallState(block) === "pending") ||
+      (isToolBlock(block) && !isHiddenTool(block) && toolCallState(block) === "pending") ||
       needsApproval(block),
   );
 }
@@ -733,12 +656,8 @@ export function isSubagentBlock(block: Block): boolean {
  * so this can be a paragraph; it belongs on a tooltip, not on a row.
  */
 export function subagentBrief(block: Block, t: TFunction = tNow): string {
-  const name =
-    block.agentRun?.name?.trim() ||
-    (block.text || block.tool?.title || "").trim();
-  const stripped = name
-    .replace(/^(?:agent|task|subagent)\b[\s:·-]*/i, "")
-    .trim();
+  const name = block.agentRun?.name?.trim() || (block.text || block.tool?.title || "").trim();
+  const stripped = name.replace(/^(?:agent|task|subagent)\b[\s:·-]*/i, "").trim();
   return stripped || t("sessions.transcriptActivity.subagent");
 }
 
@@ -763,12 +682,8 @@ export function subagentName(block: Block): string {
 
 export function subagentModelName(block: Block): string | undefined {
   const id = block.agentRun?.model?.trim();
-  if (!id || /^(?:auto|default|inherit|unspecified)$/i.test(id))
-    return undefined;
-  return (
-    allModels().find((model) => model.id === id || model.nativeId === id)
-      ?.name ?? id
-  );
+  if (!id || /^(?:auto|default|inherit|unspecified)$/i.test(id)) return undefined;
+  return allModels().find((model) => model.id === id || model.nativeId === id)?.name ?? id;
 }
 
 /**
@@ -776,19 +691,13 @@ export function subagentModelName(block: Block): string | undefined {
  * provider puts both in the tool result, so a finished run always has the one
  * thing worth reading at the end of its trail.
  */
-export function subagentReport(
-  block: Block,
-  detail = block.tool?.detail,
-): string | undefined {
+export function subagentReport(block: Block, detail = block.tool?.detail): string | undefined {
   if (toolCallState(block) === "pending") return undefined;
   return detail?.trim() || undefined;
 }
 
 /** A failed delegated call must stay visible even when the work trail folds. */
-export function subagentFailureSummary(
-  blocks: Block[],
-  t: TFunction = tNow,
-): string | undefined {
+export function subagentFailureSummary(blocks: Block[], t: TFunction = tNow): string | undefined {
   const failed = blocks.filter(
     (block) =>
       isToolBlock(block) &&
@@ -823,13 +732,7 @@ export type ActivityPhase = {
 };
 
 /** Ties break towards the kind that changed the most: an edit outranks a read. */
-const WORK_KIND_ORDER: ActivityWorkKind[] = [
-  "edit",
-  "run",
-  "agent",
-  "research",
-  "other",
-];
+const WORK_KIND_ORDER: ActivityWorkKind[] = ["edit", "run", "agent", "research", "other"];
 
 export function toolCategory(block: Block): ActivityWorkKind {
   const kind = block.tool?.kind;
@@ -973,11 +876,8 @@ function tallySteps(steps: Block[]): PhaseTally {
     const title = block.text || block.tool?.title;
     const preview = block.tool?.preview;
     const label = toolCallLabel(block);
-    const labelledTarget = label.match(
-      /^(?:Read|List|Edit|Write)\s+(.+)$/i,
-    )?.[1];
-    const target =
-      preview?.path ?? preview?.fileName ?? labelledTarget ?? block.id;
+    const labelledTarget = label.match(/^(?:Read|List|Edit|Write)\s+(.+)$/i)?.[1];
+    const target = preview?.path ?? preview?.fileName ?? labelledTarget ?? block.id;
     const category = toolCategory(block);
     if (!tally.order.includes(category)) tally.order.push(category);
     switch (category) {
@@ -1050,8 +950,7 @@ function workSummary(
         ? t("sessions.transcriptActivity.exploringProject")
         : t("sessions.transcriptActivity.exploredProject");
     case "run":
-      if (tally.backgroundLive > 0)
-        return t("sessions.transcriptActivity.runningInBackground");
+      if (tally.backgroundLive > 0) return t("sessions.transcriptActivity.runningInBackground");
       if (tally.runs === 0 && tally.background > 0) {
         return t("sessions.transcriptActivity.finishedInBackground");
       }
@@ -1105,11 +1004,7 @@ function currentWorkKind(steps: Block[]): ActivityWorkKind | undefined {
  * when it folds. Interjections the turn absorbed ride along as a trailing
  * "N notes" clause; a group holding nothing but notes is just that clause.
  */
-export function workSummaryLine(
-  steps: Block[],
-  live = false,
-  t: TFunction = tNow,
-): string {
+export function workSummaryLine(steps: Block[], live = false, t: TFunction = tNow): string {
   const appSummary = natsuWorkSummary(steps, live, t);
   if (appSummary) return appSummary;
   const tally = tallySteps(steps);
@@ -1138,8 +1033,7 @@ export function workSummaryLine(
 export function workKind(steps: Block[]): ActivityPhaseKind {
   return (
     dominantWorkKind(steps) ??
-    (steps.some((block) => block.interjection) ||
-    (steps.length > 0 && steps.every(isStatusStep))
+    (steps.some((block) => block.interjection) || (steps.length > 0 && steps.every(isStatusStep))
       ? "note"
       : "think")
   );
@@ -1235,9 +1129,7 @@ function isFoldableItem(item: TurnItem): boolean {
   // turn's status line stays at the top. The rows themselves never collapse —
   // the transcript pins them outside the fold's body.
   if (item.type === "subagents") return true;
-  return item.type === "activity"
-    ? !item.blocks.some(needsApproval)
-    : isProseBlock(item.block);
+  return item.type === "activity" ? !item.blocks.some(needsApproval) : isProseBlock(item.block);
 }
 
 /**

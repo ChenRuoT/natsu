@@ -1,9 +1,5 @@
 import type { ControlOutcome } from "../../orchestration/model/orchestration";
-import type {
-  MonoSessionCompletion,
-  QueuedMessage,
-  Session,
-} from "../../sessions/model/session";
+import type { MonoSessionCompletion, QueuedMessage, Session } from "../../sessions/model/session";
 
 const RESULT_MAX_CHARS = 12_000;
 const BATCH_RESULT_MAX_CHARS = 48_000;
@@ -42,12 +38,7 @@ export function monoSessionCompletionResult(
   if (session && start >= 0) {
     for (const block of session.blocks.slice(start + 1)) {
       if (block.role === "user") break;
-      if (
-        block.role === "assistant" &&
-        !block.tool &&
-        !block.internal &&
-        block.text.trim()
-      )
+      if (block.role === "assistant" && !block.tool && !block.internal && block.text.trim())
         reply = block.text;
     }
   }
@@ -64,19 +55,14 @@ export function monoSessionCompletionResult(
   };
 }
 
-export function monoSessionCompletionMessage(
-  options: CompletionOptions,
-): QueuedMessage {
+export function monoSessionCompletionMessage(options: CompletionOptions): QueuedMessage {
   return completionMessage(`mono-completion-${options.requestId}`, [
     monoSessionCompletionResult(options),
   ]);
 }
 
 /** One app turn containing the group's monitored outcomes. */
-function completionMessage(
-  id: string,
-  results: MonoSessionCompletionResult[],
-): QueuedMessage {
+function completionMessage(id: string, results: MonoSessionCompletionResult[]): QueuedMessage {
   const first = results[0];
   const multiple = results.length > 1;
   const status = results.some((result) => result.status === "failed")
@@ -196,10 +182,7 @@ export class MonoSessionCompletionBatches {
 
   /** The calling Mono already knows the outcome of its own lifecycle command. */
   dismissSession(monoId: string, sessionId: string) {
-    const groups = new Set([
-      ...this.batches.values(),
-      ...this.deliveries.values(),
-    ]);
+    const groups = new Set([...this.batches.values(), ...this.deliveries.values()]);
     for (const batch of groups) {
       if (batch.origin.monoId !== monoId) continue;
       for (const [requestId, result] of batch.results) {
@@ -219,9 +202,7 @@ export class MonoSessionCompletionBatches {
   private release(key: string, batch: CompletionBatch) {
     if (
       !batch.closed ||
-      [...batch.results.values()].some(
-        (result) => !result.accepted || !result.value,
-      )
+      [...batch.results.values()].some((result) => !result.accepted || !result.value)
     )
       return;
     // Removing before delivery prevents reentrant or repeated callbacks from replaying it.
@@ -229,20 +210,15 @@ export class MonoSessionCompletionBatches {
     this.batches.delete(key);
     const entries = [...batch.results.entries()];
     if (!entries.length) return;
-    const id =
-      entries.length === 1 ? `mono-completion-${entries[0][0]}` : batch.id;
+    const id = entries.length === 1 ? `mono-completion-${entries[0][0]}` : batch.id;
     const current = () => {
-      const results = [...batch.results.values()].map(
-        (result) => result.value!,
-      );
+      const results = [...batch.results.values()].map((result) => result.value!);
       return results.length ? completionMessage(id, results) : undefined;
     };
     this.deliveries.add(batch);
     const delivered = this.onReady(batch.origin.monoId, current()!, current);
     if (delivered) {
-      void delivered
-        .finally(() => this.deliveries.delete(batch))
-        .catch(console.error);
+      void delivered.finally(() => this.deliveries.delete(batch)).catch(console.error);
     } else {
       this.deliveries.delete(batch);
     }
@@ -266,14 +242,9 @@ function withoutSessionReport(
     const payload = JSON.parse(message.text.slice(separator + 2)) as {
       sessions?: MonoSessionCompletionResult[];
     };
-    if (
-      !Array.isArray(payload?.sessions) ||
-      !payload.sessions.every(isCompletionResult)
-    )
+    if (!Array.isArray(payload?.sessions) || !payload.sessions.every(isCompletionResult))
       return message;
-    const remaining = payload.sessions.filter(
-      (result) => result.sessionId !== sessionId,
-    );
+    const remaining = payload.sessions.filter((result) => result.sessionId !== sessionId);
     if (remaining.length === payload.sessions.length) return message;
     return remaining.length
       ? { ...message, ...completionMessage(message.id, remaining) }
@@ -283,9 +254,7 @@ function withoutSessionReport(
   }
 }
 
-function isCompletionResult(
-  value: unknown,
-): value is MonoSessionCompletionResult {
+function isCompletionResult(value: unknown): value is MonoSessionCompletionResult {
   if (!value || typeof value !== "object") return false;
   const result = value as MonoSessionCompletionResult;
   return (
@@ -300,10 +269,7 @@ function isCompletionResult(
   );
 }
 
-export function dismissQueuedMonoSessionCompletion(
-  mono: Session,
-  sessionId: string,
-): Session {
+export function dismissQueuedMonoSessionCompletion(mono: Session, sessionId: string): Session {
   let changed = false;
   const queuedMessages = mono.queuedMessages?.flatMap((message) => {
     const remaining = withoutSessionReport(message, sessionId);
@@ -314,10 +280,7 @@ export function dismissQueuedMonoSessionCompletion(
 }
 
 /** Receipt IDs deduplicate both waiting notifications and already delivered ones. */
-export function enqueueMonoSessionCompletion(
-  mono: Session,
-  message: QueuedMessage,
-): Session {
+export function enqueueMonoSessionCompletion(mono: Session, message: QueuedMessage): Session {
   if (
     mono.queuedMessages?.some((entry) => entry.id === message.id) ||
     mono.blocks.some((block) => block.appRequestId === message.id)

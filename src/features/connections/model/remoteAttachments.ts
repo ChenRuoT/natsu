@@ -15,16 +15,11 @@ export async function uploadRemoteAttachments(
   const uploaded: RemoteAttachment[] = [];
   for (const file of attachments) {
     if (file.size > MAX_BYTES)
-      throw new Error(
-        `${file.name} is too large to send to a remote machine (20 MB maximum)`,
-      );
+      throw new Error(`${file.name} is too large to send to a remote machine (20 MB maximum)`);
     const data =
       file.data ??
-      (file.path
-        ? await invoke<string>("read_file_base64", { path: file.path })
-        : undefined);
-    if (data === undefined)
-      throw new Error(`Cannot read ${file.name} for remote upload`);
+      (file.path ? await invoke<string>("read_file_base64", { path: file.path }) : undefined);
+    if (data === undefined) throw new Error(`Cannot read ${file.name} for remote upload`);
     let offset = 0;
     if (data.length === 0) {
       await remoteRequest(machineId, "attachments.upload", {
@@ -36,20 +31,15 @@ export async function uploadRemoteAttachments(
     }
     for (let index = 0; index < data.length; index += CHUNK_CHARS) {
       const chunk = data.slice(index, index + CHUNK_CHARS);
-      const reply = await remoteRequest<{ offset: number }>(
-        machineId,
-        "attachments.upload",
-        {
-          id: file.id,
-          offset,
-          size: file.size,
-          data: chunk,
-        },
-      );
+      const reply = await remoteRequest<{ offset: number }>(machineId, "attachments.upload", {
+        id: file.id,
+        offset,
+        size: file.size,
+        data: chunk,
+      });
       offset = reply.offset;
     }
-    if (offset !== file.size)
-      throw new Error(`Could not finish uploading ${file.name}`);
+    if (offset !== file.size) throw new Error(`Could not finish uploading ${file.name}`);
     uploaded.push({
       id: file.id,
       name: file.name,

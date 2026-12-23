@@ -8,11 +8,7 @@ vi.mock("../../inbox/model/githubTasks", async (original) => ({
   githubPrAction: vi.fn(),
 }));
 
-import {
-  githubPrAction,
-  type GithubWorkItem,
-  type InboxItem,
-} from "../../inbox/model/githubTasks";
+import { githubPrAction, type GithubWorkItem, type InboxItem } from "../../inbox/model/githubTasks";
 import { GithubPrActions } from "../../inbox/ui/InboxView";
 
 let container: HTMLDivElement;
@@ -54,9 +50,9 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  document.body
-    .querySelectorAll("[data-popover-side]")
-    .forEach((element) => element.remove());
+  document.body.querySelectorAll("[data-popover-side]").forEach((element) => {
+    element.remove();
+  });
   vi.unstubAllGlobals();
 });
 
@@ -88,14 +84,10 @@ describe("GitHub pull request actions", () => {
       ),
     );
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Merge options"]')!
-        .click(),
-    );
-    const squash = [
-      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'),
-    ].find((button) => button.textContent?.includes("Squash and merge"))!;
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Merge options"]')!.click());
+    const squash = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(
+      (button) => button.textContent?.includes("Squash and merge"),
+    )!;
     act(() => squash.click());
 
     const primary = [...container.querySelectorAll("button")].find(
@@ -116,12 +108,7 @@ describe("GitHub pull request actions", () => {
       await Promise.resolve();
     });
 
-    expect(githubPrAction).toHaveBeenCalledWith(
-      "/tmp/web",
-      "acme/web",
-      42,
-      "squash",
-    );
+    expect(githubPrAction).toHaveBeenCalledWith("/tmp/web", "acme/web", 42, "squash");
     expect(onChange).toHaveBeenCalledWith({
       ...item,
       ...merged,
@@ -158,9 +145,7 @@ describe("GitHub pull request actions", () => {
       await Promise.resolve();
     });
 
-    expect(dialog.textContent).toContain(
-      "You do not have permission to close this pull request",
-    );
+    expect(dialog.textContent).toContain("You do not have permission to close this pull request");
     expect(dialog.querySelector('[role="alert"]')).toBeTruthy();
   });
 });

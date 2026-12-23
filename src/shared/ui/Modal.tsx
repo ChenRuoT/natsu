@@ -66,8 +66,7 @@ export function ModalPanel({
       if (
         event.key !== "Escape" ||
         event.defaultPrevented ||
-        (event.target instanceof Element &&
-          event.target.closest("[data-dialog-popover]")) ||
+        (event.target instanceof Element && event.target.closest("[data-dialog-popover]")) ||
         // A popover open from its controls takes Escape first.
         document.querySelector("[data-dialog-popover]")
       )
@@ -105,9 +104,7 @@ export function ModalPanel({
                 : "flex shrink-0 items-start gap-2 px-4 pt-3"
             }
           >
-            <div
-              className={minimalHeader ? "sr-only" : "min-w-0 flex-1 pt-0.5"}
-            >
+            <div className={minimalHeader ? "sr-only" : "min-w-0 flex-1 pt-0.5"}>
               <h2
                 id={titleId}
                 className="text-md font-semibold leading-tight tracking-tight text-content"
@@ -135,10 +132,7 @@ export function ModalPanel({
               </button>
             )}
           </header>
-          <div
-            ref={lockOverscroll}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-none"
-          >
+          <div ref={lockOverscroll} className="min-h-0 flex-1 overflow-y-auto overscroll-none">
             <InDialog.Provider value>{children}</InDialog.Provider>
           </div>
         </div>
@@ -152,6 +146,7 @@ export function Modal(props: Props) {
   if (host) return createPortal(<ModalPanel {...props} />, host);
   return createPortal(
     <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
+      {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
       <div
         className="modal-backdrop dialog-scrim absolute inset-0 z-0 bg-black/40"
         onMouseDown={props.onClose}

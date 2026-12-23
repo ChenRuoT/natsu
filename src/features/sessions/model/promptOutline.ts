@@ -44,8 +44,7 @@ export function barWindow(
 ): { start: number; end: number } {
   if (count <= max) return { start: 0, end: count };
   const newest = count - max;
-  const start =
-    activeIndex == null ? newest : Math.max(0, Math.min(newest, activeIndex));
+  const start = activeIndex == null ? newest : Math.max(0, Math.min(newest, activeIndex));
   return { start, end: start + max };
 }
 

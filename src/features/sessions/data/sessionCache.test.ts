@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newSession } from "../model/session";
-import {
-  estimateSessionCacheBytes,
-  rememberLoadedSession,
-} from "./sessionCache";
+import { estimateSessionCacheBytes, rememberLoadedSession } from "./sessionCache";
 
 function chat(id: string): ReturnType<typeof newSession> {
   const session = newSession("cursor", "/tmp/project");
@@ -35,10 +32,7 @@ describe("rememberLoadedSession", () => {
     const b = chat("b");
     a.blocks = [{ id: "a1", role: "assistant", text: "a".repeat(200) }];
     b.blocks = [{ id: "b1", role: "assistant", text: "b".repeat(200) }];
-    const budget = Math.max(
-      estimateSessionCacheBytes(a),
-      estimateSessionCacheBytes(b),
-    );
+    const budget = Math.max(estimateSessionCacheBytes(a), estimateSessionCacheBytes(b));
 
     rememberLoadedSession(cache, a, 12, budget);
     rememberLoadedSession(cache, b, 12, budget);
@@ -48,9 +42,7 @@ describe("rememberLoadedSession", () => {
   it("does not retain one session larger than the whole budget", () => {
     const cache = new Map();
     const oversized = chat("large");
-    oversized.blocks = [
-      { id: "large-1", role: "assistant", text: "x".repeat(1_000) },
-    ];
+    oversized.blocks = [{ id: "large-1", role: "assistant", text: "x".repeat(1_000) }];
 
     rememberLoadedSession(cache, oversized, 12, 100);
     expect(cache.size).toBe(0);

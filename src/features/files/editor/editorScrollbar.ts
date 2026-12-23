@@ -1,8 +1,4 @@
-import {
-  forEachDiagnostic,
-  setDiagnosticsEffect,
-  type Diagnostic,
-} from "@codemirror/lint";
+import { forEachDiagnostic, setDiagnosticsEffect, type Diagnostic } from "@codemirror/lint";
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 
@@ -37,10 +33,7 @@ export function scrollbarMetrics(
     };
   }
 
-  const thumbHeight = Math.min(
-    track,
-    Math.max(MIN_THUMB_HEIGHT, track * (viewport / content)),
-  );
+  const thumbHeight = Math.min(track, Math.max(MIN_THUMB_HEIGHT, track * (viewport / content)));
   const maxThumbTop = Math.max(0, track - thumbHeight);
   const progress = Math.min(1, Math.max(0, scrollTop / maxScroll));
   return {
@@ -67,9 +60,7 @@ const SEVERITY_PRIORITY: Record<Diagnostic["severity"], number> = {
 };
 
 /** One marker per line, keeping the most important diagnostic on that line. */
-export function diagnosticOverviewTicks(
-  state: EditorState,
-): DiagnosticOverviewTick[] {
+export function diagnosticOverviewTicks(state: EditorState): DiagnosticOverviewTick[] {
   const ticks = new Map<number, DiagnosticOverviewTick>();
   const lineCount = Math.max(1, state.doc.lines);
   forEachDiagnostic(state, (diagnostic, from) => {
@@ -82,10 +73,7 @@ export function diagnosticOverviewTicks(
       message: diagnostic.message,
     };
     const current = ticks.get(line);
-    if (
-      !current ||
-      SEVERITY_PRIORITY[next.severity] > SEVERITY_PRIORITY[current.severity]
-    ) {
+    if (!current || SEVERITY_PRIORITY[next.severity] > SEVERITY_PRIORITY[current.severity]) {
       ticks.set(line, next);
     }
   });
@@ -121,9 +109,7 @@ class EditorScrollbar {
     });
 
     this.resizeObserver =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(this.scheduleDraw);
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(this.scheduleDraw);
     this.resizeObserver?.observe(this.view.scrollDOM);
     this.drawMarkers();
     this.drawCursor();
@@ -147,10 +133,7 @@ class EditorScrollbar {
     this.dom.removeEventListener("pointermove", this.onPointerMove);
     this.dom.removeEventListener("pointerup", this.onPointerUp);
     this.dom.removeEventListener("pointercancel", this.onPointerUp);
-    this.dom.removeEventListener(
-      "lostpointercapture",
-      this.onLostPointerCapture,
-    );
+    this.dom.removeEventListener("lostpointercapture", this.onLostPointerCapture);
     this.dom.remove();
   }
 
@@ -236,8 +219,7 @@ class EditorScrollbar {
       metrics.maxThumbTop,
       Math.max(0, clientY - rect.top - this.dragOffset),
     );
-    this.view.scrollDOM.scrollTop =
-      (thumbTop / metrics.maxThumbTop) * metrics.maxScroll;
+    this.view.scrollDOM.scrollTop = (thumbTop / metrics.maxThumbTop) * metrics.maxScroll;
   }
 
   private drawThumb() {
@@ -294,8 +276,7 @@ const scrollbarTheme = EditorView.theme({
     bottom: "0",
     width: `${RAIL_WIDTH}px`,
     boxSizing: "border-box",
-    borderLeft:
-      "1px solid color-mix(in srgb, var(--color-content) 7%, transparent)",
+    borderLeft: "1px solid color-mix(in srgb, var(--color-content) 7%, transparent)",
     background: "transparent",
     cursor: "default",
     touchAction: "none",
@@ -314,16 +295,14 @@ const scrollbarTheme = EditorView.theme({
     right: "3px",
     minHeight: `${MIN_THUMB_HEIGHT}px`,
     borderRadius: "2px",
-    backgroundColor:
-      "color-mix(in srgb, var(--color-content) 30%, transparent)",
+    backgroundColor: "color-mix(in srgb, var(--color-content) 30%, transparent)",
     opacity: "0.72",
     cursor: "default",
     willChange: "transform",
   },
   ".cm-editorScrollbar:hover .cm-editorScrollbarThumb, .cm-editorScrollbar[data-dragging] .cm-editorScrollbarThumb":
     {
-      backgroundColor:
-        "color-mix(in srgb, var(--color-content) 38%, transparent)",
+      backgroundColor: "color-mix(in srgb, var(--color-content) 38%, transparent)",
       opacity: "0.88",
     },
   ".cm-editorScrollbarTick": {
@@ -346,8 +325,7 @@ const scrollbarTheme = EditorView.theme({
     backgroundColor: "#60a5fa",
   },
   ".cm-editorScrollbar-hint": {
-    backgroundColor:
-      "color-mix(in srgb, var(--color-content) 48%, transparent)",
+    backgroundColor: "color-mix(in srgb, var(--color-content) 48%, transparent)",
   },
   ".cm-editorScrollbarCursor": {
     position: "absolute",
@@ -357,8 +335,7 @@ const scrollbarTheme = EditorView.theme({
     height: "2px",
     pointerEvents: "none",
     backgroundColor: "var(--color-accent)",
-    boxShadow:
-      "0 0 0 1px color-mix(in srgb, var(--color-background-base) 42%, transparent)",
+    boxShadow: "0 0 0 1px color-mix(in srgb, var(--color-background-base) 42%, transparent)",
   },
   "&:not(.cm-focused) .cm-editorScrollbarCursor": {
     opacity: "0.6",

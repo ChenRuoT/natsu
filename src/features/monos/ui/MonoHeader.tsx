@@ -1,8 +1,4 @@
-import {
-  monoProjectsPhraseIn,
-  type MonoLook,
-  type MonoState,
-} from "../model/mono";
+import { monoProjectsPhraseIn, type MonoLook, type MonoState } from "../model/mono";
 import { PixelMascot } from "../../projects/ui/PixelMascot";
 import { useT } from "../../../shared/i18n/i18n";
 import { MonoStatus } from "./MonoStatus";
@@ -19,11 +15,7 @@ type Props = {
  * like a messaging app's group header, so the thread reads as a chat with
  * someone rather than another session.
  */
-export function MonoHeader({
-  agent,
-  state = { status: "idle" },
-  greeting = false,
-}: Props) {
+export function MonoHeader({ agent, state = { status: "idle" }, greeting = false }: Props) {
   const t = useT();
   return (
     <header
@@ -38,9 +30,7 @@ export function MonoHeader({
         className={`relative z-10 shrink-0 ${greeting ? "size-14" : "size-8"}`}
       />
       <div className="mono-pill -mt-2 flex h-8 items-center rounded-full border px-3.5 backdrop-blur-md">
-        <h2 className="text-[13px] font-semibold leading-none text-content">
-          {agent.name}
-        </h2>
+        <h2 className="text-[13px] font-semibold leading-none text-content">{agent.name}</h2>
       </div>
       {greeting ? (
         <p className="mt-3 max-w-sm text-[13px] leading-relaxed text-content/50">

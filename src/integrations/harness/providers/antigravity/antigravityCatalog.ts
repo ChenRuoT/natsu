@@ -52,14 +52,7 @@ export async function discoverAntigravityModels(workingDirectory?: string) {
     () => acp.close(new Error("Antigravity probe exited")),
   );
   try {
-    await spawnChild(
-      probeId,
-      path,
-      args,
-      cwd,
-      undefined,
-      "antigravity",
-    );
+    await spawnChild(probeId, path, args, cwd, undefined, "antigravity");
     await acp.request(
       "initialize",
       {
@@ -76,11 +69,7 @@ export async function discoverAntigravityModels(workingDirectory?: string) {
       REQUEST_TIMEOUT_MS,
     );
     // Authentication stays in the provider's Terminal UI; never start OAuth here.
-    const created = await acp.request(
-      "session/new",
-      { cwd, mcpServers: [] },
-      REQUEST_TIMEOUT_MS,
-    );
+    const created = await acp.request("session/new", { cwd, mcpServers: [] }, REQUEST_TIMEOUT_MS);
     return modelsFromSessionNew(created);
   } finally {
     acp.close();

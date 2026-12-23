@@ -51,9 +51,7 @@ let root: Root;
 let container: HTMLDivElement;
 function button(label: string) {
   return [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) =>
-      button.textContent?.trim() === label ||
-      button.getAttribute("aria-label") === label,
+    (button) => button.textContent?.trim() === label || button.getAttribute("aria-label") === label,
   )!;
 }
 async function attach() {
@@ -71,9 +69,7 @@ beforeEach(async () => {
   native.submitFails = false;
   vi.mocked(invoke).mockImplementation(async (cmd) => {
     if (cmd === "inspect_paths")
-      return [
-        { path: "/tmp/image.png", name: "image.png", size: 4, isDir: false },
-      ];
+      return [{ path: "/tmp/image.png", name: "image.png", size: 4, isDir: false }];
     if (cmd === "read_file_base64") return "dGVzdA==";
     if (cmd === "quick_composer_submit" && native.submitFails)
       throw new Error("Could not start session");
@@ -82,9 +78,7 @@ beforeEach(async () => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () =>
-    root.render(createElement(QuickComposer, { onShown: () => {} })),
-  );
+  await act(async () => root.render(createElement(QuickComposer, { onShown: () => {} })));
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -95,28 +89,20 @@ afterEach(() => {
 
 it("uploads from the plus menu, preserves attachments on dismissal, and submits them", async () => {
   await attach();
-  expect(
-    container.querySelector('button[aria-label="Open image.png full screen"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('button[aria-label="Open image.png full screen"]')).not.toBeNull();
   act(() => button("Close composer").click());
   expect(invoke).toHaveBeenCalledWith("quick_composer_dismiss");
   await act(async () => native.shown());
-  expect(
-    container.querySelector('button[aria-label="Open image.png full screen"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('button[aria-label="Open image.png full screen"]')).not.toBeNull();
   expect(button("Start").disabled).toBe(false);
   await act(async () => button("Start").click());
   expect(invoke).toHaveBeenCalledWith("quick_composer_submit", {
     request: expect.objectContaining({
       prompt: "",
-      attachments: [
-        expect.objectContaining({ path: "/tmp/image.png", kind: "image" }),
-      ],
+      attachments: [expect.objectContaining({ path: "/tmp/image.png", kind: "image" })],
     }),
   });
-  expect(
-    container.querySelector('button[aria-label="Open image.png full screen"]'),
-  ).toBeNull();
+  expect(container.querySelector('button[aria-label="Open image.png full screen"]')).toBeNull();
 });
 
 it("retains attachments for retry if starting the session fails", async () => {
@@ -124,8 +110,6 @@ it("retains attachments for retry if starting the session fails", async () => {
   native.submitFails = true;
   await act(async () => button("Start").click());
   expect(container.textContent).toContain("Could not start session");
-  expect(
-    container.querySelector('button[aria-label="Open image.png full screen"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('button[aria-label="Open image.png full screen"]')).not.toBeNull();
   expect(button("Start").disabled).toBe(false);
 });

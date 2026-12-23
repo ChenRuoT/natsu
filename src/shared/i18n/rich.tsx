@@ -19,9 +19,7 @@ export function richText(
     const [whole, tag, chunk] = match;
     if (match.index > last) parts.push(message.slice(last, match.index));
     const render = tags[tag];
-    parts.push(
-      <Fragment key={index++}>{render ? render(chunk) : chunk}</Fragment>,
-    );
+    parts.push(<Fragment key={index++}>{render ? render(chunk) : chunk}</Fragment>);
     last = match.index + whole.length;
   }
   if (last < message.length) parts.push(message.slice(last));

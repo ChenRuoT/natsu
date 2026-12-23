@@ -9,10 +9,7 @@ import {
 } from "./sessionFilters";
 import type { SessionSummary } from "../data/sessionStore";
 
-function summary(
-  id: string,
-  overrides: Partial<SessionSummary> = {},
-): SessionSummary {
+function summary(id: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
   return {
     id,
     cwd: "/tmp/project",
@@ -30,13 +27,8 @@ function summary(
 
 describe("filterSessionsByHarness", () => {
   it("hides selected providers", () => {
-    const rows = [
-      summary("a1", { harness: "cursor" }),
-      summary("a2", { harness: "claude" }),
-    ];
-    expect(
-      filterSessionsByHarness(rows, ["cursor"]).map((row) => row.id),
-    ).toEqual(["a2"]);
+    const rows = [summary("a1", { harness: "cursor" }), summary("a2", { harness: "claude" })];
+    expect(filterSessionsByHarness(rows, ["cursor"]).map((row) => row.id)).toEqual(["a2"]);
   });
 });
 
@@ -48,9 +40,7 @@ describe("filterSessionsByTime", () => {
       summary("a1", { updatedAt: now - 60_000 }),
       summary("a2", { updatedAt: now - 8 * 24 * 60 * 60 * 1000 }),
     ];
-    expect(filterSessionsByTime(rows, "today", now).map((row) => row.id)).toEqual(
-      ["a1"],
-    );
+    expect(filterSessionsByTime(rows, "today", now).map((row) => row.id)).toEqual(["a1"]);
   });
 
   it("keeps sessions from the last 7 days", () => {
@@ -58,9 +48,7 @@ describe("filterSessionsByTime", () => {
       summary("a1", { updatedAt: now - 6 * 24 * 60 * 60 * 1000 }),
       summary("a2", { updatedAt: now - 10 * 24 * 60 * 60 * 1000 }),
     ];
-    expect(filterSessionsByTime(rows, "7d", now).map((row) => row.id)).toEqual([
-      "a1",
-    ]);
+    expect(filterSessionsByTime(rows, "7d", now).map((row) => row.id)).toEqual(["a1"]);
   });
 });
 
@@ -108,8 +96,6 @@ describe("hasActiveSessionFilters", () => {
 describe("timeFilterStart", () => {
   it("starts today at local midnight", () => {
     const now = new Date("2026-08-25T15:00:00").getTime();
-    expect(timeFilterStart("today", now)).toBe(
-      new Date("2026-08-25T00:00:00").getTime(),
-    );
+    expect(timeFilterStart("today", now)).toBe(new Date("2026-08-25T00:00:00").getTime());
   });
 });

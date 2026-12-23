@@ -1,15 +1,9 @@
-import {
-  newDefaultSession,
-  type RuntimeMode,
-} from "../../features/sessions/model/session";
+import { newDefaultSession, type RuntimeMode } from "../../features/sessions/model/session";
 import { worktreeFocus } from "../../features/source-control/model/worktreeFocus";
 import { sameProjectPath } from "../../features/projects/model/recents";
 
 /** Session defaults can supply permissions, but the visible project owns cwd. */
-export function newWorkspaceSession(
-  project: string,
-  runtimeMode?: RuntimeMode,
-) {
+export function newWorkspaceSession(project: string, runtimeMode?: RuntimeMode) {
   const focus = worktreeFocus(project);
   return {
     ...newDefaultSession(project, runtimeMode),

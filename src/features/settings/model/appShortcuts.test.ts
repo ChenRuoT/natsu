@@ -29,27 +29,19 @@ describe("resolveAppShortcut", () => {
   });
 
   it("toggles the mono with Mod+I", () => {
-    expect(resolveAppShortcut(key({ key: "i", metaKey: true }))).toBe(
-      "App: Toggle Mono",
-    );
-    expect(
-      resolveAppShortcut(key({ key: "I", metaKey: true, shiftKey: true })),
-    ).toBeNull();
+    expect(resolveAppShortcut(key({ key: "i", metaKey: true }))).toBe("App: Toggle Mono");
+    expect(resolveAppShortcut(key({ key: "I", metaKey: true, shiftKey: true }))).toBeNull();
   });
 
   it("resolves the default app chords", () => {
-    expect(resolveAppShortcut(key({ key: "k", metaKey: true }))).toBe(
-      "App: Search",
+    expect(resolveAppShortcut(key({ key: "k", metaKey: true }))).toBe("App: Search");
+    expect(resolveAppShortcut(key({ key: "P", metaKey: true, shiftKey: true }))).toBe(
+      "App: Command Palette",
     );
-    expect(
-      resolveAppShortcut(key({ key: "P", metaKey: true, shiftKey: true })),
-    ).toBe("App: Command Palette");
-    expect(resolveAppShortcut(key({ key: ",", ctrlKey: true }))).toBe(
-      "App: Settings",
+    expect(resolveAppShortcut(key({ key: ",", ctrlKey: true }))).toBe("App: Settings");
+    expect(resolveAppShortcut(key({ key: "b", metaKey: true, shiftKey: true }))).toBe(
+      "App: Toggle Session Sidebar",
     );
-    expect(
-      resolveAppShortcut(key({ key: "b", metaKey: true, shiftKey: true })),
-    ).toBe("App: Toggle Session Sidebar");
   });
 
   it("ignores a chord while an IME is composing", () => {
@@ -61,9 +53,7 @@ describe("resolveAppShortcut", () => {
       { key: "b", metaKey: true, shiftKey: true },
       { key: "f", metaKey: true, shiftKey: true },
     ]) {
-      expect(
-        resolveAppShortcut(key({ ...chord, isComposing: true })),
-      ).toBeNull();
+      expect(resolveAppShortcut(key({ ...chord, isComposing: true }))).toBeNull();
     }
   });
 
@@ -84,19 +74,15 @@ describe("resolveAppShortcut", () => {
 
   it("fires a rebound chord and drops the default it replaced", () => {
     saveKeybindingOverride("App: Search", { shortcut: "Command+Shift+KeyM" });
-    expect(
-      resolveAppShortcut(
-        key({ key: "M", code: "KeyM", metaKey: true, shiftKey: true }),
-      ),
-    ).toBe("App: Search");
+    expect(resolveAppShortcut(key({ key: "M", code: "KeyM", metaKey: true, shiftKey: true }))).toBe(
+      "App: Search",
+    );
     expect(resolveAppShortcut(key({ key: "k", metaKey: true }))).toBeNull();
   });
 
   it("requires a primary modifier and refuses Alt", () => {
     expect(resolveAppShortcut(key({ key: "k" }))).toBeNull();
-    expect(
-      resolveAppShortcut(key({ key: "k", metaKey: true, altKey: true })),
-    ).toBeNull();
+    expect(resolveAppShortcut(key({ key: "k", metaKey: true, altKey: true }))).toBeNull();
   });
 
   it("honours a disabled command", () => {

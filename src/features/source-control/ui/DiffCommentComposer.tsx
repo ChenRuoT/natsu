@@ -67,16 +67,13 @@ export function DiffCommentComposer({
           </button>
         </div>
         <textarea
+          // biome-ignore lint/a11y/noAutofocus: baseline: pre-existing violation before Biome adoption
           autoFocus
           rows={3}
           value={comment}
           onChange={(event) => setComment(event.target.value)}
           onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              (event.metaKey || event.ctrlKey) &&
-              comment.trim()
-            ) {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && comment.trim()) {
               event.preventDefault();
               addToChat();
             }

@@ -24,9 +24,7 @@ export function pruneSessionSelection(
   selected: ReadonlySet<string>,
   availableSessionIds: ReadonlySet<string>,
 ): Set<string> {
-  const next = new Set(
-    [...selected].filter((sessionId) => availableSessionIds.has(sessionId)),
-  );
+  const next = new Set([...selected].filter((sessionId) => availableSessionIds.has(sessionId)));
   if (next.size !== selected.size) return next;
   for (const sessionId of next) {
     if (!selected.has(sessionId)) return next;

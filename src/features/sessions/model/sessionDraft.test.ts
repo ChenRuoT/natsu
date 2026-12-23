@@ -20,9 +20,7 @@ describe("removeSessionDraft", () => {
   it("restores a draft-only session to a blank untitled state", () => {
     const session = newSession("codex", "/repo");
     session.title = "codex · Maybe later";
-    session.blocks = [
-      { id: "draft", role: "user", text: "Maybe later", draft: true },
-    ];
+    session.blocks = [{ id: "draft", role: "user", text: "Maybe later", draft: true }];
 
     expect(removeSessionDraft(session, "draft")).toMatchObject({
       title: "codex",
@@ -33,13 +31,9 @@ describe("removeSessionDraft", () => {
   it("keeps a custom title when removing the only draft", () => {
     const session = newSession("codex", "/repo");
     session.title = "codex · Keep this name";
-    session.blocks = [
-      { id: "draft", role: "user", text: "Maybe later", draft: true },
-    ];
+    session.blocks = [{ id: "draft", role: "user", text: "Maybe later", draft: true }];
 
-    expect(removeSessionDraft(session, "draft")?.title).toBe(
-      "codex · Keep this name",
-    );
+    expect(removeSessionDraft(session, "draft")?.title).toBe("codex · Keep this name");
   });
 
   it("ignores sent messages and unknown blocks", () => {

@@ -45,16 +45,12 @@ it("prioritizes usable servers while retaining authentication and other provider
     ["other", "unavailable"],
   ]);
   expect(
-    mcpPickerServers(servers, "claude", new Map(), "cursor").map(
-      (server) => server.name,
-    ),
+    mcpPickerServers(servers, "claude", new Map(), "cursor").map((server) => server.name),
   ).toEqual(["other"]);
 });
 
 it("adds only selected server names to outgoing context", () => {
-  expect(mcpContextText([servers[2]], "Find the docs")).toContain(
-    '"docs" (claude)',
-  );
+  expect(mcpContextText([servers[2]], "Find the docs")).toContain('"docs" (claude)');
   expect(mcpContextText([], "Find the docs")).toBe("Find the docs");
 });
 
@@ -77,9 +73,7 @@ it("keeps MCP references inline and only uses tags still in the draft", () => {
   expect(docs.token).toBe("@mcp/docs");
   expect(anotherDocs.token).toBe("@mcp/cursor/docs");
   const text = `Ask ${docs.token} about this, then ${anotherDocs.token}.`;
-  expect(
-    mcpTagParts(text, [docs, anotherDocs]).filter((part) => part.tag),
-  ).toHaveLength(2);
+  expect(mcpTagParts(text, [docs, anotherDocs]).filter((part) => part.tag)).toHaveLength(2);
   expect(taggedMcpServers(text, [docs, anotherDocs])).toHaveLength(2);
   expect(taggedMcpServers(`Ask ${docs.token}2 about this`, [docs])).toEqual([]);
   expect(taggedMcpServers("Ask about this", [docs])).toEqual([]);

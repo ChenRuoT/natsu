@@ -89,9 +89,7 @@ describe("hydrangea light field", () => {
       garden.touch(column + 0.3, row + 0.6);
       garden.advance(1 / 24);
     }
-    const ring = [0, 1, 2, 3, 6].map(
-      (step) => cell(garden.pixels, column + step, row).alpha,
-    );
+    const ring = [0, 1, 2, 3, 6].map((step) => cell(garden.pixels, column + step, row).alpha);
     expect(ring[0]).toBeGreaterThan(235);
     expect(ring[1]).toBeLessThan(ring[0]);
     expect(ring[2]).toBeLessThan(ring[1]);

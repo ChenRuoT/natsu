@@ -78,9 +78,7 @@ describe("transcript turn cache", () => {
     expect(cache.group(blocks)).toEqual(groupTurns(blocks));
     expect(cache.group(blocks, true)).toEqual(groupTurns(blocks, true));
     expect(cache.group(blocks)).toEqual(groupTurns(blocks));
-    expect(cache.group(blocks.slice(0, 2))).toEqual(
-      groupTurns(blocks.slice(0, 2)),
-    );
+    expect(cache.group(blocks.slice(0, 2))).toEqual(groupTurns(blocks.slice(0, 2)));
   });
 
   it("reuses groups for local renders and equivalent immutable arrays", () => {
@@ -105,9 +103,7 @@ describe("transcript turn cache", () => {
     expect(monoTurns[0]).toEqual(blocks);
     const items = cache.turnItems(monoTurns[0], true, { inlineWork: true });
     expect(cache.group(blocks.slice(), false, true)).toBe(monoTurns);
-    expect(cache.turnItems(monoTurns[0], true, { inlineWork: true })).toBe(
-      items,
-    );
+    expect(cache.turnItems(monoTurns[0], true, { inlineWork: true })).toBe(items);
     expect(cache.group(blocks)).toHaveLength(2);
   });
 
@@ -208,9 +204,7 @@ describe("transcript turn cache", () => {
       const prose = cache
         .turnItems(turns[0], settled, { inlineWork: true })
         .flatMap((item) =>
-          item.type === "block" && item.block.role === "assistant"
-            ? [item.block.id]
-            : [],
+          item.type === "block" && item.block.role === "assistant" ? [item.block.id] : [],
         );
       expect(prose).toContain("welcome");
       if (settled) expect(prose).toEqual(["welcome", "cancelled"]);
@@ -224,9 +218,7 @@ it("regroups when a changed Mono boundary joins the preceding turn", () => {
   cache.group(blocks, false, true);
   const changed = blocks.slice();
   changed[changed.length - 2] = { ...changed[changed.length - 2], sentAt: 10 };
-  expect(cache.group(changed, false, true)).toEqual(
-    groupMonoChatTurns(changed),
-  );
+  expect(cache.group(changed, false, true)).toEqual(groupMonoChatTurns(changed));
 });
 
 it.each([false, true])(

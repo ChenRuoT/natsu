@@ -2,13 +2,7 @@ import { nativeModelId } from "../../../../features/sessions/model/models";
 import { AcpSubagents } from "../../core/acpSubagents";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpClient, type AcpHandlers } from "../../core/acp";
-import {
-  killChild,
-  resolveFxBinary,
-  spawnChild,
-  unwatchChild,
-  watchChild,
-} from "../../core/child";
+import { killChild, resolveFxBinary, spawnChild, unwatchChild, watchChild } from "../../core/child";
 import {
   autoPermissionOption,
   eventsFromAcpUpdate,
@@ -117,11 +111,7 @@ export async function sendFxTurn(input: SendTurnInput): Promise<void> {
       try {
         await applyModelSelection(live, input);
         if (live.cancelled) return;
-        await applyRuntimeMode(
-          live,
-          input.runtimeMode,
-          input.intent === "plan",
-        );
+        await applyRuntimeMode(live, input.runtimeMode, input.intent === "plan");
         if (live.cancelled) return;
         await prompt(live, input);
       } catch (error) {
@@ -161,9 +151,7 @@ export async function cancelFxTurn(sessionId: string): Promise<void> {
   }
   live.cancelled = true;
   live.muteUpdates = true;
-  await live.acp
-    .notify("session/cancel", { sessionId: live.acpSessionId })
-    .catch(() => undefined);
+  await live.acp.notify("session/cancel", { sessionId: live.acpSessionId }).catch(() => undefined);
   live.acp.rejectPending(new Error("cancelled"));
 }
 
@@ -182,11 +170,7 @@ export async function forgetFxSession(sessionId: string): Promise<void> {
   await stopFxSession(sessionId);
 }
 
-export function bindFxSession(
-  threadId: string,
-  acpSessionId: string,
-  cwd: string,
-): void {
+export function bindFxSession(threadId: string, acpSessionId: string, cwd: string): void {
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
   resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
@@ -261,14 +245,7 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
     },
   );
 
-  await spawnChild(
-    input.sessionId,
-    path,
-    fxSpawnArgs(input.model),
-    input.cwd,
-    undefined,
-    "fx",
-  );
+  await spawnChild(input.sessionId, path, fxSpawnArgs(input.model), input.cwd, undefined, "fx");
 
   try {
     try {
@@ -366,14 +343,10 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
   }
 }
 
-async function applyModelSelection(
-  live: Live,
-  input: SendTurnInput,
-): Promise<void> {
+async function applyModelSelection(live: Live, input: SendTurnInput): Promise<void> {
   const base = nativeModelId(input.model);
   const settings = input.modelSettings ?? {};
-  const modelConfigId =
-    live.modelConfigId === "provider" ? "model" : live.modelConfigId;
+  const modelConfigId = live.modelConfigId === "provider" ? "model" : live.modelConfigId;
 
   await setConfigOption(live, modelConfigId, base).catch((error: unknown) => {
     ignoreUnsupportedControl("set_config_option", error);
@@ -486,12 +459,7 @@ function handleNotification(live: Live, method: string, params: unknown) {
   }
 }
 
-async function handleRequest(
-  live: Live,
-  id: number,
-  method: string,
-  params: unknown,
-) {
+async function handleRequest(live: Live, id: number, method: string, params: unknown) {
   if (method === "session/request_permission") {
     await handlePermission(live, id, params);
     return;

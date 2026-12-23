@@ -1,13 +1,7 @@
 import { TurnNotReadyError } from "../../core/types";
 import { approvalRequest } from "../../core/approvalRequest";
-import {
-  modelContextWindow,
-  nativeModelId,
-} from "../../../../features/sessions/model/models";
-import type {
-  RuntimeMode,
-  TurnMetrics,
-} from "../../../../features/sessions/model/session";
+import { modelContextWindow, nativeModelId } from "../../../../features/sessions/model/models";
+import type { RuntimeMode, TurnMetrics } from "../../../../features/sessions/model/session";
 import { taskListFromToolInput } from "../../../../features/sessions/model/taskList";
 import {
   closeHarnessSse,
@@ -19,11 +13,7 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
-import {
-  OpenCodeClient,
-  OpenCodeHttpError,
-  type OpenCodeMessage,
-} from "./opencodeClient";
+import { OpenCodeClient, OpenCodeHttpError, type OpenCodeMessage } from "./opencodeClient";
 import {
   appendOpenCodeAssistantTextDelta,
   asRecord,
@@ -53,15 +43,8 @@ import {
   type OpenCodePart,
 } from "./opencodeProtocol";
 import { resolveOpenCodeV2Service } from "./opencodeService";
-import {
-  OpenCodeV2InboxTracker,
-  type OpenCodeV2InboxOutcome,
-} from "./opencodeV2Events";
-import {
-  composeToolTitle,
-  extractShellCommand,
-  extractSkillName,
-} from "../../core/preview";
+import { OpenCodeV2InboxTracker, type OpenCodeV2InboxOutcome } from "./opencodeV2Events";
+import { composeToolTitle, extractShellCommand, extractSkillName } from "../../core/preview";
 import { streamTextDelta } from "../../core/streamText";
 import type {
   ApprovalDecision,
@@ -146,13 +129,10 @@ const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const cancelledThreads = new Set<string>();
 
-let resolveOpenCodeBinaryImpl: () => Promise<{ path: string }> =
-  resolveOpenCodeBinary;
+let resolveOpenCodeBinaryImpl: () => Promise<{ path: string }> = resolveOpenCodeBinary;
 
 /** Test seam. */
-export function setOpenCodeBinaryResolver(
-  fn: () => Promise<{ path: string }>,
-): void {
+export function setOpenCodeBinaryResolver(fn: () => Promise<{ path: string }>): void {
   resolveOpenCodeBinaryImpl = fn;
 }
 
@@ -184,9 +164,7 @@ export async function sendOpenCodeTurn(input: SendTurnInput): Promise<void> {
   await live.turns;
 }
 
-export async function compactOpenCodeContext(
-  input: CompactContextInput,
-): Promise<void> {
+export async function compactOpenCodeContext(input: CompactContextInput): Promise<void> {
   let live: Live;
   try {
     live = await ensureLive(input);
@@ -252,16 +230,12 @@ async function latestOpenCodeUserMessageId(live: Live): Promise<string> {
     return [
       {
         id,
-        created:
-          typeof created === "number" && Number.isFinite(created)
-            ? created
-            : undefined,
+        created: typeof created === "number" && Number.isFinite(created) ? created : undefined,
       },
     ];
   });
   const timestamped = candidates.filter(
-    (candidate): candidate is { id: string; created: number } =>
-      candidate.created !== undefined,
+    (candidate): candidate is { id: string; created: number } => candidate.created !== undefined,
   );
   const latest =
     candidates.length > 0 && timestamped.length === candidates.length
@@ -331,14 +305,10 @@ export async function cancelOpenCodeTurn(sessionId: string): Promise<void> {
   live.muteUpdates = true;
   for (const [, pending] of live.approvals) pending.resolve("deny");
   live.approvals.clear();
-  for (const [, pending] of live.questions)
-    pending.resolve({ kind: "skipped" });
+  for (const [, pending] of live.questions) pending.resolve({ kind: "skipped" });
   live.questions.clear();
   await live.client.abortSession(live.openCodeSessionId);
-  finishActiveTurn(live, [
-    { type: "message.completed" },
-    { type: "reasoning.completed" },
-  ]);
+  finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
 }
 
 export async function stopOpenCodeSession(sessionId: string): Promise<void> {
@@ -349,8 +319,7 @@ export async function stopOpenCodeSession(sessionId: string): Promise<void> {
     live.muteUpdates = true;
     for (const [, pending] of live.approvals) pending.resolve("deny");
     live.approvals.clear();
-    for (const [, pending] of live.questions)
-      pending.resolve({ kind: "skipped" });
+    for (const [, pending] of live.questions) pending.resolve({ kind: "skipped" });
     live.questions.clear();
     live.activeTurn = false;
     live.turnDone?.();
@@ -409,10 +378,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   const generation = await assertOpenCodeVersion(path, input.cwd);
 
   const liveRef: { current: Live | null } = { current: null };
-  const service =
-    generation === "v2"
-      ? await resolveOpenCodeV2Service(path, input.cwd)
-      : undefined;
+  const service = generation === "v2" ? await resolveOpenCodeV2Service(path, input.cwd) : undefined;
   let serverUrl = service?.url ?? "";
   let serverExited: number | null | undefined;
 
@@ -463,21 +429,15 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
             () => serverExited,
             SERVER_TIMEOUT_MS,
           );
-    const client = new OpenCodeClient(
-      url,
-      input.cwd,
-      generation,
-      service?.password,
-    );
+    const client = new OpenCodeClient(url, input.cwd, generation, service?.password);
     const openCodeSession = await resolveSession(client, {
       resume: canResume ? resume : undefined,
       runtimeMode: input.runtimeMode,
       cwd: input.cwd,
     });
     if (canResume) {
-      await repairUnsupportedFileTurn(client, openCodeSession.id).catch(
-        (error: unknown) =>
-          console.debug("[natsu] opencode attachment recovery", error),
+      await repairUnsupportedFileTurn(client, openCodeSession.id).catch((error: unknown) =>
+        console.debug("[natsu] opencode attachment recovery", error),
       );
     }
 
@@ -535,8 +495,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       },
       (error) => {
         if (live.muteUpdates || live.cancelled) return;
-        const message =
-          error?.trim() || "OpenCode event stream ended unexpectedly.";
+        const message = error?.trim() || "OpenCode event stream ended unexpectedly.";
         // prompt_async has no response body to await; the SSE stream is its
         // only completion channel. Reusing a Live after this point accepts the
         // next prompt but can never observe it, which looks like a dead thread.
@@ -547,8 +506,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         live.muteUpdates = true;
         for (const pending of live.approvals.values()) pending.resolve("deny");
         live.approvals.clear();
-        for (const pending of live.questions.values())
-          pending.resolve({ kind: "skipped" });
+        for (const pending of live.questions.values()) pending.resolve({ kind: "skipped" });
         live.questions.clear();
         unwatchChild(input.sessionId);
         void killChild(input.sessionId)
@@ -588,22 +546,14 @@ async function resolveSession(
     try {
       const adopted = await client.getSession(input.resume.sessionId);
       if (!adopted.directory || sameDirectory(adopted.directory, input.cwd)) {
-        await client
-          .updateSession(adopted.id, { permission })
-          .catch(() => undefined);
+        await client.updateSession(adopted.id, { permission }).catch(() => undefined);
         return adopted;
       }
       const forked = await client.forkSession(adopted.id, input.cwd);
-      await client
-        .updateSession(forked.id, { permission })
-        .catch(() => undefined);
+      await client.updateSession(forked.id, { permission }).catch(() => undefined);
       return forked;
     } catch (error) {
-      if (
-        !isOpenCodeNotFound(error) &&
-        !isHttpNotFound(error) &&
-        !isEmptySessionFork(error)
-      )
+      if (!isOpenCodeNotFound(error) && !isHttpNotFound(error) && !isEmptySessionFork(error))
         throw error;
     }
   }
@@ -692,10 +642,7 @@ async function runCompaction(
     COMPACTION_TIMEOUT_MS,
   );
   try {
-    const inboxID = await live.client.summarizeSession(
-      live.openCodeSessionId,
-      model,
-    );
+    const inboxID = await live.client.summarizeSession(live.openCodeSessionId, model);
     admitAwaitedInbox(live, inboxID);
     await finished;
   } finally {
@@ -714,10 +661,7 @@ function admitAwaitedInbox(live: Live, inboxID: string | undefined): void {
   // Fast runs can finish before the admission response. Prefer the tracked
   // result; an early uncorrelated event might belong to a previously stopped
   // run, so only use it when inbox correlation is unavailable.
-  finishAwaitedInbox(
-    live,
-    !inboxID || !live.inbox.reportsDelivery ? awaited.early : undefined,
-  );
+  finishAwaitedInbox(live, !inboxID || !live.inbox.reportsDelivery ? awaited.early : undefined);
 }
 
 /**
@@ -725,21 +669,14 @@ function admitAwaitedInbox(live: Live, inboxID: string | undefined): void {
  * when the event belongs to that gate, settling the waiter only when the
  * event finished the item it waits for; earlier runs' late events are dropped.
  */
-function gateAwaitedInbox(
-  live: Live,
-  type: string,
-  properties: Record<string, unknown>,
-): boolean {
+function gateAwaitedInbox(live: Live, type: string, properties: Record<string, unknown>): boolean {
   const awaited = live.awaitedInbox;
   if (!awaited) return false;
   const terminal =
     type === "session.idle" ||
     stringField(properties, "execution") !== undefined ||
-    (type === "session.status" &&
-      stringField(asRecord(properties.status), "type") === "idle");
-  const compactionEnd =
-    type === "session.compaction.ended" ||
-    type === "session.compaction.failed";
+    (type === "session.status" && stringField(asRecord(properties.status), "type") === "idle");
+  const compactionEnd = type === "session.compaction.ended" || type === "session.compaction.failed";
   if (!terminal && !compactionEnd) return false;
   if (!awaited.id) {
     if (awaited.uncorrelated) {
@@ -768,22 +705,16 @@ function inboxFallbackOutcome(
     return awaited.kind === "compaction" ? { kind: "succeeded" } : undefined;
   }
   if (type === "session.compaction.failed") {
-    return awaited.kind === "compaction"
-      ? { kind: "failed", error: properties.error }
-      : undefined;
+    return awaited.kind === "compaction" ? { kind: "failed", error: properties.error } : undefined;
   }
   const execution = stringField(properties, "execution");
   if (execution === "failed") return { kind: "failed", error: properties.error };
   return { kind: execution === "interrupted" ? "interrupted" : "succeeded" };
 }
 
-function finishAwaitedInbox(
-  live: Live,
-  fallback?: OpenCodeV2InboxOutcome,
-): void {
+function finishAwaitedInbox(live: Live, fallback?: OpenCodeV2InboxOutcome): void {
   const awaited = live.awaitedInbox;
-  const outcome =
-    (awaited?.id && live.inbox.outcome(awaited.id)) || fallback;
+  const outcome = (awaited?.id && live.inbox.outcome(awaited.id)) || fallback;
   if (!awaited || !outcome) return;
   live.awaitedInbox = null;
   if (awaited.kind === "compaction") {
@@ -810,16 +741,10 @@ function finishAwaitedInbox(
     finishActiveTurn(live);
     return;
   }
-  finishActiveTurn(live, [
-    { type: "message.completed" },
-    { type: "reasoning.completed" },
-  ]);
+  finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
 }
 
-async function handleEvent(
-  live: Live,
-  event: Record<string, unknown>,
-): Promise<void> {
+async function handleEvent(live: Live, event: Record<string, unknown>): Promise<void> {
   const type = typeof event.type === "string" ? event.type : "";
   const properties = asRecord(event.properties) ?? {};
   // Session lifecycle events establish ancestry, including nested subagents.
@@ -882,12 +807,8 @@ async function handleEvent(
       if (!partID || !delta) break;
       const existing = live.partById.get(partID);
       if (!existing || roleForPart(live, existing) !== "assistant") break;
-      const previous =
-        live.emittedTextByPartId.get(partID) ?? existing.text ?? "";
-      const { nextText, deltaToEmit } = appendOpenCodeAssistantTextDelta(
-        previous,
-        delta,
-      );
+      const previous = live.emittedTextByPartId.get(partID) ?? existing.text ?? "";
+      const { nextText, deltaToEmit } = appendOpenCodeAssistantTextDelta(previous, delta);
       live.emittedTextByPartId.set(partID, nextText);
       if (existing.type === "text" || existing.type === "reasoning") {
         live.partById.set(partID, { ...existing, text: nextText });
@@ -907,16 +828,12 @@ async function handleEvent(
       break;
     }
     case "permission.asked": {
-      const id =
-        stringField(properties, "id") ?? stringField(properties, "requestID");
+      const id = stringField(properties, "id") ?? stringField(properties, "requestID");
       if (!id) break;
-      if ([...live.approvals.values()].some((pending) => pending.id === id))
-        break;
+      if ([...live.approvals.values()].some((pending) => pending.id === id)) break;
       const permission = stringField(properties, "permission") ?? "tool";
       const patterns = Array.isArray(properties.patterns)
-        ? properties.patterns.filter(
-            (item): item is string => typeof item === "string",
-          )
+        ? properties.patterns.filter((item): item is string => typeof item === "string")
         : [];
       const metadata = asRecord(properties.metadata) ?? {};
       const callId =
@@ -933,9 +850,7 @@ async function handleEvent(
           tool: permission,
           state: {
             ...metadata,
-            input:
-              metadata.input ??
-              (patterns[0] ? { path: patterns[0] } : undefined),
+            input: metadata.input ?? (patterns[0] ? { path: patterns[0] } : undefined),
           },
         }) ??
         (patterns[0]
@@ -959,12 +874,8 @@ async function handleEvent(
           previewKind: preview?.kind,
         }) || permissionTitle(permission, patterns);
       if (live.planning) {
-        const decision =
-          kind === "read" || kind === "search" ? "allow" : "deny";
-        await live.client.replyPermission(
-          id,
-          toOpenCodePermissionReply(decision),
-        );
+        const decision = kind === "read" || kind === "search" ? "allow" : "deny";
+        await live.client.replyPermission(id, toOpenCodePermissionReply(decision));
         break;
       }
       if (live.runtimeMode === "full-access") {
@@ -1000,11 +911,9 @@ async function handleEvent(
       break;
     }
     case "question.asked": {
-      const id =
-        stringField(properties, "id") ?? stringField(properties, "requestID");
+      const id = stringField(properties, "id") ?? stringField(properties, "requestID");
       if (!id) break;
-      if ([...live.questions.values()].some((pending) => pending.id === id))
-        break;
+      if ([...live.questions.values()].some((pending) => pending.id === id)) break;
       const questions = questionsFromUnknown(properties);
       const uiId = live.nextApprovalUiId++;
       const pending = waitQuestion(live, uiId, id, questions);
@@ -1021,20 +930,14 @@ async function handleEvent(
         break;
       }
       if (statusType === "idle" && live.activeTurn) {
-        finishActiveTurn(live, [
-          { type: "message.completed" },
-          { type: "reasoning.completed" },
-        ]);
+        finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
       }
       break;
     }
     case "session.idle": {
       // v1 also emits this deprecated event; its turns end on session.status.
       if (live.client.generation === "v2" && live.activeTurn) {
-        finishActiveTurn(live, [
-          { type: "message.completed" },
-          { type: "reasoning.completed" },
-        ]);
+        finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
       }
       break;
     }
@@ -1053,10 +956,7 @@ async function handleEvent(
   }
 }
 
-async function isDescendantSession(
-  live: Live,
-  sessionId: string,
-): Promise<boolean> {
+async function isDescendantSession(live: Live, sessionId: string): Promise<boolean> {
   const visited = new Set<string>();
   let current: string | undefined = sessionId;
   while (current && !visited.has(current)) {
@@ -1095,19 +995,15 @@ function emitContext(live: Live, info: Record<string, unknown> | null): void {
   if (metrics && !messageId) {
     live.onEvent({ type: "turn.metrics", ...metrics });
   }
-  const aggregate = [
-    ...live.turnMetricsByMessageId.values(),
-  ].reduce<TurnMetrics>(
+  const aggregate = [...live.turnMetricsByMessageId.values()].reduce<TurnMetrics>(
     (total, current) => ({
       ...(current.costUsd != null || total.costUsd != null
         ? { costUsd: (total.costUsd ?? 0) + (current.costUsd ?? 0) }
         : {}),
       inputTokens: (total.inputTokens ?? 0) + (current.inputTokens ?? 0),
       outputTokens: (total.outputTokens ?? 0) + (current.outputTokens ?? 0),
-      cacheReadTokens:
-        (total.cacheReadTokens ?? 0) + (current.cacheReadTokens ?? 0),
-      cacheWriteTokens:
-        (total.cacheWriteTokens ?? 0) + (current.cacheWriteTokens ?? 0),
+      cacheReadTokens: (total.cacheReadTokens ?? 0) + (current.cacheReadTokens ?? 0),
+      cacheWriteTokens: (total.cacheWriteTokens ?? 0) + (current.cacheWriteTokens ?? 0),
     }),
     {},
   );
@@ -1120,18 +1016,14 @@ function emitContext(live: Live, info: Record<string, unknown> | null): void {
   );
   if (hasAggregate) {
     aggregate.cacheHitPercent =
-      aggregateInput > 0
-        ? ((aggregate.cacheReadTokens ?? 0) / aggregateInput) * 100
-        : undefined;
+      aggregateInput > 0 ? ((aggregate.cacheReadTokens ?? 0) / aggregateInput) * 100 : undefined;
     live.onEvent({ type: "turn.metrics", ...aggregate });
   }
   if (used === undefined) return;
   const providerID = stringField(info, "providerID");
   const modelID = stringField(info, "modelID");
   const window =
-    providerID && modelID
-      ? modelContextWindow(`opencode:${providerID}/${modelID}`)
-      : undefined;
+    providerID && modelID ? modelContextWindow(`opencode:${providerID}/${modelID}`) : undefined;
   live.onEvent({ type: "context", used, ...(window ? { window } : {}) });
 }
 
@@ -1139,10 +1031,7 @@ function emitAssistantText(live: Live, part: OpenCodePart): void {
   const text = part.text;
   if (text === undefined) return;
   const previous = live.emittedTextByPartId.get(part.id);
-  const { latestText, deltaToEmit } = mergeOpenCodeAssistantText(
-    previous,
-    text,
-  );
+  const { latestText, deltaToEmit } = mergeOpenCodeAssistantText(previous, text);
   live.emittedTextByPartId.set(part.id, latestText);
   const mapped = textDeltaEvent(part, deltaToEmit);
   if (mapped) live.onEvent(mapped);
@@ -1187,19 +1076,10 @@ function emitTool(live: Live, part: OpenCodePart): void {
     callId,
     title,
     kind,
-    status:
-      status === "error"
-        ? "failed"
-        : status === "completed"
-          ? "completed"
-          : status,
+    status: status === "error" ? "failed" : status === "completed" ? "completed" : status,
     detail:
       detail ??
-      (status === "error"
-        ? kind === "agent"
-          ? "Subagent failed."
-          : "Tool failed."
-        : undefined),
+      (status === "error" ? (kind === "agent" ? "Subagent failed." : "Tool failed.") : undefined),
     preview,
   });
   // Bind after creating the parent block: replayed steps need an owner.
@@ -1213,22 +1093,14 @@ const MAX_PENDING_SUBAGENT = 64;
  * Task metadata names the child session. Arrival order is not an identity:
  * concurrent tasks can create their sessions in any order.
  */
-function trackSubagentRow(
-  live: Live,
-  callId: string,
-  part: OpenCodePart,
-): void {
+function trackSubagentRow(live: Live, callId: string, part: OpenCodePart): void {
   const named = openCodeChildSessionId(part);
   if (named && named !== live.openCodeSessionId) {
     bindSubagentSession(live, named, callId);
   }
 }
 
-function bindSubagentSession(
-  live: Live,
-  sessionId: string,
-  callId: string,
-): void {
+function bindSubagentSession(live: Live, sessionId: string, callId: string): void {
   if (live.subagentSessions.get(sessionId) === callId) return;
   live.subagentSessions.set(sessionId, callId);
   const model = live.subagentModels.get(sessionId);
@@ -1241,8 +1113,7 @@ function bindSubagentSession(
     });
   const backlog = live.pendingSubagent.get(sessionId);
   live.pendingSubagent.delete(sessionId);
-  for (const part of backlog ?? [])
-    emitSubagentStep(live, callId, sessionId, part);
+  for (const part of backlog ?? []) emitSubagentStep(live, callId, sessionId, part);
 }
 
 function handleSubagentEvent(
@@ -1255,11 +1126,7 @@ function handleSubagentEvent(
   let ancestor: string | undefined = sessionId;
   const visited = new Set<string>();
   while (ancestor && !visited.has(ancestor)) {
-    if (
-      ancestor === live.openCodeSessionId ||
-      live.subagentSessions.has(ancestor)
-    )
-      break;
+    if (ancestor === live.openCodeSessionId || live.subagentSessions.has(ancestor)) break;
     visited.add(ancestor);
     ancestor = live.sessionParentById.get(ancestor);
   }
@@ -1288,10 +1155,7 @@ function handleSubagentEvent(
         });
     }
     if (id && (role === "user" || role === "assistant")) {
-      live.messageRoleById.set(
-        id,
-        agent && KNOWN_HIDDEN_AGENTS.has(agent) ? "hidden" : role,
-      );
+      live.messageRoleById.set(id, agent && KNOWN_HIDDEN_AGENTS.has(agent) ? "hidden" : role);
       // Message metadata may follow the first part on a resumed stream.
       for (const part of live.partById.values()) {
         if (part.messageID === id) mirrorSubagentPart(live, sessionId, part);
@@ -1299,17 +1163,12 @@ function handleSubagentEvent(
     }
     return;
   }
-  let part =
-    type === "message.part.updated" ? parsePart(properties.part) : null;
+  let part = type === "message.part.updated" ? parsePart(properties.part) : null;
   if (type === "message.part.delta") {
     const id = stringField(properties, "partID");
     const existing = id ? live.partById.get(id) : undefined;
     const delta = streamTextDelta(properties.delta);
-    if (
-      existing &&
-      delta &&
-      (existing.type === "text" || existing.type === "reasoning")
-    ) {
+    if (existing && delta && (existing.type === "text" || existing.type === "reasoning")) {
       part = { ...existing, text: (existing.text ?? "") + delta };
     }
   }
@@ -1323,18 +1182,13 @@ function handleSubagentEvent(
  * is tied to a row the part is kept, because a task's opening moves arrive
  * before OpenCode reports the session it created for them.
  */
-function mirrorSubagentPart(
-  live: Live,
-  sessionId: string,
-  part: OpenCodePart,
-): void {
+function mirrorSubagentPart(live: Live, sessionId: string, part: OpenCodePart): void {
   const callId = live.subagentSessions.get(sessionId);
   if (callId) {
     emitSubagentStep(live, callId, sessionId, part);
     return;
   }
-  if (part.type !== "tool" && part.type !== "text" && part.type !== "reasoning")
-    return;
+  if (part.type !== "tool" && part.type !== "text" && part.type !== "reasoning") return;
   const backlog = live.pendingSubagent.get(sessionId) ?? [];
   const index = backlog.findIndex((entry) => entry.id === part.id);
   if (index >= 0) backlog[index] = part;
@@ -1346,12 +1200,7 @@ function mirrorSubagentPart(
   live.pendingSubagent.set(sessionId, backlog);
 }
 
-function emitSubagentStep(
-  live: Live,
-  callId: string,
-  sessionId: string,
-  part: OpenCodePart,
-): void {
+function emitSubagentStep(live: Live, callId: string, sessionId: string, part: OpenCodePart): void {
   if (part.messageID && !live.messageRoleById.has(part.messageID)) return;
   if (roleForPart(live, part) !== "assistant") return;
   if (part.type === "text" || part.type === "reasoning") {
@@ -1392,11 +1241,7 @@ function emitSubagentStep(
     kind: "tool",
     text: title,
     toolKind: kind,
-    status: failed
-      ? "failed"
-      : status === "completed"
-        ? "completed"
-        : "in_progress",
+    status: failed ? "failed" : status === "completed" ? "completed" : "in_progress",
     // Only a failure earns detail; a preview's output is never shown here.
     ...(failed ? { detail: detailFromToolPart(part) } : {}),
     ...(preview ? { preview } : {}),
@@ -1404,11 +1249,7 @@ function emitSubagentStep(
   if (kind === "agent") trackSubagentRow(live, callId, part);
 }
 
-async function waitApproval(
-  live: Live,
-  uiId: number,
-  id: string,
-): Promise<void> {
+async function waitApproval(live: Live, uiId: number, id: string): Promise<void> {
   const decision = await new Promise<ApprovalDecision>((resolve) => {
     live.approvals.set(uiId, { id, resolve });
   });
@@ -1437,19 +1278,13 @@ async function waitQuestion(
     await live.client.rejectQuestion(id);
     return;
   }
-  const answers = questions.map((question) =>
-    selectedAnswerLabels(question, reply),
-  );
+  const answers = questions.map((question) => selectedAnswerLabels(question, reply));
   await live.client.replyQuestion(id, answers);
 }
 
 function showNextQuestion(live: Live): void {
   if (live.muteUpdates || live.cancelled) return;
-  if (
-    live.visibleQuestionId !== null &&
-    live.questions.has(live.visibleQuestionId)
-  )
-    return;
+  if (live.visibleQuestionId !== null && live.questions.has(live.visibleQuestionId)) return;
   const next = live.questions.entries().next().value;
   live.visibleQuestionId = next?.[0] ?? null;
   if (!next) return;
@@ -1507,9 +1342,7 @@ function roleForPart(
     const known = live.messageRoleById.get(part.messageID);
     if (known) return known;
   }
-  return part.type === "tool" ||
-    part.type === "text" ||
-    part.type === "reasoning"
+  return part.type === "tool" || part.type === "text" || part.type === "reasoning"
     ? "assistant"
     : undefined;
 }
@@ -1524,10 +1357,7 @@ function isHttpNotFound(error: unknown): boolean {
  * Revert the original attachment turn before resuming; OpenCode removes the
  * reverted tail when the next prompt starts.
  */
-async function repairUnsupportedFileTurn(
-  client: OpenCodeClient,
-  sessionID: string,
-): Promise<void> {
+async function repairUnsupportedFileTurn(client: OpenCodeClient, sessionID: string): Promise<void> {
   const messages = await client.getMessages(sessionID);
   if (!Array.isArray(messages)) return;
   const byId = new Map<string, OpenCodeMessage>();
@@ -1555,10 +1385,7 @@ async function repairUnsupportedFileTurn(
       if (typeof time !== "number") return null;
       return { messageID: parentID, created: time };
     })
-    .filter(
-      (failure): failure is { messageID: string; created: number } =>
-        failure !== null,
-    )
+    .filter((failure): failure is { messageID: string; created: number } => failure !== null)
     .filter(({ created }) =>
       messages.every((message) => {
         const info = asRecord(message.info);
@@ -1577,18 +1404,11 @@ async function repairUnsupportedFileTurn(
 function unsupportedFileMediaType(error: unknown): string | undefined {
   const message = sessionErrorMessage(error);
   if (!/functionality not supported/i.test(message)) return undefined;
-  return message
-    .match(/file part media type\s+([^\s'"`]+)/i)?.[1]
-    ?.toLowerCase();
+  return message.match(/file part media type\s+([^\s'"`]+)/i)?.[1]?.toLowerCase();
 }
 
-async function assertOpenCodeVersion(
-  path: string,
-  cwd: string,
-): Promise<OpenCodeApiGeneration> {
-  const output = await execChild(path, ["--version"], cwd, "opencode").catch(
-    () => "",
-  );
+async function assertOpenCodeVersion(path: string, cwd: string): Promise<OpenCodeApiGeneration> {
+  const output = await execChild(path, ["--version"], cwd, "opencode").catch(() => "");
   const version = parseOpenCodeVersion(output);
   return assertSupportedOpenCodeVersion(version);
 }
@@ -1608,9 +1428,7 @@ function waitForServerUrl(
       }
       if (exited() !== undefined) {
         reject(
-          new Error(
-            `OpenCode server exited before startup completed (code: ${String(exited())}).`,
-          ),
+          new Error(`OpenCode server exited before startup completed (code: ${String(exited())}).`),
         );
         return;
       }

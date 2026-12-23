@@ -35,17 +35,12 @@ import {
 const BOX = { left: 100, right: 500, top: 200, bottom: 320, width: 400 };
 
 describe("composerRunner", () => {
-
   it("collects only when the sprite overlaps the coin", () => {
     const coins = [{ id: 1, x: 120, height: COIN_HOVER }];
     const y = jumpHeight(120, null, coins);
     expect(coinCollected({ x: 120, y, facing: 1, airborne: true }, coins[0])).toBe(true);
-    expect(
-      coinCollected({ x: 120, y: 8, facing: 1, airborne: true }, coins[0]),
-    ).toBe(false);
-    expect(
-      coinCollected({ x: 40, y, facing: 1, airborne: true }, coins[0]),
-    ).toBe(false);
+    expect(coinCollected({ x: 120, y: 8, facing: 1, airborne: true }, coins[0])).toBe(false);
+    expect(coinCollected({ x: 40, y, facing: 1, airborne: true }, coins[0])).toBe(false);
   });
 
   it("spaces coins across the track and away from the runner", () => {
@@ -144,9 +139,7 @@ describe("composerRunner", () => {
     const start = stunStars(0);
     expect(start).toHaveLength(STAR_COUNT);
     expect(start[0].opacity).toBe(1);
-    expect(new Set(start.map((star) => `${star.dx},${star.dy}`)).size).toBe(
-      STAR_COUNT,
-    );
+    expect(new Set(start.map((star) => `${star.dx},${star.dy}`)).size).toBe(STAR_COUNT);
 
     const spun = stunStars(140);
     expect(spun[0].dx).not.toBe(start[0].dx);

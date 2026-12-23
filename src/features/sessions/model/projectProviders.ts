@@ -32,17 +32,12 @@ export function projectProvidersRevision(): number {
   return revision;
 }
 
-export function loadProjectProviderSettings(
-  project: string | undefined,
-): ProjectProviderSettings {
+export function loadProjectProviderSettings(project: string | undefined): ProjectProviderSettings {
   if (!project) return {};
   return readAll()[pathKey(project)] ?? {};
 }
 
-export function isProviderHidden(
-  project: string | undefined,
-  harness: HarnessId,
-): boolean {
+export function isProviderHidden(project: string | undefined, harness: HarnessId): boolean {
   return (loadProjectProviderSettings(project).hidden ?? []).includes(harness);
 }
 
@@ -58,18 +53,15 @@ export function setProjectDefaultProvider(
   }));
 }
 
-export function setProjectDefaultModel(
-  project: string,
-  harness: HarnessId,
-  model: string,
-): void {
+export function setProjectDefaultModel(project: string, harness: HarnessId, model: string): void {
   update(project, (current) => ({
     ...current,
     models: { ...current.models, [harness]: model },
   }));
 }
 
-export function setProjectProviderHidden(  project: string,
+export function setProjectProviderHidden(
+  project: string,
   harness: HarnessId,
   hidden: boolean,
 ): void {
@@ -159,9 +151,7 @@ function parse(raw: string | null): Stored {
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     const out: Stored = {};
-    for (const [key, entry] of Object.entries(
-      value as Record<string, unknown>,
-    )) {
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
       const clean = normalize(entry as ProjectProviderSettings);
       if (!empty(clean)) out[key] = clean;

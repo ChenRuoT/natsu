@@ -1,19 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isMonoSession } from "../../monos/model/mono";
 import { sanitizeMonoSpawnedSessions } from "../../monos/model/monoSpawnedSessions";
-import {
-  isWeakToolTitle,
-  titleFromToolInput,
-} from "../../../integrations/harness/core/preview";
+import { isWeakToolTitle, titleFromToolInput } from "../../../integrations/harness/core/preview";
 import { codexCommandPresentation } from "../../../integrations/harness/providers/codex/codexProtocol";
 import { recoverCursorSubagents } from "../../../integrations/harness/providers/cursor/cursorSubagents";
 import { persistableAttachment } from "../model/attachments";
 import { ARTIFACT_KINDS } from "../../artifacts/artifacts";
 import type { ContextUsage } from "../model/contextUsage";
-import {
-  isRemoteProjectPath,
-  normalizeProjectPath,
-} from "../../projects/model/recents";
+import { isRemoteProjectPath, normalizeProjectPath } from "../../projects/model/recents";
 import {
   antigravityTurnUsage,
   type AntigravityTurnUsage,
@@ -21,10 +15,7 @@ import {
   ompActiveAssistantTexts,
   ompSessionInterjections,
 } from "../../../platform/tauri/fs";
-import {
-  backfillOmpInterjections,
-  ompStatusSplitTexts,
-} from "../model/ompInterjections";
+import { backfillOmpInterjections, ompStatusSplitTexts } from "../model/ompInterjections";
 import type {
   AgentRunMeta,
   AgentStep,
@@ -139,8 +130,7 @@ export function shouldPersistSession(session: Session): boolean {
     !isRemoteProjectPath(session.cwd) &&
     session.cwd !== "~" &&
     (session.blocks.some((block) => block.role === "user") ||
-      (isMonoSession(session.id) &&
-        (session.blocks.length > 0 || !!session.monoTranscript)))
+      (isMonoSession(session.id) && (session.blocks.length > 0 || !!session.monoTranscript)))
   );
 }
 
@@ -154,9 +144,7 @@ function persistableMeta(
   includeQueue = true,
 ): Omit<SessionUpsertPayload, "blocks"> {
   const linkedWorkItem = sanitizeLinkedWorkItem(session.linkedWorkItem);
-  const queuedMessages = includeQueue
-    ? sanitizeQueuedMessages(session.queuedMessages)
-    : [];
+  const queuedMessages = includeQueue ? sanitizeQueuedMessages(session.queuedMessages) : [];
   return {
     id: session.id,
     cwd: normalizeProjectPath(session.cwd),
@@ -179,9 +167,7 @@ function persistableMeta(
       ? { providerAccountId: session.providerAccountId }
       : {}),
     ...(session.context ? { contextUsed: session.context.used } : {}),
-    ...(session.context?.window
-      ? { contextWindow: session.context.window }
-      : {}),
+    ...(session.context?.window ? { contextWindow: session.context.window } : {}),
     ...(session.branch ? { branch: session.branch } : {}),
     ...(session.worktreeCwd ? { worktreeCwd: session.worktreeCwd } : {}),
     ...(session.worktreeRemoved ? { worktreeRemoved: true } : {}),
@@ -192,9 +178,7 @@ function persistableMeta(
   };
 }
 
-function sanitizeMonoSessionCompletion(
-  value: unknown,
-): Block["monoSessionCompletion"] {
+function sanitizeMonoSessionCompletion(value: unknown): Block["monoSessionCompletion"] {
   if (!value || typeof value !== "object") return undefined;
   const completion = value as NonNullable<Block["monoSessionCompletion"]>;
   if (
@@ -247,9 +231,7 @@ function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
           return [
             {
               ...persistableAttachment(file),
-              ...(!file.path &&
-              file.kind === "image" &&
-              typeof file.data === "string"
+              ...(!file.path && file.kind === "image" && typeof file.data === "string"
                 ? { data: file.data }
                 : {}),
             },
@@ -257,9 +239,7 @@ function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
         })
       : [];
     const noteMeta = sanitizeNoteCard(message.noteCard);
-    const completion = sanitizeMonoSessionCompletion(
-      message.monoSessionCompletion,
-    );
+    const completion = sanitizeMonoSessionCompletion(message.monoSessionCompletion);
     const noteCard =
       noteMeta && typeof message.noteCard?.body === "string"
         ? { ...noteMeta, body: message.noteCard.body }
@@ -272,18 +252,11 @@ function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
       HARNESSES.includes(handoff.to)
         ? handoff
         : undefined;
-    if (
-      !message.text.trim() &&
-      !attachments.length &&
-      !noteCard &&
-      !handoffCard
-    )
-      return [];
+    if (!message.text.trim() && !attachments.length && !noteCard && !handoffCard) return [];
     return [
       {
         id: message.id,
-        ...(typeof message.blockId === "string" &&
-        isPersistableId(message.blockId)
+        ...(typeof message.blockId === "string" && isPersistableId(message.blockId)
           ? { blockId: message.blockId }
           : {}),
         text: message.text,
@@ -291,22 +264,16 @@ function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
         ...(noteCard ? { noteCard } : {}),
         ...(handoffCard ? { handoffCard } : {}),
         ...(completion ? { monoSessionCompletion: completion } : {}),
-        ...(["default", "plan", "build", "orchestrate", "swarm"].includes(
-          message.intent ?? "",
-        )
+        ...(["default", "plan", "build", "orchestrate", "swarm"].includes(message.intent ?? "")
           ? { intent: message.intent }
           : {}),
-        ...(typeof message.error === "string" && message.error
-          ? { error: message.error }
-          : {}),
+        ...(typeof message.error === "string" && message.error ? { error: message.error } : {}),
       },
     ];
   });
 }
 
-export function sanitizeLinkedWorkItem(
-  value: unknown,
-): LinkedWorkItem | undefined {
+export function sanitizeLinkedWorkItem(value: unknown): LinkedWorkItem | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
@@ -331,9 +298,7 @@ export function sanitizeLinkedWorkItem(
   };
 }
 
-export function sanitizeSessionForPersist(
-  session: Session,
-): SessionUpsertPayload {
+export function sanitizeSessionForPersist(session: Session): SessionUpsertPayload {
   const firstUser = session.blocks.findIndex((block) => block.role === "user");
   return {
     ...persistableMeta(session),
@@ -359,10 +324,7 @@ const sessionWriteQueues = new Map<string, Promise<unknown>>();
 const sessionWriteLeadById = new Map<string, string>();
 const deletedSessionIds = new Set<string>();
 
-function enqueueSessionWrite<T>(
-  sessionId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
+function enqueueSessionWrite<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
   const previous = sessionWriteQueues.get(sessionId) ?? Promise.resolve();
   const run = previous.catch(() => undefined).then(operation);
   const tail = run.then(
@@ -379,9 +341,7 @@ function enqueueSessionWrite<T>(
   return run;
 }
 
-export async function upsertSession(
-  session: Session,
-): Promise<SessionSummary | null> {
+export async function upsertSession(session: Session): Promise<SessionSummary | null> {
   if (!shouldPersistSession(session) || deletedSessionIds.has(session.id)) {
     return null;
   }
@@ -390,9 +350,7 @@ export async function upsertSession(
     ? session.blocks.filter((block) => monoPersistedBlock(block) !== null)
     : session.blocks;
   // Mono writes sanitize only the changed suffix inside the serialized queue.
-  const payload = mono
-    ? persistableMeta(session)
-    : sanitizeSessionForPersist(session);
+  const payload = mono ? persistableMeta(session) : sanitizeSessionForPersist(session);
   if (session.orchestrationLeadId) {
     sessionWriteLeadById.set(session.id, session.orchestrationLeadId);
   } else {
@@ -411,14 +369,11 @@ export async function upsertSession(
         )
           same++;
       }
-      const changed =
-        !previous || same !== previous.length || same !== snapshot.length;
+      const changed = !previous || same !== previous.length || same !== snapshot.length;
       const summary = await invoke<SessionSummary>("mono_session_upsert", {
         session: {
           ...payload,
-          blocks: changed
-            ? snapshot.slice(same).map((block) => monoPersistedBlock(block)!)
-            : [],
+          blocks: changed ? snapshot.slice(same).map((block) => monoPersistedBlock(block)!) : [],
         },
         afterBlockId: same > 0 ? snapshot[same - 1].id : null,
         fromBlockId:
@@ -437,8 +392,7 @@ export async function upsertSession(
       session: {
         ...payload,
         blocks: (payload as SessionUpsertPayload).blocks.map((block) =>
-          block.orchestrationLeadId &&
-          deletedSessionIds.has(block.orchestrationLeadId)
+          block.orchestrationLeadId && deletedSessionIds.has(block.orchestrationLeadId)
             ? { ...block, orchestrationLeadId: undefined }
             : block,
         ),
@@ -484,9 +438,7 @@ export function persistFingerprint(session: Session): string {
     .join(",")}`;
 }
 
-export async function listSessionsByProject(
-  cwd: string,
-): Promise<SessionSummary[]> {
+export async function listSessionsByProject(cwd: string): Promise<SessionSummary[]> {
   if (!cwd || cwd === "~") return [];
   const rows = await invoke<SessionSummary[]>("session_list_by_project", {
     cwd: normalizeProjectPath(cwd),
@@ -494,10 +446,7 @@ export async function listSessionsByProject(
   return rows.map(normalizeSummary);
 }
 
-export function rebaseProjectSessions(
-  fromCwd: string,
-  toCwd: string,
-): Promise<void> {
+export function rebaseProjectSessions(fromCwd: string, toCwd: string): Promise<void> {
   return invoke<void>("session_rebase_project", {
     fromCwd: normalizeProjectPath(fromCwd),
     toCwd: normalizeProjectPath(toCwd),
@@ -538,9 +487,7 @@ export async function searchSessions(options: {
     options: {
       query,
       searchOwner: options.searchOwner,
-      ...(options.cwd && options.cwd !== "~"
-        ? { cwd: normalizeProjectPath(options.cwd) }
-        : {}),
+      ...(options.cwd && options.cwd !== "~" ? { cwd: normalizeProjectPath(options.cwd) } : {}),
       ...(options.includeArchived ? { includeArchived: true } : {}),
     },
   });
@@ -592,10 +539,7 @@ export async function getMonoTranscriptPage(
   };
 }
 
-export function findMonoTranscript(
-  sessionId: string,
-  query: string,
-): Promise<string[]> {
+export function findMonoTranscript(sessionId: string, query: string): Promise<string[]> {
   return invoke("mono_session_find", { sessionId, query });
 }
 
@@ -734,11 +678,7 @@ export async function repairSession(
 }
 
 /** Never let a delayed repair replace a newer stream, edit, or provider binding. */
-export function applySessionRepair(
-  current: Session,
-  source: Session,
-  repaired: Session,
-): Session {
+export function applySessionRepair(current: Session, source: Session, repaired: Session): Session {
   if (
     current.id !== source.id ||
     current.blocks !== source.blocks ||
@@ -838,11 +778,7 @@ export function backfillAntigravityTurnMetrics(
 export function backfillCodexShellCommands(blocks: Block[]): Block[] {
   let changed = false;
   const repaired = blocks.map((block) => {
-    if (
-      block.role !== "tool" ||
-      block.tool?.kind !== "execute" ||
-      block.text.trim() !== "Shell"
-    ) {
+    if (block.role !== "tool" || block.tool?.kind !== "execute" || block.text.trim() !== "Shell") {
       return block;
     }
     const saved = block.tool.preview?.title?.trim();
@@ -862,10 +798,7 @@ export function backfillCodexShellCommands(blocks: Block[]): Block[] {
   return changed ? repaired : blocks;
 }
 
-export async function deleteSession(
-  sessionId: string,
-  imagePaths: string[] = [],
-): Promise<void> {
+export async function deleteSession(sessionId: string, imagePaths: string[] = []): Promise<void> {
   deletedSessionIds.add(sessionId);
   try {
     // A lead with workers still has writes in flight. Finish those before
@@ -873,8 +806,7 @@ export async function deleteSession(
     const pendingWrites = [...sessionWriteQueues.entries()]
       .filter(
         ([queuedSessionId]) =>
-          queuedSessionId === sessionId ||
-          sessionWriteLeadById.get(queuedSessionId) === sessionId,
+          queuedSessionId === sessionId || sessionWriteLeadById.get(queuedSessionId) === sessionId,
       )
       .map(([, pending]) => pending);
     if (pendingWrites.length > 0) await Promise.all(pendingWrites);
@@ -882,10 +814,7 @@ export async function deleteSession(
       invoke<void>("session_delete", { sessionId, imagePaths }),
     );
     monoSavedBlocks.delete(sessionId);
-    const tombstone = setTimeout(
-      () => deletedSessionIds.delete(sessionId),
-      60_000,
-    );
+    const tombstone = setTimeout(() => deletedSessionIds.delete(sessionId), 60_000);
     if (typeof tombstone === "object") tombstone.unref();
   } catch (error) {
     deletedSessionIds.delete(sessionId);
@@ -894,28 +823,20 @@ export async function deleteSession(
 }
 
 /** Delete a draft-only record while allowing its still-open blank session id to be saved later. */
-export async function discardDraftSessionRecord(
-  sessionId: string,
-): Promise<void> {
+export async function discardDraftSessionRecord(sessionId: string): Promise<void> {
   await enqueueSessionWrite(sessionId, () =>
     invoke<void>("session_delete", { sessionId, imagePaths: [] }),
   );
   monoSavedBlocks.delete(sessionId);
 }
 
-export async function setSessionArchived(
-  sessionId: string,
-  archived: boolean,
-): Promise<void> {
+export async function setSessionArchived(sessionId: string, archived: boolean): Promise<void> {
   await enqueueSessionWrite(sessionId, () =>
     invoke<void>("session_set_archived", { sessionId, archived }),
   );
 }
 
-export async function setSessionPinned(
-  sessionId: string,
-  pinned: boolean,
-): Promise<void> {
+export async function setSessionPinned(sessionId: string, pinned: boolean): Promise<void> {
   await invoke<void>("session_set_pinned", { sessionId, pinned });
 }
 
@@ -961,22 +882,14 @@ export async function replaceInFlightSessions(
 }
 
 /** Kept across Vite reloads; boot must not delete the only copy. */
-export async function listInFlightSessions(): Promise<
-  { sessionId: string; cwd: string }[]
-> {
-  const rows = await invoke<{ sessionId: string; cwd: string }[]>(
-    "session_list_in_flight",
-  );
+export async function listInFlightSessions(): Promise<{ sessionId: string; cwd: string }[]> {
+  const rows = await invoke<{ sessionId: string; cwd: string }[]>("session_list_in_flight");
   return Array.isArray(rows) ? rows : [];
 }
 
 /** Destructive: the first window to boot after a quit owns these chats. */
-export async function takeInFlightSessions(): Promise<
-  { sessionId: string; cwd: string }[]
-> {
-  const rows = await invoke<{ sessionId: string; cwd: string }[]>(
-    "session_take_in_flight",
-  );
+export async function takeInFlightSessions(): Promise<{ sessionId: string; cwd: string }[]> {
+  const rows = await invoke<{ sessionId: string; cwd: string }[]>("session_take_in_flight");
   return Array.isArray(rows) ? rows : [];
 }
 
@@ -999,10 +912,7 @@ export async function loadWorkspaceSnapshot(): Promise<unknown | null> {
   return raw ?? null;
 }
 
-function sanitizeBlock(
-  block: Block,
-  options?: { hydrate?: boolean },
-): Block | null {
+function sanitizeBlock(block: Block, options?: { hydrate?: boolean }): Block | null {
   const next: Block = {
     id: block.id,
     role: block.role,
@@ -1031,8 +941,7 @@ function sanitizeBlock(
       at: block.monoHabit.at,
     };
   }
-  if (block.role === "user" && typeof block.sentAt === "number")
-    next.sentAt = block.sentAt;
+  if (block.role === "user" && typeof block.sentAt === "number") next.sentAt = block.sentAt;
   const turnModel = sanitizeTurnModel(block.turnModel);
   if (block.role === "user" && turnModel) next.turnModel = turnModel;
   if (block.role === "user" && block.draft) next.draft = true;
@@ -1067,8 +976,7 @@ function sanitizeBlock(
   if (block.role === "user" && block.internal && completion)
     next.monoSessionCompletion = completion;
   const spawned = sanitizeMonoSpawnedSessions(block.monoSpawnedSessions);
-  if (block.role === "user" && spawned.length)
-    next.monoSpawnedSessions = spawned;
+  if (block.role === "user" && spawned.length) next.monoSpawnedSessions = spawned;
   const turnMetrics = sanitizeTurnMetrics(block.turnMetrics);
   if (block.role === "user" && turnMetrics) next.turnMetrics = turnMetrics;
   if (block.tool) next.tool = block.tool;
@@ -1087,8 +995,7 @@ function sanitizeBlock(
   if (taskList) next.taskList = taskList;
   else if (block.role === "tasks") return null;
   const plan = sanitizePlan(block.plan, block.text);
-  if (block.orchestration)
-    next.orchestration = restoreOrchestrationProposal(block.orchestration);
+  if (block.orchestration) next.orchestration = restoreOrchestrationProposal(block.orchestration);
   if (block.swarm?.kind === "swarm") next.swarm = restoreSwarmProposal(block.swarm);
   if (plan) next.plan = plan;
   else if (block.role === "plan") {
@@ -1100,10 +1007,7 @@ function sanitizeBlock(
   const secondOpinion = sanitizeSecondOpinion(block.secondOpinion);
   if (secondOpinion) next.secondOpinion = secondOpinion;
   if (block.role === "user") {
-    const btwThreads = sanitizeBtwThreads(
-      block.btwThreads,
-      options?.hydrate === true,
-    );
+    const btwThreads = sanitizeBtwThreads(block.btwThreads, options?.hydrate === true);
     if (btwThreads) next.btwThreads = btwThreads;
   }
   const noteCard = sanitizeNoteCard(block.noteCard);
@@ -1132,11 +1036,7 @@ function sanitizeBlock(
     });
     if (cards.length) next.artifactCards = cards;
   }
-  if (
-    block.role === "user" &&
-    typeof block.ciContext === "string" &&
-    block.ciContext
-  ) {
+  if (block.role === "user" && typeof block.ciContext === "string" && block.ciContext) {
     next.ciContext = block.ciContext;
   }
   // Interjection chrome survives restarts only on system blocks; a malformed
@@ -1154,12 +1054,11 @@ function sanitizeBlock(
 function sanitizeNestedId(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const id = value.trim();
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally matches control/ANSI characters
   if (!id || id.length > 256 || /[\u0000-\u001f]/.test(id)) return undefined;
   return id;
 }
-function sanitizeStringRecord(
-  value: unknown,
-): Record<string, string> | undefined {
+function sanitizeStringRecord(value: unknown): Record<string, string> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
@@ -1173,9 +1072,7 @@ function sanitizeStringRecord(
 }
 
 function sanitizeTimestamp(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? value
-    : undefined;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
 function sanitizeBtwMessage(value: unknown): BtwMessage | undefined {
@@ -1186,10 +1083,7 @@ function sanitizeBtwMessage(value: unknown): BtwMessage | undefined {
   const id = sanitizeNestedId(record.id);
   const text = typeof record.text === "string" ? record.text : undefined;
   const createdAt = sanitizeTimestamp(record.createdAt);
-  const role =
-    record.role === "user" || record.role === "assistant"
-      ? record.role
-      : undefined;
+  const role = record.role === "user" || record.role === "assistant" ? record.role : undefined;
   if (!id || text == null || createdAt == null || !role) return undefined;
   const blocks = Array.isArray(record.blocks)
     ? record.blocks.flatMap((block) => {
@@ -1206,10 +1100,7 @@ function sanitizeBtwMessage(value: unknown): BtwMessage | undefined {
   };
 }
 
-function sanitizeBtwThreads(
-  value: unknown,
-  hydrate: boolean,
-): BtwThread[] | undefined {
+function sanitizeBtwThreads(value: unknown, hydrate: boolean): BtwThread[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const threads = value.flatMap((entry): BtwThread[] => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -1221,9 +1112,7 @@ function sanitizeBtwThreads(
     const createdAt = sanitizeTimestamp(record.createdAt);
     const updatedAt = sanitizeTimestamp(record.updatedAt);
     const status =
-      record.status === "running" ||
-      record.status === "ready" ||
-      record.status === "error"
+      record.status === "running" || record.status === "ready" || record.status === "error"
         ? record.status
         : undefined;
     const messages = Array.isArray(record.messages)
@@ -1267,9 +1156,7 @@ function sanitizeBtwThreads(
         ...(providerThreadId ? { providerThreadId } : {}),
         ...(interrupted
           ? {
-              error:
-                error ||
-                "This by-the-way request was interrupted before reload.",
+              error: error || "This by-the-way request was interrupted before reload.",
             }
           : error
             ? { error }
@@ -1280,17 +1167,14 @@ function sanitizeBtwThreads(
   return threads.length > 0 ? threads : undefined;
 }
 
-function sanitizeGeneratedImage(
-  value: unknown,
-): GeneratedImageMeta | undefined {
+function sanitizeGeneratedImage(value: unknown): GeneratedImageMeta | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
   const record = value as Record<string, unknown>;
   const path = typeof record.path === "string" ? record.path.trim() : "";
   const name = typeof record.name === "string" ? record.name.trim() : "";
-  const mimeType =
-    typeof record.mimeType === "string" ? record.mimeType.trim() : "";
+  const mimeType = typeof record.mimeType === "string" ? record.mimeType.trim() : "";
   const size = record.size;
   if (
     !path ||
@@ -1319,29 +1203,17 @@ function sanitizeTurnMetrics(value: unknown): TurnMetrics | undefined {
   const rec = value as Record<string, unknown>;
   const number = (key: keyof TurnMetrics): number | undefined => {
     const candidate = rec[key];
-    return typeof candidate === "number" &&
-      Number.isFinite(candidate) &&
-      candidate >= 0
+    return typeof candidate === "number" && Number.isFinite(candidate) && candidate >= 0
       ? candidate
       : undefined;
   };
   const metrics: TurnMetrics = {
     ...(number("costUsd") != null ? { costUsd: number("costUsd") } : {}),
-    ...(number("inputTokens") != null
-      ? { inputTokens: number("inputTokens") }
-      : {}),
-    ...(number("outputTokens") != null
-      ? { outputTokens: number("outputTokens") }
-      : {}),
-    ...(number("cacheReadTokens") != null
-      ? { cacheReadTokens: number("cacheReadTokens") }
-      : {}),
-    ...(number("cacheWriteTokens") != null
-      ? { cacheWriteTokens: number("cacheWriteTokens") }
-      : {}),
-    ...(number("cacheHitPercent") != null
-      ? { cacheHitPercent: number("cacheHitPercent") }
-      : {}),
+    ...(number("inputTokens") != null ? { inputTokens: number("inputTokens") } : {}),
+    ...(number("outputTokens") != null ? { outputTokens: number("outputTokens") } : {}),
+    ...(number("cacheReadTokens") != null ? { cacheReadTokens: number("cacheReadTokens") } : {}),
+    ...(number("cacheWriteTokens") != null ? { cacheWriteTokens: number("cacheWriteTokens") } : {}),
+    ...(number("cacheHitPercent") != null ? { cacheHitPercent: number("cacheHitPercent") } : {}),
   };
   return Object.keys(metrics).length > 0 ? metrics : undefined;
 }
@@ -1354,33 +1226,23 @@ function sanitizeTurnModel(value: unknown): TurnModel | undefined {
   const harness = record.harness;
   const id = typeof record.id === "string" ? record.id.trim() : "";
   const name = typeof record.name === "string" ? record.name.trim() : "";
-  if (
-    typeof harness !== "string" ||
-    !HARNESSES.includes(harness as HarnessId) ||
-    !id ||
-    !name
-  ) {
+  if (typeof harness !== "string" || !HARNESSES.includes(harness as HarnessId) || !id || !name) {
     return undefined;
   }
   return { harness: harness as HarnessId, id, name };
 }
 
-function sanitizeInterjection(
-  value: Block["interjection"],
-): InterjectionMeta | undefined {
+function sanitizeInterjection(value: Block["interjection"]): InterjectionMeta | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
   const record = value as Record<string, unknown>;
-  const customType =
-    typeof record.customType === "string" ? record.customType.trim() : "";
+  const customType = typeof record.customType === "string" ? record.customType.trim() : "";
   if (!customType) return undefined;
   const severity = record.severity;
   return {
     customType,
-    ...(severity === "nit" || severity === "concern" || severity === "blocker"
-      ? { severity }
-      : {}),
+    ...(severity === "nit" || severity === "concern" || severity === "blocker" ? { severity } : {}),
   };
 }
 
@@ -1388,19 +1250,12 @@ function sanitizePlan(value: unknown, text: string): PlanBlockMeta | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   const status = record.status;
-  if (
-    status !== "streaming" &&
-    status !== "ready" &&
-    status !== "building" &&
-    status !== "built"
-  ) {
+  if (status !== "streaming" && status !== "ready" && status !== "building" && status !== "built") {
     return null;
   }
   const key = typeof record.key === "string" ? record.key.trim() : "";
-  const originalText =
-    typeof record.originalText === "string" ? record.originalText : text;
-  const approvedText =
-    typeof record.approvedText === "string" ? record.approvedText : "";
+  const originalText = typeof record.originalText === "string" ? record.originalText : text;
+  const approvedText = typeof record.approvedText === "string" ? record.approvedText : "";
   return {
     ...(key ? { key } : {}),
     // A restarted app cannot still be executing this approval.
@@ -1427,10 +1282,7 @@ function sanitizeAgentRun(value: unknown): AgentRunMeta | null {
     const row = entry as Record<string, unknown>;
     const id = typeof row.id === "string" ? row.id : "";
     const kind = row.kind;
-    if (
-      !id ||
-      (kind !== "tool" && kind !== "message" && kind !== "reasoning")
-    ) {
+    if (!id || (kind !== "tool" && kind !== "message" && kind !== "reasoning")) {
       return [];
     }
     const text = typeof row.text === "string" ? row.text : "";
@@ -1489,18 +1341,13 @@ function sanitizeTaskList(value: unknown): TaskListMeta | null {
         : typeof row.id === "number" && Number.isFinite(row.id)
           ? String(row.id)
           : "";
-    return [
-      { ...(id ? { id } : {}), text, status },
-    ] satisfies TaskListMeta["items"];
+    return [{ ...(id ? { id } : {}), text, status }] satisfies TaskListMeta["items"];
   });
   if (items.length === 0) return null;
   const key = typeof record.key === "string" ? record.key.trim() : "";
   const providerSessionId =
-    typeof record.providerSessionId === "string"
-      ? record.providerSessionId.trim()
-      : "";
-  const explanation =
-    typeof record.explanation === "string" ? record.explanation.trim() : "";
+    typeof record.providerSessionId === "string" ? record.providerSessionId.trim() : "";
+  const explanation = typeof record.explanation === "string" ? record.explanation.trim() : "";
   return {
     ...(key ? { key } : {}),
     ...(providerSessionId ? { providerSessionId } : {}),
@@ -1515,9 +1362,7 @@ function normalizeSummary(summary: SessionSummary): SessionSummary {
     ...summary,
     harness: asHarness(summary.harness),
     runtimeMode: asRuntimeMode(summary.runtimeMode),
-    ...(summary.providerSessionId
-      ? { providerSessionId: summary.providerSessionId }
-      : {}),
+    ...(summary.providerSessionId ? { providerSessionId: summary.providerSessionId } : {}),
     ...(summary.branch ? { branch: summary.branch } : {}),
     ...(summary.repo ? { repo: summary.repo } : {}),
     additions: summary.additions ?? 0,
@@ -1527,8 +1372,7 @@ function normalizeSummary(summary: SessionSummary): SessionSummary {
     draft: summary.draft || undefined,
     sidebarHidden: summary.sidebarHidden === true || undefined,
     linkedWorkItem,
-    ...(typeof summary.automationId === "string" &&
-    isPersistableId(summary.automationId)
+    ...(typeof summary.automationId === "string" && isPersistableId(summary.automationId)
       ? { automationId: summary.automationId }
       : {}),
   };
@@ -1549,30 +1393,20 @@ function recordToSession(record: SessionRecord): Session {
     harness: asHarness(record.harness),
     model: record.model,
     modelSettings:
-      record.modelSettings && typeof record.modelSettings === "object"
-        ? record.modelSettings
-        : {},
+      record.modelSettings && typeof record.modelSettings === "object" ? record.modelSettings : {},
     runtimeMode: asRuntimeMode(record.runtimeMode),
     title: record.title,
     blocks,
     // A restart interrupted the active turn. Let the user resume pending work.
-    ...(queuedMessages.length
-      ? { queuedMessages, queueStatus: "paused" as const }
-      : {}),
+    ...(queuedMessages.length ? { queuedMessages, queueStatus: "paused" as const } : {}),
     ...(record.monoTranscript ? { monoTranscript: record.monoTranscript } : {}),
     busy: false,
     orchestrationLeadId:
       record.orchestrationLeadId ??
-      blocks.find(
-        (block) =>
-          block.orchestrationLeadId && block.orchestrationLeadId !== record.id,
-      )?.orchestrationLeadId,
-    ...(record.providerSessionId
-      ? { providerSessionId: record.providerSessionId }
-      : {}),
-    ...(record.providerAccountId
-      ? { providerAccountId: record.providerAccountId }
-      : {}),
+      blocks.find((block) => block.orchestrationLeadId && block.orchestrationLeadId !== record.id)
+        ?.orchestrationLeadId,
+    ...(record.providerSessionId ? { providerSessionId: record.providerSessionId } : {}),
+    ...(record.providerAccountId ? { providerAccountId: record.providerAccountId } : {}),
     ...(record.branch ? { branch: record.branch } : {}),
     ...(record.worktreeCwd ? { worktreeCwd: record.worktreeCwd } : {}),
     ...(record.worktreeRemoved ? { worktreeRemoved: true } : {}),
@@ -1588,9 +1422,7 @@ function recordToSession(record: SessionRecord): Session {
  * Last known reading from a stored session. The harness re-reports on the next
  * turn, so this only has to survive until then.
  */
-function contextFromRecord(
-  record: SessionRecord,
-): { context: ContextUsage } | undefined {
+function contextFromRecord(record: SessionRecord): { context: ContextUsage } | undefined {
   const used = record.contextUsed;
   if (typeof used !== "number" || !Number.isFinite(used) || used <= 0) {
     return undefined;
@@ -1605,9 +1437,7 @@ function contextFromRecord(
 }
 
 function asHarness(value: string): HarnessId {
-  return (HARNESSES as string[]).includes(value)
-    ? (value as HarnessId)
-    : "cursor";
+  return (HARNESSES as string[]).includes(value) ? (value as HarnessId) : "cursor";
 }
 
 const HANDOFF_STATUSES: HandoffStatus[] = ["preparing", "ready"];
@@ -1626,14 +1456,11 @@ function sanitizeHandoff(value: Block["handoff"]): HandoffMeta | undefined {
   };
 }
 
-function sanitizeSecondOpinion(
-  value: Block["secondOpinion"],
-): SecondOpinionMeta | undefined {
+function sanitizeSecondOpinion(value: Block["secondOpinion"]): SecondOpinionMeta | undefined {
   if (!value) return undefined;
   if (!(HARNESSES as string[]).includes(value.from)) return undefined;
   if (!(HARNESSES as string[]).includes(value.to)) return undefined;
-  const request =
-    typeof value.request === "string" ? value.request.trim().slice(0, 240) : "";
+  const request = typeof value.request === "string" ? value.request.trim().slice(0, 240) : "";
   const files =
     typeof value.files === "number" && Number.isFinite(value.files)
       ? Math.max(0, Math.round(value.files))
@@ -1653,8 +1480,7 @@ function sanitizeNoteCard(value: Block["noteCard"]): Block["noteCard"] {
   if (!id) return undefined;
   const slug = typeof value.slug === "string" ? value.slug.trim() : "";
   const title = typeof value.title === "string" ? value.title.trim() : "";
-  const sourceCwd =
-    typeof value.sourceCwd === "string" ? value.sourceCwd.trim() : "";
+  const sourceCwd = typeof value.sourceCwd === "string" ? value.sourceCwd.trim() : "";
   return {
     id,
     slug,
@@ -1664,7 +1490,5 @@ function sanitizeNoteCard(value: Block["noteCard"]): Block["noteCard"] {
 }
 
 function asRuntimeMode(value: string): RuntimeMode {
-  return (RUNTIME_MODES as string[]).includes(value)
-    ? (value as RuntimeMode)
-    : "supervised";
+  return (RUNTIME_MODES as string[]).includes(value) ? (value as RuntimeMode) : "supervised";
 }

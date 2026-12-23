@@ -1,27 +1,9 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import {
-  AlertCircle,
-  Check,
-  Copy,
-  Folder,
-  Minus,
-  Plus,
-  RotateCcw,
-} from "../../../shared/ui/icons";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AlertCircle, Check, Copy, Folder, Minus, Plus, RotateCcw } from "../../../shared/ui/icons";
 import { ExplorerMenu } from "./ExplorerMenu";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { copyText } from "../../../platform/tauri/clipboard";
-import {
-  formatFileSize,
-  sniffImageMime,
-  videoMimeForPath,
-} from "../model/filePreview";
+import { formatFileSize, sniffImageMime, videoMimeForPath } from "../model/filePreview";
 import { watchFile } from "../model/fileWatch";
 import {
   basename,
@@ -172,14 +154,7 @@ export function BinaryFileView({ path, cwd, visible = true }: Props) {
     );
   }
 
-  return (
-    <ImageView
-      path={path}
-      url={state.url}
-      size={state.size}
-      mime={state.mime}
-    />
-  );
+  return <ImageView path={path} url={state.url} size={state.size} mime={state.mime} />;
 }
 
 function VideoView({
@@ -213,8 +188,7 @@ function VideoView({
     };
     pauseWhenHidden();
     document.addEventListener("visibilitychange", pauseWhenHidden);
-    return () =>
-      document.removeEventListener("visibilitychange", pauseWhenHidden);
+    return () => document.removeEventListener("visibilitychange", pauseWhenHidden);
   }, [visible, failed]);
 
   const releaseSource = useRef(0);
@@ -282,7 +256,9 @@ function VideoView({
           onError={(event) => {
             if (event.currentTarget.hasAttribute("src")) setFailed(true);
           }}
-        />
+        >
+          <track kind="captions" />
+        </video>
       </div>
       <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-stroke px-3 text-[11px] text-content/50">
         <span className="tabular-nums">
@@ -408,9 +384,7 @@ function ImageView({
   // the image instead of the app.
   useEffect(() => {
     if (!hovered) return;
-    const release = claimTrackpadMagnify((delta) =>
-      zoomAtPointer(currentScale() * (1 + delta)),
-    );
+    const release = claimTrackpadMagnify((delta) => zoomAtPointer(currentScale() * (1 + delta)));
     const onKeyDown = (event: KeyboardEvent) => {
       const action = resolveZoomKeybinding(event);
       if (!action) return;
@@ -419,9 +393,7 @@ function ImageView({
       if (action === "zoom-reset") setZoom("fit");
       else
         zoomAtCenter(
-          action === "zoom-in"
-            ? currentScale() * ZOOM_STEP
-            : currentScale() / ZOOM_STEP,
+          action === "zoom-in" ? currentScale() * ZOOM_STEP : currentScale() / ZOOM_STEP,
         );
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -479,6 +451,8 @@ function ImageView({
           backgroundPosition: "0 0, 8px 8px",
         }}
       >
+        {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
+        {/** biome-ignore lint/a11y/useKeyWithClickEvents: baseline: pre-existing violation before Biome adoption */}
         <img
           ref={imageRef}
           src={url}
@@ -491,8 +465,7 @@ function ImageView({
             })
           }
           onClick={(event) => {
-            if (zoomRef.current === "fit")
-              zoomAt(1, event.clientX, event.clientY);
+            if (zoomRef.current === "fit") zoomAt(1, event.clientX, event.clientY);
             else setZoom("fit");
           }}
           onContextMenu={
@@ -505,9 +478,7 @@ function ImageView({
               : undefined
           }
           className={
-            zoom === "fit"
-              ? "max-h-full max-w-full object-contain"
-              : "max-w-none object-contain"
+            zoom === "fit" ? "max-h-full max-w-full object-contain" : "max-w-none object-contain"
           }
           style={
             zoom === "fit" || !natural
@@ -517,19 +488,13 @@ function ImageView({
         />
       </div>
       <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-stroke px-3 text-[11px] text-content/50">
-        <span className="tabular-nums">
-          {natural ? `${natural.w} × ${natural.h}` : "—"}
-        </span>
+        <span className="tabular-nums">{natural ? `${natural.w} × ${natural.h}` : "—"}</span>
         <span className="tabular-nums">{formatFileSize(size)}</span>
         <span className="uppercase">{mime.replace(/^image\//, "")}</span>
         <span className="flex-1" />
         {IS_MAC ? (
           <ZoomButton
-            label={
-              copied
-                ? t("files.binaryFile.copied")
-                : t("files.binaryFile.copyOriginal")
-            }
+            label={copied ? t("files.binaryFile.copied") : t("files.binaryFile.copyOriginal")}
             onClick={copyOriginal}
           >
             {copied ? (
@@ -551,9 +516,7 @@ function ImageView({
           onClick={() => setZoom("fit")}
           className="w-11 rounded text-center tabular-nums hover:text-content"
         >
-          {zoom === "fit"
-            ? t("files.binaryFile.fit")
-            : `${Math.round(zoom * 100)}%`}
+          {zoom === "fit" ? t("files.binaryFile.fit") : `${Math.round(zoom * 100)}%`}
         </button>
         <ZoomButton
           label={t("files.binaryFile.zoomIn")}
@@ -641,9 +604,7 @@ function FileCard({
             </CardButton>
           ) : null}
           {offerOpen && !path.startsWith(REMOTE_PATH_PREFIX) ? (
-            <CardButton
-              onClick={() => void openPathWithDefaultApp(path).catch(() => {})}
-            >
+            <CardButton onClick={() => void openPathWithDefaultApp(path).catch(() => {})}>
               {t("files.binaryFile.openExternally")}
             </CardButton>
           ) : null}
@@ -660,13 +621,7 @@ function FileCard({
   );
 }
 
-function CardButton({
-  onClick,
-  children,
-}: {
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
+function CardButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"

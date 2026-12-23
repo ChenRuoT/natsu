@@ -11,11 +11,7 @@ export type SlashToken = {
 
 const MAX_PICKER = 50;
 
-export function rankSkills(
-  skills: Skill[],
-  query: string,
-  limit = MAX_PICKER,
-): Skill[] {
+export function rankSkills(skills: Skill[], query: string, limit = MAX_PICKER): Skill[] {
   const needle = query.trim().toLowerCase();
   if (!needle) {
     return [...skills]
@@ -34,13 +30,9 @@ export function rankSkills(
       ? null
       : fuzzyMatch(
           needle,
-          [
-            skill.invocation,
-            ...(skill.kind === "native" ? (skill.aliases ?? []) : []),
-          ].join(" "),
+          [skill.invocation, ...(skill.kind === "native" ? (skill.aliases ?? []) : [])].join(" "),
         );
-    const descHit =
-      nameHit || invocationHit ? null : fuzzyMatch(needle, skill.description);
+    const descHit = nameHit || invocationHit ? null : fuzzyMatch(needle, skill.description);
     const hit = nameHit ?? invocationHit ?? descHit;
     if (!hit) continue;
     const score = nameHit || invocationHit ? hit.score + 400 : hit.score;
@@ -60,11 +52,7 @@ function scopeRank(skill: Skill): number {
 }
 
 /** Slash token that contains `cursor`, if the user is typing `/skill`. */
-export function slashTokenAt(
-  text: string,
-  cursor: number,
-  native = false,
-): SlashToken | null {
+export function slashTokenAt(text: string, cursor: number, native = false): SlashToken | null {
   const i = clamp(cursor, 0, text.length);
   let start = i;
   while (start > 0 && !isSpace(text[start - 1]!)) start -= 1;
@@ -87,11 +75,7 @@ export function slashTokenAt(
   return { start, end, query: typed };
 }
 
-export function replaceSlashToken(
-  text: string,
-  token: SlashToken,
-  name: string,
-): string {
+export function replaceSlashToken(text: string, token: SlashToken, name: string): string {
   const rest = text.slice(token.end);
   const spacer = rest.startsWith(" ") ? "" : " ";
   return `${text.slice(0, token.start)}/${name}${spacer}${rest}`;

@@ -12,28 +12,29 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveProvider } from "./process";
 
-it.runIf(process.platform === "win32")("finds agy.exe in the official install directory without PATH", async () => {
-  const local = mkdtempSync(join(tmpdir(), "natsu-agy-localappdata-"));
-  const bin = join(local, "agy", "bin");
-  const agy = join(bin, "agy.exe");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(agy, "fixture");
-  vi.stubEnv("LOCALAPPDATA", local);
-  vi.stubEnv("PATH", "");
-  try {
-    expect(await resolveProvider("antigravity")).toBe(agy);
-  } finally {
-    vi.unstubAllEnvs();
-    rmSync(local, { recursive: true, force: true });
-  }
-});
+it.runIf(process.platform === "win32")(
+  "finds agy.exe in the official install directory without PATH",
+  async () => {
+    const local = mkdtempSync(join(tmpdir(), "natsu-agy-localappdata-"));
+    const bin = join(local, "agy", "bin");
+    const agy = join(bin, "agy.exe");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(agy, "fixture");
+    vi.stubEnv("LOCALAPPDATA", local);
+    vi.stubEnv("PATH", "");
+    try {
+      expect(await resolveProvider("antigravity")).toBe(agy);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(local, { recursive: true, force: true });
+    }
+  },
+);
 
 it.each(["cursor", "pi", "fx"] as const)(
   "does not execute an unrelated ambiguous %s binary while resolving providers",
   async (provider) => {
-    const directory = mkdtempSync(
-      join(tmpdir(), "natsu-provider-identity-"),
-    );
+    const directory = mkdtempSync(join(tmpdir(), "natsu-provider-identity-"));
     const name = provider === "cursor" ? "agent" : provider;
     const candidate = join(directory, name);
     const sentinel = join(directory, "executed");
@@ -94,10 +95,7 @@ it.runIf(process.platform !== "win32")(
   "does not mistake an unrelated npm stub named pi for the pi agent",
   async () => {
     const directory = mkdtempSync(join(tmpdir(), "natsu-pi-unrelated-"));
-    const packageDirectory = join(
-      directory,
-      "lib/node_modules/pi-coding-agent-tools/dist",
-    );
+    const packageDirectory = join(directory, "lib/node_modules/pi-coding-agent-tools/dist");
     mkdirSync(packageDirectory, { recursive: true });
     writeFileSync(join(packageDirectory, "cli.js"), "#!/usr/bin/env node\n");
     chmodSync(join(packageDirectory, "cli.js"), 0o755);

@@ -53,15 +53,13 @@ it("marks added and removed lines with a glyph, not only color", async () => {
       row,
     ]),
   );
-  const rows = [...container.querySelectorAll("[data-diff-line]")].map(
-    (row) => ({
-      glyph: gutters
-        .get(row.getAttribute("data-diff-row"))
-        ?.querySelector('[data-diff-marker][aria-hidden="true"]')?.textContent,
-      cue: row.querySelector(".sr-only")?.textContent ?? null,
-      code: row.querySelector("[data-diff-code]")?.textContent,
-    }),
-  );
+  const rows = [...container.querySelectorAll("[data-diff-line]")].map((row) => ({
+    glyph: gutters
+      .get(row.getAttribute("data-diff-row"))
+      ?.querySelector('[data-diff-marker][aria-hidden="true"]')?.textContent,
+    cue: row.querySelector(".sr-only")?.textContent ?? null,
+    code: row.querySelector("[data-diff-code]")?.textContent,
+  }));
   expect(rows).toEqual([
     { glyph: "", cue: null, code: "alpha" },
     { glyph: "−", cue: "Removed: ", code: "beta" },

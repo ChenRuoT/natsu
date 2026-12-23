@@ -1,8 +1,5 @@
 import { homeDir } from "../../../../platform/tauri/fs";
-import {
-  setHarnessModels,
-  type AgentModel,
-} from "../../../../features/sessions/model/models";
+import { setHarnessModels, type AgentModel } from "../../../../features/sessions/model/models";
 import { AcpClient } from "../../core/acp";
 import {
   killChild,
@@ -34,9 +31,7 @@ export function refreshHermesCatalog(): Promise<void> {
   return inflight;
 }
 
-export async function discoverHermesModels(
-  workingDirectory?: string,
-): Promise<AgentModel[]> {
+export async function discoverHermesModels(workingDirectory?: string): Promise<AgentModel[]> {
   const { path } = await resolveHermesBinary();
   const cwd = workingDirectory ?? (await homeDir());
   const probeId = `${PROBE_ID}-${crypto.randomUUID()}`;
@@ -96,11 +91,7 @@ export async function discoverHermesModels(
   }
 }
 
-function withTimeout<T>(
-  ms: number,
-  run: () => Promise<T>,
-  onTimeout: () => void,
-): Promise<T> {
+function withTimeout<T>(ms: number, run: () => Promise<T>, onTimeout: () => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       onTimeout();

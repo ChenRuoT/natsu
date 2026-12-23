@@ -25,13 +25,8 @@ export function requestAddToChat(text: string, mode: AddToChatMode = "quote") {
 }
 
 /** Initial composer text for an add-to-chat request that opens a new session. */
-export function composerSeedForAddToChat(
-  text: string,
-  mode: AddToChatMode = "quote",
-): string {
-  return mode === "plain"
-    ? appendComposerInsert("", text)
-    : appendSelectionQuote("", text);
+export function composerSeedForAddToChat(text: string, mode: AddToChatMode = "quote"): string {
+  return mode === "plain" ? appendComposerInsert("", text) : appendSelectionQuote("", text);
 }
 
 export type QuoteConsumption = {
@@ -40,10 +35,7 @@ export type QuoteConsumption = {
   changed: boolean;
 };
 
-export function isMarkdownBlockquotePosition(
-  text: string,
-  position: number,
-): boolean {
+export function isMarkdownBlockquotePosition(text: string, position: number): boolean {
   const index = Math.max(0, Math.min(position, text.length));
   const lineStart = text.lastIndexOf("\n", Math.max(0, index - 1)) + 1;
   return /^ {0,3}>/.test(text.slice(lineStart, index));
@@ -95,12 +87,6 @@ export function acknowledgeQuoteRequest(
 
 function joinComposerInsert(draft: string, block: string): string {
   const separator =
-    draft.length === 0
-      ? ""
-      : draft.endsWith("\n\n")
-        ? ""
-        : draft.endsWith("\n")
-          ? "\n"
-          : "\n\n";
+    draft.length === 0 ? "" : draft.endsWith("\n\n") ? "" : draft.endsWith("\n") ? "\n" : "\n\n";
   return `${draft}${separator}${block}\n\n`;
 }

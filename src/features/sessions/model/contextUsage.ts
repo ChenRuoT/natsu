@@ -89,9 +89,7 @@ export function mergeContextUsage(
  * The level still roughly holds — it describes the transcript, not the model —
  * and the next turn re-reports both.
  */
-export function dropContextWindow(
-  usage: ContextUsage | undefined,
-): ContextUsage | undefined {
+export function dropContextWindow(usage: ContextUsage | undefined): ContextUsage | undefined {
   if (!usage) return undefined;
   return { used: usage.used };
 }

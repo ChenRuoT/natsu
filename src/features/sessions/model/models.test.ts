@@ -30,10 +30,7 @@ import {
   showProviderInModelPicker,
   type AgentModel,
 } from "./models";
-import {
-  setProjectDefaultProvider,
-  setProjectProviderHidden,
-} from "./projectProviders";
+import { setProjectDefaultProvider, setProjectProviderHidden } from "./projectProviders";
 
 const opus: AgentModel = {
   id: "claude:opus-5",
@@ -116,15 +113,16 @@ describe("model settings memory", () => {
   });
 
   it("keeps valid current values when merging onto a model", () => {
-    expect(mergeModelSettings(opus, { effort: "xhigh", fast: "true" })).toEqual(
-      { effort: "xhigh", fast: "true" },
-    );
+    expect(mergeModelSettings(opus, { effort: "xhigh", fast: "true" })).toEqual({
+      effort: "xhigh",
+      fast: "true",
+    });
   });
 
   it("drops values the new model does not support", () => {
-    expect(
-      mergeModelSettings(haiku, { effort: "xhigh", fast: "true" }),
-    ).toEqual({ thinking: "false" });
+    expect(mergeModelSettings(haiku, { effort: "xhigh", fast: "true" })).toEqual({
+      thinking: "false",
+    });
   });
 
   it("maps extra-high onto Claude's xhigh", () => {
@@ -155,9 +153,7 @@ describe("model settings memory", () => {
 
   it("applies stored preferences over a session's current values", () => {
     saveLastModelSettings({ effort: "xhigh", fast: "true" });
-    expect(
-      preferredModelSettings(opus, { effort: "high", fast: "false" }),
-    ).toEqual({
+    expect(preferredModelSettings(opus, { effort: "high", fast: "false" })).toEqual({
       effort: "xhigh",
       fast: "true",
     });
@@ -178,9 +174,10 @@ describe("model settings memory", () => {
   });
 
   it("uses the current session when nothing has been stored yet", () => {
-    expect(
-      preferredModelSettings(opus, { effort: "xhigh", fast: "true" }),
-    ).toEqual({ effort: "xhigh", fast: "true" });
+    expect(preferredModelSettings(opus, { effort: "xhigh", fast: "true" })).toEqual({
+      effort: "xhigh",
+      fast: "true",
+    });
   });
 
   it("treats OpenCode variant as the effort setting", () => {
@@ -316,16 +313,10 @@ describe("provider defaults", () => {
 });
 
 describe("model picker tabs", () => {
-  const available = (id: HarnessId) =>
-    id === "claude" || id === "fx" || id === "cursor";
+  const available = (id: HarnessId) => id === "claude" || id === "fx" || id === "cursor";
 
   it("starts with favorites then installed providers", () => {
-    expect(modelPickerTabs(available)).toEqual([
-      "favorites",
-      "claude",
-      "cursor",
-      "fx",
-    ]);
+    expect(modelPickerTabs(available)).toEqual(["favorites", "claude", "cursor", "fx"]);
   });
 
   it("falls back to favorites when the current tab is hidden", () => {
@@ -424,9 +415,7 @@ describe("live catalog overlays", () => {
     ];
 
     setHarnessModels("claude", live);
-    expect(newSession("claude", "/repo", "claude:opus-5").model).toBe(
-      "claude:opus-5",
-    );
+    expect(newSession("claude", "/repo", "claude:opus-5").model).toBe("claude:opus-5");
     const saved = resolveModel("claude", "claude:opus-5-5");
     expect(saved.id).toBe("claude:opus-5-5");
     expect(nativeModelId(saved)).toBe("claude-opus-5-5");
@@ -436,9 +425,7 @@ describe("live catalog overlays", () => {
     const alias = resolveModel("claude", "claude:opus");
     expect(alias.id).toBe("claude:opus");
     expect(nativeModelId(alias)).toBe("opus");
-    expect(newSession("claude", "/repo", "claude:opus").model).toBe(
-      "claude:opus",
-    );
+    expect(newSession("claude", "/repo", "claude:opus").model).toBe("claude:opus");
   });
 
   it("keeps Opus 5.5 when the live catalog drops it", () => {
@@ -466,9 +453,7 @@ describe("live catalog overlays", () => {
       },
     ]);
 
-    expect(resolveModel("claude", "claude:opus-5-5").id).toBe(
-      "claude:opus-5-5",
-    );
+    expect(resolveModel("claude", "claude:opus-5-5").id).toBe("claude:opus-5-5");
     expect(nativeModelId("claude:opus-5-5")).toBe("claude-opus-5-5");
   });
 
@@ -511,9 +496,7 @@ describe("live catalog overlays", () => {
         nativeId: "claude-opus-5",
       },
     ]);
-    expect(resolveModel("claude", "claude:opus-5-5").id).toBe(
-      "claude:opus-5-5",
-    );
+    expect(resolveModel("claude", "claude:opus-5-5").id).toBe("claude:opus-5-5");
   });
 
   it("keeps a saved Claude version missing from both catalogs", () => {
@@ -538,9 +521,7 @@ describe("live catalog overlays", () => {
       harness: "claude",
       nativeId: "claude-opus-5-6",
     });
-    expect(newSession("claude", "/repo", "claude:opus-5-6").model).toBe(
-      "claude:opus-5-6",
-    );
+    expect(newSession("claude", "/repo", "claude:opus-5-6").model).toBe("claude:opus-5-6");
     expect(nativeModelId(model)).toBe("claude-opus-5-6");
 
     const dotted = resolveModel("claude", "claude:opus-4.8");
@@ -581,9 +562,7 @@ describe("live catalog overlays", () => {
   it("leaves a bare Claude alias and other providers alone", () => {
     expect(nativeModelId("claude:opus")).toBe("opus");
     expect(nativeModelId("claude:sonnet")).toBe("sonnet");
-    expect(nativeModelId("codex:gpt-5.6-unreleased")).toBe(
-      "gpt-5.6-unreleased",
-    );
+    expect(nativeModelId("codex:gpt-5.6-unreleased")).toBe("gpt-5.6-unreleased");
   });
 
   it("keeps a lone fuzzy match for a versioned id", () => {
@@ -595,9 +574,7 @@ describe("live catalog overlays", () => {
         nativeId: "claude-opus-4-6",
       },
     ]);
-    expect(resolveModel("claude", "claude-opus-4-6").nativeId).toBe(
-      "claude-opus-4-6",
-    );
+    expect(resolveModel("claude", "claude-opus-4-6").nativeId).toBe("claude-opus-4-6");
   });
 
   it("keeps a live Opus 5.5 id on Opus 5.5 across relaunch", () => {
@@ -609,14 +586,10 @@ describe("live catalog overlays", () => {
         nativeId: "claude-opus-5-5",
       },
     ]);
-    expect(resolveModel("claude", "claude:opus-5-5").nativeId).toBe(
-      "claude-opus-5-5",
-    );
+    expect(resolveModel("claude", "claude:opus-5-5").nativeId).toBe("claude-opus-5-5");
 
     resetHarnessModelOverlays();
-    expect(resolveModel("claude", "claude:opus-5-5").id).toBe(
-      "claude:opus-5-5",
-    );
+    expect(resolveModel("claude", "claude:opus-5-5").id).toBe("claude:opus-5-5");
     expect(resolveModel("claude", "claude:opus-5").id).toBe("claude:opus-5");
     expect(resolveModel("claude", "claude:opus").id).toBe("claude:opus");
   });
@@ -703,9 +676,7 @@ describe("every bundled model resolves to its own native id", () => {
       for (const model of models) {
         const resolved = resolveModel(harness as never, model.id);
         if (resolved.harness !== harness) {
-          wrong.push(
-            `${harness}  ${model.id}  resolved to ${resolved.id} (${resolved.harness})`,
-          );
+          wrong.push(`${harness}  ${model.id}  resolved to ${resolved.id} (${resolved.harness})`);
         }
       }
       resetHarnessModelOverlays();

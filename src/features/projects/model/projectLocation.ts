@@ -1,13 +1,6 @@
-import {
-  resolveProjectLocation,
-  type ProjectLocation,
-} from "../../../platform/tauri/fs";
+import { resolveProjectLocation, type ProjectLocation } from "../../../platform/tauri/fs";
 import { pathKey } from "../../../shared/lib/paths";
-import {
-  isLocalProject,
-  normalizeProjectPath,
-  sameProjectPath,
-} from "./recents";
+import { isLocalProject, normalizeProjectPath, sameProjectPath } from "./recents";
 
 const KEY = "natsu.projectLocations";
 
@@ -57,10 +50,7 @@ function write(locations: Record<string, StoredProjectLocation>) {
   }
 }
 
-function remember(
-  locations: Record<string, StoredProjectLocation>,
-  location: ProjectLocation,
-) {
+function remember(locations: Record<string, StoredProjectLocation>, location: ProjectLocation) {
   const path = normalizeProjectPath(location.path);
   locations[pathKey(path)] = { path, identity: location.identity };
   write(locations);
@@ -85,10 +75,7 @@ export async function synchronizeProjectLocation(
   }
   const locations = read();
   const oldKey = pathKey(normalized);
-  const location = await resolveProjectLocation(
-    normalized,
-    locations[oldKey]?.identity,
-  );
+  const location = await resolveProjectLocation(normalized, locations[oldKey]?.identity);
   if (!location) return null;
 
   const resolved = normalizeProjectPath(location.path);

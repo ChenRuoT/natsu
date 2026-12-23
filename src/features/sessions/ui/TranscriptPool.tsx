@@ -53,9 +53,7 @@ export class TranscriptPool {
   private nextArrival = 0;
 
   private get nodeBudget() {
-    return this.pressured
-      ? Math.min(this.nodeLimit, PRESSURED_NODE_LIMIT)
-      : this.nodeLimit;
+    return this.pressured ? Math.min(this.nodeLimit, PRESSURED_NODE_LIMIT) : this.nodeLimit;
   }
 
   setResourcePressure = (pressured: boolean) => {
@@ -121,17 +119,13 @@ export class TranscriptPool {
       host: null,
       onMouseDown: undefined,
       retainedNodes:
-        countNodes(entry.container, this.nodeBudget) +
-        detachedHistoryNodes(entry.container),
+        countNodes(entry.container, this.nodeBudget) + detachedHistoryNodes(entry.container),
       retainedBytes: entry.element.props.blocks
         ? estimateRetainedBytes(entry.element.props.blocks)
         : 0,
       element: cloneElement(entry.element, { visible: false, parked: true }),
     };
-    if (
-      parked.retainedNodes > this.nodeBudget ||
-      parked.retainedBytes > this.dataLimit
-    ) {
+    if (parked.retainedNodes > this.nodeBudget || parked.retainedBytes > this.dataLimit) {
       // One oversized conversation must not evict all the inexpensive ones.
       this.entries.delete(id);
     } else this.entries.set(id, parked);
@@ -150,12 +144,7 @@ export class TranscriptPool {
       bytes += entry.retainedBytes;
     }
     for (const entry of [...this.entries.values()]) {
-      if (
-        parked <= this.limit &&
-        nodes <= this.nodeBudget &&
-        bytes <= this.dataLimit
-      )
-        break;
+      if (parked <= this.limit && nodes <= this.nodeBudget && bytes <= this.dataLimit) break;
       if (entry.host) continue;
       this.entries.delete(entry.id);
       parked -= 1;
@@ -165,8 +154,7 @@ export class TranscriptPool {
   }
 
   private emit() {
-    for (const id of this.arrival.keys())
-      if (!this.entries.has(id)) this.arrival.delete(id);
+    for (const id of this.arrival.keys()) if (!this.entries.has(id)) this.arrival.delete(id);
     for (const id of this.entries.keys())
       if (!this.arrival.has(id)) this.arrival.set(id, this.nextArrival++);
     this.snapshot = [...this.entries.values()].sort(
@@ -184,10 +172,7 @@ function countNodes(container: HTMLElement, limit: number): number {
   return count;
 }
 
-function sameElement(
-  previous: ReactElement<PooledProps>,
-  next: ReactElement<PooledProps>,
-) {
+function sameElement(previous: ReactElement<PooledProps>, next: ReactElement<PooledProps>) {
   if (previous === next) return true;
   if (previous.type !== next.type || previous.key !== next.key) return false;
   const before = previous.props as Record<string, unknown>;
@@ -197,8 +182,7 @@ function sameElement(
     keys.length === Object.keys(after).length &&
     keys.every(
       (key) =>
-        Object.prototype.hasOwnProperty.call(after, key) &&
-        Object.is(before[key], after[key]),
+        Object.prototype.hasOwnProperty.call(after, key) && Object.is(before[key], after[key]),
     )
   );
 }
@@ -215,22 +199,15 @@ export const TranscriptPoolOutlet = memo(function TranscriptPoolOutlet({
 }: {
   pool: TranscriptPool;
 }) {
-  const entries = useSyncExternalStore(
-    pool.subscribe,
-    pool.getSnapshot,
-    pool.getSnapshot,
-  );
+  const entries = useSyncExternalStore(pool.subscribe, pool.getSnapshot, pool.getSnapshot);
   return entries.map((entry) => <PooledEntry key={entry.id} entry={entry} />);
 });
 
-const PooledEntry = memo(function PooledEntry({
-  entry,
-}: {
-  entry: TranscriptPoolEntry;
-}) {
+const PooledEntry = memo(function PooledEntry({ entry }: { entry: TranscriptPoolEntry }) {
   // React events bubble through the portal's owner, not the pane. Forward the
   // one the pane listens for so clicking the transcript still focuses it.
   return createPortal(
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div className="contents" onMouseDown={entry.onMouseDown}>
       {entry.element}
     </div>,

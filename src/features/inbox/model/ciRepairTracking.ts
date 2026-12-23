@@ -57,13 +57,7 @@ function loadStored(): TrackedCiRepair[] {
               Number.isSafeInteger(item.sequence) &&
               item.sequence >= 0)) &&
           typeof item.phase === "string" &&
-          [
-            "running",
-            "completed",
-            "failed",
-            "cancelled",
-            "interrupted",
-          ].includes(item.phase) &&
+          ["running", "completed", "failed", "cancelled", "interrupted"].includes(item.phase) &&
           Array.isArray(item.checks) &&
           item.checks.length > 0 &&
           item.checks.every((check: unknown) => {
@@ -103,9 +97,7 @@ function save(repair: TrackedCiRepair, remove = false) {
     // Keep tracking in memory if storage is full or unavailable.
     pendingWrites.set(repair.id, remove ? null : repair);
   }
-  const combined = new Map(
-    [repair, ...previous, ...load()].map((item) => [item.id, item]),
-  );
+  const combined = new Map([repair, ...previous, ...load()].map((item) => [item.id, item]));
   if (remove) combined.delete(repair.id);
   else combined.set(repair.id, repair);
   const ordered = [...combined.values()].sort(newestFirst);
@@ -150,14 +142,8 @@ export function subscribeCiRepairs(listener: () => void): () => void {
 }
 
 function onStorage(event: StorageEvent) {
-  if (
-    event.key !== null &&
-    event.key !== KEY &&
-    !event.key.startsWith(ENTRY_PREFIX)
-  )
-    return;
-  if (event.key?.startsWith(ENTRY_PREFIX))
-    interrupted.delete(event.key.slice(ENTRY_PREFIX.length));
+  if (event.key !== null && event.key !== KEY && !event.key.startsWith(ENTRY_PREFIX)) return;
+  if (event.key?.startsWith(ENTRY_PREFIX)) interrupted.delete(event.key.slice(ENTRY_PREFIX.length));
   repairs = load()
     .slice(0, 200)
     .map((item) =>
@@ -194,10 +180,7 @@ export function trackCiRepair(
       const current = getCiRepairs().find((item) => item.id === repair.id) ?? repair;
       save({ ...current, phase });
     });
-    if (!accepted)
-      throw new Error(
-        "Could not start this fix. Choose another chat and try again.",
-      );
+    if (!accepted) throw new Error("Could not start this fix. Choose another chat and try again.");
   } catch (error) {
     save(repair, true);
     throw error;

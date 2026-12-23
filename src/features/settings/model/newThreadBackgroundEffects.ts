@@ -24,9 +24,7 @@ function pruneByRevision(map: Map<string, unknown>) {
   const revisions = new Set<number>();
   for (const key of map.keys()) revisions.add(revisionOf(key));
   if (revisions.size <= MAX_CACHED_REVISIONS) return;
-  const keep = new Set(
-    [...revisions].sort((a, b) => b - a).slice(0, MAX_CACHED_REVISIONS),
-  );
+  const keep = new Set([...revisions].sort((a, b) => b - a).slice(0, MAX_CACHED_REVISIONS));
   for (const key of map.keys()) {
     if (!keep.has(revisionOf(key))) map.delete(key);
   }
@@ -42,10 +40,9 @@ function forgetOnReject<K>(map: Map<K, Promise<unknown>>, key: K) {
 
 function backgroundWorker() {
   if (worker) return worker;
-  worker = new Worker(
-    new URL("./newThreadBackgroundEffects.worker.ts", import.meta.url),
-    { type: "module" },
-  );
+  worker = new Worker(new URL("./newThreadBackgroundEffects.worker.ts", import.meta.url), {
+    type: "module",
+  });
   worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
     const request = pending.get(data.id);
     if (!request) return;
@@ -69,8 +66,7 @@ async function ensureSource(sourceKey: string, src: string) {
   if (!loading) {
     loading = fetch(src)
       .then((response) => {
-        if (!response.ok)
-          throw new Error("Unable to read the background image.");
+        if (!response.ok) throw new Error("Unable to read the background image.");
         return response.arrayBuffer();
       })
       .then(async (bytes) => {
@@ -128,17 +124,11 @@ export async function applyPreparedNewThreadBackground(
   const revision = ++appliedRevision;
   const root = document.documentElement;
   root.classList.remove("chat-background-effect-ready");
-  root.classList.toggle(
-    "chat-background-gradient-blur",
-    effect === "gradient-blur",
-  );
+  root.classList.toggle("chat-background-gradient-blur", effect === "gradient-blur");
   if (effect === "none" || effect === "gradient-blur") {
     if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
     activeObjectUrl = null;
-    root.style.setProperty(
-      "--chat-background-image",
-      `url(${JSON.stringify(src)})`,
-    );
+    root.style.setProperty("--chat-background-image", `url(${JSON.stringify(src)})`);
     requestAnimationFrame(() => {
       if (revision === appliedRevision) {
         root.classList.add("chat-background-effect-ready");
@@ -148,18 +138,10 @@ export async function applyPreparedNewThreadBackground(
   }
   let blob: Blob;
   try {
-    blob = await prepareNewThreadBackgroundEffect(
-      sourceKey,
-      src,
-      effect,
-      light,
-    );
+    blob = await prepareNewThreadBackgroundEffect(sourceKey, src, effect, light);
   } catch {
     if (revision !== appliedRevision) return;
-    root.style.setProperty(
-      "--chat-background-image",
-      `url(${JSON.stringify(src)})`,
-    );
+    root.style.setProperty("--chat-background-image", `url(${JSON.stringify(src)})`);
     root.classList.add("chat-background-effect-ready");
     return;
   }
@@ -167,10 +149,7 @@ export async function applyPreparedNewThreadBackground(
   const objectUrl = URL.createObjectURL(blob);
   if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
   activeObjectUrl = objectUrl;
-  root.style.setProperty(
-    "--chat-background-image",
-    `url(${JSON.stringify(objectUrl)})`,
-  );
+  root.style.setProperty("--chat-background-image", `url(${JSON.stringify(objectUrl)})`);
   requestAnimationFrame(() => {
     if (revision === appliedRevision) {
       root.classList.add("chat-background-effect-ready");

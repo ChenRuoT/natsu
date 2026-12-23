@@ -12,9 +12,7 @@ import {
 
 describe("defaultTerminalTitle", () => {
   it("uses the directory basename", () => {
-    expect(defaultTerminalTitle("/Users/dev/agent-terminal")).toBe(
-      "agent-terminal",
-    );
+    expect(defaultTerminalTitle("/Users/dev/agent-terminal")).toBe("agent-terminal");
     expect(defaultTerminalTitle("/")).toBe("Terminal");
   });
 });
@@ -146,8 +144,6 @@ describe("newTerminalCwd", () => {
 
   it("uses the fallback with no session or focused pane", () => {
     expect(newTerminalCwd({ fallback: "/repo" })).toBe("/repo");
-    expect(
-      newTerminalCwd({ activeFile: { cwd: "/notes" }, fallback: "/repo" }),
-    ).toBe("/notes");
+    expect(newTerminalCwd({ activeFile: { cwd: "/notes" }, fallback: "/repo" })).toBe("/notes");
   });
 });

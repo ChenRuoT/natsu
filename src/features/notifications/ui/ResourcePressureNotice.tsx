@@ -1,20 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import {
-  Check,
-  ChevronDown,
-  CircleAlert,
-  Loader,
-} from "../../../shared/ui/icons";
+import { Check, ChevronDown, CircleAlert, Loader } from "../../../shared/ui/icons";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { Modal } from "../../../shared/ui/Modal";
 import { useT } from "../../../shared/i18n/i18n";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
-import {
-  sessionDisplayTitle,
-  type Session,
-} from "../../sessions/model/session";
+import { sessionDisplayTitle, type Session } from "../../sessions/model/session";
 import {
   emptyPressure,
   samplePressure,
@@ -97,8 +89,7 @@ export function ResourcePressureNotice({
               const sample = { ...usage, stallShare };
               state = samplePressure(state, sample, now);
               setPressure((previous) =>
-                previous.active === state.active &&
-                previous.reasons.join() === state.reasons.join()
+                previous.active === state.active && previous.reasons.join() === state.reasons.join()
                   ? previous
                   : state,
               );
@@ -138,9 +129,7 @@ export function ResourcePressureNotice({
               remaining.delete(old.identity);
             }
             const sessionOrder = new Map(
-              [...new Set(previous.map((row) => row.sessionId))].map(
-                (id, index) => [id, index],
-              ),
+              [...new Set(previous.map((row) => row.sessionId))].map((id, index) => [id, index]),
             );
             return [...ordered, ...remaining.values()].sort(
               (a, b) =>
@@ -167,18 +156,14 @@ export function ResourcePressureNotice({
   }, [open, stopping, chipHost]);
 
   if (!pressure.active && !open) return null;
-  const sessionFor = (id: string) =>
-    sessions.current.find((session) => session.id === id);
+  const sessionFor = (id: string) => sessions.current.find((session) => session.id === id);
   const titleFor = (id: string) => {
     const session = sessionFor(id);
     return session
       ? sessionDisplayTitle(session.title, session.harness)
       : t("notifications.resourcePressure.backgroundWork");
   };
-  const stopWork = async (
-    identity: string,
-    stop: () => void | Promise<unknown>,
-  ) => {
+  const stopWork = async (identity: string, stop: () => void | Promise<unknown>) => {
     setStopError("");
     setStopping(identity);
     try {
@@ -294,35 +279,24 @@ export function ResourcePressureNotice({
                     ? t("notifications.resourcePressure.sessionsRunning.one", {
                         count: groups.size,
                       })
-                    : t(
-                        "notifications.resourcePressure.sessionsRunning.other",
-                        {
-                          count: groups.size,
-                        },
-                      )}
+                    : t("notifications.resourcePressure.sessionsRunning.other", {
+                        count: groups.size,
+                      })}
                 </p>
+                {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
                 <div
                   ref={lockOverscroll}
                   role="list"
-                  aria-label={t(
-                    "notifications.resourcePressure.sessionListLabel",
-                  )}
+                  aria-label={t("notifications.resourcePressure.sessionListLabel")}
                   className="max-h-[min(320px,45dvh)] divide-y divide-stroke overflow-y-auto overscroll-contain"
                 >
                   {[...groups].map(([id, rows]) => {
                     const session = sessionFor(id);
                     const title = titleFor(id);
-                    const memory = rows.reduce(
-                      (sum, row) => sum + row.memoryBytes,
-                      0,
-                    );
+                    const memory = rows.reduce((sum, row) => sum + row.memoryBytes, 0);
                     return (
-                      <div
-                        key={id}
-                        role="listitem"
-                        data-resource-session={id}
-                        className="py-3"
-                      >
+                      // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
+                      <div key={id} role="listitem" data-resource-session={id} className="py-3">
                         <div className="flex items-center gap-2.5">
                           <span className="grid size-6 shrink-0 place-items-center rounded-md bg-content/5 text-content/50">
                             {session ? (
@@ -331,28 +305,20 @@ export function ResourcePressureNotice({
                               <CircleAlert className="size-3.5" />
                             )}
                           </span>
-                          <span
-                            className="min-w-0 flex-1 truncate font-medium"
-                            title={title}
-                          >
+                          <span className="min-w-0 flex-1 truncate font-medium" title={title}>
                             {title}
                           </span>
                           {session ? (
                             <button
                               type="button"
-                              aria-label={t(
-                                "notifications.resourcePressure.stopSessionLabel",
-                                { title },
-                              )}
-                              title={t(
-                                "notifications.resourcePressure.stopSessionTitle",
-                              )}
+                              aria-label={t("notifications.resourcePressure.stopSessionLabel", {
+                                title,
+                              })}
+                              title={t("notifications.resourcePressure.stopSessionTitle")}
                               disabled={!!stopping}
                               className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-content/6 px-2.5 text-[12px] text-content/70 hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40 dark:hover:text-red-400"
                               onClick={() =>
-                                void stopWork(`session:${id}`, () =>
-                                  onStopSession(id),
-                                )
+                                void stopWork(`session:${id}`, () => onStopSession(id))
                               }
                             >
                               {stopping === `session:${id}` ? (
@@ -370,20 +336,14 @@ export function ResourcePressureNotice({
                           <summary className="flex cursor-pointer list-none items-center gap-1 text-[11px] text-content/45 hover:text-content/75 [&::-webkit-details-marker]:hidden">
                             <ChevronDown className="size-3 shrink-0 -rotate-90 transition-transform group-open/processes:rotate-0" />
                             {rows.length === 1
-                              ? t(
-                                  "notifications.resourcePressure.processSummary.one",
-                                  {
-                                    count: rows.length,
-                                    memory: formatMemory(memory),
-                                  },
-                                )
-                              : t(
-                                  "notifications.resourcePressure.processSummary.other",
-                                  {
-                                    count: rows.length,
-                                    memory: formatMemory(memory),
-                                  },
-                                )}
+                              ? t("notifications.resourcePressure.processSummary.one", {
+                                  count: rows.length,
+                                  memory: formatMemory(memory),
+                                })
+                              : t("notifications.resourcePressure.processSummary.other", {
+                                  count: rows.length,
+                                  memory: formatMemory(memory),
+                                })}
                           </summary>
                           <div className="mt-2 space-y-2 border-l border-stroke pl-2.5">
                             {rows.map((process) => (
@@ -402,43 +362,32 @@ export function ResourcePressureNotice({
                                     className="truncate text-[10px] tabular-nums text-content/40"
                                     title={process.cwd}
                                   >
-                                    {t(
-                                      "notifications.resourcePressure.processStats",
-                                      {
-                                        cpu: process.cpuPercent.toFixed(0),
-                                        memory: formatMemory(
-                                          process.memoryBytes,
-                                        ),
-                                        pid: process.pid,
-                                      },
-                                    )}
+                                    {t("notifications.resourcePressure.processStats", {
+                                      cpu: process.cpuPercent.toFixed(0),
+                                      memory: formatMemory(process.memoryBytes),
+                                      pid: process.pid,
+                                    })}
                                   </p>
                                 </div>
                                 <button
                                   type="button"
                                   aria-label={
                                     process.agent
-                                      ? t(
-                                          "notifications.resourcePressure.stopAgentLabel",
-                                          { title, pid: process.pid },
-                                        )
-                                      : t(
-                                          "notifications.resourcePressure.stopToolLabel",
-                                          { title, pid: process.pid },
-                                        )
+                                      ? t("notifications.resourcePressure.stopAgentLabel", {
+                                          title,
+                                          pid: process.pid,
+                                        })
+                                      : t("notifications.resourcePressure.stopToolLabel", {
+                                          title,
+                                          pid: process.pid,
+                                        })
                                   }
                                   title={
                                     process.agent
-                                      ? t(
-                                          "notifications.resourcePressure.interruptAgentTitle",
-                                        )
-                                      : t(
-                                          "notifications.resourcePressure.stopToolTitle",
-                                        )
+                                      ? t("notifications.resourcePressure.interruptAgentTitle")
+                                      : t("notifications.resourcePressure.stopToolTitle")
                                   }
-                                  disabled={
-                                    !!stopping || (process.agent && !session)
-                                  }
+                                  disabled={!!stopping || (process.agent && !session)}
                                   className="shrink-0 rounded px-1.5 py-1 text-[11px] text-content/50 hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40 dark:hover:text-red-400"
                                   onClick={() =>
                                     void stopWork(process.identity, () =>
@@ -452,9 +401,7 @@ export function ResourcePressureNotice({
                                   }
                                 >
                                   {stopping === process.identity
-                                    ? t(
-                                        "notifications.resourcePressure.stopping",
-                                      )
+                                    ? t("notifications.resourcePressure.stopping")
                                     : t("notifications.resourcePressure.stop")}
                                 </button>
                               </div>
@@ -479,9 +426,5 @@ export function ResourcePressureNotice({
 
 function formatMemory(bytes: number): string {
   const mb = bytes / 1024 / 1024;
-  return mb >= 1024
-    ? `${(mb / 1024).toFixed(1)} GB`
-    : mb < 1
-      ? "<1 MB"
-      : `${Math.round(mb)} MB`;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : mb < 1 ? "<1 MB" : `${Math.round(mb)} MB`;
 }

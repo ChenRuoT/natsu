@@ -94,21 +94,12 @@ describe("editLastTurn", () => {
     };
 
     expect(lastEditableTurnStartIndex(session)).toBe(2);
-    expect(truncateBeforeLastEditableTurn(session).map((block) => block.id)).toEqual([
-      "u1",
-      "a1",
-    ]);
+    expect(truncateBeforeLastEditableTurn(session).map((block) => block.id)).toEqual(["u1", "a1"]);
     expect(prepareEditedResend(session)).toMatchObject({
       providerTurnId: "t2",
-      blocks: [
-        { id: "u1" },
-        { id: "a1" },
-      ],
+      blocks: [{ id: "u1" }, { id: "a1" }],
     });
-    expect(replaceEditedResend(session).blocks.map((block) => block.id)).toEqual([
-      "u1",
-      "a1",
-    ]);
+    expect(replaceEditedResend(session).blocks.map((block) => block.id)).toEqual(["u1", "a1"]);
   });
 
   it("restores edit mode when the provider never rewound", () => {
@@ -194,9 +185,7 @@ describe("editLastTurn", () => {
     expect(
       canEditLastTurn({
         ...base,
-        queuedMessages: [
-          { id: "q1", text: "next", attachments: [] },
-        ],
+        queuedMessages: [{ id: "q1", text: "next", attachments: [] }],
       }),
     ).toBe(false);
     expect(canEditLastTurn({ ...chat([]), harness: "claude" })).toBe(false);

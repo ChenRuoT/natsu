@@ -1,10 +1,6 @@
 import { useT } from "../../../shared/i18n/i18n";
 import { useRef, useState } from "react";
-import {
-  contextRatio,
-  contextTooltip,
-  type ContextUsage,
-} from "../model/contextUsage";
+import { contextRatio, contextTooltip, type ContextUsage } from "../model/contextUsage";
 import { Popover } from "../../../shared/ui/Popover";
 
 const SIZE = 14;
@@ -46,10 +42,7 @@ export function ContextMeter({
   const ratio = contextRatio(usage);
   if (!usage || ratio === null) {
     return empty ? (
-      <span
-        title={t("sessions.contextMeter.noContextYet")}
-        className="grid shrink-0"
-      >
+      <span title={t("sessions.contextMeter.noContextYet")} className="grid shrink-0">
         <MeterRing ratio={0} label={t("sessions.contextMeter.noContextYet")} />
       </span>
     ) : null;
@@ -59,6 +52,7 @@ export function ContextMeter({
   const actionsOpen = open && onCompact != null;
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       ref={root}
       className="relative shrink-0"

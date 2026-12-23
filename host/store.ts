@@ -28,8 +28,7 @@ export class HostStore {
   constructor(path: string) {
     this.attachmentDir = join(dirname(path), "attachments");
     this.db = new DatabaseSync(path);
-    this.db
-      .exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
+    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, cwd TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), snapshot TEXT NOT NULL);
@@ -39,13 +38,9 @@ export class HostStore {
     const columns = this.db.prepare("PRAGMA table_info(sessions)").all();
     if (!columns.some((column) => column.name === "summary"))
       this.db.exec("ALTER TABLE sessions ADD COLUMN summary TEXT");
-    this.db
-      .prepare("INSERT OR IGNORE INTO metadata VALUES ('environmentId', ?)")
-      .run(randomUUID());
+    this.db.prepare("INSERT OR IGNORE INTO metadata VALUES ('environmentId', ?)").run(randomUUID());
     this.environmentId = String(
-      this.db
-        .prepare("SELECT value FROM metadata WHERE key='environmentId'")
-        .get()!.value,
+      this.db.prepare("SELECT value FROM metadata WHERE key='environmentId'").get()!.value,
     );
   }
 
@@ -79,31 +74,22 @@ export class HostStore {
   }
 
   addProject(cwd: string, name: string): HostProject {
-    this.db
-      .prepare("INSERT OR IGNORE INTO projects VALUES (?, ?, ?)")
-      .run(randomUUID(), cwd, name);
-    return this.db
-      .prepare("SELECT * FROM projects WHERE cwd=?")
-      .get(cwd) as unknown as HostProject;
+    this.db.prepare("INSERT OR IGNORE INTO projects VALUES (?, ?, ?)").run(randomUUID(), cwd, name);
+    return this.db.prepare("SELECT * FROM projects WHERE cwd=?").get(cwd) as unknown as HostProject;
   }
 
   private remember(value: HostSession): HostSession {
     this.cache.delete(value.session.id);
     this.cache.set(value.session.id, value);
-    if (this.cache.size > CACHED_SESSIONS)
-      this.cache.delete(this.cache.keys().next().value!);
+    if (this.cache.size > CACHED_SESSIONS) this.cache.delete(this.cache.keys().next().value!);
     return value;
   }
 
   private find(id: string): HostSession | undefined {
     const cached = this.cache.get(id);
     if (cached) return this.remember(cached);
-    const row = this.db
-      .prepare("SELECT snapshot FROM sessions WHERE id=?")
-      .get(id);
-    return row
-      ? this.remember(JSON.parse(String(row.snapshot)) as HostSession)
-      : undefined;
+    const row = this.db.prepare("SELECT snapshot FROM sessions WHERE id=?").get(id);
+    return row ? this.remember(JSON.parse(String(row.snapshot)) as HostSession) : undefined;
   }
 
   session(id: string): HostSession {
@@ -127,10 +113,9 @@ export class HostStore {
         )
           return cached;
         const fresh = summary(this.session(String(row.id)));
-        this.db.prepare("UPDATE sessions SET summary=? WHERE id=?").run(
-          JSON.stringify(fresh),
-          String(row.id),
-        );
+        this.db
+          .prepare("UPDATE sessions SET summary=? WHERE id=?")
+          .run(JSON.stringify(fresh), String(row.id));
         return fresh;
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -151,17 +136,13 @@ export class HostStore {
       base: revision,
       value: { ...rest, session },
       blockIds: blocks.map((block) => block.id),
-      blocks: blocks.filter(
-        (block) => (blockRevisions[block.id] ?? value.revision) > revision,
-      ),
+      blocks: blocks.filter((block) => (blockRevisions[block.id] ?? value.revision) > revision),
     };
   }
 
   sessions(projectId?: string): HostSession[] {
     const rows = projectId
-      ? this.db
-          .prepare("SELECT snapshot FROM sessions WHERE project_id=?")
-          .all(projectId)
+      ? this.db.prepare("SELECT snapshot FROM sessions WHERE project_id=?").all(projectId)
       : this.db.prepare("SELECT snapshot FROM sessions").all();
     return rows
       .map((row) => JSON.parse(String(row.snapshot)) as HostSession)
@@ -175,8 +156,7 @@ export class HostStore {
       ...input,
       // Older snapshots have no creation time. Preserve their last recorded
       // timestamp when they are first written by this version of the host.
-      createdAt:
-        input.createdAt ?? previous?.createdAt ?? previous?.updatedAt ?? input.updatedAt,
+      createdAt: input.createdAt ?? previous?.createdAt ?? previous?.updatedAt ?? input.updatedAt,
       blockRevisions: blockRevisions(previous, input),
     };
     this.db
@@ -202,7 +182,12 @@ export class HostStore {
 
   updateSession(
     id: string,
-    patch: { title?: string; archived?: boolean; pinned?: boolean; linkedWorkItem?: LinkedWorkItem | null },
+    patch: {
+      title?: string;
+      archived?: boolean;
+      pinned?: boolean;
+      linkedWorkItem?: LinkedWorkItem | null;
+    },
   ): HostSessionSummary {
     return this.transaction(() => {
       const current = this.session(id);
@@ -231,8 +216,7 @@ export class HostStore {
   deleteSession(id: string): void {
     this.transaction(() => {
       const current = this.session(id);
-      if (current.status === "running")
-        throw new Error("Stop this session before deleting it");
+      if (current.status === "running") throw new Error("Stop this session before deleting it");
       this.db.prepare("DELETE FROM events WHERE session_id=?").run(id);
       this.db.prepare("DELETE FROM sessions WHERE id=?").run(id);
       this.cache.delete(id);
@@ -281,42 +265,28 @@ export class HostStore {
   issueDevice(name: string): { id: string; token: string } {
     const id = randomUUID();
     const token = randomBytes(32).toString("base64url");
-    this.db
-      .prepare("INSERT INTO devices VALUES (?, ?, ?)")
-      .run(id, name, this.hash(token));
+    this.db.prepare("INSERT INTO devices VALUES (?, ?, ?)").run(id, name, this.hash(token));
     return { id, token };
   }
 
   revokeDevice(id: string): boolean {
-    return (
-      Number(
-        this.db.prepare("DELETE FROM devices WHERE id=?").run(id).changes,
-      ) > 0
-    );
+    return Number(this.db.prepare("DELETE FROM devices WHERE id=?").run(id).changes) > 0;
   }
 
   /** Lets a desktop revoke only the credential it is using. */
   revokeToken(token: string): boolean {
     return (
-      Number(
-        this.db
-          .prepare("DELETE FROM devices WHERE hash=?")
-          .run(this.hash(token)).changes,
-      ) > 0
+      Number(this.db.prepare("DELETE FROM devices WHERE hash=?").run(this.hash(token)).changes) > 0
     );
   }
 
   authenticated(token: string): boolean {
-    return !!this.db
-      .prepare("SELECT id FROM devices WHERE hash=?")
-      .get(this.hash(token));
+    return !!this.db.prepare("SELECT id FROM devices WHERE hash=?").get(this.hash(token));
   }
 
   /** What the device with this token calls itself. */
   deviceName(token: string): string | undefined {
-    const row = this.db
-      .prepare("SELECT name FROM devices WHERE hash=?")
-      .get(this.hash(token));
+    const row = this.db.prepare("SELECT name FROM devices WHERE hash=?").get(this.hash(token));
     return row ? String(row.name) : undefined;
   }
 
@@ -363,17 +333,13 @@ export function blockRevisions(
   previous: HostSession | undefined,
   next: HostSession,
 ): Record<string, number> {
-  const before = new Map(
-    previous?.session.blocks.map((block) => [block.id, block]),
-  );
+  const before = new Map(previous?.session.blocks.map((block) => [block.id, block]));
   const revisions: Record<string, number> = {};
   for (const block of next.session.blocks) {
     const old = before.get(block.id);
     const stamp = previous?.blockRevisions?.[block.id];
     revisions[block.id] =
-      old &&
-      stamp !== undefined &&
-      (old === block || JSON.stringify(old) === JSON.stringify(block))
+      old && stamp !== undefined && (old === block || JSON.stringify(old) === JSON.stringify(block))
         ? stamp
         : next.revision;
   }

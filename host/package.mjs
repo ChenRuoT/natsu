@@ -1,12 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  mkdir,
-  readFile,
-  writeFile,
-  chmod,
-  copyFile,
-  rm,
-} from "node:fs/promises";
+import { mkdir, readFile, writeFile, chmod, copyFile, rm } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { resolve, join } from "node:path";
 import { ensureRuntimeArchive } from "./runtime-download.mjs";
@@ -15,18 +8,12 @@ import { ensureRuntimeArchive } from "./runtime-download.mjs";
 // https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
 const nodeVersion = "24.21.0";
 const runtimes = {
-  "darwin-arm64":
-    "bed7eea5325e1108f32ce5228ddd6a5f0f08a499ee42aa7442aea583702f6057",
-  "darwin-x64":
-    "1462cb3b3046b815cf8ea436d3da450ec1a9f11dac7e5a46b0ada5305d7e8097",
-  "linux-arm64":
-    "724282c3b43aec998aa9527380465b45d229e021b58035f5f4f63095eabfe5d5",
-  "linux-x64":
-    "6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff",
-  "win32-x64":
-    "158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541",
-  "win32-arm64":
-    "8779b1bde1d39f8d420e3b57aa657b39891af434d3de44a919044cec06785921",
+  "darwin-arm64": "bed7eea5325e1108f32ce5228ddd6a5f0f08a499ee42aa7442aea583702f6057",
+  "darwin-x64": "1462cb3b3046b815cf8ea436d3da450ec1a9f11dac7e5a46b0ada5305d7e8097",
+  "linux-arm64": "724282c3b43aec998aa9527380465b45d229e021b58035f5f4f63095eabfe5d5",
+  "linux-x64": "6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff",
+  "win32-x64": "158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541",
+  "win32-arm64": "8779b1bde1d39f8d420e3b57aa657b39891af434d3de44a919044cec06785921",
 };
 const psQuote = (value) => `'${value.replaceAll("'", "''")}'`;
 const ps = (script) =>
@@ -36,17 +23,12 @@ const ps = (script) =>
       "-NoProfile",
       "-NonInteractive",
       "-EncodedCommand",
-      Buffer.from(
-        `$ErrorActionPreference = 'Stop'; ${script}`,
-        "utf16le",
-      ).toString("base64"),
+      Buffer.from(`$ErrorActionPreference = 'Stop'; ${script}`, "utf16le").toString("base64"),
     ],
     {
       // Avoid loading inherited PowerShell 7 modules in Windows PowerShell 5.1.
       env: Object.fromEntries(
-        Object.entries(process.env).filter(
-          ([key]) => key.toUpperCase() !== "PSMODULEPATH",
-        ),
+        Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PSMODULEPATH"),
       ),
     },
   );
@@ -60,14 +42,12 @@ const cache = resolve("build/host-runtime-cache");
 await mkdir(output, { recursive: true });
 await mkdir(cache, { recursive: true });
 const version =
-  process.env.NATSU_HOST_VERSION ||
-  JSON.parse(await readFile("package.json", "utf8")).version;
+  process.env.NATSU_HOST_VERSION || JSON.parse(await readFile("package.json", "utf8")).version;
 // The QUIC relay for direct phone access, built per target by
 // .github/workflows/host-packages.yml into build/host-link/<target>/.
 const requireLink = args.includes("--require-link");
 for (const target of targets) {
-  if (!(target in runtimes))
-    throw new Error(`Unsupported host target: ${target}`);
+  if (!(target in runtimes)) throw new Error(`Unsupported host target: ${target}`);
   const windows = target.startsWith("win32-");
   const extension = windows ? "zip" : "tar.gz";
   const stem = `node-v${nodeVersion}-${target.replace("win32-", "win-")}`;
@@ -83,13 +63,8 @@ for (const target of targets) {
   if (windows) {
     if (process.platform === "win32") {
       const unpacked = join(folder, "runtime");
-      ps(
-        `Expand-Archive -LiteralPath ${psQuote(archive)} -DestinationPath ${psQuote(unpacked)}`,
-      );
-      await copyFile(
-        join(unpacked, stem, "node.exe"),
-        join(folder, "node.exe"),
-      );
+      ps(`Expand-Archive -LiteralPath ${psQuote(archive)} -DestinationPath ${psQuote(unpacked)}`);
+      await copyFile(join(unpacked, stem, "node.exe"), join(folder, "node.exe"));
       await copyFile(join(unpacked, stem, "LICENSE"), join(folder, "LICENSE"));
       await rm(unpacked, { recursive: true, force: true });
     } else {
@@ -122,13 +97,11 @@ for (const target of targets) {
     await copyFile(built, join(folder, relay));
     if (!windows) await chmod(join(folder, relay), 0o755);
   } catch (error) {
-    if (requireLink || error.code !== "ENOENT") throw new Error(`Missing ${built}: build natsu-host-link for ${target} first`);
+    if (requireLink || error.code !== "ENOENT")
+      throw new Error(`Missing ${built}: build natsu-host-link for ${target} first`);
     console.warn(`${target}: no ${relay}; phones cannot connect to this host directly`);
   }
-  await writeFile(
-    join(folder, "version.json"),
-    JSON.stringify({ version, nodeVersion, target }),
-  );
+  await writeFile(join(folder, "version.json"), JSON.stringify({ version, nodeVersion, target }));
   if (windows) {
     await writeFile(
       join(folder, "natsu-host.cmd"),
@@ -142,18 +115,11 @@ for (const target of targets) {
     await chmod(join(folder, "natsu-host"), 0o755);
   }
   if (target === `${process.platform}-${process.arch}`) {
-    const executable = windows
-      ? join(folder, "node.exe")
-      : join(folder, "bin/node");
-    const actual = execFileSync(
-      executable,
-      [join(folder, "host.mjs"), "--version"],
-      {
-        encoding: "utf8",
-      },
-    ).trim();
-    if (actual !== version)
-      throw new Error("Packaged host failed its executable smoke test");
+    const executable = windows ? join(folder, "node.exe") : join(folder, "bin/node");
+    const actual = execFileSync(executable, [join(folder, "host.mjs"), "--version"], {
+      encoding: "utf8",
+    }).trim();
+    if (actual !== version) throw new Error("Packaged host failed its executable smoke test");
   }
   const filename = `natsu-host-${target}.${extension}`;
   await rm(join(output, filename), { force: true });
@@ -166,8 +132,7 @@ for (const target of targets) {
       execFileSync("zip", ["-q", "-r", join(output, filename), "."], {
         cwd: folder,
       });
-  } else
-    execFileSync("tar", ["-czf", join(output, filename), "-C", folder, "."]);
+  } else execFileSync("tar", ["-czf", join(output, filename), "-C", folder, "."]);
   const hash = createHash("sha256")
     .update(await readFile(join(output, filename)))
     .digest("hex");

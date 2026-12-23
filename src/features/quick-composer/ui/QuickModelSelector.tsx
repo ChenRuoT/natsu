@@ -1,12 +1,5 @@
 import "./QuickModelSelector.css";
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { emit } from "@tauri-apps/api/event";
 import { Check, RotateCcw, Search, Star, Zap } from "../../../shared/ui/icons";
 import {
@@ -24,16 +17,9 @@ import {
   type AgentModel,
   type ModelPickerTab,
 } from "../../sessions/model/models";
-import {
-  HARNESSES,
-  HARNESS_TITLE,
-  type HarnessId,
-} from "../../sessions/model/session";
+import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
-import {
-  filterQuickModels,
-  QUICK_COMPOSER_CATALOG_REQUEST_EVENT,
-} from "../model/quickComposer";
+import { filterQuickModels, QUICK_COMPOSER_CATALOG_REQUEST_EVENT } from "../model/quickComposer";
 import { useT } from "../../../shared/i18n/i18n";
 
 type Props = {
@@ -54,10 +40,7 @@ export function QuickModelSelector({
   onSettingsChange,
   onClose,
 }: Props) {
-  const catalogVersion = useSyncExternalStore(
-    subscribeModels,
-    getModelSnapshot,
-  );
+  const catalogVersion = useSyncExternalStore(subscribeModels, getModelSnapshot);
   useSyncExternalStore(subscribePickerVisibility, getPickerVisibilitySnapshot);
   const [tab, setTab] = useState<ModelPickerTab>(model.harness);
   const [query, setQuery] = useState("");
@@ -80,27 +63,20 @@ export function QuickModelSelector({
     visibleTab === "favorites"
       ? favorites
           .map(findModel)
-          .filter(
-            (item): item is AgentModel =>
-              !!item && providers.includes(item.harness),
-          )
+          .filter((item): item is AgentModel => !!item && providers.includes(item.harness))
       : modelsFor(visibleTab);
   const models = filterQuickModels(pool, query);
   const effort =
     modelEffortSetting(model) ??
     model.settings?.find(
       (setting) =>
-        setting.kind === "select" &&
-        /^(effort|reasoning effort|reasoning)$/i.test(setting.label),
+        setting.kind === "select" && /^(effort|reasoning effort|reasoning)$/i.test(setting.label),
     );
   const valueFor = (id: string, fallback: string) => values[id] ?? fallback;
-  const changeSetting = (id: string, value: string) =>
-    onSettingsChange({ ...values, [id]: value });
+  const changeSetting = (id: string, value: string) => onSettingsChange({ ...values, [id]: value });
   const effortIndex = Math.max(
     0,
-    effort?.options.findIndex(
-      (option) => option.value === valueFor(effort.id, effort.value),
-    ) ?? 0,
+    effort?.options.findIndex((option) => option.value === valueFor(effort.id, effort.value)) ?? 0,
   );
   const fast = model.settings?.find(
     (setting) =>
@@ -109,9 +85,7 @@ export function QuickModelSelector({
       /^fast( mode)?$/i.test(setting.label),
   );
   const fastOn = fast?.options.find(
-    (option) =>
-      /^(true|fast|priority)$/i.test(option.value) ||
-      /^(on|fast)$/i.test(option.label),
+    (option) => /^(true|fast|priority)$/i.test(option.value) || /^(on|fast)$/i.test(option.label),
   )?.value;
   const fastOff = fast?.options.find(
     (option) =>
@@ -128,17 +102,16 @@ export function QuickModelSelector({
       ...(canToggleFast ? { [fast.id]: defaults[fast.id] } : {}),
     });
   };
-  const enabled = (item: AgentModel) =>
-    availableHarnesses?.includes(item.harness) ?? false;
+  const enabled = (item: AgentModel) => availableHarnesses?.includes(item.harness) ?? false;
 
   useEffect(() => {
     searchRef.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
-    if (visibleTab !== "favorites")
-      void emit(QUICK_COMPOSER_CATALOG_REQUEST_EVENT, visibleTab);
+    if (visibleTab !== "favorites") void emit(QUICK_COMPOSER_CATALOG_REQUEST_EVENT, visibleTab);
   }, [visibleTab]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useLayoutEffect(() => {
     const selected = models.findIndex((item) => item.id === model.id);
     setActive(selected >= 0 ? selected : 0);
@@ -151,8 +124,7 @@ export function QuickModelSelector({
     const bounds = list.getBoundingClientRect();
     const rect = row.getBoundingClientRect();
     if (rect.top < bounds.top) list.scrollTop += rect.top - bounds.top;
-    else if (rect.bottom > bounds.bottom)
-      list.scrollTop += rect.bottom - bounds.bottom;
+    else if (rect.bottom > bounds.bottom) list.scrollTop += rect.bottom - bounds.bottom;
   }, [active, visibleTab, query, catalogVersion, favorites]);
 
   const selectTab = (next: ModelPickerTab) => {
@@ -177,15 +149,14 @@ export function QuickModelSelector({
       }}
     >
       <nav
+        // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: baseline: pre-existing violation before Biome adoption
         role="tablist"
         aria-label={t("quickComposer.modelSelector.providers")}
         className="grid h-11 shrink-0 grid-flow-col auto-cols-fr items-center gap-1 border-b border-stroke px-2"
       >
         {tabs.map((id, index) => {
           const title =
-            id === "favorites"
-              ? t("quickComposer.modelSelector.favorites")
-              : HARNESS_TITLE[id];
+            id === "favorites" ? t("quickComposer.modelSelector.favorites") : HARNESS_TITLE[id];
           return (
             <button
               key={id}
@@ -198,10 +169,8 @@ export function QuickModelSelector({
               onClick={() => selectTab(id)}
               onKeyDown={(event) => {
                 let next: number;
-                if (event.key === "ArrowRight")
-                  next = (index + 1) % tabs.length;
-                else if (event.key === "ArrowLeft")
-                  next = (index - 1 + tabs.length) % tabs.length;
+                if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+                else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
                 else if (event.key === "Home") next = 0;
                 else if (event.key === "End") next = tabs.length - 1;
                 else return;
@@ -214,10 +183,7 @@ export function QuickModelSelector({
               className={`flex h-8 w-full min-w-0 items-center justify-center rounded-lg transition-colors ${visibleTab === id ? "bg-selection-emphasis text-content" : "text-content/40 hover:text-content hover:bg-selection-hover"}`}
             >
               {id === "favorites" ? (
-                <Star
-                  className="size-4"
-                  fill={visibleTab === id ? "currentColor" : "none"}
-                />
+                <Star className="size-4" fill={visibleTab === id ? "currentColor" : "none"} />
               ) : (
                 <HarnessIcon harness={id} className="size-4" />
               )}
@@ -240,9 +206,7 @@ export function QuickModelSelector({
             aria-controls={listId}
             aria-expanded="true"
             aria-autocomplete="list"
-            aria-activedescendant={
-              models[active] ? `${listId}-${active}` : undefined
-            }
+            aria-activedescendant={models[active] ? `${listId}-${active}` : undefined}
             placeholder={t("quickComposer.modelSelector.searchPlaceholder")}
             autoComplete="off"
             spellCheck={false}
@@ -254,9 +218,7 @@ export function QuickModelSelector({
                 if (models.length)
                   setActive(
                     (index) =>
-                      (index +
-                        (event.key === "ArrowDown" ? 1 : -1) +
-                        models.length) %
+                      (index + (event.key === "ArrowDown" ? 1 : -1) + models.length) %
                       models.length,
                   );
               } else if (event.key === "Enter") {
@@ -276,6 +238,7 @@ export function QuickModelSelector({
         >
           {models.length ? (
             models.map((item, index) => (
+              // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
               <div
                 key={`${item.harness}:${item.id}`}
                 data-index={index}
@@ -293,10 +256,7 @@ export function QuickModelSelector({
                   className="flex min-w-0 flex-1 items-center gap-2 px-2 text-left text-[13px] text-content disabled:opacity-35"
                 >
                   {visibleTab === "favorites" ? (
-                    <HarnessIcon
-                      harness={item.harness}
-                      className="size-3.5 shrink-0"
-                    />
+                    <HarnessIcon harness={item.harness} className="size-3.5 shrink-0" />
                   ) : null}
                   <span className="truncate">{item.name}</span>
                   {item.provider ? (
@@ -363,15 +323,10 @@ export function QuickModelSelector({
                       ? t("quickComposer.modelSelector.turnOffFast")
                       : t("quickComposer.modelSelector.turnOnFast")
                   }
-                  onClick={() =>
-                    changeSetting(fast.id, fastEnabled ? fastOff : fastOn)
-                  }
+                  onClick={() => changeSetting(fast.id, fastEnabled ? fastOff : fastOn)}
                   className={`grid size-7 place-items-center rounded-md transition-colors ${fastEnabled ? "bg-amber-400/20 text-amber-400 hover:bg-amber-400/30" : "text-content/40 hover:bg-selection-hover hover:text-content"}`}
                 >
-                  <Zap
-                    className="size-4"
-                    fill={fastEnabled ? "currentColor" : "none"}
-                  />
+                  <Zap className="size-4" fill={fastEnabled ? "currentColor" : "none"} />
                 </button>
               ) : (
                 <span />
@@ -397,10 +352,7 @@ export function QuickModelSelector({
                   background: `linear-gradient(to right, var(--color-accent) ${(effortIndex / Math.max(1, effort.options.length - 1)) * 100}%, color-mix(in srgb, var(--color-content) 15%, transparent) 0%)`,
                 }}
               />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-2.5 top-1/2"
-              >
+              <div aria-hidden="true" className="pointer-events-none absolute inset-x-2.5 top-1/2">
                 {effort.options.map((option, index) => (
                   <span
                     key={option.value}
@@ -420,10 +372,7 @@ export function QuickModelSelector({
                 value={effortIndex}
                 aria-valuetext={effort.options[effortIndex]?.label}
                 onChange={(event) =>
-                  changeSetting(
-                    effort.id,
-                    effort.options[Number(event.target.value)].value,
-                  )
+                  changeSetting(effort.id, effort.options[Number(event.target.value)].value)
                 }
                 className="quick-reasoning-slider relative z-10 block h-6 w-full"
               />

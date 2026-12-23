@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  nextUnseenFinishedSessions,
-  nextUnseenReplyCounts,
-} from "./sessionDone";
+import { nextUnseenFinishedSessions, nextUnseenReplyCounts } from "./sessionDone";
 
 describe("nextUnseenFinishedSessions", () => {
   it("marks a session done when it finishes while unfocused", () => {

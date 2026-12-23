@@ -1,9 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import {
-  LOCALE_CHANGE_EVENT,
-  LOCALE_STORAGE_KEY,
-  getLocale,
-} from "../../shared/i18n/i18n";
+import { LOCALE_CHANGE_EVENT, LOCALE_STORAGE_KEY, getLocale } from "../../shared/i18n/i18n";
 import { IS_MAC, IS_WIN } from "./platform";
 
 /**
@@ -14,11 +10,7 @@ import { IS_MAC, IS_WIN } from "./platform";
  */
 export function syncNativeLanguage(): void {
   if (!isTauri()) return;
-  const command = IS_WIN
-    ? "tray_set_language"
-    : IS_MAC
-      ? "menu_set_language"
-      : null;
+  const command = IS_WIN ? "tray_set_language" : IS_MAC ? "menu_set_language" : null;
   if (!command) return;
   const send = () => {
     void invoke(command, { language: getLocale() }).catch(() => {});

@@ -49,30 +49,20 @@ afterEach(async () => {
 
 describe("project background effects", () => {
   it("uses the original for None and a pane-local processed URL for Dither", async () => {
-    await act(async () =>
-      root.render(createElement(Probe, { effect: "none" })),
-    );
-    expect(container.firstElementChild?.getAttribute("data-url")).toBe(
-      "/background.png?v=101",
-    );
+    await act(async () => root.render(createElement(Probe, { effect: "none" })));
+    expect(container.firstElementChild?.getAttribute("data-url")).toBe("/background.png?v=101");
     expect(prepareNewThreadBackgroundEffect).not.toHaveBeenCalled();
 
-    await act(async () =>
-      root.render(createElement(Probe, { effect: "dither" })),
-    );
+    await act(async () => root.render(createElement(Probe, { effect: "dither" })));
     expect(prepareNewThreadBackgroundEffect).toHaveBeenCalledWith(
       "/background.png?v=101",
       "/background.png?v=101",
       "dither",
       false,
     );
-    expect(container.firstElementChild?.getAttribute("data-url")).toBe(
-      "blob:processed",
-    );
+    expect(container.firstElementChild?.getAttribute("data-url")).toBe("blob:processed");
 
-    await act(async () =>
-      root.render(createElement(Probe, { effect: "none" })),
-    );
+    await act(async () => root.render(createElement(Probe, { effect: "none" })));
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:processed");
   });
 });

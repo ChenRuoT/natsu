@@ -8,8 +8,7 @@ export const shell = {
   "shell.whatsNew.description": "Natsu {version}",
   "shell.whatsNew.descriptionWithDate": "Natsu {version} · {date}",
   "shell.whatsNew.articleLabel": "What's new in Natsu {version}",
-  "shell.whatsNew.unavailable":
-    "Release notes for this version are not available in this build.",
+  "shell.whatsNew.unavailable": "Release notes for this version are not available in this build.",
   "shell.updateRailCard.updatedTo": "Updated to {version}",
   "shell.updateRailCard.whatsNew": "What's new",
   "shell.updateRailCard.dismissLabel": "Dismiss update notification",
@@ -41,10 +40,8 @@ export const shell = {
   "shell.windowControls.closeTitle": "Close",
   "shell.windowControls.closeLabel": "Close window",
   "shell.piUsage.unavailable": "pi · Usage unavailable",
-  "shell.piUsage.sendMessageHint":
-    "Send a message so Pi can report its configured provider.",
-  "shell.piUsage.unsupported":
-    "Subscription usage is not supported for this Pi provider.",
+  "shell.piUsage.sendMessageHint": "Send a message so Pi can report its configured provider.",
+  "shell.piUsage.unsupported": "Subscription usage is not supported for this Pi provider.",
   "shell.piUsage.sourceLabel": "Pi's saved OAuth account",
   "shell.piUsage.refreshLabel": "Refresh Pi usage",
   "shell.menuBar.file": "File",
@@ -76,8 +73,7 @@ export const shell = {
   "shell.menuBar.zoomOut": "Zoom Out",
   "shell.menuBar.resetZoom": "Reset Zoom",
   "shell.appLifecycle.quitLabel": "Quit",
-  "shell.appLifecycle.reloadQuestion":
-    "Reload Natsu and discard unsaved changes?",
+  "shell.appLifecycle.reloadQuestion": "Reload Natsu and discard unsaved changes?",
   "shell.appLifecycle.reloadLabel": "Reload",
   "shell.appLifecycle.closeWindowQuestion":
     "Close this window and stop its running chats? Other windows will stay open.",
@@ -129,19 +125,16 @@ export const shell = {
   "shell.titleBar.archive": "Archive",
   "shell.titleBar.archiveDescription": "All {count} conversations in this tab",
   "shell.titleBar.delete": "Delete",
-  "shell.titleBar.deleteDescription":
-    "Permanently delete all {count} conversations in this tab",
+  "shell.titleBar.deleteDescription": "Permanently delete all {count} conversations in this tab",
   "shell.usageFooter.terminal": "Terminal",
   "shell.usageFooter.newTerminal": "New Terminal ({shortcut})",
   "shell.usageFooter.providerUsageRegion": "Provider usage",
   "shell.usageFooter.terminalsRegion": "Terminals",
   "shell.usageFooter.sessionRegion": "Session",
-  "shell.usageFooter.removedAccount":
-    "This conversation uses a removed account",
+  "shell.usageFooter.removedAccount": "This conversation uses a removed account",
   "shell.usageFooter.codexResetFailed": "Could not use Codex reset",
   "shell.usageFooter.signInFailed": "Could not complete sign-in",
-  "shell.usageFooter.signInNotVerified":
-    "{provider} sign-in could not be verified",
+  "shell.usageFooter.signInNotVerified": "{provider} sign-in could not be verified",
   "shell.usageFooter.refreshUsage": "Refresh usage",
   "shell.usageFooter.signInRequired": "{provider} sign-in required",
   "shell.usageFooter.signInPanel": "{provider} sign-in",
@@ -150,7 +143,6 @@ export const shell = {
   "shell.usageFooter.hideProcess": "Hide {process}",
   "shell.usageFooter.showProcess": "Show {process}",
   "shell.usageFooter.hideRunningTerminals": "Hide running terminals",
-  "shell.usageFooter.runningProcessesCount":
-    "{count} terminals are running processes",
+  "shell.usageFooter.runningProcessesCount": "{count} terminals are running processes",
   "shell.usageFooter.runningTerminalsMenu": "Running terminals",
 } as const;

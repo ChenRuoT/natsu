@@ -11,11 +11,7 @@ import type {
 import type { Attachment } from "../../../../features/sessions/model/session";
 import type { HarnessEvent } from "../../core/types";
 import { compareSemver, parseOpenCodeVersion } from "../opencode/opencodeProtocol";
-import {
-  asRecord,
-  eventsFromAcpUpdate,
-  stringField,
-} from "../antigravity/antigravityProtocol";
+import { asRecord, eventsFromAcpUpdate, stringField } from "../antigravity/antigravityProtocol";
 
 /**
  * Pure parsing for DeepSeek Harness (`dsh --profile acp`). dsh speaks standard
@@ -173,8 +169,9 @@ function parseRouteTuple(value: string): [string, string] | null {
  */
 export function dshModelsFromSession(raw: unknown): AgentModel[] {
   const options = configOptionList(raw);
-  const model = options.find((option) => option.id === "model")
-    ?? options.find((option) => option.category === "model");
+  const model =
+    options.find((option) => option.id === "model") ??
+    options.find((option) => option.category === "model");
   const settings: ModelSetting[] = [];
   const effort = options.find((option) => option.category === "thought_level");
   const efforts = effort ? flatChoices(effort.options) : [];
@@ -184,9 +181,7 @@ export function dshModelsFromSession(raw: unknown): AgentModel[] {
       id: "effort",
       label: "Effort",
       kind: "select",
-      value: efforts.some((choice) => choice.value === current)
-        ? current
-        : efforts[0].value,
+      value: efforts.some((choice) => choice.value === current) ? current : efforts[0].value,
       options: efforts,
     });
   }
@@ -228,9 +223,7 @@ export function dshCurrentSelection(raw: unknown): { model?: string; effort?: st
     options.find((option) => option.category === "model");
   const effort = options.find((option) => option.category === "thought_level");
   return {
-    ...(typeof model?.currentValue === "string"
-      ? { model: dshModelKey(model.currentValue) }
-      : {}),
+    ...(typeof model?.currentValue === "string" ? { model: dshModelKey(model.currentValue) } : {}),
     ...(typeof effort?.currentValue === "string" ? { effort: effort.currentValue } : {}),
   };
 }

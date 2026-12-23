@@ -51,15 +51,13 @@ beforeEach(() => {
     },
   );
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      return (
-        this.dataset.promptAnchor
-          ? { top: 0, height: 60 }
-          : { top: 0, height: 800 }
-      ) as DOMRect;
-    },
-  );
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return (
+      this.dataset.promptAnchor ? { top: 0, height: 60 } : { top: 0, height: 800 }
+    ) as DOMRect;
+  });
   animate = vi.fn(() => ({ cancel: vi.fn() }));
   HTMLElement.prototype.animate = animate as never;
   container = document.createElement("div");
@@ -77,9 +75,7 @@ afterEach(() => {
 function risenPrompts() {
   return [
     ...new Set(
-      animate.mock.contexts.map(
-        (element) => (element as HTMLElement).dataset.promptAnchor,
-      ),
+      animate.mock.contexts.map((element) => (element as HTMLElement).dataset.promptAnchor),
     ),
   ];
 }

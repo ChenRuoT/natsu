@@ -53,9 +53,7 @@ export function CreateWorktreeDialog({
         keywords: "HEAD current commit",
       },
       ...(branches?.branches ?? []).map((branch) => {
-        const ref = branch.remote
-          ? `${branch.remote}/${branch.name}`
-          : branch.name;
+        const ref = branch.remote ? `${branch.remote}/${branch.name}` : branch.name;
         return { value: ref, label: ref };
       }),
     ],
@@ -85,10 +83,7 @@ export function CreateWorktreeDialog({
         if (!busy) onCancel();
       }}
     >
-      <form
-        className="flex flex-col gap-4 p-4"
-        onSubmit={(e) => void submit(e)}
-      >
+      <form className="flex flex-col gap-4 p-4" onSubmit={(e) => void submit(e)}>
         <p className="text-[12px] text-content/55">
           {t("scm.createWorktreeDialog.independentCopy", {
             path: prettyCwd(cwd),
@@ -132,9 +127,7 @@ export function CreateWorktreeDialog({
               options={localBranches}
               onChange={setName}
               placeholder={t("scm.createWorktreeDialog.chooseBranch")}
-              searchPlaceholder={t(
-                "scm.createWorktreeDialog.searchLocalBranches",
-              )}
+              searchPlaceholder={t("scm.createWorktreeDialog.searchLocalBranches")}
               emptyLabel={t("scm.createWorktreeDialog.noMatchingLocalBranches")}
               layer={LAYER.dialogPopover}
             />
@@ -161,9 +154,7 @@ export function CreateWorktreeDialog({
               disabled={busy}
               options={baseOptions}
               onChange={setBase}
-              searchPlaceholder={t(
-                "scm.createWorktreeDialog.searchBranchesAndRefs",
-              )}
+              searchPlaceholder={t("scm.createWorktreeDialog.searchBranchesAndRefs")}
               layer={LAYER.dialogPopover}
             />
           </div>

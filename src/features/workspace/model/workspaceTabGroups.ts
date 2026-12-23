@@ -13,10 +13,7 @@ import {
   type WorkspaceTab,
 } from "./layout";
 import { sameProjectPath } from "../../projects/model/recents";
-import {
-  sessionWorkCwd,
-  type Session,
-} from "../../sessions/model/session";
+import { sessionWorkCwd, type Session } from "../../sessions/model/session";
 
 export function workspaceTabCwd(
   tab: WorkspaceTab,
@@ -54,9 +51,7 @@ export function focusedWorkspaceTabCwd(
 ): string | null {
   const session = sessions.find((entry) => entry.id === tab.focusedId);
   const file = focusedFileTab(tab);
-  return (
-    session?.cwd ?? file?.projectCwd ?? file?.cwd ?? workspaceTabCwd(tab, sessions)
-  );
+  return session?.cwd ?? file?.projectCwd ?? file?.cwd ?? workspaceTabCwd(tab, sessions);
 }
 
 /** A tab is only openable as a chat when its session object is also mounted. */
@@ -82,14 +77,10 @@ export function switchSessionInTab(
   if (!leafIds(activeTab.layout).includes(currentSessionId)) return null;
   if (currentSessionId === targetSessionId) return null;
 
-  const targetTab = tabs.find((tab) =>
-    leafIds(tab.layout).includes(targetSessionId),
-  );
+  const targetTab = tabs.find((tab) => leafIds(tab.layout).includes(targetSessionId));
   if (targetTab?.id === activeTabId) {
     return tabs.map((tab) =>
-      tab.id === activeTabId
-        ? { ...tab, focusedId: targetSessionId, diffFocused: false }
-        : tab,
+      tab.id === activeTabId ? { ...tab, focusedId: targetSessionId, diffFocused: false } : tab,
     );
   }
 
@@ -106,8 +97,7 @@ export function switchSessionInTab(
       return {
         ...tab,
         layout: replaceLeafId(tab.layout, targetSessionId, currentSessionId),
-        focusedId:
-          tab.focusedId === targetSessionId ? currentSessionId : tab.focusedId,
+        focusedId: tab.focusedId === targetSessionId ? currentSessionId : tab.focusedId,
       };
     }
     return tab;
@@ -128,9 +118,7 @@ export function openAddToChatSessionPane({
   const sessionIds = new Set(sessions.map((session) => session.id));
   if (paneIds.some((id) => sessionIds.has(id))) return null;
 
-  const sourceId = paneIds.includes(tab.focusedId)
-    ? tab.focusedId
-    : firstLeafId(tab.layout);
+  const sourceId = paneIds.includes(tab.focusedId) ? tab.focusedId : firstLeafId(tab.layout);
   return {
     ...tab,
     layout: splitPane(tab.layout, sourceId, "right", sessionId),
@@ -153,8 +141,7 @@ export function filterTabsForProject(
 export type WorkspaceTabCloseScope = "project" | "workspace";
 
 export type WorkspaceTabClosePlan =
-  | { action: "keep" }
-  | { action: "close"; nextActiveTabId?: string };
+  { action: "keep" } | { action: "close"; nextActiveTabId?: string };
 
 export function planWorkspaceTabClose({
   tabs,
@@ -240,9 +227,7 @@ export function applyPlaceSessionOnPane({
   activeTabId: string;
 } | null {
   if (sessionId === targetId) return null;
-  const targetIndex = tabs.findIndex((tab) =>
-    leafIds(tab.layout).includes(targetId),
-  );
+  const targetIndex = tabs.findIndex((tab) => leafIds(tab.layout).includes(targetId));
   if (targetIndex < 0) return null;
 
   let nextSessions = replaceTarget
@@ -281,9 +266,7 @@ export function applyPlaceSessionOnPane({
       continue;
     }
 
-    const replacement = createReplacement(
-      nextSessions.find((session) => session.id === sessionId),
-    );
+    const replacement = createReplacement(nextSessions.find((session) => session.id === sessionId));
     nextSessions = [...nextSessions, replacement];
     nextTabs[tabIndex] = {
       ...tab,
@@ -338,10 +321,7 @@ export function applyPlaceTabOnPane({
     layout,
     focusedId: source.focusedId,
     editorPanes: [...target.editorPanes, ...source.editorPanes],
-    terminalPanes: [
-      ...(target.terminalPanes ?? []),
-      ...(source.terminalPanes ?? []),
-    ],
+    terminalPanes: [...(target.terminalPanes ?? []), ...(source.terminalPanes ?? [])],
     diffFocused: false,
   };
   const nextTabs = tabs
@@ -380,9 +360,7 @@ export function applyDetachPaneToTab({
   activeTabId: string;
   focusedId: string;
 } | null {
-  const sourceIndex = tabs.findIndex((tab) =>
-    leafIds(tab.layout).includes(paneId),
-  );
+  const sourceIndex = tabs.findIndex((tab) => leafIds(tab.layout).includes(paneId));
   if (sourceIndex < 0 || leafIds(tabs[sourceIndex]!.layout).length < 2) {
     return null;
   }
@@ -392,22 +370,14 @@ export function applyDetachPaneToTab({
   if (!remaining) return null;
 
   const editorPane = source.editorPanes.find((pane) => pane.id === paneId);
-  const terminalPane = (source.terminalPanes ?? []).find(
-    (pane) => pane.id === paneId,
-  );
+  const terminalPane = (source.terminalPanes ?? []).find((pane) => pane.id === paneId);
   const nextSource: WorkspaceTab = {
     ...remaining,
     editorPanes: source.editorPanes.filter((pane) => pane.id !== paneId),
-    terminalPanes: (source.terminalPanes ?? []).filter(
-      (pane) => pane.id !== paneId,
-    ),
+    terminalPanes: (source.terminalPanes ?? []).filter((pane) => pane.id !== paneId),
   };
-  const withoutDetached = tabs.map((tab, index) =>
-    index === sourceIndex ? nextSource : tab,
-  );
-  const targetIndex = withoutDetached.findIndex(
-    (tab) => tab.id === targetTabId,
-  );
+  const withoutDetached = tabs.map((tab, index) => (index === sourceIndex ? nextSource : tab));
+  const targetIndex = withoutDetached.findIndex((tab) => tab.id === targetTabId);
   if (targetIndex < 0) return null;
 
   const insertAt = targetIndex + (position === "after" ? 1 : 0);
@@ -431,9 +401,7 @@ export function applyDetachPaneToTab({
   return { tabs: nextTabs, activeTabId: detached.id, focusedId: paneId };
 }
 
-export function isGroupableProject(
-  project: string | null,
-): project is string {
+export function isGroupableProject(project: string | null): project is string {
   return !!project && project !== "~";
 }
 

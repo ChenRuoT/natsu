@@ -24,10 +24,7 @@ export function inboxAskKey(item: InboxItem): string {
   }
 }
 
-export function inboxAskPrompt(
-  context: InboxAskContext | undefined,
-  text: string,
-): string {
+export function inboxAskPrompt(context: InboxAskContext | undefined, text: string): string {
   if (!context) return text;
   return `${inboxInstructions.trim()}
 

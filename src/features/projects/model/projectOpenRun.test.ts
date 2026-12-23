@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newTab } from "../../workspace/model/layout";
-import {
-  newSession,
-  type HarnessId,
-  type Session,
-} from "../../sessions/model/session";
+import { newSession, type HarnessId, type Session } from "../../sessions/model/session";
 import { planProjectOpenRun, type ProjectOpenStep } from "./projectOpenRun";
 import {
   collectWorkspaceSnapshot,
@@ -24,9 +20,7 @@ function blank(id: string, cwd: string): Session {
 }
 
 /** Two projects open, `/beta` active; `/alpha` is the first in the list. */
-function workspace(
-  sessions: Session[] = [chat("a1", "/alpha", "codex"), chat("b1", "/beta")],
-) {
+function workspace(sessions: Session[] = [chat("a1", "/alpha", "codex"), chat("b1", "/beta")]) {
   const tabs = sessions.map((session) => ({
     ...newTab(session.id),
     id: `tab-${session.id}`,
@@ -41,8 +35,7 @@ function workspace(
 
 function creates(steps: ProjectOpenStep[]) {
   return steps.filter(
-    (step): step is Extract<ProjectOpenStep, { action: "create" }> =>
-      step.action === "create",
+    (step): step is Extract<ProjectOpenStep, { action: "create" }> => step.action === "create",
   );
 }
 
@@ -60,15 +53,9 @@ describe("planning a run of folders", () => {
       ["create", "/three"],
     ]);
     const made = creates(steps);
-    expect(made.map((step) => step.session.cwd)).toEqual([
-      "/one",
-      "/two",
-      "/three",
-    ]);
+    expect(made.map((step) => step.session.cwd)).toEqual(["/one", "/two", "/three"]);
     expect(new Set(made.map((step) => step.session.id)).size).toBe(3);
-    expect(made.map((step) => step.tab.focusedId)).toEqual(
-      made.map((step) => step.session.id),
-    );
+    expect(made.map((step) => step.tab.focusedId)).toEqual(made.map((step) => step.session.id));
     // Each tab is anchored to the one created before it, not to the active tab.
     expect(made.map((step) => step.besideTabId)).toEqual([
       "tab-b1",
@@ -114,10 +101,7 @@ describe("planning a run of folders", () => {
       paths: ["/one", "/two"],
     });
 
-    expect(creates(steps).map((step) => step.session.harness)).toEqual([
-      "cursor",
-      "cursor",
-    ]);
+    expect(creates(steps).map((step) => step.session.harness)).toEqual(["cursor", "cursor"]);
   });
 
   it("reuses the active blank session for the first folder only", () => {

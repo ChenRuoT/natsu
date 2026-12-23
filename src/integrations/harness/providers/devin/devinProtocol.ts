@@ -1,12 +1,18 @@
-import { promptBlocks, type PromptContentBlock } from "../../../../features/sessions/model/attachments";
+import {
+  promptBlocks,
+  type PromptContentBlock,
+} from "../../../../features/sessions/model/attachments";
 import type { AgentModel, ModelSetting } from "../../../../features/sessions/model/models";
-import type { Attachment, RuntimeMode, ToolPreview } from "../../../../features/sessions/model/session";
+import type {
+  Attachment,
+  RuntimeMode,
+  ToolPreview,
+} from "../../../../features/sessions/model/session";
 import { nativeCommandInvocation, type NativeCommand } from "../../core/nativeCommands";
 import type { HarnessEvent } from "../../core/types";
 import { asRecord, eventsFromAcpUpdate, stringField } from "../antigravity/antigravityProtocol";
 
-export const DEVIN_AUTH_HELP =
-  "Run `devin auth login` in a terminal, then retry.";
+export const DEVIN_AUTH_HELP = "Run `devin auth login` in a terminal, then retry.";
 
 /** Devin only advertises a browser method; an API key rides on its `_meta`. */
 export const DEVIN_AUTH_METHOD = "devin-browser";
@@ -19,10 +25,7 @@ export type DevinModeId = "accept-edits" | "smart" | "plan" | "bypass";
  * permission rule instead (see `devinAsksBeforeEdits`). Plan intent uses
  * Devin's native plan mode; client-side gating still denies writes.
  */
-export function devinModeId(
-  runtimeMode: RuntimeMode,
-  planning = false,
-): DevinModeId {
+export function devinModeId(runtimeMode: RuntimeMode, planning = false): DevinModeId {
   if (planning) return "plan";
   if (runtimeMode === "full-access") return "bypass";
   if (runtimeMode === "auto") return "smart";
@@ -54,9 +57,8 @@ export function devinAskEditsConfig(user: string | null): string {
       // Devin accepts JSON comments. Match quoted strings first so URLs,
       // escaped quotes and comment markers inside settings stay untouched.
       config = JSON.parse(
-        user.replace(
-          /"(?:\\[\s\S]|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
-          (token) => (token.startsWith('"') ? token : " "),
+        user.replace(/"(?:\\[\s\S]|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (token) =>
+          token.startsWith('"') ? token : " ",
         ),
       );
     } catch (error) {
@@ -140,9 +142,7 @@ export function devinAuthenticateParams(
   methodId: string,
   apiKey: string | null,
 ): Record<string, unknown> {
-  return apiKey
-    ? { methodId, _meta: { api_key: apiKey } }
-    : { methodId };
+  return apiKey ? { methodId, _meta: { api_key: apiKey } } : { methodId };
 }
 
 export function devinPromptBlocks(
@@ -192,9 +192,7 @@ export function devinRestoreError(error: unknown): Error {
   const auth = withAuthHelp(detail);
   if (auth) return new Error(auth);
   if (/timed out/i.test(detail)) {
-    return new Error(
-      "Devin timed out restoring the previous conversation. Send again to retry.",
-    );
+    return new Error("Devin timed out restoring the previous conversation. Send again to retry.");
   }
   return new Error(`Devin could not restore the previous conversation. ${detail}`);
 }
@@ -261,9 +259,7 @@ const EFFORT_LABELS: Record<string, string> = {
 };
 
 /** The `model` select's choices, from a session result or its config options. */
-export function devinModelChoices(
-  raw: unknown,
-): Array<{ value: string; label: string }> {
+export function devinModelChoices(raw: unknown): Array<{ value: string; label: string }> {
   const options = Array.isArray(raw) ? raw : asRecord(raw)?.configOptions;
   const option = (Array.isArray(options) ? options : [])
     .map(asRecord)
@@ -286,10 +282,7 @@ export function devinThoughtLevel(raw: unknown): DevinThoughtLevel | null {
   const options = Array.isArray(raw) ? raw : asRecord(raw)?.configOptions;
   const option = (Array.isArray(options) ? options : [])
     .map(asRecord)
-    .find(
-      (item) =>
-        item?.category === "thought_level" || item?.id === "thought_level",
-    );
+    .find((item) => item?.category === "thought_level" || item?.id === "thought_level");
   const choices = flattenChoices(option?.options);
   if (!option || choices.length === 0) return null;
   const current = stringField(option, "currentValue");
@@ -312,7 +305,9 @@ function parseDevinVariant(name: string): { base: string; effort?: string; fast:
   }
   // "Medium Thinking" is an effort; a bare "Thinking" suffix is part of the name.
   const match =
-    /^(.*\S)\s+(none|minimal|low|medium|high|xhigh|x-high|extra high|max)(\s+thinking)?$/i.exec(rest);
+    /^(.*\S)\s+(none|minimal|low|medium|high|xhigh|x-high|extra high|max)(\s+thinking)?$/i.exec(
+      rest,
+    );
   if (match) {
     return { base: match[1] + context, effort: EFFORT_WORDS[match[2].toLowerCase()], fast };
   }
@@ -320,17 +315,17 @@ function parseDevinVariant(name: string): { base: string; effort?: string; fast:
 }
 
 function familyKey(base: string): string {
-  return base.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return base
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
 /** Effort survives as an id suffix on CLIs that dropped it from the names. */
 const EFFORT_ID_SUFFIX = /-(none|minimal|low|medium|high|xhigh|max)$/i;
 
 /** `fusion-<lead>-<effort>-sidekick-<sidekick>` → lead/sidekick parts. */
-function devinFusionParts(
-  value: string,
-  label: string,
-): DevinModelVariant["fusion"] {
+function devinFusionParts(value: string, label: string): DevinModelVariant["fusion"] {
   if (!value.startsWith("fusion-")) return undefined;
   const rest = value.slice("fusion-".length);
   const at = rest.indexOf("-sidekick-");
@@ -339,9 +334,7 @@ function devinFusionParts(
   const sidekick = rest.slice(at + "-sidekick-".length);
   if (!leadPart || !sidekick) return undefined;
   const leadEffort = EFFORT_ID_SUFFIX.exec(leadPart)?.[1]?.toLowerCase();
-  const lead = leadEffort
-    ? leadPart.slice(0, leadPart.length - leadEffort.length - 1)
-    : leadPart;
+  const lead = leadEffort ? leadPart.slice(0, leadPart.length - leadEffort.length - 1) : leadPart;
   // "Fusion (Claude Fable 5.1 Medium + SWE-2 Medium)" names both halves.
   let leadName = lead;
   let sidekickName = sidekick;
@@ -589,26 +582,19 @@ export function devinModelValue(
 }
 
 /** Pick the fusion id for the lead/effort/sidekick settings, falling back sanely. */
-function fusionModelValue(
-  family: DevinModelFamily,
-  settings: Record<string, string>,
-): string {
+function fusionModelValue(family: DevinModelFamily, settings: Record<string, string>): string {
   const variants = family.variants;
   const first = variants.find((variant) => variant.fusion)!;
   const lead = settings.lead ?? first.fusion!.lead;
   const forLead = variants.filter((variant) => variant.fusion!.lead === lead);
   const pool = forLead.length > 0 ? forLead : variants;
   const effort = settings.effort;
-  const matching = effort
-    ? pool.filter((variant) => variant.fusion!.leadEffort === effort)
-    : [];
+  const matching = effort ? pool.filter((variant) => variant.fusion!.leadEffort === effort) : [];
   // A lead may offer only one effort; fall back to what it actually has.
   const withEffort = matching.length > 0 ? matching : pool;
   const sidekick = settings.sidekick ?? first.fusion!.sidekick;
-  return (
-    withEffort.find((variant) => variant.fusion!.sidekick === sidekick) ??
-    withEffort[0]
-  ).value;
+  return (withEffort.find((variant) => variant.fusion!.sidekick === sidekick) ?? withEffort[0])
+    .value;
 }
 
 /**
@@ -622,10 +608,7 @@ export type DevinThoughtLevels = ReadonlyMap<string, DevinThoughtLevel | null>;
  * The offered effort closest to `value`, preferring the lower level on a tie,
  * so a saved effort still means something on a model with other levels.
  */
-export function devinNearestEffort(
-  value: string,
-  choices: readonly string[],
-): string | null {
+export function devinNearestEffort(value: string, choices: readonly string[]): string | null {
   if (choices.includes(value)) return value;
   const rank = EFFORT_ORDER.indexOf(value);
   if (rank < 0) return null;
@@ -646,17 +629,13 @@ export function devinNearestEffort(
  * `levels` holds per-model efforts; without it (or for a model it misses)
  * the session's own `thought_level` stands in.
  */
-export function modelsFromDevinSession(
-  raw: unknown,
-  levels?: DevinThoughtLevels,
-): AgentModel[] {
+export function modelsFromDevinSession(raw: unknown, levels?: DevinThoughtLevels): AgentModel[] {
   const rec = asRecord(raw);
   const options = Array.isArray(rec?.configOptions) ? rec.configOptions : [];
   const option = options
     .map(asRecord)
     .find((item) => item?.id === "model" || item?.category === "model");
-  const current =
-    typeof option?.currentValue === "string" ? option.currentValue : "";
+  const current = typeof option?.currentValue === "string" ? option.currentValue : "";
   const families = devinModelFamilies(devinModelChoices(raw));
   const thought = devinThoughtLevel(raw);
   // setHarnessModels defaults to the first entry, so lead with the model the
@@ -691,6 +670,7 @@ function updateKind(update: Record<string, unknown> | null): string {
   return String(update?.sessionUpdate ?? update?.session_update ?? "");
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally matches control/ANSI characters
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g;
 
 export function stripAnsi(text: string): string {
@@ -750,9 +730,7 @@ export type DevinToolInfo = {
   input?: Record<string, unknown>;
 };
 
-export function devinToolInfo(
-  params: unknown,
-): { callId: string; info: DevinToolInfo } | null {
+export function devinToolInfo(params: unknown): { callId: string; info: DevinToolInfo } | null {
   for (const event of devinEventsFromUpdate(params)) {
     if (event.type !== "tool.updated" || !event.callId) continue;
     return {

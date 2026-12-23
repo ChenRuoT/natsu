@@ -31,18 +31,11 @@ describe("Mono work status", () => {
     const firstStatus = monoWorkStatus([tool("shell"), first], true);
     expect(firstStatus.label).toBe("Thinking…");
     expect(
-      monoWorkStatus(
-        [tool("shell"), { ...first, text: `${first.text} with another chunk` }],
-        true,
-      ),
+      monoWorkStatus([tool("shell"), { ...first, text: `${first.text} with another chunk` }], true),
     ).toEqual(firstStatus);
     expect(
       monoWorkStatus(
-        [
-          first,
-          tool("shell"),
-          { id: "second", role: "reasoning", text: "Private reasoning" },
-        ],
+        [first, tool("shell"), { id: "second", role: "reasoning", text: "Private reasoning" }],
         true,
       ).label,
     ).toBe("Pondering…");
@@ -61,10 +54,9 @@ describe("Mono work status", () => {
   });
 
   it("keeps the finished summary and failed delegation visible", () => {
-    expect(
-      monoWorkStatus([tool("shell"), { ...tool("shell"), id: "second" }], false)
-        .label,
-    ).toBe("Ran 2 commands");
+    expect(monoWorkStatus([tool("shell"), { ...tool("shell"), id: "second" }], false).label).toBe(
+      "Ran 2 commands",
+    );
     const failed = {
       ...tool("agent"),
       tool: { kind: "agent", status: "failed" },

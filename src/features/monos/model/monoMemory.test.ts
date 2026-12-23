@@ -35,36 +35,26 @@ it("keeps credentials out of memory", () => {
   expect(text).not.toContain("ghp_abc");
   expect(text).not.toContain("hunter22");
   expect(text).toContain("«redacted");
-  expect(redactSecrets("the token budget is 4k")).toBe(
-    "the token budget is 4k",
-  );
+  expect(redactSecrets("the token budget is 4k")).toBe("the token budget is 4k");
 });
 
 it("does not add a fact it already holds", () => {
   const once = addMemoryEntry("", "- 2026-10-01 · uses pnpm");
   expect(once).toEqual({ text: "- 2026-10-01 · uses pnpm\n", added: true });
-  expect(addMemoryEntry(once.text, "- 2026-10-04 · uses pnpm").added).toBe(
-    false,
-  );
+  expect(addMemoryEntry(once.text, "- 2026-10-04 · uses pnpm").added).toBe(false);
 });
 
 it("strikes a changed fact through instead of deleting it", () => {
   const text = "My notes\n- 2026-10-01 · CI runs on Travis\n";
   expect(
-    supersedeMemoryEntry(
-      text,
-      "Travis",
-      "- 2026-10-04 · CI runs on GitHub Actions",
-      "2026-10-04",
-    ),
+    supersedeMemoryEntry(text, "Travis", "- 2026-10-04 · CI runs on GitHub Actions", "2026-10-04"),
   ).toBe(
     "My notes\n- ~~2026-10-01 · CI runs on Travis~~ · superseded 2026-10-04\n- 2026-10-04 · CI runs on GitHub Actions\n",
   );
 });
 
 it("changes only the one entry the text names", () => {
-  const text =
-    "- 2026-10-01 · api on port 3000\n- 2026-10-01 · web on port 3001\n";
+  const text = "- 2026-10-01 · api on port 3000\n- 2026-10-01 · web on port 3001\n";
   expect(() => removeMemoryEntry(text, "port")).toThrow("2 entries");
   expect(() => removeMemoryEntry(text, "nothing")).toThrow("No memory entry");
   expect(removeMemoryEntry(text, "web on")).toEqual({
@@ -74,10 +64,7 @@ it("changes only the one entry the text names", () => {
 });
 
 it("archives struck, then expired, then oldest entries, never the user's own", () => {
-  const filler = Array.from(
-    { length: MEMORY_MAX_LINES - 2 },
-    (_, i) => `- 2026-09-01 · fact ${i}`,
-  );
+  const filler = Array.from({ length: MEMORY_MAX_LINES - 2 }, (_, i) => `- 2026-09-01 · fact ${i}`);
   const text = [
     "User line without a date",
     "- ~~2026-08-01 · old~~ · superseded 2026-09-01",
@@ -125,17 +112,13 @@ it("finds entries by their words across files, newest first among equals", () =>
       text: "- 2026-01-01 · releases ran from Jenkins · moved 2026-09-01\n",
     },
   ];
-  expect(
-    searchMemory(files, "Who handles the release?").map((hit) => hit.line),
-  ).toEqual([
+  expect(searchMemory(files, "Who handles the release?").map((hit) => hit.line)).toEqual([
     "- 2026-10-03 · Ana owns the release notes",
     "- 2026-10-02 · the release checklist lives in docs",
     "- 2026-09-01 · releases run from a v* tag",
     "- 2026-01-01 · releases ran from Jenkins · moved 2026-09-01",
   ]);
-  expect(searchMemory(files, "release", { since: "2026-10-01" })).toHaveLength(
-    2,
-  );
+  expect(searchMemory(files, "release", { since: "2026-10-01" })).toHaveLength(2);
   expect(searchMemory(files, "deploy pipeline")).toEqual([]);
   expect(() => searchMemory(files, "is it")).toThrow("query");
 });
@@ -177,11 +160,9 @@ it("lists memory as facts, whatever wrote them", () => {
 });
 
 it("rewords a fact in place, keeping its until", () => {
-  const text = [
-    "i am a cool pirate",
-    "- 2026-10-01 · beta is open · until 2026-11-01",
-    "",
-  ].join("\n");
+  const text = ["i am a cool pirate", "- 2026-10-01 · beta is open · until 2026-11-01", ""].join(
+    "\n",
+  );
   expect(withLineEdited(text, 1, "beta is  closed", "2026-10-04")).toBe(
     "i am a cool pirate\n- 2026-10-04 · beta is closed · until 2026-11-01\n",
   );

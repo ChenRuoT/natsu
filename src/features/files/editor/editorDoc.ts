@@ -50,10 +50,7 @@ export function replaceEditorDoc(
   if (prev === target) return false;
   const changes = editorDocChanges(prev, target);
   view.dispatch({
-    changes:
-      changes.length > 0
-        ? changes
-        : { from: 0, to: view.state.doc.length, insert: target },
+    changes: changes.length > 0 ? changes : { from: 0, to: view.state.doc.length, insert: target },
     selection: options?.selection,
     annotations: options?.annotations,
     scrollIntoView: false,
@@ -83,8 +80,7 @@ export function preserveEditorViewport(view: EditorView, mutate: () => void) {
     }
     const after = view.coordsAtPos(view.state.selection.main.head);
     if (!after) return;
-    scroller.scrollTop +=
-      after.top - scroller.getBoundingClientRect().top - offsetY;
+    scroller.scrollTop += after.top - scroller.getBoundingClientRect().top - offsetY;
   };
   restore();
   view.requestMeasure({
@@ -92,9 +88,7 @@ export function preserveEditorViewport(view: EditorView, mutate: () => void) {
     read: () => {
       if (!view.dom.isConnected || offsetY == null) return null;
       const after = view.coordsAtPos(view.state.selection.main.head);
-      return after
-        ? after.top - scroller.getBoundingClientRect().top - offsetY
-        : null;
+      return after ? after.top - scroller.getBoundingClientRect().top - offsetY : null;
     },
     write: (shift) => {
       if (!view.dom.isConnected) return;

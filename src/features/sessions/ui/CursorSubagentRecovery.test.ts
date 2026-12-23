@@ -86,16 +86,13 @@ it("reopens a saved Cursor placeholder as a named, expandable subagent with a st
     expect(button!.textContent).toContain("1 step");
     expect(button!.textContent).toContain("Grok 4.6");
     expect(
-      sanitizeSessionForPersist(session!).blocks.find(
-        (block) => block.tool?.callId === "call-1",
-      )?.agentRun?.model,
+      sanitizeSessionForPersist(session!).blocks.find((block) => block.tool?.callId === "call-1")
+        ?.agentRun?.model,
     ).toBe("grok-4.6");
     expect(button!.getAttribute("aria-expanded")).toBe("false");
     act(() => button!.click());
     expect(button!.getAttribute("aria-expanded")).toBe("true");
-    expect(container.textContent).toContain(
-      "Checked the notification routing.",
-    );
+    expect(container.textContent).toContain("Checked the notification routing.");
     expect(container.textContent).not.toContain("Subagent task");
     act(() => button!.click());
     expect(button!.getAttribute("aria-expanded")).toBe("false");

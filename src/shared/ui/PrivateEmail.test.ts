@@ -23,15 +23,11 @@ afterEach(async () => {
 });
 
 function revealButton() {
-  return container.querySelector<HTMLButtonElement>(
-    '[aria-label="Reveal email"]',
-  );
+  return container.querySelector<HTMLButtonElement>('[aria-label="Reveal email"]');
 }
 
 it("masks a revealed email again when masking is turned off and back on", async () => {
-  await act(async () =>
-    root.render(createElement(PrivateEmail, { email: "user@example.com" })),
-  );
+  await act(async () => root.render(createElement(PrivateEmail, { email: "user@example.com" })));
   await act(async () => revealButton()!.click());
   expect(container.querySelector('[aria-label="Hide email"]')).not.toBeNull();
 
@@ -41,26 +37,18 @@ it("masks a revealed email again when masking is turned off and back on", async 
 
   await act(async () => saveMaskEmails(true));
   expect(container.querySelector('[aria-label="Hide email"]')).toBeNull();
-  expect(revealButton()?.querySelector("span")?.className).toContain(
-    "blur-[5px]",
-  );
+  expect(revealButton()?.querySelector("span")?.className).toContain("blur-[5px]");
 });
 
 it("masks an email when another window turns masking on", async () => {
   saveMaskEmails(false);
-  await act(async () =>
-    root.render(createElement(PrivateEmail, { email: "user@example.com" })),
-  );
+  await act(async () => root.render(createElement(PrivateEmail, { email: "user@example.com" })));
   expect(revealButton()).toBeNull();
 
   await act(async () => {
     localStorage.setItem("natsu.maskEmails", "1");
-    window.dispatchEvent(
-      new StorageEvent("storage", { key: "natsu.maskEmails" }),
-    );
+    window.dispatchEvent(new StorageEvent("storage", { key: "natsu.maskEmails" }));
   });
 
-  expect(revealButton()?.querySelector("span")?.className).toContain(
-    "blur-[5px]",
-  );
+  expect(revealButton()?.querySelector("span")?.className).toContain("blur-[5px]");
 });

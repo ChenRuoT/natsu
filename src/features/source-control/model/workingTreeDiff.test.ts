@@ -6,11 +6,7 @@ import {
   workingTreeDiffFocusId,
 } from "./workingTreeDiff";
 
-function file(
-  relative: string,
-  staged: boolean,
-  unstaged: boolean,
-): GitChangedFile {
+function file(relative: string, staged: boolean, unstaged: boolean): GitChangedFile {
   return {
     path: `/repo/${relative}`,
     relative,
@@ -31,30 +27,22 @@ describe("workingTreeDiffEntries", () => {
   });
 
   it("keeps only the scoped side", () => {
-    const files = [
-      file("a.ts", true, true),
-      file("b.ts", true, false),
-      file("c.ts", false, true),
-    ];
-    expect(
-      workingTreeDiffEntries(files, "unstaged").map((entry) => entry.id),
-    ).toEqual(["unstaged:a.ts", "unstaged:c.ts"]);
-    expect(
-      workingTreeDiffEntries(files, "staged").map((entry) => entry.id),
-    ).toEqual(["staged:a.ts", "staged:b.ts"]);
+    const files = [file("a.ts", true, true), file("b.ts", true, false), file("c.ts", false, true)];
+    expect(workingTreeDiffEntries(files, "unstaged").map((entry) => entry.id)).toEqual([
+      "unstaged:a.ts",
+      "unstaged:c.ts",
+    ]);
+    expect(workingTreeDiffEntries(files, "staged").map((entry) => entry.id)).toEqual([
+      "staged:a.ts",
+      "staged:b.ts",
+    ]);
   });
 
   it("focuses and prioritizes the selected comparison", () => {
-    const entries = workingTreeDiffEntries([
-      file("a.ts", true, true),
-      file("b.ts", false, true),
-    ]);
-    expect(workingTreeDiffFocusId(entries, "/repo/a.ts", "unstaged")).toBe(
+    const entries = workingTreeDiffEntries([file("a.ts", true, true), file("b.ts", false, true)]);
+    expect(workingTreeDiffFocusId(entries, "/repo/a.ts", "unstaged")).toBe("unstaged:a.ts");
+    expect(prioritizeWorkingTreeDiffEntries(entries, "/repo/a.ts", "unstaged")[0]?.id).toBe(
       "unstaged:a.ts",
     );
-    expect(
-      prioritizeWorkingTreeDiffEntries(entries, "/repo/a.ts", "unstaged")[0]
-        ?.id,
-    ).toBe("unstaged:a.ts");
   });
 });

@@ -4,19 +4,9 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
 import { announceUpdateAvailable } from "../../features/settings/model/sounds";
 import { rememberInstalledUpdate } from "./updateNotice";
-import {
-  t as translateNow,
-  type MessageKey,
-  type TFunction,
-} from "../../shared/i18n/i18n";
+import { t as translateNow, type MessageKey, type TFunction } from "../../shared/i18n/i18n";
 
-export type UpdaterPhase =
-  | "idle"
-  | "checking"
-  | "current"
-  | "available"
-  | "downloading"
-  | "error";
+export type UpdaterPhase = "idle" | "checking" | "current" | "available" | "downloading" | "error";
 
 export type UpdaterSnapshot = {
   phase: UpdaterPhase;
@@ -57,9 +47,7 @@ export function packageManagerHint(
   t: TFunction = translateNow,
 ): string {
   const key: MessageKey =
-    kind === "deb"
-      ? "settings.general.updater.debHint"
-      : "settings.general.updater.rpmHint";
+    kind === "deb" ? "settings.general.updater.debHint" : "settings.general.updater.rpmHint";
   return t(key, { url: RELEASES_URL });
 }
 
@@ -163,10 +151,9 @@ export async function runUpdateFlow(
       const idle: UpdaterSnapshot = { phase: "idle", currentVersion };
       onProgress?.(idle);
       if (manual) {
-        await message(
-          translateNow("shell.updater.notConfigured", { url: RELEASES_URL }),
-          { title: "Natsu" },
-        );
+        await message(translateNow("shell.updater.notConfigured", { url: RELEASES_URL }), {
+          title: "Natsu",
+        });
       }
       return idle;
     }
@@ -177,10 +164,9 @@ export async function runUpdateFlow(
       const idle: UpdaterSnapshot = { phase: "idle", currentVersion };
       onProgress?.(idle);
       if (manual) {
-        await message(
-          translateNow("shell.updater.targetMissing", { url: RELEASES_URL }),
-          { title: "Natsu" },
-        );
+        await message(translateNow("shell.updater.targetMissing", { url: RELEASES_URL }), {
+          title: "Natsu",
+        });
       }
       return idle;
     }

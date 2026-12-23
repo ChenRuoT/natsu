@@ -4,11 +4,7 @@ const pending = new Map<string, TranscriptJump>();
 const listeners = new Set<() => void>();
 let nextToken = 0;
 
-export function requestTranscriptJump(
-  sessionId: string,
-  blockId: string,
-  query?: string,
-): void {
+export function requestTranscriptJump(sessionId: string, blockId: string, query?: string): void {
   pending.set(sessionId, { blockId, query, token: ++nextToken });
   for (const listener of listeners) listener();
 }

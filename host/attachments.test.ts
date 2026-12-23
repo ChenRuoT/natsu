@@ -6,7 +6,9 @@ import { HostStore } from "./store";
 import { writeAttachmentChunk } from "./attachments";
 
 const cleanups: Array<() => void> = [];
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+});
 
 it("accepts ordered chunks and an identical retry while rejecting changes", () => {
   const directory = mkdtempSync(join(tmpdir(), "remote-upload-test-"));

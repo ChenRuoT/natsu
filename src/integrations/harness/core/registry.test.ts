@@ -114,9 +114,7 @@ describe("harness registry", () => {
       "antigravity",
     ];
 
-    expect(
-      Object.fromEntries(ids.map((id) => [id, canRunHarnessTextPrompt(id)])),
-    ).toEqual({
+    expect(Object.fromEntries(ids.map((id) => [id, canRunHarnessTextPrompt(id)]))).toEqual({
       claude: true,
       codex: true,
       cursor: true,
@@ -144,9 +142,7 @@ describe("harness registry", () => {
       "antigravity",
     ];
 
-    expect(
-      Object.fromEntries(ids.map((id) => [id, canCompactHarnessContext(id)])),
-    ).toEqual({
+    expect(Object.fromEntries(ids.map((id) => [id, canCompactHarnessContext(id)]))).toEqual({
       claude: true,
       codex: true,
       cursor: false,
@@ -234,20 +230,9 @@ describe("harness registry", () => {
 
   it("exposes the edit-last-turn support matrix", () => {
     registerBuiltinHarnesses();
-    const ids: HarnessId[] = [
-      "claude",
-      "codex",
-      "cursor",
-      "grok",
-      "opencode",
-      "pi",
-      "omp",
-      "fx",
-    ];
+    const ids: HarnessId[] = ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx"];
 
-    expect(
-      Object.fromEntries(ids.map((id) => [id, canRewindHarnessLastTurn(id)])),
-    ).toEqual({
+    expect(Object.fromEntries(ids.map((id) => [id, canRewindHarnessLastTurn(id)]))).toEqual({
       claude: false,
       codex: true,
       cursor: false,
@@ -262,9 +247,7 @@ describe("harness registry", () => {
   it("registers Antigravity as a live fx-tier harness", () => {
     registerBuiltinHarnesses();
     expect(isLiveHarness("antigravity")).toBe(true);
-    const adapter = listHarnesses().find(
-      (adapter) => adapter.id === "antigravity",
-    )!;
+    const adapter = listHarnesses().find((adapter) => adapter.id === "antigravity")!;
     expect(adapter.canSteer).toBe(false);
     expect(adapter.bindSession).toBeTypeOf("function");
     expect(adapter.refreshCatalog).toBeTypeOf("function");
@@ -487,14 +470,7 @@ describe("harness registry", () => {
     expect(order).toEqual(["start:s1", "start:s2", "end:s2"]);
     releaseFirst();
     await Promise.all([compact1, compact2]);
-    expect(order).toEqual([
-      "start:s1",
-      "start:s2",
-      "end:s2",
-      "end:s1",
-      "start:s1",
-      "end:s1",
-    ]);
+    expect(order).toEqual(["start:s1", "start:s2", "end:s2", "end:s1", "start:s1", "end:s1"]);
   });
 
   it("binds a restored session and forwards its task panels", () => {
@@ -513,12 +489,7 @@ describe("harness registry", () => {
     bindHarnessSession("claude", "s2", "sess_2", "/repo");
 
     expect(bindSession).toHaveBeenCalledWith("s1", "sess_1", "/repo", "work");
-    expect(bindSession).toHaveBeenCalledWith(
-      "s2",
-      "sess_2",
-      "/repo",
-      undefined,
-    );
+    expect(bindSession).toHaveBeenCalledWith("s2", "sess_2", "/repo", undefined);
     expect(restoreTaskLists).toHaveBeenCalledTimes(1);
     expect(restoreTaskLists).toHaveBeenCalledWith("s1", [taskList]);
   });

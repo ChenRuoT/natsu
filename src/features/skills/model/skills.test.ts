@@ -40,13 +40,9 @@ describe("native command composer behavior", () => {
     };
     expect(rankSkills([workflow], "review")).toEqual([workflow]);
     const text = "/rev foo";
-    expect(
-      replaceSlashToken(
-        text,
-        slashTokenAt(text, 4, true)!,
-        workflow.invocation,
-      ),
-    ).toBe("/orchestrate foo");
+    expect(replaceSlashToken(text, slashTokenAt(text, 4, true)!, workflow.invocation)).toBe(
+      "/orchestrate foo",
+    );
     expect(slashTokenAt("/Review_Code", 12, true)?.query).toBe("Review_Code");
     expect(slashTokenAt("/Review_Code", 12)).toBeNull();
   });
@@ -137,35 +133,21 @@ describe("slashTokenAt", () => {
 
 describe("replaceSlashToken", () => {
   it("inserts an exact invocation and a trailing space", () => {
-    expect(
-      replaceSlashToken(
-        "/cre",
-        { start: 0, end: 4, query: "cre" },
-        "create-skill",
-      ),
-    ).toBe("/create-skill ");
-    expect(
-      replaceSlashToken(
-        "x /r y",
-        { start: 2, end: 4, query: "r" },
-        "review-pr",
-      ),
-    ).toBe("x /review-pr y");
-    expect(
-      replaceSlashToken(
-        "/arch",
-        { start: 0, end: 5, query: "arch" },
-        "skill:architect",
-      ),
-    ).toBe("/skill:architect ");
+    expect(replaceSlashToken("/cre", { start: 0, end: 4, query: "cre" }, "create-skill")).toBe(
+      "/create-skill ",
+    );
+    expect(replaceSlashToken("x /r y", { start: 2, end: 4, query: "r" }, "review-pr")).toBe(
+      "x /review-pr y",
+    );
+    expect(replaceSlashToken("/arch", { start: 0, end: 5, query: "arch" }, "skill:architect")).toBe(
+      "/skill:architect ",
+    );
   });
 });
 
 describe("skillNamesInText", () => {
   it("collects unique /skill tokens", () => {
-    expect(skillNamesInText("/create-skill write a deploy skill")).toEqual([
-      "create-skill",
-    ]);
+    expect(skillNamesInText("/create-skill write a deploy skill")).toEqual(["create-skill"]);
     expect(skillNamesInText("/review-pr /create-skill /review-pr")).toEqual([
       "review-pr",
       "create-skill",
@@ -275,26 +257,16 @@ describe("mergeCatalog", () => {
         source: "cursor",
       },
     ]);
-    expect(catalog.find((s) => s.name === "review-pr")?.description).toBe(
-      "from agents",
-    );
-    expect(catalog.find((s) => s.name === "create-skill")).toEqual(
-      BUILTIN_CREATE_SKILL,
-    );
-    expect(catalog.find((s) => s.name === "cursor-only")?.source).toBe(
-      "cursor",
-    );
+    expect(catalog.find((s) => s.name === "review-pr")?.description).toBe("from agents");
+    expect(catalog.find((s) => s.name === "create-skill")).toEqual(BUILTIN_CREATE_SKILL);
+    expect(catalog.find((s) => s.name === "cursor-only")?.source).toBe("cursor");
   });
 });
 
 describe("rankSkills", () => {
   it("puts create-skill first when the query is empty", () => {
     const ranked = rankSkills([native, review, BUILTIN_CREATE_SKILL], "");
-    expect(ranked.map((s) => s.name)).toEqual([
-      "create-skill",
-      "cursor-only",
-      "review-pr",
-    ]);
+    expect(ranked.map((s) => s.name)).toEqual(["create-skill", "cursor-only", "review-pr"]);
   });
 
   it("fuzzy-matches names ahead of descriptions", () => {
@@ -304,11 +276,7 @@ describe("rankSkills", () => {
 
   it("ranks native Pi rows with project skills", () => {
     const ranked = rankSkills([review, piNative, piFile], "");
-    expect(ranked.map((skill) => skill.name)).toEqual([
-      "architect",
-      "pi-file",
-      "review-pr",
-    ]);
+    expect(ranked.map((skill) => skill.name)).toEqual(["architect", "pi-file", "review-pr"]);
   });
 
   it("matches the displayed invocation", () => {
@@ -331,9 +299,7 @@ describe("rankSkills", () => {
 
     expect(rankSkills(rows, "")).toHaveLength(50);
     expect(rankSkills(rows, "", Number.POSITIVE_INFINITY)).toHaveLength(75);
-    expect(
-      rankSkills(rows, "skill-74", Number.POSITIVE_INFINITY)[0]?.name,
-    ).toBe("skill-74");
+    expect(rankSkills(rows, "skill-74", Number.POSITIVE_INFINITY)[0]?.name).toBe("skill-74");
   });
 });
 

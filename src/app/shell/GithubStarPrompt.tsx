@@ -1,9 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useSyncExternalStore } from "react";
-import {
-  githubNatsuStarStatus,
-  starNatsuOnGithub,
-} from "../../features/inbox/model/githubTasks";
+import { githubNatsuStarStatus, starNatsuOnGithub } from "../../features/inbox/model/githubTasks";
 import { useT } from "../../shared/i18n/i18n";
 import { Loader, Star, X } from "../../shared/ui/icons";
 
@@ -99,11 +96,7 @@ export function resetGithubStarPromptCacheForTest() {
 
 /** A quiet rail CTA that disappears once the active GitHub account has starred us. */
 export function GithubStarPrompt() {
-  const snapshot = useSyncExternalStore(
-    subscribePrompt,
-    getPromptSnapshot,
-    getPromptSnapshot,
-  );
+  const snapshot = useSyncExternalStore(subscribePrompt, getPromptSnapshot, getPromptSnapshot);
   const t = useT();
   const show = snapshot === "visible" || snapshot === "starring";
   const busy = snapshot === "starring";
@@ -132,16 +125,10 @@ export function GithubStarPrompt() {
         {busy ? (
           <Loader aria-hidden className="size-3 shrink-0 animate-spin" />
         ) : (
-          <Star
-            className="size-3 shrink-0"
-            fill="currentColor"
-            strokeWidth={1.5}
-          />
+          <Star className="size-3 shrink-0" fill="currentColor" strokeWidth={1.5} />
         )}
         <span className="min-w-0 truncate text-xs font-medium leading-tight">
-          {busy
-            ? t("shell.githubStarPrompt.starring")
-            : t("shell.githubStarPrompt.starButton")}
+          {busy ? t("shell.githubStarPrompt.starring") : t("shell.githubStarPrompt.starButton")}
         </span>
       </button>
       <button

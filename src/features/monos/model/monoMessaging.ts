@@ -1,18 +1,7 @@
-import {
-  appendSteerUser,
-  appendUser,
-} from "../../../integrations/harness/core/apply";
+import { appendSteerUser, appendUser } from "../../../integrations/harness/core/apply";
 import { displayAttachments } from "../../sessions/model/attachments";
-import {
-  canDispatchQueuedHead,
-  dequeueQueuedMessage,
-} from "../../sessions/model/messageQueue";
-import type {
-  Attachment,
-  Block,
-  QueuedMessage,
-  Session,
-} from "../../sessions/model/session";
+import { canDispatchQueuedHead, dequeueQueuedMessage } from "../../sessions/model/messageQueue";
+import type { Attachment, Block, QueuedMessage, Session } from "../../sessions/model/session";
 
 type UserCards = Parameters<typeof appendUser>[3];
 export type MessageDelivery = {
@@ -39,10 +28,7 @@ export function enqueueMonoMessage(
   return {
     ...session,
     blocks: [...session.blocks, bubble],
-    queuedMessages: [
-      ...(session.queuedMessages ?? []),
-      { ...message, blockId: bubble.id },
-    ],
+    queuedMessages: [...(session.queuedMessages ?? []), { ...message, blockId: bubble.id }],
     queueStatus: session.queueStatus === "paused" ? "paused" : "active",
   };
 }
@@ -79,14 +65,10 @@ export function acknowledgeMonoMessage(
           : block,
       )
     : [...remaining.blocks, { ...accepted, id: message.id }];
-  return options.mode === "new-turn"
-    ? { ...appended, blocks }
-    : { ...remaining, blocks };
+  return options.mode === "new-turn" ? { ...appended, blocks } : { ...remaining, blocks };
 }
 
-export function monoMessageDeliveries(
-  session: Session,
-): ReadonlyMap<string, MessageDelivery> {
+export function monoMessageDeliveries(session: Session): ReadonlyMap<string, MessageDelivery> {
   return new Map(
     (session.queuedMessages ?? [])
       .filter((message) => !message.monoSessionCompletion)
@@ -105,9 +87,7 @@ export function monoMessageDeliveries(
 }
 
 /** Ready reports deliver in the background; only waiting or failed ones need a queue row. */
-export function visibleMonoCompletionMessages(
-  session: Session,
-): QueuedMessage[] {
+export function visibleMonoCompletionMessages(session: Session): QueuedMessage[] {
   const ready = canDispatchQueuedHead(session);
   return (session.queuedMessages ?? []).filter(
     (message) => !!message.monoSessionCompletion && (!ready || !!message.error),
@@ -116,17 +96,10 @@ export function visibleMonoCompletionMessages(
 
 const legacyBubbles = new WeakMap<QueuedMessage, Block>();
 /** Older queues had no bubble; pending pasted images also need their saved bytes. */
-export function monoPendingTranscriptBlocks(
-  session: Session,
-  blocks: Block[],
-): Block[] {
-  const messages = session.queuedMessages?.filter(
-    (message) => !message.monoSessionCompletion,
-  );
+export function monoPendingTranscriptBlocks(session: Session, blocks: Block[]): Block[] {
+  const messages = session.queuedMessages?.filter((message) => !message.monoSessionCompletion);
   if (!messages?.length) return blocks;
-  const byBlock = new Map(
-    messages.map((message) => [message.blockId ?? message.id, message]),
-  );
+  const byBlock = new Map(messages.map((message) => [message.blockId ?? message.id, message]));
   let changed = false;
   const visible = blocks.map((block) => {
     const message = byBlock.get(block.id);
@@ -135,9 +108,7 @@ export function monoPendingTranscriptBlocks(
       !message.attachments.some(
         (file) =>
           file.data &&
-          !block.attachments?.some(
-            (saved) => saved.id === file.id && saved.data === file.data,
-          ),
+          !block.attachments?.some((saved) => saved.id === file.id && saved.data === file.data),
       )
     )
       return block;
@@ -145,8 +116,7 @@ export function monoPendingTranscriptBlocks(
     return { ...block, attachments: displayAttachments(message.attachments) };
   });
   for (const message of messages) {
-    if (message.blockId || blocks.some((block) => block.id === message.id))
-      continue;
+    if (message.blockId || blocks.some((block) => block.id === message.id)) continue;
     let bubble = legacyBubbles.get(message);
     if (!bubble) {
       const preview = enqueueMonoMessage(

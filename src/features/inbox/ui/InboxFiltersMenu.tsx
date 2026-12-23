@@ -91,8 +91,7 @@ export function InboxFiltersMenu({
   const hiddenKinds = new Set(filters.hiddenKinds);
   const teamsActive = source === "linear" && hiddenLinearTeamIds.length > 0;
   const hiddenJira = new Set(hiddenJiraProjectIds);
-  const jiraProjectsActive =
-    source === "jira" && hiddenJiraProjectIds.length > 0;
+  const jiraProjectsActive = source === "jira" && hiddenJiraProjectIds.length > 0;
   const tracker = isTrackerSource(source);
 
   const toggleAssigned = () => {
@@ -243,9 +242,7 @@ export function InboxFiltersMenu({
             <FilterItem
               key={project.id}
               label={
-                project.id === LINEAR_NO_PROJECT
-                  ? t("inbox.filtersMenu.noProject")
-                  : project.name
+                project.id === LINEAR_NO_PROJECT ? t("inbox.filtersMenu.noProject") : project.name
               }
               checked={!hiddenLinearProjects.has(project.id)}
               onClick={() => toggleLinearProject(project.id)}
@@ -269,10 +266,7 @@ export function InboxFiltersMenu({
       ) : null}
 
       {!tracker &&
-      !(
-        (source === "gitlab" || source === "azuredevops") &&
-        filters.assignedToMe
-      ) &&
+      !((source === "gitlab" || source === "azuredevops") && filters.assignedToMe) &&
       projects.length > 0 ? (
         <>
           <SectionLabel>{t("inbox.filtersMenu.projects")}</SectionLabel>
@@ -296,13 +290,9 @@ export function InboxFiltersMenu({
         </>
       ) : null}
 
-      {hasActiveInboxFilters(
-        filters,
-        source,
-        hiddenLinearTeamIds,
-        hiddenJiraProjectIds,
-      ) ? (
+      {hasActiveInboxFilters(filters, source, hiddenLinearTeamIds, hiddenJiraProjectIds) ? (
         <>
+          {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
           <div role="separator" className="my-1 h-px bg-content/10" />
           <button
             type="button"
@@ -353,9 +343,7 @@ function FilterItem({
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {checked ? (
-        <Check className="size-3.5 shrink-0" strokeWidth={2.25} />
-      ) : null}
+      {checked ? <Check className="size-3.5 shrink-0" strokeWidth={2.25} /> : null}
     </button>
   );
 }

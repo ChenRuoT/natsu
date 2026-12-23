@@ -24,25 +24,11 @@ import {
 } from "../model/settings";
 import { loadInsetLayout } from "../model/appearance";
 import { initUiFont, saveUiFont } from "../model/uiFont";
-import {
-  providerAccounts,
-  saveProviderAccount,
-} from "../../providers/model/providerAccounts";
-import {
-  clearCachedRateLimits,
-  setCachedRateLimits,
-} from "../../providers/model/rateLimitsCache";
-import {
-  HARNESSES,
-  HARNESS_TITLE,
-} from "../../sessions/model/session";
+import { providerAccounts, saveProviderAccount } from "../../providers/model/providerAccounts";
+import { clearCachedRateLimits, setCachedRateLimits } from "../../providers/model/rateLimitsCache";
+import { HARNESSES, HARNESS_TITLE } from "../../sessions/model/session";
 import { saveMaskEmails, saveShowRemainingUsage } from "../model/displayPrefs";
-import {
-  createMono,
-  findMono,
-  monoLook,
-  updateMono,
-} from "../../monos/model/mono";
+import { createMono, findMono, monoLook, updateMono } from "../../monos/model/mono";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => undefined),
@@ -119,10 +105,23 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   onSelectSection = vi.fn();
-  vi.mocked(invoke).mockReset().mockImplementation(async command => command === "mobile_status" ? {
-    enabled: false, listening: false, name: "Desktop", fingerprint: null,
-    openRouter: true, remoteAddress: "", routerStatus: "Off", addresses: [], devices: [],
-  } : undefined);
+  vi.mocked(invoke)
+    .mockReset()
+    .mockImplementation(async (command) =>
+      command === "mobile_status"
+        ? {
+            enabled: false,
+            listening: false,
+            name: "Desktop",
+            fingerprint: null,
+            openRouter: true,
+            remoteAddress: "",
+            routerStatus: "Off",
+            addresses: [],
+            devices: [],
+          }
+        : undefined,
+    );
 });
 
 afterEach(async () => {
@@ -143,7 +142,9 @@ describe("settings pages", () => {
     const other = createMono();
     const toggle = (id: string) =>
       container.querySelector<HTMLButtonElement>(
-        `[role="switch"][aria-label="Show sessions started by ${monoLook(findMono(id)!).name} in sidebar"]`,
+        `[role="switch"][aria-label="Show sessions started by ${
+          monoLook(findMono(id)!).name
+        } in sidebar"]`,
       )!;
     await render("monos");
     // Off until turned on: a Mono's sessions stay in its overview.
@@ -156,10 +157,12 @@ describe("settings pages", () => {
     await render("general");
     await render("monos");
     expect(toggle(mono.id).getAttribute("aria-checked")).toBe("true");
-    await act(async () => updateMono(mono.id, (entry) => ({
-      ...entry,
-      showStartedSessionsInSidebar: false,
-    })));
+    await act(async () =>
+      updateMono(mono.id, (entry) => ({
+        ...entry,
+        showStartedSessionsInSidebar: false,
+      })),
+    );
     expect(toggle(mono.id).getAttribute("aria-checked")).toBe("false");
   });
 
@@ -173,14 +176,10 @@ describe("settings pages", () => {
     });
     await render("providers");
 
-    const emails = container.querySelectorAll<HTMLButtonElement>(
-      '[aria-label="Reveal email"]',
-    );
+    const emails = container.querySelectorAll<HTMLButtonElement>('[aria-label="Reveal email"]');
     expect(emails).toHaveLength(2);
     expect(
-      [...emails].every((email) =>
-        email.querySelector("span")?.className.includes("blur-[5px]"),
-      ),
+      [...emails].every((email) => email.querySelector("span")?.className.includes("blur-[5px]")),
     ).toBe(true);
     expect(container.textContent).toContain("Pro");
     await act(async () => emails[0].click());
@@ -194,9 +193,7 @@ describe("settings pages", () => {
     await render("general");
     await render("providers");
     expect(container.querySelector('[aria-label="Hide email"]')).toBeNull();
-    expect(
-      container.querySelectorAll('[aria-label="Reveal email"]'),
-    ).toHaveLength(2);
+    expect(container.querySelectorAll('[aria-label="Reveal email"]')).toHaveLength(2);
   });
 
   it("shows used usage and plain emails until the options are turned on", async () => {
@@ -225,32 +222,20 @@ describe("settings pages", () => {
 
     const used = container.querySelector('[aria-label="5h limit used"]');
     expect(used?.getAttribute("aria-valuenow")).toBe("23");
-    expect(used?.querySelector("span")?.getAttribute("style")).toBe(
-      "width: 23%;",
-    );
+    expect(used?.querySelector("span")?.getAttribute("style")).toBe("width: 23%;");
     expect(container.textContent).toContain("user@example.com");
     expect(container.querySelector('[aria-label="Reveal email"]')).toBeNull();
 
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Show remaining usage"]',
-        )!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Show remaining usage"]')!.click(),
     );
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Mask account emails"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Mask account emails"]')!.click(),
     );
 
-    const remaining = container.querySelector(
-      '[aria-label="5h limit remaining"]',
-    );
+    const remaining = container.querySelector('[aria-label="5h limit remaining"]');
     expect(remaining?.getAttribute("aria-valuenow")).toBe("77");
-    expect(
-      container.querySelectorAll('[aria-label="Reveal email"]').length,
-    ).toBeGreaterThan(0);
+    expect(container.querySelectorAll('[aria-label="Reveal email"]').length).toBeGreaterThan(0);
   });
 
   it("shows account usage bars as remaining capacity", async () => {
@@ -274,44 +259,32 @@ describe("settings pages", () => {
 
     const bar = container.querySelector('[aria-label="5h limit remaining"]');
     expect(bar?.getAttribute("aria-valuenow")).toBe("77");
-    expect(bar?.querySelector("span")?.getAttribute("style")).toBe(
-      "width: 77%;",
-    );
+    expect(bar?.querySelector("span")?.getAttribute("style")).toBe("width: 77%;");
     expect(bar?.parentElement?.textContent).toContain("77% left");
   });
 
   it("shows background effect choices above scope when artwork is available", async () => {
-    localStorage.setItem(
-      "natsu.chatBackgroundPath",
-      "/app-data/backgrounds/chat-background.png",
-    );
+    localStorage.setItem("natsu.chatBackgroundPath", "/app-data/backgrounds/chat-background.png");
     await render("appearance");
 
-    const effect = container.querySelector(
-      "#new-thread-background-effect-dither",
-    )!;
+    const effect = container.querySelector("#new-thread-background-effect-dither")!;
     const effectRow = effect.closest(".settings-row")!;
     const scopeRow = container
       .querySelector('[aria-label="Show background on"]')!
       .closest(".settings-row")!;
     expect(effect).not.toBeNull();
-    expect(
-      effectRow.compareDocumentPosition(scopeRow) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
+    expect(effectRow.compareDocumentPosition(scopeRow) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(
+      0,
+    );
 
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({ ok: false })),
     );
     await act(async () => (effect as HTMLButtonElement).click());
-    expect(localStorage.getItem("natsu.newThreadBackgroundEffect")).toBe(
-      "dither",
-    );
+    expect(localStorage.getItem("natsu.newThreadBackgroundEffect")).toBe("dither");
     expect(effect.getAttribute("aria-checked")).toBe("true");
-    expect(container.textContent).toContain(
-      "Rebuilds the artwork with a dithered color palette.",
-    );
+    expect(container.textContent).toContain("Rebuilds the artwork with a dithered color palette.");
   });
 
   it("previews and restores Haze with the existing empty-chat visibility", async () => {
@@ -325,15 +298,11 @@ describe("settings pages", () => {
     expect(option.textContent).toBe("Haze");
     await act(async () => option.click());
 
-    const preview = container.querySelector<HTMLElement>(
-      ".gradient-blur-background",
-    )!;
+    const preview = container.querySelector<HTMLElement>(".gradient-blur-background")!;
     expect(option.getAttribute("aria-checked")).toBe("true");
     expect(preview.style.opacity).toBe("0.4");
     expect(preview.querySelectorAll("span")).toHaveLength(2);
-    expect(localStorage.getItem("natsu.newThreadBackgroundEffect")).toBe(
-      "gradient-blur",
-    );
+    expect(localStorage.getItem("natsu.newThreadBackgroundEffect")).toBe("gradient-blur");
 
     await render("providers");
     await render("appearance");
@@ -356,55 +325,41 @@ describe("settings pages", () => {
     expect(container.textContent).toContain("Claude Code");
     expect(container.textContent).toContain("Codex");
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Rename Default account"]',
-        )!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Rename Default account"]')!.click(),
     );
     const defaultInput = container.querySelector<HTMLInputElement>(
       '[aria-label="Rename Claude Code account"]',
     )!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      )!.set!.call(defaultInput, "Primary");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        defaultInput,
+        "Primary",
+      );
       defaultInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('button[type="submit"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
     );
     expect(providerAccounts("claude")[0]?.label).toBe("Primary");
 
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Rename Wrk"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Rename Wrk"]')!.click(),
     );
-    const input = container.querySelector<HTMLInputElement>(
-      '[aria-label="Rename Codex account"]',
-    )!;
+    const input = container.querySelector<HTMLInputElement>('[aria-label="Rename Codex account"]')!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      )!.set!.call(input, "Work");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "Work",
+      );
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('button[type="submit"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
     );
     expect(providerAccounts("codex")[1]?.label).toBe("Work");
 
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Remove Work"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Remove Work"]')!.click(),
     );
     expect(ask).toHaveBeenCalled();
     expect(invoke).toHaveBeenCalledWith("provider_account_remove", {
@@ -434,9 +389,7 @@ describe("settings pages", () => {
         if (payload?.binaryPath === "/bad/codex") {
           throw new Error("Codex failed to start");
         }
-        return payload?.binaryPath?.includes("opencode")
-          ? "opencode 1.18.32"
-          : "codex-cli 0.156.1";
+        return payload?.binaryPath?.includes("opencode") ? "opencode 1.18.32" : "codex-cli 0.156.1";
       }
       return undefined;
     });
@@ -447,11 +400,7 @@ describe("settings pages", () => {
     )!;
     await act(async () => details.click());
     await act(async () =>
-      document
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Open Codex CLI location"]',
-        )!
-        .click(),
+      document.querySelector<HTMLButtonElement>('[aria-label="Open Codex CLI location"]')!.click(),
     );
     expect(invoke).toHaveBeenCalledWith("reveal_path", {
       path: "/auto/codex",
@@ -463,26 +412,22 @@ describe("settings pages", () => {
         if (!document.querySelector(`[aria-label="Edit ${provider} CLI path"]`)) {
           await act(async () =>
             container
-              .querySelector<HTMLButtonElement>(
-                `[aria-label^="Show ${provider} CLI details"]`,
-              )!
+              .querySelector<HTMLButtonElement>(`[aria-label^="Show ${provider} CLI details"]`)!
               .click(),
           );
         }
         await act(async () =>
           document
-            .querySelector<HTMLButtonElement>(
-              `[aria-label="Edit ${provider} CLI path"]`,
-            )!
+            .querySelector<HTMLButtonElement>(`[aria-label="Edit ${provider} CLI path"]`)!
             .click(),
         );
       }
       const input = document.querySelector<HTMLInputElement>(`#${id}`)!;
       await act(async () => {
-        Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          "value",
-        )!.set!.call(input, path);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          path,
+        );
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
       await act(async () => input.closest("form")!.requestSubmit());
@@ -490,11 +435,7 @@ describe("settings pages", () => {
 
     await save("Codex", "/opt/codex/bin/codex");
     await save("OpenCode", "/opt/opencode/bin/opencode");
-    expect(
-      JSON.parse(
-        localStorage.getItem("natsu.providerBinaryPaths.v1") ?? "{}",
-      ),
-    ).toEqual({
+    expect(JSON.parse(localStorage.getItem("natsu.providerBinaryPaths.v1") ?? "{}")).toEqual({
       codex: "/opt/codex/bin/codex",
       opencode: "/opt/opencode/bin/opencode",
     });
@@ -516,15 +457,13 @@ describe("settings pages", () => {
       "Codex failed to start",
     );
     expect(container.textContent).not.toContain("/opt/codex/bin/codex");
-    expect(
-      JSON.parse(
-        localStorage.getItem("natsu.providerBinaryPaths.v1") ?? "{}",
-      ).codex,
-    ).toBe("/opt/codex/bin/codex");
+    expect(JSON.parse(localStorage.getItem("natsu.providerBinaryPaths.v1") ?? "{}").codex).toBe(
+      "/opt/codex/bin/codex",
+    );
     await act(async () =>
-      Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent === "Cancel",
-      )!.click(),
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
+        .find((button) => button.textContent === "Cancel")!
+        .click(),
     );
     expect(document.querySelector('[aria-label="Retry Codex configured path"]')).not.toBeNull();
 
@@ -533,18 +472,14 @@ describe("settings pages", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(
       "Codex auto-detection failed",
     );
-    expect(
-      JSON.parse(
-        localStorage.getItem("natsu.providerBinaryPaths.v1") ?? "{}",
-      ).codex,
-    ).toBe("/opt/codex/bin/codex");
+    expect(JSON.parse(localStorage.getItem("natsu.providerBinaryPaths.v1") ?? "{}").codex).toBe(
+      "/opt/codex/bin/codex",
+    );
 
     failAutoCodex = false;
     await save("Codex", "");
     expect(
-      JSON.parse(
-        localStorage.getItem("natsu.providerBinaryPaths.v1") ?? "{}",
-      ).codex,
+      JSON.parse(localStorage.getItem("natsu.providerBinaryPaths.v1") ?? "{}").codex,
     ).toBeUndefined();
     await act(async () => details.click());
     expect(document.body.textContent).toContain("/auto/codex");
@@ -560,11 +495,7 @@ describe("settings pages", () => {
     });
     await render("providers");
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Show Codex CLI details"]',
-        )!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Show Codex CLI details"]')!.click(),
     );
     const retry = document.querySelector<HTMLButtonElement>(
       '[aria-label="Retry Codex auto-detect"]',
@@ -596,9 +527,7 @@ describe("settings pages", () => {
       'button[aria-label="Notification categories for work/app"]',
     )!;
     const card = project.closest("fieldset")!;
-    const section = container.querySelector(
-      '[data-setting-id="project-notifications"]',
-    )!;
+    const section = container.querySelector('[data-setting-id="project-notifications"]')!;
     const highlight = () => section.querySelector(".border-accent\\/60");
     expect(highlight()).not.toBeNull();
     expect(project.getAttribute("aria-expanded")).toBe("true");
@@ -608,9 +537,7 @@ describe("settings pages", () => {
     expect(highlight()).toBeNull();
     await act(async () => project.click());
     expect(project.getAttribute("aria-expanded")).toBe("false");
-    const search = container.querySelector<HTMLInputElement>(
-      '[aria-label="Search settings"]',
-    )!;
+    const search = container.querySelector<HTMLInputElement>('[aria-label="Search settings"]')!;
     search.focus();
     expect(document.activeElement).toBe(search);
     scroll.mockClear();
@@ -644,9 +571,7 @@ describe("settings pages", () => {
       anchor: "project-notifications",
       notificationProjectPath: "/repo",
     });
-    const section = container.querySelector(
-      '[data-setting-id="project-notifications"]',
-    )!;
+    const section = container.querySelector('[data-setting-id="project-notifications"]')!;
     const project = section.querySelector(
       'button[aria-label="Notification categories for work/app"]',
     )!;
@@ -706,8 +631,7 @@ describe("settings pages", () => {
     expect(container.querySelector("h2")?.textContent).toBe("Language");
 
     const english = container.querySelector<HTMLButtonElement>("#language-en")!;
-    const chinese =
-      container.querySelector<HTMLButtonElement>("#language-zh-cn")!;
+    const chinese = container.querySelector<HTMLButtonElement>("#language-zh-cn")!;
     expect(english.getAttribute("aria-checked")).toBe("true");
 
     await act(async () => chinese.click());
@@ -749,9 +673,7 @@ describe("settings pages", () => {
     await act(async () => hidden?.click());
 
     expect(hidden?.getAttribute("aria-checked")).toBe("true");
-    expect(localStorage.getItem("natsu.collapsedProjectRailMode")).toBe(
-      "hidden",
-    );
+    expect(localStorage.getItem("natsu.collapsedProjectRailMode")).toBe("hidden");
 
     await act(async () => root.unmount());
     root = createRoot(container);
@@ -760,9 +682,7 @@ describe("settings pages", () => {
     control = container.querySelector<HTMLElement>(
       '[role="radiogroup"][aria-label="Collapsed project rail"]',
     )!;
-    [iconRail, hidden] = Array.from(
-      control.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-    );
+    [iconRail, hidden] = Array.from(control.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
     expect(iconRail?.getAttribute("aria-checked")).toBe("false");
     expect(hidden?.getAttribute("aria-checked")).toBe("true");
   });
@@ -796,15 +716,13 @@ describe("settings pages", () => {
     await render("appearance");
     const row = container.querySelector('[data-setting-id="interface-scale"]')!;
     expect(row.querySelector('input[type="range"]')).toBeNull();
-    const trigger = row.querySelector<HTMLButtonElement>(
-      '[aria-haspopup="listbox"]',
-    )!;
+    const trigger = row.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!;
     expect(trigger.getAttribute("aria-label")).toBe("Interface scale: 100%");
 
     await act(async () => trigger.click());
-    const option = Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-    ).find((node) => node.textContent?.includes("150%"));
+    const option = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(
+      (node) => node.textContent?.includes("150%"),
+    );
     expect(option).toBeTruthy();
     await act(async () => option!.click());
 
@@ -822,8 +740,7 @@ describe("settings pages", () => {
     const control = container.querySelector<HTMLElement>(
       '[role="radiogroup"][aria-label="Collapsed project rail"]',
     )!;
-    const hidden =
-      control.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1];
+    const hidden = control.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1];
 
     await act(async () => hidden?.click());
 
@@ -832,33 +749,26 @@ describe("settings pages", () => {
 
   // The search index is hand-maintained; this is what keeps it honest.
   it.each(
-    [...new Set(SETTINGS_INDEX.map((entry) => entry.section))].map(
-      (section) => ({ section }),
-    ),
-  )(
-    "renders every indexed setting on the $section page",
-    async ({ section }) => {
-      await render(section);
-      const hidden = loadInsetLayout()
-        ? INSET_LAYOUT_HIDDEN_SETTINGS
-        : CLASSIC_LAYOUT_HIDDEN_SETTINGS;
-      const expected = SETTINGS_INDEX.filter(
-        (entry) => entry.section === section && !hidden.has(entry.id),
-      ).map((entry) => entry.id);
-      expect(renderedSettingIds().sort()).toEqual(expected.sort());
-    },
-  );
+    [...new Set(SETTINGS_INDEX.map((entry) => entry.section))].map((section) => ({ section })),
+  )("renders every indexed setting on the $section page", async ({ section }) => {
+    await render(section);
+    const hidden = loadInsetLayout()
+      ? INSET_LAYOUT_HIDDEN_SETTINGS
+      : CLASSIC_LAYOUT_HIDDEN_SETTINGS;
+    const expected = SETTINGS_INDEX.filter(
+      (entry) => entry.section === section && !hidden.has(entry.id),
+    ).map((entry) => entry.id);
+    expect(renderedSettingIds().sort()).toEqual(expected.sort());
+  });
 
   it("shows path details for every Agent CLI", async () => {
     await render("providers");
-    expect(
-      vi.mocked(invoke).mock.calls.some(([command]) => command === "harness_exec"),
-    ).toBe(false);
+    expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "harness_exec")).toBe(
+      false,
+    );
     for (const harness of HARNESSES) {
       expect(
-        container.querySelector(
-          `[aria-label="Show ${HARNESS_TITLE[harness]} CLI details"]`,
-        ),
+        container.querySelector(`[aria-label="Show ${HARNESS_TITLE[harness]} CLI details"]`),
       ).not.toBeNull();
     }
   });
@@ -887,18 +797,10 @@ describe("settings pages", () => {
     });
     await render("providers");
     await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Show Codex CLI details"]',
-        )!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Show Codex CLI details"]')!.click(),
     );
     await act(async () =>
-      document
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Open Codex CLI location"]',
-        )!
-        .click(),
+      document.querySelector<HTMLButtonElement>('[aria-label="Open Codex CLI location"]')!.click(),
     );
     expect(document.body.textContent).toContain(
       "Could not open the CLI location: File manager unavailable",
@@ -921,31 +823,22 @@ describe("settings pages", () => {
 
 describe("settings search", () => {
   async function type(value: string) {
-    const input = container.querySelector<HTMLInputElement>(
-      '[aria-label="Search settings"]',
-    )!;
+    const input = container.querySelector<HTMLInputElement>('[aria-label="Search settings"]')!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      )!.set!.call(input, value);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     return input;
   }
 
   function options(): HTMLButtonElement[] {
-    return Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-    );
+    return Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'));
   }
 
   it("finds a setting that lives on another page", async () => {
     await render("general");
     await type("pacman");
-    expect(options().map((item) => item.textContent)).toEqual([
-      "Empty session gamesChat",
-    ]);
+    expect(options().map((item) => item.textContent)).toEqual(["Empty session gamesChat"]);
 
     await act(async () => options()[0]!.click());
     expect(onSelectSection).toHaveBeenCalledWith("chat");
@@ -954,19 +847,13 @@ describe("settings search", () => {
   it("finds and reveals project notifications separately from global notifications", async () => {
     await render("general");
     await type("project notifications");
-    expect(options().map((item) => item.textContent)).toEqual([
-      "Project notificationsInbox",
-    ]);
+    expect(options().map((item) => item.textContent)).toEqual(["Project notificationsInbox"]);
 
     await act(async () => options()[0]!.click());
     expect(onSelectSection).toHaveBeenCalledWith("inbox");
     await render("inbox");
-    const section = container.querySelector(
-      '[data-setting-id="project-notifications"]',
-    );
-    expect(
-      section?.querySelector('[aria-label="Project notifications"]'),
-    ).not.toBeNull();
+    const section = container.querySelector('[data-setting-id="project-notifications"]');
+    expect(section?.querySelector('[aria-label="Project notifications"]')).not.toBeNull();
     expect(section?.querySelector(".border-accent\\/60")).not.toBeNull();
   });
 
@@ -975,14 +862,13 @@ describe("settings search", () => {
   it("ranks a page against the settings that mention it", async () => {
     await render("general");
     await type("archive");
-    expect(
-      options().map((item) => item.querySelector("span")!.textContent),
-    ).toEqual(["Archive", "Show archived in the sidebar"]);
+    expect(options().map((item) => item.querySelector("span")!.textContent)).toEqual([
+      "Archive",
+      "Show archived in the sidebar",
+    ]);
 
     await type("notification");
-    expect(
-      options().map((item) => item.querySelector("span")!.textContent),
-    ).toEqual([
+    expect(options().map((item) => item.querySelector("span")!.textContent)).toEqual([
       "Notifications",
       "Project notifications",
       "Claude Code hooks",
@@ -996,11 +882,7 @@ describe("settings search", () => {
     const input = await type("sounds");
     expect(options().length).toBeGreaterThan(0);
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Clear settings search"]',
-        )!
-        .click();
+      container.querySelector<HTMLButtonElement>('[aria-label="Clear settings search"]')!.click();
     });
     expect(options()).toHaveLength(0);
     expect(input.value).toBe("");
@@ -1013,9 +895,7 @@ describe("settings search", () => {
       (span) => span.textContent === "Session: Stop",
     )?.parentElement;
     expect(row?.textContent).toContain("Esc");
-    expect(
-      container.querySelector('[aria-label="Change Session: Stop shortcut"]'),
-    ).toBeNull();
+    expect(container.querySelector('[aria-label="Change Session: Stop shortcut"]')).toBeNull();
   });
 
   it("records a custom keybinding from the key cell", async () => {
@@ -1156,9 +1036,7 @@ describe("settings search", () => {
 
     await act(async () =>
       container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Reset App: Search shortcut"]',
-        )!
+        .querySelector<HTMLButtonElement>('[aria-label="Reset App: Search shortcut"]')!
         .click(),
     );
     expect(localStorage.getItem("natsu.keybindingOverrides")).toBeNull();
@@ -1180,9 +1058,9 @@ describe("providers scope inheritance", () => {
       '[aria-label^="Provider defaults scope"]',
     )!;
     await act(async () => trigger.click());
-    const option = Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-    ).find((node) => node.textContent?.trim() === label);
+    const option = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(
+      (node) => node.textContent?.trim() === label,
+    );
     expect(option).toBeTruthy();
     await act(async () => option!.click());
   }
@@ -1192,10 +1070,7 @@ describe("providers scope inheritance", () => {
       "natsu.lastModel",
       JSON.stringify({ harness: "claude", model: "claude:opus-5" }),
     );
-    localStorage.setItem(
-      "natsu.hiddenPickerProviders",
-      JSON.stringify(["cursor"]),
-    );
+    localStorage.setItem("natsu.hiddenPickerProviders", JSON.stringify(["cursor"]));
     await render("providers");
 
     await selectScope("repo");
@@ -1204,17 +1079,15 @@ describe("providers scope inheritance", () => {
     const claudeRow = container
       .querySelector('[aria-label^="Claude Code model"]')!
       .closest(".settings-row")!;
-    const claudeDefault = Array.from(
-      claudeRow.querySelectorAll<HTMLButtonElement>("button"),
-    ).find((node) => node.textContent?.trim() === "Default");
+    const claudeDefault = Array.from(claudeRow.querySelectorAll<HTMLButtonElement>("button")).find(
+      (node) => node.textContent?.trim() === "Default",
+    );
     expect(claudeDefault).toBeTruthy();
 
     // Picker visibility also inherits the global setting.
     expect(
       container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Show Claude Code in the model picker"]',
-        )!
+        .querySelector<HTMLButtonElement>('[aria-label="Show Claude Code in the model picker"]')!
         .getAttribute("aria-checked"),
     ).toBe("true");
     const cursorToggle = container.querySelector<HTMLButtonElement>(
@@ -1224,9 +1097,7 @@ describe("providers scope inheritance", () => {
     // Global precedence: the project toggle cannot turn a globally hidden
     // provider back on, so it is locked and explained.
     expect(cursorToggle.hasAttribute("disabled")).toBe(true);
-    expect(cursorToggle.closest(".settings-row")?.textContent).toContain(
-      "Hidden globally",
-    );
+    expect(cursorToggle.closest(".settings-row")?.textContent).toContain("Hidden globally");
   });
 });
 
@@ -1236,9 +1107,7 @@ describe("swarm model preferences settings", () => {
     const enHits = searchSettings("swarm");
     expect(
       enHits.some(
-        (hit) =>
-          hit.section === "providers" &&
-          hit.settingId === "swarm-model-preferences",
+        (hit) => hit.section === "providers" && hit.settingId === "swarm-model-preferences",
       ),
     ).toBe(true);
 
@@ -1246,9 +1115,7 @@ describe("swarm model preferences settings", () => {
     const zhHits = searchSettings("偏好模型");
     expect(
       zhHits.some(
-        (hit) =>
-          hit.section === "providers" &&
-          hit.settingId === "swarm-model-preferences",
+        (hit) => hit.section === "providers" && hit.settingId === "swarm-model-preferences",
       ),
     ).toBe(true);
   });
@@ -1266,9 +1133,7 @@ describe("swarm model preferences settings", () => {
     expect(group).toBeTruthy();
     expect(group!.textContent).toContain("Swarm preferred models");
 
-    const decideRow = group!.querySelector<HTMLElement>(
-      '[data-swarm-pref-kind="decide"]',
-    )!;
+    const decideRow = group!.querySelector<HTMLElement>('[data-swarm-pref-kind="decide"]')!;
     expect(decideRow.textContent).toContain(
       "Unavailable now; the lead chooses for this kind of work.",
     );
@@ -1277,18 +1142,16 @@ describe("swarm model preferences settings", () => {
       model: "codex:removed-model",
     });
 
-    const clearButton = Array.from(
-      decideRow.querySelectorAll<HTMLButtonElement>("button"),
-    ).find((node) => node.textContent?.trim() === "Clear");
+    const clearButton = Array.from(decideRow.querySelectorAll<HTMLButtonElement>("button")).find(
+      (node) => node.textContent?.trim() === "Clear",
+    );
     expect(clearButton).toBeTruthy();
     await act(async () => clearButton!.click());
     expect(loadSwarmModelPreferences().kinds.decide).toBeUndefined();
     expect(decideRow.textContent).toContain("Lead decides");
 
     // Specialty rows render under "By specialty" and default to "Follow default".
-    const frontendRow = group!.querySelector<HTMLElement>(
-      '[data-swarm-pref-kind="frontend"]',
-    )!;
+    const frontendRow = group!.querySelector<HTMLElement>('[data-swarm-pref-kind="frontend"]')!;
     expect(frontendRow.textContent).toContain("Frontend coding");
     expect(frontendRow.textContent).toContain("Follow default");
 

@@ -28,11 +28,14 @@ const fakeIdentity = (): LinkIdentity => ({
   privateKey: randomBytes(48).toString("base64"),
 });
 
-function proof(invitation: string, key = createPrivateKey({
-  key: Buffer.from(phone.privateKey, "base64"),
-  format: "der",
-  type: "pkcs8",
-})) {
+function proof(
+  invitation: string,
+  key = createPrivateKey({
+    key: Buffer.from(phone.privateKey, "base64"),
+    format: "der",
+    type: "pkcs8",
+  }),
+) {
   return sign("sha256", Buffer.from(`natsu-mobile-enroll/v1:${invitation}`), {
     key,
     dsaEncoding: "ieee-p1363",
@@ -113,7 +116,9 @@ describe("direct phone pairing", () => {
     expect(() => verifyProof(phone.certificate, join, proof(join, other))).toThrow(
       "Device could not prove its identity",
     );
-    expect(() => verifyProof("bm90IGEgY2VydA==", join, proof(join))).toThrow("Invalid device certificate");
+    expect(() => verifyProof("bm90IGEgY2VydA==", join, proof(join))).toThrow(
+      "Invalid device certificate",
+    );
   });
 
   it("pairs once per invitation and admits the phone instead of the invitation", async () => {
@@ -126,10 +131,15 @@ describe("direct phone pairing", () => {
     });
     expect(decoded.fingerprint).toBe(fingerprint((await mobile.identity()).certificate));
     expect(enrolled.fingerprint).toBe(decoded.fingerprint);
-    expect(mobile.devices()).toEqual([expect.objectContaining({ name: "Pixel", fingerprint: peer })]);
+    expect(mobile.devices()).toEqual([
+      expect.objectContaining({ name: "Pixel", fingerprint: peer }),
+    ]);
     expect(mobile.gate()).toEqual([{ fingerprint: peer, expires: null }]);
     await expect(
-      mobile.request(join, call("device.enroll", { certificate: phone.certificate, proof: proof(join) })),
+      mobile.request(
+        join,
+        call("device.enroll", { certificate: phone.certificate, proof: proof(join) }),
+      ),
     ).rejects.toThrow("Invitation already used or revoked");
   });
 
@@ -143,7 +153,10 @@ describe("direct phone pairing", () => {
     store.db.prepare("UPDATE mobile_invitations SET expires=1").run();
     expect(mobile.gate()).toEqual([]);
     await expect(
-      mobile.request(join, call("device.enroll", { certificate: phone.certificate, proof: proof(join) })),
+      mobile.request(
+        join,
+        call("device.enroll", { certificate: phone.certificate, proof: proof(join) }),
+      ),
     ).rejects.toThrow("Invitation expired");
   });
 
@@ -160,7 +173,9 @@ describe("direct phone pairing", () => {
       "Unsupported mobile operation",
     );
     mobile.disable();
-    await expect(mobile.request(peer, call("workspace.list"))).rejects.toThrow("Mobile access disabled");
+    await expect(mobile.request(peer, call("workspace.list"))).rejects.toThrow(
+      "Mobile access disabled",
+    );
     await mobile.enable("127.0.0.1:38416", [{ host: "127.0.0.1", port: 38416 }]);
     await expect(mobile.request(peer, call("workspace.list"))).resolves.toBeTruthy();
     expect(mobile.revoke(enrolled.deviceId)).toBe(true);
@@ -185,7 +200,9 @@ describe("what a directly paired phone reads", () => {
     engine.command({ type: "send", commandId: "send", sessionId: session, text: "Fix the build" });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     turns[0].input.onEvent({ type: "approval.requested", requestId: 1, title: "Run npm test?" });
-    await vi.waitFor(() => expect(engine.store.session(session).session.blocks.some((b) => b.approval)).toBe(true));
+    await vi.waitFor(() =>
+      expect(engine.store.session(session).session.blocks.some((b) => b.approval)).toBe(true),
+    );
     const workspace = (await mobile.request(peer, call("workspace.list"))) as {
       projects: object[];
       sessions: object[];
@@ -193,16 +210,33 @@ describe("what a directly paired phone reads", () => {
       push: boolean;
     };
     expect(workspace.projects).toEqual([
-      expect.objectContaining({ id: project.id, name: "Repo", machine: "build-box", path: project.cwd }),
+      expect.objectContaining({
+        id: project.id,
+        name: "Repo",
+        machine: "build-box",
+        path: project.cwd,
+      }),
     ]);
     expect(workspace.monos).toEqual([]);
     expect(workspace.push).toBe(false);
     expect(workspace.sessions).toEqual([
-      expect.objectContaining({ id: session, projectId: project.id, harness: "codex", busy: true, waiting: "approval" }),
+      expect.objectContaining({
+        id: session,
+        projectId: project.id,
+        harness: "codex",
+        busy: true,
+        waiting: "approval",
+      }),
     ]);
-    const page = await mobile.request(peer, call("sessions.list", { projectId: project.id, query: "nothing" }));
+    const page = await mobile.request(
+      peer,
+      call("sessions.list", { projectId: project.id, query: "nothing" }),
+    );
     expect(page).toEqual({ sessions: [], hasMore: false });
-    const read = (await mobile.request(peer, call("conversation.read", { conversationId: session }))) as {
+    const read = (await mobile.request(
+      peer,
+      call("conversation.read", { conversationId: session }),
+    )) as {
       turns: Array<{ id: string }>;
       busy: boolean;
       messages: Array<{ text: string }>;
@@ -216,7 +250,10 @@ describe("what a directly paired phone reads", () => {
   it("streams a running turn to a watch and ends it when the phone is revoked", async () => {
     const { mobile, engine, session, turns } = setup();
     const { peer, enrolled } = await pair(mobile);
-    const id = mobile.watch(peer, { ...call("conversation.watch", { conversationId: session, incremental: true }), watch: true });
+    const id = mobile.watch(peer, {
+      ...call("conversation.watch", { conversationId: session, incremental: true }),
+      watch: true,
+    });
     const first = await mobile.next(id, 0);
     expect(first.frames).toEqual([expect.objectContaining({ busy: false, order: [] })]);
     // Nothing changed: the poll waits, then comes back empty.
@@ -234,9 +271,9 @@ describe("what a directly paired phone reads", () => {
     const blocked = mobile.next(id, 5_000);
     mobile.revoke(enrolled.deviceId);
     expect((await blocked).end).toBeTruthy();
-    expect(() => mobile.watch(peer, call("conversation.watch", { conversationId: session }))).toThrow(
-      "Device revoked or not paired",
-    );
+    expect(() =>
+      mobile.watch(peer, call("conversation.watch", { conversationId: session })),
+    ).toThrow("Device revoked or not paired");
     turns[0].finish();
   });
 });
@@ -247,10 +284,13 @@ describe("continuing work from a directly paired phone", () => {
     context.mobile.bind({
       engine: context.engine,
       providers: ["codex"],
-      models: async () => ({
-        models: { codex: [{ id: "codex:gpt-test", harness: "codex", name: "GPT Test", settings: [] }] },
-        errors: {},
-      }) as never,
+      models: async () =>
+        ({
+          models: {
+            codex: [{ id: "codex:gpt-test", harness: "codex", name: "GPT Test", settings: [] }],
+          },
+          errors: {},
+        }) as never,
     });
     const paired = await pair(context.mobile);
     const send = (method: string, params: object, id = method) =>
@@ -261,7 +301,11 @@ describe("continuing work from a directly paired phone", () => {
   it("needs a command ID for anything that changes the host", async () => {
     const { mobile, peer, session } = await bound();
     await expect(
-      mobile.request(peer, { version: 1, method: "conversation.send", params: { conversationId: session, text: "x" } }),
+      mobile.request(peer, {
+        version: 1,
+        method: "conversation.send",
+        params: { conversationId: session, text: "x" },
+      }),
     ).rejects.toThrow("Missing command ID");
   });
 
@@ -283,17 +327,42 @@ describe("continuing work from a directly paired phone", () => {
       {
         projectId: project.id,
         text: "Describe this",
-        attachments: [{ name: "note.txt", mimeType: "text/plain", data: Buffer.from("hello").toString("base64") }],
+        attachments: [
+          {
+            name: "note.txt",
+            mimeType: "text/plain",
+            data: Buffer.from("hello").toString("base64"),
+          },
+        ],
       },
       "s1",
     )) as { sessionId: string };
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     const value = store.session(started.sessionId);
     // The project's existing session ran codex:test in supervised mode.
-    expect(value.session).toMatchObject({ harness: "codex", model: "codex:test", runtimeMode: "supervised" });
-    expect(turns[0].input.attachments).toEqual([expect.objectContaining({ name: "note.txt", size: 5 })]);
-    const again = (await send("session.start", { projectId: project.id, text: "Describe this",
-      attachments: [{ name: "note.txt", mimeType: "text/plain", data: Buffer.from("hello").toString("base64") }] }, "s1")) as { sessionId: string };
+    expect(value.session).toMatchObject({
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    expect(turns[0].input.attachments).toEqual([
+      expect.objectContaining({ name: "note.txt", size: 5 }),
+    ]);
+    const again = (await send(
+      "session.start",
+      {
+        projectId: project.id,
+        text: "Describe this",
+        attachments: [
+          {
+            name: "note.txt",
+            mimeType: "text/plain",
+            data: Buffer.from("hello").toString("base64"),
+          },
+        ],
+      },
+      "s1",
+    )) as { sessionId: string };
     expect(again.sessionId).toBe(started.sessionId);
     turns[0].finish();
   });
@@ -308,15 +377,36 @@ describe("continuing work from a directly paired phone", () => {
       type: "question.asked",
       requestId: 7,
       title: "Which?",
-      questions: [{ id: "q", prompt: "Which?", multiSelect: false, allowCustom: false, options: [{ id: "a", label: "A" }] }],
+      questions: [
+        {
+          id: "q",
+          prompt: "Which?",
+          multiSelect: false,
+          allowCustom: false,
+          options: [{ id: "a", label: "A" }],
+        },
+      ],
     } as never);
     await vi.waitFor(() => expect(store.session(session).session.pendingQuestion).toBeTruthy());
     await expect(
-      send("session.answerQuestion", { conversationId: session, requestId: 6, reply: { kind: "skipped" } }, "a0"),
+      send(
+        "session.answerQuestion",
+        { conversationId: session, requestId: 6, reply: { kind: "skipped" } },
+        "a0",
+      ),
     ).rejects.toThrow("already answered");
-    await send("session.answerQuestion", { conversationId: session, requestId: 7, reply: { kind: "answered", answers: { q: ["A"] } } }, "a1");
-    expect(provider.answer).toHaveBeenCalledWith(session, 7, { kind: "answered", answers: { q: ["A"] } });
-    const shown = (await send("conversation.read", { conversationId: session })) as { runId: string };
+    await send(
+      "session.answerQuestion",
+      { conversationId: session, requestId: 7, reply: { kind: "answered", answers: { q: ["A"] } } },
+      "a1",
+    );
+    expect(provider.answer).toHaveBeenCalledWith(session, 7, {
+      kind: "answered",
+      answers: { q: ["A"] },
+    });
+    const shown = (await send("conversation.read", { conversationId: session })) as {
+      runId: string;
+    };
     expect(shown.runId).toBe(store.session(session).runId);
     await expect(
       send("session.cancel", { conversationId: session, runId: "an-earlier-turn" }, "stop1"),
@@ -326,15 +416,25 @@ describe("continuing work from a directly paired phone", () => {
     await vi.waitFor(() => expect(provider.cancel).toHaveBeenCalled());
   });
 
-  const ask = async (context: Awaited<ReturnType<typeof bound>>, command = "npm test", requestId = 7) => {
+  const ask = async (
+    context: Awaited<ReturnType<typeof bound>>,
+    command = "npm test",
+    requestId = 7,
+  ) => {
     const { send, session, turns, store } = context;
     const count = turns.length;
     await send("conversation.send", { conversationId: session, text: "Go" }, `turn${count}`);
     await vi.waitFor(() => expect(turns).toHaveLength(count + 1));
     turns[count].input.onEvent({
-      type: "approval.requested", requestId, title: "Run tests", kind: "execute", request: approvalRequest({ command }),
+      type: "approval.requested",
+      requestId,
+      title: "Run tests",
+      kind: "execute",
+      request: approvalRequest({ command }),
     });
-    await vi.waitFor(() => expect(context.mobile.approvals(store.session(session))).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(context.mobile.approvals(store.session(session))).toHaveLength(1),
+    );
     return context.mobile.approvals(store.session(session))[0];
   };
 
@@ -343,7 +443,9 @@ describe("continuing work from a directly paired phone", () => {
     const { send, session, store, provider } = context;
     const prompt = await ask(context);
     expect(prompt).toMatchObject({ detail: "npm test", complete: true, allowOnce: true });
-    const read = (await send("conversation.read", { conversationId: session })) as { approvals: object[] };
+    const read = (await send("conversation.read", { conversationId: session })) as {
+      approvals: object[];
+    };
     expect(read.approvals).toEqual([prompt]);
     const decide = { conversationId: session, instance: prompt.instance, decision: "allow" };
     await send("session.decideApproval", decide, "d1");
@@ -363,11 +465,22 @@ describe("continuing work from a directly paired phone", () => {
     const { send, session, store, engine, provider } = context;
     const prompt = await ask(context);
     engine.command(
-      { type: "approve", commandId: "desk", sessionId: session, runId: store.session(session).runId, requestId: 7, decision: "deny" },
+      {
+        type: "approve",
+        commandId: "desk",
+        sessionId: session,
+        runId: store.session(session).runId,
+        requestId: 7,
+        decision: "deny",
+      },
       { device: "Work PC" },
     );
     await expect(
-      send("session.decideApproval", { conversationId: session, instance: prompt.instance, decision: "allow" }, "d1"),
+      send(
+        "session.decideApproval",
+        { conversationId: session, instance: prompt.instance, decision: "allow" },
+        "d1",
+      ),
     ).rejects.toThrow("already denied by Work PC");
     expect(provider.approve).toHaveBeenCalledTimes(1);
   });
@@ -381,7 +494,11 @@ describe("continuing work from a directly paired phone", () => {
     const next = await ask(context);
     expect(next.instance).not.toBe(old.instance);
     await expect(
-      send("session.decideApproval", { conversationId: session, instance: old.instance, decision: "allow" }, "d1"),
+      send(
+        "session.decideApproval",
+        { conversationId: session, instance: old.instance, decision: "allow" },
+        "d1",
+      ),
     ).rejects.toThrow("no longer waiting");
     expect(provider.approve).not.toHaveBeenCalled();
   });
@@ -392,7 +509,9 @@ describe("continuing work from a directly paired phone", () => {
     const prompt = await ask(context, "x".repeat(20_000));
     expect(prompt.complete).toBe(false);
     const decide = { conversationId: session, instance: prompt.instance };
-    await expect(send("session.decideApproval", { ...decide, decision: "allow" }, "d1")).rejects.toThrow("full request");
+    await expect(
+      send("session.decideApproval", { ...decide, decision: "allow" }, "d1"),
+    ).rejects.toThrow("full request");
     expect(provider.approve).not.toHaveBeenCalled();
     await send("session.decideApproval", { ...decide, decision: "deny" }, "d2");
     expect(provider.approve).toHaveBeenCalledWith(session, 7, "deny");
@@ -406,7 +525,11 @@ describe("continuing work from a directly paired phone", () => {
     await send("conversation.send", { conversationId: session, text: "Go" }, "c1");
     expect(await status("c1")).toEqual({ state: "done", result: null });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
-    const starting = send("session.start", { projectId: project.id, text: "New" }, "s1") as Promise<{ sessionId: string }>;
+    const starting = send(
+      "session.start",
+      { projectId: project.id, text: "New" },
+      "s1",
+    ) as Promise<{ sessionId: string }>;
     expect(await status("s1")).toEqual({ state: "running" });
     const { sessionId } = await starting;
     expect(await status("s1")).toEqual({ state: "done", result: { sessionId } });
@@ -438,9 +561,17 @@ describe("continuing work from a directly paired phone", () => {
     expect(catalog.models.map((entry) => entry.id)).toEqual(["codex:gpt-test"]);
     expect(catalog.current).toMatchObject({ harness: "codex", model: "codex:test" });
     await expect(
-      send("session.configure", { conversationId: session, harness: "claude", model: "claude:x" }, "cfg0"),
+      send(
+        "session.configure",
+        { conversationId: session, harness: "claude", model: "claude:x" },
+        "cfg0",
+      ),
     ).rejects.toThrow("keeps its provider");
-    await send("session.configure", { conversationId: session, model: "codex:gpt-test", runtimeMode: "full-access" }, "cfg1");
+    await send(
+      "session.configure",
+      { conversationId: session, model: "codex:gpt-test", runtimeMode: "full-access" },
+      "cfg1",
+    );
   });
 });
 
@@ -448,7 +579,8 @@ describe("a project's pages from a directly paired phone", () => {
   const repository = async () => {
     const context = setup();
     const { directory, engine } = context;
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: directory, stdio: "pipe", encoding: "utf8" });
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: directory, stdio: "pipe", encoding: "utf8" });
     git("init", "-q", "-b", "main");
     git("config", "user.email", "test@example.com");
     git("config", "user.name", "Test");
@@ -458,28 +590,63 @@ describe("a project's pages from a directly paired phone", () => {
     writeFileSync(join(directory, "src", "main.ts"), "one\ntwo\n");
     git("add", ".");
     git("commit", "-q", "-m", "first");
-    const mobile = new HostMobile(context.store, async () => fakeIdentity(), () => "box", 50);
+    const mobile = new HostMobile(
+      context.store,
+      async () => fakeIdentity(),
+      () => "box",
+      50,
+    );
     cleanups.push(() => mobile.close());
     mobile.bind({ engine, providers: ["codex"], models: async () => ({ models: {}, errors: {} }) });
     const { peer } = await pair(mobile);
     const send = (method: string, params: object = {}, id = method) =>
-      mobile.request(peer, { version: 1, id, method, params: { projectId: context.project.id, ...params } }) as Promise<any>;
+      mobile.request(peer, {
+        version: 1,
+        id,
+        method,
+        params: { projectId: context.project.id, ...params },
+      }) as Promise<any>;
     return { ...context, git, send };
   };
 
   it("reads files, changes and status, and nothing outside the project", async () => {
     const { send, directory } = await repository();
     writeFileSync(join(directory, "src", "main.ts"), "one\nthree\n");
-    expect((await send("project.files", { path: "" })).entries).toContainEqual({ name: "src", isDir: true, ignored: false });
-    expect((await send("project.files")).entries.map((entry: any) => entry.name)).not.toContain(".git");
+    expect((await send("project.files", { path: "" })).entries).toContainEqual({
+      name: "src",
+      isDir: true,
+      ignored: false,
+    });
+    expect((await send("project.files")).entries.map((entry: any) => entry.name)).not.toContain(
+      ".git",
+    );
     // As a transcript writes it.
-    expect(await send("project.file", { path: "main.ts:2" })).toEqual({ path: "src/main.ts", text: "one\nthree\n", truncated: false });
-    expect((await send("project.search", { query: "main" })).results).toEqual([{ path: "src/main.ts", name: "main.ts" }]);
+    expect(await send("project.file", { path: "main.ts:2" })).toEqual({
+      path: "src/main.ts",
+      text: "one\nthree\n",
+      truncated: false,
+    });
+    expect((await send("project.search", { query: "main" })).results).toEqual([
+      { path: "src/main.ts", name: "main.ts" },
+    ]);
     const { files } = await send("project.changes");
-    expect(files).toMatchObject([{ relative: "src/main.ts", status: "modified", staged: false, unstaged: true }]);
-    expect(files[0].lines.filter((line: any) => line.kind !== "context" && line.kind !== "hunk").map((line: any) => [line.kind, line.text]))
-      .toEqual([["del", "two"], ["add", "three"]]);
-    expect(await send("project.git")).toMatchObject({ branch: "main", files: 1, remote: false, canGenerate: false });
+    expect(files).toMatchObject([
+      { relative: "src/main.ts", status: "modified", staged: false, unstaged: true },
+    ]);
+    expect(
+      files[0].lines
+        .filter((line: any) => line.kind !== "context" && line.kind !== "hunk")
+        .map((line: any) => [line.kind, line.text]),
+    ).toEqual([
+      ["del", "two"],
+      ["add", "three"],
+    ]);
+    expect(await send("project.git")).toMatchObject({
+      branch: "main",
+      files: 1,
+      remote: false,
+      canGenerate: false,
+    });
     for (const path of ["../outside.txt", "/etc/passwd", "C:\\Windows\\win.ini"])
       await expect(send("project.file", { path })).rejects.toThrow();
     await expect(send("project.changes", { worktreePath: tmpdir() })).rejects.toThrow("worktree");
@@ -525,17 +692,36 @@ describe("notifications", () => {
       mobile.request(paired.peer, { version: 1, id: method, method, params });
     await send("device.push", { token, disabled, locale: "en" });
     // Started by a desktop, in a session the phone never opened.
-    engine.command({ type: "send", commandId: "desk", sessionId: session, text: "Deploy the secret project" });
+    engine.command({
+      type: "send",
+      commandId: "desk",
+      sessionId: session,
+      text: "Deploy the secret project",
+    });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     const { onEvent } = turns[0].input;
     return { ...context, ...paired, sent, send, onEvent };
   };
   const approval = {
-    type: "approval.requested", requestId: 1, title: "Run deploy", kind: "execute", request: approvalRequest({ command: "deploy --prod" }),
+    type: "approval.requested",
+    requestId: 1,
+    title: "Run deploy",
+    kind: "execute",
+    request: approvalRequest({ command: "deploy --prod" }),
   } as const;
   const question = {
-    type: "question.asked", requestId: 2, title: "Which server?",
-    questions: [{ id: "q", prompt: "Which?", multiSelect: false, allowCustom: false, options: [{ id: "a", label: "A" }] }],
+    type: "question.asked",
+    requestId: 2,
+    title: "Which server?",
+    questions: [
+      {
+        id: "q",
+        prompt: "Which?",
+        multiSelect: false,
+        allowCustom: false,
+        options: [{ id: "a", label: "A" }],
+      },
+    ],
   } as never;
 
   it("tells of a question, an approval and the end once each, naming nothing", async () => {
@@ -548,14 +734,25 @@ describe("notifications", () => {
     turns[0].finish();
     await vi.waitFor(() => expect(sent).toHaveLength(3));
     expect(sent.map((message) => message.body)).toEqual([
-      "An agent has a question for you", "An agent needs your approval", "An agent finished",
+      "An agent has a question for you",
+      "An agent needs your approval",
+      "An agent finished",
     ]);
     const wire = JSON.stringify(sent);
-    for (const secret of [session, project.id, project.name, project.cwd, "deploy", "secret", "Which"])
+    for (const secret of [
+      session,
+      project.id,
+      project.name,
+      project.cwd,
+      "deploy",
+      "secret",
+      "Which",
+    ])
       expect(wire).not.toContain(secret);
     expect(sent[0].data.node).toBe(mobile.nodeFingerprint());
     expect(await send("notification.resolve", { ref: sent[0].data.ref })).toEqual({
-      projectId: project.id, sessionId: session,
+      projectId: project.id,
+      sessionId: session,
     });
     expect(await send("notification.resolve", { ref: "made-up" })).toBeNull();
   });
@@ -574,7 +771,12 @@ describe("notifications", () => {
 
   it("stops with the pairing, and stays silent about a turn the person stopped", async () => {
     const { sent, mobile, engine, store, session } = await subscribed();
-    engine.command({ type: "cancel", commandId: "stop", sessionId: session, runId: store.session(session).runId });
+    engine.command({
+      type: "cancel",
+      commandId: "stop",
+      sessionId: session,
+      runId: store.session(session).runId,
+    });
     await vi.waitFor(() => expect(store.session(session).status).toBe("idle"));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(sent).toEqual([]);
@@ -591,31 +793,54 @@ describe("a desktop managing this host's phones", () => {
     const admin = new HostMobileAdmin(
       mobile,
       { sync, missing: () => undefined, status: () => ({ running: !!mobile.config() }) },
-      async () => ({ candidates: [{ host: "100.64.0.1", kind: "tailscale" }], tailscale: { state: "running" } }),
+      async () => ({
+        candidates: [{ host: "100.64.0.1", kind: "tailscale" }],
+        tailscale: { state: "running" },
+      }),
     );
-    const server = createHostServer(engine, ["codex"], undefined, { host: mobile, secret: "s", admin });
+    const server = createHostServer(engine, ["codex"], undefined, {
+      host: mobile,
+      secret: "s",
+      admin,
+    });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
     const { token } = store.issueDevice("Work PC");
     const rpc = async (method: string, params: object = {}, credential = token) => {
-      const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/rpc`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${credential}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ version: 1, environmentId: store.environmentId, method, params }),
-      });
-      return { status: response.status, ...((await response.json()) as { result?: any; error?: string }) };
+      const response = await fetch(
+        `http://127.0.0.1:${(server.address() as { port: number }).port}/rpc`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${credential}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ version: 1, environmentId: store.environmentId, method, params }),
+        },
+      );
+      return {
+        status: response.status,
+        ...((await response.json()) as { result?: any; error?: string }),
+      };
     };
     expect((await rpc("mobile.status", {}, "x".repeat(43))).status).toBe(401);
     const before = (await rpc("environment.describe")).result;
     expect(before.capabilities).toContain("mobile.access");
     expect(before.mobileAccess).toEqual({ enabled: false });
     expect((await rpc("mobile.invite")).error).toContain("Enable mobile access");
-    expect((await rpc("mobile.enable", { listen: "203.0.113.9" })).error).toContain("does not have the address");
-    expect((await rpc("mobile.enable", { listen: "0.0.0.0" })).error).toContain("phones should dial");
-    const enabled = (await rpc("mobile.enable", { listen: "127.0.0.1", advertise: ["box.tail.ts.net"] })).result;
+    expect((await rpc("mobile.enable", { listen: "203.0.113.9" })).error).toContain(
+      "does not have the address",
+    );
+    expect((await rpc("mobile.enable", { listen: "0.0.0.0" })).error).toContain(
+      "phones should dial",
+    );
+    const enabled = (
+      await rpc("mobile.enable", { listen: "127.0.0.1", advertise: ["box.tail.ts.net"] })
+    ).result;
     expect(enabled).toMatchObject({
-      enabled: true, listen: "127.0.0.1:38416", addresses: [{ host: "box.tail.ts.net", port: 38416 }],
-      relay: { running: true }, devices: [], fingerprint: mobile.nodeFingerprint(),
+      enabled: true,
+      listen: "127.0.0.1:38416",
+      addresses: [{ host: "box.tail.ts.net", port: 38416 }],
+      relay: { running: true },
+      devices: [],
+      fingerprint: mobile.nodeFingerprint(),
     });
     expect(sync).toHaveBeenCalled();
     expect((await rpc("environment.describe")).result.mobileAccess).toEqual({ enabled: true });
@@ -634,15 +859,23 @@ describe("a desktop managing this host's phones", () => {
         Self: { TailscaleIPs: ["100.64.0.1", "fd7a::1"], DNSName: "box.tail.ts.net." },
         Peer: { x: { DNSName: "phone.tail.ts.net." } },
       }),
-    ).toEqual({ status: { state: "running", name: "box.tail.ts.net" }, addresses: ["100.64.0.1", "fd7a::1"] });
+    ).toEqual({
+      status: { state: "running", name: "box.tail.ts.net" },
+      addresses: ["100.64.0.1", "fd7a::1"],
+    });
     expect(readTailscale({ BackendState: "NeedsLogin" }).status.state).toBe("signedOut");
-    expect(readTailscale({ BackendState: "Stopped", Self: { TailscaleIPs: ["100.64.0.1"] } }).addresses).toEqual([]);
+    expect(
+      readTailscale({ BackendState: "Stopped", Self: { TailscaleIPs: ["100.64.0.1"] } }).addresses,
+    ).toEqual([]);
     expect(readTailscale(null).status.state).toBe("stopped");
-    const entry = (address: string, internal = false) => ({ address, internal, family: "IPv4" }) as never;
+    const entry = (address: string, internal = false) =>
+      ({ address, internal, family: "IPv4" }) as never;
     expect(
       lanCandidates({
-        "Wi-Fi": [entry("192.168.1.5"), entry("169.254.1.1")], lo: [entry("127.0.0.1", true)],
-        "vEthernet (WSL)": [entry("172.20.0.1")], docker0: [entry("172.17.0.1")],
+        "Wi-Fi": [entry("192.168.1.5"), entry("169.254.1.1")],
+        lo: [entry("127.0.0.1", true)],
+        "vEthernet (WSL)": [entry("172.20.0.1")],
+        docker0: [entry("172.17.0.1")],
       }),
     ).toEqual([{ host: "192.168.1.5", kind: "lan", name: "Wi-Fi" }]);
   });
@@ -652,7 +885,10 @@ describe("the relay route", () => {
   it("accepts only the relay's secret and forwards peer-tagged frames", async () => {
     const { mobile, engine } = setup();
     const { peer } = await pair(mobile);
-    const server = createHostServer(engine, ["codex"], undefined, { host: mobile, secret: "relay-secret" });
+    const server = createHostServer(engine, ["codex"], undefined, {
+      host: mobile,
+      secret: "relay-secret",
+    });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
     const port = (server.address() as { port: number }).port;
@@ -663,10 +899,18 @@ describe("the relay route", () => {
         body: JSON.stringify(body),
       });
     expect((await post({ op: "gate" }, "wrong")).status).toBe(403);
-    expect(await (await post({ op: "gate" })).json()).toEqual({ result: [{ fingerprint: peer, expires: null }] });
-    const listed = await (await post({ op: "request", peer, request: call("workspace.list") })).json();
+    expect(await (await post({ op: "gate" })).json()).toEqual({
+      result: [{ fingerprint: peer, expires: null }],
+    });
+    const listed = await (
+      await post({ op: "request", peer, request: call("workspace.list") })
+    ).json();
     expect(listed.result.projects).toHaveLength(1);
-    const refused = await post({ op: "request", peer: "not-a-fingerprint", request: call("workspace.list") });
+    const refused = await post({
+      op: "request",
+      peer: "not-a-fingerprint",
+      request: call("workspace.list"),
+    });
     expect(refused.status).toBe(400);
     expect(await refused.json()).toEqual({ error: "Missing peer" });
   });
@@ -675,7 +919,10 @@ describe("the relay route", () => {
 describe("mobile addresses", () => {
   it("parses addresses as natsu-mobile-link does", () => {
     expect(parseAddress("100.64.0.7")).toEqual({ host: "100.64.0.7", port: 38416 });
-    expect(parseAddress("box.tail1234.ts.net:4000")).toEqual({ host: "box.tail1234.ts.net", port: 4000 });
+    expect(parseAddress("box.tail1234.ts.net:4000")).toEqual({
+      host: "box.tail1234.ts.net",
+      port: 4000,
+    });
     expect(parseAddress("[fd7a:115c::1]:5000")).toEqual({ host: "fd7a:115c::1", port: 5000 });
     expect(parseAddress("fd7a:115c::1")).toEqual({ host: "fd7a:115c::1", port: 38416 });
     expect(() => parseAddress("http://box")).toThrow();

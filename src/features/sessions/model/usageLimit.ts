@@ -92,14 +92,10 @@ export function usageLimitWaiting(limit: UsageLimit, now: number): boolean {
   return limit.resetsAt != null && limit.resetsAt > now;
 }
 
-export function mobileUsageLimit(
-  session: Session,
-  now = Date.now(),
-): MobileUsageLimit | null {
+export function mobileUsageLimit(session: Session, now = Date.now()): MobileUsageLimit | null {
   const limit = session.usageLimit;
   if (!limit) return null;
-  const supported =
-    !session.cwd.startsWith("remote://") && !session.worktreeRemoved;
+  const supported = !session.cwd.startsWith("remote://") && !session.worktreeRemoved;
   const waiting = usageLimitWaiting(limit, now);
   return {
     token: JSON.stringify([
@@ -136,12 +132,9 @@ export function validateMobileUsageLimit(
   automatic: boolean,
 ): MobileUsageLimit {
   const state = mobileUsageLimit(session);
-  if (!state)
-    throw new Error("This session is no longer paused by a usage limit");
+  if (!state) throw new Error("This session is no longer paused by a usage limit");
   if (state.token !== token)
-    throw new Error(
-      "This session changed. Wait for it to refresh and try again.",
-    );
+    throw new Error("This session changed. Wait for it to refresh and try again.");
   if (!(automatic ? state.canAutoResume : state.canResume))
     throw new Error(
       state.resetsAt != null && state.resetsAt > Date.now() && !automatic

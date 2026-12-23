@@ -67,14 +67,12 @@ describe("prose folded into the work trail", () => {
     const prose = container.querySelectorAll(".zen-fold-prose");
     expect(prose).toHaveLength(1);
     expect(prose[0].textContent).toContain("Trying the other config.");
-    expect(prose[0].textContent).not.toContain(
-      "The investigation is complete.",
-    );
+    expect(prose[0].textContent).not.toContain("The investigation is complete.");
 
     // The answer renders the same markdown root, outside the demoted wrapper.
-    const answer = Array.from(
-      container.querySelectorAll(".agent-markdown"),
-    ).find((el) => el.textContent?.includes("The investigation is complete."));
+    const answer = Array.from(container.querySelectorAll(".agent-markdown")).find((el) =>
+      el.textContent?.includes("The investigation is complete."),
+    );
     expect(answer).not.toBeUndefined();
     expect(answer?.closest(".zen-fold-prose")).toBeNull();
   });

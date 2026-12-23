@@ -17,14 +17,7 @@ import { useT, type MessageKey } from "../../../shared/i18n/i18n";
 import { Modal } from "../../../shared/ui/Modal";
 import { Popover } from "../../../shared/ui/Popover";
 import { LAYER } from "../../../shared/lib/layers";
-import {
-  Globe,
-  Plus,
-  RefreshCw,
-  ChevronDown,
-  ListFilter,
-  Check,
-} from "../../../shared/ui/icons";
+import { Globe, Plus, RefreshCw, ChevronDown, ListFilter, Check } from "../../../shared/ui/icons";
 import { MCP_PROVIDER_LABELS, type McpConnection } from "../model/mcp";
 import {
   getCachedMcpSettings,
@@ -38,13 +31,7 @@ type Scope = McpConnection["scope"];
 type ServerRow = McpServerRow;
 type Filter = "all" | McpConnection["provider"];
 type Provider = McpConnection["provider"];
-const PROVIDERS: Provider[] = [
-  "claude",
-  "claude_desktop",
-  "codex",
-  "cursor",
-  "opencode",
-];
+const PROVIDERS: Provider[] = ["claude", "claude_desktop", "codex", "cursor", "opencode"];
 const SCOPES: Record<Provider, Scope[]> = {
   claude: ["local", "project", "user"],
   claude_desktop: ["user"],
@@ -104,9 +91,7 @@ function McpPicker<T extends string>({
         className="mt-1 flex h-8 w-full items-center gap-2 rounded-md border border-content/10 bg-content/5 px-2 text-left text-[12px] text-content outline-none hover:border-content/20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
       >
         {selected?.icon}
-        <span className="min-w-0 flex-1 truncate">
-          {selected?.label ?? value}
-        </span>
+        <span className="min-w-0 flex-1 truncate">{selected?.label ?? value}</span>
         <ChevronDown
           className={`size-3.5 shrink-0 text-content/50 transition-transform ${open ? "rotate-180" : ""}`}
           strokeWidth={1.75}
@@ -129,14 +114,10 @@ function McpPicker<T extends string>({
             if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
             event.preventDefault();
             const choices = Array.from(
-              event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                '[role="option"]',
-              ),
+              event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'),
             );
             if (choices.length === 0) return;
-            const current = choices.indexOf(
-              document.activeElement as HTMLButtonElement,
-            );
+            const current = choices.indexOf(document.activeElement as HTMLButtonElement);
             const direction = event.key === "ArrowDown" ? 1 : -1;
             const next =
               current < 0
@@ -163,9 +144,7 @@ function McpPicker<T extends string>({
             >
               {option.icon}
               <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              {value === option.value ? (
-                <Check className="size-3.5 shrink-0" />
-              ) : null}
+              {value === option.value ? <Check className="size-3.5 shrink-0" /> : null}
             </button>
           ))}
         </Popover>
@@ -252,9 +231,7 @@ function AddServerModal({
         </div>
         <label className="block text-xs text-content/65">
           {t("settings.mcp.nameLabel")}{" "}
-          <span className="text-content/40">
-            {t("settings.mcp.nameOptional")}
-          </span>
+          <span className="text-content/40">{t("settings.mcp.nameOptional")}</span>
           <input
             value={name}
             pattern={provider === "opencode" ? undefined : "[A-Za-z0-9_-]*"}
@@ -277,9 +254,7 @@ function AddServerModal({
             }
           />
         </label>
-        <p className="text-xs text-content/45">
-          {t("settings.mcp.configHelp")}
-        </p>
+        <p className="text-xs text-content/45">{t("settings.mcp.configHelp")}</p>
         {error ? (
           <p
             role="alert"
@@ -301,9 +276,7 @@ function AddServerModal({
             disabled={busy}
             className="rounded-md border border-stroke px-3 py-1.5 text-xs hover:bg-content/5 disabled:opacity-50"
           >
-            {busy
-              ? t("settings.mcp.addingButton")
-              : t("settings.mcp.addButton")}
+            {busy ? t("settings.mcp.addingButton") : t("settings.mcp.addButton")}
           </button>
         </div>
       </form>
@@ -311,13 +284,7 @@ function AddServerModal({
   );
 }
 
-export function McpSettings({
-  cwd,
-  recents = [],
-}: {
-  cwd: string;
-  recents?: RecentProject[];
-}) {
+export function McpSettings({ cwd, recents = [] }: { cwd: string; recents?: RecentProject[] }) {
   const [selection, setSelection] = useState({ initialCwd: cwd, project: cwd });
   const project = selection.initialCwd === cwd ? selection.project : cwd;
   return (
@@ -331,22 +298,14 @@ export function McpSettings({
           recents={recents}
           className="w-fit max-w-full shrink-0"
           buttonClassName="h-7.5 max-w-full gap-2 bg-content/5 px-2.5 text-[13px] hover:bg-content/12 active:scale-[0.98]"
-          onSelectProject={(path) =>
-            setSelection({ initialCwd: cwd, project: path })
-          }
+          onSelectProject={(path) => setSelection({ initialCwd: cwd, project: path })}
         />
       }
     />
   );
 }
 
-function McpConnections({
-  cwd,
-  projectPicker,
-}: {
-  cwd: string;
-  projectPicker: ReactNode;
-}) {
+function McpConnections({ cwd, projectPicker }: { cwd: string; projectPicker: ReactNode }) {
   const t = useT();
   const cached = getCachedMcpSettings(cwd);
   const [servers, setServers] = useState<ServerRow[]>(cached?.servers ?? []);
@@ -367,10 +326,7 @@ function McpConnections({
     setLoading(false);
   }, []);
 
-  useEffect(
-    () => subscribeMcpSettings(cwd, applySnapshot),
-    [cwd, applySnapshot],
-  );
+  useEffect(() => subscribeMcpSettings(cwd, applySnapshot), [cwd, applySnapshot]);
 
   const refresh = useCallback(
     async (force = true) => {
@@ -398,17 +354,12 @@ function McpConnections({
   }, [refresh]);
 
   const visible = useMemo(
-    () =>
-      filter === "all"
-        ? servers
-        : servers.filter((server) => server.provider === filter),
+    () => (filter === "all" ? servers : servers.filter((server) => server.provider === filter)),
     [filter, servers],
   );
   const filterProviders = showAllProviders
     ? PROVIDERS
-    : PROVIDERS.filter((provider) =>
-        servers.some((server) => server.provider === provider),
-      );
+    : PROVIDERS.filter((provider) => servers.some((server) => server.provider === provider));
 
   useEffect(() => {
     if (filter !== "all" && !filterProviders.includes(filter)) setFilter("all");
@@ -432,9 +383,7 @@ function McpConnections({
   }
 
   async function remove(server: ServerRow) {
-    const selectedScope = server.configPath
-      ? server.scope
-      : (removeScopes[server.name] ?? "local");
+    const selectedScope = server.configPath ? server.scope : (removeScopes[server.name] ?? "local");
     if (
       !(await ask(
         t("settings.mcp.removeConfirm", {
@@ -464,22 +413,14 @@ function McpConnections({
   }
 
   return (
-    <div
-      id="setting-mcp-servers"
-      data-setting-id="mcp-servers"
-      className="space-y-6"
-    >
+    <div id="setting-mcp-servers" data-setting-id="mcp-servers" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-sm font-semibold">
-              {t("settings.mcp.heading")}
-            </h2>
+            <h2 className="text-sm font-semibold">{t("settings.mcp.heading")}</h2>
             {projectPicker}
           </div>
-          <p className="mt-1 text-xs text-content/55">
-            {t("settings.mcp.intro")}
-          </p>
+          <p className="mt-1 text-xs text-content/55">{t("settings.mcp.intro")}</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -519,6 +460,7 @@ function McpConnections({
           </button>
         </div>
       </div>
+      {/** biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption */}
       <div
         role="group"
         className="inline-flex max-w-full flex-wrap gap-0.5 rounded-md border border-content/10 p-0.5 text-[12px]"
@@ -537,14 +479,11 @@ function McpConnections({
             ) : (
               <ProviderIcon provider={provider} />
             )}
-            {provider === "all"
-              ? t("settings.mcp.filterAll")
-              : MCP_PROVIDER_LABELS[provider]}
+            {provider === "all" ? t("settings.mcp.filterAll") : MCP_PROVIDER_LABELS[provider]}
             <span className="opacity-60">
               {provider === "all"
                 ? servers.length
-                : servers.filter((server) => server.provider === provider)
-                    .length}
+                : servers.filter((server) => server.provider === provider).length}
             </span>
           </button>
         ))}
@@ -577,19 +516,13 @@ function McpConnections({
                 <ProviderIcon provider={server.provider} />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-medium text-content">
-                  {server.name}
-                </div>
+                <div className="text-[13px] font-medium text-content">{server.name}</div>
                 <div className="mt-1 text-[12px] leading-relaxed text-content/45">
-                  {MCP_PROVIDER_LABELS[server.provider]} ·{" "}
-                  {t(SCOPE_INLINE_KEYS[server.scope])} ·{" "}
+                  {MCP_PROVIDER_LABELS[server.provider]} · {t(SCOPE_INLINE_KEYS[server.scope])} ·{" "}
                   {server.transport || "MCP"} · {server.status}
                 </div>
                 {server.configPath ? (
-                  <div
-                    className="truncate text-[11px] text-content/35"
-                    title={server.configPath}
-                  >
+                  <div className="truncate text-[11px] text-content/35" title={server.configPath}>
                     {server.configPath}
                   </div>
                 ) : null}
@@ -624,15 +557,9 @@ function McpConnections({
                         }
                         className="rounded border border-stroke bg-background-base px-1 py-1 text-content"
                       >
-                        <option value="local">
-                          {t("settings.mcp.scopeLabel.local")}
-                        </option>
-                        <option value="project">
-                          {t("settings.mcp.scopeLabel.project")}
-                        </option>
-                        <option value="user">
-                          {t("settings.mcp.scopeLabel.user")}
-                        </option>
+                        <option value="local">{t("settings.mcp.scopeLabel.local")}</option>
+                        <option value="project">{t("settings.mcp.scopeLabel.project")}</option>
+                        <option value="user">{t("settings.mcp.scopeLabel.user")}</option>
                       </select>
                     </label>
                   ) : null}
@@ -649,9 +576,7 @@ function McpConnections({
                 <button
                   type="button"
                   onClick={() =>
-                    void revealPath(server.configPath).catch((cause) =>
-                      setError(String(cause)),
-                    )
+                    void revealPath(server.configPath).catch((cause) => setError(String(cause)))
                   }
                   className="rounded-md border border-stroke px-2 py-1 text-xs hover:bg-content/5"
                 >

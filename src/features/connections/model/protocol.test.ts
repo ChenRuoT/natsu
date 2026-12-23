@@ -44,15 +44,11 @@ it("applies changed blocks and keeps unchanged ones", () => {
 });
 
 it("returns the known value when nothing changed", () => {
-  expect(applySessionSync(known, { kind: "unchanged", revision: 4 })).toBe(
-    known,
-  );
+  expect(applySessionSync(known, { kind: "unchanged", revision: 4 })).toBe(known);
 });
 
 it("rejects deltas that do not apply, so the caller loads a snapshot", () => {
-  expect(() =>
-    applySessionSync(known, { kind: "unchanged", revision: 3 }),
-  ).toThrow();
+  expect(() => applySessionSync(known, { kind: "unchanged", revision: 3 })).toThrow();
   expect(() =>
     applySessionSync(known, {
       kind: "delta",
@@ -62,7 +58,5 @@ it("rejects deltas that do not apply, so the caller loads a snapshot", () => {
       blocks: [],
     }),
   ).toThrow();
-  expect(() =>
-    applySessionSync(undefined, { kind: "unchanged", revision: 4 }),
-  ).toThrow();
+  expect(() => applySessionSync(undefined, { kind: "unchanged", revision: 4 })).toThrow();
 });

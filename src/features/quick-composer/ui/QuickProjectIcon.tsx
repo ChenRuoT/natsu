@@ -52,12 +52,7 @@ export function QuickProjectIcon({
     <ProjectMascot
       project={seed}
       name={resolveTabGroupMascot(key, appearance.mascots)}
-      color={resolveTabGroupColor(
-        key,
-        appearance.colors,
-        appearance.customColors,
-        seed,
-      )}
+      color={resolveTabGroupColor(key, appearance.colors, appearance.customColors, seed)}
       className={className}
     />
   );

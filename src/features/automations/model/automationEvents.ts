@@ -93,11 +93,7 @@ function pendingRetryItems(): Map<string, InboxItem> {
 function saveRetryItems(items: ReadonlyMap<string, InboxItem>) {
   try {
     if (items.size === 0) window.localStorage.removeItem(RETRY_STORAGE_KEY);
-    else
-      window.localStorage.setItem(
-        RETRY_STORAGE_KEY,
-        JSON.stringify([...items.values()]),
-      );
+    else window.localStorage.setItem(RETRY_STORAGE_KEY, JSON.stringify([...items.values()]));
   } catch {
     // The in-memory queue still retries while storage is unavailable.
   }
@@ -160,20 +156,17 @@ export async function claimInboxAutomationRuns(
   const failed = new Set<string>();
   for (const match of matches) {
     try {
-      const result = await invoke<DueAutomationRun | null>(
-        "automations_claim_event",
-        {
-          automationId: match.automation.id,
-          claim: {
-            eventKey: match.eventKey,
-            eventKind: match.trigger.kind,
-            event: match.trigger.event,
-            scheduledFor: match.occurredAt || now,
-            prompt: match.prompt,
-          },
-          now,
+      const result = await invoke<DueAutomationRun | null>("automations_claim_event", {
+        automationId: match.automation.id,
+        claim: {
+          eventKey: match.eventKey,
+          eventKind: match.trigger.kind,
+          event: match.trigger.event,
+          scheduledFor: match.occurredAt || now,
+          prompt: match.prompt,
         },
-      );
+        now,
+      });
       if (result) {
         const linkedWorkItem = linkedWorkItemFromInboxItem(match.item);
         claimed.push({
@@ -214,10 +207,8 @@ function triggerMatchesInboxItem(
 function matchesInboxProject(item: InboxItem, cwd: string): boolean {
   // Linear and Jira issues have no git path. The automation's own
   // project is the workspace the agent should run in.
-  if (
-    (item.provider === "linear" || item.provider === "jira") &&
-    !item.projectPath.trim()
-  ) return true;
+  if ((item.provider === "linear" || item.provider === "jira") && !item.projectPath.trim())
+    return true;
   return sameProjectPath(item.projectPath, cwd);
 }
 

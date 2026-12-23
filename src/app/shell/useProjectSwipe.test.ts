@@ -11,12 +11,7 @@ let select: ReturnType<typeof vi.fn>;
 let reactRoot: Root | undefined;
 const projects = ["/work/alpha", "remote://host/work/beta", "/work/gamma"];
 
-function wheel(
-  deltaX: number,
-  deltaY = 0,
-  init: WheelEventInit = {},
-  target: Element = root,
-) {
+function wheel(deltaX: number, deltaY = 0, init: WheelEventInit = {}, target: Element = root) {
   const event = new WheelEvent("wheel", {
     deltaX,
     deltaY,
@@ -110,16 +105,13 @@ it.each(["ctrlKey", "metaKey", "altKey", "shiftKey"])(
   },
 );
 
-it.each(["input", "textarea", "select", "div"])(
-  "preserves editing in %s",
-  (tag) => {
-    const target = document.createElement(tag);
-    if (tag === "div") target.setAttribute("contenteditable", "true");
-    root.append(target);
-    expect(wheel(80, 0, {}, target).defaultPrevented).toBe(false);
-    expect(select).not.toHaveBeenCalled();
-  },
-);
+it.each(["input", "textarea", "select", "div"])("preserves editing in %s", (tag) => {
+  const target = document.createElement(tag);
+  if (tag === "div") target.setAttribute("contenteditable", "true");
+  root.append(target);
+  expect(wheel(80, 0, {}, target).defaultPrevented).toBe(false);
+  expect(select).not.toHaveBeenCalled();
+});
 
 it("reserves a nested horizontal scroller, including at its edge and over SVGs", () => {
   const scroller = document.createElement("div");
@@ -154,13 +146,8 @@ it("only exposes committed project options to the wheel listener", async () => {
   reactRoot = createRoot(root);
   const suspended = new Promise<never>(() => {});
   const attemptedRender = vi.fn();
-  function View({
-    project,
-    suspend = false,
-  }: {
-    project: string;
-    suspend?: boolean;
-  }) {
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
+  function View({ project, suspend = false }: { project: string; suspend?: boolean }) {
     const ref = useProjectSwipe(true, {
       cwd: project,
       projects,
@@ -173,11 +160,7 @@ it("only exposes committed project options to the wheel listener", async () => {
     return createElement("div", { ref, "data-swipe-root": true });
   }
   const view = (project: string, suspend = false) =>
-    createElement(
-      Suspense,
-      { fallback: "Loading" },
-      createElement(View, { project, suspend }),
-    );
+    createElement(Suspense, { fallback: "Loading" }, createElement(View, { project, suspend }));
   await act(async () => reactRoot!.render(view(projects[1])));
   await act(async () => {
     startTransition(() => reactRoot!.render(view(projects[0], true)));

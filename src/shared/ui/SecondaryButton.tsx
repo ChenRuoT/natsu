@@ -4,12 +4,7 @@ type Props = Omit<ComponentPropsWithRef<"button">, "className"> & {
   danger?: boolean;
 };
 
-export function SecondaryButton({
-  danger = false,
-  type = "button",
-  children,
-  ...props
-}: Props) {
+export function SecondaryButton({ danger = false, type = "button", children, ...props }: Props) {
   return (
     <button
       {...props}

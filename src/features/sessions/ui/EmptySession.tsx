@@ -8,10 +8,7 @@ import {
   resolveTabGroupLabel,
   subscribeTabGroupLabels,
 } from "../../workspace/model/tabGroups";
-import {
-  loadGridArcadeEnabled,
-  subscribeGridArcadeEnabled,
-} from "../../settings/model/settings";
+import { loadGridArcadeEnabled, subscribeGridArcadeEnabled } from "../../settings/model/settings";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { TerminalGridBackground } from "../../terminal/ui/TerminalGridBackground";
 
@@ -31,17 +28,9 @@ export function EmptySession({ cwd, composer, hasChatBackground }: Props) {
   );
   const getProjectLabel = () =>
     looksLikeProject(cwd)
-      ? resolveTabGroupLabel(
-          projectKey(cwd),
-          loadTabGroupLabels(),
-          basename(cwd),
-        )
+      ? resolveTabGroupLabel(projectKey(cwd), loadTabGroupLabels(), basename(cwd))
       : null;
-  const project = useSyncExternalStore(
-    subscribeTabGroupLabels,
-    getProjectLabel,
-    getProjectLabel,
-  );
+  const project = useSyncExternalStore(subscribeTabGroupLabels, getProjectLabel, getProjectLabel);
   const title = project
     ? t("sessions.emptySession.titleInProject", { project })
     : t("sessions.emptySession.title");
@@ -64,10 +53,7 @@ export function EmptySession({ cwd, composer, hasChatBackground }: Props) {
         <div className="pointer-events-none relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col overflow-clip px-1.5 pt-6 pb-1.5">
           <div aria-hidden className="flex-[1_1_0px]" />
           <div className="pointer-events-auto mb-4 shrink-0 px-2.5 @max-4xl:hidden">
-            <h1
-              className="truncate text-lg text-content"
-              title={project ? cwd : undefined}
-            >
+            <h1 className="truncate text-lg text-content" title={project ? cwd : undefined}>
               {title}
             </h1>
           </div>

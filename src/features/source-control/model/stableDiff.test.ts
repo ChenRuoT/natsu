@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  pruneMap,
-  reuseIfShallowEqual,
-  reuseUnchangedById,
-} from "./stableDiff";
+import { pruneMap, reuseIfShallowEqual, reuseUnchangedById } from "./stableDiff";
 
 describe("reuseIfShallowEqual", () => {
   it("keeps the previous object when every field is identical", () => {
@@ -16,9 +12,7 @@ describe("reuseIfShallowEqual", () => {
     const next = { a: 1, blocks: [] };
     expect(reuseIfShallowEqual({ a: 1, blocks: [] }, next)).toBe(next);
     const widened = { a: 1, b: undefined };
-    expect(
-      reuseIfShallowEqual<Record<string, unknown>>({ a: 1 }, widened),
-    ).toBe(widened);
+    expect(reuseIfShallowEqual<Record<string, unknown>>({ a: 1 }, widened)).toBe(widened);
   });
 });
 

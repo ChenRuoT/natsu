@@ -26,9 +26,7 @@ describe("fx protocol", () => {
   });
 
   it("sends text-only prompt blocks", () => {
-    expect(fxPromptBlocks("  hello  ")).toEqual([
-      { type: "text", text: "hello" },
-    ]);
+    expect(fxPromptBlocks("  hello  ")).toEqual([{ type: "text", text: "hello" }]);
     expect(fxPromptBlocks("   ")).toEqual([]);
   });
 
@@ -47,22 +45,14 @@ describe("fx protocol", () => {
   });
 
   it("prefers allow_always so fx stops re-asking", () => {
-    expect(
-      autoPermissionOption("supervised", [
-        "allow_once",
-        "allow_always",
-        "reject_once",
-      ]),
-    ).toBe("allow_always");
+    expect(autoPermissionOption("supervised", ["allow_once", "allow_always", "reject_once"])).toBe(
+      "allow_always",
+    );
   });
 
   it("picks allow/reject option ids from ACP permission options", () => {
-    expect(
-      permissionOptionId("allow", ["allow_once", "reject_once"]),
-    ).toBe("allow_once");
-    expect(
-      permissionOptionId("deny", ["allow-once", "reject-once"]),
-    ).toBe("reject-once");
+    expect(permissionOptionId("allow", ["allow_once", "reject_once"])).toBe("allow_once");
+    expect(permissionOptionId("deny", ["allow-once", "reject-once"])).toBe("reject-once");
   });
 
   it("reads a permission prompt from an ACP request", () => {
@@ -139,9 +129,9 @@ describe("fx protocol", () => {
         ],
       },
     ]);
-    expect(
-      eventsFromAcpUpdate({ sessionUpdate: "plan", text: "# Approach" }),
-    ).toEqual([{ type: "plan", text: "# Approach" }]);
+    expect(eventsFromAcpUpdate({ sessionUpdate: "plan", text: "# Approach" })).toEqual([
+      { type: "plan", text: "# Approach" },
+    ]);
 
     expect(
       eventsFromAcpUpdate({
@@ -201,22 +191,19 @@ describe("fx protocol", () => {
     const models = modelsFromFxOutput(
       "zai/glm-5.2-fast - GLM 5.2 Fast (default)\nopenai/gpt-5.4 - GPT-5.4\n",
     );
-    expect(models.map((model) => model.nativeId)).toEqual([
-      "zai/glm-5.2-fast",
-      "openai/gpt-5.4",
-    ]);
+    expect(models.map((model) => model.nativeId)).toEqual(["zai/glm-5.2-fast", "openai/gpt-5.4"]);
   });
 
   it("adds the TUI-selected status model when the list command omits it", () => {
-    const listed = modelsFromFxOutput(
-      JSON.stringify({ ids: ["zai/glm-4.7", "openai/gpt-5.2"] }),
-    );
+    const listed = modelsFromFxOutput(JSON.stringify({ ids: ["zai/glm-4.7", "openai/gpt-5.2"] }));
     const active = modelFromFxStatusOutput(
       JSON.stringify({ kind: "status", model: "zai/glm-5.2" }),
     );
-    expect(
-      mergeFxCatalogModels(listed, active).map((model) => model.nativeId),
-    ).toEqual(["zai/glm-4.7", "openai/gpt-5.2", "zai/glm-5.2"]);
+    expect(mergeFxCatalogModels(listed, active).map((model) => model.nativeId)).toEqual([
+      "zai/glm-4.7",
+      "openai/gpt-5.2",
+      "zai/glm-5.2",
+    ]);
   });
 
   it("reads a session id from ACP setup results", () => {

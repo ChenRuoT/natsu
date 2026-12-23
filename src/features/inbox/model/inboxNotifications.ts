@@ -3,8 +3,7 @@ import { inboxNotificationProject } from "../../notifications/model/notification
 import type { NotificationSubject } from "../../notifications/model/notificationPreferences";
 
 export function inboxNotificationSubject(
-  item: Parameters<typeof inboxNotificationProject>[0] &
-    Pick<InboxItem, "kind" | "updatedAt">,
+  item: Parameters<typeof inboxNotificationProject>[0] & Pick<InboxItem, "kind" | "updatedAt">,
 ): NotificationSubject {
   return {
     projectId: inboxNotificationProject(item).id,
@@ -47,22 +46,12 @@ export class InboxNotificationTracker {
       if (this.primed.has(item.provider) && previous === undefined) {
         appeared.push(item);
         changed.push(item);
-      } else if (
-        this.primed.has(item.provider) &&
-        previous !== undefined &&
-        updatedAt > previous
-      ) {
+      } else if (this.primed.has(item.provider) && previous !== undefined && updatedAt > previous) {
         changed.push(item);
       }
       this.revisions.set(key, Math.max(previous ?? 0, updatedAt));
     }
-    for (const provider of [
-      "github",
-      "gitlab",
-      "linear",
-      "jira",
-      "azuredevops",
-    ] as const) {
+    for (const provider of ["github", "gitlab", "linear", "jira", "azuredevops"] as const) {
       if (!failed.has(provider)) this.primed.add(provider);
     }
     return { changed, appeared };

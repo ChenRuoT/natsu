@@ -13,10 +13,7 @@ import type {
 import { uploadRemoteAttachments } from "../model/remoteAttachments";
 import { temporaryWorktreeBranchName } from "../../source-control/model/worktrees";
 import type { AgentModel } from "../../sessions/model/models";
-import {
-  ModelSourceContext,
-  type ModelSource,
-} from "../../sessions/ui/modelSource";
+import { ModelSourceContext, type ModelSource } from "../../sessions/ui/modelSource";
 import { notifyGitChanged } from "../../../platform/tauri/fs";
 import type { Worktree } from "../../source-control/model/worktrees";
 import { useProjectBranchesState } from "../../source-control/hooks/useProjectBranches";
@@ -38,7 +35,12 @@ import {
   savePendingRemoteCommand,
   useRemoteMachines,
 } from "../model/connections";
-import { parseRemotePath, remotePath, remoteProjectFor, type RemoteProject } from "../model/remoteProjects";
+import {
+  parseRemotePath,
+  remotePath,
+  remoteProjectFor,
+  type RemoteProject,
+} from "../model/remoteProjects";
 import {
   carryModelSettings,
   findRemoteModel,
@@ -91,10 +93,8 @@ const noop = () => {};
 const cachedSessionSnapshots = new Map<string, HostSession>();
 const cachedDescriptors = new Map<string, HostDescriptor>();
 const cachedCatalogs = new Map<string, HostModelCatalog>();
-const snapshotKey = (machineId: string, sessionId: string) =>
-  `${machineId}:${sessionId}`;
-const catalogKey = (machineId: string, projectId: string) =>
-  JSON.stringify([machineId, projectId]);
+const snapshotKey = (machineId: string, sessionId: string) => `${machineId}:${sessionId}`;
+const catalogKey = (machineId: string, projectId: string) => JSON.stringify([machineId, projectId]);
 function rememberSessionSnapshot(key: string, snapshot: HostSession) {
   cachedSessionSnapshots.delete(key);
   cachedSessionSnapshots.set(key, snapshot);
@@ -142,9 +142,7 @@ export function RemoteSession({
           <button
             type="button"
             className="rounded-lg bg-selection px-3 py-1.5 text-[12px] hover:bg-selection-hover"
-            onClick={() =>
-              window.dispatchEvent(new Event(OPEN_CONNECTIONS_EVENT))
-            }
+            onClick={() => window.dispatchEvent(new Event(OPEN_CONNECTIONS_EVENT))}
           >
             {t("connections.remoteSession.manageMachines")}
           </button>
@@ -198,6 +196,7 @@ function ConnectedRemoteSession({
   const boundSession = useRef(sessionId);
   const bindingVersion = useRef(0);
   const deletingSession = useRef<string | undefined>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     const changed = () => {
       const next = remoteSessionFor(shell.id);
@@ -221,9 +220,7 @@ function ConnectedRemoteSession({
     return () => window.removeEventListener(REMOTE_HISTORY_CHANGE, changed);
   }, [shell.id, machine.id]);
   const [snapshot, setSnapshot] = useState<HostSession | undefined>(() =>
-    sessionId
-      ? cachedSessionSnapshots.get(snapshotKey(machine.id, sessionId))
-      : undefined,
+    sessionId ? cachedSessionSnapshots.get(snapshotKey(machine.id, sessionId)) : undefined,
   );
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -236,8 +233,7 @@ function ConnectedRemoteSession({
   const [selectedCwd, setSelectedCwd] = useState(
     () => remotePendingWorktree(shell.id) ?? project.cwd,
   );
-  const [draftWorkspaceMode, setDraftWorkspaceMode] =
-    useState<WorkspaceMode>("current");
+  const [draftWorkspaceMode, setDraftWorkspaceMode] = useState<WorkspaceMode>("current");
   const [draftWorktreeBase, setDraftWorktreeBase] = useState("HEAD");
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -245,20 +241,13 @@ function ConnectedRemoteSession({
   const [unseenSend, setUnseenSend] = useState<
     Pick<
       OptimisticTurn,
-      | "commandId"
-      | "text"
-      | "startedAt"
-      | "turnModel"
-      | "attachments"
-      | "draftBlockId"
+      "commandId" | "text" | "startedAt" | "turnModel" | "attachments" | "draftBlockId"
     > & {
       sessionId: string;
     }
   >();
   // A first message waits here while its session is created on the host.
-  const [starting, setStarting] = useState<
-    OptimisticTurn & { failed?: boolean }
-  >();
+  const [starting, setStarting] = useState<OptimisticTurn & { failed?: boolean }>();
   const [pending, setPending] = useState(() =>
     pendingRemoteCommand(project.key, machine.environmentId, sessionId ?? null, shell.id),
   );
@@ -277,21 +266,15 @@ function ConnectedRemoteSession({
       alive.current = false;
     };
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     setPending(
-      pendingRemoteCommand(
-        project.key,
-        machine.environmentId,
-        sessionId ?? null,
-        shell.id,
-      ),
+      pendingRemoteCommand(project.key, machine.environmentId, sessionId ?? null, shell.id),
     );
   }, [project.key, machine.environmentId, sessionId]);
 
-  const hostSession =
-    snapshot && snapshot.session.id === sessionId
-      ? snapshot.session
-      : undefined;
+  const hostSession = snapshot && snapshot.session.id === sessionId ? snapshot.session : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (hostSession) rememberRemotePendingWorktree(shell.id);
   }, [hostSession?.id, shell.id]);
@@ -304,31 +287,28 @@ function ConnectedRemoteSession({
   const hasHostBlock = (commandId: string) =>
     !!hostSession?.blocks.some((block) => block.id === commandId);
   const unseenActive =
-    !!unseenSend &&
-    unseenSend.sessionId === activeSessionId &&
-    !hasHostBlock(unseenSend.commandId);
-  const startingActive =
-    !!starting && !starting.failed && !hasHostBlock(starting.commandId);
+    !!unseenSend && unseenSend.sessionId === activeSessionId && !hasHostBlock(unseenSend.commandId);
+  const startingActive = !!starting && !starting.failed && !hasHostBlock(starting.commandId);
   const pendingSendActive =
     (pending?.type === "send" || pending?.type === "compact") &&
     pending.sessionId === activeSessionId &&
     !hasHostBlock(pending.commandId);
   const busy =
-    !!hostSession?.busy || unseenActive || (startingActive && !starting?.draft) || pendingSendActive;
+    !!hostSession?.busy ||
+    unseenActive ||
+    (startingActive && !starting?.draft) ||
+    pendingSendActive;
   // An accepted turn stays on screen until a sync shows the host's copy, so
   // the transcript never drops it for a moment in between.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
-    if (starting && !starting.failed && hasHostBlock(starting.commandId))
-      setStarting(undefined);
+    if (starting && !starting.failed && hasHostBlock(starting.commandId)) setStarting(undefined);
   }, [hostSession, starting]);
   // A draft being removed leaves the transcript at once, as it does locally,
   // and returns if the host turns the removal down.
   const [removingDraft, setRemovingDraft] = useState<string>();
   useEffect(() => {
-    if (
-      removingDraft &&
-      !hostSession?.blocks.some((block) => block.id === removingDraft)
-    )
+    if (removingDraft && !hostSession?.blocks.some((block) => block.id === removingDraft))
       setRemovingDraft(undefined);
   }, [hostSession, removingDraft]);
   useEffect(() => {
@@ -342,12 +322,15 @@ function ConnectedRemoteSession({
       );
   }, [hostSession, unseenSend]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     let failed = 0;
     const version = bindingVersion.current;
-    const stale = () => disposed || version !== bindingVersion.current ||
+    const stale = () =>
+      disposed ||
+      version !== bindingVersion.current ||
       (!!sessionId && deletingSession.current === sessionId);
     // Every request carries the expected host identity; describe again only
     // after a failure, when the host may have been replaced.
@@ -357,28 +340,20 @@ function ConnectedRemoteSession({
       try {
         if (!described) {
           const host = requireHostDescriptor(
-            await remoteRequest<HostDescriptor>(
-              machine.id,
-              "environment.describe",
-              { supportedProviders: REMOTE_PROVIDERS },
-            ),
+            await remoteRequest<HostDescriptor>(machine.id, "environment.describe", {
+              supportedProviders: REMOTE_PROVIDERS,
+            }),
           );
           if (host.environmentId !== machine.environmentId)
-            throw new Error(
-              tNow("connections.remoteSession.identityChanged"),
-            );
+            throw new Error(tNow("connections.remoteSession.identityChanged"));
           if (stale()) return;
           cachedDescriptors.set(machine.id, host);
           setDescriptor(host);
           described = true;
         }
         const known =
-          snapshotRef.current?.session.id === sessionId
-            ? snapshotRef.current
-            : undefined;
-        const next = sessionId
-          ? await loadRemoteSession(machine.id, sessionId, known)
-          : undefined;
+          snapshotRef.current?.session.id === sessionId ? snapshotRef.current : undefined;
+        const next = sessionId ? await loadRemoteSession(machine.id, sessionId, known) : undefined;
         if (stale()) return;
         if (next && next.projectId !== project.projectId)
           throw new Error(tNow("connections.remoteSession.differentProject"));
@@ -387,12 +362,11 @@ function ConnectedRemoteSession({
         // A catalog request that failed while offline is retried on recovery.
         if (failed) setCatalogRefresh((value) => value + 1);
         failed = 0;
-        if (next && sessionId)
-          rememberSessionSnapshot(snapshotKey(machine.id, sessionId), next);
+        if (next && sessionId) rememberSessionSnapshot(snapshotKey(machine.id, sessionId), next);
         setSnapshot(next);
         if (next) onSnapshot?.(shell.id, next);
         active = !!next?.session.busy;
-      } catch (reason) {
+      } catch {
         if (stale()) return;
         setOnline(false);
         reportRemoteMachineStatus(machine.id, false);
@@ -426,6 +400,7 @@ function ConnectedRemoteSession({
     onSnapshot,
   ]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     if (!descriptor) return;
     let disposed = false;
@@ -444,12 +419,7 @@ function ConnectedRemoteSession({
     return () => {
       disposed = true;
     };
-  }, [
-    machine.id,
-    descriptor?.environmentId,
-    project.projectId,
-    catalogRefresh,
-  ]);
+  }, [machine.id, descriptor?.environmentId, project.projectId, catalogRefresh]);
 
   const providers = useMemo(
     () => (descriptor?.providers ?? []).filter(isRemoteProvider),
@@ -461,9 +431,7 @@ function ConnectedRemoteSession({
   // 1M context only on an account that has it.
   useEffect(() => {
     if (!online || sessionId || !catalog || !providers.length) return;
-    const harness = providers.includes(draft.harness)
-      ? draft.harness
-      : providers[0];
+    const harness = providers.includes(draft.harness) ? draft.harness : providers[0];
     const models = catalog.models[harness] ?? [];
     const model =
       findRemoteModel(models, draft.model) ??
@@ -471,10 +439,7 @@ function ConnectedRemoteSession({
       models[0];
     if (!model) return;
     setDraft((current) => {
-      const settings = carryModelSettings(
-        model.settings ?? [],
-        current.settings,
-      );
+      const settings = carryModelSettings(model.settings ?? [], current.settings);
       return current.harness === harness &&
         current.model === model.id &&
         sameModelSettings(settings, current.settings)
@@ -490,9 +455,7 @@ function ConnectedRemoteSession({
     mode: hostSession.runtimeMode,
   };
   const configuration = saved ? (changes ?? saved) : draft;
-  const updateConfiguration = (
-    update: (current: Configuration) => Configuration,
-  ) => {
+  const updateConfiguration = (update: (current: Configuration) => Configuration) => {
     if (saved) setChanges(update(changes ?? saved));
     else setDraft(update);
   };
@@ -501,10 +464,8 @@ function ConnectedRemoteSession({
     harness: configuration.harness,
     id: configuration.model,
     name:
-      findRemoteModel(
-        catalog?.models[configuration.harness] ?? [],
-        configuration.model,
-      )?.name ?? configuration.model.replace(/^[^:]+:/, ""),
+      findRemoteModel(catalog?.models[configuration.harness] ?? [], configuration.model)?.name ??
+      configuration.model.replace(/^[^:]+:/, ""),
   });
   const optimisticTurn = (
     text: string,
@@ -546,8 +507,7 @@ function ConnectedRemoteSession({
               attachments: optimistic?.attachments ?? [],
               startedAt: optimistic?.startedAt ?? Date.now(),
               turnModel: optimistic?.turnModel ?? selectedTurnModel(),
-              draftBlockId:
-                command.type === "send" ? command.draftBlockId : undefined,
+              draftBlockId: command.type === "send" ? command.draftBlockId : undefined,
             },
       );
     // Keep the original ID across disconnects and app restarts. An ambiguous
@@ -555,42 +515,51 @@ function ConnectedRemoteSession({
     try {
       savePendingRemoteCommand(project.key, machine.environmentId, command, shell.id, followup);
       setPending(command);
-      const receipt = await remoteRequest<CommandReceipt>(
-        machine.id,
-        "commands.dispatch",
-        command,
-      );
+      const receipt = await remoteRequest<CommandReceipt>(machine.id, "commands.dispatch", command);
       if (command.type === "create") {
         const next = pendingRemoteFollowup(project.key, machine.environmentId, command.commandId);
         if (next && next.type !== "create")
-          savePendingRemoteCommand(project.key, machine.environmentId,
-            { ...next, sessionId: receipt.sessionId }, shell.id);
+          savePendingRemoteCommand(
+            project.key,
+            machine.environmentId,
+            { ...next, sessionId: receipt.sessionId },
+            shell.id,
+          );
         if (version === bindingVersion.current) openSession(receipt.sessionId);
       }
-      clearPendingRemoteCommand(
-        project.key,
-        machine.environmentId,
-        command.commandId,
-      );
+      clearPendingRemoteCommand(project.key, machine.environmentId, command.commandId);
       if (!alive.current || version !== bindingVersion.current) return receipt;
       if (command.type === "draft") {
         // Accepted drafts are actionable before the next snapshot arrives.
         setSnapshot((current) => ({
-          ...(current?.session.id === command.sessionId ? current : {
-            projectId: project.projectId, revision: 0, updatedAt: Date.now(),
-          }),
+          ...(current?.session.id === command.sessionId
+            ? current
+            : {
+                projectId: project.projectId,
+                revision: 0,
+                updatedAt: Date.now(),
+              }),
           status: "idle",
           session: {
             ...(current?.session.id === command.sessionId ? current.session : shell),
-            id: command.sessionId, cwd: selectedCwd,
-            harness: configuration.harness, model: configuration.model,
-            modelSettings: configuration.settings, runtimeMode: configuration.mode,
+            id: command.sessionId,
+            cwd: selectedCwd,
+            harness: configuration.harness,
+            model: configuration.model,
+            modelSettings: configuration.settings,
+            runtimeMode: configuration.mode,
             busy: false,
             blocks: [
-              ...(current?.session.id === command.sessionId ? current.session.blocks : [])
-                .filter((block) => !block.draft && block.id !== command.commandId),
-              { id: command.commandId, role: "user", text: command.text,
-                draft: true, attachments: optimistic?.attachments ?? [] },
+              ...(current?.session.id === command.sessionId ? current.session.blocks : []).filter(
+                (block) => !block.draft && block.id !== command.commandId,
+              ),
+              {
+                id: command.commandId,
+                role: "user",
+                text: command.text,
+                draft: true,
+                attachments: optimistic?.attachments ?? [],
+              },
             ],
           },
         }));
@@ -614,18 +583,9 @@ function ConnectedRemoteSession({
           setUnseenSend((current) =>
             current?.commandId === command.commandId ? undefined : current,
           );
-        clearPendingRemoteCommand(
-          project.key,
-          machine.environmentId,
-          command.commandId,
-        );
+        clearPendingRemoteCommand(project.key, machine.environmentId, command.commandId);
         setPending(
-          pendingRemoteCommand(
-            project.key,
-            machine.environmentId,
-            sessionId ?? null,
-            shell.id,
-          ),
+          pendingRemoteCommand(project.key, machine.environmentId, sessionId ?? null, shell.id),
         );
       }
       setError(message.replace(/^Error: /, ""));
@@ -674,9 +634,7 @@ function ConnectedRemoteSession({
   useEffect(() => {
     if (!changes || !saved || !hostSession) return;
     const same = (a: Configuration, b: Configuration) =>
-      a.model === b.model &&
-      a.mode === b.mode &&
-      sameModelSettings(a.settings, b.settings);
+      a.model === b.model && a.mode === b.mode && sameModelSettings(a.settings, b.settings);
     if (same(changes, saved)) {
       applied.current = undefined;
       setChanges(undefined);
@@ -702,16 +660,11 @@ function ConnectedRemoteSession({
       });
   });
 
-  const dispatchTurn = async (
-    id: string,
-    turn: OptimisticTurn,
-    uploaded?: RemoteAttachment[],
-  ) => {
+  const dispatchTurn = async (id: string, turn: OptimisticTurn, uploaded?: RemoteAttachment[]) => {
     const version = bindingVersion.current;
     const refs = turn.draftBlockId
       ? []
-      : (uploaded ??
-        (await uploadRemoteAttachments(machine.id, turn.attachments)));
+      : (uploaded ?? (await uploadRemoteAttachments(machine.id, turn.attachments)));
     if (!alive.current || version !== bindingVersion.current) return undefined;
     return run(
       turn.draft
@@ -738,26 +691,19 @@ function ConnectedRemoteSession({
   const startSession = async (turn: OptimisticTurn) => {
     const version = bindingVersion.current;
     try {
-      const uploaded = await uploadRemoteAttachments(
-        machine.id,
-        turn.attachments,
-      );
+      const uploaded = await uploadRemoteAttachments(machine.id, turn.attachments);
       if (version !== bindingVersion.current) return;
       let worktreeCwd = selectedCwd;
       let autoWorktreeBranch: string | undefined;
       if (draftWorkspaceMode === "worktree") {
         try {
-          const tree = await remoteRequest<HostWorktree>(
-            machine.id,
-            "git.worktreeCreate",
-            {
-              projectId: project.projectId,
-              cwd: selectedCwd,
-              branch: temporaryWorktreeBranchName(),
-              base: draftWorktreeBase,
-              existing: false,
-            },
-          );
+          const tree = await remoteRequest<HostWorktree>(machine.id, "git.worktreeCreate", {
+            projectId: project.projectId,
+            cwd: selectedCwd,
+            branch: temporaryWorktreeBranchName(),
+            base: draftWorktreeBase,
+            existing: false,
+          });
           if (version !== bindingVersion.current) return;
           worktreeCwd = tree.path;
           autoWorktreeBranch = tree.branch ?? undefined;
@@ -775,19 +721,37 @@ function ConnectedRemoteSession({
         }
       }
       const followup: Exclude<HostCommand, { type: "create" }> = turn.draft
-        ? { type: "draft", commandId: turn.commandId, sessionId: "", text: turn.text, attachments: uploaded }
-        : message("", turn.text, turn.commandId, uploaded, turn.intent, turn.draftBlockId, turn.planBlockId);
-      const receipt = await run({
-        type: "create",
-        commandId: crypto.randomUUID(),
-        projectId: project.projectId,
-        ...(worktreeCwd !== project.cwd ? { worktreeCwd } : {}),
-        ...(autoWorktreeBranch ? { autoWorktreeBranch } : {}),
-        harness: draft.harness,
-        model: draft.model,
-        modelSettings: draft.settings,
-        runtimeMode: draft.mode,
-      }, turn, followup);
+        ? {
+            type: "draft",
+            commandId: turn.commandId,
+            sessionId: "",
+            text: turn.text,
+            attachments: uploaded,
+          }
+        : message(
+            "",
+            turn.text,
+            turn.commandId,
+            uploaded,
+            turn.intent,
+            turn.draftBlockId,
+            turn.planBlockId,
+          );
+      const receipt = await run(
+        {
+          type: "create",
+          commandId: crypto.randomUUID(),
+          projectId: project.projectId,
+          ...(worktreeCwd !== project.cwd ? { worktreeCwd } : {}),
+          ...(autoWorktreeBranch ? { autoWorktreeBranch } : {}),
+          harness: draft.harness,
+          model: draft.model,
+          modelSettings: draft.settings,
+          runtimeMode: draft.mode,
+        },
+        turn,
+        followup,
+      );
       if (version !== bindingVersion.current) return;
       if (!receipt) {
         if (alive.current) setStarting({ ...turn, failed: true });
@@ -849,9 +813,7 @@ function ConnectedRemoteSession({
     )
       return false;
     const intent =
-      options?.intent === "plan" || options?.intent === "build"
-        ? options.intent
-        : "default";
+      options?.intent === "plan" || options?.intent === "build" ? options.intent : "default";
     const turn = optimisticTurn(
       text,
       attachments,
@@ -894,9 +856,9 @@ function ConnectedRemoteSession({
     return true;
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   const modelSource = useMemo<ModelSource>(() => {
-    const models = (harness: HarnessId) =>
-      catalog?.models[harness as RemoteProvider] ?? [];
+    const models = (harness: HarnessId) => catalog?.models[harness as RemoteProvider] ?? [];
     const savedModel = hostSession?.model;
     const savedSettings = hostSession?.modelSettings ?? {};
     return {
@@ -924,10 +886,7 @@ function ConnectedRemoteSession({
           settings: controls.settings,
         } satisfies AgentModel;
       },
-      find: (id) =>
-        providers
-          .flatMap((harness) => models(harness))
-          .find((m) => m.id === id),
+      find: (id) => providers.flatMap((harness) => models(harness)).find((m) => m.id === id),
       available: (harness) =>
         providers.includes(harness as RemoteProvider) &&
         (!hostSession || hostSession.harness === harness),
@@ -954,9 +913,7 @@ function ConnectedRemoteSession({
     [
       removingDraft,
       startingActive ? starting?.draftBlockId : undefined,
-      pendingSendActive && pending?.type === "send"
-        ? pending.draftBlockId
-        : undefined,
+      pendingSendActive && pending?.type === "send" ? pending.draftBlockId : undefined,
       unseenActive ? unseenSend?.draftBlockId : undefined,
     ].filter(Boolean),
   );
@@ -998,9 +955,7 @@ function ConnectedRemoteSession({
     id: shell.id,
     cwd: remotePath(machine.environmentId, project.cwd),
     worktreeCwd:
-      executionCwd === project.cwd
-        ? undefined
-        : remotePath(machine.environmentId, executionCwd),
+      executionCwd === project.cwd ? undefined : remotePath(machine.environmentId, executionCwd),
     workspaceMode: hostSession ? undefined : draftWorkspaceMode,
     worktreeBase: hostSession ? undefined : draftWorktreeBase,
     branch: branches?.current ?? hostSession?.branch,
@@ -1016,48 +971,56 @@ function ConnectedRemoteSession({
   const retryPending = async () => {
     if (!pending || sendingRef.current) return;
     const version = bindingVersion.current;
-    setStarting((current) => current ? { ...current, failed: false } : current);
+    setStarting((current) => (current ? { ...current, failed: false } : current));
     const receipt = await run(pending);
     if (receipt && pending.type === "create" && version === bindingVersion.current) {
-      const next = pendingRemoteCommand(project.key, machine.environmentId, receipt.sessionId, shell.id);
+      const next = pendingRemoteCommand(
+        project.key,
+        machine.environmentId,
+        receipt.sessionId,
+        shell.id,
+      );
       if (next) await run(next);
     }
   };
-  const notice = pending && !sending
-    ? { text: t("connections.remoteSession.waitingHost"), detail: error,
-        action: { label: t("connections.remoteSession.retry"), run: () => void retryPending() } }
-    : starting?.failed
+  const notice =
+    pending && !sending
       ? {
-          text: starting.draft
-            ? t("connections.remoteSession.saveDraftFailed", { name: machine.name })
-            : t("connections.remoteSession.sendFailed", { name: machine.name }),
+          text: t("connections.remoteSession.waitingHost"),
           detail: error,
-          action: {
-            label: t("connections.remoteSession.tryAgain"),
-            run: () => {
-              const turn = { ...starting, failed: false };
-              setStarting(turn);
-              preparingRef.current = true;
-              if (!sessionId) void startSession(turn);
-              else
-                void dispatchTurn(sessionId, turn)
-                  .then((sent) => {
-                    if (alive.current)
-                      if (!sent) setStarting({ ...turn, failed: true });
-                  })
-                  .catch((reason) => {
-                    if (alive.current) {
-                      setError(String(reason));
-                      setStarting({ ...turn, failed: true });
-                    }
-                  })
-                  .finally(() => {
-                    preparingRef.current = false;
-                  });
-            },
-          },
+          action: { label: t("connections.remoteSession.retry"), run: () => void retryPending() },
         }
-      : error
+      : starting?.failed
+        ? {
+            text: starting.draft
+              ? t("connections.remoteSession.saveDraftFailed", { name: machine.name })
+              : t("connections.remoteSession.sendFailed", { name: machine.name }),
+            detail: error,
+            action: {
+              label: t("connections.remoteSession.tryAgain"),
+              run: () => {
+                const turn = { ...starting, failed: false };
+                setStarting(turn);
+                preparingRef.current = true;
+                if (!sessionId) void startSession(turn);
+                else
+                  void dispatchTurn(sessionId, turn)
+                    .then((sent) => {
+                      if (alive.current) if (!sent) setStarting({ ...turn, failed: true });
+                    })
+                    .catch((reason) => {
+                      if (alive.current) {
+                        setError(String(reason));
+                        setStarting({ ...turn, failed: true });
+                      }
+                    })
+                    .finally(() => {
+                      preparingRef.current = false;
+                    });
+              },
+            },
+          }
+        : error
           ? {
               text: error,
               action: { label: t("connections.remoteSession.dismiss"), run: () => setError("") },
@@ -1077,8 +1040,7 @@ function ConnectedRemoteSession({
     const parsed = parseRemotePath(tree.path);
     if (!parsed || parsed.environmentId !== machine.environmentId)
       throw new Error(tNow("connections.remoteSession.chooseWorktree"));
-    if (sessionId)
-      throw new Error(tNow("connections.remoteSession.worktreeFixed"));
+    if (sessionId) throw new Error(tNow("connections.remoteSession.worktreeFixed"));
     if (parsed.hostPath === executionCwd) return;
     rememberRemotePendingWorktree(shell.id, parsed.hostPath);
     setSelectedCwd(parsed.hostPath);
@@ -1110,10 +1072,7 @@ function ConnectedRemoteSession({
         runId: snapshot.runId,
       });
   };
-  const approve = (
-    requestId: number,
-    decision: Parameters<SessionPaneProps["onApproval"]>[2],
-  ) => {
+  const approve = (requestId: number, decision: Parameters<SessionPaneProps["onApproval"]>[2]) => {
     if (!hostSession || !snapshot?.runId) return;
     void run({
       type: "approve",
@@ -1124,10 +1083,7 @@ function ConnectedRemoteSession({
       decision,
     });
   };
-  const answer = (
-    requestId: number,
-    reply: Parameters<SessionPaneProps["onQuestionReply"]>[2],
-  ) => {
+  const answer = (requestId: number, reply: Parameters<SessionPaneProps["onQuestionReply"]>[2]) => {
     if (!hostSession || !snapshot?.runId) return;
     void run({
       type: "answer",
@@ -1145,25 +1101,29 @@ function ConnectedRemoteSession({
   };
   const saveDraft = (text: string, attachments: Attachment[]) =>
     submit(text, attachments, undefined, true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(
-    () => registerRemoteSessionActions(shell.id, {
-      buildPlan,
-      submit: (text, attachments, options) => submit(text, attachments, options),
-      saveDraft,
-      stop: stopTurn,
-      compact,
-      approve,
-      answer,
-    }),
+    () =>
+      registerRemoteSessionActions(shell.id, {
+        buildPlan,
+        submit: (text, attachments, options) => submit(text, attachments, options),
+        saveDraft,
+        stop: stopTurn,
+        compact,
+        approve,
+        answer,
+      }),
+    // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
     [shell.id, buildPlan, saveDraft, stopTurn, compact, approve, answer],
   );
 
   const hostFilePath = (path: string) => {
     const existing = parseRemotePath(path);
     if (existing) return path;
-    const absolute = path.startsWith("/") || path.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(path)
-      ? path
-      : `${executionCwd.replace(/[\\/]+$/, "")}/${path.replace(/^\.\//, "")}`;
+    const absolute =
+      path.startsWith("/") || path.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(path)
+        ? path
+        : `${executionCwd.replace(/[\\/]+$/, "")}/${path.replace(/^\.\//, "")}`;
     return remotePath(machine.environmentId, absolute);
   };
 
@@ -1182,8 +1142,7 @@ function ConnectedRemoteSession({
       : providers.length
         ? providers
         : ["codex", "claude"],
-    onSubmit: (_, text, attachments, options) =>
-      submit(text, attachments, options),
+    onSubmit: (_, text, attachments, options) => submit(text, attachments, options),
     onStop: stopTurn,
     onApproval: (_, requestId, decision) => approve(requestId, decision),
     onQuestionReply: (_, requestId, reply) => answer(requestId, reply),
@@ -1202,8 +1161,7 @@ function ConnectedRemoteSession({
     },
     onModelSettingsChange: (_, settings) =>
       updateConfiguration((current) => ({ ...current, settings })),
-    onRuntimeModeChange: (_, mode) =>
-      updateConfiguration((current) => ({ ...current, mode })),
+    onRuntimeModeChange: (_, mode) => updateConfiguration((current) => ({ ...current, mode })),
     onOpenFile: (path) => onOpenFile(hostFilePath(path)),
     onOpenDiff: (path) => onOpenDiff(path ? hostFilePath(path) : undefined),
     // This computer's features do not apply to a host session.
@@ -1220,8 +1178,7 @@ function ConnectedRemoteSession({
     onManageWorktrees: undefined,
     onSaveDraft: (_, text, attachments) => saveDraft(text, attachments),
     onRemoveDraft: (_, draftBlockId) => {
-      if (!hostSession || busy || pending || !online || removingDraft)
-        return false;
+      if (!hostSession || busy || pending || !online || removingDraft) return false;
       setRemovingDraft(draftBlockId);
       if (hostSession.blocks.every((block) => block.id === draftBlockId))
         void discardSession(hostSession.id);
@@ -1269,9 +1226,7 @@ function ConnectedRemoteSession({
           >
             <span className="min-w-0 flex-1 truncate" title={notice.detail}>
               {notice.text}
-              {notice.detail ? (
-                <span className="text-content/40"> {notice.detail}</span>
-              ) : null}
+              {notice.detail ? <span className="text-content/40"> {notice.detail}</span> : null}
             </span>
             {notice.action ? (
               <button

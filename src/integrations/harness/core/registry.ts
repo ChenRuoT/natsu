@@ -64,16 +64,8 @@ export type HarnessAdapter = {
   rewindLastTurn?(input: RewindLastTurnInput): Promise<RewindLastTurnResult>;
   steerTurn(input: SteerTurnInput): Promise<void>;
   cancelTurn(sessionId: string): Promise<void>;
-  respondApproval(
-    sessionId: string,
-    requestId: number,
-    decision: ApprovalDecision,
-  ): void;
-  respondQuestion?(
-    sessionId: string,
-    requestId: number,
-    reply: UserQuestionReply,
-  ): void;
+  respondApproval(sessionId: string, requestId: number, decision: ApprovalDecision): void;
+  respondQuestion?(sessionId: string, requestId: number, reply: UserQuestionReply): void;
   /** Keep a timed question open once the user starts answering it. */
   keepQuestionOpen?(sessionId: string, requestId: number): void;
   /** Kill the child but keep resume state for later rebind. */
@@ -100,9 +92,7 @@ export type HarnessAdapter = {
     paths?: readonly string[],
   ): Promise<string>;
   /** Optional LLM pull request title/body from branch diff context. */
-  generatePrContent?(
-    cwd: string,
-  ): Promise<(PrContent & { base: string; head: string }) | null>;
+  generatePrContent?(cwd: string): Promise<(PrContent & { base: string; head: string }) | null>;
   /** Optional LLM branch name from a user message. */
   generateBranchName?(cwd: string, message: string): Promise<string | null>;
   /** Optional warmup for text-generation backends. */
@@ -147,10 +137,7 @@ const sessionOperationTails = new Map<string, Promise<void>>();
 const sessionSteerTails = new Map<string, Promise<void>>();
 const activeTurnSessions = new Set<string>();
 
-function queueSessionOperation<T>(
-  sessionId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
+function queueSessionOperation<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
   const previous = sessionOperationTails.get(sessionId) ?? Promise.resolve();
   const current = previous.catch(() => undefined).then(operation);
   const settled = current.then(
@@ -166,10 +153,7 @@ function queueSessionOperation<T>(
   return current;
 }
 
-function queueSteerOperation<T>(
-  sessionId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
+function queueSteerOperation<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
   const previousSteer = sessionSteerTails.get(sessionId) ?? Promise.resolve();
   // A live turn must remain steerable while its long-running send is pending.
   // Other provider-state operations still form a barrier for the steer.
@@ -296,8 +280,7 @@ export function sendHarnessTurn(input: SendTurnInput & { harness: HarnessId }) {
       });
     } finally {
       activeTurnSessions.delete(input.sessionId);
-      if (controlled)
-        await invoke("control_turn_finished", { sessionId: input.sessionId });
+      if (controlled) await invoke("control_turn_finished", { sessionId: input.sessionId });
       scheduleIdlePark(input.harness, input.sessionId);
     }
   });
@@ -345,9 +328,7 @@ export function rewindHarnessLastTurn(
   return queueSessionOperation(input.sessionId, async () => {
     const adapter = requireHarness(input.harness);
     if (!adapter.rewindLastTurn) {
-      throw new Error(
-        `${input.harness} does not support editing the last message`,
-      );
+      throw new Error(`${input.harness} does not support editing the last message`);
     }
     cancelIdlePark(input.sessionId);
     try {
@@ -358,9 +339,7 @@ export function rewindHarnessLastTurn(
   });
 }
 
-export function steerHarnessTurn(
-  input: SteerTurnInput & { harness: HarnessId },
-): Promise<void> {
+export function steerHarnessTurn(input: SteerTurnInput & { harness: HarnessId }): Promise<void> {
   return queueSteerOperation(input.sessionId, async () => {
     const adapter = requireHarness(input.harness);
     if (!adapter.live) {
@@ -371,10 +350,7 @@ export function steerHarnessTurn(
   });
 }
 
-export async function cancelHarnessTurn(
-  harness: HarnessId,
-  sessionId: string,
-): Promise<void> {
+export async function cancelHarnessTurn(harness: HarnessId, sessionId: string): Promise<void> {
   const adapter = getHarness(harness);
   if (!adapter?.live) return;
   cancelIdlePark(sessionId);
@@ -408,20 +384,14 @@ export function keepHarnessQuestionOpen(
   getHarness(harness)?.keepQuestionOpen?.(sessionId, requestId);
 }
 
-export async function stopHarnessSession(
-  harness: HarnessId,
-  sessionId: string,
-): Promise<void> {
+export async function stopHarnessSession(harness: HarnessId, sessionId: string): Promise<void> {
   cancelIdlePark(sessionId);
   const adapter = getHarness(harness);
   if (!adapter?.live) return;
   await adapter.stopSession(sessionId);
 }
 
-export async function forgetHarnessSession(
-  harness: HarnessId,
-  sessionId: string,
-): Promise<void> {
+export async function forgetHarnessSession(harness: HarnessId, sessionId: string): Promise<void> {
   cancelIdlePark(sessionId);
   const adapter = getHarness(harness);
   if (!adapter) return;
@@ -549,10 +519,7 @@ export async function generateHarnessBranchName(
   return adapter.generateBranchName(cwd, message);
 }
 
-export async function warmupHarnessText(
-  harness: HarnessId,
-  cwd: string,
-): Promise<void> {
+export async function warmupHarnessText(harness: HarnessId, cwd: string): Promise<void> {
   await getHarness(harness)?.warmupText?.(cwd);
 }
 
@@ -577,11 +544,7 @@ function beginTextPrompt(adapter: HarnessAdapter): symbol {
   return owner;
 }
 
-function finishTextPrompt(
-  adapter: HarnessAdapter,
-  owner: symbol,
-  stopIfLast: boolean,
-): void {
+function finishTextPrompt(adapter: HarnessAdapter, owner: symbol, stopIfLast: boolean): void {
   const owners = activeTextPromptOwners.get(adapter);
   if (!owners?.delete(owner)) return;
   if (owners.size > 0) return;

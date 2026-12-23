@@ -24,9 +24,7 @@ function setup() {
       saved.set(run.leadId, structuredClone(run));
     }),
     load: vi.fn(async (id: string) => saved.get(id) ?? null),
-    enable: vi.fn(
-      async () => "/Applications/Natsu.app/Contents/MacOS/natsu",
-    ),
+    enable: vi.fn(async () => "/Applications/Natsu.app/Contents/MacOS/natsu"),
     disable: vi.fn(async () => {}),
     scopes: vi.fn(async (cwd: string, files: string[]) =>
       files.map((file) => (file === "." ? cwd : `${cwd}/${file}`)),
@@ -40,9 +38,7 @@ function setup() {
   const host: OrchestrationHost = {
     session: (id) => sessions.find((session) => session.id === id),
     sessions: () => sessions,
-    choices: () => [
-      { harness: "codex", models: [{ id: "codex:test", name: "Test" }] },
-    ],
+    choices: () => [{ harness: "codex", models: [{ id: "codex:test", name: "Test" }] }],
     createWorker: vi.fn(async (run, task) => {
       sessions.push({
         ...newSession(task.harness, run.cwd),
@@ -80,11 +76,8 @@ function setup() {
   };
   manager.bind(host);
   let request = 0;
-  const call = (
-    action: string,
-    input: Record<string, unknown> = {},
-    id = `request-${++request}`,
-  ) => manager.handle("lead", id, action, input);
+  const call = (action: string, input: Record<string, unknown> = {}, id = `request-${++request}`) =>
+    manager.handle("lead", id, action, input);
   const start = async () => {
     lead.busy = false;
     await manager.start("lead", ["codex"], 2);
@@ -126,9 +119,7 @@ describe("worker assignment prompts", () => {
     expect(sent).toContain("src/App.tsx");
     expect(sent).toContain("override any contradictory wording");
     expect(sent).toContain("stage, commit, push");
-    expect(sent).toContain(
-      "Git finalization remains the lead's responsibility",
-    );
+    expect(sent).toContain("Git finalization remains the lead's responsibility");
     expect(visibleUserPrompt(sent)).toBe("Review the branch.");
   });
 });
@@ -224,9 +215,7 @@ describe("local orchestration", () => {
     card.tasks[1].modelSettings = { reasoningEffort: "xhigh" };
     expect(f.host.submit).not.toHaveBeenCalled();
     await f.manager.startApproved("lead", "card", card);
-    await vi.waitFor(() =>
-      expect(f.host.createWorker).toHaveBeenCalledTimes(1),
-    );
+    await vi.waitFor(() => expect(f.host.createWorker).toHaveBeenCalledTimes(1));
     expect(f.tasks().map((task) => task.status)).toEqual(["queued", "running"]);
     expect(f.tasks()[0].prompt).toBe("User edited instructions");
     expect(f.tasks()[0].dependsOn).toEqual([f.tasks()[1].id]);
@@ -244,17 +233,16 @@ describe("local orchestration", () => {
     const workerPrompt = vi
       .mocked(f.host.submit)
       .mock.calls.find(
-        ([id, prompt]) =>
-          id !== "lead" && String(prompt).includes("<natsu_assignment>"),
+        ([id, prompt]) => id !== "lead" && String(prompt).includes("<natsu_assignment>"),
       )?.[1];
     expect(workerPrompt).toContain("Define the types");
     expect(workerPrompt).toContain("<natsu_assignment>");
-    expect(
-      vi.mocked(f.host.submit).mock.calls.find(([id]) => id === "lead")?.[1],
-    ).toContain("do not delegate duplicates");
-    expect(
-      vi.mocked(f.host.submit).mock.calls.find(([id]) => id === "lead")?.[1],
-    ).toContain('"modelSettings":{"reasoningEffort":"xhigh"}');
+    expect(vi.mocked(f.host.submit).mock.calls.find(([id]) => id === "lead")?.[1]).toContain(
+      "do not delegate duplicates",
+    );
+    expect(vi.mocked(f.host.submit).mock.calls.find(([id]) => id === "lead")?.[1]).toContain(
+      '"modelSettings":{"reasoningEffort":"xhigh"}',
+    );
   });
   it("names the conversation that blocks a paused run from resuming", async () => {
     const f = setup();
@@ -265,16 +253,10 @@ describe("local orchestration", () => {
       text: "",
       error: "Lead interrupted",
     });
-    await vi.waitFor(() =>
-      expect(f.manager.run("lead")?.status).toBe("paused"),
-    );
+    await vi.waitFor(() => expect(f.manager.run("lead")?.status).toBe("paused"));
     await vi.waitFor(() =>
       expect(
-        f
-          .tasks()
-          .every(
-            (task) => task.status !== "running" && task.status !== "cancelling",
-          ),
+        f.tasks().every((task) => task.status !== "running" && task.status !== "cancelling"),
       ).toBe(true),
     );
     f.sessions.push({
@@ -303,17 +285,15 @@ describe("local orchestration", () => {
 
     await f.manager.start("lead", ["codex"], 2);
 
-    expect(f.manager.run("lead")?.workspace?.checkoutCwd).toBe(
-      "/repo-worktrees/new",
-    );
+    expect(f.manager.run("lead")?.workspace?.checkoutCwd).toBe("/repo-worktrees/new");
   });
   it("never launches a partial plan when one assignment has invalid scopes", async () => {
     const f = setup();
     f.lead.busy = false;
     f.store.scopes.mockRejectedValueOnce(new Error("Scope escapes project"));
-    await expect(
-      f.manager.startApproved("lead", "card", proposal()),
-    ).rejects.toThrow("Scope escapes");
+    await expect(f.manager.startApproved("lead", "card", proposal())).rejects.toThrow(
+      "Scope escapes",
+    );
     expect(f.store.enable).not.toHaveBeenCalled();
     expect(f.host.submit).not.toHaveBeenCalled();
   });
@@ -339,12 +319,10 @@ describe("local orchestration", () => {
     const result = (await f.call("list")) as {
       harnesses: { models: { id: string }[] }[];
     };
-    expect(result.harnesses[0].models.map((model) => model.id)).toEqual([
-      "codex:test",
-    ]);
-    await expect(
-      f.delegate(["extra"], { model: "codex:extra" }),
-    ).rejects.toThrow("model ID returned by list");
+    expect(result.harnesses[0].models.map((model) => model.id)).toEqual(["codex:test"]);
+    await expect(f.delegate(["extra"], { model: "codex:extra" })).rejects.toThrow(
+      "model ID returned by list",
+    );
   });
   it("does not duplicate work when confirmation is repeated", async () => {
     const f = setup();
@@ -353,9 +331,7 @@ describe("local orchestration", () => {
       f.manager.startApproved("lead", "card", proposal()),
       f.manager.startApproved("lead", "card", proposal()),
     ]);
-    expect(
-      results.filter((result) => result.status === "fulfilled"),
-    ).toHaveLength(1);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(f.store.enable).toHaveBeenCalledTimes(1);
     expect(f.tasks()).toHaveLength(2);
   });
@@ -370,9 +346,7 @@ describe("local orchestration", () => {
     });
     await f.manager.startApproved("lead", "card", card);
     expect(f.manager.run("lead")?.allowedHarnesses).toEqual(["codex"]);
-    expect(f.manager.run("lead")?.allowedModels).toEqual(
-      proposal().settings.choices,
-    );
+    expect(f.manager.run("lead")?.allowedModels).toEqual(proposal().settings.choices);
 
     const unavailable = setup();
     unavailable.lead.busy = false;
@@ -381,9 +355,9 @@ describe("local orchestration", () => {
       harness: "claude",
       model: "claude:removed",
     };
-    await expect(
-      unavailable.manager.startApproved("lead", "card", card),
-    ).rejects.toThrow("An assigned model is no longer available");
+    await expect(unavailable.manager.startApproved("lead", "card", card)).rejects.toThrow(
+      "An assigned model is no longer available",
+    );
     expect(unavailable.store.enable).not.toHaveBeenCalled();
     expect(unavailable.host.submit).not.toHaveBeenCalled();
   });
@@ -394,18 +368,13 @@ describe("local orchestration", () => {
     expect(scopesOverlap(["/"], ["/repo/anything"])).toBe(true);
   });
   it("compares Windows canonical and provider paths as the same scope", () => {
-    expect(orchestrationPathKey("\\\\?\\D:\\Projects\\Repo\\src")).toBe(
-      "d:/projects/repo/src",
-    );
+    expect(orchestrationPathKey("\\\\?\\D:\\Projects\\Repo\\src")).toBe("d:/projects/repo/src");
     expect(orchestrationPathKey("\\\\?\\UNC\\Server\\Share\\Repo\\src")).toBe(
       "//server/share/repo/src",
     );
-    expect(
-      scopesOverlap(
-        ["//?/d:/projects/repo/src"],
-        ["D:/Projects/Repo/src/file.ts"],
-      ),
-    ).toBe(true);
+    expect(scopesOverlap(["//?/d:/projects/repo/src"], ["D:/Projects/Repo/src/file.ts"])).toBe(
+      true,
+    );
     expect(scopesOverlap(["//?/d:/"], ["D:/Projects/Repo"])).toBe(true);
   });
   it("preserves case for POSIX checkout and scope identities", () => {
@@ -432,11 +401,7 @@ describe("local orchestration", () => {
         branch: "feature",
       },
     });
-    expect(f.store.enable).toHaveBeenCalledWith(
-      "lead",
-      "/repo-worktrees/feature",
-      false,
-    );
+    expect(f.store.enable).toHaveBeenCalledWith("lead", "/repo-worktrees/feature", false);
     await f.delegate(["src/a"]);
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("running"));
     expect(f.tasks()[0].scopes).toEqual(["/repo-worktrees/feature/src/a"]);
@@ -458,29 +423,25 @@ describe("local orchestration", () => {
     );
 
     await f.manager.startApproved("lead", "card", card);
-    expect(f.manager.run("lead")?.workspace?.checkoutCwd).toBe(
-      "/repo-worktrees/feature",
-    );
+    expect(f.manager.run("lead")?.workspace?.checkoutCwd).toBe("/repo-worktrees/feature");
 
     const moved = setup();
     moved.lead.busy = false;
     moved.lead.worktreeCwd = "/repo-worktrees/other";
-    await expect(
-      moved.manager.startApproved("lead", "card", card),
-    ).rejects.toThrow("proposal's checkout");
+    await expect(moved.manager.startApproved("lead", "card", card)).rejects.toThrow(
+      "proposal's checkout",
+    );
 
     const switched = setup();
     switched.lead.busy = false;
     switched.lead.worktreeCwd = "/repo-worktrees/feature";
-    switched.store.scopes.mockImplementation(
-      async (cwd: string, files: string[]) => {
-        switched.lead.worktreeCwd = "/repo-worktrees/other";
-        return files.map((file) => `${cwd}/${file}`);
-      },
+    switched.store.scopes.mockImplementation(async (cwd: string, files: string[]) => {
+      switched.lead.worktreeCwd = "/repo-worktrees/other";
+      return files.map((file) => `${cwd}/${file}`);
+    });
+    await expect(switched.manager.startApproved("lead", "card", card)).rejects.toThrow(
+      "proposal's checkout",
     );
-    await expect(
-      switched.manager.startApproved("lead", "card", card),
-    ).rejects.toThrow("proposal's checkout");
     expect(switched.store.enable).not.toHaveBeenCalled();
   });
   it("persists dispatch authority and binds review to the completed attempt", async () => {
@@ -535,9 +496,7 @@ describe("local orchestration", () => {
     const f = setup();
     await f.start();
     await f.delegate(["src/a"]);
-    await vi.waitFor(() =>
-      expect(f.tasks()[0].workspace?.checkoutCwd).toContain("/worktrees/"),
-    );
+    await vi.waitFor(() => expect(f.tasks()[0].workspace?.checkoutCwd).toContain("/worktrees/"));
     const task = f.tasks()[0];
     vi.mocked(f.host.cleanupWorker).mockResolvedValue(false);
 
@@ -566,13 +525,9 @@ describe("local orchestration", () => {
       text: "Done",
     });
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("completed"));
-    vi.mocked(f.host.integrateWorker).mockRejectedValueOnce(
-      new Error("lead checkout changed"),
-    );
+    vi.mocked(f.host.integrateWorker).mockRejectedValueOnce(new Error("lead checkout changed"));
 
-    await expect(f.call("review", { taskId: task.id })).rejects.toThrow(
-      "lead checkout changed",
-    );
+    await expect(f.call("review", { taskId: task.id })).rejects.toThrow("lead checkout changed");
     expect(f.tasks()[0].accepted).toBe(false);
     expect(f.tasks()[0].workspace?.checkoutCwd).toBe(`/worktrees/${task.id}`);
     expect(f.host.cleanupWorker).not.toHaveBeenCalled();
@@ -610,11 +565,7 @@ describe("local orchestration", () => {
     await f.delegate(["src/b"]);
     await f.delegate(["src/a/file.ts"]);
     await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(2));
-    expect(f.tasks().map((task) => task.status)).toEqual([
-      "running",
-      "running",
-      "queued",
-    ]);
+    expect(f.tasks().map((task) => task.status)).toEqual(["running", "running", "queued"]);
     f.completions.get(f.tasks()[0].sessionId)!({
       status: "completed",
       text: "Implemented A",
@@ -650,15 +601,11 @@ describe("local orchestration", () => {
     const first = await f.call("delegate", input, "same");
     expect(await f.call("delegate", input, "same")).toEqual(first);
     expect(f.tasks()).toHaveLength(1);
-    await expect(
-      f.call("delegate", { ...input, title: "B" }, "same"),
-    ).rejects.toThrow("different input");
-    await expect(f.call("get", { taskId: "foreign" })).rejects.toThrow(
-      "does not belong",
+    await expect(f.call("delegate", { ...input, title: "B" }, "same")).rejects.toThrow(
+      "different input",
     );
-    await expect(f.delegate(["a"], { harness: "pi" })).rejects.toThrow(
-      "not allowed",
-    );
+    await expect(f.call("get", { taskId: "foreign" })).rejects.toThrow("does not belong");
+    await expect(f.delegate(["a"], { harness: "pi" })).rejects.toThrow("not allowed");
   });
   it("does not dispatch a worker if its task cannot be persisted", async () => {
     const f = setup();
@@ -678,9 +625,7 @@ describe("local orchestration", () => {
       files: ["a"],
     };
     await f.call("delegate", input, "durable");
-    const firstTaskSave = f.store.save.mock.calls.find(
-      ([run]) => run.tasks.length === 1,
-    )![0];
+    const firstTaskSave = f.store.save.mock.calls.find(([run]) => run.tasks.length === 1)![0];
     expect(firstTaskSave.requests.durable.result).toMatchObject({
       taskId: firstTaskSave.tasks[0].id,
     });
@@ -710,9 +655,9 @@ describe("local orchestration", () => {
     };
     const pending = f.call("delegate", input, "pending");
     await vi.waitFor(() => expect(f.store.scopes).toHaveBeenCalled());
-    await expect(
-      f.call("delegate", { ...input, files: ["b"] }, "pending"),
-    ).rejects.toThrow("different input");
+    await expect(f.call("delegate", { ...input, files: ["b"] }, "pending")).rejects.toThrow(
+      "different input",
+    );
     release(["/repo/a"]);
     await pending;
     expect(f.tasks()).toHaveLength(1);
@@ -764,9 +709,7 @@ describe("local orchestration", () => {
     await f.start();
     await f.delegate(["src/a"], { title: "Offender" });
     await f.delegate(["src/b"], { title: "Independent" });
-    await vi.waitFor(() =>
-      expect(f.tasks().every((task) => task.activeDispatchId)).toBe(true),
-    );
+    await vi.waitFor(() => expect(f.tasks().every((task) => task.activeDispatchId)).toBe(true));
     const current = structuredClone(f.manager.run("lead")!);
     const reason =
       "Offender reported a write outside its assignment: /outside. Review the shared files before resuming.";
@@ -790,10 +733,7 @@ describe("local orchestration", () => {
 
     const migrated = normalizeOrchestrationRun(legacy);
 
-    expect(migrated.tasks.map((task) => task.status)).toEqual([
-      "blocked",
-      "interrupted",
-    ]);
+    expect(migrated.tasks.map((task) => task.status)).toEqual(["blocked", "interrupted"]);
     expect(migrated.tasks.map((task) => task.delivered)).toEqual([false, true]);
     expect(migrated.dispatches?.map((dispatch) => dispatch.state)).toEqual([
       "blocked",
@@ -823,9 +763,7 @@ describe("local orchestration", () => {
         },
       }),
     });
-    expect(vi.mocked(f.host.submit).mock.calls[0][1]).toContain(
-      worker.scratchDir,
-    );
+    expect(vi.mocked(f.host.submit).mock.calls[0][1]).toContain(worker.scratchDir);
     // macOS reports both /var and /private/var for the same file.
     f.store.resolvePath.mockImplementation(async (path) =>
       path.replace(/^\/var\//, "/private/var/"),
@@ -835,17 +773,12 @@ describe("local orchestration", () => {
       write(`${worker.scratchDir!.replace("/private", "")}/helper.py`),
     );
     f.manager.observe(worker.sessionId, write("brief.py"));
-    await vi.waitFor(() =>
-      expect(f.store.resolvePath).toHaveBeenCalledTimes(2),
-    );
+    await vi.waitFor(() => expect(f.store.resolvePath).toHaveBeenCalledTimes(2));
     expect(f.manager.run("lead")!.status).toBe("active");
     expect(f.tasks().every((task) => task.status === "running")).toBe(true);
     f.manager.observe(worker.sessionId, write(`${other.scratchDir}/helper.py`));
     await vi.waitFor(() =>
-      expect(f.tasks().map((task) => task.status)).toEqual([
-        "blocked",
-        "running",
-      ]),
+      expect(f.tasks().map((task) => task.status)).toEqual(["blocked", "running"]),
     );
     expect(f.tasks()[0].error).toContain("outside its assignment");
     expect(f.manager.run("lead")!.status).toBe("active");
@@ -863,13 +796,9 @@ describe("local orchestration", () => {
       text: "",
       error: "Lead provider disconnected",
     });
+    await vi.waitFor(() => expect(f.manager.run("lead")?.status).toBe("paused"));
     await vi.waitFor(() =>
-      expect(f.manager.run("lead")?.status).toBe("paused"),
-    );
-    await vi.waitFor(() =>
-      expect(f.tasks().find((task) => task.id === interrupted.id)?.status).toBe(
-        "interrupted",
-      ),
+      expect(f.tasks().find((task) => task.id === interrupted.id)?.status).toBe("interrupted"),
     );
     const pausedTask = f.tasks().find((task) => task.id === interrupted.id)!;
     expect(pausedTask.status).toBe("interrupted");
@@ -885,28 +814,20 @@ describe("local orchestration", () => {
     // A paused wait returns immediately despite queued validation.
     expect(await f.call("wait", { timeoutSeconds: 25 })).toMatchObject({
       status: "paused",
-      recovery: expect.stringContaining(
-        "Do not retry mutations or keep polling",
-      ),
+      recovery: expect.stringContaining("Do not retry mutations or keep polling"),
     });
-    await expect(
-      f.call("message", { taskId: interrupted.id, text: "Continue" }),
-    ).rejects.toThrow("click Resume");
+    await expect(f.call("message", { taskId: interrupted.id, text: "Continue" })).rejects.toThrow(
+      "click Resume",
+    );
     await expect(f.call("finish")).rejects.toThrow(reason);
     const submitsBeforeResume = vi.mocked(f.host.submit).mock.calls.length;
     await f.manager.start("lead", ["codex"], 2);
     await vi.waitFor(() =>
-      expect(vi.mocked(f.host.submit).mock.calls.length).toBeGreaterThan(
-        submitsBeforeResume,
-      ),
+      expect(vi.mocked(f.host.submit).mock.calls.length).toBeGreaterThan(submitsBeforeResume),
     );
     expect(f.manager.run("lead")!.lastPauseReason).toBe(reason);
-    expect(f.tasks().find((task) => task.id === interrupted.id)?.status).toBe(
-      "running",
-    );
-    expect(f.tasks().find((task) => task.id === queued.id)?.status).toBe(
-      "queued",
-    );
+    expect(f.tasks().find((task) => task.id === interrupted.id)?.status).toBe("running");
+    expect(f.tasks().find((task) => task.id === queued.id)?.status).toBe("queued");
     const resumed = vi
       .mocked(f.host.submit)
       .mock.calls.slice(submitsBeforeResume)
@@ -957,9 +878,7 @@ describe("local orchestration", () => {
     expect(f.tasks()[0].status).toBe("running");
     resolve("/outside.py");
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("blocked"));
-    await expect(f.call("review", { taskId: task.id })).rejects.toThrow(
-      "blocked",
-    );
+    await expect(f.call("review", { taskId: task.id })).rejects.toThrow("blocked");
   });
 
   it("ignores failed write reports and discards late checks from cancelled attempts", async () => {
@@ -1059,10 +978,7 @@ describe("local orchestration", () => {
     done({ status: "completed", text: "late output" });
     f.lead.busy = false;
     f.manager.sync();
-    expect(f.tasks().map((task) => task.status)).toEqual([
-      "cancelled",
-      "cancelled",
-    ]);
+    expect(f.tasks().map((task) => task.status)).toEqual(["cancelled", "cancelled"]);
     expect(f.manager.run("lead")!.status).toBe("stopped");
     expect(f.store.disable).toHaveBeenCalledWith("lead");
     expect(f.host.submit).toHaveBeenCalledTimes(1);
@@ -1099,9 +1015,7 @@ describe("local orchestration", () => {
       text: "",
       error: "Provider unavailable",
     });
-    await vi.waitFor(() =>
-      expect(f.manager.run("lead")!.status).toBe("paused"),
-    );
+    await vi.waitFor(() => expect(f.manager.run("lead")!.status).toBe("paused"));
     expect(f.tasks()[0].delivered).toBe(false);
     f.manager.sync();
     expect(f.host.submit).toHaveBeenCalledTimes(2);
@@ -1126,9 +1040,7 @@ describe("local orchestration", () => {
       `… (${kept.length - 4000} earlier characters omitted; get returns what was saved)\n${reply.slice(-4000)}`,
     );
     expect(shown).not.toContain("START");
-    expect(replyEnd("Short result", 4000, "; get returns what was saved")).toBe(
-      "Short result",
-    );
+    expect(replyEnd("Short result", 4000, "; get returns what was saved")).toBe("Short result");
   });
   it("recovers interrupted tasks without claiming completion and continues them on Resume", async () => {
     const f = setup();
@@ -1136,9 +1048,7 @@ describe("local orchestration", () => {
     await f.delegate(["a"]);
     await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("running"));
-    await vi.waitFor(() =>
-      expect(f.saved.get("lead")?.tasks[0].status).toBe("running"),
-    );
+    await vi.waitFor(() => expect(f.saved.get("lead")?.tasks[0].status).toBe("running"));
     const restored = new Orchestrator(f.store);
     restored.bind(f.host);
     await restored.hydrate("lead");
@@ -1148,9 +1058,7 @@ describe("local orchestration", () => {
     await restored.start("lead", ["codex"], 2);
     await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(2));
     expect(restored.run("lead")?.tasks[0].status).toBe("running");
-    expect(vi.mocked(f.host.submit).mock.calls[1][1]).toContain(
-      "Continue the existing assignment",
-    );
+    expect(vi.mocked(f.host.submit).mock.calls[1][1]).toContain("Continue the existing assignment");
     await restored.stopRun("lead");
   });
   it("does not claim a turn or run is successful before review", async () => {
@@ -1165,9 +1073,7 @@ describe("local orchestration", () => {
       error: "Provider crashed",
     });
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("failed"));
-    await expect(f.call("review", { taskId: f.tasks()[0].id })).rejects.toThrow(
-      "Only a completed",
-    );
+    await expect(f.call("review", { taskId: f.tasks()[0].id })).rejects.toThrow("Only a completed");
   });
   it("names the way out of a run that cannot finish yet", async () => {
     const f = setup();
@@ -1181,9 +1087,7 @@ describe("local orchestration", () => {
     });
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("failed"));
     // A failed task can never be reviewed, so both exits must be spelled out.
-    await expect(f.call("review", { taskId: f.tasks()[0].id })).rejects.toThrow(
-      /message.*cancel/,
-    );
+    await expect(f.call("review", { taskId: f.tasks()[0].id })).rejects.toThrow(/message.*cancel/);
     await expect(f.call("finish")).rejects.toThrow(/Task \(failed\)/);
     await expect(f.call("finish")).rejects.toThrow(/message.*cancel/);
     await f.call("cancel", { taskId: f.tasks()[0].id });
@@ -1193,15 +1097,11 @@ describe("local orchestration", () => {
     const f = setup();
     await f.start();
     // Silently ignoring depends_on would race two workers over one file.
-    await expect(
-      f.delegate(["a"], { depends_on: [], modelId: "codex:test" }),
-    ).rejects.toThrow("Unknown delegate fields: depends_on, modelId");
-    await expect(f.call("finish", { taskId: "x" })).rejects.toThrow(
-      "finish takes no input",
+    await expect(f.delegate(["a"], { depends_on: [], modelId: "codex:test" })).rejects.toThrow(
+      "Unknown delegate fields: depends_on, modelId",
     );
-    await expect(f.call("wait", { timeout: 5 })).rejects.toThrow(
-      "wait accepts: timeoutSeconds",
-    );
+    await expect(f.call("finish", { taskId: "x" })).rejects.toThrow("finish takes no input");
+    await expect(f.call("wait", { timeout: 5 })).rejects.toThrow("wait accepts: timeoutSeconds");
     expect(f.tasks()).toHaveLength(0);
   });
   it("points a bad delegate at the values list would have returned", async () => {
@@ -1240,9 +1140,9 @@ describe("local orchestration", () => {
     expect(first).toHaveProperty("taskId");
   });
   it("quotes the control path only when the shell needs it", () => {
-    expect(
-      shellPath("/Applications/Natsu.app/Contents/MacOS/natsu"),
-    ).toBe("/Applications/Natsu.app/Contents/MacOS/natsu");
+    expect(shellPath("/Applications/Natsu.app/Contents/MacOS/natsu")).toBe(
+      "/Applications/Natsu.app/Contents/MacOS/natsu",
+    );
     expect(shellPath("/Users/a b/Natsu")).toBe("'/Users/a b/Natsu'");
     expect(shellPath("C:/Program Files/Natsu/natsu.exe")).toBe(
       '"C:/Program Files/Natsu/natsu.exe"',
@@ -1253,32 +1153,24 @@ describe("local orchestration", () => {
       '"C:/Program Files/Natsu/natsu.exe"',
     );
     expect(shellNote("C:/Tools/natsu.exe control")).toContain("Out-String");
-    expect(shellNote('"C:/Program Files/Natsu/natsu.exe" control')).toContain(
-      "& before",
-    );
+    expect(shellNote('"C:/Program Files/Natsu/natsu.exe" control')).toContain("& before");
     expect(shellNote("/Applications/Natsu.app/Contents/MacOS/natsu")).toBe("");
     // A backslash escapes in a POSIX shell, so bare would rewrite the path.
     expect(shellPath("/Users/a\\b/Natsu")).toBe("'/Users/a\\b/Natsu'");
-    expect(shellPath("/Users/it's/Natsu")).toBe(
-      "'/Users/it'\\''s/Natsu'",
-    );
+    expect(shellPath("/Users/it's/Natsu")).toBe("'/Users/it'\\''s/Natsu'");
   });
   it("treats an action named after an Object member as unknown", async () => {
     const f = setup();
     await f.start();
     for (const action of ["constructor", "toString", "__proto__"])
-      await expect(f.call(action)).rejects.toThrow(
-        `Unknown action "${action}"`,
-      );
+      await expect(f.call(action)).rejects.toThrow(`Unknown action "${action}"`);
   });
   it("routes a blocked agent to the lead instead of the user", async () => {
     const f = setup();
     await f.start();
     await f.delegate(["a"]);
     await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(1));
-    const worker = f.sessions.find(
-      (session) => session.id === f.tasks()[0].sessionId,
-    )!;
+    const worker = f.sessions.find((session) => session.id === f.tasks()[0].sessionId)!;
     worker.blocks = [
       {
         id: "ask",
@@ -1319,9 +1211,7 @@ describe("local orchestration", () => {
     await f.start();
     await f.delegate(["a"]);
     await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(1));
-    const worker = f.sessions.find(
-      (session) => session.id === f.tasks()[0].sessionId,
-    )!;
+    const worker = f.sessions.find((session) => session.id === f.tasks()[0].sessionId)!;
     worker.blocks = [
       {
         id: "ask",
@@ -1346,9 +1236,7 @@ describe("local orchestration", () => {
     await f.start();
     await f.delegate(["a"]);
     await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(1));
-    const worker = f.sessions.find(
-      (session) => session.id === f.tasks()[0].sessionId,
-    )!;
+    const worker = f.sessions.find((session) => session.id === f.tasks()[0].sessionId)!;
 
     const waiting = f.call("wait", { timeoutSeconds: 20 }) as Promise<{
       tasks: Array<{ needsInput?: { kind: string; requestId: number } }>;
@@ -1375,9 +1263,7 @@ describe("local orchestration", () => {
     await f.start();
     await f.delegate(["a"]);
     await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(1));
-    const worker = f.sessions.find(
-      (session) => session.id === f.tasks()[0].sessionId,
-    )!;
+    const worker = f.sessions.find((session) => session.id === f.tasks()[0].sessionId)!;
     worker.pendingQuestion = {
       requestId: 9,
       title: "Pick a check",
@@ -1412,9 +1298,7 @@ describe("local orchestration", () => {
     const f = setup();
     f.lead.busy = false;
     await f.manager.startApproved("lead", "card", proposal());
-    await vi.waitFor(() =>
-      expect(f.host.createWorker).toHaveBeenCalledTimes(1),
-    );
+    await vi.waitFor(() => expect(f.host.createWorker).toHaveBeenCalledTimes(1));
     const running = f.tasks().find((task) => task.title === "Types")!;
     expect(running.status).toBe("running");
     // The lead's turn dies. Its agents must not carry on without supervision.
@@ -1423,19 +1307,13 @@ describe("local orchestration", () => {
       text: "",
       error: "Provider crashed",
     });
+    await vi.waitFor(() => expect(f.manager.run("lead")!.status).toBe("paused"));
     await vi.waitFor(() =>
-      expect(f.manager.run("lead")!.status).toBe("paused"),
-    );
-    await vi.waitFor(() =>
-      expect(f.tasks().find((task) => task.title === "Types")!.status).toBe(
-        "interrupted",
-      ),
+      expect(f.tasks().find((task) => task.title === "Types")!.status).toBe("interrupted"),
     );
     expect(f.host.stop).toHaveBeenCalledWith(running.sessionId);
     // Queued work is untouched, so resuming picks it up intact.
-    expect(f.tasks().find((task) => task.title === "UI")!.status).toBe(
-      "queued",
-    );
+    expect(f.tasks().find((task) => task.title === "UI")!.status).toBe("queued");
   });
   it("steers a running agent and refuses one that is not", async () => {
     const f = setup();
@@ -1445,10 +1323,7 @@ describe("local orchestration", () => {
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("running"));
     const task = f.tasks()[0];
     await f.call("steer", { taskId: task.id, text: "Use the existing helper" });
-    expect(f.host.steer).toHaveBeenCalledWith(
-      task.sessionId,
-      "Use the existing helper",
-    );
+    expect(f.host.steer).toHaveBeenCalledWith(task.sessionId, "Use the existing helper");
     // Steering must not end the turn, so the agent keeps its work.
     expect(f.tasks()[0].status).toBe("running");
     expect(f.host.stop).not.toHaveBeenCalledWith(task.sessionId);
@@ -1458,9 +1333,9 @@ describe("local orchestration", () => {
       text: "Done",
     });
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("completed"));
-    await expect(
-      f.call("steer", { taskId: task.id, text: "Too late" }),
-    ).rejects.toThrow(/Only a running agent can be steered.*message/s);
+    await expect(f.call("steer", { taskId: task.id, text: "Too late" })).rejects.toThrow(
+      /Only a running agent can be steered.*message/s,
+    );
   });
   it("allows independent work in the lead checkout while keeping isolated worker worktrees exclusive", async () => {
     const f = setup();
@@ -1471,9 +1346,7 @@ describe("local orchestration", () => {
         f.tasks().find((task) => task.id === delegated.taskId)?.workspace?.checkoutCwd,
       ).toBeTruthy(),
     );
-    const workerCwd = f
-      .tasks()
-      .find((task) => task.id === delegated.taskId)!
+    const workerCwd = f.tasks().find((task) => task.id === delegated.taskId)!
       .workspace!.checkoutCwd;
     f.sessions.push(
       {
@@ -1490,7 +1363,9 @@ describe("local orchestration", () => {
     );
     expect(f.manager.submissionError("other")).toBeNull();
     expect(f.manager.submissionError("other-wt")).toContain("active orchestration worker");
-    expect(f.manager.submissionError("other-wt", false, true)).toContain("active orchestration worker");
+    expect(f.manager.submissionError("other-wt", false, true)).toContain(
+      "active orchestration worker",
+    );
     expect(f.manager.submissionError("lead")).toBeNull();
   });
 });

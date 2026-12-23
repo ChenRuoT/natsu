@@ -16,9 +16,7 @@ function loadSeenMap(): SeenMap {
     }
     const entries = Object.entries(parsed).filter(
       (entry): entry is [string, number] =>
-        Boolean(entry[0]) &&
-        typeof entry[1] === "number" &&
-        Number.isFinite(entry[1]),
+        Boolean(entry[0]) && typeof entry[1] === "number" && Number.isFinite(entry[1]),
     );
     return Object.fromEntries(entries);
   } catch {
@@ -40,10 +38,7 @@ export function linkedSessionSeenAt(sessionId: string): number {
 }
 
 /** Remember the exact remote snapshot acknowledged for this session. */
-export function markLinkedSessionUpdateSeen(
-  sessionId: string,
-  remoteUpdatedAt: number,
-) {
+export function markLinkedSessionUpdateSeen(sessionId: string, remoteUpdatedAt: number) {
   if (!sessionId || !Number.isFinite(remoteUpdatedAt)) return;
   const current = loadSeenMap();
   const next = {

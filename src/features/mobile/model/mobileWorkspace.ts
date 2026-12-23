@@ -98,10 +98,7 @@ export function mobileNewSession(cwd: string, runtimeMode?: RuntimeMode): Sessio
   return newDefaultSession(cwd, runtimeMode);
 }
 
-export async function mobileCatalog(
-  live: readonly Session[],
-  runtimeMode?: RuntimeMode,
-) {
+export async function mobileCatalog(live: readonly Session[], runtimeMode?: RuntimeMode) {
   const roster = listMonos();
   const paths = [
     ...new Set([
@@ -131,17 +128,11 @@ export async function mobileCatalog(
     };
   });
   const summaries = (
-    await Promise.all(
-      paths.map((path) => listSessionsByProject(path).catch(() => [])),
-    )
+    await Promise.all(paths.map((path) => listSessionsByProject(path).catch(() => [])))
   ).flat();
   const sessions = new Map<string, ReturnType<typeof mobileSummary>>();
   for (const summary of summaries) {
-    if (
-      !summary.archived &&
-      !summary.sidebarHidden &&
-      !summary.orchestrationLeadId
-    )
+    if (!summary.archived && !summary.sidebarHidden && !summary.orchestrationLeadId)
       sessions.set(summary.id, mobileSummary(summary));
   }
   for (const session of live) {
@@ -163,9 +154,7 @@ export async function mobileCatalog(
         branch: session.worktreeRemoved ? "" : (session.branch ?? ""),
         ...mobileSessionWorktree(session),
         runtimeMode: session.runtimeMode,
-        updatedAt:
-          [...session.blocks].reverse().find((block) => block.startedAt)
-            ?.startedAt ?? 0,
+        updatedAt: [...session.blocks].reverse().find((block) => block.startedAt)?.startedAt ?? 0,
         busy: !!session.busy,
         // What it waits on the user for, so the phone can notify of it.
         ...(hasPendingApproval(session.blocks)
@@ -180,14 +169,11 @@ export async function mobileCatalog(
     roster.map(async (mono) => {
       const session =
         live.find((session) => session.id === mono.sessionId) ??
-        (mono.sessionId
-          ? await getSession(mono.sessionId).catch(() => undefined)
-          : undefined);
+        (mono.sessionId ? await getSession(mono.sessionId).catch(() => undefined) : undefined);
       const messages = session ? mobileMessages(session) : [];
       const last = messages[messages.length - 1];
       const lastActiveAt = session
-        ? ([...session.blocks].reverse().find((block) => block.startedAt)
-            ?.startedAt ?? 0)
+        ? ([...session.blocks].reverse().find((block) => block.startedAt)?.startedAt ?? 0)
         : 0;
       return {
         id: mono.id,
@@ -215,10 +201,7 @@ export async function mobileCatalog(
 }
 /** The worktree a session works in, so the phone shows its changes and files
  *  rather than the checkout's; none once the worktree is gone. */
-function mobileSessionWorktree(session: {
-  worktreeCwd?: string;
-  worktreeRemoved?: boolean;
-}) {
+function mobileSessionWorktree(session: { worktreeCwd?: string; worktreeRemoved?: boolean }) {
   return session.worktreeCwd && !session.worktreeRemoved
     ? { worktreePath: session.worktreeCwd }
     : {};
@@ -243,9 +226,7 @@ export function mobileMessages(session: Session) {
   return session.blocks
     .filter(
       (block) =>
-        (block.role === "user" || block.role === "assistant") &&
-        !block.internal &&
-        !block.draft,
+        (block.role === "user" || block.role === "assistant") && !block.internal && !block.draft,
     )
     .slice(-200)
     .map((block) => ({ id: block.id, role: block.role, text: block.text }));
@@ -279,12 +260,10 @@ export async function mobileConversation(
   const mono = id.startsWith("mono:")
     ? listMonos().find((mono) => mono.id === id.slice(5))
     : undefined;
-  if (id.startsWith("mono:") && !mono)
-    throw new Error(tNow("mobile.workspace.monoGone"));
+  if (id.startsWith("mono:") && !mono) throw new Error(tNow("mobile.workspace.monoGone"));
   const sessionId = mono ? mono.sessionId : id;
   const session = sessionId
-    ? (live.find((session) => session.id === sessionId) ??
-      (await readSaved(sessionId, saved)))
+    ? (live.find((session) => session.id === sessionId) ?? (await readSaved(sessionId, saved)))
     : undefined;
   return {
     id,
@@ -295,9 +274,7 @@ export async function mobileConversation(
           mono: mono ? { name: monoLook(mono).name } : undefined,
           pendingQuestion: !!session.pendingQuestion,
           backgroundTasks: session.backgroundTasks,
-          ...(mono
-            ? { launch: (launch: MonoSpawnedSession) => mobileLaunch(launch, live) }
-            : {}),
+          ...(mono ? { launch: (launch: MonoSpawnedSession) => mobileLaunch(launch, live) } : {}),
           range,
         })
       : [],
@@ -327,9 +304,7 @@ export async function mobileModels(
   saved?: Map<string, Session>,
   runtimeMode?: RuntimeMode,
 ) {
-  const harnesses = HARNESSES.filter(
-    (id) => isHarnessAvailable(id) && isPickerProviderVisible(id),
-  );
+  const harnesses = HARNESSES.filter((id) => isHarnessAvailable(id) && isPickerProviderVisible(id));
   let current: Session | undefined;
   if (params.conversationId) {
     const mono = params.conversationId.startsWith("mono:")
@@ -343,9 +318,7 @@ export async function mobileModels(
       : undefined;
   }
   if (!current) {
-    const path = mobileProjectPaths().find(
-      (path) => mobileProjectId(path) === params.projectId,
-    );
+    const path = mobileProjectPaths().find((path) => mobileProjectId(path) === params.projectId);
     if (!path) throw new Error(tNow("mobile.workspace.projectGone"));
     current = mobileNewSession(path, runtimeMode);
   }
@@ -386,9 +359,7 @@ export function mobileChoice(params: Record<string, unknown>): {
 } {
   const harness = HARNESSES.find((id) => id === params.harness);
   const model =
-    typeof params.model === "string" && params.model.length <= 256
-      ? params.model
-      : undefined;
+    typeof params.model === "string" && params.model.length <= 256 ? params.model : undefined;
   const raw = params.modelSettings;
   const modelSettings =
     raw && typeof raw === "object" && !Array.isArray(raw)
@@ -435,18 +406,14 @@ export function mobileQuestionReply(
           question.options.some((option) => option.id === id),
       );
     const text = record(reply.custom)[question.id];
-    if (typeof text === "string" && text.length <= 10_000)
-      custom[question.id] = text;
+    if (typeof text === "string" && text.length <= 10_000) custom[question.id] = text;
   }
   const rebuilt = buildQuestionReply(prompt.questions, answers, custom);
   return rebuilt.kind === "answered" ? rebuilt : undefined;
 }
 
 /** A new session from the phone, set to the model sheet's choice if it made one. */
-export function applyMobileChoice(
-  session: Session,
-  params: Record<string, unknown>,
-): Session {
+export function applyMobileChoice(session: Session, params: Record<string, unknown>): Session {
   const choice = mobileChoice(params);
   const model = choice.harness
     ? resolveModel(choice.harness, choice.model)
@@ -456,10 +423,7 @@ export function applyMobileChoice(
     harness: model.harness,
     model: model.id,
     providerAccountId: mobileAccountChoice(model.harness, session.cwd, params),
-    modelSettings: mergeModelSettings(
-      model,
-      choice.modelSettings ?? session.modelSettings,
-    ),
+    modelSettings: mergeModelSettings(model, choice.modelSettings ?? session.modelSettings),
     runtimeMode: choice.runtimeMode ?? session.runtimeMode,
   };
 }
@@ -550,11 +514,7 @@ export async function mobileProjectFiles(
 
 /** Files whose paths match a phone's search, best first, from the same index
  *  and ranking as the desktop's quick open. */
-export async function mobileProjectSearch(
-  projectId: string,
-  query: string,
-  worktreePath?: string,
-) {
+export async function mobileProjectSearch(projectId: string, query: string, worktreePath?: string) {
   const root = await mobileRoot(projectId, worktreePath);
   if (!query.trim()) return { results: [] };
   // Files only: a folder has nothing for the phone to open.
@@ -650,9 +610,7 @@ export async function mobileProjectChanges(projectId: string, worktreePath?: str
     }
     files.push({
       relative: file.relative,
-      status: ["added", "deleted", "untracked"].includes(file.status)
-        ? file.status
-        : "modified",
+      status: ["added", "deleted", "untracked"].includes(file.status) ? file.status : "modified",
       additions: file.additions,
       deletions: file.deletions,
       staged: file.staged,
@@ -670,10 +628,7 @@ export async function mobileProjectChanges(projectId: string, worktreePath?: str
  *  and the default branch, and its open pull request. */
 export async function mobileProjectGit(projectId: string, worktreePath?: string) {
   const cwd = await mobileRoot(projectId, worktreePath);
-  const [index, pr] = await Promise.all([
-    gitDiffIndex(cwd),
-    gitPrStatus(cwd).catch(() => null),
-  ]);
+  const [index, pr] = await Promise.all([gitDiffIndex(cwd), gitPrStatus(cwd).catch(() => null)]);
   return {
     branch: index.branch ?? "",
     files: index.files.length,
@@ -723,8 +678,7 @@ export async function mobileProjectGitAction(
         await gitUnstageAll(cwd);
         return {};
       case "generate": {
-        if (isRemoteProjectPath(cwd))
-          throw new Error(tNow("mobile.workspace.commitRemote"));
+        if (isRemoteProjectPath(cwd)) throw new Error(tNow("mobile.workspace.commitRemote"));
         return { message: await generateCommitMessage(cwd, harness) };
       }
       case "commit": {
@@ -733,9 +687,7 @@ export async function mobileProjectGitAction(
         if (params.push !== true && params.createPr !== true) return {};
         await gitPush(cwd);
         await recordPush();
-        return params.createPr === true
-          ? { url: await createMobilePr(cwd, harness) }
-          : {};
+        return params.createPr === true ? { url: await createMobilePr(cwd, harness) } : {};
       }
       case "sync": {
         const pushes = (await gitDiffIndex(cwd)).ahead > 0;

@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  layoutRows,
-  UNIFIED_FOLD_PX,
-  UNIFIED_LINE_PX,
-  windowRows,
-} from "./unifiedDiffWindow";
+import { layoutRows, UNIFIED_FOLD_PX, UNIFIED_LINE_PX, windowRows } from "./unifiedDiffWindow";
 
 describe("windowRows", () => {
-
   it("renders nothing when the viewport is still above the file", () => {
     const rows = Array.from({ length: 10 }, (_, index) => ({
       type: "line" as const,

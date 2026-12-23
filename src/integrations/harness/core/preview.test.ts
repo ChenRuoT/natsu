@@ -30,9 +30,7 @@ describe("tool input change previews", () => {
         { kind: "context", text: "keep" },
       ],
     });
-    expect(preview?.lines?.every((line) => line.number === undefined)).toBe(
-      true,
-    );
+    expect(preview?.lines?.every((line) => line.number === undefined)).toBe(true);
   });
 
   it("preserves whitespace-only replacements, insertions and deletions", () => {
@@ -71,9 +69,7 @@ describe("tool input change previews", () => {
   });
 
   it("finds edits after long unchanged prefixes and counts beyond the preview", () => {
-    const prefix = Array.from({ length: 900 }, (_, i) => `line ${i}`).join(
-      "\n",
-    );
+    const prefix = Array.from({ length: 900 }, (_, i) => `line ${i}`).join("\n");
     const preview = previewFromTool("Edit", {
       file_path: "long.md",
       old_string: prefix,
@@ -108,9 +104,7 @@ describe("tool input change previews", () => {
       content: "",
     });
     expect(mergeToolPreview(empty, preview)?.lines).toEqual([]);
-    expect(
-      previewFromTool("Read", { file_path: "notes.md" }, "contents")?.lines,
-    ).toBeUndefined();
+    expect(previewFromTool("Read", { file_path: "notes.md" }, "contents")?.lines).toBeUndefined();
   });
 
   it("prefers provider diffs and preserves indentation in them", () => {
@@ -129,10 +123,7 @@ describe("tool input change previews", () => {
       },
       {},
     );
-    expect(preview?.lines?.map((line) => line.text)).toEqual([
-      "  old",
-      "  new",
-    ]);
+    expect(preview?.lines?.map((line) => line.text)).toEqual(["  old", "  new"]);
   });
 });
 
@@ -184,11 +175,9 @@ describe("extractToolPreview", () => {
   });
 
   it("finds search queries in nested input", () => {
-    expect(
-      extractSearchQuery([
-        { arguments: { pattern: "busyHarness|busy.*tab" } },
-      ]),
-    ).toBe("busyHarness|busy.*tab");
+    expect(extractSearchQuery([{ arguments: { pattern: "busyHarness|busy.*tab" } }])).toBe(
+      "busyHarness|busy.*tab",
+    );
   });
 
   it("uses locations when rawInput is empty", () => {
@@ -216,10 +205,9 @@ describe("extractToolPreview", () => {
       );
       expect(preview?.path).toBe("E:/work/hello.txt");
     }
-    expect(
-      extractToolPreview({ kind: "edit", title: "Edit /E:/work/hello.txt" }, {})
-        ?.path,
-    ).toBe("E:/work/hello.txt");
+    expect(extractToolPreview({ kind: "edit", title: "Edit /E:/work/hello.txt" }, {})?.path).toBe(
+      "E:/work/hello.txt",
+    );
     expect(
       extractToolPreview(
         { kind: "edit", title: "File", locations: [{ path: "/Users/work/hello.txt" }] },
@@ -265,14 +253,12 @@ describe("extractToolPreview", () => {
 
 describe("shell command titles", () => {
   it("pulls the command out of nested input bags", () => {
-    expect(extractShellCommand({ args: { command: "git status -s" } })).toBe(
-      "git status -s",
-    );
+    expect(extractShellCommand({ args: { command: "git status -s" } })).toBe("git status -s");
     expect(extractShellCommand({ cmd: "pwd" })).toBe("pwd");
     expect(extractShellCommand({ command: ["npm", "test"] })).toBe("npm test");
-    expect(
-      extractShellCommand({}, { rawInput: {} }, { input: { command: "git status" } }),
-    ).toBe("git status");
+    expect(extractShellCommand({}, { rawInput: {} }, { input: { command: "git status" } })).toBe(
+      "git status",
+    );
   });
 
   it("labels execute tools with the command, not the tool name", () => {
@@ -283,9 +269,7 @@ describe("shell command titles", () => {
         command: "rm -rf /tmp/build",
       }),
     ).toBe("rm -rf /tmp/build");
-    expect(titleFromToolInput("bash", "execute", { command: "ls -la" })).toBe(
-      "ls -la",
-    );
+    expect(titleFromToolInput("bash", "execute", { command: "ls -la" })).toBe("ls -la");
     expect(
       titleFromToolInput("Bash", "execute", {
         description: "List files",
@@ -299,8 +283,7 @@ describe("shell command titles", () => {
     ).toBe("Read src/lib/harness/preview.ts");
     expect(
       titleFromToolInput("Bash", "execute", {
-        command:
-          "sed -n '713,1200p' src/surfaces/AgentTranscript.tsx",
+        command: "sed -n '713,1200p' src/surfaces/AgentTranscript.tsx",
       }),
     ).toBe("Read src/surfaces/AgentTranscript.tsx");
     expect(
@@ -326,9 +309,7 @@ describe("shell command titles", () => {
   });
 
   it("does not substitute Claude's description for the command", () => {
-    expect(
-      titleFromToolInput("Bash", "execute", { description: "List files" }),
-    ).toBe("Shell");
+    expect(titleFromToolInput("Bash", "execute", { description: "List files" })).toBe("Shell");
     expect(titleFromToolInput("bash", "execute", {})).toBe("Shell");
   });
 
@@ -343,9 +324,7 @@ describe("skill titles", () => {
   it("labels a Skill tool with /name", () => {
     expect(extractSkillName({ skill: "code-review" })).toBe("code-review");
     expect(extractSkillName({ args: { skill_name: "commit" } })).toBe("commit");
-    expect(extractSkillName({}, { rawInput: {} }, { skill: "code-review" })).toBe(
-      "code-review",
-    );
+    expect(extractSkillName({}, { rawInput: {} }, { skill: "code-review" })).toBe("code-review");
     expect(titleFromToolInput("Skill", "skill", { skill: "code-review" })).toBe(
       "Skill /code-review",
     );
@@ -381,8 +360,8 @@ describe("agent titles", () => {
 
   it("labels a composed agent kind as Subagent when the title is a placeholder", () => {
     expect(composeToolTitle({ kind: "agent", title: "Task" })).toBe("Subagent");
-    expect(
-      composeToolTitle({ kind: "agent", title: "Explore the auth module" }),
-    ).toBe("Explore the auth module");
+    expect(composeToolTitle({ kind: "agent", title: "Explore the auth module" })).toBe(
+      "Explore the auth module",
+    );
   });
 });

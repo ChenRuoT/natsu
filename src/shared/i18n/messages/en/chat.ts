@@ -1,7 +1,6 @@
 export const chat = {
   "settings.chat.transcriptGroup.title": "Transcript",
-  "settings.chat.transcriptGroup.description":
-    "How a conversation reads as it grows.",
+  "settings.chat.transcriptGroup.description": "How a conversation reads as it grows.",
   "settings.chat.transcriptLayout.label": "Transcript layout",
   "settings.chat.transcriptLayout.description":
     "Full width keeps user prompts as a spanning card. Chat aligns them to the right with a max width, like a messaging app.",
@@ -14,8 +13,7 @@ export const chat = {
   "settings.chat.smoothReveal.description":
     "Reveal incoming bursts gradually. Turn this off to show received text immediately. This changes presentation timing, not processing speed.",
   "settings.chat.composerGroup.title": "Composer",
-  "settings.chat.composerGroup.description":
-    "What the composer does with what you type.",
+  "settings.chat.composerGroup.description": "What the composer does with what you type.",
   "settings.chat.followUp.label": "Follow-up behavior",
   "settings.chat.followUp.description":
     "Queue follow-ups until the active turn finishes, or steer the active turn immediately.",
@@ -36,8 +34,7 @@ export const chat = {
   "settings.chat.formatOnSave.description":
     "Run Prettier on supported files before writing. Off keeps the text you typed, including quote style.",
   "settings.chat.reviewGroup.title": "Code review",
-  "settings.chat.reviewGroup.description":
-    "Where a turn's changes open when you go to read them.",
+  "settings.chat.reviewGroup.description": "Where a turn's changes open when you go to read them.",
   "settings.chat.diffView.label": "Diff view",
   "settings.chat.diffView.description":
     "Editor keeps working-tree changes in the file. Unified stacks every changed file in one review, with sticky headers and collapsed unchanged lines.",

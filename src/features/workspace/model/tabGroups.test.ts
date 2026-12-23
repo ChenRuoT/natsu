@@ -39,11 +39,7 @@ describe("segmentTabs", () => {
   });
 
   it("groups contiguous tabs that share a group id, including a single tab", () => {
-    const segments = segmentTabs([
-      tab("a", "foo", "g1"),
-      tab("b", "foo", "g1"),
-      tab("c", "bar"),
-    ]);
+    const segments = segmentTabs([tab("a", "foo", "g1"), tab("b", "foo", "g1"), tab("c", "bar")]);
     expect(segments[0]).toMatchObject({
       kind: "group",
       key: "g1",
@@ -70,11 +66,7 @@ describe("sharedGroupProject", () => {
 
 describe("applyGroupedReorder", () => {
   it("joins an ungrouped tab dropped between two members of the same group", () => {
-    const tabs = [
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-      tab("c", "bar"),
-    ];
+    const tabs = [tab("a", "foo", "g"), tab("b", "foo", "g"), tab("c", "bar")];
     const next = applyGroupedReorder(tabs, ["a", "c", "b"], "c");
     expect(next?.map((entry) => [entry.id, entry.groupId])).toEqual([
       ["a", "g"],
@@ -84,11 +76,7 @@ describe("applyGroupedReorder", () => {
   });
 
   it("ungroups a tab dragged out of its group", () => {
-    const tabs = [
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-      tab("c", "bar"),
-    ];
+    const tabs = [tab("a", "foo", "g"), tab("b", "foo", "g"), tab("c", "bar")];
     const next = applyGroupedReorder(tabs, ["a", "c", "b"], "b");
     expect(next?.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
       ["a", "g"],
@@ -98,11 +86,7 @@ describe("applyGroupedReorder", () => {
   });
 
   it("keeps membership when sliding a grouped tab along its own group", () => {
-    const tabs = [
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-      tab("c", "bar"),
-    ];
+    const tabs = [tab("a", "foo", "g"), tab("b", "foo", "g"), tab("c", "bar")];
     const next = applyGroupedReorder(tabs, ["b", "a", "c"], "b");
     expect(next?.map((entry) => [entry.id, entry.groupId])).toEqual([
       ["b", "g"],
@@ -112,11 +96,7 @@ describe("applyGroupedReorder", () => {
   });
 
   it("does not auto-join when placed beside a group edge", () => {
-    const tabs = [
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-      tab("c", "bar"),
-    ];
+    const tabs = [tab("a", "foo", "g"), tab("b", "foo", "g"), tab("c", "bar")];
     const next = applyGroupedReorder(tabs, ["a", "b", "c"], "c");
     expect(next?.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
       ["a", "g"],
@@ -127,7 +107,6 @@ describe("applyGroupedReorder", () => {
 });
 
 describe("group membership helpers", () => {
-
   it("inserts a new tab beside the active tab and inherits its group", () => {
     const tabs = [tab("a", "foo", "g"), tab("b", "bar")];
     const next = insertTabBesideActive(tabs, tab("n", "foo"), "a");
@@ -158,12 +137,7 @@ describe("tab group logos", () => {
 });
 
 describe("project-scoped grouping", () => {
-  const tabs = [
-    tab("a", "foo", "g"),
-    tab("b", "foo", "g"),
-    tab("c", "bar"),
-    tab("d", "foo"),
-  ];
+  const tabs = [tab("a", "foo", "g"), tab("b", "foo", "g"), tab("c", "bar"), tab("d", "foo")];
   const lookup = projectOf(tabs);
 
   it("slides a foreign tab past a group instead of joining or splitting it", () => {
@@ -178,17 +152,8 @@ describe("project-scoped grouping", () => {
   });
 
   it("slides a foreign tab out on the far side when dragged rightwards", () => {
-    const rightward = [
-      tab("c", "bar"),
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-    ];
-    const next = applyGroupedReorder(
-      rightward,
-      ["a", "c", "b"],
-      "c",
-      projectOf(rightward),
-    );
+    const rightward = [tab("c", "bar"), tab("a", "foo", "g"), tab("b", "foo", "g")];
+    const next = applyGroupedReorder(rightward, ["a", "c", "b"], "c", projectOf(rightward));
     expect(next?.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
       ["a", "g"],
       ["b", "g"],

@@ -192,9 +192,7 @@ describe("sessions kept after worktree deletion", () => {
     expect(kept.worktreeRemoved).toBe(true);
     expect(kept.branch).toBeUndefined();
     expect(kept.providerSessionId).toBeUndefined();
-    expect(
-      worktreeSessionIds({ ...tree, sessionIds: [source.id] }, [kept]),
-    ).toEqual([]);
+    expect(worktreeSessionIds({ ...tree, sessionIds: [source.id] }, [kept])).toEqual([]);
   });
 
   it("moves a directly opened worktree's project identity to the surviving repository", () => {

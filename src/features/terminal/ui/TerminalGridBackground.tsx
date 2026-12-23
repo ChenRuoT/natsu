@@ -8,12 +8,7 @@ import {
   type ArcadeSprite,
   type GridArcade,
 } from "../arcade/gridArcade";
-import {
-  GRID_GAMES,
-  SLIDE_HOLD_MS,
-  stepSlider,
-  type GridGame,
-} from "../arcade/gridGames";
+import { GRID_GAMES, SLIDE_HOLD_MS, stepSlider, type GridGame } from "../arcade/gridGames";
 import { drawSpeechBubble } from "../../sessions/model/speechBubble";
 import { useT, type MessageKey } from "../../../shared/i18n/i18n";
 
@@ -90,18 +85,11 @@ function parseContentRgb() {
 }
 
 function parseSurfaceRgb() {
-  return parseRgb(
-    getComputedStyle(document.body).backgroundColor,
-    "20, 22, 25",
-  );
+  return parseRgb(getComputedStyle(document.body).backgroundColor, "20, 22, 25");
 }
 
 /** A wedge-mouthed circle facing its heading; `mouth` 1 closes it out entirely. */
-function drawPacman(
-  ctx: CanvasRenderingContext2D,
-  sprite: ArcadeSprite,
-  fill: string,
-) {
+function drawPacman(ctx: CanvasRenderingContext2D, sprite: ArcadeSprite, fill: string) {
   const px = sprite.cx * PITCH + CELL / 2;
   const py = sprite.cy * PITCH + CELL / 2;
   const radius = (sprite.size * PITCH * SPRITE_SCALE) / 2;
@@ -121,11 +109,7 @@ function drawPacman(
 }
 
 /** The mascot's own pixel art, scaled up out of its 8×8 box. */
-function drawGhost(
-  ctx: CanvasRenderingContext2D,
-  sprite: ArcadeSprite,
-  fill: string,
-) {
+function drawGhost(ctx: CanvasRenderingContext2D, sprite: ArcadeSprite, fill: string) {
   const span = sprite.size * PITCH * SPRITE_SCALE;
   const left = sprite.cx * PITCH + CELL / 2 - span / 2;
   const top = sprite.cy * PITCH + CELL / 2 - span / 2;
@@ -139,12 +123,7 @@ function drawGhost(
       y: Math.sign(sprite.dy) * unit * 0.6,
     };
     for (const offset of [2, 5]) {
-      ctx.fillRect(
-        left + offset * unit + lean.x,
-        top + 3 * unit + lean.y,
-        unit,
-        unit * 1.5,
-      );
+      ctx.fillRect(left + offset * unit + lean.x, top + 3 * unit + lean.y, unit, unit * 1.5);
     }
     return;
   }
@@ -237,12 +216,7 @@ export function TerminalGridBackground() {
       gridCtx.strokeStyle = `rgba(${rgb}, ${BORDER_OPACITY})`;
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
-          gridCtx.strokeRect(
-            x * PITCH + 0.5,
-            y * PITCH + 0.5,
-            CELL - 1,
-            CELL - 1,
-          );
+          gridCtx.strokeRect(x * PITCH + 0.5, y * PITCH + 0.5, CELL - 1, CELL - 1);
         }
       }
     };
@@ -335,9 +309,7 @@ export function TerminalGridBackground() {
 
       for (const sprite of arcade.sprites()) {
         const opacity =
-          sprite.alpha *
-          dim *
-          (sprite.kind === "pacman" ? PAC_OPACITY : GHOST_OPACITY);
+          sprite.alpha * dim * (sprite.kind === "pacman" ? PAC_OPACITY : GHOST_OPACITY);
         if (opacity <= 0.02) continue;
         const fill = `rgba(${rgb}, ${opacity})`;
         if (sprite.kind === "pacman") drawPacman(ctx, sprite, fill);
@@ -353,8 +325,7 @@ export function TerminalGridBackground() {
       const target = { x: bubble.x * PITCH, y: bubble.y * PITCH };
       // Ease towards the speaker, but snap when they wrap through a tunnel
       // so the bubble doesn't sail across the whole canvas to catch up.
-      const wrapped =
-        board.bubbleAt && Math.abs(target.x - board.bubbleAt.x) > width / 3;
+      const wrapped = board.bubbleAt && Math.abs(target.x - board.bubbleAt.x) > width / 3;
       board.bubbleAt =
         !board.bubbleAt || wrapped
           ? target
@@ -487,9 +458,7 @@ export function TerminalGridBackground() {
     const id = window.setInterval(() => {
       // A background tab has no layout box; don't re-render it to slide.
       if (document.hidden || !rootRef.current?.offsetParent) return;
-      setSlide((current) =>
-        stepSlider(current.index, current.dir, GRID_GAMES.length),
-      );
+      setSlide((current) => stepSlider(current.index, current.dir, GRID_GAMES.length));
     }, SLIDE_HOLD_MS);
     return () => window.clearInterval(id);
   }, [playing, hovered, slide.index]);
@@ -507,10 +476,7 @@ export function TerminalGridBackground() {
         return;
       }
       const active = document.activeElement;
-      if (
-        active !== root &&
-        !(active instanceof Node && root?.contains(active))
-      ) {
+      if (active !== root && !(active instanceof Node && root?.contains(active))) {
         return;
       }
       if (event.key === "Escape") {
@@ -534,6 +500,8 @@ export function TerminalGridBackground() {
   }, [playing, releaseControl]);
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
     <div
       ref={rootRef}
       tabIndex={playing ? 0 : -1}
@@ -563,10 +531,7 @@ export function TerminalGridBackground() {
           style={{ transform: `translateX(-${slide.index * 100}%)` }}
         >
           {GRID_GAMES.map((item, i) => (
-            <div
-              key={item.id}
-              className="relative h-full w-full min-w-full shrink-0"
-            >
+            <div key={item.id} className="relative h-full w-full min-w-full shrink-0">
               <canvas
                 ref={(el) => {
                   canvasRefs.current[i] = el;
@@ -585,9 +550,7 @@ export function TerminalGridBackground() {
             {t("terminal.gridBackground.score", { score })}
             {game.lives ? (
               <span className="ml-3 text-content/35">
-                {lives > 0
-                  ? "•".repeat(lives)
-                  : t("terminal.gridBackground.gameOver")}
+                {lives > 0 ? "•".repeat(lives) : t("terminal.gridBackground.gameOver")}
               </span>
             ) : null}
           </span>
@@ -620,8 +583,7 @@ export function TerminalGridBackground() {
               onClick={releaseControl}
               className="pointer-events-auto cursor-pointer border border-content/20 bg-background-base/70 px-2 py-1 text-content/70 hover:border-content/40 hover:text-content"
             >
-              <span className="text-content/35">[</span>{" "}
-              {t("terminal.gridBackground.release")}{" "}
+              <span className="text-content/35">[</span> {t("terminal.gridBackground.release")}{" "}
               <span className="text-content/35">]</span>
             </button>
           </div>
@@ -664,9 +626,7 @@ export function TerminalGridBackground() {
                   >
                     <span
                       className={`block h-1.5 w-1.5 ${
-                        on
-                          ? "bg-content/45"
-                          : "bg-content/15 hover:bg-content/30"
+                        on ? "bg-content/45" : "bg-content/15 hover:bg-content/30"
                       }`}
                     />
                   </button>

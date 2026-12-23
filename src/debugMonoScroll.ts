@@ -37,7 +37,10 @@ document.addEventListener(
     if (!(el instanceof Element) || !el.matches(CHAT)) return;
     const previous = last.get(el) ?? el.scrollTop;
     if (Math.abs(el.scrollTop - previous) > 40)
-      console.log(`[mono-scroll] scrolled ${Math.round(previous)} -> ${Math.round(el.scrollTop)}`, document.activeElement);
+      console.log(
+        `[mono-scroll] scrolled ${Math.round(previous)} -> ${Math.round(el.scrollTop)}`,
+        document.activeElement,
+      );
     last.set(el, el.scrollTop);
   },
   true,

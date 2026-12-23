@@ -1,9 +1,5 @@
 import { expect, it } from "vitest";
-import {
-  newSession,
-  type Block,
-  type MonoSpawnedSession,
-} from "../../sessions/model/session";
+import { newSession, type Block, type MonoSpawnedSession } from "../../sessions/model/session";
 import {
   launchedSessionState,
   monoSpawnedSessions,
@@ -54,11 +50,9 @@ function receipt(command = "natsu app sessions.start", ok = true): Block {
 
 it("recovers confirmed launches from older chats, including shell wrappers, and deduplicates metadata", () => {
   expect(monoSpawnedSessions([receipt()])).toEqual([launch]);
-  expect(
-    monoSpawnedSessions([
-      receipt("/bin/zsh -lc 'natsu app sessions.start'"),
-    ]),
-  ).toEqual([launch]);
+  expect(monoSpawnedSessions([receipt("/bin/zsh -lc 'natsu app sessions.start'")])).toEqual([
+    launch,
+  ]);
   expect(
     monoSpawnedSessions([
       {
@@ -185,10 +179,7 @@ it("requires a successful submission and trustworthy session details to recover 
   ).toEqual([]);
   expect(monoSpawnedSessions([malformedListing, send])).toEqual([]);
   expect(
-    monoSpawnedSessions([
-      { ...listing, tool: { ...listing.tool, status: "failed" } },
-      send,
-    ]),
+    monoSpawnedSessions([{ ...listing, tool: { ...listing.tool, status: "failed" } }, send]),
   ).toEqual([]);
 });
 
@@ -231,25 +222,14 @@ it("reads a launched session's state for its card", () => {
   expect(ran([prompt], { busy: true })).toBe("working");
   // Waiting on the user outranks working, so the card asks for attention.
   expect(
-    ran(
-      [
-        prompt,
-        { id: "a", role: "tool", text: "rm", approval: { requestId: 1 } },
-      ],
-      { busy: true },
-    ),
+    ran([prompt, { id: "a", role: "tool", text: "rm", approval: { requestId: 1 } }], {
+      busy: true,
+    }),
   ).toBe("input");
   expect(ran([{ ...prompt, draft: true }])).toBe("draft");
-  expect(
-    ran([prompt, { id: "e", role: "system", text: "Boom", notice: "error" }]),
-  ).toBe("failed");
-  expect(
-    ran([
-      prompt,
-      { id: "i", role: "system", text: "Stopped", notice: "interrupt" },
-    ]),
-  ).toBe("stopped");
-  expect(ran([prompt, { id: "r", role: "assistant", text: "Done." }])).toBe(
-    "done",
+  expect(ran([prompt, { id: "e", role: "system", text: "Boom", notice: "error" }])).toBe("failed");
+  expect(ran([prompt, { id: "i", role: "system", text: "Stopped", notice: "interrupt" }])).toBe(
+    "stopped",
   );
+  expect(ran([prompt, { id: "r", role: "assistant", text: "Done." }])).toBe("done");
 });

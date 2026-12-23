@@ -26,12 +26,8 @@ it("reports receive-to-commit separately from delayed reveal and excludes hidden
     frames.push(callback);
     return frames.length;
   });
-  const {
-    noteStreamArrival,
-    noteStreamApplied,
-    streamMeasurement,
-    useStreamPresentation,
-  } = await import("./streamingPerformance");
+  const { noteStreamArrival, noteStreamApplied, streamMeasurement, useStreamPresentation } =
+    await import("./streamingPerformance");
   const block: Block = {
     id: "reply",
     role: "assistant",
@@ -43,13 +39,8 @@ it("reports receive-to-commit separately from delayed reveal and excludes hidden
   now = 10;
   noteStreamApplied([], [block], [event], true);
   const observation = streamMeasurement(block)!;
-  function Probe({
-    shown,
-    visible = true,
-  }: {
-    shown: number;
-    visible?: boolean;
-  }) {
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
+  function Probe({ shown, visible = true }: { shown: number; visible?: boolean }) {
     const committed = useStreamPresentation(observation, 5, visible);
     useLayoutEffect(() => committed(shown), [committed, shown]);
     return createElement("span", null, block.text.slice(0, shown));

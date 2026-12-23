@@ -181,20 +181,16 @@ export const automationsZh: Record<keyof typeof automations, string> = {
     "Linear 议题创建时检查仓库，并补充具体的复现步骤或下一步",
   "automations.templates.triageNewIssues.trigger": "议题已创建",
   "automations.templates.failingCiWatch.name": "监控失败的检查",
-  "automations.templates.failingCiWatch.description":
-    "工作日早上运行项目测试，并诊断已经失败的项",
+  "automations.templates.failingCiWatch.description": "工作日早上运行项目测试，并诊断已经失败的项",
   "automations.templates.failingCiWatch.trigger": "工作日 08:30",
   "automations.templates.weeklyChangelog.name": "每周更新日志",
-  "automations.templates.weeklyChangelog.description":
-    "将本周的提交汇总成便于阅读的更新日志",
+  "automations.templates.weeklyChangelog.description": "将本周的提交汇总成便于阅读的更新日志",
   "automations.templates.weeklyChangelog.trigger": "周五 16:00",
   "automations.templates.repoHealth.name": "仓库健康检查",
-  "automations.templates.repoHealth.description":
-    "定期检查工作树、过期分支和明显的项目配置偏差",
+  "automations.templates.repoHealth.description": "定期检查工作树、过期分支和明显的项目配置偏差",
   "automations.templates.repoHealth.trigger": "周一 09:00",
   "automations.templates.installDoctor.name": "环境诊断",
-  "automations.templates.installDoctor.description":
-    "验证项目仍可从干净的工作副本中安装并启动",
+  "automations.templates.installDoctor.description": "验证项目仍可从干净的工作副本中安装并启动",
   "automations.templates.installDoctor.trigger": "周一 10:00",
 
   "orchestration.preview.modelLabel": "{title} 的模型",
@@ -216,8 +212,7 @@ export const automationsZh: Record<keyof typeof automations, string> = {
   "orchestration.preview.starting": "正在启动…",
   "orchestration.preview.confirmStart": "确认并启动",
   "orchestration.preview.viewAgents": "查看 Agent",
-  "orchestration.preview.chooserHint":
-    "主导方正在选择任务和 Agent 模型。请在启动前在此查看分配。",
+  "orchestration.preview.chooserHint": "主导方正在选择任务和 Agent 模型。请在启动前在此查看分配。",
   "orchestration.preview.checkingModels": "正在检查可用的运行环境和模型…",
   "orchestration.preview.detailsLabel": "{title} 的详情",
   "orchestration.preview.taskTitleLabel": "任务 {number} 的标题",
@@ -242,10 +237,8 @@ export const automationsZh: Record<keyof typeof automations, string> = {
   "orchestration.sidebarAgents.openBesideTitle": "在编排器旁打开此 Agent",
   "orchestration.sidebarAgents.seeDetails": "查看详情",
   "orchestration.sidebarAgents.cancelTask": "取消任务",
-  "orchestration.sidebarAgents.stoppingNote":
-    "恢复此运行前，正在停止已中断的工作。",
-  "orchestration.sidebarAgents.leadBusyNote":
-    "恢复此运行前，正在等待主导方中断的回合结束。",
+  "orchestration.sidebarAgents.stoppingNote": "恢复此运行前，正在停止已中断的工作。",
+  "orchestration.sidebarAgents.leadBusyNote": "恢复此运行前，正在等待主导方中断的回合结束。",
   "orchestration.sidebarAgents.resumeNote":
     "恢复会从保留的工作副本继续已中断的 Agent，并启动排队中的工作。被策略阻止的任务将保持停止，以便审查。",
   "orchestration.sidebarAgents.blockerRunning": "{name} 仍在此项目中运行。",
@@ -276,8 +269,7 @@ export const automationsZh: Record<keyof typeof automations, string> = {
   "orchestration.summary.retired": "已退役",
 
   "swarm.card.preferences": "偏好",
-  "swarm.card.preferencesHint":
-    "主会话规划时参考了这些偏好。修改后需重新规划才会生效。",
+  "swarm.card.preferencesHint": "主会话规划时参考了这些偏好。修改后需重新规划才会生效。",
   "swarm.card.preferenceUnavailable": "当前不可用",
   "swarm.card.preferencesOpen": "打开设置",
   "swarm.card.specialty.frontend": "前端",

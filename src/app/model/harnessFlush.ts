@@ -18,10 +18,7 @@ export function cancelScheduledFlush(handle: ScheduledFlush | null) {
 }
 
 /** Hidden output must keep advancing without driving the whole UI at 60–120Hz. */
-export function scheduleHarnessFlush(
-  run: () => void,
-  foreground: boolean,
-): ScheduledFlush {
+export function scheduleHarnessFlush(run: () => void, foreground: boolean): ScheduledFlush {
   if (document.hidden || !foreground) {
     return { kind: "timeout", id: window.setTimeout(run, BACKGROUND_FLUSH_MS) };
   }
@@ -38,9 +35,7 @@ export class HarnessEventQueue {
   constructor(
     /** Whether the conversation is on screen; idle parking reads it too. */
     readonly isForeground: (sessionId: string) => boolean,
-    private readonly apply: (
-      batches: ReadonlyMap<string, HarnessEvent[]>,
-    ) => void,
+    private readonly apply: (batches: ReadonlyMap<string, HarnessEvent[]>) => void,
   ) {}
 
   enqueue = (sessionId: string, event: HarnessEvent) => {

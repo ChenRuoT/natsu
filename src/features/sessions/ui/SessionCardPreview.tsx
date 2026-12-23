@@ -75,10 +75,7 @@ export function SessionCardPreview({
     >
       <div className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-content/55">
-          <HarnessIcon
-            harness={session.harness}
-            className="size-3.5 shrink-0"
-          />
+          <HarnessIcon harness={session.harness} className="size-3.5 shrink-0" />
           <span className="min-w-0 truncate">
             {resolveModel(session.harness, session.model).name}
           </span>
@@ -91,9 +88,7 @@ export function SessionCardPreview({
       <dl className="mt-2 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 gap-y-1.5 border-t border-stroke pt-2">
         {session.branch || session.worktreeRemoved ? (
           <Detail label={t("sessions.sessionCardPreview.branch")}>
-            {session.worktreeRemoved
-              ? t("scm.worktreePicker.noBranchSelected")
-              : session.branch}
+            {session.worktreeRemoved ? t("scm.worktreePicker.noBranchSelected") : session.branch}
           </Detail>
         ) : null}
         <Detail
@@ -105,9 +100,7 @@ export function SessionCardPreview({
         >
           {session.worktreeRemoved ? (
             <>
-              <span className="text-content/50">
-                {t("sessions.sessionCardPreview.removed")}
-              </span>
+              <span className="text-content/50">{t("sessions.sessionCardPreview.removed")}</span>
               {session.worktreeCwd ? (
                 <span className="mt-0.5 block text-content/40">
                   {prettyCwd(session.worktreeCwd)}
@@ -122,14 +115,10 @@ export function SessionCardPreview({
           <Detail label={t("sessions.sessionCardPreview.changes")}>
             <span className="flex gap-2 font-medium tabular-nums">
               {additions > 0 ? (
-                <span className="text-diff-add-fg">
-                  +{formatInteger(additions)}
-                </span>
+                <span className="text-diff-add-fg">+{formatInteger(additions)}</span>
               ) : null}
               {deletions > 0 ? (
-                <span className="text-diff-del-fg">
-                  −{formatInteger(deletions)}
-                </span>
+                <span className="text-diff-del-fg">−{formatInteger(deletions)}</span>
               ) : null}
             </span>
           </Detail>

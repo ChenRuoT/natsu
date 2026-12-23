@@ -7,8 +7,7 @@ export const miscZh: Record<keyof typeof misc, string> = {
   "providers.harnessUpdateNotice.title.other": "有可用的 CLI 更新",
   "providers.harnessUpdateNotice.updateAll": "全部更新",
   "providers.harnessUpdateNotice.dismissLabel": "关闭 CLI 更新提示",
-  "providers.harnessUpdateNotice.refreshedNote":
-    "模型选择器已刷新为新版本的模型。",
+  "providers.harnessUpdateNotice.refreshedNote": "模型选择器已刷新为新版本的模型。",
   "providers.harnessUpdateNotice.latestNote": "新模型通常需要最新版本。",
   "providers.harnessUpdateNotice.updatedTo": "已更新到 {version}",
   "providers.harnessUpdateNotice.updating": "正在更新",
@@ -43,10 +42,8 @@ export const miscZh: Record<keyof typeof misc, string> = {
   "providers.rateLimits.tooltipReset": "{usage} · {reset}",
   "providers.rateLimits.claudeNotJson": "Claude 用量响应不是 JSON",
   "providers.rateLimits.claudeEmpty": "Claude 用量响应为空",
-  "providers.rateLimitsFetch.opencodeUsageUnavailable":
-    "OpenCode Go 用量不可用",
-  "providers.rateLimitsFetch.opencodeNotJson":
-    "OpenCode Go 返回的响应不是 JSON",
+  "providers.rateLimitsFetch.opencodeUsageUnavailable": "OpenCode Go 用量不可用",
+  "providers.rateLimitsFetch.opencodeNotJson": "OpenCode Go 返回的响应不是 JSON",
   "providers.rateLimitsFetch.opencodeUnexpected": "OpenCode Go 用量响应异常",
   "providers.rateLimitsFetch.opencodeNotConnected": "未连接 OpenCode Go",
   "providers.rateLimitsFetch.devinCliNotFound": "未找到 Devin CLI",
@@ -54,7 +51,8 @@ export const miscZh: Record<keyof typeof misc, string> = {
   "providers.rateLimitsFetch.devinUsageUnavailable": "Devin 用量不可用",
   "providers.rateLimitsFetch.antigravityCliUnavailable": "安装或更新 Antigravity CLI 后刷新。",
   "providers.rateLimitsFetch.antigravitySignInRequired": "在终端运行 agy acp --login 登录后刷新。",
-  "providers.rateLimitsFetch.antigravityTimedOut": "额度查询超时。请用 agy acp --login 检查登录状态后重试。",
+  "providers.rateLimitsFetch.antigravityTimedOut":
+    "额度查询超时。请用 agy acp --login 检查登录状态后重试。",
   "providers.rateLimitsFetch.antigravityUnavailable": "CLI 未返回此账号的额度。",
   "providers.rateLimitsFetch.antigravityError": "无法查询 Antigravity 额度，请刷新重试。",
   "providers.rateLimitsFetch.devinNotSignedIn": "Devin 未登录",
@@ -74,14 +72,12 @@ export const miscZh: Record<keyof typeof misc, string> = {
   "providers.rateLimitsFetch.codexProbeTimedOut": "Codex 用量探测超时",
   "providers.piUsage.unexpected": "Pi 用量响应异常，请尝试刷新。",
   "providers.piUsage.fetchFailed": "无法获取 Pi 用量，请尝试刷新。",
-  "notifications.muteControl.mutedOfProjects":
-    "{total} 个项目中有 {muted} 个已静音",
+  "notifications.muteControl.mutedOfProjects": "{total} 个项目中有 {muted} 个已静音",
   "notifications.muteControl.saveFailed": "无法保存通知偏好设置，请重试。",
   "notifications.muteControl.resume": "恢复通知",
   "notifications.muteControl.changeDurationLabel": "更改静音时长",
   "notifications.muteControl.muteLabel": "静音通知",
-  "notifications.muteControl.muteTitle":
-    "静音会暂停所有项目的通知，但不会更改你选择的类别。",
+  "notifications.muteControl.muteTitle": "静音会暂停所有项目的通知，但不会更改你选择的类别。",
   "notifications.muteControl.muted": "已静音",
   "notifications.muteControl.mute": "静音",
   "notifications.muteControl.menuHeader": "将所有通知静音至",
@@ -108,40 +104,29 @@ export const miscZh: Record<keyof typeof misc, string> = {
   "notifications.resourcePressure.chipText": "占用高",
   "notifications.resourcePressure.dialogTitle": "运行中的工作",
   "notifications.resourcePressure.normalTitle": "资源占用已恢复正常",
-  "notifications.resourcePressure.activeHint":
-    "操作可能会变慢。请停止不再需要的工作。",
+  "notifications.resourcePressure.activeHint": "操作可能会变慢。请停止不再需要的工作。",
   "notifications.resourcePressure.normalHint": "卡顿已解除，你可以关闭此窗口。",
-  "notifications.resourcePressure.loadFailed":
-    "无法加载运行中的工作，正在重试…",
+  "notifications.resourcePressure.loadFailed": "无法加载运行中的工作，正在重试…",
   "notifications.resourcePressure.stopFailed": "无法停止此工作，请重试。",
   "notifications.resourcePressure.checking": "正在检查运行中的工作…",
   "notifications.resourcePressure.emptyActive":
     "在 Natsu 中未发现运行中的工作。其他应用可能正在占用这些资源。",
   "notifications.resourcePressure.empty": "在 Natsu 中未发现运行中的工作。",
-  "notifications.resourcePressure.sessionsRunning.one":
-    "{count} 个会话正在运行",
-  "notifications.resourcePressure.sessionsRunning.other":
-    "{count} 个会话正在运行",
+  "notifications.resourcePressure.sessionsRunning.one": "{count} 个会话正在运行",
+  "notifications.resourcePressure.sessionsRunning.other": "{count} 个会话正在运行",
   "notifications.resourcePressure.sessionListLabel": "运行中的会话",
   "notifications.resourcePressure.stopSessionLabel": "停止会话 {title}",
-  "notifications.resourcePressure.stopSessionTitle":
-    "停止此会话并暂停排队中的工作",
+  "notifications.resourcePressure.stopSessionTitle": "停止此会话并暂停排队中的工作",
   "notifications.resourcePressure.stopping": "正在停止…",
   "notifications.resourcePressure.stop": "停止",
-  "notifications.resourcePressure.processSummary.one":
-    "{count} 个进程 · {memory} 内存",
-  "notifications.resourcePressure.processSummary.other":
-    "{count} 个进程 · {memory} 内存",
-  "notifications.resourcePressure.processStats":
-    "{cpu}% CPU · {memory} · PID {pid}",
-  "notifications.resourcePressure.stopAgentLabel":
-    "停止 {title} 的 Agent（PID {pid}）",
-  "notifications.resourcePressure.stopToolLabel":
-    "停止 {title} 的构建或工具进程（PID {pid}）",
+  "notifications.resourcePressure.processSummary.one": "{count} 个进程 · {memory} 内存",
+  "notifications.resourcePressure.processSummary.other": "{count} 个进程 · {memory} 内存",
+  "notifications.resourcePressure.processStats": "{cpu}% CPU · {memory} · PID {pid}",
+  "notifications.resourcePressure.stopAgentLabel": "停止 {title} 的 Agent（PID {pid}）",
+  "notifications.resourcePressure.stopToolLabel": "停止 {title} 的构建或工具进程（PID {pid}）",
   "notifications.resourcePressure.interruptAgentTitle": "中断 Agent",
   "notifications.resourcePressure.stopToolTitle": "停止此工具，保持 Agent 运行",
-  "notifications.resourcePressure.keepsConversations":
-    "停止工作不会丢失已保存的对话。",
+  "notifications.resourcePressure.keepsConversations": "停止工作不会丢失已保存的对话。",
   "notifications.approvalToast.questionLabel": "问题",
   "notifications.notifications.questionBody": "{harness} 有一个问题需要你回答",
   "notifications.notifications.approveBody": "批准：{what}",
@@ -187,11 +172,9 @@ export const miscZh: Record<keyof typeof misc, string> = {
   "connections.remoteSession.notConnected": "此项目的远程主机未在本机连接。",
   "connections.remoteSession.connecting": "正在连接远程主机…",
   "connections.remoteSession.manageMachines": "管理远程主机",
-  "connections.remoteSession.identityChanged":
-    "主机身份已更改。请先重新连接此远程主机再继续。",
+  "connections.remoteSession.identityChanged": "主机身份已更改。请先重新连接此远程主机再继续。",
   "connections.remoteSession.differentProject": "此会话属于另一个主机项目",
-  "connections.remoteSession.selectModelFirst":
-    "请先在输入框中选择该模型，再构建此远程计划。",
+  "connections.remoteSession.selectModelFirst": "请先在输入框中选择该模型，再构建此远程计划。",
   "connections.remoteSession.chooseWorktree": "请选择此远程主机上的工作树",
   "connections.remoteSession.worktreeFixed":
     "此会话的工作树已固定。如需使用其他工作树，请开始新会话。",
@@ -210,8 +193,7 @@ export const miscZh: Record<keyof typeof misc, string> = {
   "mobile.accountUsage.percentUsed": "已用 {percent}",
   "mobile.accountUsage.resetDue": "已到重置时间",
   "mobile.accountUsage.resetsIn": "{duration} 后重置",
-  "mobile.accountUsage.onlyClaudeCodex":
-    "仅 Claude Code 和 Codex 账号提供用量信息",
+  "mobile.accountUsage.onlyClaudeCodex": "仅 Claude Code 和 Codex 账号提供用量信息",
   "mobile.accountUsage.unavailable": "用量不可用",
   "mobile.attachments.tooMany": "最多可添加 {max} 个文件",
   "mobile.attachments.missingName": "附件缺少名称",
@@ -219,13 +201,11 @@ export const miscZh: Record<keyof typeof misc, string> = {
   "mobile.attachments.saveFailed": "桌面端无法保存附件",
   "mobile.attachments.unreadable": "无法读取 {name}",
   "mobile.providerAccounts.switchingUnsupported": "此提供方不支持切换账号",
-  "mobile.providerAccounts.noLongerAvailable":
-    "该账号已不可用。请在模型选择器中选择其他账号。",
+  "mobile.providerAccounts.noLongerAvailable": "该账号已不可用。请在模型选择器中选择其他账号。",
   "mobile.usageLimit.sessionGone": "会话已不可用",
   "mobile.usageLimit.chooseResume": "请选择是否在重置时恢复",
   "mobile.usageLimit.inProgress": "继续操作已在进行中，请等待会话刷新。",
-  "mobile.usageLimit.continueFailed":
-    "桌面端无法继续此会话。请在桌面端检查后重试。",
+  "mobile.usageLimit.continueFailed": "桌面端无法继续此会话。请在桌面端检查后重试。",
   "mobile.watch.unavailable": "对话的这一部分已不可用",
   "mobile.transcript.waitingApproval": "等待批准",
   "mobile.transcript.waitingAnswers": "等待回答",

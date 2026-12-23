@@ -13,12 +13,7 @@ import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
-import {
-  powershell,
-  powershellArgs,
-  powershellEnvironment,
-  psQuote,
-} from "./windows";
+import { powershell, powershellArgs, powershellEnvironment, psQuote } from "./windows";
 import { version } from "../package.json";
 
 const exec = promisify(execFile);
@@ -61,20 +56,14 @@ afterAll(() => {
 
 async function install(badChecksum: boolean) {
   const fixtureDirectory = mkdtempSync(join(directory, "install-"));
-  const base = join(
-    fixtureDirectory,
-    badChecksum ? "broken" : "host with spaces ' $ 日本語",
-  );
+  const base = join(fixtureDirectory, badChecksum ? "broken" : "host with spaces ' $ 日本語");
   const checksum = join(fixtureDirectory, badChecksum ? "bad.sha256" : "good.sha256");
   writeFileSync(
     checksum,
     `${badChecksum ? "0".repeat(64) : createHash("sha256").update(readFileSync(archive)).digest("hex")}  host.zip\n`,
   );
   const events = join(fixtureDirectory, badChecksum ? "bad.events" : "events");
-  const downloads = join(
-    fixtureDirectory,
-    badChecksum ? "bad.downloads" : "downloads",
-  );
+  const downloads = join(fixtureDirectory, badChecksum ? "bad.downloads" : "downloads");
   const overrides = `
 function Download-Natsu([string] $Url, [string] $Destination) {
   $source = if ($Url.EndsWith('.sha256')) { ${psQuote(checksum)} } else { ${psQuote(archive)} }
@@ -101,8 +90,7 @@ function Expand-Archive([string] $LiteralPath, [string] $DestinationPath) {
     .replace("@@ACL@@", readFileSync("host/windows-acl.ps1", "utf8"))
     .replace(
       "New-Item -ItemType Directory -Force -Path $base | Out-Null",
-      overrides +
-        "\nNew-Item -ItemType Directory -Force -Path $base | Out-Null",
+      overrides + "\nNew-Item -ItemType Directory -Force -Path $base | Out-Null",
     );
   const file = join(fixtureDirectory, badChecksum ? "bad.ps1" : "install.ps1");
   writeFileSync(file, script);
@@ -126,17 +114,11 @@ it.skipIf(!shell)(
     const fixture = await install(false);
     const result = await fixture.run();
     expect(JSON.parse(result.stdout)).toEqual({ port: 3774, pid: 123 });
-    expect(existsSync(join(fixture.base, "bin", "natsu-host.cmd"))).toBe(
-      true,
-    );
+    expect(existsSync(join(fixture.base, "bin", "natsu-host.cmd"))).toBe(true);
     const pointer = readFileSync(join(fixture.base, "runtime-path"), "utf8");
     expect(JSON.parse((await fixture.run()).stdout).port).toBe(3774);
-    expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).toBe(
-      pointer,
-    );
-    expect(
-      readFileSync(fixture.downloads, "utf8").trim().split(/\r?\n/),
-    ).toHaveLength(2);
+    expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).toBe(pointer);
+    expect(readFileSync(fixture.downloads, "utf8").trim().split(/\r?\n/)).toHaveLength(2);
     if (windows) {
       const launcher = join(fixture.base, "bin", "natsu-host.cmd");
       const versionResult = await run(
@@ -155,17 +137,13 @@ it.skipIf(!shell)(
     await fixture.run();
     const oldRuntime = readFileSync(join(fixture.base, "runtime-path"), "utf8");
     await fixture.run(true);
-    expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).not.toBe(
-      oldRuntime,
-    );
+    expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).not.toBe(oldRuntime);
     expect(readFileSync(fixture.events, "utf8").trim().split(/\r?\n/)).toEqual([
       "service install",
       "service uninstall",
       "service install",
     ]);
-    expect(
-      readFileSync(fixture.downloads, "utf8").trim().split(/\r?\n/),
-    ).toHaveLength(4);
+    expect(readFileSync(fixture.downloads, "utf8").trim().split(/\r?\n/)).toHaveLength(4);
   },
   90_000,
 );

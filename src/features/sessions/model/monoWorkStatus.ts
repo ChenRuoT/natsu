@@ -1,10 +1,6 @@
 import { isReadTool } from "../../../integrations/harness/core/preview";
 import type { Block } from "./session";
-import {
-  t as tNow,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 import {
   isProseBlock,
   isThinkingBlock,

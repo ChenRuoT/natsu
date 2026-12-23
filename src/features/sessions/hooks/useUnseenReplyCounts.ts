@@ -35,8 +35,7 @@ export function useUnseenReplyCounts(
     trackedRef.current = trackedIds;
   }
   const noteReply = useCallback((sessionId: string) => {
-    if (sessionId === focusedRef.current || !trackedRef.current.has(sessionId))
-      return;
+    if (sessionId === focusedRef.current || !trackedRef.current.has(sessionId)) return;
     const next = new Map(countsRef.current);
     next.set(sessionId, (next.get(sessionId) ?? 0) + 1);
     countsRef.current = next;

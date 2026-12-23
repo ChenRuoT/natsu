@@ -65,8 +65,7 @@ beforeAll(async () => {
       response.end(JSON.stringify({ data }));
     };
     const session = { id: "ses_v2", location: { directory } };
-    if (path === "/api/session" || path === "/api/session/ses_v2")
-      return json(session);
+    if (path === "/api/session" || path === "/api/session/ses_v2") return json(session);
     if (path === "/api/session/ses_v2/message") return json([]);
     if (path === "/api/session/ses_v2/prompt") {
       response.writeHead(204);
@@ -91,12 +90,8 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
-  if (!address || typeof address === "string")
-    throw new Error("No server address");
-  writeFileSync(
-    join(directory, "service-url"),
-    `http://127.0.0.1:${address.port}`,
-  );
+  if (!address || typeof address === "string") throw new Error("No server address");
+  writeFileSync(join(directory, "service-url"), `http://127.0.0.1:${address.port}`);
   const binary = join(directory, "opencode.cjs");
   writeFileSync(binary, fixture);
   backend = new HostChildBackend({ opencode: binary });
@@ -135,9 +130,7 @@ it("runs an OpenCode 2.x session through the host service commands and bridge", 
   await vi.waitFor(
     () => {
       const state = store.session(sessionId).session;
-      expect(state.blocks.at(-1)?.text).toContain(
-        "Headless OpenCode 2 completed",
-      );
+      expect(state.blocks.at(-1)?.text).toContain("Headless OpenCode 2 completed");
       expect(store.session(sessionId).status).toBe("idle");
     },
     { timeout: 8_000 },

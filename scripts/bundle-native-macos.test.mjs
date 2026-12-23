@@ -57,9 +57,13 @@ test("Finder launches use development data for dev bundles and installed data fo
       // macOS rejects menu bar items from a process that exec'd after launch.
       assert.ok(plist.includes("<key>CFBundleExecutable</key><string>natsu-gpui</string>"));
       await assert.rejects(access(join(bundle, "MacOS/natsu-launcher")));
-      const launched = spawnSync(join(bundle, "MacOS/natsu-gpui"), ["--cwd", "a project with spaces"], {
-        encoding: "utf8",
-      });
+      const launched = spawnSync(
+        join(bundle, "MacOS/natsu-gpui"),
+        ["--cwd", "a project with spaces"],
+        {
+          encoding: "utf8",
+        },
+      );
       assert.ifError(launched.error);
       assert.equal(launched.status, 0, launched.stderr);
       assert.deepEqual(launched.stdout.trim().split("\n"), ["--cwd", "a project with spaces"]);

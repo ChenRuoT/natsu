@@ -1,18 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  Check,
-  Lock,
-  Pencil,
-  Shield,
-  Sparkles,
-} from "../../../shared/ui/icons";
+import { Check, Lock, Pencil, Shield, Sparkles } from "../../../shared/ui/icons";
 import { RUNTIME_MODES, type RuntimeMode } from "../../sessions/model/session";
 import { useT, type MessageKey } from "../../../shared/i18n/i18n";
 
-export const QUICK_PERMISSION_KEYS: Record<
-  RuntimeMode,
-  { label: MessageKey; hint: MessageKey }
-> = {
+export const QUICK_PERMISSION_KEYS: Record<RuntimeMode, { label: MessageKey; hint: MessageKey }> = {
   supervised: {
     label: "quickComposer.permissions.supervisedLabel",
     hint: "quickComposer.permissions.supervisedHint",
@@ -91,10 +82,7 @@ export function QuickPermissions({
         } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           const step = event.key === "ArrowDown" ? 1 : -1;
-          setActive(
-            (index) =>
-              (index + step + RUNTIME_MODES.length) % RUNTIME_MODES.length,
-          );
+          setActive((index) => (index + step + RUNTIME_MODES.length) % RUNTIME_MODES.length);
         } else if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           pick(RUNTIME_MODES[active]);
@@ -126,9 +114,7 @@ export function QuickPermissions({
               {t(QUICK_PERMISSION_KEYS[mode].hint)}
             </span>
           </span>
-          {value === mode ? (
-            <Check className="size-3.5 shrink-0 text-accent" />
-          ) : null}
+          {value === mode ? <Check className="size-3.5 shrink-0 text-accent" /> : null}
         </button>
       ))}
     </div>

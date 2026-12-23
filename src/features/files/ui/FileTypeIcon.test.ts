@@ -5,10 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileTypeIcon } from "./FileTypeIcon";
 
 vi.mock("react-material-icon-theme", () => ({
-  getFileIcon: ({ fileExtension }: { fileExtension?: string }) =>
-    fileExtension ?? "",
-  getFolderIcon: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? "folder-open" : "folder",
+  getFileIcon: ({ fileExtension }: { fileExtension?: string }) => fileExtension ?? "",
+  getFolderIcon: ({ isOpen }: { isOpen: boolean }) => (isOpen ? "folder-open" : "folder"),
   getIconSvg: (name: string) => `<svg data-icon="${name}"><path /></svg>`,
 }));
 
@@ -63,30 +61,20 @@ describe("FileTypeIcon DOM updates", () => {
 
     act(() => render("second.ts", 24));
     expect(container.querySelector("svg")).toBe(svg);
-    expect((container.firstElementChild as HTMLElement).style.width).toBe(
-      "24px",
-    );
+    expect((container.firstElementChild as HTMLElement).style.width).toBe("24px");
     expect(writes.mock.calls.length).toBe(0);
 
     act(() => render("second.rs", 24));
-    expect(container.querySelector("svg")?.getAttribute("data-icon")).toBe(
-      "rs",
-    );
+    expect(container.querySelector("svg")?.getAttribute("data-icon")).toBe("rs");
     expect(writes).toHaveBeenCalledTimes(1);
   });
 
   it("updates folder glyphs when their expansion state changes", async () => {
     const render = (isOpen: boolean) =>
-      root.render(
-        createElement(FileTypeIcon, { name: "src", isDir: true, isOpen }),
-      );
+      root.render(createElement(FileTypeIcon, { name: "src", isDir: true, isOpen }));
     await act(async () => render(false));
-    expect(container.querySelector("svg")?.getAttribute("data-icon")).toBe(
-      "folder",
-    );
+    expect(container.querySelector("svg")?.getAttribute("data-icon")).toBe("folder");
     act(() => render(true));
-    expect(container.querySelector("svg")?.getAttribute("data-icon")).toBe(
-      "folder-open",
-    );
+    expect(container.querySelector("svg")?.getAttribute("data-icon")).toBe("folder-open");
   });
 });

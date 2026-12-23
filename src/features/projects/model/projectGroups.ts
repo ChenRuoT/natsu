@@ -30,8 +30,7 @@ function normalizeGroup(value: unknown): ProjectGroup | null {
       ? candidate.colorIndex
       : undefined;
   const customColor =
-    typeof candidate.customColor === "string" &&
-    HEX_COLOR_RE.test(candidate.customColor)
+    typeof candidate.customColor === "string" && HEX_COLOR_RE.test(candidate.customColor)
       ? candidate.customColor.toLowerCase()
       : undefined;
   const mascot =
@@ -44,20 +43,14 @@ function normalizeGroup(value: unknown): ProjectGroup | null {
     id: candidate.id,
     name: candidate.name.trim(),
     collapsed: candidate.collapsed === true,
-    ...(customColor
-      ? { customColor }
-      : colorIndex == null
-        ? {}
-        : { colorIndex }),
+    ...(customColor ? { customColor } : colorIndex == null ? {} : { colorIndex }),
     ...(mascot ? { mascot } : {}),
   };
 }
 
 export function loadProjectGroups(): ProjectGroup[] {
   try {
-    const parsed: unknown = JSON.parse(
-      localStorage.getItem(GROUPS_KEY) ?? "[]",
-    );
+    const parsed: unknown = JSON.parse(localStorage.getItem(GROUPS_KEY) ?? "[]");
     if (!Array.isArray(parsed)) return [];
     const groups: ProjectGroup[] = [];
     const seen = new Set<string>();
@@ -87,22 +80,15 @@ export function saveProjectGroups(groups: ProjectGroup[]): boolean {
   }
 }
 
-export function loadProjectGroupAssignments(
-  groups = loadProjectGroups(),
-): Record<string, string> {
+export function loadProjectGroupAssignments(groups = loadProjectGroups()): Record<string, string> {
   try {
-    const parsed: unknown = JSON.parse(
-      localStorage.getItem(ASSIGNMENTS_KEY) ?? "{}",
-    );
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-      return {};
+    const parsed: unknown = JSON.parse(localStorage.getItem(ASSIGNMENTS_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const groupIds = new Set(groups.map((group) => group.id));
     return Object.fromEntries(
       Object.entries(parsed).filter(
         (entry): entry is [string, string] =>
-          Boolean(entry[0]) &&
-          typeof entry[1] === "string" &&
-          groupIds.has(entry[1]),
+          Boolean(entry[0]) && typeof entry[1] === "string" && groupIds.has(entry[1]),
       ),
     );
   } catch {
@@ -110,9 +96,7 @@ export function loadProjectGroupAssignments(
   }
 }
 
-export function saveProjectGroupAssignments(
-  assignments: Record<string, string>,
-): boolean {
+export function saveProjectGroupAssignments(assignments: Record<string, string>): boolean {
   try {
     localStorage.setItem(ASSIGNMENTS_KEY, JSON.stringify(assignments));
     notifyProjectPathsChanged();
@@ -163,9 +147,7 @@ export function updateProjectGroup(
 ): void {
   const current = loadProjectGroups();
   if (!current.some((group) => group.id === id)) return;
-  saveProjectGroups(
-    current.map((group) => (group.id === id ? update(group) : group)),
-  );
+  saveProjectGroups(current.map((group) => (group.id === id ? update(group) : group)));
 }
 
 /** Reorders groups to match `ids`; groups missing from `ids` keep their place after it. */

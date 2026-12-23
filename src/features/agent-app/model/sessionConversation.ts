@@ -18,10 +18,7 @@ function capped(text: string, maxChars: number) {
 }
 
 /** Show conversation prose only, with a stable cursor for older exchanges. */
-export function sessionConversationPage(
-  session: Session,
-  options: SessionReadOptions = {},
-) {
+export function sessionConversationPage(session: Session, options: SessionReadOptions = {}) {
   const limit = options.limit ?? 3;
   if (!Number.isInteger(limit) || limit < 1 || limit > 3)
     throw new Error("limit must be an integer from 1 to 3");
@@ -31,11 +28,7 @@ export function sessionConversationPage(
 
   const exchanges: Exchange[] = [];
   for (const block of session.blocks) {
-    if (
-      block.role === "user" &&
-      (!block.internal || block.monoSessionCompletion) &&
-      !block.draft
-    ) {
+    if (block.role === "user" && (!block.internal || block.monoSessionCompletion) && !block.draft) {
       exchanges.push({ user: block, assistants: [] });
     } else if (
       block.role === "assistant" &&
@@ -57,9 +50,7 @@ export function sessionConversationPage(
     sessionId: session.id,
     title: session.title,
     busy: !!session.busy,
-    hasDraft: session.blocks.some(
-      (block) => block.role === "user" && block.draft,
-    ),
+    hasDraft: session.blocks.some((block) => block.role === "user" && block.draft),
     turns: selected.map(({ user, assistants }) => ({
       turnId: user.id,
       user: capped(

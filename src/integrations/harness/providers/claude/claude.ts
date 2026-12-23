@@ -209,13 +209,10 @@ const tasksByThread = new Map<
 const CLAUDE_TASKS_KEY = "claude-tasks";
 const cancelledThreads = new Set<string>();
 
-let resolveClaudeBinaryImpl: () => Promise<{ path: string }> =
-  resolveClaudeBinary;
+let resolveClaudeBinaryImpl: () => Promise<{ path: string }> = resolveClaudeBinary;
 
 /** Test seam. */
-export function setClaudeBinaryResolver(
-  fn: () => Promise<{ path: string }>,
-): void {
+export function setClaudeBinaryResolver(fn: () => Promise<{ path: string }>): void {
   resolveClaudeBinaryImpl = fn;
 }
 
@@ -246,9 +243,7 @@ export async function sendClaudeTurn(input: SendTurnInput): Promise<void> {
   await live.turns;
 }
 
-export async function compactClaudeContext(
-  input: CompactContextInput,
-): Promise<void> {
+export async function compactClaudeContext(input: CompactContextInput): Promise<void> {
   const settingsKey = settingsKeyFor(input);
   let live = liveByThread.get(input.sessionId);
   if (!live || live.cwd !== input.cwd || live.settingsKey !== settingsKey) {
@@ -332,8 +327,7 @@ export async function cancelClaudeTurn(sessionId: string): Promise<void> {
   live.muteUpdates = true;
   for (const [, pending] of live.approvals) pending.resolve("deny");
   live.approvals.clear();
-  for (const [, pending] of live.questions)
-    pending.resolve({ kind: "skipped" });
+  for (const [, pending] of live.questions) pending.resolve({ kind: "skipped" });
   live.questions.clear();
   // Stop means the whole run, including what Claude left going in the
   // background. Otherwise it finishes later and wakes Claude up again.
@@ -350,10 +344,7 @@ export async function cancelClaudeTurn(sessionId: string): Promise<void> {
     sessionId,
     buildControlRequest(nextControlId(live), { subtype: "interrupt" }),
   ).catch(() => undefined);
-  finishActiveTurn(live, [
-    { type: "message.completed" },
-    { type: "reasoning.completed" },
-  ]);
+  finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
 }
 
 export async function stopClaudeSession(sessionId: string): Promise<void> {
@@ -364,8 +355,7 @@ export async function stopClaudeSession(sessionId: string): Promise<void> {
     live.muteUpdates = true;
     for (const [, pending] of live.approvals) pending.resolve("deny");
     live.approvals.clear();
-    for (const [, pending] of live.questions)
-      pending.resolve({ kind: "skipped" });
+    for (const [, pending] of live.questions) pending.resolve({ kind: "skipped" });
     live.questions.clear();
     live.activeTurn = false;
     live.turnDone?.();
@@ -404,10 +394,7 @@ export function bindClaudeSession(
  * restart only the transcript survives, and a resumed conversation still
  * refers to its earlier task ids.
  */
-export function restoreClaudeTaskLists(
-  threadId: string,
-  lists: TaskListMeta[],
-): void {
+export function restoreClaudeTaskLists(threadId: string, lists: TaskListMeta[]): void {
   if (!threadId || tasksByThread.has(threadId)) return;
   // Only a list produced by the conversation bound to this thread applies.
   const providerSessionId = resumeByThread.get(threadId)?.sessionId;
@@ -461,8 +448,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   }
   const { path } = await resolveClaudeBinaryImpl();
   const liveRef: { current: Live | null } = { current: null };
-  const claudeSessionId =
-    canResume && resume ? resume.sessionId : crypto.randomUUID();
+  const claudeSessionId = canResume && resume ? resume.sessionId : crypto.randomUUID();
   const retained = tasksByThread.get(input.sessionId);
   const claudeTasks =
     retained?.providerSessionId === claudeSessionId
@@ -472,11 +458,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     providerSessionId: claudeSessionId,
     tasks: claudeTasks,
   });
-  const launch = launchOptions(
-    input,
-    canResume ? resume?.sessionId : undefined,
-    claudeSessionId,
-  );
+  const launch = launchOptions(input, canResume ? resume?.sessionId : undefined, claudeSessionId);
 
   const live: Live = {
     cwd: input.cwd,
@@ -651,18 +633,15 @@ function handleLine(sessionId: string, live: Live, line: string): void {
   const control = parseControlRequest(rec);
   if (control) {
     const turn = live.turnDone;
-    void handleControlRequest(sessionId, live, control).catch(
-      (error: unknown) => {
-        if (live.muteUpdates || live.turnDone !== turn) return;
-        const failure =
-          error instanceof Error ? error : new Error(String(error));
-        if (live.turnFailed) {
-          live.turnFailed(failure);
-        } else {
-          live.onEvent({ type: "session.error", message: failure.message });
-        }
-      },
-    );
+    void handleControlRequest(sessionId, live, control).catch((error: unknown) => {
+      if (live.muteUpdates || live.turnDone !== turn) return;
+      const failure = error instanceof Error ? error : new Error(String(error));
+      if (live.turnFailed) {
+        live.turnFailed(failure);
+      } else {
+        live.onEvent({ type: "session.error", message: failure.message });
+      }
+    });
     return;
   }
 
@@ -690,8 +669,7 @@ function handleLine(sessionId: string, live: Live, line: string): void {
 
   if (
     type === "system" &&
-    (stringField(rec, "subtype") === "init" ||
-      stringField(rec, "subtype") === "initialized")
+    (stringField(rec, "subtype") === "init" || stringField(rec, "subtype") === "initialized")
   ) {
     markInitialized(live);
     if (stringField(rec, "subtype") === "init") noteClaudeTurnStarted(live);
@@ -730,8 +708,11 @@ function handleLine(sessionId: string, live: Live, line: string): void {
     return;
   }
   if (type === "rate_limit_event") {
-    if (typeof window !== "undefined" && !isSubagentMessage(rec) &&
-        (live.providerAccountId ?? "default") === "default") {
+    if (
+      typeof window !== "undefined" &&
+      !isSubagentMessage(rec) &&
+      (live.providerAccountId ?? "default") === "default"
+    ) {
       const windows = claudeUsageWindows(rec);
       if (windows.session || windows.weekly) {
         window.dispatchEvent(new CustomEvent(CLAUDE_USAGE_WINDOWS_EVENT, { detail: windows }));
@@ -1028,10 +1009,7 @@ async function handleControlRequest(
   if (live.cancelled || live.muteUpdates) {
     await writeJson(
       sessionId,
-      buildControlResponse(
-        control.requestId,
-        toClaudePermissionResult("deny", input),
-      ),
+      buildControlResponse(control.requestId, toClaudePermissionResult("deny", input)),
     ).catch(() => undefined);
     return;
   }
@@ -1042,19 +1020,14 @@ async function handleControlRequest(
     const pending = waitQuestion(live, uiId, control.requestId, {
       type: "question.asked",
       requestId: uiId,
-      title:
-        questionPromptTitle(questions) || extractAskUserQuestionTitle(input),
+      title: questionPromptTitle(questions) || extractAskUserQuestionTitle(input),
       questions,
       callId: control.toolUseId,
     });
     showNextQuestion(live);
     const outcome = await pending;
     const decision =
-      outcome === "cancelled"
-        ? "cancelled"
-        : outcome.kind === "answered"
-          ? "answered"
-          : "skipped";
+      outcome === "cancelled" ? "cancelled" : outcome.kind === "answered" ? "answered" : "skipped";
     live.onEvent({ type: "question.resolved", requestId: uiId, decision });
     showNextQuestion(live);
     if (outcome === "cancelled") return;
@@ -1068,10 +1041,7 @@ async function handleControlRequest(
             behavior: "deny",
             message: "User cancelled tool execution.",
           };
-    await writeJson(
-      sessionId,
-      buildControlResponse(control.requestId, response),
-    );
+    await writeJson(sessionId, buildControlResponse(control.requestId, response));
     return;
   }
 
@@ -1096,10 +1066,7 @@ async function handleControlRequest(
     const decision = kind === "read" || kind === "search" ? "allow" : "deny";
     await writeJson(
       sessionId,
-      buildControlResponse(
-        control.requestId,
-        toClaudePermissionResult(decision, input),
-      ),
+      buildControlResponse(control.requestId, toClaudePermissionResult(decision, input)),
     );
     return;
   }
@@ -1107,10 +1074,7 @@ async function handleControlRequest(
   if (live.runtimeMode === "full-access") {
     await writeJson(
       sessionId,
-      buildControlResponse(
-        control.requestId,
-        toClaudePermissionResult("allow", input),
-      ),
+      buildControlResponse(control.requestId, toClaudePermissionResult("allow", input)),
     );
     return;
   }
@@ -1131,10 +1095,7 @@ async function handleControlRequest(
   if (decision === "cancelled") return;
   await writeJson(
     sessionId,
-    buildControlResponse(
-      control.requestId,
-      toClaudePermissionResult(decision, input),
-    ),
+    buildControlResponse(control.requestId, toClaudePermissionResult(decision, input)),
   );
 }
 
@@ -1188,30 +1149,19 @@ function waitQuestion(
 
 function showNextQuestion(live: Live): void {
   if (live.muteUpdates || live.cancelled) return;
-  if (
-    live.visibleQuestionId !== null &&
-    live.questions.has(live.visibleQuestionId)
-  )
-    return;
+  if (live.visibleQuestionId !== null && live.questions.has(live.visibleQuestionId)) return;
   const next = live.questions.entries().next().value;
   live.visibleQuestionId = next?.[0] ?? null;
   if (next) live.onEvent(next[1].event);
 }
 
-function emitTaskListIfNeeded(
-  live: Live,
-  toolName: string,
-  input: Record<string, unknown>,
-): void {
+function emitTaskListIfNeeded(live: Live, toolName: string, input: Record<string, unknown>): void {
   if (!isTodoTool(toolName)) return;
   const items = taskListFromTodos(input);
   if (items) live.onEvent({ type: "tasks.updated", items });
 }
 
-function handleAgentLifecycle(
-  live: Live,
-  rec: Record<string, unknown>,
-): boolean {
+function handleAgentLifecycle(live: Live, rec: Record<string, unknown>): boolean {
   const started = parseTaskStarted(rec);
   if (started) {
     if (started.ambient) return true;
@@ -1227,12 +1177,7 @@ function handleAgentLifecycle(
       description: started.description,
       backgrounded: started.backgrounded,
     });
-    upsertAgentTool(
-      live,
-      started.toolUseId,
-      started.description,
-      "in_progress",
-    );
+    upsertAgentTool(live, started.toolUseId, started.description, "in_progress");
     return true;
   }
 
@@ -1246,13 +1191,7 @@ function handleAgentLifecycle(
       (progress.subagentType
         ? `${progress.subagentType.replace(/[_-]+/g, " ")} subagent`
         : undefined);
-    upsertAgentTool(
-      live,
-      progress.toolUseId ?? task?.toolUseId,
-      title,
-      "in_progress",
-      detail,
-    );
+    upsertAgentTool(live, progress.toolUseId ?? task?.toolUseId, title, "in_progress", detail);
     return true;
   }
 
@@ -1268,12 +1207,7 @@ function handleAgentLifecycle(
       background.description = updated.description;
     }
     if (isTerminalAgentTaskStatus(updated.status)) {
-      settleBackgroundRow(
-        live,
-        updated.taskId,
-        updated.status ?? "completed",
-        updated.error,
-      );
+      settleBackgroundRow(live, updated.taskId, updated.status ?? "completed", updated.error);
       finishBackgroundTask(live, updated.taskId);
       completeAgentTask(
         live,
@@ -1340,9 +1274,7 @@ function handleToolProgress(live: Live, rec: Record<string, unknown>): void {
   if (!progress) return;
   const tool =
     live.toolsById.get(progress.toolUseId) ??
-    (progress.parentToolUseId
-      ? live.toolsById.get(progress.parentToolUseId)
-      : undefined);
+    (progress.parentToolUseId ? live.toolsById.get(progress.parentToolUseId) : undefined);
   if (!tool || !isAgentToolName(tool.name)) return;
   live.onEvent({
     type: "tool.updated",
@@ -1370,10 +1302,7 @@ function handleToolProgress(live: Live, rec: Record<string, unknown>): void {
  * The Agent call a subagent message belongs to, or nothing when the message
  * came from somewhere the parent transcript has no row for.
  */
-function subagentParent(
-  live: Live,
-  rec: Record<string, unknown>,
-): InFlightTool | undefined {
+function subagentParent(live: Live, rec: Record<string, unknown>): InFlightTool | undefined {
   const parentId = stringField(rec, "parent_tool_use_id");
   if (!parentId) return undefined;
   const parent = live.toolsById.get(parentId);
@@ -1484,13 +1413,8 @@ function isBackgroundedAgentTool(live: Live, toolUseId: string): boolean {
 }
 
 /** The latest Agent call with this description that no task has claimed yet. */
-function unclaimedAgentCall(
-  live: Live,
-  description: string,
-): string | undefined {
-  const claimed = new Set(
-    [...live.agentTasks.values()].map((task) => task.toolUseId),
-  );
+function unclaimedAgentCall(live: Live, description: string): string | undefined {
+  const claimed = new Set([...live.agentTasks.values()].map((task) => task.toolUseId));
   let match: string | undefined;
   for (const tool of live.toolsById.values()) {
     if (!isAgentToolName(tool.name) || claimed.has(tool.id)) continue;
@@ -1523,11 +1447,7 @@ function upsertAgentTool(
       kind: "agent",
       status,
     });
-    if (
-      status !== "in_progress" &&
-      status !== "pending" &&
-      status !== "running"
-    ) {
+    if (status !== "in_progress" && status !== "pending" && status !== "running") {
       live.onEvent({
         type: "tool.updated",
         callId: id,
@@ -1550,12 +1470,7 @@ function upsertAgentTool(
   });
 }
 
-function completeAgentTask(
-  live: Live,
-  taskId: string,
-  status: string,
-  detail?: string,
-): void {
+function completeAgentTask(live: Live, taskId: string, status: string, detail?: string): void {
   const task = live.agentTasks.get(taskId);
   live.agentTasks.delete(taskId);
   if (task) {
@@ -1621,11 +1536,8 @@ function noteClaudeTurnStarted(live: Live): void {
 function showBackgroundRows(live: Live): void {
   if (!live.activeTurn || live.cancelled) return;
   for (const [taskId, task] of live.backgroundTasks) {
-    if (live.backgroundRows.has(taskId) || live.agentTasks.has(taskId))
-      continue;
-    const source = task.toolUseId
-      ? live.toolsById.get(task.toolUseId)
-      : undefined;
+    if (live.backgroundRows.has(taskId) || live.agentTasks.has(taskId)) continue;
+    const source = task.toolUseId ? live.toolsById.get(task.toolUseId) : undefined;
     if (source && isAgentToolName(source.name)) continue;
     const callId = `background:${taskId}`;
     live.backgroundRows.set(taskId, callId);
@@ -1636,19 +1548,12 @@ function showBackgroundRows(live: Live): void {
       kind: source ? toolKindFromName(source.name) : "execute",
       status: "in_progress",
       background: true,
-      ...(source
-        ? { preview: previewFromTool(source.name, source.input) }
-        : {}),
+      ...(source ? { preview: previewFromTool(source.name, source.input) } : {}),
     });
   }
 }
 
-function settleBackgroundRow(
-  live: Live,
-  taskId: string,
-  status: string,
-  detail?: string,
-): void {
+function settleBackgroundRow(live: Live, taskId: string, status: string, detail?: string): void {
   const callId = live.backgroundRows.get(taskId);
   if (!callId || live.muteUpdates) return;
   live.onEvent({
@@ -1663,23 +1568,14 @@ function settleBackgroundRow(
  * What Claude was told when a task finished. A command's row takes the
  * summary; a subagent's is kept for the trail until Claude picks back up.
  */
-function noteTaskNotification(
-  live: Live,
-  notice: ClaudeAgentTaskNotification,
-): void {
+function noteTaskNotification(live: Live, notice: ClaudeAgentTaskNotification): void {
   if (!live.activeTurn) return;
   if (live.backgroundRows.has(notice.taskId)) {
-    settleBackgroundRow(
-      live,
-      notice.taskId,
-      notice.status,
-      notice.summary || undefined,
-    );
+    settleBackgroundRow(live, notice.taskId, notice.status, notice.summary || undefined);
     return;
   }
   const tool = notice.toolUseId ? live.toolsById.get(notice.toolUseId) : null;
-  const agent =
-    (tool && isAgentToolName(tool.name)) || live.agentTasks.has(notice.taskId);
+  const agent = (tool && isAgentToolName(tool.name)) || live.agentTasks.has(notice.taskId);
   if (!agent || !live.turnResultSeen) return;
   live.taskNotes.push(notice.summary || "Subagent finished.");
 }
@@ -1711,10 +1607,7 @@ function maybeFinishTurn(live: Live): void {
   if (live.agentTasks.size > 0 || live.backgroundTasks.size > 0) return;
   if (live.awaitingResume) return;
   if (!live.activeTurn && !live.turnDone) return;
-  finishActiveTurn(live, [
-    { type: "message.completed" },
-    { type: "reasoning.completed" },
-  ]);
+  finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
 }
 
 function finishActiveTurn(live: Live, extraEvents: HarnessEvent[] = []): void {
@@ -1764,10 +1657,7 @@ function nextControlId(live: Live): string {
   return `natsu_${live.nextControlId}`;
 }
 
-function writeJson(
-  sessionId: string,
-  payload: Record<string, unknown>,
-): Promise<void> {
+function writeJson(sessionId: string, payload: Record<string, unknown>): Promise<void> {
   return writeChild(sessionId, JSON.stringify(payload));
 }
 
@@ -1814,10 +1704,7 @@ function launchOptions(
   return {
     model: resolveClaudeApiModelId(native, context),
     effort: normalizeClaudeCliEffort(effortRaw, native),
-    permissionMode:
-      input.intent === "plan"
-        ? "plan"
-        : runtimeModeToPermission(input.runtimeMode),
+    permissionMode: input.intent === "plan" ? "plan" : runtimeModeToPermission(input.runtimeMode),
     resume,
     sessionId: resume ? undefined : sessionId,
     settings: Object.keys(settings).length > 0 ? settings : undefined,

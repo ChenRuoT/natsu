@@ -2,10 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { loadRateLimits } from "./rateLimitsCache";
 import { cachedDevinIdentity } from "./rateLimitsFetch";
-import type {
-  ProviderAccount,
-  ProviderAccountProvider,
-} from "./providerAccounts";
+import type { ProviderAccount, ProviderAccountProvider } from "./providerAccounts";
 
 /** Identity the provider CLI cached on disk after sign-in. */
 export type ProviderAccountIdentity = {
@@ -25,10 +22,10 @@ export async function readProviderAccountIdentity(
     return cachedDevinIdentity();
   }
   try {
-    return await invoke<ProviderAccountIdentity | null>(
-      "provider_account_identity",
-      { provider, accountId },
-    );
+    return await invoke<ProviderAccountIdentity | null>("provider_account_identity", {
+      provider,
+      accountId,
+    });
   } catch {
     return null;
   }
@@ -55,11 +52,10 @@ export function useProviderAccountIdentities(
   accounts: ProviderAccount[],
   refreshKey?: unknown,
 ): Record<string, ProviderAccountIdentity | null> {
-  const [identities, setIdentities] = useState<
-    Record<string, ProviderAccountIdentity | null>
-  >({});
+  const [identities, setIdentities] = useState<Record<string, ProviderAccountIdentity | null>>({});
   const key = accounts.map(identityKey).join("|");
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
     let cancelled = false;
     void Promise.all(

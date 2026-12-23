@@ -18,10 +18,7 @@ export function remarkWorkspaceFileLinks({ cwd }: { cwd?: string }) {
         if (href.startsWith("//")) href = `/%2F${href.slice(2)}`;
         const target = file.navigation;
         node.url =
-          href +
-          (target
-            ? `:${target.line}${target.column ? `:${target.column}` : ""}`
-            : "");
+          href + (target ? `:${target.line}${target.column ? `:${target.column}` : ""}` : "");
       }
     }
     for (const child of node.children ?? []) visit(child);

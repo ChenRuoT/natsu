@@ -6,9 +6,7 @@ const mocks = vi.hoisted(() => ({
   killChild: vi.fn(async () => undefined),
   resolveCursorBinary: vi.fn(async () => ({ path: "/fake/cursor-agent" })),
   setHarnessModels: vi.fn(),
-  spawnChild: vi.fn<(...args: unknown[]) => Promise<void>>(
-    async () => undefined,
-  ),
+  spawnChild: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
   unwatchChild: vi.fn(),
 }));
 
@@ -166,9 +164,7 @@ describe("Cursor catalog discovery", () => {
     await refreshCursorCatalog();
 
     expect(mocks.setHarnessModels).not.toHaveBeenCalled();
-    expect(sent.some((request) => request.method === "authenticate")).toBe(
-      false,
-    );
+    expect(sent.some((request) => request.method === "authenticate")).toBe(false);
     expect(mocks.killChild).toHaveBeenCalled();
   });
 });

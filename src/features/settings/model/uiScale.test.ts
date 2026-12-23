@@ -37,9 +37,7 @@ describe("ui scale", () => {
     expect(uiScaleCommand({ key: "Add", code: "NumpadAdd" })).toBe("zoom-in");
     expect(uiScaleCommand({ key: "-", code: "Minus" })).toBe("zoom-out");
     expect(uiScaleCommand({ key: "_", code: "Minus" })).toBe("zoom-out");
-    expect(
-      uiScaleCommand({ key: "Subtract", code: "NumpadSubtract" }),
-    ).toBe("zoom-out");
+    expect(uiScaleCommand({ key: "Subtract", code: "NumpadSubtract" })).toBe("zoom-out");
     expect(uiScaleCommand({ key: "0", code: "Digit0" })).toBe("zoom-reset");
     expect(uiScaleCommand({ key: "0", code: "Numpad0" })).toBe("zoom-reset");
     expect(uiScaleCommand({ key: "p", code: "KeyP" })).toBeNull();

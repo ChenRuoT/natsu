@@ -100,14 +100,11 @@ describe("Mono database pagination and writes", () => {
     const notification = session.queuedMessages![0];
     call.mockResolvedValueOnce(saved(session));
     await upsertSession(session);
-    const payload = (call.mock.calls.at(-1)![1] as { session: Session })
-      .session;
+    const payload = (call.mock.calls.at(-1)![1] as { session: Session }).session;
     expect(payload.queuedMessages?.[0]).toEqual(notification);
     call.mockResolvedValueOnce({ ...payload, createdAt: 1, updatedAt: 2 });
     const restored = (await getSession(session.id))!;
-    expect(
-      restored.queuedMessages?.[0].monoSessionCompletion?.sessionCount,
-    ).toBe(2);
+    expect(restored.queuedMessages?.[0].monoSessionCompletion?.sessionCount).toBe(2);
     expect(restored.queuedMessages?.[0].text).toContain("Finished first");
     expect(restored.queuedMessages?.[0].text).toContain("Finished second");
     restored.blocks.push({
@@ -120,9 +117,7 @@ describe("Mono database pagination and writes", () => {
     });
     call.mockResolvedValueOnce(saved(restored));
     await upsertSession(restored);
-    const delivered = (
-      call.mock.calls.at(-1)![1] as { session: Session }
-    ).session.blocks.at(-1)!;
+    const delivered = (call.mock.calls.at(-1)![1] as { session: Session }).session.blocks.at(-1)!;
     expect(delivered.monoSessionCompletion?.sessionCount).toBe(2);
   });
 
@@ -139,9 +134,7 @@ describe("Mono database pagination and writes", () => {
     session.queueStatus = "active";
     call.mockResolvedValueOnce(saved(session));
     await upsertSession(session);
-    const payload = (
-      call.mock.calls.at(-1)![1] as { session: Record<string, unknown> }
-    ).session;
+    const payload = (call.mock.calls.at(-1)![1] as { session: Record<string, unknown> }).session;
     expect(payload.queuedMessages).toEqual([notification]);
     call.mockResolvedValueOnce({
       ...record(),
@@ -172,9 +165,7 @@ describe("Mono database pagination and writes", () => {
     ];
     call.mockResolvedValueOnce(saved(restored));
     await upsertSession(restored);
-    const delivered = (
-      call.mock.calls.at(-1)![1] as { session: Session }
-    ).session.blocks.at(-1)!;
+    const delivered = (call.mock.calls.at(-1)![1] as { session: Session }).session.blocks.at(-1)!;
     expect(delivered).toMatchObject({
       internal: true,
       appRequestId: notification.id,
@@ -220,9 +211,7 @@ describe("Mono database pagination and writes", () => {
     expect(persistFingerprint(session)).not.toBe(original);
     call.mockResolvedValueOnce(saved(session));
     await upsertSession(session);
-    const payload = (
-      call.mock.calls.at(-1)![1] as { session: Record<string, unknown> }
-    ).session;
+    const payload = (call.mock.calls.at(-1)![1] as { session: Record<string, unknown> }).session;
     expect(payload.queuedMessages).toEqual([
       session.queuedMessages[0],
       {
@@ -231,8 +220,7 @@ describe("Mono database pagination and writes", () => {
       },
     ]);
     expect(
-      (payload.queuedMessages as typeof session.queuedMessages)[1]
-        .attachments[0].previewUrl,
+      (payload.queuedMessages as typeof session.queuedMessages)[1].attachments[0].previewUrl,
     ).toBeUndefined();
     call.mockResolvedValueOnce({
       ...record(),
@@ -249,9 +237,7 @@ describe("Mono database pagination and writes", () => {
     ]);
     expect(restored.queuedMessages?.[0].noteCard).toEqual(noteCard);
     expect(restored.queuedMessages?.[0].blockId).toBe("optimistic-first");
-    expect(restored.queuedMessages?.[1].attachments[0].data).toBe(
-      "image-bytes",
-    );
+    expect(restored.queuedMessages?.[1].attachments[0].data).toBe("image-bytes");
     expect(restored.queuedMessages?.[1].error).toBe("Connection lost");
     restored.queuedMessages = [];
     call.mockResolvedValueOnce(saved(restored));
@@ -339,10 +325,7 @@ describe("Mono database pagination and writes", () => {
 
   it("writes only appended or edited blocks and anchors the partial window", async () => {
     const session = await load();
-    session.blocks = [
-      ...session.blocks,
-      { id: "next", role: "user", text: "Next" },
-    ];
+    session.blocks = [...session.blocks, { id: "next", role: "user", text: "Next" }];
     call.mockResolvedValueOnce(saved(session));
     await upsertSession(session);
     expect(call).toHaveBeenLastCalledWith(
@@ -356,10 +339,7 @@ describe("Mono database pagination and writes", () => {
         }),
       }),
     );
-    session.blocks = [
-      { ...session.blocks[0], text: "Edited" },
-      ...session.blocks.slice(1),
-    ];
+    session.blocks = [{ ...session.blocks[0], text: "Edited" }, ...session.blocks.slice(1)];
     call.mockResolvedValueOnce(saved(session));
     await upsertSession(session);
     expect(call).toHaveBeenLastCalledWith(
@@ -376,24 +356,16 @@ describe("Mono database pagination and writes", () => {
     const session = await load();
     const first = {
       ...session,
-      blocks: [
-        ...session.blocks,
-        { id: "one", role: "user" as const, text: "One" },
-      ],
+      blocks: [...session.blocks, { id: "one", role: "user" as const, text: "One" }],
     };
     const second = {
       ...first,
-      blocks: [
-        ...first.blocks,
-        { id: "two", role: "assistant" as const, text: "Two" },
-      ],
+      blocks: [...first.blocks, { id: "two", role: "assistant" as const, text: "Two" }],
     };
     call.mockResolvedValue(saved(second));
     await Promise.all([upsertSession(first), upsertSession(second)]);
     expect(
-      call.mock.calls
-        .slice(1)
-        .map(([, args]) => (args as { afterBlockId: string }).afterBlockId),
+      call.mock.calls.slice(1).map(([, args]) => (args as { afterBlockId: string }).afterBlockId),
     ).toEqual(["a", "one"]);
     expect(call).toHaveBeenLastCalledWith(
       "mono_session_upsert",
@@ -441,10 +413,7 @@ describe("Mono database pagination and writes", () => {
       "session_upsert",
       expect.objectContaining({
         session: expect.objectContaining({
-          blocks: [
-            expect.objectContaining({ id: "u" }),
-            expect.objectContaining({ id: "a" }),
-          ],
+          blocks: [expect.objectContaining({ id: "u" }), expect.objectContaining({ id: "a" })],
         }),
       }),
     );

@@ -38,7 +38,10 @@ import type {
   SendTurnInput,
   SteerTurnInput,
 } from "../../core/types";
-import { questionPromptTitle, type UserQuestionReply } from "../../../../features/sessions/model/userQuestion";
+import {
+  questionPromptTitle,
+  type UserQuestionReply,
+} from "../../../../features/sessions/model/userQuestion";
 
 type Live = {
   subagents: AcpSubagents;
@@ -119,9 +122,7 @@ export async function sendGrokTurn(input: SendTurnInput): Promise<void> {
   }
 }
 
-export async function compactGrokContext(
-  input: CompactContextInput,
-): Promise<void> {
+export async function compactGrokContext(input: CompactContextInput): Promise<void> {
   let live = liveByThread.get(input.sessionId);
   if (!live || live.cwd !== input.cwd) {
     live = await ensureLive(input);
@@ -181,9 +182,7 @@ export async function cancelGrokTurn(sessionId: string): Promise<void> {
   live.approvals.clear();
   for (const [, resolve] of live.questions) resolve({ kind: "skipped" });
   live.questions.clear();
-  await live.acp
-    .notify("session/cancel", { sessionId: live.acpSessionId })
-    .catch(() => undefined);
+  await live.acp.notify("session/cancel", { sessionId: live.acpSessionId }).catch(() => undefined);
   live.acp.rejectPending(new Error("cancelled"));
 }
 
@@ -208,11 +207,7 @@ export async function forgetGrokSession(sessionId: string): Promise<void> {
   await stopGrokSession(sessionId);
 }
 
-export function bindGrokSession(
-  threadId: string,
-  acpSessionId: string,
-  cwd: string,
-): void {
+export function bindGrokSession(threadId: string, acpSessionId: string, cwd: string): void {
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
   resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
@@ -324,11 +319,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     const methodId = grokAuthMethodId(init);
     if (methodId) {
       await acp
-        .request(
-          "authenticate",
-          { methodId, _meta: { headless: true } },
-          AUTH_TIMEOUT_MS,
-        )
+        .request("authenticate", { methodId, _meta: { headless: true } }, AUTH_TIMEOUT_MS)
         .catch((error: unknown) => {
           console.debug("[natsu] grok authenticate", error);
         });
@@ -383,8 +374,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       }
       acpSessionId = sessionIdFromResult(setup);
     }
-    if (!acpSessionId)
-      throw new Error("Grok Build did not return a session id");
+    if (!acpSessionId) throw new Error("Grok Build did not return a session id");
 
     const live: Live = {
       subagents: new AcpSubagents(),
@@ -392,8 +382,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       acpSessionId,
       cwd: input.cwd,
       modelId: currentModelId(setup) ?? nativeModelId(input.model),
-      contextWindow:
-        contextWindowFromSetup(setup) ?? contextWindowFromSetup(init),
+      contextWindow: contextWindowFromSetup(setup) ?? contextWindowFromSetup(init),
       muteUpdates: didLoad,
       cancelled: false,
       fullAccess: wantFullAccess,
@@ -423,10 +412,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   }
 }
 
-async function applyModelSelection(
-  live: Live,
-  input: HarnessSessionInput,
-): Promise<void> {
+async function applyModelSelection(live: Live, input: HarnessSessionInput): Promise<void> {
   const base = nativeModelId(input.model);
   if (base && base !== live.modelId) {
     await live.acp
@@ -495,17 +481,12 @@ function handleNotification(live: Live, method: string, params: unknown) {
   const updateParams =
     method === "session/update"
       ? params
-      : method === "_x.ai/session_notification" ||
-          method === "x.ai/session_notification"
+      : method === "_x.ai/session_notification" || method === "x.ai/session_notification"
         ? unwrapSessionNotification(params)
         : null;
   if (!updateParams) return;
   for (const event of live.subagents.route(updateParams, eventsFromAcpUpdate(updateParams))) {
-    if (
-      event.type === "context" &&
-      event.window == null &&
-      live.contextWindow
-    ) {
+    if (event.type === "context" && event.window == null && live.contextWindow) {
       live.onEvent({ ...event, window: live.contextWindow });
     } else {
       live.onEvent(event);
@@ -521,20 +502,12 @@ function unwrapSessionNotification(params: unknown): unknown {
   return nested ?? rec;
 }
 
-async function handleRequest(
-  live: Live,
-  id: number,
-  method: string,
-  params: unknown,
-) {
+async function handleRequest(live: Live, id: number, method: string, params: unknown) {
   if (method === "session/request_permission") {
     await handlePermission(live, id, params);
     return;
   }
-  if (
-    method === "_x.ai/ask_user_question" ||
-    method === "x.ai/ask_user_question"
-  ) {
+  if (method === "_x.ai/ask_user_question" || method === "x.ai/ask_user_question") {
     await handleAskQuestion(live, id, params);
     return;
   }
@@ -570,21 +543,14 @@ async function handlePermission(live: Live, id: number, params: unknown) {
 
   if (live.planning) {
     const readOnly = request.kind === "read" || request.kind === "search";
-    const optionId = permissionOptionId(
-      readOnly ? "allow" : "deny",
-      request.optionIds,
-    );
+    const optionId = permissionOptionId(readOnly ? "allow" : "deny", request.optionIds);
     await live.acp.respond(id, {
       outcome: { outcome: "selected", optionId },
     });
     return;
   }
 
-  const auto = pickAutoOption(
-    live.runtimeMode,
-    request.kind,
-    request.optionIds,
-  );
+  const auto = pickAutoOption(live.runtimeMode, request.kind, request.optionIds);
   if (auto) {
     await live.acp.respond(id, {
       outcome: { outcome: "selected", optionId: auto },
@@ -635,7 +601,5 @@ async function handleAskQuestion(live: Live, id: number, params: unknown) {
     decision: reply.kind,
   });
 
-  await live.acp
-    .respond(id, askQuestionResponse(reply, questions))
-    .catch(() => undefined);
+  await live.acp.respond(id, askQuestionResponse(reply, questions)).catch(() => undefined);
 }

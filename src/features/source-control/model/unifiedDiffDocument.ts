@@ -1,9 +1,4 @@
-import {
-  layoutRows,
-  UNIFIED_HUNK_PX,
-  UNIFIED_LINE_PX,
-  type RowLayout,
-} from "./unifiedDiffWindow";
+import { layoutRows, UNIFIED_HUNK_PX, UNIFIED_LINE_PX, type RowLayout } from "./unifiedDiffWindow";
 import type { UnifiedBlock, UnifiedLine } from "./unifiedDiff";
 import { t as tNow, type TFunction } from "../../../shared/i18n/i18n";
 
@@ -83,9 +78,7 @@ export class ReviewDocumentBuilder {
         : file.tooLarge
           ? t("scm.unifiedDiffDocument.tooLarge")
           : (file.emptyMessage ??
-            (file.blocks.length
-              ? undefined
-              : t("scm.unifiedDiffDocument.noTextualDiff")));
+            (file.blocks.length ? undefined : t("scm.unifiedDiffDocument.noTextualDiff")));
       const expanded = open.has(file.id);
       const stageable = Boolean(canStage && file.canStageHunk);
       let body = this.bodies.get(file.id);
@@ -128,8 +121,7 @@ export class ReviewDocumentBuilder {
           height: DIFF_FILE_GAP_PX,
         });
     }
-    for (const id of this.bodies.keys())
-      if (!keep.has(id)) this.bodies.delete(id);
+    for (const id of this.bodies.keys()) if (!keep.has(id)) this.bodies.delete(id);
     return {
       rows,
       hunks,
@@ -163,9 +155,7 @@ function buildBody(
       const prefix = `${file.id}:${index}`;
       if (
         block.kind === "hunk" &&
-        block.lines.some(
-          (line) => line.kind === "add" || line.kind === "del",
-        ) &&
+        block.lines.some((line) => line.kind === "add" || line.kind === "del") &&
         !block.lines.some((line) => line.kind === "hunk")
       ) {
         rows.push({
@@ -187,18 +177,14 @@ function buildBody(
             text: line.text,
           });
         } else {
-          const pos =
-            line.pos ?? (block.kind === "hunk" ? block.pos : undefined);
+          const pos = line.pos ?? (block.kind === "hunk" ? block.pos : undefined);
           rows.push({
             type: "line",
             key: `line:${prefix}:${line.kind}:${line.oldNumber}:${line.newNumber}`,
             fileId: file.id,
             line,
             height: UNIFIED_LINE_PX,
-            stagePos:
-              stageable && (line.kind === "add" || line.kind === "del")
-                ? pos
-                : undefined,
+            stagePos: stageable && (line.kind === "add" || line.kind === "del") ? pos : undefined,
           });
           columns = Math.max(columns, visualColumns(line.text));
           digits = Math.max(
@@ -220,12 +206,8 @@ function buildBody(
 }
 
 function hunkRange(lines: readonly UnifiedLine[]): string {
-  const old = lines.flatMap((line) =>
-    line.oldNumber == null ? [] : [line.oldNumber],
-  );
-  const next = lines.flatMap((line) =>
-    line.newNumber == null ? [] : [line.newNumber],
-  );
+  const old = lines.flatMap((line) => (line.oldNumber == null ? [] : [line.oldNumber]));
+  const next = lines.flatMap((line) => (line.newNumber == null ? [] : [line.newNumber]));
   return `@@ -${old[0] ?? 0},${old.length} +${next[0] ?? 0},${next.length} @@`;
 }
 

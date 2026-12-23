@@ -7,8 +7,7 @@ export const misc = {
   "providers.harnessUpdateNotice.dismissLabel": "Dismiss harness updates",
   "providers.harnessUpdateNotice.refreshedNote":
     "Model picker refreshed with the new version’s models.",
-  "providers.harnessUpdateNotice.latestNote":
-    "New models often need the latest version.",
+  "providers.harnessUpdateNotice.latestNote": "New models often need the latest version.",
   "providers.harnessUpdateNotice.updatedTo": "Updated to {version}",
   "providers.harnessUpdateNotice.updating": "Updating",
   "providers.harnessUpdateNotice.retry": "Retry",
@@ -42,22 +41,23 @@ export const misc = {
   "providers.rateLimits.tooltipReset": "{usage} · {reset}",
   "providers.rateLimits.claudeNotJson": "Claude usage response was not JSON",
   "providers.rateLimits.claudeEmpty": "Claude usage response was empty",
-  "providers.rateLimitsFetch.opencodeUsageUnavailable":
-    "OpenCode Go usage unavailable",
-  "providers.rateLimitsFetch.opencodeNotJson":
-    "OpenCode Go response was not JSON",
-  "providers.rateLimitsFetch.opencodeUnexpected":
-    "OpenCode Go usage response was unexpected",
+  "providers.rateLimitsFetch.opencodeUsageUnavailable": "OpenCode Go usage unavailable",
+  "providers.rateLimitsFetch.opencodeNotJson": "OpenCode Go response was not JSON",
+  "providers.rateLimitsFetch.opencodeUnexpected": "OpenCode Go usage response was unexpected",
   "providers.rateLimitsFetch.opencodeNotConnected": "OpenCode Go not connected",
   "providers.rateLimitsFetch.devinCliNotFound": "Devin CLI not found",
-  "providers.rateLimitsFetch.devinCliVersionUnknown":
-    "Devin CLI version unknown",
+  "providers.rateLimitsFetch.devinCliVersionUnknown": "Devin CLI version unknown",
   "providers.rateLimitsFetch.devinUsageUnavailable": "Devin usage unavailable",
-  "providers.rateLimitsFetch.antigravityCliUnavailable": "Install or update the Antigravity CLI, then refresh.",
-  "providers.rateLimitsFetch.antigravitySignInRequired": "Run agy acp --login in your terminal, then refresh.",
-  "providers.rateLimitsFetch.antigravityTimedOut": "Quota check timed out. Check your sign-in with agy acp --login and try again.",
-  "providers.rateLimitsFetch.antigravityUnavailable": "The CLI did not report quota for this account.",
-  "providers.rateLimitsFetch.antigravityError": "Could not check Antigravity quota. Try refreshing.",
+  "providers.rateLimitsFetch.antigravityCliUnavailable":
+    "Install or update the Antigravity CLI, then refresh.",
+  "providers.rateLimitsFetch.antigravitySignInRequired":
+    "Run agy acp --login in your terminal, then refresh.",
+  "providers.rateLimitsFetch.antigravityTimedOut":
+    "Quota check timed out. Check your sign-in with agy acp --login and try again.",
+  "providers.rateLimitsFetch.antigravityUnavailable":
+    "The CLI did not report quota for this account.",
+  "providers.rateLimitsFetch.antigravityError":
+    "Could not check Antigravity quota. Try refreshing.",
   "providers.rateLimitsFetch.devinNotSignedIn": "Devin not signed in",
   "providers.claudeAuth.oauthToken": "Signed in with Claude token",
   "providers.claudeAuth.apiKey": "Using API key",
@@ -66,20 +66,16 @@ export const misc = {
   "providers.claudeAuth.external": "Signed in through Claude CLI",
   "providers.claudeAuth.unknown": "Claude CLI status unknown",
   "providers.rateLimitsFetch.claudeNotSignedIn": "Claude not signed in",
-  "providers.rateLimitsFetch.claudeUsageUnavailable":
-    "Claude usage unavailable",
+  "providers.rateLimitsFetch.claudeUsageUnavailable": "Claude usage unavailable",
   "providers.rateLimitsFetch.codexCliNotFound": "Codex CLI not found",
   "providers.rateLimitsFetch.codexNoUsageData": "No Codex usage data",
   "providers.rateLimitsFetch.codexNotSignedIn": "Codex not signed in",
-  "providers.rateLimitsFetch.codexUnknownReset":
-    "Codex returned an unknown reset result",
+  "providers.rateLimitsFetch.codexUnknownReset": "Codex returned an unknown reset result",
   "providers.rateLimitsFetch.codexProbeExited": "Codex usage probe exited",
   "providers.rateLimitsFetch.codexProbeTimedOut": "Codex usage probe timed out",
-  "providers.piUsage.unexpected":
-    "Pi usage response was unexpected. Try refreshing.",
+  "providers.piUsage.unexpected": "Pi usage response was unexpected. Try refreshing.",
   "providers.piUsage.fetchFailed": "Could not fetch Pi usage. Try refreshing.",
-  "notifications.muteControl.mutedOfProjects":
-    "{muted} of {total} projects muted",
+  "notifications.muteControl.mutedOfProjects": "{muted} of {total} projects muted",
   "notifications.muteControl.saveFailed":
     "Could not save notification preferences. Please try again.",
   "notifications.muteControl.resume": "Resume notifications",
@@ -100,8 +96,7 @@ export const misc = {
   "notifications.muteActions.presetToday": "{label} ({time})",
   "notifications.muteActions.presetTomorrow": "{label} (Tomorrow, {time})",
   "notifications.muteDatePicker.invalid": "Choose a valid date and time.",
-  "notifications.muteDatePicker.future":
-    "Choose a date and time in the future.",
+  "notifications.muteDatePicker.future": "Choose a date and time in the future.",
   "notifications.muteDatePicker.untilLabel": "Mute all notifications until",
   "notifications.muteDatePicker.cancel": "Cancel",
   "notifications.muteDatePicker.submit": "Mute until then",
@@ -118,42 +113,30 @@ export const misc = {
     "Things may feel slower. Stop work you no longer need.",
   "notifications.resourcePressure.normalHint":
     "The slowdown has cleared. You can close this window.",
-  "notifications.resourcePressure.loadFailed":
-    "Couldn't load running work. Trying again…",
-  "notifications.resourcePressure.stopFailed":
-    "Couldn't stop this work. Please try again.",
+  "notifications.resourcePressure.loadFailed": "Couldn't load running work. Trying again…",
+  "notifications.resourcePressure.stopFailed": "Couldn't stop this work. Please try again.",
   "notifications.resourcePressure.checking": "Checking running work…",
   "notifications.resourcePressure.emptyActive":
     "No running work found in Natsu. Other apps may be using these resources.",
   "notifications.resourcePressure.empty": "No running work found in Natsu.",
-  "notifications.resourcePressure.sessionsRunning.one":
-    "{count} session running",
-  "notifications.resourcePressure.sessionsRunning.other":
-    "{count} sessions running",
+  "notifications.resourcePressure.sessionsRunning.one": "{count} session running",
+  "notifications.resourcePressure.sessionsRunning.other": "{count} sessions running",
   "notifications.resourcePressure.sessionListLabel": "Running sessions",
   "notifications.resourcePressure.stopSessionLabel": "Stop session {title}",
-  "notifications.resourcePressure.stopSessionTitle":
-    "Stop this session and pause queued work",
+  "notifications.resourcePressure.stopSessionTitle": "Stop this session and pause queued work",
   "notifications.resourcePressure.stopping": "Stopping…",
   "notifications.resourcePressure.stop": "Stop",
-  "notifications.resourcePressure.processSummary.one":
-    "{count} process · {memory} memory",
-  "notifications.resourcePressure.processSummary.other":
-    "{count} processes · {memory} memory",
-  "notifications.resourcePressure.processStats":
-    "{cpu}% CPU · {memory} · PID {pid}",
-  "notifications.resourcePressure.stopAgentLabel":
-    "Stop agent for {title} (PID {pid})",
-  "notifications.resourcePressure.stopToolLabel":
-    "Stop build/tool for {title} (PID {pid})",
+  "notifications.resourcePressure.processSummary.one": "{count} process · {memory} memory",
+  "notifications.resourcePressure.processSummary.other": "{count} processes · {memory} memory",
+  "notifications.resourcePressure.processStats": "{cpu}% CPU · {memory} · PID {pid}",
+  "notifications.resourcePressure.stopAgentLabel": "Stop agent for {title} (PID {pid})",
+  "notifications.resourcePressure.stopToolLabel": "Stop build/tool for {title} (PID {pid})",
   "notifications.resourcePressure.interruptAgentTitle": "Interrupt the agent",
-  "notifications.resourcePressure.stopToolTitle":
-    "Stop this tool; keep the agent running",
+  "notifications.resourcePressure.stopToolTitle": "Stop this tool; keep the agent running",
   "notifications.resourcePressure.keepsConversations":
     "Stopping work keeps your conversations saved.",
   "notifications.approvalToast.questionLabel": "Question",
-  "notifications.notifications.questionBody":
-    "{harness} has a question for you",
+  "notifications.notifications.questionBody": "{harness} has a question for you",
   "notifications.notifications.approveBody": "Approve: {what}",
   "notifications.notifications.approvalBody": "{harness} needs your approval",
   "notifications.sessionReminders.errorTitle": "Reminder",
@@ -172,12 +155,10 @@ export const misc = {
   "skills.skillPicker.scopeLabelPersonal": "personal",
   "skills.skillPicker.scopeLabelProject": "project",
   "skills.skillPromptField.instructionsLabel": "Instructions",
-  "skills.skillPromptField.placeholder":
-    "Tell the agent what to do when this automation runs…",
+  "skills.skillPromptField.placeholder": "Tell the agent what to do when this automation runs…",
   "skills.skillDocumentPreview.metadataLabel": "Skill metadata",
   "skills.skills.savePreferencesFailed": "Could not save skill preferences",
-  "skills.skills.invalidName":
-    "Use a lowercase name with letters, numbers, and hyphens.",
+  "skills.skills.invalidName": "Use a lowercase name with letters, numbers, and hyphens.",
   "connections.addRemote.dialogLabel": "Open folder on a machine",
   "connections.addRemote.heading": "Open folder on a machine",
   "connections.addRemote.intro":
@@ -202,25 +183,19 @@ export const misc = {
   "connections.remoteSession.manageMachines": "Manage machines",
   "connections.remoteSession.identityChanged":
     "Host identity changed. Reconnect this machine before continuing.",
-  "connections.remoteSession.differentProject":
-    "This session belongs to a different host project",
+  "connections.remoteSession.differentProject": "This session belongs to a different host project",
   "connections.remoteSession.selectModelFirst":
     "Select that model in the composer before building this remote plan.",
-  "connections.remoteSession.chooseWorktree":
-    "Choose a worktree on this machine",
+  "connections.remoteSession.chooseWorktree": "Choose a worktree on this machine",
   "connections.remoteSession.worktreeFixed":
     "This session’s worktree is fixed. Start a new session to use another.",
-  "connections.remoteSession.waitingHost":
-    "Waiting for the host to confirm your request.",
-  "connections.remoteSession.saveDraftFailed":
-    "Couldn’t save the draft on {name}.",
-  "connections.remoteSession.sendFailed":
-    "Couldn’t send the message on {name}.",
+  "connections.remoteSession.waitingHost": "Waiting for the host to confirm your request.",
+  "connections.remoteSession.saveDraftFailed": "Couldn’t save the draft on {name}.",
+  "connections.remoteSession.sendFailed": "Couldn’t send the message on {name}.",
   "connections.remoteSession.retry": "Retry",
   "connections.remoteSession.tryAgain": "Try again",
   "connections.remoteSession.dismiss": "Dismiss",
-  "connections.remoteSession.loadModelsFailed":
-    "Couldn’t load models from {name}.",
+  "connections.remoteSession.loadModelsFailed": "Couldn’t load models from {name}.",
   "connections.remoteSession.loadingModels": "Loading models…",
   "mobile.accountUsage.window5h": "5h",
   "mobile.accountUsage.weekly": "Weekly",
@@ -247,25 +222,21 @@ export const misc = {
     "Continuation is already in progress. Wait for the session to refresh.",
   "mobile.usageLimit.continueFailed":
     "Desktop could not continue this session. Check it on desktop and try again.",
-  "mobile.watch.unavailable":
-    "This part of the conversation is no longer available",
+  "mobile.watch.unavailable": "This part of the conversation is no longer available",
   "mobile.transcript.waitingApproval": "Waiting for approval",
   "mobile.transcript.waitingAnswers": "Waiting for answers",
   "mobile.transcript.waitingAnswersEllipsis": "Waiting for answers…",
   "mobile.transcript.waitingTask": "Waiting for background task…",
   "mobile.transcript.waitingTasks": "Waiting for {count} background tasks…",
-  "mobile.transcript.approvalOnDesktop":
-    "Waiting for approval: {label}",
+  "mobile.transcript.approvalOnDesktop": "Waiting for approval: {label}",
   "mobile.transcript.handedOff": "Handed off",
   "mobile.transcript.thinking": "Thinking",
-  "mobile.useMobileWorkspace.commandIdReused":
-    "Command ID was already used with different input",
+  "mobile.useMobileWorkspace.commandIdReused": "Command ID was already used with different input",
   "mobile.workspace.desktopMachine": "Desktop",
   "mobile.workspace.monoGone": "Mono is no longer available",
   "mobile.workspace.projectGone": "Project is no longer available",
   "mobile.workspace.worktreeGone": "That worktree is no longer available",
-  "mobile.workspace.commitRemote":
-    "Commit messages can't be generated for remote projects",
+  "mobile.workspace.commitRemote": "Commit messages can't be generated for remote projects",
   "mobile.workspace.unsupportedGit": "Unsupported git action",
   "mobile.workspace.prContent": "Could not prepare pull request content",
   "wiring.settingsView.workspaceThemeDefault": "Default",
@@ -284,11 +255,8 @@ export const misc = {
   "wiring.artifactCard.openLabel": "Open {kind} {title}",
   "wiring.artifactCard.openTitle": "Open {kind}",
   "skills.builtin.mcp": "Find an MCP server for this message.",
-  "skills.builtin.operator":
-    "Give this thread access to Natsu sessions, folders, and notes.",
+  "skills.builtin.operator": "Give this thread access to Natsu sessions, folders, and notes.",
   "skills.builtin.orchestrator": "Plan and coordinate agent work.",
-  "skills.builtin.plan":
-    "Create a reviewable implementation plan before changing files.",
-  "skills.builtin.addToFolder":
-    "Place this session in an existing or new sidebar folder.",
+  "skills.builtin.plan": "Create a reviewable implementation plan before changing files.",
+  "skills.builtin.addToFolder": "Place this session in an existing or new sidebar folder.",
 } as const;

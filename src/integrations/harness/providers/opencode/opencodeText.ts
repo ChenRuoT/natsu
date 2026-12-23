@@ -158,19 +158,11 @@ async function startLive(
   modelSettings?: Record<string, string>,
 ): Promise<LiveText> {
   const { path } = await resolveOpenCodeBinary();
-  const versionOut = await execChild(
-    path,
-    ["--version"],
-    cwd,
-    "opencode",
-  ).catch(() => "");
+  const versionOut = await execChild(path, ["--version"], cwd, "opencode").catch(() => "");
   const version = parseOpenCodeVersion(versionOut);
   const generation = assertSupportedOpenCodeVersion(version);
 
-  const service =
-    generation === "v2"
-      ? await resolveOpenCodeV2Service(path, cwd)
-      : undefined;
+  const service = generation === "v2" ? await resolveOpenCodeV2Service(path, cwd) : undefined;
   serverUrl = service?.url ?? "";
   if (generation === "v1") {
     watchChild(
@@ -201,15 +193,8 @@ async function startLive(
 
   try {
     const url =
-      generation === "v2"
-        ? serverUrl
-        : await waitForUrl(() => serverUrl, SERVER_TIMEOUT_MS);
-    const client = new OpenCodeClient(
-      url,
-      cwd,
-      generation,
-      service?.password,
-    );
+      generation === "v2" ? serverUrl : await waitForUrl(() => serverUrl, SERVER_TIMEOUT_MS);
+    const client = new OpenCodeClient(url, cwd, generation, service?.password);
     const created = await client.createSession({
       permission: [{ permission: "*", pattern: "*", action: "deny" }],
     });
@@ -239,10 +224,7 @@ async function startLive(
   }
 }
 
-function handleTextEvent(
-  session: LiveText,
-  event: Record<string, unknown>,
-): void {
+function handleTextEvent(session: LiveText, event: Record<string, unknown>): void {
   const sessionId = eventSessionId(event);
   if (sessionId && sessionId !== session.sessionId) return;
   const properties = asRecord(event.properties) ?? {};
@@ -253,9 +235,7 @@ function handleTextEvent(
     const agent = stringField(info, "agent");
     if (!id || (role !== "assistant" && role !== "user")) return;
     const resolvedRole =
-      role === "assistant" && agent && KNOWN_HIDDEN_AGENTS.has(agent)
-        ? "hidden"
-        : role;
+      role === "assistant" && agent && KNOWN_HIDDEN_AGENTS.has(agent) ? "hidden" : role;
     session.messageRoleById.set(id, resolvedRole);
     if (resolvedRole === "assistant") {
       for (const part of session.partById.values()) {
@@ -272,8 +252,7 @@ function handleTextEvent(
       if (part.time?.end === undefined) {
         part = {
           ...part,
-          text: mergeOpenCodeAssistantText(pendingDelta, part.text ?? "")
-            .latestText,
+          text: mergeOpenCodeAssistantText(pendingDelta, part.text ?? "").latestText,
         };
       }
       session.pendingTextDeltaByPartId.delete(part.id);
@@ -299,8 +278,7 @@ function handleTextEvent(
   // text deltas. If SSE delivery reorders those publications, the snapshot
   // already contains any delta that arrives after it.
   if (existing.time?.end !== undefined) return;
-  const previous =
-    session.emittedTextByPartId.get(existing.id) ?? existing.text ?? "";
+  const previous = session.emittedTextByPartId.get(existing.id) ?? existing.text ?? "";
   const next = appendOpenCodeAssistantTextDelta(previous, delta);
   const nextPart = {
     ...existing,
@@ -327,9 +305,7 @@ function textPartRole(
   session: LiveText,
   part: OpenCodePart,
 ): "assistant" | "user" | "hidden" | undefined {
-  return part.messageID
-    ? session.messageRoleById.get(part.messageID)
-    : undefined;
+  return part.messageID ? session.messageRoleById.get(part.messageID) : undefined;
 }
 
 function parseTextPart(value: unknown): OpenCodePart | null {
@@ -351,10 +327,7 @@ function parseTextPart(value: unknown): OpenCodePart | null {
   };
 }
 
-function mergeTextPart(
-  previous: OpenCodePart | undefined,
-  next: OpenCodePart,
-): OpenCodePart {
+function mergeTextPart(previous: OpenCodePart | undefined, next: OpenCodePart): OpenCodePart {
   if (!previous) return next;
   if (previous.time?.end !== undefined && next.time?.end === undefined) {
     return previous;

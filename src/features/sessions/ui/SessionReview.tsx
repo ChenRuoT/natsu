@@ -1,21 +1,8 @@
 import { ChevronDown, ChevronRight, FileDiff } from "../../../shared/ui/icons";
 import { useT } from "../../../shared/i18n/i18n";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import {
-  keepSessionChanges,
-  undoSessionChanges,
-  type CheckpointFile,
-} from "../model/checkpoint";
-import {
-  EMPTY_SESSION_REVIEW,
-  sessionReviewCache,
-} from "../model/sessionReviewCache";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { keepSessionChanges, undoSessionChanges, type CheckpointFile } from "../model/checkpoint";
+import { EMPTY_SESSION_REVIEW, sessionReviewCache } from "../model/sessionReviewCache";
 import { invalidateProjectFiles } from "../../files/model/fileIndex";
 import { invalidateWatchedFiles } from "../../files/model/fileWatch";
 import { basename, notifyGitChanged } from "../../../platform/tauri/fs";
@@ -29,10 +16,7 @@ type Props = {
   busy?: boolean;
   undoLocked?: boolean;
   editedPaths?: readonly string[];
-  onOpenDiff: (
-    path?: string,
-    session?: { sessionId: string; cwd: string },
-  ) => void;
+  onOpenDiff: (path?: string, session?: { sessionId: string; cwd: string }) => void;
   onCommit?: (session: { sessionId: string; cwd: string }) => void;
 };
 
@@ -67,10 +51,7 @@ export function SessionReview({
   if (error) {
     return (
       <div className="px-4 pt-1 pb-2 font-sans" data-session-review-shell>
-        <div
-          role="status"
-          className="rounded-xl border border-content/6 bg-content/3 px-3 py-2.5"
-        >
+        <div role="status" className="rounded-xl border border-content/6 bg-content/3 px-3 py-2.5">
           <p className="text-[12px] font-medium text-content/80">
             {t("sessions.sessionReview.couldNotRecord")}
           </p>
@@ -91,9 +72,7 @@ export function SessionReview({
     if (disabled) return;
     setActing(action);
     const op =
-      action === "keep"
-        ? keepSessionChanges(sessionId, cwd)
-        : undoSessionChanges(sessionId, cwd);
+      action === "keep" ? keepSessionChanges(sessionId, cwd) : undoSessionChanges(sessionId, cwd);
     const previous = filesRef.current.map((file) => file.path);
     void op
       .then((status) => {
@@ -129,12 +108,8 @@ export function SessionReview({
               </span>
             </div>
             <div className="flex items-center gap-1.5 font-sans text-[11px] font-semibold tabular-nums -mt-0.5">
-              <span className="text-diff-add-fg">
-                +{formatInteger(totals.additions)}
-              </span>
-              <span className="text-diff-del-fg">
-                -{formatInteger(totals.deletions)}
-              </span>
+              <span className="text-diff-add-fg">+{formatInteger(totals.additions)}</span>
+              <span className="text-diff-del-fg">-{formatInteger(totals.deletions)}</span>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
@@ -189,12 +164,7 @@ export function SessionReview({
         >
           {visibleFiles.map((file) => (
             <li key={file.relative}>
-              <FileRow
-                file={file}
-                sessionId={sessionId}
-                cwd={cwd}
-                onOpenDiff={onOpenDiff}
-              />
+              <FileRow file={file} sessionId={sessionId} cwd={cwd} onOpenDiff={onOpenDiff} />
             </li>
           ))}
         </ul>
@@ -236,8 +206,7 @@ function useSessionReviewFiles(
   busy: boolean,
   editedPaths?: readonly string[],
 ) {
-  const editScope =
-    editedPaths === undefined ? undefined : JSON.stringify(editedPaths);
+  const editScope = editedPaths === undefined ? undefined : JSON.stringify(editedPaths);
   const valid = !!sessionId && !!cwd && cwd !== "~";
   const subscribe = useCallback(
     (listener: () => void) =>
@@ -247,17 +216,10 @@ function useSessionReviewFiles(
     [valid, enabled, busy, sessionId, cwd, editScope],
   );
   const getSnapshot = useCallback(
-    () =>
-      valid && !busy
-        ? sessionReviewCache.getSnapshot(sessionId, cwd)
-        : EMPTY_SESSION_REVIEW,
+    () => (valid && !busy ? sessionReviewCache.getSnapshot(sessionId, cwd) : EMPTY_SESSION_REVIEW),
     [valid, busy, sessionId, cwd],
   );
-  const { files, error } = useSyncExternalStore(
-    subscribe,
-    getSnapshot,
-    getSnapshot,
-  );
+  const { files, error } = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const filesRef = useRef(files);
   filesRef.current = files;
   useEffect(() => {
@@ -267,8 +229,7 @@ function useSessionReviewFiles(
     if (valid) void sessionReviewCache.refresh(sessionId, cwd);
   }, [valid, sessionId, cwd]);
   const setFiles = useCallback(
-    (next: CheckpointFile[]) =>
-      sessionReviewCache.setFiles(sessionId, cwd, next),
+    (next: CheckpointFile[]) => sessionReviewCache.setFiles(sessionId, cwd, next),
     [sessionId, cwd],
   );
 
@@ -294,13 +255,7 @@ export function useSessionChangeTotals(
     editedPaths,
   }: Pick<Props, "enabled" | "busy" | "editedPaths"> = {},
 ): SessionChangeTotals | null {
-  const { files } = useSessionReviewFiles(
-    sessionId,
-    cwd,
-    enabled,
-    busy,
-    editedPaths,
-  );
+  const { files } = useSessionReviewFiles(sessionId, cwd, enabled, busy, editedPaths);
   const settled = useRef<{
     key: string;
     totals: SessionChangeTotals | null;
@@ -341,10 +296,7 @@ function FileRow({
   file: CheckpointFile;
   sessionId: string;
   cwd: string;
-  onOpenDiff: (
-    path?: string,
-    session?: { sessionId: string; cwd: string },
-  ) => void;
+  onOpenDiff: (path?: string, session?: { sessionId: string; cwd: string }) => void;
 }) {
   const name = basename(file.relative);
   return (
@@ -355,9 +307,7 @@ function FileRow({
       className="flex h-8 w-full min-w-0 items-center gap-2 px-3 text-left text-content/65 hover:bg-content/5 hover:text-content"
     >
       <FileTypeIcon name={name} isDir={false} size={15} />
-      <span className="min-w-0 flex-1 truncate font-mono text-[12px]">
-        {file.relative}
-      </span>
+      <span className="min-w-0 flex-1 truncate font-mono text-[12px]">{file.relative}</span>
       <DiffCounts file={file} />
     </button>
   );

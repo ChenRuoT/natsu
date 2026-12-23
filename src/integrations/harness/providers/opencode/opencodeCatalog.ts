@@ -61,9 +61,7 @@ export function refreshOpenCodeCatalog(): Promise<void> {
   return inflight;
 }
 
-export async function discoverOpenCodeModels(
-  workingDirectory?: string,
-): Promise<AgentModel[]> {
+export async function discoverOpenCodeModels(workingDirectory?: string): Promise<AgentModel[]> {
   const { path } = await resolveOpenCodeBinary();
   const cwd = workingDirectory ?? (await homeDir());
   const versionOut = await execChild(path, ["--version"], cwd, "opencode");
@@ -73,12 +71,7 @@ export async function discoverOpenCodeModels(
     return discoverOpenCodeV2Models(path, cwd);
   }
 
-  const modelsOut = await execChild(
-    path,
-    ["models", "--verbose"],
-    cwd,
-    "opencode",
-  );
+  const modelsOut = await execChild(path, ["models", "--verbose"], cwd, "opencode");
   const parsed = parseModelsCliOutput(modelsOut);
   let agents: OpenCodeAgent[] = [];
   try {
@@ -90,10 +83,7 @@ export async function discoverOpenCodeModels(
   return flattenOpenCodeModels(parsed, agents);
 }
 
-async function discoverOpenCodeV2Models(
-  path: string,
-  cwd: string,
-): Promise<AgentModel[]> {
+async function discoverOpenCodeV2Models(path: string, cwd: string): Promise<AgentModel[]> {
   const service = await resolveOpenCodeV2Service(path, cwd);
   // Catalog requests stay on the server's default location: location-scoped
   // requests return an empty model snapshot for some projects on 2.x and a
@@ -106,10 +96,7 @@ async function discoverOpenCodeV2Models(
     // lose models and providers.
     client.listAgents().catch(() => []),
   ]);
-  return flattenOpenCodeModels(
-    parseV2Catalog(rawModels, rawProviders),
-    parseV2Agents(rawAgents),
-  );
+  return flattenOpenCodeModels(parseV2Catalog(rawModels, rawProviders), parseV2Agents(rawAgents));
 }
 
 export function parseV2Catalog(
@@ -124,10 +111,7 @@ export function parseV2Catalog(
     const provider = asRecord(value);
     const id = stringField(provider, "id");
     if (id) {
-      providerNames.set(
-        id,
-        stringField(provider, "name") ?? openCodeProviderName(id),
-      );
+      providerNames.set(id, stringField(provider, "name") ?? openCodeProviderName(id));
     }
   }
   const providers = new Map<string, ParsedProvider>();
@@ -167,8 +151,7 @@ export function parseV2Catalog(
       variants,
       limit: limit
         ? {
-            context:
-              typeof limit.context === "number" ? limit.context : undefined,
+            context: typeof limit.context === "number" ? limit.context : undefined,
             input: typeof limit.input === "number" ? limit.input : undefined,
             output: typeof limit.output === "number" ? limit.output : undefined,
           }
@@ -237,9 +220,7 @@ export function parseModelsCliOutput(stdout: string): {
   };
 
   for (const line of lines) {
-    const slugMatch = line.trimStart().startsWith("{")
-      ? null
-      : SLUG_LINE_RE.exec(line);
+    const slugMatch = line.trimStart().startsWith("{") ? null : SLUG_LINE_RE.exec(line);
     if (slugMatch) {
       flushModel();
       currentSlug = slugMatch[1]!;
@@ -291,8 +272,7 @@ export function flattenOpenCodeModels(
 ): AgentModel[] {
   const connected = new Set(parsed.connected);
   const primaryAgents = agents.filter(
-    (agent) =>
-      !agent.hidden && (agent.mode === "primary" || agent.mode === "all"),
+    (agent) => !agent.hidden && (agent.mode === "primary" || agent.mode === "all"),
   );
   const models: AgentModel[] = [];
   for (const provider of parsed.providers.values()) {

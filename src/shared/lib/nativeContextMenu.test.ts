@@ -47,25 +47,17 @@ afterEach(() => {
 describe("shouldHideNativeContextMenu", () => {
   it("hides the page menu on plain areas", () => {
     const root = mount('<div class="transcript"><p>Hello</p></div>');
-    expect(
-      shouldHideNativeContextMenu(menuEvent(root.querySelector("p")), null),
-    ).toBe(true);
-    expect(
-      shouldHideNativeContextMenu(
-        menuEvent(root.querySelector("p")!.firstChild),
-        null,
-      ),
-    ).toBe(true);
+    expect(shouldHideNativeContextMenu(menuEvent(root.querySelector("p")), null)).toBe(true);
+    expect(shouldHideNativeContextMenu(menuEvent(root.querySelector("p")!.firstChild), null)).toBe(
+      true,
+    );
     expect(shouldHideNativeContextMenu(menuEvent(document), null)).toBe(true);
   });
 
   it("leaves events a custom menu already handled alone", () => {
     const root = mount("<div></div>");
     expect(
-      shouldHideNativeContextMenu(
-        menuEvent(root.firstChild, { defaultPrevented: true }),
-        null,
-      ),
+      shouldHideNativeContextMenu(menuEvent(root.firstChild, { defaultPrevented: true }), null),
     ).toBe(false);
   });
 
@@ -92,10 +84,7 @@ describe("shouldHideNativeContextMenu", () => {
       ".xterm-screen",
     ]) {
       expect(
-        shouldHideNativeContextMenu(
-          menuEvent(root.querySelector(selector)),
-          null,
-        ),
+        shouldHideNativeContextMenu(menuEvent(root.querySelector(selector)), null),
         selector,
       ).toBe(false);
     }
@@ -108,17 +97,9 @@ describe("shouldHideNativeContextMenu", () => {
       <button><svg></svg></button>
       <div contenteditable="false"><span id="locked">text</span></div>
     `);
-    for (const selector of [
-      'input[type="checkbox"]',
-      'input[type="range"]',
-      "svg",
-      "#locked",
-    ]) {
+    for (const selector of ['input[type="checkbox"]', 'input[type="range"]', "svg", "#locked"]) {
       expect(
-        shouldHideNativeContextMenu(
-          menuEvent(root.querySelector(selector)),
-          null,
-        ),
+        shouldHideNativeContextMenu(menuEvent(root.querySelector(selector)), null),
         selector,
       ).toBe(true);
     }
@@ -133,50 +114,31 @@ describe("shouldHideNativeContextMenu", () => {
     `);
     for (const selector of ["a span", "img", "video"]) {
       expect(
-        shouldHideNativeContextMenu(
-          menuEvent(root.querySelector(selector)),
-          null,
-        ),
+        shouldHideNativeContextMenu(menuEvent(root.querySelector(selector)), null),
         selector,
       ).toBe(false);
     }
-    expect(
-      shouldHideNativeContextMenu(
-        menuEvent(root.querySelector("#anchor")),
-        null,
-      ),
-    ).toBe(true);
+    expect(shouldHideNativeContextMenu(menuEvent(root.querySelector("#anchor")), null)).toBe(true);
   });
 
   it("keeps the text menu when the click lands on the selection", () => {
     const root = mount("<p>Hello</p>");
     const p = root.querySelector("p");
     expect(
-      shouldHideNativeContextMenu(
-        menuEvent(p, { clientX: 50, clientY: 10 }),
-        selectionAt(),
-      ),
+      shouldHideNativeContextMenu(menuEvent(p, { clientX: 50, clientY: 10 }), selectionAt()),
     ).toBe(false);
     expect(
-      shouldHideNativeContextMenu(
-        menuEvent(p, { clientX: 150, clientY: 10 }),
-        selectionAt(),
-      ),
+      shouldHideNativeContextMenu(menuEvent(p, { clientX: 150, clientY: 10 }), selectionAt()),
     ).toBe(true);
     expect(
-      shouldHideNativeContextMenu(
-        menuEvent(p, { clientX: 50, clientY: 10 }),
-        selectionAt(true),
-      ),
+      shouldHideNativeContextMenu(menuEvent(p, { clientX: 50, clientY: 10 }), selectionAt(true)),
     ).toBe(true);
   });
 
   it("keeps Inspect Element behind Shift only when allowed", () => {
     const root = mount("<div></div>");
     const event = menuEvent(root.firstChild, { shiftKey: true });
-    expect(
-      shouldHideNativeContextMenu(event, null, { allowInspect: true }),
-    ).toBe(false);
+    expect(shouldHideNativeContextMenu(event, null, { allowInspect: true })).toBe(false);
     expect(shouldHideNativeContextMenu(event, null)).toBe(true);
     expect(
       shouldHideNativeContextMenu(menuEvent(root.firstChild), null, {
@@ -201,18 +163,12 @@ describe("installNativeContextMenuGuard", () => {
     const root = mount("<div><span>plain</span></div><textarea></textarea>");
     const uninstall = installNativeContextMenuGuard(window, false);
     try {
-      expect(contextMenu(root.querySelector("span")!).defaultPrevented).toBe(
-        true,
-      );
-      expect(
-        contextMenu(root.querySelector("textarea")!).defaultPrevented,
-      ).toBe(false);
+      expect(contextMenu(root.querySelector("span")!).defaultPrevented).toBe(true);
+      expect(contextMenu(root.querySelector("textarea")!).defaultPrevented).toBe(false);
     } finally {
       uninstall();
     }
-    expect(contextMenu(root.querySelector("span")!).defaultPrevented).toBe(
-      false,
-    );
+    expect(contextMenu(root.querySelector("span")!).defaultPrevented).toBe(false);
   });
 
   it("runs after React handlers, which still see an uncancelled event", () => {

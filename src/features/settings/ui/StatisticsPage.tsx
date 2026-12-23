@@ -19,13 +19,7 @@ import {
   useMetricFormat,
 } from "./UsageActivityChart";
 import { UsageFrontier } from "./UsageFrontier";
-import {
-  CARD,
-  ProviderMark,
-  Section,
-  Segmented,
-  providerTitle,
-} from "./usageChartParts";
+import { CARD, ProviderMark, Section, Segmented, providerTitle } from "./usageChartParts";
 
 const storageKey = "natsu.statistics.modelRates";
 const rangeLabels = {
@@ -52,11 +46,7 @@ function loadRates(): Rates {
   }
 }
 
-export function StatisticsPage({
-  initialRange = "24h",
-}: {
-  initialRange?: UsageRange;
-}) {
+export function StatisticsPage({ initialRange = "24h" }: { initialRange?: UsageRange }) {
   const [today, setToday] = useState(() => new Date());
   const t = useT();
   const locale = useLocale();
@@ -71,9 +61,7 @@ export function StatisticsPage({
   });
 
   const [range, setRange] = useState<UsageRange>(initialRange);
-  const [chartMode, setChartMode] = useState(() =>
-    defaultChartMode(initialRange),
-  );
+  const [chartMode, setChartMode] = useState(() => defaultChartMode(initialRange));
   const [metric, setMetric] = useState<UsageMetric>("input");
   const [rates, setRates] = useState(loadRates);
   const [ratesOpen, setRatesOpen] = useState(false);
@@ -104,14 +92,9 @@ export function StatisticsPage({
   const start = useMemo(() => rangeStart(today, range), [today, range]);
   const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
-  const providers = useMemo(
-    () => [...new Set(rows?.map((row) => row.provider))].sort(),
-    [rows],
-  );
+  const providers = useMemo(() => [...new Set(rows?.map((row) => row.provider))].sort(), [rows]);
   const providerFilter =
-    selectedProvider && providers.includes(selectedProvider)
-      ? selectedProvider
-      : null;
+    selectedProvider && providers.includes(selectedProvider) ? selectedProvider : null;
   const { total, models, activity, modelActivity, speeds } = useMemo(
     () =>
       summarize(
@@ -124,18 +107,11 @@ export function StatisticsPage({
       ),
     [rows, providerFilter, today, range, rates],
   );
-  const efficiency = useMemo(
-    () => modelEfficiency(models, speeds),
-    [models, speeds],
-  );
-  const entries = [...models].sort(
-    (a, b) => b[1].input + b[1].output - a[1].input - a[1].output,
-  );
-  const emphasis =
-    selectedModel && models.has(selectedModel) ? selectedModel : null;
+  const efficiency = useMemo(() => modelEfficiency(models, speeds), [models, speeds]);
+  const entries = [...models].sort((a, b) => b[1].input + b[1].output - a[1].input - a[1].output);
+  const emphasis = selectedModel && models.has(selectedModel) ? selectedModel : null;
   const modelLabel = (key: string) =>
-    (JSON.parse(key) as [string, string | null])[1] ??
-    t("settings.statistics.unknownModel");
+    (JSON.parse(key) as [string, string | null])[1] ?? t("settings.statistics.unknownModel");
   function updateRate(key: string, field: "input" | "output", value: string) {
     const next = {
       ...rates,
@@ -159,9 +135,7 @@ export function StatisticsPage({
       note: t("settings.statistics.metered", { count: total.turns }),
     },
     cache: {
-      value: total.eligible
-        ? ((100 * total.reads) / total.eligible).toFixed(1) + "%"
-        : "—",
+      value: total.eligible ? ((100 * total.reads) / total.eligible).toFixed(1) + "%" : "—",
       note: t("settings.statistics.cacheScope"),
     },
     cost: {
@@ -230,13 +204,8 @@ export function StatisticsPage({
           {t("settings.statistics.loading")}
         </p>
       ) : (
-        <div
-          className={`transition-opacity duration-150 ${loading ? "opacity-60" : ""}`}
-        >
-          <section
-            aria-label={t("settings.statistics.activity")}
-            className={`mt-4 ${CARD}`}
-          >
+        <div className={`transition-opacity duration-150 ${loading ? "opacity-60" : ""}`}>
+          <section aria-label={t("settings.statistics.activity")} className={`mt-4 ${CARD}`}>
             <div
               role="tablist"
               aria-label={t("settings.statistics.metric")}
@@ -250,9 +219,7 @@ export function StatisticsPage({
                   aria-selected={metric === key}
                   onClick={() => setMetric(key)}
                   className={`group relative min-w-0 border-content/5 px-4 py-3 text-left transition-colors odd:border-r @max-[639px]/settings:[&:nth-child(-n+2)]:border-b @min-[640px]/settings:border-r @min-[640px]/settings:last:border-r-0 ${metricAccent(key)} ${
-                    metric === key
-                      ? "bg-content/[0.04]"
-                      : "hover:bg-content/[0.03]"
+                    metric === key ? "bg-content/[0.04]" : "hover:bg-content/[0.03]"
                   }`}
                 >
                   <i
@@ -268,9 +235,7 @@ export function StatisticsPage({
                   <div className="my-0.5 text-[22px] font-semibold leading-8 text-content">
                     {tiles[key].value}
                   </div>
-                  <div className="truncate text-[11px] text-content/45">
-                    {tiles[key].note}
-                  </div>
+                  <div className="truncate text-[11px] text-content/45">{tiles[key].note}</div>
                 </button>
               ))}
             </div>
@@ -331,21 +296,14 @@ export function StatisticsPage({
                     </thead>
                     <tbody>
                       {entries.map(([key, m]) => {
-                        const [provider, model] = JSON.parse(key) as [
-                          string,
-                          string | null,
-                        ];
-                        const share = tokenTotal
-                          ? (100 * (m.input + m.output)) / tokenTotal
-                          : 0;
+                        const [provider, model] = JSON.parse(key) as [string, string | null];
+                        const share = tokenTotal ? (100 * (m.input + m.output)) / tokenTotal : 0;
                         const pace = efficiency.find((e) => e.key === key);
                         const selected = emphasis === key;
                         return (
                           <tr
                             key={key}
-                            onClick={() =>
-                              setSelectedModel(selected ? null : key)
-                            }
+                            onClick={() => setSelectedModel(selected ? null : key)}
                             className={`cursor-pointer border-t border-content/5 transition-colors ${selected ? "bg-selection" : "hover:bg-content/[0.03]"}`}
                           >
                             <td className="py-2.5 pl-4 pr-2 text-left">
@@ -362,8 +320,7 @@ export function StatisticsPage({
                                 </span>
                                 <span className="min-w-0">
                                   <span className="block truncate text-[13px] font-medium text-content">
-                                    {model ??
-                                      t("settings.statistics.unknownModel")}
+                                    {model ?? t("settings.statistics.unknownModel")}
                                   </span>
                                   <span className="block text-[12px] text-content/45">
                                     {providerTitle(provider)}
@@ -372,16 +329,10 @@ export function StatisticsPage({
                               </button>
                             </td>
                             <td className="px-2">{m.turns}</td>
-                            <td
-                              className="px-2"
-                              title={m.input.toLocaleString(locale)}
-                            >
+                            <td className="px-2" title={m.input.toLocaleString(locale)}>
                               {compact.format(m.input)}
                             </td>
-                            <td
-                              className="px-2"
-                              title={m.output.toLocaleString(locale)}
-                            >
+                            <td className="px-2" title={m.output.toLocaleString(locale)}>
                               {compact.format(m.output)}
                             </td>
                             <td className="w-[22%] min-w-28 px-2">
@@ -432,10 +383,7 @@ export function StatisticsPage({
                       </p>
                       <div className="grid gap-2">
                         {entries.map(([key]) => {
-                          const [provider, model] = JSON.parse(key) as [
-                            string,
-                            string | null,
-                          ];
+                          const [provider, model] = JSON.parse(key) as [string, string | null];
                           return (
                             model && (
                               <div
@@ -468,9 +416,7 @@ export function StatisticsPage({
                                       step="any"
                                       placeholder="—"
                                       value={rates[key]?.[field] ?? ""}
-                                      onChange={(e) =>
-                                        updateRate(key, field, e.target.value)
-                                      }
+                                      onChange={(e) => updateRate(key, field, e.target.value)}
                                       className="w-20 rounded-md border border-content/10 bg-transparent px-2 py-1 text-right text-content tabular-nums outline-none placeholder:text-content/25 focus:border-content/30"
                                     />
                                   </label>

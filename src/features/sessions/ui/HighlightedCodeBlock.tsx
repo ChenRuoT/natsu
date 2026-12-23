@@ -10,10 +10,7 @@ import {
 import type { BundledLanguage } from "shiki";
 import type { HighlightResult } from "@streamdown/code";
 import { CodeBlockContainer, CodeBlockHeader } from "streamdown";
-import {
-  boundedCode,
-  requestCodeHighlight,
-} from "../../files/editor/codeHighlightPlugin";
+import { boundedCode, requestCodeHighlight } from "../../files/editor/codeHighlightPlugin";
 import { TranscriptVisibility } from "./transcriptVisibility";
 
 type Tokens = HighlightResult["tokens"][number];
@@ -44,6 +41,7 @@ const HighlightedLine = memo(function HighlightedLine({
             }
             return (
               <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
                 key={index}
                 {...token.htmlAttrs}
                 className="markdown-code-token"
@@ -68,34 +66,22 @@ const HighlightedBody = memo(function HighlightedBody({
   startLine?: number;
 }) {
   const cachedLines = useMemo(
-    () =>
-      new WeakMap<
-        Tokens,
-        { index: number; numbered: boolean; element: ReactElement }
-      >(),
+    () => new WeakMap<Tokens, { index: number; numbered: boolean; element: ReactElement }>(),
     [],
   );
   const lines = useMemo(() => {
     return result.tokens.map((tokens, index) => {
       const cached = cachedLines.get(tokens);
-      if (cached?.index === index && cached.numbered === lineNumbers)
-        return cached.element;
-      const element = (
-        <HighlightedLine key={index} tokens={tokens} numbered={lineNumbers} />
-      );
+      if (cached?.index === index && cached.numbered === lineNumbers) return cached.element;
+      // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
+      const element = <HighlightedLine key={index} tokens={tokens} numbered={lineNumbers} />;
       cachedLines.set(tokens, { index, numbered: lineNumbers, element });
       return element;
     });
   }, [result, lineNumbers, cachedLines]);
   return (
     <pre>
-      <code
-        style={
-          lineNumbers
-            ? { counterReset: `line ${(startLine ?? 1) - 1}` }
-            : undefined
-        }
-      >
+      <code style={lineNumbers ? { counterReset: `line ${(startLine ?? 1) - 1}` } : undefined}>
         {lines}
       </code>
     </pre>
@@ -122,12 +108,9 @@ export function HighlightedCodeBlock({
     source: string;
     result: HighlightResult;
   }>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(() => {
-    if (
-      !visible ||
-      (highlighted?.language === language && highlighted.source === source)
-    )
-      return;
+    if (!visible || (highlighted?.language === language && highlighted.source === source)) return;
     return requestCodeHighlight(
       {
         code: source,
@@ -138,14 +121,10 @@ export function HighlightedCodeBlock({
         setHighlighted((previous) => {
           // Structured cloning makes fresh arrays. Reuse complete, unchanged
           // lines so streaming does not rebuild thousands of token elements.
-          if (
-            previous?.language === language &&
-            source.startsWith(previous.source)
-          ) {
+          if (previous?.language === language && source.startsWith(previous.source)) {
             const completeLines =
-              previous.source
-                .slice(0, previous.source.lastIndexOf("\n") + 1)
-                .split("\n").length - 1;
+              previous.source.slice(0, previous.source.lastIndexOf("\n") + 1).split("\n").length -
+              1;
             result = {
               ...result,
               tokens: [
@@ -165,8 +144,7 @@ export function HighlightedCodeBlock({
     if (highlighted.source === source) return highlighted.result;
     if (!source.startsWith(highlighted.source)) return undefined;
     const boundary = highlighted.source.lastIndexOf("\n") + 1;
-    const completeLines =
-      highlighted.source.slice(0, boundary).split("\n").length - 1;
+    const completeLines = highlighted.source.slice(0, boundary).split("\n").length - 1;
     return {
       ...highlighted.result,
       tokens: [
@@ -210,26 +188,17 @@ const CodePresentation = memo(function CodePresentation({
       <CodeBlockHeader language={language} />
       <div data-streamdown="code-block-body" data-language={language}>
         {result ? (
-          <HighlightedBody
-            result={result}
-            lineNumbers={lineNumbers}
-            startLine={startLine}
-          />
+          <HighlightedBody result={result} lineNumbers={lineNumbers} startLine={startLine} />
         ) : (
           <pre>
             <code
-              style={
-                lineNumbers
-                  ? { counterReset: `line ${(startLine ?? 1) - 1}` }
-                  : undefined
-              }
+              style={lineNumbers ? { counterReset: `line ${(startLine ?? 1) - 1}` } : undefined}
             >
               {source.split("\n").map((line, index) => (
                 <span
+                  // biome-ignore lint/suspicious/noArrayIndexKey: baseline: pre-existing violation before Biome adoption
                   key={index}
-                  className={
-                    lineNumbers ? "markdown-code-numbered-line" : undefined
-                  }
+                  className={lineNumbers ? "markdown-code-numbered-line" : undefined}
                 >
                   {line || "\n"}
                 </span>

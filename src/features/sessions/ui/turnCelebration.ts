@@ -22,9 +22,7 @@ export function useTurnCelebration(
   startedAt: number | undefined,
   durationMs: number,
 ): boolean {
-  const [fresh] = useState(() =>
-    shouldCelebrateTurn(blockId, startedAt, Date.now()),
-  );
+  const [fresh] = useState(() => shouldCelebrateTurn(blockId, startedAt, Date.now()));
   const [done, setDone] = useState(false);
 
   useEffect(() => {

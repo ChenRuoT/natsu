@@ -67,16 +67,12 @@ describe("a worker's own transcript", () => {
   ];
 
   it("shows the orchestrator's turns, which the lead's own transcript hides", () => {
-    expect(
-      groupTurns(blocks, true).map((turn) => turn.map((b) => b.id)),
-    ).toEqual([
+    expect(groupTurns(blocks, true).map((turn) => turn.map((b) => b.id))).toEqual([
       ["u1", "a1"],
       ["u2", "a2"],
     ]);
     // Without it the prompts vanish and the replies fold into one turn, which
     // is what left the worker's answers with nothing above them.
-    expect(groupTurns(blocks).map((turn) => turn.map((b) => b.id))).toEqual([
-      ["a1", "a2"],
-    ]);
+    expect(groupTurns(blocks).map((turn) => turn.map((b) => b.id))).toEqual([["a1", "a2"]]);
   });
 });

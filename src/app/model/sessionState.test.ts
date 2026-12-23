@@ -2,10 +2,7 @@
 import { act, createElement, StrictMode, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  newSession,
-  type Session,
-} from "../../features/sessions/model/session";
+import { newSession, type Session } from "../../features/sessions/model/session";
 import { applyHarnessEvents } from "../../integrations/harness/core/apply";
 import { HarnessEventQueue } from "./harnessFlush";
 import { updateSessionState } from "./sessionState";
@@ -45,6 +42,7 @@ function mountSessions(strict = false) {
     current: () => Session[];
   };
 
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Workspace() {
     const [sessions, setSessions] = useState([blank, background]);
     const sessionsRef = useRef(sessions);
@@ -70,9 +68,7 @@ function mountSessions(strict = false) {
       },
       rename: (title) => {
         setSessions((current) =>
-          current.map((session) =>
-            session.id === "blank" ? { ...session, title } : session,
-          ),
+          current.map((session) => (session.id === "blank" ? { ...session, title } : session)),
         );
       },
       queue,
@@ -83,9 +79,7 @@ function mountSessions(strict = false) {
 
   act(() =>
     root.render(
-      strict
-        ? createElement(StrictMode, null, createElement(Workspace))
-        : createElement(Workspace),
+      strict ? createElement(StrictMode, null, createElement(Workspace)) : createElement(Workspace),
     ),
   );
   return () => snapshot;
@@ -93,9 +87,7 @@ function mountSessions(strict = false) {
 
 function chooseAccount(sessions: Session[]): Session[] {
   return sessions.map((session) =>
-    session.id === "blank"
-      ? { ...session, providerAccountId: "account-work" }
-      : session,
+    session.id === "blank" ? { ...session, providerAccountId: "account-work" } : session,
   );
 }
 

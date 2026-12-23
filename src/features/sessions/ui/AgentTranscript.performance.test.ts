@@ -16,8 +16,7 @@ vi.mock("../model/transcriptActivity", async (original) => {
   };
 });
 vi.mock("./AgentMarkdown", () => ({
-  AgentMarkdown: ({ text }: { text: string }) =>
-    createElement("div", null, text),
+  AgentMarkdown: ({ text }: { text: string }) => createElement("div", null, text),
 }));
 vi.mock("../hooks/useTranscriptLayout", () => ({
   useTranscriptLayout: () => "full",
@@ -122,9 +121,7 @@ it("regroups only the changing live turn, including after a tab revisit", async 
 
 it("leaves offscreen messages unmeasured until the browser reveals their turn", () => {
   let skipped = true;
-  vi.spyOn(Element.prototype, "checkVisibility").mockImplementation(
-    () => !skipped,
-  );
+  vi.spyOn(Element.prototype, "checkVisibility").mockImplementation(() => !skipped);
   const blocks: Block[] = [{ id: "u", role: "user", text: "A long prompt" }];
   act(() => root.render(createElement(AgentTranscript, { blocks })));
   const text = host.querySelector<HTMLElement>(".user-message-bubble pre")!;
@@ -145,9 +142,7 @@ it("leaves offscreen messages unmeasured until the browser reveals their turn", 
   expect(host.textContent).toContain("Show more");
 
   height.mockClear();
-  act(() =>
-    root.render(createElement(AgentTranscript, { blocks, visible: false })),
-  );
+  act(() => root.render(createElement(AgentTranscript, { blocks, visible: false })));
   expect(observer.target).toBeUndefined();
   act(() => text.closest(".transcript-turn")!.dispatchEvent(event));
   expect(height).not.toHaveBeenCalled();
@@ -156,14 +151,10 @@ it("leaves offscreen messages unmeasured until the browser reveals their turn", 
 it("does not rebuild an unchanged visible transcript when its parent updates", () => {
   const group = vi.spyOn(TranscriptTurnCache.prototype, "group");
   const blocks: Block[] = [{ id: "u", role: "user", text: "Hello" }];
-  act(() =>
-    root.render(createElement(AgentTranscript, { blocks, visible: true })),
-  );
+  act(() => root.render(createElement(AgentTranscript, { blocks, visible: true })));
   group.mockClear();
   for (let i = 0; i < 20; i++) {
-    act(() =>
-      root.render(createElement(AgentTranscript, { blocks, visible: true })),
-    );
+    act(() => root.render(createElement(AgentTranscript, { blocks, visible: true })));
   }
   expect(group).not.toHaveBeenCalled();
 });

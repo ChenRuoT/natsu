@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "../../sessions/model/session";
-import {
-  monoReaction,
-  monoReactionBlocks,
-  monoReplyText,
-} from "./monoReaction";
+import { monoReaction, monoReactionBlocks, monoReplyText } from "./monoReaction";
 
 const user = (id: string, extra: Partial<Block> = {}): Block => ({
   id,
@@ -26,9 +22,7 @@ describe("Mono reactions", () => {
     expect(monoReaction("<reaction>👍👍</reaction>")).toBeUndefined();
     expect(monoReaction("<reaction>ok</reaction>")).toBeUndefined();
     expect(monoReaction("Sure! <reaction>👍</reaction>")).toBeUndefined();
-    expect(monoReplyText("<reaction>🎉</reaction>")).toBe(
-      "Reacted 🎉 to your message",
-    );
+    expect(monoReplyText("<reaction>🎉</reaction>")).toBe("Reacted 🎉 to your message");
     expect(monoReplyText("Done.")).toBe("Done.");
   });
 
@@ -67,16 +61,14 @@ describe("Mono reactions", () => {
 
   it("hides a reply while it may still become a reaction", () => {
     for (const text of ["<", "<react", "<reaction>", "<reaction>👍"])
-      expect(
-        monoReactionBlocks([user("a"), reply("r", text, { streaming: true })]),
-      ).toHaveLength(1);
-    expect(
-      monoReactionBlocks([user("a"), reply("r", "Sure", { streaming: true })]),
-    ).toHaveLength(2);
+      expect(monoReactionBlocks([user("a"), reply("r", text, { streaming: true })])).toHaveLength(
+        1,
+      );
+    expect(monoReactionBlocks([user("a"), reply("r", "Sure", { streaming: true })])).toHaveLength(
+      2,
+    );
     // Once finished, a malformed tag is shown as written.
-    expect(
-      monoReactionBlocks([user("a"), reply("r", "<reaction>👍")]),
-    ).toHaveLength(2);
+    expect(monoReactionBlocks([user("a"), reply("r", "<reaction>👍")])).toHaveLength(2);
   });
 
   it("shows the emoji on its own when there is no message to sit on", () => {

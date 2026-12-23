@@ -53,12 +53,11 @@ export function invalidateWatchedFiles(paths?: string[]) {
     // The direct notification below already reconciles the editor. The poll
     // only needs to establish its new baseline, not notify a second time.
     unobserved.delete(path);
-    listeners.get(path)?.forEach((listener) => listener());
+    listeners.get(path)?.forEach((listener) => {
+      listener();
+    });
   }
-  if (
-    watched.length > 0 &&
-    (typeof document === "undefined" || !document.hidden)
-  ) {
+  if (watched.length > 0 && (typeof document === "undefined" || !document.hidden)) {
     void poll(paths ? watched : "all");
   }
 }
@@ -102,9 +101,7 @@ async function poll(paths: string[] | "all") {
   }
 
   const list =
-    paths === "all"
-      ? [...listeners.keys()]
-      : paths.filter((path) => listeners.has(path));
+    paths === "all" ? [...listeners.keys()] : paths.filter((path) => listeners.has(path));
   if (list.length === 0) return;
 
   inFlight = true;
@@ -120,12 +117,10 @@ async function poll(paths: string[] | "all") {
         // The file may have changed after its initial read but before the
         // watcher established this baseline. Reconcile on the first sample so
         // that race cannot leave an open editor permanently stale.
-        if (
-          !firstObservation &&
-          (previous === undefined || previous === stat.mtimeMs)
-        )
-          continue;
-        listeners.get(stat.path)?.forEach((listener) => listener());
+        if (!firstObservation && (previous === undefined || previous === stat.mtimeMs)) continue;
+        listeners.get(stat.path)?.forEach((listener) => {
+          listener();
+        });
       }
     }
   } catch {

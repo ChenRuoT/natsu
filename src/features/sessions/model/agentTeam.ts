@@ -26,11 +26,9 @@ export type AgentTeam = {
   }[];
 };
 
-export const teamCheckoutCwd = (team: AgentTeam) =>
-  team.workspace?.checkoutCwd ?? team.cwd;
+export const teamCheckoutCwd = (team: AgentTeam) => team.workspace?.checkoutCwd ?? team.cwd;
 
-export const liveTeam = (team: AgentTeam) =>
-  team.status === "active" || team.status === "paused";
+export const liveTeam = (team: AgentTeam) => team.status === "active" || team.status === "paused";
 
 /** Every team in the app: orchestrator runs and swarms. */
 export function useAgentTeams(): readonly AgentTeam[] {

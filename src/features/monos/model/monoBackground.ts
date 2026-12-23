@@ -18,9 +18,7 @@ export function monoBackgroundKey(monoId: string): string {
  * How a Mono's chat shows its image: always the Haze, dimmed the same on an
  * empty chat as in a running one. Only the image is the user's choice.
  */
-export function monoChatBackground(
-  monoId: string,
-): ProjectChatBackgroundSettings | null {
+export function monoChatBackground(monoId: string): ProjectChatBackgroundSettings | null {
   const stored = loadProjectChatBackgroundSettings(monoBackgroundKey(monoId));
   if (!stored) return null;
   return {

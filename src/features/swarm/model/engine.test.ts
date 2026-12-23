@@ -54,7 +54,14 @@ function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "
   const sessions = new Map<string, Session>();
   const session = (id: string) =>
     sessions.get(id) ??
-    ({ id, cwd: "/repo", title: id, harness: "codex", blocks: [], busy: false } as unknown as Session);
+    ({
+      id,
+      cwd: "/repo",
+      title: id,
+      harness: "codex",
+      blocks: [],
+      busy: false,
+    } as unknown as Session);
   sessions.set("lead", session("lead"));
   const turns: { id: string; text: string; done: (outcome: TurnOutcome) => void }[] = [];
   const saved: SwarmRun[] = [];
@@ -65,15 +72,26 @@ function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "
   const host: SwarmHost = {
     session: (id) => session(id),
     sessions: () => [...sessions.values()],
-    choices: () => choices.map((choice) => ({ harness: choice.harness, models: [{ id: choice.model, name: choice.name }] })),
+    choices: () =>
+      choices.map((choice) => ({
+        harness: choice.harness,
+        models: [{ id: choice.model, name: choice.name }],
+      })),
     prepare: vi.fn(async (run, member) => ({
       workspace:
         member.files.length && run.isolation !== "shared"
-          ? { id: `wt-${member.name}`, projectCwd: "/repo", checkoutCwd: `/wt/${member.name}`, kind: "worktree" as const }
+          ? {
+              id: `wt-${member.name}`,
+              projectCwd: "/repo",
+              checkoutCwd: `/wt/${member.name}`,
+              kind: "worktree" as const,
+            }
           : run.workspace,
     })),
     merge: vi.fn(async () => ({ files: ["src/parse.ts"] })),
-    discard: vi.fn(async (_run, entry, onlyIfUnchanged) => !onlyIfUnchanged || !dirty.has(entry.name)),
+    discard: vi.fn(
+      async (_run, entry, onlyIfUnchanged) => !onlyIfUnchanged || !dirty.has(entry.name),
+    ),
     changes: vi.fn(async () => changed),
     submit: vi.fn((id, text, done) => {
       turns.push({ id, text, done });
@@ -106,7 +124,19 @@ function fixture(options: { failSave?: () => boolean; isolation?: "worktree" | "
     turns.splice(turns.indexOf(turn), 1);
     turn.done({ status: "completed", text });
   };
-  return { engine, host, store, turns, saved, run, pending, finish, changed, dirty, session: sessions };
+  return {
+    engine,
+    host,
+    store,
+    turns,
+    saved,
+    run,
+    pending,
+    finish,
+    changed,
+    dirty,
+    session: sessions,
+  };
 }
 
 describe("Swarm engine", () => {
@@ -229,9 +259,9 @@ describe("Swarm engine", () => {
     const first = await swarm.engine.handle("lead", "req-1", "post", post);
     expect(await swarm.engine.handle("lead", "req-1", "post", post)).toEqual(first);
     expect(swarm.run().posts.filter((entry) => entry.text === "Start reviewing")).toHaveLength(1);
-    await expect(swarm.engine.handle("lead", "req-1", "post", { ...post, text: "other" })).rejects.toThrow(
-      /different input/,
-    );
+    await expect(
+      swarm.engine.handle("lead", "req-1", "post", { ...post, text: "other" }),
+    ).rejects.toThrow(/different input/);
     expect(() => swarm.engine.handle("lead", "req-2", "post", { ...post, urgent: true })).toThrow(
       /Unknown post field/,
     );
@@ -258,7 +288,10 @@ describe("Swarm engine", () => {
     // The brief it was already given does not restart it: it waits for the lead.
     expect(swarm.run().members[0].seen).toBe(2);
     expect(swarm.pending(parser.sessionId)).toHaveLength(1);
-    await swarm.engine.handle("lead", "fix", "post", { to: ["parser"], text: "Keep to src/parse.ts" });
+    await swarm.engine.handle("lead", "fix", "post", {
+      to: ["parser"],
+      text: "Keep to src/parse.ts",
+    });
     await flush();
     expect(swarm.pending(parser.sessionId)).toHaveLength(2);
     expect(swarm.pending(parser.sessionId)[1].text).toContain("Keep to src/parse.ts");
@@ -276,8 +309,14 @@ describe("Swarm engine", () => {
     await flush();
     expect(swarm.host.changes).toHaveBeenCalledOnce();
     expect(swarm.run().posts.at(-1)).toMatchObject({ from: "parser", to: ["lead"] });
-    expect(swarm.run().members[0]).toMatchObject({ state: "stopped", stoppedBy: "boundary", turns: 1 });
-    expect(swarm.run().members[0].note).toMatch(/changes package\.json, outside its files \(src\/parse\.ts\)/);
+    expect(swarm.run().members[0]).toMatchObject({
+      state: "stopped",
+      stoppedBy: "boundary",
+      turns: 1,
+    });
+    expect(swarm.run().members[0].note).toMatch(
+      /changes package\.json, outside its files \(src\/parse\.ts\)/,
+    );
     expect(swarm.pending("lead").at(-1)!.text).toContain("parser was stopped at a boundary");
     await expect(swarm.engine.act("plan", "merge", { member: "parser" })).rejects.toThrow(
       /stopped at a boundary/,
@@ -331,7 +370,9 @@ describe("Swarm engine", () => {
     // member worktrees strictly exclusive (even in Plan mode).
     expect(worktreeSwarm.engine.submissionError("outsider-lead")).toBeNull();
     expect(worktreeSwarm.engine.submissionError("outsider-wt")).toContain("active swarm member");
-    expect(worktreeSwarm.engine.submissionError("outsider-wt", false, true)).toContain("active swarm member");
+    expect(worktreeSwarm.engine.submissionError("outsider-wt", false, true)).toContain(
+      "active swarm member",
+    );
     expect(worktreeSwarm.engine.submissionError("lead")).toBeNull();
 
     // Shared-folder mode keeps the lead checkout write-locked, while allowing Plan turns.
@@ -457,7 +498,10 @@ describe("Swarm engine", () => {
 
     // Refused while running.
     await expect(
-      swarm.engine.handle("lead", "sc-busy", "scope", { member: "parser", files: ["src/lexer.ts"] }),
+      swarm.engine.handle("lead", "sc-busy", "scope", {
+        member: "parser",
+        files: ["src/lexer.ts"],
+      }),
     ).rejects.toThrow(/running/);
 
     swarm.finish(parser.sessionId, "Checked code.");
@@ -466,7 +510,10 @@ describe("Swarm engine", () => {
     // Refused while dirty.
     swarm.dirty.add("parser");
     await expect(
-      swarm.engine.handle("lead", "sc-dirty", "scope", { member: "parser", files: ["src/lexer.ts"] }),
+      swarm.engine.handle("lead", "sc-dirty", "scope", {
+        member: "parser",
+        files: ["src/lexer.ts"],
+      }),
     ).rejects.toThrow(/unmerged changes/);
 
     // Allowed once clean: recycles stale worktree and updates files/scopes.
@@ -483,7 +530,10 @@ describe("Swarm engine", () => {
 
     // Overlapping scope with another live member is rejected.
     await expect(
-      swarm.engine.handle("lead", "sc-overlap", "scope", { member: "review", files: ["src/lexer.ts"] }),
+      swarm.engine.handle("lead", "sc-overlap", "scope", {
+        member: "review",
+        files: ["src/lexer.ts"],
+      }),
     ).rejects.toThrow(/already writes/);
 
     // Read-only member can be promoted to writer, and writer can become read-only.

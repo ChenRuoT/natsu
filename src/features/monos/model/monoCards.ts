@@ -54,13 +54,9 @@ function optionalNote(value: unknown) {
 }
 
 function only(input: Record<string, unknown>, allowed: string[]) {
-  const extra = Object.keys(input).filter(
-    (key) => key !== "type" && !allowed.includes(key),
-  );
+  const extra = Object.keys(input).filter((key) => key !== "type" && !allowed.includes(key));
   if (extra.length)
-    throw new Error(
-      `A ${String(input.type)} card does not take ${extra.join(", ")}`,
-    );
+    throw new Error(`A ${String(input.type)} card does not take ${extra.join(", ")}`);
 }
 
 /** A card from the CLI's input, checked field by field. */
@@ -71,8 +67,7 @@ export function parseCard(input: Record<string, unknown>): MonoCard {
       const number = input.number;
       if (!Number.isInteger(number) || (number as number) < 1)
         throw new Error("number must be the PR's number, like 704");
-      const repo =
-        input.repo === undefined ? undefined : text(input.repo, "repo", 140);
+      const repo = input.repo === undefined ? undefined : text(input.repo, "repo", 140);
       if (repo && !/^[\w.-]+\/[\w.-]+$/.test(repo))
         throw new Error('repo must look like "owner/name"');
       return {
@@ -93,11 +88,7 @@ export function parseCard(input: Record<string, unknown>): MonoCard {
     case "choices": {
       only(input, ["options"]);
       const options = input.options;
-      if (
-        !Array.isArray(options) ||
-        options.length < 1 ||
-        options.length > MAX_CHOICES
-      )
+      if (!Array.isArray(options) || options.length < 1 || options.length > MAX_CHOICES)
         throw new Error(`options must be 1 to ${MAX_CHOICES} short replies`);
       return {
         type: "choices",

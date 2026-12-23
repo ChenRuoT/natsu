@@ -1,15 +1,7 @@
 import { ask } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Check,
-  ChevronDown,
-  Loader,
-  Minus,
-  Plus,
-  WandSparkles,
-  X,
-} from "../../../shared/ui/icons";
+import { Check, ChevronDown, Loader, Minus, Plus, WandSparkles, X } from "../../../shared/ui/icons";
 import {
   basename,
   gitCommit,
@@ -27,10 +19,7 @@ import {
   type GitChangedFile,
   type GitDiffIndex,
 } from "../../../platform/tauri/fs";
-import {
-  generateCommitMessage,
-  generatePrContent,
-} from "../../../integrations/harness";
+import { generateCommitMessage, generatePrContent } from "../../../integrations/harness";
 import { MOD } from "../../../platform/tauri/platform";
 import { invalidateWatchedFiles } from "../../files/model/fileWatch";
 import { recordInboxSelfActivity } from "../../inbox/model/inboxSelfActivity";
@@ -194,17 +183,13 @@ export function MonoProjectCommit({
   const hasOpenPr = pr?.state === "open";
   const diverged = (index?.ahead ?? 0) > 0 && (index?.behind ?? 0) > 0;
   const onDefault =
-    !!index?.branch &&
-    !!index.defaultBranch &&
-    index.branch === index.defaultBranch;
+    !!index?.branch && !!index.defaultBranch && index.branch === index.defaultBranch;
   const canCommit = staged.length > 0 && message.trim().length > 0 && !busy;
   const canCommitPush = canCommit && hasRemote && !diverged;
   const canCommitPushPr = canCommitPush && !hasOpenPr && !onDefault;
   const canPublish = hasRemote && !!index && !index.upstream;
   const canSync =
-    hasRemote &&
-    Boolean(index?.upstream) &&
-    ((index?.ahead ?? 0) > 0 || (index?.behind ?? 0) > 0);
+    hasRemote && Boolean(index?.upstream) && ((index?.ahead ?? 0) > 0 || (index?.behind ?? 0) > 0);
   const canCreatePr =
     hasRemote &&
     !!index?.branch &&
@@ -215,11 +200,7 @@ export function MonoProjectCommit({
     (index?.aheadOfDefault ?? 0) > 0 &&
     (index?.behind ?? 0) === 0;
 
-  const runStaging = async (
-    key: string,
-    change: () => Promise<void>,
-    paths?: string[],
-  ) => {
+  const runStaging = async (key: string, change: () => Promise<void>, paths?: string[]) => {
     if (busy) return;
     setBusy(key);
     try {
@@ -244,9 +225,7 @@ export function MonoProjectCommit({
       {
         title: "Natsu",
         kind: "warning",
-        okLabel: untracked
-          ? tNow("mono.commit.delete")
-          : tNow("mono.commit.discard"),
+        okLabel: untracked ? tNow("mono.commit.delete") : tNow("mono.commit.discard"),
       },
     );
     if (!ok) return;
@@ -267,17 +246,11 @@ export function MonoProjectCommit({
     view,
     busy,
     onOpenFile,
-    onAction: (
-      file: GitChangedFile,
-      action: "stage" | "unstage" | "discard",
-    ) => {
+    onAction: (file: GitChangedFile, action: "stage" | "unstage" | "discard") => {
       if (action === "discard") void discard(file);
       else
         void runStaging(file.relative, () =>
-          (action === "stage" ? gitStageFile : gitUnstageFile)(
-            root,
-            file.relative,
-          ),
+          (action === "stage" ? gitStageFile : gitUnstageFile)(root, file.relative),
         );
     },
     onFolderAction: (folder: string, action: "stage" | "unstage") =>
@@ -308,13 +281,7 @@ export function MonoProjectCommit({
   const openCreatedPr = async () => {
     const content = await generatePrContent(root, textHarness);
     if (!content) throw new Error(tNow("mono.commit.prContentFailed"));
-    const url = await gitPrCreate(
-      root,
-      content.title,
-      content.body,
-      content.base,
-      content.head,
-    );
+    const url = await gitPrCreate(root, content.title, content.body, content.base, content.head);
     const number = Number(/\/pull\/(\d+)(?:[/?#]|$)/.exec(url)?.[1]);
     if (Number.isInteger(number) && number > 0) recordPrActivity(number);
     await openUrl(url.trim());
@@ -332,11 +299,7 @@ export function MonoProjectCommit({
     generateAbortRef.current = controller;
     setBusy("generate");
     try {
-      const generated = await generateCommitMessage(
-        root,
-        textHarness,
-        controller.signal,
-      );
+      const generated = await generateCommitMessage(root, textHarness, controller.signal);
       if (!controller.signal.aborted) setMessage(generated);
     } catch (error) {
       if (!controller.signal.aborted) fail(error);
@@ -357,18 +320,13 @@ export function MonoProjectCommit({
   const commit = async (push: boolean, createPr = false) => {
     if (!canCommit) return;
     setMenuOpen(false);
-    if (
-      (push || createPr) &&
-      !(await confirmDefault(createPr ? "pr" : "push"))
-    ) {
+    if ((push || createPr) && !(await confirmDefault(createPr ? "pr" : "push"))) {
       return;
     }
     setBusy(createPr ? "pr" : "commit");
     // Only files committed whole leave the session's review.
     const committed = files.filter((entry) =>
-      staged.some(
-        (file) => file.relative === entry.relative && !file.unstaged,
-      ),
+      staged.some((file) => file.relative === entry.relative && !file.unstaged),
     );
     try {
       await gitCommit(root, message, false);
@@ -446,11 +404,7 @@ export function MonoProjectCommit({
             disabled={!!busy && busy !== "generate"}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={(event) => {
-              if (
-                (event.metaKey || event.ctrlKey) &&
-                event.key === "Enter" &&
-                canCommit
-              ) {
+              if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canCommit) {
                 event.preventDefault();
                 void commit(false);
               }
@@ -460,33 +414,19 @@ export function MonoProjectCommit({
           <button
             type="button"
             aria-label={
-              busy === "generate"
-                ? t("mono.commit.cancelGenerate")
-                : t("mono.commit.generate")
+              busy === "generate" ? t("mono.commit.cancelGenerate") : t("mono.commit.generate")
             }
             title={
-              busy === "generate"
-                ? t("mono.commit.cancelGenerate")
-                : t("mono.commit.generate")
+              busy === "generate" ? t("mono.commit.cancelGenerate") : t("mono.commit.generate")
             }
-            disabled={
-              busy === "generate" ? false : !!busy || staged.length === 0
-            }
-            onClick={() =>
-              busy === "generate" ? cancelGenerate() : void generate()
-            }
+            disabled={busy === "generate" ? false : !!busy || staged.length === 0}
+            onClick={() => (busy === "generate" ? cancelGenerate() : void generate())}
             className="group absolute top-1 right-1 grid size-5 place-items-center rounded-md bg-content/10 text-content hover:bg-content/20 disabled:opacity-40"
           >
             {busy === "generate" ? (
               <>
-                <Loader
-                  className="size-3.5 animate-spin group-hover:hidden"
-                  strokeWidth={1.75}
-                />
-                <X
-                  className="hidden size-3.5 group-hover:block"
-                  strokeWidth={1.75}
-                />
+                <Loader className="size-3.5 animate-spin group-hover:hidden" strokeWidth={1.75} />
+                <X className="hidden size-3.5 group-hover:block" strokeWidth={1.75} />
               </>
             ) : (
               <WandSparkles className="size-3" strokeWidth={1} />
@@ -499,9 +439,7 @@ export function MonoProjectCommit({
             disabled={!canCommit}
             onClick={() => void commit(false)}
             className={`flex h-7 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-l-md text-[12px] font-medium ${
-              canCommit
-                ? "bg-content text-background-base"
-                : "bg-content/40 text-background-base"
+              canCommit ? "bg-content text-background-base" : "bg-content/40 text-background-base"
             }`}
           >
             {busy === "commit" || busy === "pr" ? (
@@ -576,18 +514,12 @@ export function MonoProjectCommit({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-none py-1">
         {changed.length === 0 ? (
           <p role="status" className="px-3 py-2 text-[12px] text-content/45">
-            {status ??
-              (index
-                ? t("mono.commit.noChanges")
-                : t("mono.commit.loadingChanges"))}
+            {status ?? (index ? t("mono.commit.noChanges") : t("mono.commit.loadingChanges"))}
           </p>
         ) : (
           <>
             {status ? (
-              <p
-                role="status"
-                className="px-3 pb-1 text-[11px] text-content/55"
-              >
+              <p role="status" className="px-3 pb-1 text-[11px] text-content/55">
                 {status}
               </p>
             ) : null}
@@ -603,16 +535,11 @@ export function MonoProjectCommit({
                   {
                     title: t("mono.commit.unstageAll"),
                     icon: <Minus className="size-3.5" strokeWidth={1.75} />,
-                    onClick: () =>
-                      void runStaging("unstage", () => gitUnstageAll(root)),
+                    onClick: () => void runStaging("unstage", () => gitUnstageAll(root)),
                   },
                 ]}
               >
-                <ChangeList
-                  {...changeListProps}
-                  files={staged}
-                  kind="staged"
-                />
+                <ChangeList {...changeListProps} files={staged} kind="staged" />
               </FileSection>
             ) : null}
             {unstaged.length > 0 ? (
@@ -627,16 +554,11 @@ export function MonoProjectCommit({
                   {
                     title: t("mono.commit.stageAll"),
                     icon: <Plus className="size-3.5" strokeWidth={1.75} />,
-                    onClick: () =>
-                      void runStaging("stage", () => gitStageAll(root)),
+                    onClick: () => void runStaging("stage", () => gitStageAll(root)),
                   },
                 ]}
               >
-                <ChangeList
-                  {...changeListProps}
-                  files={unstaged}
-                  kind="unstaged"
-                />
+                <ChangeList {...changeListProps} files={unstaged} kind="unstaged" />
               </FileSection>
             ) : null}
           </>

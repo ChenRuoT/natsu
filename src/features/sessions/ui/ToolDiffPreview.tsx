@@ -117,9 +117,7 @@ export function ToolDiffPreview({
             surface.current?.focus();
           } else if (event.key === "Tab" && !event.shiftKey && open) {
             event.preventDefault();
-            surface.current
-              ?.querySelector<HTMLElement>("button, [tabindex='0']")
-              ?.focus();
+            surface.current?.querySelector<HTMLElement>("button, [tabindex='0']")?.focus();
           }
         }}
       >
@@ -152,9 +150,7 @@ export function ToolDiffPreview({
           onBlur={scheduleClose}
           onKeyDown={(event) => {
             if (event.key !== "Tab" || !event.shiftKey) return;
-            const first = surface.current?.querySelector(
-              "button, [tabindex='0']",
-            );
+            const first = surface.current?.querySelector("button, [tabindex='0']");
             if (event.target === first || event.target === surface.current) {
               event.preventDefault();
               trigger.current?.focus();

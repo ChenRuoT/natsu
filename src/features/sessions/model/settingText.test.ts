@@ -4,10 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { translate } from "../../../shared/i18n/i18n";
 import { settingText } from "./models";
-import {
-  WORKSPACE_THEMES,
-  workspaceThemeLabel,
-} from "../../settings/model/workspaceThemes";
+import { WORKSPACE_THEMES, workspaceThemeLabel } from "../../settings/model/workspaceThemes";
 
 const zh = (key: Parameters<typeof translate>[1]) => translate("zh-CN", key);
 const en = (key: Parameters<typeof translate>[1]) => translate("en", key);
@@ -34,9 +31,7 @@ function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return sources(path);
-    return /\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)
-      ? [path]
-      : [];
+    return /\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name) ? [path] : [];
   });
 }
 
@@ -70,9 +65,7 @@ describe("model setting and option labels", () => {
     ];
     const untranslated = new Set<string>();
     for (const file of files) {
-      for (const match of readFileSync(file, "utf8").matchAll(
-        /\blabel: "([A-Z][A-Za-z ]+)"/g,
-      )) {
+      for (const match of readFileSync(file, "utf8").matchAll(/\blabel: "([A-Z][A-Za-z ]+)"/g)) {
         const label = match[1];
         if (KEPT_AS_WRITTEN.has(label)) continue;
         if (settingText(label, zh) === label) untranslated.add(label);

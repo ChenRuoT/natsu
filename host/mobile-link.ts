@@ -21,10 +21,15 @@ export function relayPath(entry: string): string {
 
 /** Why the relay cannot run here, or undefined when it is there. */
 export function relayMissing(relay: string): string | undefined {
-  const found = isAbsolute(relay) || relay.includes("/") || relay.includes("\\")
-    ? existsSync(relay)
-    : (process.env.PATH ?? "").split(delimiter).some((dir) => dir && existsSync(join(dir, relay)));
-  return found ? undefined : `${RELAY} was not found on this host. Update Natsu Host to a release that includes it.`;
+  const found =
+    isAbsolute(relay) || relay.includes("/") || relay.includes("\\")
+      ? existsSync(relay)
+      : (process.env.PATH ?? "")
+          .split(delimiter)
+          .some((dir) => dir && existsSync(join(dir, relay)));
+  return found
+    ? undefined
+    : `${RELAY} was not found on this host. Update Natsu Host to a release that includes it.`;
 }
 
 export async function relayIdentity(relay: string): Promise<LinkIdentity> {
@@ -65,14 +70,22 @@ export function parseAddress(value: string, port = MOBILE_PORT): LinkAddress {
     [host, portText] = input.split(":");
   } else host = input;
   const parsed = portText === undefined ? port : Number(portText);
-  if (!host || !Number.isInteger(parsed) || parsed < 1 || parsed > 65535 || !/^[A-Za-z0-9.\-:_]+$/.test(host))
+  if (
+    !host ||
+    !Number.isInteger(parsed) ||
+    parsed < 1 ||
+    parsed > 65535 ||
+    !/^[A-Za-z0-9.\-:_]+$/.test(host)
+  )
     throw new Error("Invalid address");
   return { host, port: parsed };
 }
 
 /** The relay's listen socket address, in the form Rust's SocketAddr parses. */
 export function listenAddress(address: LinkAddress): string {
-  return address.host.includes(":") ? `[${address.host}]:${address.port}` : `${address.host}:${address.port}`;
+  return address.host.includes(":")
+    ? `[${address.host}]:${address.port}`
+    : `${address.host}:${address.port}`;
 }
 
 export const isWildcard = (host: string) => host === "0.0.0.0" || host === "::";

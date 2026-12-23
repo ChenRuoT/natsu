@@ -21,10 +21,7 @@ afterEach(() => {
 });
 
 function type(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
-    "value",
-  )!.set!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   act(() => {
     setter.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -50,8 +47,7 @@ describe("session folder picker", () => {
         }),
       ),
     );
-    const option =
-      container.querySelector<HTMLButtonElement>('[role="option"]')!;
+    const option = container.querySelector<HTMLButtonElement>('[role="option"]')!;
     expect(option.textContent).toContain("Work");
     expect(option.textContent).toContain("2");
     act(() => option.click());
@@ -73,8 +69,7 @@ describe("session folder picker", () => {
       ),
     );
     type(container.querySelector("input")!, "Launch work");
-    const option =
-      container.querySelector<HTMLButtonElement>('[role="option"]')!;
+    const option = container.querySelector<HTMLButtonElement>('[role="option"]')!;
     expect(option.textContent).toContain("Create “Launch work”");
     act(() => option.click());
     expect(onPick).toHaveBeenCalledWith({

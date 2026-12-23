@@ -19,17 +19,9 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import {
-  leafName,
-  validateFileName,
-  wellFormedFileName,
-  type NameIssue,
-} from "../model/fileName";
+import { leafName, validateFileName, wellFormedFileName, type NameIssue } from "../model/fileName";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import {
-  loadShowExcludedFiles,
-  subscribeShowExcludedFiles,
-} from "../../settings/model/appearance";
+import { loadShowExcludedFiles, subscribeShowExcludedFiles } from "../../settings/model/appearance";
 import {
   createParentOf,
   dirsTouchedByCreate,
@@ -71,12 +63,7 @@ import {
 import { ExplorerMenu, type ExplorerMenuItem } from "./ExplorerMenu";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
-import {
-  t as tNow,
-  useT,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, useT, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 import { richText } from "../../../shared/i18n/rich";
 
 const GIT_STATUS_COLOR: Record<string, string> = {
@@ -122,20 +109,14 @@ type TreeCtxValue = {
   gitStatuses?: GitStatusMap;
   onToggle: (path: string) => void;
   onSelect: (path: string) => void;
-  onFilePointerDown: (
-    path: string,
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => void;
+  onFilePointerDown: (path: string, event: ReactPointerEvent<HTMLButtonElement>) => void;
   consumeFileClick: () => boolean;
   onOpenFile: OpenFileFn;
   onCreateCommit: (id: number, raw: string) => Promise<void>;
   onCreateCancel: (id: number) => void;
   onRenameCommit: (path: string, raw: string) => Promise<void>;
   onRenameCancel: () => void;
-  onItemContextMenu: (
-    entry: { path: string; isDir: boolean },
-    e: ReactMouseEvent,
-  ) => void;
+  onItemContextMenu: (entry: { path: string; isDir: boolean }, e: ReactMouseEvent) => void;
 };
 
 const TreeCtx = createContext<TreeCtxValue | null>(null);
@@ -149,8 +130,7 @@ function useTree(): TreeCtxValue {
 function isDirAt(cwd: string, path: string): boolean {
   if (path === cwd) return true;
   return (
-    peekDir(parentPath(path))?.find((entry) => entry.path === path)?.isDir ??
-    peekDir(path) != null
+    peekDir(parentPath(path))?.find((entry) => entry.path === path)?.isDir ?? peekDir(path) != null
   );
 }
 
@@ -184,8 +164,7 @@ function explorerItems(
 ): ExplorerMenuItem[] {
   const pasteParent = target.isDir ? target.path : parentPath(target.path);
   const pasteBlocked =
-    !!clip?.isDir &&
-    (pasteParent === clip.path || pasteParent.startsWith(`${clip.path}/`));
+    !!clip?.isDir && (pasteParent === clip.path || pasteParent.startsWith(`${clip.path}/`));
   return [
     { kind: "item", id: "new-file", label: t("files.fileTree.menu.newFile") },
     {
@@ -279,9 +258,7 @@ export const FileTree = memo(function FileTree({
   const t = useT();
   const [expanded, setExpanded] = useState(() => loadExpanded(cwd));
   const [selectedPath, setSelectedPath] = useState(() => loadSelected(cwd));
-  const [children, setChildren] = useState<FsEntry[] | null>(() =>
-    peekDir(cwd),
-  );
+  const [children, setChildren] = useState<FsEntry[] | null>(() => peekDir(cwd));
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState<Creating | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -319,10 +296,7 @@ export const FileTree = memo(function FileTree({
     saveSelected(cwd, path);
   };
 
-  const onFilePointerDown = (
-    path: string,
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
+  const onFilePointerDown = (path: string, event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0 || fileDragCleanup.current) return;
     const handle = event.currentTarget;
     const pointerId = event.pointerId;
@@ -349,9 +323,7 @@ export const FileTree = memo(function FileTree({
         Math.max(edge, lastY - grabY),
         Math.max(edge, window.innerHeight - height - edge),
       );
-      preview.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(
-        y,
-      )}px, 0)`;
+      preview.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
     };
 
     const createPreview = () => {
@@ -381,8 +353,7 @@ export const FileTree = memo(function FileTree({
         setGrabbing(false);
       }
       try {
-        if (handle.hasPointerCapture(pointerId))
-          handle.releasePointerCapture(pointerId);
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
       } catch {
         /* already released */
       }
@@ -463,8 +434,7 @@ export const FileTree = memo(function FileTree({
     window.addEventListener("blur", onCancel);
   };
 
-  const consumeFileClick = () =>
-    performance.now() < suppressFileClickUntil.current;
+  const consumeFileClick = () => performance.now() < suppressFileClickUntil.current;
 
   useEffect(() => () => fileDragCleanup.current?.(), []);
 
@@ -502,10 +472,7 @@ export const FileTree = memo(function FileTree({
     );
   };
 
-  const startCreate = (
-    isDir: boolean,
-    atPath: string | null = selectedPath,
-  ) => {
+  const startCreate = (isDir: boolean, atPath: string | null = selectedPath) => {
     const parent = createParentOf(cwd, atPath);
     setRenaming(null);
     expandDirs([cwd, parent]);
@@ -550,10 +517,7 @@ export const FileTree = memo(function FileTree({
     const next = await renamePath(path, fileName);
     const wasDir = isDirAt(cwd, path);
     const parent = parentPath(path);
-    await refreshTouched(
-      [...dirsTouchedByCreate(parent, fileName), parent],
-      wasDir ? [path] : [],
-    );
+    await refreshTouched([...dirsTouchedByCreate(parent, fileName), parent], wasDir ? [path] : []);
     setRenaming(null);
     expandDirs(dirsTouchedByCreate(parent, fileName));
     remapTreePaths(path, next);
@@ -580,11 +544,7 @@ export const FileTree = memo(function FileTree({
       }
       return prev;
     });
-    setClip((cur) =>
-      cur && (cur.path === path || cur.path.startsWith(`${path}/`))
-        ? null
-        : cur,
-    );
+    setClip((cur) => (cur && (cur.path === path || cur.path.startsWith(`${path}/`)) ? null : cur));
     onFileDeleted?.(path);
   };
 
@@ -608,24 +568,16 @@ export const FileTree = memo(function FileTree({
       await copyExternalFiles(await clipboardFilePaths(), destParent);
       return;
     }
-    if (
-      clip.isDir &&
-      (destParent === clip.path || destParent.startsWith(`${clip.path}/`))
-    ) {
+    if (clip.isDir && (destParent === clip.path || destParent.startsWith(`${clip.path}/`))) {
       throw new Error(tNow("files.fileTree.pasteIntoItself"));
     }
     const from = clip.path;
     const mode = clip.mode;
     const isDir = clip.isDir;
     const created =
-      mode === "cut"
-        ? await movePath(from, destParent)
-        : await copyPath(from, destParent);
+      mode === "cut" ? await movePath(from, destParent) : await copyPath(from, destParent);
     if (mode === "cut") {
-      await refreshTouched(
-        dirsTouchedByMove(from, created),
-        isDir ? [from] : [],
-      );
+      await refreshTouched(dirsTouchedByMove(from, created), isDir ? [from] : []);
       remapTreePaths(from, created);
       onFileMoved?.(from, created);
       setClip(null);
@@ -710,17 +662,10 @@ export const FileTree = memo(function FileTree({
     }
   };
 
-  const onItemContextMenu = (
-    entry: { path: string; isDir: boolean },
-    e: ReactMouseEvent,
-  ) => {
+  const onItemContextMenu = (entry: { path: string; isDir: boolean }, e: ReactMouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    openMenu(
-      { path: entry.path, isDir: entry.isDir, isRoot: false },
-      e.clientX,
-      e.clientY,
-    );
+    openMenu({ path: entry.path, isDir: entry.isDir, isRoot: false }, e.clientX, e.clientY);
   };
 
   const onBackgroundMenu = (e: ReactMouseEvent) => {
@@ -731,9 +676,8 @@ export const FileTree = memo(function FileTree({
 
   const visibleRows = () =>
     Array.from(
-      rootRef.current?.querySelectorAll<HTMLElement>(
-        "[data-explorer-root], [role='treeitem']",
-      ) ?? [],
+      rootRef.current?.querySelectorAll<HTMLElement>("[data-explorer-root], [role='treeitem']") ??
+        [],
     );
 
   const focusRow = (row: HTMLElement | undefined) => {
@@ -761,10 +705,7 @@ export const FileTree = memo(function FileTree({
     const pageSize = () => {
       const scroller = rootRef.current?.querySelector(".overflow-y-auto");
       const rowHeight = rows[rows.length - 1]?.offsetHeight || 30;
-      return Math.max(
-        1,
-        Math.floor((scroller?.clientHeight ?? 0) / rowHeight) - 1,
-      );
+      return Math.max(1, Math.floor((scroller?.clientHeight ?? 0) / rowHeight) - 1);
     };
     const step = (delta: number) =>
       focusRow(
@@ -817,8 +758,7 @@ export const FileTree = memo(function FileTree({
         return true;
       case "ArrowLeft":
         if (isDir && open) toggle(path);
-        else if (path !== cwd)
-          focusRow(rows.find((row) => row.title === parentPath(path)));
+        else if (path !== cwd) focusRow(rows.find((row) => row.title === parentPath(path)));
         return true;
       case "Enter":
         activate(false);
@@ -841,9 +781,7 @@ export const FileTree = memo(function FileTree({
     const start = cycling ? index + 1 : Math.max(index, 0);
     const ordered = [...rows.slice(start), ...rows.slice(0, start)];
     const match = ordered.find(
-      (row) =>
-        row.title !== cwd &&
-        basename(row.title).toLowerCase().startsWith(needle),
+      (row) => row.title !== cwd && basename(row.title).toLowerCase().startsWith(needle),
     );
     if (match) focusRow(match);
     return true;
@@ -853,9 +791,7 @@ export const FileTree = memo(function FileTree({
     if ((e.target as HTMLElement).closest("input")) return;
     if (
       (e.target as HTMLElement).closest("button") &&
-      !(e.target as HTMLElement).closest(
-        "[role='treeitem'], [data-explorer-root]",
-      )
+      !(e.target as HTMLElement).closest("[role='treeitem'], [data-explorer-root]")
     ) {
       return;
     }
@@ -1023,6 +959,7 @@ export const FileTree = memo(function FileTree({
         onItemContextMenu,
       }}
     >
+      {/** biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption */}
       <div
         ref={rootRef}
         tabIndex={-1}
@@ -1039,16 +976,10 @@ export const FileTree = memo(function FileTree({
             e.stopPropagation();
           }}
         >
-          <HeaderIcon
-            label={t("files.fileTree.newFile")}
-            onClick={() => startCreate(false)}
-          >
+          <HeaderIcon label={t("files.fileTree.newFile")} onClick={() => startCreate(false)}>
             <FilePlus className="size-3.5" strokeWidth={1.75} />
           </HeaderIcon>
-          <HeaderIcon
-            label={t("files.fileTree.newFolder")}
-            onClick={() => startCreate(true)}
-          >
+          <HeaderIcon label={t("files.fileTree.newFolder")} onClick={() => startCreate(true)}>
             <FolderPlus className="size-3.5" strokeWidth={1.75} />
           </HeaderIcon>
           <HeaderIcon
@@ -1087,11 +1018,7 @@ export const FileTree = memo(function FileTree({
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              openMenu(
-                { path: cwd, isDir: true, isRoot: true },
-                e.clientX,
-                e.clientY,
-              );
+              openMenu({ path: cwd, isDir: true, isRoot: true }, e.clientX, e.clientY);
             }}
             className={`flex min-w-0 flex-1 items-center gap-1 h-full pl-2 text-left outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-accent/40 ${
               dragOverPath === cwd ? "bg-selection" : ""
@@ -1109,20 +1036,12 @@ export const FileTree = memo(function FileTree({
             </span>
           </button>
         </div>
-        <div
-          ref={lockOverscroll}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-none"
-        >
+        <div ref={lockOverscroll} className="min-h-0 flex-1 overflow-y-auto overscroll-none">
           {opError ? (
-            <p className="px-3 py-1 text-[12px] leading-4 text-red-400">
-              {opError}
-            </p>
+            <p className="px-3 py-1 text-[12px] leading-4 text-red-400">{opError}</p>
           ) : null}
           {rootOpen ? (
-            <div
-              role="tree"
-              aria-label={t("files.fileTree.treeLabel", { name })}
-            >
+            <div role="tree" aria-label={t("files.fileTree.treeLabel", { name })}>
               <TreeChildren
                 parent={cwd}
                 depth={0}
@@ -1208,9 +1127,7 @@ function TreeChildren({
         onCancel={() => ctx.onCreateCancel(creating.id)}
       />
     ) : null;
-  const visible = ctx.showExcludedFiles
-    ? entries
-    : entries?.filter((e) => !e.ignored);
+  const visible = ctx.showExcludedFiles ? entries : entries?.filter((e) => !e.ignored);
   const folders = visible?.filter((e) => e.isDir) ?? [];
   const files = visible?.filter((e) => !e.isDir) ?? [];
   const pad = { paddingLeft: 28 + depth * 12 };
@@ -1337,9 +1254,7 @@ function TreeNode({ entry, depth }: { entry: FsEntry; depth: number }) {
           onContextMenu={(e) => onItemContextMenu(entry, e)}
           style={{ paddingLeft: 8 + depth * 12 }}
           className={`flex h-7.5 w-full cursor-default items-center gap-1 pr-2 text-left text-[14px] outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-accent/40 leading-none data-[explorer-dragging]:opacity-50 ${
-            selected
-              ? "bg-selection text-content"
-              : "text-content hover:bg-content/5"
+            selected ? "bg-selection text-content" : "text-content hover:bg-content/5"
           } ${cutPath === entry.path ? "opacity-50" : ""} ${
             dragOverPath === entry.path ? "bg-selection" : ""
           }`}
@@ -1452,9 +1367,7 @@ export function NameRow({
         className="flex h-7.5 w-full items-center gap-1 bg-content/10 pr-2"
       >
         <span className="grid size-4 shrink-0 place-items-center text-content/50">
-          {isDir ? (
-            <ChevronRight className="size-3.5" strokeWidth={1.75} />
-          ) : null}
+          {isDir ? <ChevronRight className="size-3.5" strokeWidth={1.75} /> : null}
         </span>
         <span className="shrink-0">
           <FileTypeIcon name={leaf} isDir={isDir} />
@@ -1488,9 +1401,7 @@ export function NameRow({
           className="h-5 min-w-0 flex-1 rounded-sm bg-content/10 px-1 text-[14px] leading-none text-content outline-none ring-1 ring-accent"
         />
       </div>
-      {showIssue ? (
-        <NameIssueView depth={depth} issue={issue} fallback={submitError} />
-      ) : null}
+      {showIssue ? <NameIssueView depth={depth} issue={issue} fallback={submitError} /> : null}
     </div>
   );
 }
@@ -1517,16 +1428,14 @@ function NameIssueView({
         body = t("files.fileTree.nameIssue.slash");
         break;
       case "exists":
-        body = richText(
-          t("files.fileTree.nameIssue.exists", { name: issue.name }),
-          { strong: (chunk) => <span className="font-semibold">{chunk}</span> },
-        );
+        body = richText(t("files.fileTree.nameIssue.exists", { name: issue.name }), {
+          strong: (chunk) => <span className="font-semibold">{chunk}</span>,
+        });
         break;
       case "invalid":
-        body = richText(
-          t("files.fileTree.nameIssue.invalid", { name: issue.name }),
-          { strong: (chunk) => <span className="font-semibold">{chunk}</span> },
-        );
+        body = richText(t("files.fileTree.nameIssue.invalid", { name: issue.name }), {
+          strong: (chunk) => <span className="font-semibold">{chunk}</span>,
+        });
         break;
       case "whitespace":
         body = t("files.fileTree.nameIssue.whitespace");
@@ -1537,9 +1446,7 @@ function NameIssueView({
   const error = Boolean(fallback) || !issue || issue.severity === "error";
   return (
     <p
-      className={`pr-2 pb-1 text-[12px] leading-4 ${
-        error ? "text-red-400" : "text-amber-400"
-      }`}
+      className={`pr-2 pb-1 text-[12px] leading-4 ${error ? "text-red-400" : "text-amber-400"}`}
       style={{ paddingLeft: 28 + depth * 12 }}
     >
       {body}

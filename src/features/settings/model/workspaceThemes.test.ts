@@ -5,11 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string) => path,
   invoke: vi.fn().mockResolvedValue(undefined),
 }));
-import {
-  applyWorkspaceTheme,
-  loadWorkspaceTheme,
-  saveWorkspaceTheme,
-} from "./appearance";
+import { applyWorkspaceTheme, loadWorkspaceTheme, saveWorkspaceTheme } from "./appearance";
 import {
   WORKSPACE_THEMES,
   WORKSPACE_THEME_DEFAULT,
@@ -31,10 +27,7 @@ describe("workspace themes", () => {
     for (const theme of WORKSPACE_THEMES) {
       for (const palette of [theme.dark, theme.light]) {
         const { syntax, ...shell } = palette;
-        for (const color of [
-          ...Object.values(shell),
-          ...Object.values(syntax),
-        ]) {
+        for (const color of [...Object.values(shell), ...Object.values(syntax)]) {
           expect(color).toMatch(/^#[0-9a-f]{6}$/);
         }
       }
@@ -57,12 +50,8 @@ describe("workspace themes", () => {
     applyWorkspaceTheme("ember");
     expect(root.classList.contains("has-workspace-theme")).toBe(true);
     expect(root.style.getPropertyValue("--wt-dark-surface")).toBe("#120e0c");
-    expect(root.style.getPropertyValue("--wt-light-panel-solid")).toBe(
-      "#ffffff",
-    );
-    expect(root.style.getPropertyValue("--wt-dark-syntax-keyword")).toBe(
-      "#fe8019",
-    );
+    expect(root.style.getPropertyValue("--wt-light-panel-solid")).toBe("#ffffff");
+    expect(root.style.getPropertyValue("--wt-dark-syntax-keyword")).toBe("#fe8019");
 
     applyWorkspaceTheme(WORKSPACE_THEME_DEFAULT);
     expect(root.classList.contains("has-workspace-theme")).toBe(false);

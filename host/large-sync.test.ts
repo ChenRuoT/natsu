@@ -14,8 +14,7 @@ import { loadRemoteSession } from "../src/features/connections/model/connections
 // 16 MiB. This routes the real renderer sync code through the real host server
 // with the same cap and the same strict JSON rules.
 const DESKTOP_LIMIT = 16 * 1024 * 1024;
-const LONE_SURROGATE =
-  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const desktop = vi.hoisted(() => ({
   url: "",
   token: "",
@@ -24,10 +23,7 @@ const desktop = vi.hoisted(() => ({
   largest: 0,
 }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: async (
-    _command: string,
-    input: { method: string; params: unknown },
-  ) => {
+  invoke: async (_command: string, input: { method: string; params: unknown }) => {
     desktop.methods.push(input.method);
     const response = await fetch(desktop.url, {
       method: "POST",
@@ -46,8 +42,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     const value = JSON.parse(text) as { result?: unknown; error?: string };
     if (value.error) throw `Host rejected request: ${value.error}`;
     const data = (value.result as { data?: unknown })?.data;
-    if (typeof data === "string" && LONE_SURROGATE.test(data))
-      throw "Invalid host response";
+    if (typeof data === "string" && LONE_SURROGATE.test(data)) throw "Invalid host response";
     return value.result;
   },
 }));
@@ -122,9 +117,7 @@ const visible = (value: HostSession) => {
 // Quotes, backslashes, newlines and control characters expand when a piece is
 // embedded as a JSON string; emoji must never be split between pieces.
 const text = (size: number, seed: string) =>
-  `${seed} "quoted" \\path\\ \u0001 naïve 🚀\n`
-    .repeat(Math.ceil(size / 40))
-    .slice(0, size);
+  `${seed} "quoted" \\path\\ \u0001 naïve 🚀\n`.repeat(Math.ceil(size / 40)).slice(0, size);
 
 it(
   "reopens and updates a session whose transcript exceeds 16 MiB",
@@ -157,15 +150,11 @@ it(
       ),
     );
     const full = s.store.session(s.sessionId);
-    expect(Buffer.byteLength(JSON.stringify(visible(full)))).toBeGreaterThan(
-      DESKTOP_LIMIT * 2,
-    );
+    expect(Buffer.byteLength(JSON.stringify(visible(full)))).toBeGreaterThan(DESKTOP_LIMIT * 2);
 
     const reopened = await loadRemoteSession("machine", s.sessionId);
     expect(reopened).toEqual(visible(full));
-    expect(
-      desktop.methods.filter((m) => m === "sessions.syncChunk").length,
-    ).toBeGreaterThan(4);
+    expect(desktop.methods.filter((m) => m === "sessions.syncChunk").length).toBeGreaterThan(4);
     expect(desktop.largest).toBeLessThanOrEqual(DESKTOP_LIMIT);
 
     // A follow-up turn streams into the large session; only new blocks move.
@@ -180,9 +169,7 @@ it(
     await vi.waitFor(() => expect(s.turn()).toBeTruthy());
     s.turn().onEvent({ type: "message.delta", text: "Summary" });
     s.finish();
-    await vi.waitFor(() =>
-      expect(s.store.session(s.sessionId).status).toBe("idle"),
-    );
+    await vi.waitFor(() => expect(s.store.session(s.sessionId).status).toBe("idle"));
     const updated = await loadRemoteSession("machine", s.sessionId, reopened);
     expect(updated).toEqual(visible(s.store.session(s.sessionId)));
     expect(updated.session.blocks.at(-1)?.text).toBe("Summary");
@@ -205,9 +192,7 @@ it(
           revision: current.revision + 1,
           session: {
             ...current.session,
-            blocks: [
-              { id: "huge", role: "tool", text: text(17_000_000, "out") },
-            ],
+            blocks: [{ id: "huge", role: "tool", text: text(17_000_000, "out") }],
           },
         },
         { type: "fixture" },

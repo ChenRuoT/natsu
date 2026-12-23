@@ -37,8 +37,7 @@ export const MODE_COMMAND_STYLES: Record<string, ModeCommandStyle> = {
     pill: {
       labelKey: "sessions.modeCommands.planPill",
       titleKey: "sessions.modeCommands.planPillTitle",
-      className:
-        "bg-yellow-300/12 text-yellow-700 hover:bg-yellow-300/18 dark:text-yellow-200/90",
+      className: "bg-yellow-300/12 text-yellow-700 hover:bg-yellow-300/18 dark:text-yellow-200/90",
     },
     menu: {
       labelKey: "sessions.modeCommands.planMenuLabel",
@@ -190,13 +189,7 @@ export function ModeMenuBadge({ name }: { name: string }) {
   );
 }
 
-export function ModeCommandPill({
-  name,
-  onClear,
-}: {
-  name: string;
-  onClear: () => void;
-}) {
+export function ModeCommandPill({ name, onClear }: { name: string; onClear: () => void }) {
   const t = useT();
   const style = MODE_COMMAND_STYLES[name];
   if (!style?.pill) return null;

@@ -1,13 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -24,8 +17,7 @@ import {
 
 const roots: string[] = [];
 afterEach(() => {
-  for (const root of roots.splice(0))
-    rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 it("reports a broken Git index instead of searching ignored files", async () => {
@@ -43,47 +35,29 @@ it("lists host files and rejects paths escaping the project", async () => {
   roots.push(root);
   mkdirSync(join(root, "src"));
   writeFileSync(join(root, "src", "app.ts"), "source\n");
-  symlinkSync(
-    tmpdir(),
-    join(root, "outside"),
-    process.platform === "win32" ? "junction" : "dir",
-  );
-  expect((await listHostFiles(root, "")).map((entry) => entry.name)).toContain(
-    "src",
-  );
-  expect(
-    (await searchHostFiles(root, "app")).map((entry) => entry.path),
-  ).toEqual(["src/app.ts"]);
+  symlinkSync(tmpdir(), join(root, "outside"), process.platform === "win32" ? "junction" : "dir");
+  expect((await listHostFiles(root, "")).map((entry) => entry.name)).toContain("src");
+  expect((await searchHostFiles(root, "app")).map((entry) => entry.path)).toEqual(["src/app.ts"]);
   expect(await readHostFile(root, "src/app.ts")).toBe("source\n");
-  expect(await readHostFile(root, join(root, "src", "app.ts"))).toBe(
-    "source\n",
-  );
+  expect(await readHostFile(root, join(root, "src", "app.ts"))).toBe("source\n");
   await writeHostFile(root, "src/app.ts", "source\n", "edited\n");
   expect(await readHostFile(root, "src/app.ts")).toBe("edited\n");
   expect(await searchHostContent(root, { query: "edited" })).toMatchObject({
-    matches: [
-      expect.objectContaining({ relative: "src/app.ts", line: 1, column: 1 }),
-    ],
+    matches: [expect.objectContaining({ relative: "src/app.ts", line: 1, column: 1 })],
     truncated: false,
   });
-  expect(await createHostPath(root, "src", "nested/new.ts", false)).toBe(
-    "src/nested/new.ts",
-  );
+  expect(await createHostPath(root, "src", "nested/new.ts", false)).toBe("src/nested/new.ts");
   expect(await readHostFile(root, "src/nested/new.ts")).toBe("");
   expect(await createHostPath(root, "", "assets", true)).toBe("assets");
   await expect(createHostPath(root, "src", "app.ts", false)).rejects.toThrow();
-  await expect(
-    createHostPath(root, "", "../outside.txt", false),
-  ).rejects.toThrow("Invalid file name");
-  await expect(createHostPath(root, "", ".git/config", false)).rejects.toThrow(
+  await expect(createHostPath(root, "", "../outside.txt", false)).rejects.toThrow(
     "Invalid file name",
   );
-  await expect(
-    createHostPath(root, "outside", "bad.ts", false),
-  ).rejects.toThrow("outside");
-  await expect(
-    writeHostFile(root, "src/app.ts", "source\n", "lost\n"),
-  ).rejects.toThrow("changed on the host");
+  await expect(createHostPath(root, "", ".git/config", false)).rejects.toThrow("Invalid file name");
+  await expect(createHostPath(root, "outside", "bad.ts", false)).rejects.toThrow("outside");
+  await expect(writeHostFile(root, "src/app.ts", "source\n", "lost\n")).rejects.toThrow(
+    "changed on the host",
+  );
   await expect(listHostFiles(root, "../")).rejects.toThrow("outside");
   await expect(listHostFiles(root, "outside")).rejects.toThrow("outside");
   await expect(readHostFile(root, ".git/config")).rejects.toThrow("outside");
@@ -96,9 +70,7 @@ it("lists host files and rejects paths escaping the project", async () => {
 });
 
 it("reports tracked and untracked changes and commits staged files", async () => {
-  const root = realpathSync.native(
-    mkdtempSync(join(tmpdir(), "natsu-workspace-git-")),
-  );
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "natsu-workspace-git-")));
   roots.push(root);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
   git("init", "-q");
@@ -126,9 +98,7 @@ it("reports tracked and untracked changes and commits staged files", async () =>
       caseSensitive: false,
     }),
   ).toMatchObject({
-    matches: [
-      expect.objectContaining({ relative: "app.ts", line: 1, column: 1 }),
-    ],
+    matches: [expect.objectContaining({ relative: "app.ts", line: 1, column: 1 })],
   });
   expect(
     (
@@ -180,22 +150,16 @@ it("reports tracked and untracked changes and commits staged files", async () =>
     original: "before\n",
     current: "after\n",
   });
-  await expect(hostGitAction(root, "stage", "../outside")).rejects.toThrow(
-    "outside",
-  );
+  await expect(hostGitAction(root, "stage", "../outside")).rejects.toThrow("outside");
   await hostGitAction(root, "stageAll");
-  expect((await hostGitIndex(root)).files.every((file) => file.staged)).toBe(
-    true,
-  );
+  expect((await hostGitIndex(root)).files.every((file) => file.staged)).toBe(true);
   expect(await hostFileDiff(root, "app.ts", true)).toMatchObject({
     original: "before\n",
     current: "after\n",
   });
   await hostGitAction(root, "commit", undefined, "remote commit");
   expect((await hostGitIndex(root)).files).toEqual([]);
-  const remote = realpathSync.native(
-    mkdtempSync(join(tmpdir(), "natsu-workspace-remote-")),
-  );
+  const remote = realpathSync.native(mkdtempSync(join(tmpdir(), "natsu-workspace-remote-")));
   roots.push(remote);
   execFileSync("git", ["init", "--bare", "-q"], { cwd: remote });
   git("remote", "add", "origin", remote);
@@ -214,9 +178,7 @@ it("reports tracked and untracked changes and commits staged files", async () =>
 });
 
 it("stages and unstages a folder subtree without affecting other changes", async () => {
-  const root = realpathSync.native(
-    mkdtempSync(join(tmpdir(), "natsu-host-folder-")),
-  );
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "natsu-host-folder-")));
   roots.push(root);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
   git("init", "-q");
@@ -246,9 +208,7 @@ it("stages and unstages a folder subtree without affecting other changes", async
   let files = (await hostGitIndex(root)).files;
   expect(files).toHaveLength(5);
   for (const file of files) {
-    expect(file.staged).toBe(
-      file.relative.startsWith("src/") || file.relative === "ready.txt",
-    );
+    expect(file.staged).toBe(file.relative.startsWith("src/") || file.relative === "ready.txt");
     expect(file.unstaged).toBe(file.relative === "src-other/app.ts");
   }
 
@@ -264,37 +224,27 @@ it("stages and unstages a folder subtree without affecting other changes", async
   // A folder can still appear in the Changes tree after it was deleted on disk.
   await hostGitAction(root, "stage", "src/nested");
   expect(
-    (await hostGitIndex(root)).files.find(
-      (file) => file.relative === "src/nested/deleted.ts",
-    ),
+    (await hostGitIndex(root)).files.find((file) => file.relative === "src/nested/deleted.ts"),
   ).toMatchObject({ staged: true, unstaged: false });
   await hostGitAction(root, "unstage", "src/nested");
   expect(
-    (await hostGitIndex(root)).files.find(
-      (file) => file.relative === "src/nested/deleted.ts",
-    ),
+    (await hostGitIndex(root)).files.find((file) => file.relative === "src/nested/deleted.ts"),
   ).toMatchObject({ staged: false, unstaged: true });
 });
 
-it
-  .runIf(process.platform !== "win32")
-  .each(["*", "folder?", "[ab]", ":(glob)*"])(
+it.runIf(process.platform !== "win32").each(["*", "folder?", "[ab]", ":(glob)*"])(
   "stages and unstages the literal folder %s without touching siblings",
   async (folder) => {
-    const root = realpathSync.native(
-      mkdtempSync(join(tmpdir(), "natsu-host-literal-folder-")),
-    );
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "natsu-host-literal-folder-")));
     roots.push(root);
-    const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd: root, encoding: "utf8" });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
     git("init", "-q");
     git("config", "core.autocrlf", "false");
     git("config", "user.name", "Workspace Test");
     git("config", "user.email", "workspace@example.test");
     git("config", "commit.gpgsign", "false");
     const inside = `${folder}/inside.txt`;
-    for (const directory of [folder, "a", "folderx"])
-      mkdirSync(join(root, directory));
+    for (const directory of [folder, "a", "folderx"]) mkdirSync(join(root, directory));
     const tracked = [inside, "a/other.txt", "folderx/other.txt", "ready.txt"];
     for (const path of tracked) writeFileSync(join(root, path), "before\n");
     git("add", ".");
@@ -315,12 +265,9 @@ it
 );
 
 it("stages selected host diff content without replacing the working file", async () => {
-  const root = realpathSync.native(
-    mkdtempSync(join(tmpdir(), "natsu-workspace-hunk-")),
-  );
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "natsu-workspace-hunk-")));
   roots.push(root);
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
   git("init", "-q");
   git("config", "core.autocrlf", "false");
   git("config", "user.name", "Workspace Test");
@@ -330,19 +277,13 @@ it("stages selected host diff content without replacing the working file", async
   git("add", "src/app.ts");
   git("commit", "-qm", "initial");
   writeFileSync(join(root, "src/app.ts"), "ONE\ntwo\nTHREE\n");
-  await hostGitAction(
-    root,
-    "stageContents",
-    "src/app.ts",
-    undefined,
-    "ONE\ntwo\nthree\n",
-  );
+  await hostGitAction(root, "stageContents", "src/app.ts", undefined, "ONE\ntwo\nthree\n");
   expect(git("show", ":src/app.ts")).toBe("ONE\ntwo\nthree\n");
   expect(await readHostFile(root, "src/app.ts")).toBe("ONE\ntwo\nTHREE\n");
   await hostGitAction(root, "discard", "src/app.ts");
   expect(await readHostFile(root, "src/app.ts")).toBe("ONE\ntwo\nthree\n");
   expect(git("ls-files").trim()).toBe("src/app.ts");
-  await expect(
-    hostGitAction(root, "stageContents", "../escape", undefined, "x"),
-  ).rejects.toThrow("outside");
+  await expect(hostGitAction(root, "stageContents", "../escape", undefined, "x")).rejects.toThrow(
+    "outside",
+  );
 });

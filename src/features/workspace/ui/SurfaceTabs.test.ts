@@ -8,16 +8,11 @@ import {
   newTerminalFile,
 } from "../model/layout";
 import { releaseNotesTitle } from "../../../app/model/releaseNotes";
-import {
-  appendProblems,
-  surfaceTabMenuItems,
-  surfaceTabPresentation,
-} from "./SurfaceTabs";
+import { appendProblems, surfaceTabMenuItems, surfaceTabPresentation } from "./SurfaceTabs";
 
 describe("surfaceTabPresentation", () => {
   it("labels release notes from their version", () => {
-    const file = newReleaseNotesWorkspaceTab({ version: "0.1.23" })
-      .editorPanes[0]?.files[0];
+    const file = newReleaseNotesWorkspaceTab({ version: "0.1.23" }).editorPanes[0]?.files[0];
     if (!file) throw new Error("expected release-note file");
 
     expect(surfaceTabPresentation(file)).toEqual({
@@ -29,9 +24,7 @@ describe("surfaceTabPresentation", () => {
   });
 
   it("labels the unified working-tree tab as Changes", () => {
-    expect(
-      surfaceTabPresentation(newChangesTab("/repo", "/repo/App.tsx")),
-    ).toEqual({
+    expect(surfaceTabPresentation(newChangesTab("/repo", "/repo/App.tsx"))).toEqual({
       name: "Changes",
       label: "Changes",
       iconName: "CHANGES",
@@ -41,9 +34,7 @@ describe("surfaceTabPresentation", () => {
 
   it("labels a session-scoped review distinctly", () => {
     expect(
-      surfaceTabPresentation(
-        newSessionChangesTab("/repo", "session-a", "/repo/App.tsx"),
-      ),
+      surfaceTabPresentation(newSessionChangesTab("/repo", "session-a", "/repo/App.tsx")),
     ).toEqual({
       name: "Session Changes",
       label: "Session Changes",
@@ -76,27 +67,19 @@ describe("appendProblems", () => {
   });
 
   it("singularises a lone problem", () => {
-    expect(appendProblems("/repo/src/app.ts", 1)).toBe(
-      "/repo/src/app.ts — 1 problem",
-    );
+    expect(appendProblems("/repo/src/app.ts", 1)).toBe("/repo/src/app.ts — 1 problem");
   });
 
   it("pluralises the rest", () => {
-    expect(appendProblems("/repo/src/app.ts", 4)).toBe(
-      "/repo/src/app.ts — 4 problems",
-    );
+    expect(appendProblems("/repo/src/app.ts", 4)).toBe("/repo/src/app.ts — 4 problems");
   });
 });
 
 describe("surfaceTabMenuItems", () => {
   it("offers filesystem actions for regular and review file tabs", () => {
     for (const review of [false, true]) {
-      const items = surfaceTabMenuItems(
-        newFileTab("/repo/src/app.ts", "/repo", review),
-      );
-      expect(
-        items.flatMap((item) => (item.kind === "item" ? [item.label] : [])),
-      ).toEqual([
+      const items = surfaceTabMenuItems(newFileTab("/repo/src/app.ts", "/repo", review));
+      expect(items.flatMap((item) => (item.kind === "item" ? [item.label] : []))).toEqual([
         "Open in Default App",
         expect.stringMatching(/Reveal|Containing Folder/),
         "Copy Path",
@@ -132,10 +115,7 @@ describe("surfaceTabMenuItems", () => {
   });
 
   it("disables Close Others when there are no sibling tabs", () => {
-    const items = surfaceTabMenuItems(
-      newFileTab("/repo/src/app.ts", "/repo"),
-      false,
-    );
+    const items = surfaceTabMenuItems(newFileTab("/repo/src/app.ts", "/repo"), false);
     expect(items.at(-1)).toEqual({
       kind: "item",
       id: "close-others",

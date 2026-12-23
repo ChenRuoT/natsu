@@ -188,9 +188,7 @@ export function shouldHandleListNavigation(input: {
   emptyComposerTarget: boolean;
   surfaceOpen: boolean;
 }): boolean {
-  return (
-    !input.surfaceOpen && (!input.blockedTarget || input.emptyComposerTarget)
-  );
+  return !input.surfaceOpen && (!input.blockedTarget || input.emptyComposerTarget);
 }
 
 type EscapeKeyEvent = Pick<
@@ -233,10 +231,7 @@ export function shouldStopFocusedTurnOnEscape(
   options: { inTerminal: boolean; focusedSessionBusy: boolean },
 ): boolean {
   return (
-    isPlainEscape(e) &&
-    !e.defaultPrevented &&
-    !options.inTerminal &&
-    options.focusedSessionBusy
+    isPlainEscape(e) && !e.defaultPrevented && !options.inTerminal && options.focusedSessionBusy
   );
 }
 

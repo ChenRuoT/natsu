@@ -27,8 +27,7 @@ vi.mock("../../features/monos/model/mono", async (original) => ({
   }),
 }));
 vi.mock("../../features/monos/model/monoFiles", async (original) => {
-  const actual =
-    await original<typeof import("../../features/monos/model/monoFiles")>();
+  const actual = await original<typeof import("../../features/monos/model/monoFiles")>();
   return {
     ...actual,
     loadMonoFiles: vi.fn(async () => ({
@@ -48,8 +47,7 @@ vi.mock("../../features/monos/model/monoFiles", async (original) => {
     // Model the native store's atomic compare-and-save, including conflicts
     // between independent window schedulers.
     writeAgentFile: vi.fn(async (_monoId, _path, text, expectedHash) => {
-      if (expectedHash !== String(fileVersion))
-        throw new actual.MonoFileConflict();
+      if (expectedHash !== String(fileVersion)) throw new actual.MonoFileConflict();
       stored = JSON.parse(text) as Habit[];
       return String(++fileVersion);
     }),
@@ -57,10 +55,10 @@ vi.mock("../../features/monos/model/monoFiles", async (original) => {
 });
 
 const { useMonoHabits } = await import("./useMonoHabits");
-const { shouldPersistSession } =
-  await import("../../features/sessions/data/sessionStore");
-const { checkHabitsNow, noteHabitRunLaunch, relayApproval } =
-  await import("../../features/monos/model/monoHabits");
+const { shouldPersistSession } = await import("../../features/sessions/data/sessionStore");
+const { checkHabitsNow, noteHabitRunLaunch, relayApproval } = await import(
+  "../../features/monos/model/monoHabits"
+);
 const { loadMonoFiles } = await import("../../features/monos/model/monoFiles");
 
 let root: Root;
@@ -85,11 +83,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(
-  reply: string,
-  approve?: { wait: Promise<void> },
-  waitingHabit = false,
-) {
+function setup(reply: string, approve?: { wait: Promise<void> }, waitingHabit = false) {
   stored = [
     {
       id: "h1",
@@ -106,8 +100,7 @@ function setup(
       nextRunAt: Date.now() - 60_000,
     },
   ];
-  if (waitingHabit)
-    stored.push({ ...stored[0], id: "h2", name: "Waiting habit" });
+  if (waitingHabit) stored.push({ ...stored[0], id: "h2", name: "Waiting habit" });
   const host = makeHost(reply, approve);
   mountHost(host);
   return host;
@@ -161,14 +154,13 @@ function makeHost(reply: string, approve?: { wait: Promise<void> }) {
     remove: vi.fn(async () => {}),
     post: vi.fn(),
     // Like the app: the request is relayed, so later polls skip it.
-    askApproval: vi.fn(
-      (monoId: string, _habit: Habit, runId: string, block: Block) =>
-        relayApproval({
-          monoId,
-          runId,
-          requestId: block.approval!.requestId,
-          blockId: "b",
-        }),
+    askApproval: vi.fn((monoId: string, _habit: Habit, runId: string, block: Block) =>
+      relayApproval({
+        monoId,
+        runId,
+        requestId: block.approval!.requestId,
+        blockId: "b",
+      }),
     ),
     endApprovals: vi.fn(),
   };
@@ -180,6 +172,7 @@ function mountHost(
   target = root,
   surface: Window & typeof globalThis = originalWindow,
 ) {
+  // biome-ignore lint/correctness/noComponentHookFactories: baseline: pre-existing violation before Biome adoption
   function Probe() {
     useMonoHabits(host);
     return null;
@@ -274,9 +267,7 @@ it("puts the sessions a run started on its report", async () => {
     return run(id, prompt);
   });
   await vi.waitFor(() => expect(host.post).toHaveBeenCalled());
-  expect(host.post.mock.calls[0][2]).toBe(
-    "Started #910 in a background session.",
-  );
+  expect(host.post.mock.calls[0][2]).toBe("Started #910 in a background session.");
   expect(host.post.mock.calls[0][5]).toEqual([launch]);
 });
 
@@ -362,32 +353,24 @@ it("stops and records a habit that is still running after one hour", async () =>
   }
 });
 
-it(
-  "puts an approval the run still asks for to the user, once",
-  { timeout: 15_000 },
-  async () => {
-    let allow!: () => void;
-    const wait = new Promise<void>((resolve) => (allow = resolve));
-    const host = setup("Pushed the fix.", { wait });
-    await vi.waitFor(() => expect(host.askApproval).toHaveBeenCalled(), {
-      timeout: 5_000,
-    });
-    const [monoId, habit, runId, block] = host.askApproval.mock.calls[0];
-    expect([monoId, habit.id, block.approval?.requestId]).toEqual([
-      "mono",
-      "h1",
-      7,
-    ]);
-    expect(runId).toBe(host.add.mock.calls[0][0].id);
-    // Still waiting on the user through the next poll: not asked again.
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
-    allow();
-    await vi.waitFor(() => expect(host.post).toHaveBeenCalled(), {
-      timeout: 5_000,
-    });
-    expect(host.askApproval).toHaveBeenCalledTimes(1);
-  },
-);
+it("puts an approval the run still asks for to the user, once", { timeout: 15_000 }, async () => {
+  let allow!: () => void;
+  const wait = new Promise<void>((resolve) => (allow = resolve));
+  const host = setup("Pushed the fix.", { wait });
+  await vi.waitFor(() => expect(host.askApproval).toHaveBeenCalled(), {
+    timeout: 5_000,
+  });
+  const [monoId, habit, runId, block] = host.askApproval.mock.calls[0];
+  expect([monoId, habit.id, block.approval?.requestId]).toEqual(["mono", "h1", 7]);
+  expect(runId).toBe(host.add.mock.calls[0][0].id);
+  // Still waiting on the user through the next poll: not asked again.
+  await new Promise((resolve) => setTimeout(resolve, 2_500));
+  allow();
+  await vi.waitFor(() => expect(host.post).toHaveBeenCalled(), {
+    timeout: 5_000,
+  });
+  expect(host.askApproval).toHaveBeenCalledTimes(1);
+});
 
 it("starts a habit asked to run now without waiting for the next minute", async () => {
   const host = setup("CI is red.");
@@ -430,9 +413,7 @@ it.each(["removed", "paused", "rescheduled"] as const)(
         return [
           {
             ...habit,
-            ...(change === "paused"
-              ? { enabled: false }
-              : { nextRunAt: Date.now() + 60_000 }),
+            ...(change === "paused" ? { enabled: false } : { nextRunAt: Date.now() + 60_000 }),
           },
         ];
       });
@@ -477,17 +458,13 @@ it("uses a waiting habit's latest instructions when it launches", async () => {
   try {
     await vi.waitFor(() => expect(host.run).toHaveBeenCalledTimes(1));
     stored = stored.map((habit) =>
-      habit.id === "h2"
-        ? { ...habit, instructions: "Inspect only the release branch." }
-        : habit,
+      habit.id === "h2" ? { ...habit, instructions: "Inspect only the release branch." } : habit,
     );
     fileVersion++;
   } finally {
     hold.resolve();
   }
   await vi.waitFor(() => expect(host.run).toHaveBeenCalledTimes(2));
-  expect(host.run.mock.calls[1][1]).toContain(
-    "Inspect only the release branch.",
-  );
+  expect(host.run.mock.calls[1][1]).toContain("Inspect only the release branch.");
   await vi.waitFor(() => expect(stored[1].lastOutcome).toBe("quiet"));
 });

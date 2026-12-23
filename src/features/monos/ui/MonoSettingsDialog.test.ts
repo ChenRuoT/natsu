@@ -2,11 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  RUNTIME_MODE_LABEL,
-  RUNTIME_MODES,
-  type RuntimeMode,
-} from "../../sessions/model/session";
+import { RUNTIME_MODE_LABEL, RUNTIME_MODES, type RuntimeMode } from "../../sessions/model/session";
 import { MonoSettingsDialog } from "./MonoSettingsDialog";
 
 vi.mock("../../sessions/ui/ModelPicker", () => ({
@@ -88,9 +84,7 @@ async function render(
 }
 
 function trigger() {
-  return document.querySelector<HTMLButtonElement>(
-    "[data-access-picker-trigger]",
-  )!;
+  return document.querySelector<HTMLButtonElement>("[data-access-picker-trigger]")!;
 }
 
 function dialog() {
@@ -103,22 +97,20 @@ function button(label: string, root: ParentNode = document) {
   )!;
 }
 
-function escape() {
-  act(() =>
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    ),
-  );
+function pressEscape() {
+  act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
 }
 
 it("opens on General and moves between its sections", async () => {
   await render();
   const nav = dialog().querySelector('nav[aria-label="Settings sections"]')!;
-  expect([...nav.querySelectorAll("button")].map((b) => b.textContent)).toEqual(
-    ["General", "Soul", "Memory"],
-  );
+  expect([...nav.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+    "General",
+    "Soul",
+    "Memory",
+  ]);
   expect(button("General", nav).getAttribute("aria-current")).toBe("page");
-  expect(dialog().querySelector("input[aria-label=\"Name\"]")).not.toBeNull();
+  expect(dialog().querySelector('input[aria-label="Name"]')).not.toBeNull();
   expect(dialog().textContent).toContain("Permissions");
   await act(async () => button("Memory", nav).click());
   expect(button("Memory", nav).getAttribute("aria-current")).toBe("page");
@@ -130,18 +122,16 @@ it("opens on General and moves between its sections", async () => {
 it("keeps the mascots and colors in a popover opened from its icon", async () => {
   await render();
   expect(document.querySelector('[aria-label="Mascot"]')).toBeNull();
-  const face = dialog().querySelector<HTMLElement>(
-    '[aria-label="Change mascot and color"]',
-  )!;
+  const face = dialog().querySelector<HTMLElement>('[aria-label="Change mascot and color"]')!;
   act(() => face.click());
   const popover = document.querySelector('[aria-label="Mascot and color"]')!;
   expect(popover.querySelector('[aria-label="Mascot"]')).not.toBeNull();
   expect(popover.querySelector('[aria-label="Color"]')).not.toBeNull();
   // Escape closes the popover first, then the dialog.
-  escape();
+  pressEscape();
   expect(document.querySelector('[aria-label="Mascot and color"]')).toBeNull();
   expect(onClose).not.toHaveBeenCalled();
-  escape();
+  pressEscape();
   expect(onClose).toHaveBeenCalledOnce();
 });
 

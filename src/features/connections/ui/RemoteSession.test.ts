@@ -3,10 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  SessionPane,
-  type SessionPaneProps,
-} from "../../sessions/ui/SessionPane";
+import { SessionPane, type SessionPaneProps } from "../../sessions/ui/SessionPane";
 import type { Block, Session } from "../../sessions/model/session";
 import type { AgentModel } from "../../sessions/model/models";
 import { rememberRemoteProject } from "../model/remoteProjects";
@@ -43,8 +40,16 @@ vi.mock("../../sessions/ui/AgentTranscript", () => ({
     createElement(
       "ol",
       { "aria-label": "Transcript", "data-busy": busy },
-      createElement("button", { "aria-label": "Open transcript file", onClick: () => onOpenFile?.("src/app.ts") }),
-      createElement("button", { "aria-label": "Open transcript diff", onClick: () => onOpenDiff?.("src/app.ts") }),
+      createElement("button", {
+        type: "button",
+        "aria-label": "Open transcript file",
+        onClick: () => onOpenFile?.("src/app.ts"),
+      }),
+      createElement("button", {
+        type: "button",
+        "aria-label": "Open transcript diff",
+        onClick: () => onOpenDiff?.("src/app.ts"),
+      }),
       blocks.map((block) =>
         createElement(
           "li",
@@ -54,6 +59,7 @@ vi.mock("../../sessions/ui/AgentTranscript", () => ({
             ? createElement(
                 "button",
                 {
+                  type: "button",
                   "aria-label": "Send remote draft",
                   onClick: () => onSendDraft(block),
                 },
@@ -64,6 +70,7 @@ vi.mock("../../sessions/ui/AgentTranscript", () => ({
             ? createElement(
                 "button",
                 {
+                  type: "button",
                   "aria-label": "Remove remote draft",
                   onClick: () => onRemoveDraft(block),
                 },
@@ -159,9 +166,10 @@ beforeEach(() => {
       method: string;
       params: RpcParams;
     };
-    const workspace = method === "workspace.run"
-      ? params as unknown as { command: string; args: Record<string, unknown> }
-      : undefined;
+    const workspace =
+      method === "workspace.run"
+        ? (params as unknown as { command: string; args: Record<string, unknown> })
+        : undefined;
     const operation = workspace?.command ?? method;
     const commandParams = workspace?.args ?? params;
     if (method === "environment.describe")
@@ -178,12 +186,16 @@ beforeEach(() => {
     }
     if (operation === "git.branches" || operation === "git_branches") {
       if (branchFailure) throw new Error(branchFailure);
-      if (workspace) return {
-        current: currentBranch,
-        detached: false,
-        branches: ["main", "dev", ...(createdBranch ? [createdBranch] : [])]
-          .map((name) => ({ name, current: name === currentBranch, remote: null })),
-      };
+      if (workspace)
+        return {
+          current: currentBranch,
+          detached: false,
+          branches: ["main", "dev", ...(createdBranch ? [createdBranch] : [])].map((name) => ({
+            name,
+            current: name === currentBranch,
+            remote: null,
+          })),
+        };
       return {
         current: currentBranch,
         branches: ["main", "dev", ...(createdBranch ? [createdBranch] : [])],
@@ -222,7 +234,10 @@ beforeEach(() => {
       };
     if (method === "git.worktreeCreate") {
       createdBranch = params.branch;
-      createdWorktree = `/home/me/repo-worktrees/wt-${params.branch!.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+      createdWorktree = `/home/me/repo-worktrees/wt-${params.branch!.replace(
+        /[^a-zA-Z0-9_-]/g,
+        "-",
+      )}`;
       return {
         path: createdWorktree,
         branch: createdBranch,
@@ -231,11 +246,16 @@ beforeEach(() => {
         missing: false,
       };
     }
-    if (operation === "git.switch" || operation === "git.createBranch" ||
-        operation === "git_checkout" || operation === "git_create_branch") {
+    if (
+      operation === "git.switch" ||
+      operation === "git.createBranch" ||
+      operation === "git_checkout" ||
+      operation === "git_create_branch"
+    ) {
       if (branchActionFailure) throw new Error(branchActionFailure);
       currentBranch = String(operation.startsWith("git_") ? commandParams.name : params.branch);
-      if (operation === "git.createBranch" || operation === "git_create_branch") createdBranch = currentBranch;
+      if (operation === "git.createBranch" || operation === "git_create_branch")
+        createdBranch = currentBranch;
       if (workspace) return currentBranch;
       return {
         current: params.branch,
@@ -246,8 +266,7 @@ beforeEach(() => {
       if (syncDelay) await syncDelay;
       return { kind: "snapshot", value: host };
     }
-    if (method === "attachments.upload")
-      return { offset: params.size };
+    if (method === "attachments.upload") return { offset: params.size };
     if (method === "commands.dispatch") {
       if (dispatchDelay) await dispatchDelay;
       return dispatch(params as HostCommand);
@@ -310,9 +329,7 @@ function dispatch(command: HostCommand) {
       session: {
         ...host.session,
         blocks: [
-          ...host.session.blocks.filter(
-            (block) => block.id !== command.draftBlockId,
-          ),
+          ...host.session.blocks.filter((block) => block.id !== command.draftBlockId),
           { id: command.commandId, role: "user", text: command.text },
           { id: `${command.commandId}-reply`, role: "assistant", text: "Done" },
         ],
@@ -341,9 +358,7 @@ function dispatch(command: HostCommand) {
       revision: host.revision + 1,
       session: {
         ...host.session,
-        blocks: host.session.blocks.filter(
-          (block) => block.id !== command.draftBlockId,
-        ),
+        blocks: host.session.blocks.filter((block) => block.id !== command.draftBlockId),
       },
     };
   }
@@ -365,10 +380,7 @@ const shell = (): Session => ({
   blocks: [],
 });
 
-async function render(
-  session = shell(),
-  extra: Partial<SessionPaneProps> = {},
-) {
+async function render(session = shell(), extra: Partial<SessionPaneProps> = {}) {
   const props = {
     session,
     visible: true,
@@ -394,10 +406,10 @@ const byLabel = (prefix: string) =>
 async function type(text: string) {
   const textarea = container.querySelector("textarea")!;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!.call(textarea, text);
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      textarea,
+      text,
+    );
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
@@ -409,9 +421,7 @@ async function send(text: string) {
 async function chooseEffort(label: string) {
   await act(async () => byLabel("Reasoning:")!.click());
   const option = [
-    ...document.body.querySelectorAll<HTMLButtonElement>(
-      '[role="menuitemradio"]',
-    ),
+    ...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'),
   ].find((item) => item.textContent?.includes(label))!;
   await act(async () => option.click());
   await settle();
@@ -424,14 +434,10 @@ it("uses the normal composer with the host branch in its top row", async () => {
   expect(container.textContent).not.toContain("Home server");
   expect(byLabel("Branch main")).not.toBeNull();
   expect(
-    [...container.querySelectorAll("button")].some(
-      (button) => button.textContent === "Changes",
-    ),
+    [...container.querySelectorAll("button")].some((button) => button.textContent === "Changes"),
   ).toBe(false);
   // The host's model, keeping the tab's effort where the model supports it.
-  expect(byLabel("Reasoning:")?.getAttribute("aria-label")).toBe(
-    "Reasoning: High",
-  );
+  expect(byLabel("Reasoning:")?.getAttribute("aria-label")).toBe("Reasoning: High");
   expect(container.textContent).toContain("GPT Test");
   // Nothing from the old standalone remote view or local-only tools.
   expect(container.textContent).not.toContain("New remote session");
@@ -586,9 +592,9 @@ it("drops settings from the tab that the host's model does not offer", async () 
 it("sends a remote plan turn from the plus menu", async () => {
   await render();
   await act(async () => byLabel("Add files or choose a mode")!.click());
-  const plan = [
-    ...document.body.querySelectorAll<HTMLButtonElement>("button"),
-  ].find((button) => button.textContent?.includes("Plan mode"))!;
+  const plan = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+    button.textContent?.includes("Plan mode"),
+  )!;
   await act(async () => plan.click());
   await send("Plan the migration");
   expect(commands.at(-1)).toMatchObject({
@@ -600,9 +606,7 @@ it("sends a remote plan turn from the plus menu", async () => {
 
 async function saveDraft(text: string) {
   await act(async () => byLabel("Add files or choose a mode")!.click());
-  const draft = [
-    ...document.body.querySelectorAll<HTMLButtonElement>("button"),
-  ].find((button) =>
+  const draft = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
     button.textContent?.includes("Save this message without starting"),
   )!;
   await act(async () => draft.click());
@@ -611,8 +615,8 @@ async function saveDraft(text: string) {
   await settle();
 }
 const transcriptItems = (text: string) =>
-  [...container.querySelectorAll("ol[aria-label='Transcript'] li")].filter(
-    (item) => item.textContent?.includes(text),
+  [...container.querySelectorAll("ol[aria-label='Transcript'] li")].filter((item) =>
+    item.textContent?.includes(text),
   );
 
 it("saves and sends a remote draft", async () => {
@@ -643,7 +647,9 @@ it("keeps a new draft on screen while the host confirms it", async () => {
   expect(commands.map((command) => command.type)).toEqual(["create", "draft"]);
   expect(transcriptItems("Review this later")).toHaveLength(1);
   expect(container.textContent).not.toContain("What should we work on");
-  expect(container.querySelector('[aria-label="Transcript"]')?.getAttribute("data-busy")).toBe("false");
+  expect(container.querySelector('[aria-label="Transcript"]')?.getAttribute("data-busy")).toBe(
+    "false",
+  );
   expect(byLabel("Send remote draft")).not.toBeNull();
   expect(byLabel("Remove remote draft")).not.toBeNull();
   await act(async () => {
@@ -673,9 +679,7 @@ it("removes a draft-only conversation with its draft, as a local one", async () 
   expect(transcriptItems("Review this later")).toHaveLength(0);
   await settle();
   expect(deletedSessions).toEqual([sessionId]);
-  expect(commands.some((command) => command.type === "removeDraft")).toBe(
-    false,
-  );
+  expect(commands.some((command) => command.type === "removeDraft")).toBe(false);
   expect(remoteSessionFor("shell")).toBeUndefined();
   expect(container.textContent).toContain("What should we work on");
 });
@@ -695,11 +699,9 @@ it("keeps a sent message visible until the host sync confirms it", async () => {
       (item) => item.textContent === "Second",
     );
   expect(secondMessages()).toHaveLength(1);
-  expect(
-    container
-      .querySelector("ol[aria-label='Transcript']")
-      ?.getAttribute("data-busy"),
-  ).toBe("true");
+  expect(container.querySelector("ol[aria-label='Transcript']")?.getAttribute("data-busy")).toBe(
+    "true",
+  );
   await act(async () => {
     releaseSync();
     syncDelay = undefined;
@@ -737,8 +739,7 @@ it("keeps the first turn active while its accepted message awaits host sync", as
   });
   await send("First remote turn");
   expect(commands.map((command) => command.type)).toEqual(["create", "send"]);
-  const transcript = () =>
-    container.querySelector("ol[aria-label='Transcript']");
+  const transcript = () => container.querySelector("ol[aria-label='Transcript']");
   expect(transcript()?.textContent).toContain("First remote turn");
   expect(transcript()?.getAttribute("data-busy")).toBe("true");
   await act(async () => {
@@ -753,14 +754,14 @@ it("keeps the first turn active while its accepted message awaits host sync", as
 it("starts a remote session in the worktree chosen before its first message", async () => {
   await render();
   await act(async () => byLabel("Workspace Current checkout")!.click());
-  const existing = [
-    ...document.body.querySelectorAll<HTMLButtonElement>("button"),
-  ].find((button) => button.textContent?.trim() === "Existing worktree…");
+  const existing = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Existing worktree…",
+  );
   await act(async () => existing!.click());
   await settle();
-  const worktree = [
-    ...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-  ].find((button) => button.title === "remote://env/home/me/repo-worktrees/dev");
+  const worktree = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+    (button) => button.title === "remote://env/home/me/repo-worktrees/dev",
+  );
   expect(worktree).toBeDefined();
   await act(async () => worktree!.click());
   await send("Work in dev");
@@ -769,36 +770,29 @@ it("starts a remote session in the worktree chosen before its first message", as
     worktreeCwd: "/home/me/repo-worktrees/dev",
   });
   expect(host?.session.cwd).toBe("/home/me/repo-worktrees/dev");
-  expect(container.querySelector('[aria-label="Workspace Worktree"]')?.tagName)
-    .toBe("DIV");
+  expect(container.querySelector('[aria-label="Workspace Worktree"]')?.tagName).toBe("DIV");
   expect(byLabel("Workspace Worktree")).toBeNull();
 });
 
 it("creates a host worktree through the composer and selects it", async () => {
   await render();
   await act(async () => byLabel("Workspace Current checkout")!.click());
-  expect(
-    document.body.querySelector('[aria-label="Workspace"]'),
-  ).not.toBeNull();
+  expect(document.body.querySelector('[aria-label="Workspace"]')).not.toBeNull();
   expect(document.body.textContent).toContain("Existing worktree…");
   expect(document.body.textContent).not.toContain("Worktree settings");
-  expect(
-    document.body.querySelector('[aria-label="Existing worktrees"]'),
-  ).toBeNull();
-  expect(
-    document.body.querySelector('input[placeholder="Search working copies…"]'),
-  ).toBeNull();
-  const create = [
-    ...document.body.querySelectorAll<HTMLButtonElement>("button"),
-  ].find((button) => button.textContent?.trim() === "New worktree");
+  expect(document.body.querySelector('[aria-label="Existing worktrees"]')).toBeNull();
+  expect(document.body.querySelector('input[placeholder="Search working copies…"]')).toBeNull();
+  const create = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "New worktree",
+  );
   await act(async () => create!.click());
   expect(byLabel("Workspace New worktree")).not.toBeNull();
   expect(byLabel("Create worktree from main")).not.toBeNull();
   expect(byLabel("Branch main")).toBeNull();
   await act(async () => byLabel("Create worktree from main")!.click());
-  const devBase = [
-    ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-  ].find((button) => button.textContent?.trim() === "dev");
+  const devBase = [...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+    (button) => button.textContent?.trim() === "dev",
+  );
   await act(async () => devBase!.click());
   expect(byLabel("Create worktree from dev")).not.toBeNull();
   expect(invoke).not.toHaveBeenCalledWith(
@@ -833,15 +827,13 @@ it("searches and creates a host branch from the composer picker", async () => {
     'input[aria-label="Search or create a branch"]',
   )!;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(search, "feature/test");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "feature/test",
+    );
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const create = [
-    ...document.body.querySelectorAll<HTMLButtonElement>("button"),
-  ].find((button) =>
+  const create = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
     button.textContent?.includes("Create and checkout feature/test"),
   );
   await act(async () => create!.click());
@@ -863,18 +855,15 @@ it("searches and creates a host branch from the composer picker", async () => {
 });
 
 it("keeps a failed host branch action in the picker", async () => {
-  branchActionFailure =
-    "Commit or stash changes on the host before switching branches";
+  branchActionFailure = "Commit or stash changes on the host before switching branches";
   await render();
   await act(async () => byLabel("Branch main")!.click());
-  const dev = [
-    ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-  ].find((button) => button.textContent?.includes("dev"));
+  const dev = [...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+    (button) => button.textContent?.includes("dev"),
+  );
   await act(async () => dev!.click());
   await settle();
-  expect(
-    document.body.querySelector('[aria-label="Branch picker"]'),
-  ).not.toBeNull();
+  expect(document.body.querySelector('[aria-label="Branch picker"]')).not.toBeNull();
   expect(document.body.textContent).toContain(branchActionFailure);
 });
 
@@ -897,8 +886,7 @@ it("locks a started remote session to its worktree like a local session", async 
   };
   rememberRemoteSession("shell", "host-session");
   await render();
-  expect(container.querySelector('[aria-label="Workspace Current checkout"]')?.tagName)
-    .toBe("DIV");
+  expect(container.querySelector('[aria-label="Workspace Current checkout"]')?.tagName).toBe("DIV");
   expect(byLabel("Workspace Current checkout")).toBeNull();
   expect(byLabel("Branch main")).not.toBeNull();
   expect(commands).toHaveLength(0);
@@ -915,9 +903,7 @@ it("applies effort changes directly and uses them on the next turn", async () =>
   });
   expect(host?.session.modelSettings).toEqual({ reasoningEffort: "low" });
   await settle();
-  expect(
-    commands.filter((command) => command.type === "configure"),
-  ).toHaveLength(1);
+  expect(commands.filter((command) => command.type === "configure")).toHaveLength(1);
   await send("Second");
   expect(commands.at(-1)).toMatchObject({ type: "send", text: "Second" });
 
@@ -925,9 +911,7 @@ it("applies effort changes directly and uses them on the next turn", async () =>
   await act(async () => root.unmount());
   root = createRoot(container);
   await render();
-  expect(byLabel("Reasoning:")?.getAttribute("aria-label")).toBe(
-    "Reasoning: Low",
-  );
+  expect(byLabel("Reasoning:")?.getAttribute("aria-label")).toBe("Reasoning: Low");
 });
 
 it("keeps a saved model's effort editable when the host catalog fails", async () => {
@@ -938,9 +922,7 @@ it("keeps a saved model's effort editable when the host catalog fails", async ()
   root = createRoot(container);
   await render();
   expect(container.textContent).toContain("Couldn’t load models");
-  expect(byLabel("Reasoning:")?.getAttribute("aria-label")).toBe(
-    "Reasoning: High",
-  );
+  expect(byLabel("Reasoning:")?.getAttribute("aria-label")).toBe("Reasoning: High");
   await chooseEffort("Low");
   expect(commands.at(-1)).toMatchObject({
     type: "configure",
@@ -996,46 +978,59 @@ it("holds a settings change during a running turn and applies it afterwards", as
   );
 });
 
-it.each([false, true])("retries a lost create response without duplicating the first turn (remount: %s)", async (remount) => {
-  const original = vi.mocked(invoke).getMockImplementation()!;
-  let accepted: ReturnType<typeof dispatch> | undefined;
-  const attempts: HostCommand[] = [];
-  vi.mocked(invoke).mockImplementation(async (command, input) => {
-    const request = input as { method?: string; params?: HostCommand } | undefined;
-    if (request?.method === "commands.dispatch" && request.params?.type === "create") {
-      attempts.push(request.params);
-      if (accepted) return accepted;
-      accepted = dispatch(request.params);
-      throw new Error("Response lost after host accepted the request");
-    }
-    return original(command, input);
-  });
-  await render();
-  await send("Keep this first message");
-  expect(commands.map((command) => command.type)).toEqual(["create"]);
-  if (remount) {
-    await act(async () => root.unmount());
-    root = createRoot(container);
+it.each([false, true])(
+  "retries a lost create response without duplicating the first turn (remount: %s)",
+  async (remount) => {
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    let accepted: ReturnType<typeof dispatch> | undefined;
+    const attempts: HostCommand[] = [];
+    vi.mocked(invoke).mockImplementation(async (command, input) => {
+      const request = input as { method?: string; params?: HostCommand } | undefined;
+      if (request?.method === "commands.dispatch" && request.params?.type === "create") {
+        attempts.push(request.params);
+        if (accepted) return accepted;
+        accepted = dispatch(request.params);
+        throw new Error("Response lost after host accepted the request");
+      }
+      return original(command, input);
+    });
     await render();
-  }
-  const retry = [...container.querySelectorAll("button")].find((button) => button.textContent === "Retry")!;
-  expect(retry).toBeTruthy();
-  await act(async () => retry.click());
-  await settle();
-  expect(attempts).toHaveLength(2);
-  expect(attempts[1]).toEqual(attempts[0]);
-  expect(commands.map((command) => command.type)).toEqual(["create", "send"]);
-  expect(commands[1]).toMatchObject({ text: "Keep this first message", sessionId: "host-session" });
-  expect(transcriptItems("Keep this first message")).toHaveLength(1);
-});
+    await send("Keep this first message");
+    expect(commands.map((command) => command.type)).toEqual(["create"]);
+    if (remount) {
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      await render();
+    }
+    const retry = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Retry",
+    )!;
+    expect(retry).toBeTruthy();
+    await act(async () => retry.click());
+    await settle();
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(commands.map((command) => command.type)).toEqual(["create", "send"]);
+    expect(commands[1]).toMatchObject({
+      text: "Keep this first message",
+      sessionId: "host-session",
+    });
+    expect(transcriptItems("Keep this first message")).toHaveLength(1);
+  },
+);
 
 it("ignores a late create response after its tab has switched conversations", async () => {
   await render();
   let release!: () => void;
-  dispatchDelay = new Promise<void>((resolve) => { release = resolve; });
+  dispatchDelay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await send("Pending first message");
   await act(async () => rememberRemoteSession("shell", "different-session"));
-  await act(async () => { release(); dispatchDelay = undefined; });
+  await act(async () => {
+    release();
+    dispatchDelay = undefined;
+  });
   await settle();
   expect(remoteSessionFor("shell")).toBe("different-session");
   expect(commands.map((command) => command.type)).toEqual(["create"]);

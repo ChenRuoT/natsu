@@ -157,13 +157,8 @@ function GeneralSection({
     () => findMono(monoId)?.useSidebarFolders === true,
   );
   return (
-    <div
-      ref={lock}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-none px-8 pb-8 pt-6"
-    >
-      <h3 className="text-[14px] font-medium text-content">
-        {t("mono.settings.general")}
-      </h3>
+    <div ref={lock} className="min-h-0 flex-1 overflow-y-auto overscroll-none px-8 pb-8 pt-6">
+      <h3 className="text-[14px] font-medium text-content">{t("mono.settings.general")}</h3>
 
       <div className="flex flex-col items-center pb-6 pt-4">
         <LookButton monoId={monoId} agent={agent} />
@@ -194,9 +189,7 @@ function GeneralSection({
           values={modelSettings}
           side="bottom"
           onSettingsChange={onModelSettingsChange}
-          row={({ label, control }) => (
-            <SettingRow label={label}>{control}</SettingRow>
-          )}
+          row={({ label, control }) => <SettingRow label={label}>{control}</SettingRow>}
         />
         <SettingRow
           label={t("mono.settings.permissionsLabel")}
@@ -285,19 +278,11 @@ function GeneralSection({
 }
 
 /** A titled group of settings, with what it covers under the title. */
-function GroupHeading({
-  title,
-  description,
-}: {
-  title: string;
-  description?: string;
-}) {
+function GroupHeading({ title, description }: { title: string; description?: string }) {
   return (
     <div className="px-1 pb-2 pt-7">
       <h4 className="text-[12px] font-medium text-content/70">{title}</h4>
-      {description ? (
-        <p className="text-[12px] leading-5 text-content/40">{description}</p>
-      ) : null}
+      {description ? <p className="text-[12px] leading-5 text-content/40">{description}</p> : null}
     </div>
   );
 }
@@ -329,9 +314,7 @@ function SettingRow({
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-[13px] leading-5 text-content/90">{label}</span>
         {description ? (
-          <span className="text-[12px] leading-5 text-content/40">
-            {description}
-          </span>
+          <span className="text-[12px] leading-5 text-content/40">{description}</span>
         ) : null}
       </div>
       <div className="flex w-56 shrink-0 items-center justify-end pr-1.5 text-[12px] text-content/85">
@@ -360,11 +343,7 @@ function LookButton({ monoId, agent }: { monoId: string; agent: MonoLook }) {
           open ? "bg-content/8" : "bg-content/4"
         }`}
       >
-        <PixelMascot
-          name={agent.mascot}
-          color={agent.color}
-          className="size-12 shrink-0"
-        />
+        <PixelMascot name={agent.mascot} color={agent.color} className="size-12 shrink-0" />
       </button>
       {open ? (
         <Popover
@@ -389,9 +368,7 @@ function LookButton({ monoId, agent }: { monoId: string; agent: MonoLook }) {
             inline
             columns={5}
             current={agent.color}
-            onPick={(color) =>
-              updateMono(monoId, (mono) => ({ ...mono, color }))
-            }
+            onPick={(color) => updateMono(monoId, (mono) => ({ ...mono, color }))}
           />
         </Popover>
       ) : null}
@@ -406,6 +383,7 @@ function NameField({ monoId, fallback }: { monoId: string; fallback: string }) {
   const [draft, setDraft] = useState(saved);
   const editing = useRef(false);
   // A reset clears the name while this dialog is open.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useEffect(
     () =>
       subscribeMonos(() => {

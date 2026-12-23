@@ -1,8 +1,4 @@
-import type {
-  CodeHighlighterPlugin,
-  HighlightResult,
-  ThemeInput,
-} from "@streamdown/code";
+import type { CodeHighlighterPlugin, HighlightResult, ThemeInput } from "@streamdown/code";
 import {
   bundledLanguages,
   bundledLanguagesInfo,
@@ -38,9 +34,7 @@ export type BoundedCodePlugin = CodeHighlighterPlugin & {
 
 const engine = createJavaScriptRegexEngine({ forgiving: true });
 const aliases: Record<string, string> = Object.fromEntries(
-  bundledLanguagesInfo.flatMap((info) =>
-    (info.aliases ?? []).map((alias) => [alias, info.id]),
-  ),
+  bundledLanguagesInfo.flatMap((info) => (info.aliases ?? []).map((alias) => [alias, info.id])),
 );
 const supported = new Set(Object.keys(bundledLanguages));
 
@@ -131,15 +125,10 @@ export function createBoundedCodePlugin(
       pending.set(key, new Set(callback ? [callback] : []));
       void highlighterFor(pair)
         .then(async (highlighter) => {
-          if (
-            supported.has(lang) &&
-            !highlighter.getLoadedLanguages().includes(lang)
-          ) {
+          if (supported.has(lang) && !highlighter.getLoadedLanguages().includes(lang)) {
             await highlighter.loadLanguage(lang as BundledLanguage);
           }
-          const usable = highlighter.getLoadedLanguages().includes(lang)
-            ? lang
-            : "text";
+          const usable = highlighter.getLoadedLanguages().includes(lang) ? lang : "text";
           const config = `${usable}\u0000${names[0]}\u0000${names[1]}`;
           const previous =
             checkpoint?.config === config && code.startsWith(checkpoint.source)
@@ -154,15 +143,11 @@ export function createBoundedCodePlugin(
           let prefix = previous?.tokens ?? [];
           let state = previous?.state;
           if (boundary > offset) {
-            const lineEnd =
-              code[boundary - 2] === "\r" ? boundary - 2 : boundary - 1;
-            const complete = highlighter.codeToTokens(
-              code.slice(offset, lineEnd),
-              {
-                ...settings,
-                grammarState: state,
-              },
-            );
+            const lineEnd = code[boundary - 2] === "\r" ? boundary - 2 : boundary - 1;
+            const complete = highlighter.codeToTokens(code.slice(offset, lineEnd), {
+              ...settings,
+              grammarState: state,
+            });
             prefix = [
               ...prefix,
               ...complete.tokens.map((line) =>
@@ -202,7 +187,9 @@ export function createBoundedCodePlugin(
           remember(key, result);
           const callbacks = pending.get(key);
           pending.delete(key);
-          callbacks?.forEach((notify) => notify(result));
+          callbacks?.forEach((notify) => {
+            notify(result);
+          });
         })
         .catch((error: unknown) => {
           pending.delete(key);

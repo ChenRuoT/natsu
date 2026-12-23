@@ -20,8 +20,7 @@ const FONT = `600 ${FONT_PX}px ui-monospace, SFMono-Regular, Menlo, monospace`;
 
 const snap = (value: number) => Math.round(value / UNIT) * UNIT;
 
-const clamp = (value: number, min: number, max: number) =>
-  Math.max(min, Math.min(max, value));
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 type Point = [number, number];
 
@@ -120,14 +119,8 @@ export function drawSpeechBubble(
 
   // Aim the tail at the head, then keep the whole bubble on screen.
   const preferred = headX - 4 * STEP;
-  const x = snap(
-    clamp(preferred, margin, Math.max(margin, bounds.width - w - margin)),
-  );
-  const tailX = clamp(
-    snap(headX - x),
-    2 * STEP,
-    Math.max(2 * STEP, w - (TAIL_STEPS + 2) * STEP),
-  );
+  const x = snap(clamp(preferred, margin, Math.max(margin, bounds.width - w - margin)));
+  const tailX = clamp(snap(headX - x), 2 * STEP, Math.max(2 * STEP, w - (TAIL_STEPS + 2) * STEP));
 
   ctx.globalAlpha = alpha;
   ctx.lineJoin = "miter";

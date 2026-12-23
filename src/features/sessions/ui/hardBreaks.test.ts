@@ -11,9 +11,7 @@ import { AgentMarkdown } from "./AgentMarkdown";
  */
 
 function render(text: string, hardBreaks = true): string {
-  return renderToStaticMarkup(
-    createElement(AgentMarkdown, { text, hardBreaks }),
-  );
+  return renderToStaticMarkup(createElement(AgentMarkdown, { text, hardBreaks }));
 }
 
 describe("AgentMarkdown hard breaks", () => {
@@ -24,27 +22,19 @@ describe("AgentMarkdown hard breaks", () => {
   });
 
   it("keeps consecutive paragraph lines on their own lines", () => {
-    expect(render("first line\nsecond line")).toContain(
-      "<p>first line<br/>second line</p>",
-    );
+    expect(render("first line\nsecond line")).toContain("<p>first line<br/>second line</p>");
   });
 
   it("breaks inside emphasis and links, where Markdown kept the newline", () => {
-    const markup = render(
-      "**bold\ntext** and [link\ntext](https://example.com)",
-    );
-    expect(markup).toMatch(
-      /<span[^>]*data-streamdown="strong"[^>]*>bold<br\/>text/,
-    );
+    const markup = render("**bold\ntext** and [link\ntext](https://example.com)");
+    expect(markup).toMatch(/<span[^>]*data-streamdown="strong"[^>]*>bold<br\/>text/);
     expect(markup).toMatch(/>link<br\/>text</);
   });
 
   it("breaks between lines that are each a single inline element", () => {
     expect(render("*a*\n*b*")).toContain("<em>a</em><br/><em>b</em>");
     expect(render("`a`\n`b`")).toMatch(/<\/code><br\/><code/);
-    expect(render("[a](https://x.com)\n[b](https://y.com)")).toMatch(
-      /<\/a><br\/><a/,
-    );
+    expect(render("[a](https://x.com)\n[b](https://y.com)")).toMatch(/<\/a><br\/><a/);
   });
 
   // The newline ends the text node that opens the line, so the break it holds
@@ -53,33 +43,24 @@ describe("AgentMarkdown hard breaks", () => {
     ["emphasis", "*second*", "<em>"],
     ["inline code", "`second`", "<code"],
     ["a link", "[second](https://x.com)", "<a "],
-  ])(
-    "keeps the line %s opens after the break that precedes it",
-    (_what, text, opener) => {
-      const markup = render(`first\n${text}`);
-      expect(markup).toContain(`<p>first<br/>${opener}`);
-      expect(markup).toMatch(/<p>first<br\/>.*second/);
-    },
-  );
+  ])("keeps the line %s opens after the break that precedes it", (_what, text, opener) => {
+    const markup = render(`first\n${text}`);
+    expect(markup).toContain(`<p>first<br/>${opener}`);
+    expect(markup).toMatch(/<p>first<br\/>.*second/);
+  });
 
   it("keeps a line an inline element opens inside a blockquote", () => {
-    expect(render("> first\n> *second*")).toContain(
-      "<p>first<br/><em>second</em></p>",
-    );
+    expect(render("> first\n> *second*")).toContain("<p>first<br/><em>second</em></p>");
   });
 
   // The line after a raw HTML <br> is not a continuation of the one before
   // it, so only the newline it itself holds is dropped.
   it("keeps the line after a raw <br> that holds no newline of its own", () => {
-    expect(render("first<br>second\nthird")).toContain(
-      "<p>first<br/>second<br/>third</p>",
-    );
+    expect(render("first<br>second\nthird")).toContain("<p>first<br/>second<br/>third</p>");
   });
 
   it("breaks the wrapped lines of a list item", () => {
-    expect(render("- first item\n  continued")).toContain(
-      ">first item<br/>continued</li>",
-    );
+    expect(render("- first item\n  continued")).toContain(">first item<br/>continued</li>");
   });
 
   it.each([
@@ -90,10 +71,7 @@ describe("AgentMarkdown hard breaks", () => {
       "a code block inside a list item",
       ["- a", "", "  ```txt", "  code line", "  ```", "- b"].join("\n"),
     ],
-    [
-      "an ordered list with a second paragraph",
-      "1. first\n2. second\n\n   more of second",
-    ],
+    ["an ordered list with a second paragraph", "1. first\n2. second\n\n   more of second"],
   ])("adds no breaks around %s: %j", (_what, text) => {
     expect(render(text)).not.toContain("<br/>");
   });
@@ -107,9 +85,7 @@ describe("AgentMarkdown hard breaks", () => {
   );
 
   it("drops the space a soft break left behind", () => {
-    expect(render("trailing space \nnext line")).toContain(
-      "<p>trailing space<br/>next line</p>",
-    );
+    expect(render("trailing space \nnext line")).toContain("<p>trailing space<br/>next line</p>");
   });
 
   it("does not end a paragraph with a break it has no line for", () => {

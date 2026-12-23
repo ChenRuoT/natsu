@@ -12,12 +12,7 @@ import {
   searchPanelOpen,
   setSearchQuery,
 } from "@codemirror/search";
-import {
-  EditorSelection,
-  Prec,
-  type Extension,
-  type SelectionRange,
-} from "@codemirror/state";
+import { EditorSelection, Prec, type Extension, type SelectionRange } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -29,10 +24,7 @@ import {
 import { MOD, ALT, SHIFT } from "../../../platform/tauri/platform";
 import { keybindingPressed } from "../../settings/model/settings";
 import { t as tNow } from "../../../shared/i18n/i18n";
-import {
-  handleFilePreviewFindKey,
-  openFindInActiveFilePreview,
-} from "../ui/FilePreviewSearch";
+import { handleFilePreviewFindKey, openFindInActiveFilePreview } from "../ui/FilePreviewSearch";
 
 const MATCH_CAP = 999;
 const panels = new WeakMap<EditorView, FindPanel>();
@@ -246,21 +238,9 @@ class FindPanel implements Panel {
       value: this.query.replace,
     });
     this.count = elt("span", { class: "cm-find-count" });
-    this.caseButton = toggleButton(
-      "Aa",
-      tNow("files.editorSearch.matchCase"),
-      `${ALT}C`,
-    );
-    this.wordButton = toggleButton(
-      "ab",
-      tNow("files.editorSearch.matchWholeWord"),
-      `${ALT}W`,
-    );
-    this.regexButton = toggleButton(
-      ".*",
-      tNow("files.editorSearch.useRegex"),
-      `${ALT}R`,
-    );
+    this.caseButton = toggleButton("Aa", tNow("files.editorSearch.matchCase"), `${ALT}C`);
+    this.wordButton = toggleButton("ab", tNow("files.editorSearch.matchWholeWord"), `${ALT}W`);
+    this.regexButton = toggleButton(".*", tNow("files.editorSearch.useRegex"), `${ALT}R`);
     this.expandButton = iconButton(
       "cm-find-expand",
       tNow("files.editorSearch.toggleReplace"),
@@ -295,9 +275,7 @@ class FindPanel implements Panel {
       elt(
         "div",
         { class: "cm-find-replace-actions" },
-        textButton(tNow("files.editorSearch.replace"), () =>
-          replaceNext(this.view),
-        ),
+        textButton(tNow("files.editorSearch.replace"), () => replaceNext(this.view)),
         textButton(tNow("files.editorSearch.all"), () => replaceAll(this.view)),
       ),
     );
@@ -312,12 +290,7 @@ class FindPanel implements Panel {
         elt(
           "div",
           { class: "cm-find-row" },
-          elt(
-            "div",
-            { class: "cm-find-query cm-find-search" },
-            this.searchField,
-            this.count,
-          ),
+          elt("div", { class: "cm-find-query cm-find-search" }, this.searchField, this.count),
           elt(
             "div",
             { class: "cm-find-toggles" },
@@ -342,9 +315,7 @@ class FindPanel implements Panel {
       if (!this.composing) this.commit(true);
     });
     this.replaceField.addEventListener("input", () => this.commit(false));
-    this.caseButton.addEventListener("click", () =>
-      this.toggle("caseSensitive"),
-    );
+    this.caseButton.addEventListener("click", () => this.toggle("caseSensitive"));
     this.wordButton.addEventListener("click", () => this.toggle("wholeWord"));
     this.regexButton.addEventListener("click", () => this.toggle("regexp"));
     this.expandButton.addEventListener("click", () =>
@@ -403,11 +374,8 @@ class FindPanel implements Panel {
       search: this.searchField.value,
       replace: this.replaceField.value,
       caseSensitive:
-        flag === "caseSensitive"
-          ? !this.query.caseSensitive
-          : this.query.caseSensitive,
-      wholeWord:
-        flag === "wholeWord" ? !this.query.wholeWord : this.query.wholeWord,
+        flag === "caseSensitive" ? !this.query.caseSensitive : this.query.caseSensitive,
+      wholeWord: flag === "wholeWord" ? !this.query.wholeWord : this.query.wholeWord,
       regexp: flag === "regexp" ? !this.query.regexp : this.query.regexp,
       literal: true,
     });
@@ -510,12 +478,7 @@ class FindPanel implements Panel {
       keyEvent.preventDefault();
       return;
     }
-    if (
-      keyEvent.altKey &&
-      !keyEvent.metaKey &&
-      !keyEvent.ctrlKey &&
-      !keyEvent.shiftKey
-    ) {
+    if (keyEvent.altKey && !keyEvent.metaKey && !keyEvent.ctrlKey && !keyEvent.shiftKey) {
       if (keyEvent.code === "KeyC") {
         keyEvent.preventDefault();
         this.toggle("caseSensitive");
@@ -564,10 +527,7 @@ function nextMatch(
   return result.done ? null : result.value;
 }
 
-function inputField(
-  label: string,
-  attrs: Record<string, string>,
-): HTMLInputElement {
+function inputField(label: string, attrs: Record<string, string>): HTMLInputElement {
   return elt("input", {
     type: "text",
     placeholder: label,
@@ -596,12 +556,7 @@ function toggleButton(label: string, title: string, shortcut: string) {
   return button;
 }
 
-function iconButton(
-  className: string,
-  title: string,
-  shortcut: string,
-  icon: Node,
-) {
+function iconButton(className: string, title: string, shortcut: string, icon: Node) {
   return elt(
     "button",
     {
@@ -652,10 +607,7 @@ function svgIcon(path: string) {
   return svg;
 }
 
-type Attrs = Record<
-  string,
-  string | boolean | ((event: Event) => void) | null | undefined
->;
+type Attrs = Record<string, string | boolean | ((event: Event) => void) | null | undefined>;
 
 function elt<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -667,10 +619,7 @@ function elt<K extends keyof HTMLElementTagNameMap>(
     for (const [key, value] of Object.entries(attrs)) {
       if (value == null || value === false) continue;
       if (key.startsWith("on") && typeof value === "function") {
-        node.addEventListener(
-          key.slice(2).toLowerCase(),
-          value as EventListener,
-        );
+        node.addEventListener(key.slice(2).toLowerCase(), value as EventListener);
         continue;
       }
       if (value === true) {
@@ -718,22 +667,20 @@ const findTheme = EditorView.theme(
       backgroundColor: "transparent",
       color: "var(--color-content)",
     },
-    ".cm-find-expand, .cm-find-step, .cm-find-close, .cm-find-toggle, .cm-find-text":
-      {
-        display: "grid",
-        placeItems: "center",
-        margin: "0",
-        padding: "0",
-        border: "0",
-        borderRadius: "6px",
-        background: "transparent",
-        color: "color-mix(in srgb, var(--color-content) 62%, transparent)",
-        cursor: "pointer",
-      },
+    ".cm-find-expand, .cm-find-step, .cm-find-close, .cm-find-toggle, .cm-find-text": {
+      display: "grid",
+      placeItems: "center",
+      margin: "0",
+      padding: "0",
+      border: "0",
+      borderRadius: "6px",
+      background: "transparent",
+      color: "color-mix(in srgb, var(--color-content) 62%, transparent)",
+      cursor: "pointer",
+    },
     ".cm-find-expand:hover, .cm-find-step:hover, .cm-find-close:hover, .cm-find-toggle:hover, .cm-find-text:hover":
       {
-        backgroundColor:
-          "color-mix(in srgb, var(--color-content) 10%, transparent)",
+        backgroundColor: "color-mix(in srgb, var(--color-content) 10%, transparent)",
         color: "var(--color-content)",
       },
     ".cm-find-expand": {
@@ -773,11 +720,9 @@ const findTheme = EditorView.theme(
       flex: "1 1 240px",
       height: "26px",
       padding: "0 8px",
-      border:
-        "1px solid color-mix(in srgb, var(--color-content) 12%, transparent)",
+      border: "1px solid color-mix(in srgb, var(--color-content) 12%, transparent)",
       borderRadius: "6px",
-      backgroundColor:
-        "color-mix(in srgb, var(--color-content) 6%, transparent)",
+      backgroundColor: "color-mix(in srgb, var(--color-content) 6%, transparent)",
     },
     ".cm-find.is-empty .cm-find-search, .cm-find.is-invalid .cm-find-search": {
       borderColor: "color-mix(in srgb, #f87171 55%, transparent)",
@@ -826,8 +771,7 @@ const findTheme = EditorView.theme(
       fontWeight: "600",
     },
     ".cm-find-toggle.is-active": {
-      backgroundColor:
-        "color-mix(in srgb, var(--color-accent) 28%, transparent)",
+      backgroundColor: "color-mix(in srgb, var(--color-accent) 28%, transparent)",
       color: "var(--color-content)",
     },
     ".cm-find-step, .cm-find-close": {
@@ -843,12 +787,10 @@ const findTheme = EditorView.theme(
       backgroundColor: "color-mix(in srgb, #e2c08d 46%, transparent)",
     },
     ".cm-searchMatch-selected": {
-      backgroundColor:
-        "color-mix(in srgb, var(--color-accent) 52%, transparent)",
+      backgroundColor: "color-mix(in srgb, var(--color-accent) 52%, transparent)",
     },
     ".cm-selectionMatch": {
-      backgroundColor:
-        "color-mix(in srgb, var(--color-content) 14%, transparent)",
+      backgroundColor: "color-mix(in srgb, var(--color-content) 14%, transparent)",
     },
   },
   { dark: true },

@@ -1,8 +1,4 @@
-import {
-  HARNESS_TITLE,
-  type HarnessId,
-  type Session,
-} from "../../sessions/model/session";
+import { HARNESS_TITLE, type HarnessId, type Session } from "../../sessions/model/session";
 import { UsageLimitNotice } from "../../sessions/ui/UsageLimitNotice";
 import { ModelPicker } from "../../sessions/ui/ModelPicker";
 import { UsageLimitAccountPicker } from "../../sessions/ui/UsageLimitAccountPicker";

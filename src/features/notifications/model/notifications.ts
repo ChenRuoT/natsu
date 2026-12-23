@@ -1,10 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { HARNESS_TITLE, sessionDisplayTitle, type Session } from "../../sessions/model/session";
 import { loadSoundsEnabled, playCue } from "../../settings/model/sounds";
-import {
-  allowsProjectNotification,
-  type NotificationSubject,
-} from "./notificationPreferences";
+import { allowsProjectNotification, type NotificationSubject } from "./notificationPreferences";
 import { monoReplyText } from "../../monos/model/monoReaction";
 import { knownNotificationProject } from "./notificationProjects";
 import { t as tNow } from "../../../shared/i18n/i18n";
@@ -19,8 +16,7 @@ export const NOTIFICATIONS_CHANGE_EVENT = "natsu:notifications-change";
 /** Rust emits this with the session id when a notification is clicked. */
 export const NOTIFICATION_CLICK_EVENT = "natsu:notification-click";
 
-export type NotificationPermission =
-  "prompt" | "granted" | "denied" | "unsupported";
+export type NotificationPermission = "prompt" | "granted" | "denied" | "unsupported";
 
 export function loadNotificationsEnabled(): boolean {
   try {
@@ -39,9 +35,7 @@ export function saveNotificationsEnabled(value: boolean) {
     // private mode / quota
   }
   if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(NOTIFICATIONS_CHANGE_EVENT, { detail: value }),
-  );
+  window.dispatchEvent(new CustomEvent<boolean>(NOTIFICATIONS_CHANGE_EVENT, { detail: value }));
 }
 
 let permission: NotificationPermission = "prompt";
@@ -53,9 +47,7 @@ export function cachedNotificationPermission(): NotificationPermission {
 
 export async function probeNotificationPermission(): Promise<NotificationPermission> {
   try {
-    permission = await invoke<NotificationPermission>(
-      "notification_permission",
-    );
+    permission = await invoke<NotificationPermission>("notification_permission");
   } catch {
     permission = "unsupported";
   }
@@ -65,9 +57,7 @@ export async function probeNotificationPermission(): Promise<NotificationPermiss
 /** Shows the OS prompt when undecided; otherwise reports the current state. */
 export async function requestNotificationPermission(): Promise<NotificationPermission> {
   try {
-    permission = await invoke<NotificationPermission>(
-      "request_notification_permission",
-    );
+    permission = await invoke<NotificationPermission>("request_notification_permission");
   } catch {
     permission = "unsupported";
   }
@@ -82,8 +72,7 @@ export function openNotificationSettings(): Promise<void> {
  * Tracked from Tauri's focus event rather than `document.hasFocus()`, which
  * WKWebView keeps reporting true after the window drops to the background.
  */
-let windowFocused =
-  typeof document !== "undefined" ? document.hasFocus() : true;
+let windowFocused = typeof document !== "undefined" ? document.hasFocus() : true;
 
 export function setWindowFocused(focused: boolean) {
   windowFocused = focused;
@@ -129,30 +118,20 @@ export function pendingInputNotifications(
     if (session.inboxAsk) continue;
     for (const block of session.blocks) {
       if (block.approval && !block.approval.decided) {
-        pending.set(
-          JSON.stringify([session.id, "approval", block.approval.requestId]),
-          {
-            session,
-            event: { kind: "approval", requestId: block.approval.requestId },
-          },
-        );
+        pending.set(JSON.stringify([session.id, "approval", block.approval.requestId]), {
+          session,
+          event: { kind: "approval", requestId: block.approval.requestId },
+        });
       }
     }
     if (session.pendingQuestion) {
-      pending.set(
-        JSON.stringify([
-          session.id,
-          "question",
-          session.pendingQuestion.requestId,
-        ]),
-        {
-          session,
-          event: {
-            kind: "question",
-            requestId: session.pendingQuestion.requestId,
-          },
+      pending.set(JSON.stringify([session.id, "question", session.pendingQuestion.requestId]), {
+        session,
+        event: {
+          kind: "question",
+          requestId: session.pendingQuestion.requestId,
         },
-      );
+      });
     }
   }
   return pending;
@@ -167,10 +146,7 @@ export type NotificationText = {
 
 const BODY_MAX = 240;
 
-export function notificationText(
-  session: Session,
-  event: NotificationEvent,
-): NotificationText {
+export function notificationText(session: Session, event: NotificationEvent): NotificationText {
   const title = "Natsu";
   const subtitle = sessionDisplayTitle(session.title, session.harness);
   const harness = HARNESS_TITLE[session.harness];
@@ -188,9 +164,7 @@ export function notificationText(
       };
     }
     const pending = session.blocks.find(
-      (block) =>
-        block.approval?.requestId === event.requestId &&
-        !block.approval.decided,
+      (block) => block.approval?.requestId === event.requestId && !block.approval.decided,
     );
     const what = pending?.tool?.title || pending?.text;
     return {
@@ -220,15 +194,10 @@ function clip(text: string): string {
       .split(/\n\s*\n/)
       .map((part) => part.replace(/\s+/g, " ").trim())
       .find((part) => part.length > 0) ?? "";
-  return paragraph.length > BODY_MAX
-    ? `${paragraph.slice(0, BODY_MAX - 1)}…`
-    : paragraph;
+  return paragraph.length > BODY_MAX ? `${paragraph.slice(0, BODY_MAX - 1)}…` : paragraph;
 }
 
-export function announceSessionFinished(
-  session: Session,
-  sessionVisible: boolean,
-): Promise<void> {
+export function announceSessionFinished(session: Session, sessionVisible: boolean): Promise<void> {
   return announceSession(session, "finished", sessionVisible);
 }
 
@@ -257,12 +226,7 @@ async function announceSession(
     category: finished ? "agentFinished" : "agentInput",
     occurredAt,
   };
-  const sent = await notifyProjectSession(
-    session,
-    event,
-    sessionVisible,
-    subject,
-  );
+  const sent = await notifyProjectSession(session, event, sessionVisible, subject);
   if (!sent) playCue(finished ? "turnFinished" : "inputRequested", subject);
 }
 

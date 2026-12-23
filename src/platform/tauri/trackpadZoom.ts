@@ -20,19 +20,14 @@ export function claimTrackpadMagnify(onMagnify: MagnifyHandler): () => void {
 
   claims.push(onMagnify);
   if (claims.length === 1) {
-    const subscription: Promise<UnlistenFn | void> = listen<number>(
-      "trackpad_magnify",
-      (event) => {
-        // A released subscription can still deliver events until async cleanup
-        // finishes. It must not forward those events to a newer set of claims.
-        if (unlisten !== subscription) return;
-        claims[claims.length - 1]?.(event.payload);
-      },
-    ).catch(console.error);
+    const subscription: Promise<UnlistenFn | void> = listen<number>("trackpad_magnify", (event) => {
+      // A released subscription can still deliver events until async cleanup
+      // finishes. It must not forward those events to a newer set of claims.
+      if (unlisten !== subscription) return;
+      claims[claims.length - 1]?.(event.payload);
+    }).catch(console.error);
     unlisten = subscription;
-    void invoke("set_trackpad_zoom_enabled", { enabled: true }).catch(
-      console.error,
-    );
+    void invoke("set_trackpad_zoom_enabled", { enabled: true }).catch(console.error);
   }
   let released = false;
   return () => {
@@ -42,8 +37,6 @@ export function claimTrackpadMagnify(onMagnify: MagnifyHandler): () => void {
     if (claims.length) return;
     void unlisten?.then((stop) => stop?.()).catch(console.error);
     unlisten = null;
-    void invoke("set_trackpad_zoom_enabled", { enabled: false }).catch(
-      console.error,
-    );
+    void invoke("set_trackpad_zoom_enabled", { enabled: false }).catch(console.error);
   };
 }

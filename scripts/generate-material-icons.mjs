@@ -4,7 +4,9 @@ import { writeFileSync } from "node:fs";
 const [dir, out] = process.argv.slice(2);
 const m = await import(pathToFileURL(`${dir}/dist/index.esm.js`).href);
 const usable = (i) => !i.disabled && !i.enabledFor;
-const files = {}, exts = {}, folders = {};
+const files = {},
+  exts = {},
+  folders = {};
 for (const i of m.fileIcons.icons) {
   if (!usable(i)) continue;
   for (const n of i.fileNames ?? []) files[n] ??= i.name;
@@ -20,9 +22,26 @@ for (const i of specific.icons) {
     for (const k of keys) folders[k] ??= i.name;
   }
 }
-const used = new Set(["file", "folder", "folder-open", ...Object.values(files), ...Object.values(exts)]);
-for (const f of Object.values(folders)) { used.add(f); used.add(`${f}-open`); }
+const used = new Set([
+  "file",
+  "folder",
+  "folder-open",
+  ...Object.values(files),
+  ...Object.values(exts),
+]);
+for (const f of Object.values(folders)) {
+  used.add(f);
+  used.add(`${f}-open`);
+}
 const svgs = {};
-for (const n of used) { const s = m.getIconSvg(n); if (s) svgs[n] = s; }
+for (const n of used) {
+  const s = m.getIconSvg(n);
+  if (s) svgs[n] = s;
+}
 writeFileSync(out, JSON.stringify({ files, exts, folders, svgs }));
-console.log(Object.keys(files).length, Object.keys(exts).length, Object.keys(folders).length, Object.keys(svgs).length);
+console.log(
+  Object.keys(files).length,
+  Object.keys(exts).length,
+  Object.keys(folders).length,
+  Object.keys(svgs).length,
+);

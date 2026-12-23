@@ -10,22 +10,18 @@ export const inboxView = {
   "inbox.checkRepairForm.untitledChat": "Untitled chat",
   "inbox.checkRepairForm.newProjectChat": "New project chat",
   "inbox.checkRepairForm.noMatching": "No matching chats",
-  "inbox.checkRepairForm.blockedNotice":
-    "Wait for the latest checks before starting a fix.",
+  "inbox.checkRepairForm.blockedNotice": "Wait for the latest checks before starting a fix.",
   "inbox.checkRepairForm.ciDetails": "CI details included",
   "inbox.checkRepairForm.preparing": "Preparing...",
   "inbox.checkRepairForm.startFix": "Start fix",
   "inbox.checkRepairProgress.state.repairing.label": "Repairing",
   "inbox.checkRepairProgress.state.repairing.summary": "Repair in progress",
   "inbox.checkRepairProgress.state.waiting.label": "Awaiting CI",
-  "inbox.checkRepairProgress.state.waiting.summary":
-    "Awaiting new GitHub checks",
+  "inbox.checkRepairProgress.state.waiting.summary": "Awaiting new GitHub checks",
   "inbox.checkRepairProgress.state.refreshing.label": "Refreshing",
-  "inbox.checkRepairProgress.state.refreshing.summary":
-    "Refreshing GitHub checks",
+  "inbox.checkRepairProgress.state.refreshing.summary": "Refreshing GitHub checks",
   "inbox.checkRepairProgress.state.stale.label": "Out of date",
-  "inbox.checkRepairProgress.state.stale.summary":
-    "GitHub results are out of date",
+  "inbox.checkRepairProgress.state.stale.summary": "GitHub results are out of date",
   "inbox.checkRepairProgress.state.pass.label": "CI passed",
   "inbox.checkRepairProgress.state.pass.summary": "passed",
   "inbox.checkRepairProgress.state.fail.label": "Still failing",
@@ -43,8 +39,7 @@ export const inboxView = {
   "inbox.checkRepairProgress.state.interrupted.label": "Interrupted",
   "inbox.checkRepairProgress.state.interrupted.summary": "Tracking interrupted",
   "inbox.checkRepairProgress.state.agentError.label": "Agent stopped",
-  "inbox.checkRepairProgress.state.agentError.summary":
-    "Agent could not finish",
+  "inbox.checkRepairProgress.state.agentError.summary": "Agent could not finish",
   "inbox.checkRepairProgress.checkCount.one": "{count} check",
   "inbox.checkRepairProgress.checkCount.other": "{count} checks",
   "inbox.checkRepairProgress.detailsLabel": "Repair details for {label}",
@@ -63,8 +58,7 @@ export const inboxView = {
   "inbox.checkEvidence.viewSourceTitle": "View source at the checked commit",
   "inbox.checkEvidence.viewOnGithub": "View {location} on GitHub",
   "inbox.checkEvidence.sourceAt": "Source at {commit}",
-  "inbox.checkEvidence.previewUnavailable":
-    "Source preview unavailable for this commit.",
+  "inbox.checkEvidence.previewUnavailable": "Source preview unavailable for this commit.",
   "inbox.connectMenu.label": "Connect an inbox source",
   "inbox.connectMenu.notConnected": "Not connected",
   "inbox.connectMenu.connect": "Connect {source}",
@@ -93,8 +87,7 @@ export const inboxView = {
   "inbox.notificationMenu.title": "Inbox",
   "inbox.notificationMenu.summary.one": "{count} project · {muted} muted",
   "inbox.notificationMenu.summary.other": "{count} projects · {muted} muted",
-  "inbox.notificationMenu.readSaveFailed":
-    "Could not save read status. Please try again.",
+  "inbox.notificationMenu.readSaveFailed": "Could not save read status. Please try again.",
   "inbox.notificationMenu.preferencesSaveFailed":
     "Could not save notification preferences. Please try again.",
   "inbox.filtersMenu.label": "Filter inbox",
@@ -170,8 +163,7 @@ export const inboxView = {
   "inbox.prChecks.tab.label": "Checks: {description}",
   "inbox.prChecks.tab.name": "Checks",
   "inbox.prChecks.row.failedAt": "Failed at {step}",
-  "inbox.prChecks.row.titleBoth":
-    "{name} · {status}, took {duration}, {workflow}",
+  "inbox.prChecks.row.titleBoth": "{name} · {status}, took {duration}, {workflow}",
   "inbox.prChecks.row.titleTook": "{name} · {status}, took {duration}",
   "inbox.prChecks.row.titleWorkflow": "{name} · {status}, {workflow}",
   "inbox.prChecks.row.titlePlain": "{name} · {status}",
@@ -190,8 +182,7 @@ export const inboxView = {
   "inbox.prChecks.row.stepsLabel": "{name} steps",
   "inbox.prChecks.row.stepState": ": {state}",
   "inbox.prChecks.row.noSteps": "No steps reported for this job.",
-  "inbox.prChecks.row.noAnnotations":
-    "No error annotations reported. View the full log on GitHub.",
+  "inbox.prChecks.row.noAnnotations": "No error annotations reported. View the full log on GitHub.",
   "inbox.prChecks.retryLoadingLabel": "Retry loading checks",
   "inbox.prChecks.retry": "Retry",
   "inbox.prChecks.headline.fail.one": "{count} check needs a fix",
@@ -282,10 +273,8 @@ export const inboxView = {
   "inbox.view.refresh": "Refresh",
   "inbox.view.addConnectionHint": "Add a connection to start using the Inbox.",
   "inbox.view.empty.matchingTracker": "No matching {source} issues",
-  "inbox.view.empty.matchingMergeRequests":
-    "No matching issues or merge requests",
-  "inbox.view.empty.matchingPullRequests":
-    "No matching issues or pull requests",
+  "inbox.view.empty.matchingMergeRequests": "No matching issues or merge requests",
+  "inbox.view.empty.matchingPullRequests": "No matching issues or pull requests",
   "inbox.view.empty.trackerFiltered": "No {source} issues match these filters",
   "inbox.view.empty.nothingNeedsAttention": "Nothing needs your attention",
   "inbox.view.empty.gitlabFiltered": "No GitLab items match these filters",
@@ -335,21 +324,18 @@ export const inboxView = {
     "The commits from {source} will be rebased individually onto {destination}.",
   "inbox.prAction.rebase.confirm": "Rebase and merge",
   "inbox.prAction.draft.title": "Convert to draft?",
-  "inbox.prAction.draft.detail":
-    "Reviewers will see that this pull request is not ready to merge.",
+  "inbox.prAction.draft.detail": "Reviewers will see that this pull request is not ready to merge.",
   "inbox.prAction.draft.confirm": "Convert to draft",
   "inbox.prAction.draft.button": "Convert to draft",
   "inbox.prAction.ready.title": "Mark as ready for review?",
-  "inbox.prAction.ready.detail":
-    "Reviewers will see that this pull request is ready for feedback.",
+  "inbox.prAction.ready.detail": "Reviewers will see that this pull request is ready for feedback.",
   "inbox.prAction.ready.confirm": "Ready for review",
   "inbox.prAction.close.title": "Close this pull request?",
   "inbox.prAction.close.detail":
     "The pull request will close without merging. You can reopen it later.",
   "inbox.prAction.close.confirm": "Close pull request",
   "inbox.prAction.reopen.title": "Reopen this pull request?",
-  "inbox.prAction.reopen.detail":
-    "The pull request will return to the open state.",
+  "inbox.prAction.reopen.detail": "The pull request will return to the open state.",
   "inbox.prAction.reopen.confirm": "Reopen pull request",
   "inbox.prAction.progress.converting": "Converting…",
   "inbox.prAction.progress.updating": "Updating…",

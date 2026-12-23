@@ -1,14 +1,6 @@
 import { homeDir } from "../../../../platform/tauri/fs";
-import {
-  setHarnessModels,
-  type AgentModel,
-} from "../../../../features/sessions/model/models";
-import {
-  killChild,
-  spawnChild,
-  unwatchChild,
-  watchChild,
-} from "../../core/child";
+import { setHarnessModels, type AgentModel } from "../../../../features/sessions/model/models";
+import { killChild, spawnChild, unwatchChild, watchChild } from "../../core/child";
 import { PiRpc } from "./piClient";
 import { OMP_FLAVOR, PI_FLAVOR, type PiFlavor } from "./piFlavor";
 import { buildPiSpawnArgs, modelsFromRpcData } from "./piProtocol";
@@ -57,9 +49,7 @@ async function discoverModels(flavor: PiFlavor, workingDirectory?: string) {
   const rpc = new PiRpc(probeId, () => undefined, flavor.label);
   const models = new Map<string, AgentModel>();
   const collectedModels = () =>
-    [...models.values()].sort((left, right) =>
-      left.name.localeCompare(right.name),
-    );
+    [...models.values()].sort((left, right) => left.name.localeCompare(right.name));
   let stopped = false;
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let wakePoll: (() => void) | undefined;

@@ -36,10 +36,7 @@ type Props = {
   onDeleteSession?: () => Promise<boolean>;
 };
 
-function entryKindLabel(
-  entry: LinkedWorkItemActivityEntry,
-  t: TFunction,
-): string {
+function entryKindLabel(entry: LinkedWorkItemActivityEntry, t: TFunction): string {
   switch (entry.kind) {
     case "commit":
       return t("inbox.linkedUpdate.entry.commit", {
@@ -76,9 +73,7 @@ export function LinkedWorkItemUpdateNotice({
 }: Props) {
   const t = useT();
   const locale = useLocale();
-  const [cleanupAction, setCleanupAction] = useState<
-    "archive" | "delete" | undefined
-  >();
+  const [cleanupAction, setCleanupAction] = useState<"archive" | "delete" | undefined>();
   useEffect(() => {
     announceLinkedActivity(sessionId, card);
   }, [sessionId, card]);
@@ -91,9 +86,7 @@ export function LinkedWorkItemUpdateNotice({
       : t("inbox.linkedUpdate.kind.issue");
   const latest = card.entries[0];
   const discussion =
-    latest?.kind === "comment" ||
-    latest?.kind === "review" ||
-    latest?.kind === "review_comment";
+    latest?.kind === "comment" || latest?.kind === "review" || latest?.kind === "review_comment";
   const openLabel =
     latest?.kind === "commit"
       ? t("inbox.linkedUpdate.openCommit")
@@ -224,13 +217,9 @@ export function LinkedWorkItemUpdateNotice({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center gap-1.5 text-[11px]">
-                    <span className="font-medium text-content/70">
-                      {entryKindLabel(entry, t)}
-                    </span>
+                    <span className="font-medium text-content/70">{entryKindLabel(entry, t)}</span>
                     {entry.author ? (
-                      <span className="min-w-0 truncate text-content/45">
-                        @{entry.author}
-                      </span>
+                      <span className="min-w-0 truncate text-content/45">@{entry.author}</span>
                     ) : null}
                     <span className="ml-auto shrink-0 text-content/35">
                       {formatRelativeTime(entry.createdAt, Date.now(), locale)}
@@ -256,12 +245,8 @@ export function LinkedWorkItemUpdateNotice({
                 }
                 strokeWidth={1.75}
               />
-              <span className="font-medium text-content/75">
-                {terminalLabel}
-              </span>
-              <span className="text-content/45">
-                {t("inbox.linkedUpdate.cleanup")}
-              </span>
+              <span className="font-medium text-content/75">{terminalLabel}</span>
+              <span className="text-content/45">{t("inbox.linkedUpdate.cleanup")}</span>
             </div>
             <div className="mt-2 flex items-center gap-1.5">
               <button

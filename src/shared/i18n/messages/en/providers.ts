@@ -1,10 +1,8 @@
 export const providers = {
   "settings.providers.common.cancelButton": "Cancel",
   "settings.providers.common.saveButton": "Save",
-  "settings.providers.binary.invalidCodexVersion":
-    "Codex CLI returned an invalid version.",
-  "settings.providers.binary.invalidOpenCodeVersion":
-    "OpenCode CLI returned an invalid version.",
+  "settings.providers.binary.invalidCodexVersion": "Codex CLI returned an invalid version.",
+  "settings.providers.binary.invalidOpenCodeVersion": "OpenCode CLI returned an invalid version.",
   "settings.providers.binary.openCodeTooOld":
     "OpenCode v{version} is too old. Upgrade to v{minimum} or newer.",
   "settings.providers.binary.dshTooOld":
@@ -13,11 +11,9 @@ export const providers = {
     "No DeepSeek API key found in DEEPSEEK_API_KEY or dsh's saved settings. Set DEEPSEEK_API_KEY and restart Natsu, or add a key on the Models page of dsh web or DeepSeek Harness Desktop. A key in the project's .env also works.",
   "settings.providers.binary.saveFailed": "Could not save the binary path.",
   "settings.providers.binary.toggleLabel": "Show {provider} CLI details",
-  "settings.providers.binary.toggleLabelRestart":
-    "Show {provider} CLI details, restart required",
+  "settings.providers.binary.toggleLabelRestart": "Show {provider} CLI details, restart required",
   "settings.providers.binary.toggleTitle": "{provider} CLI path",
-  "settings.providers.binary.toggleTitleRestart":
-    "{provider} CLI path — restart required",
+  "settings.providers.binary.toggleTitleRestart": "{provider} CLI path — restart required",
   "settings.providers.binary.dialogLabel": "{provider} CLI details",
   "settings.providers.binary.heading": "{provider} CLI",
   "settings.providers.binary.globalPathBadge": "Global path",
@@ -35,10 +31,8 @@ export const providers = {
   "settings.providers.binary.checkingSelected": "Checking the selected CLI…",
   "settings.providers.binary.retryToCheck": "Retry to check this CLI",
   "settings.providers.binary.checkingVersion": "Checking version…",
-  "settings.providers.binary.revealFailed":
-    "Could not open the CLI location: {error}",
-  "settings.providers.binary.retryConfiguredLabel":
-    "Retry {provider} configured path",
+  "settings.providers.binary.revealFailed": "Could not open the CLI location: {error}",
+  "settings.providers.binary.retryConfiguredLabel": "Retry {provider} configured path",
   "settings.providers.binary.retryAutoLabel": "Retry {provider} auto-detect",
   "settings.providers.binary.retryConfiguredButton": "Retry configured path",
   "settings.providers.binary.retryAutoButton": "Retry auto-detect",
@@ -102,8 +96,7 @@ export const providers = {
   "settings.providers.row.modelSelectLabel": "{provider} model",
   "settings.providers.row.hiddenGlobally": "Hidden globally",
   "settings.providers.row.showInPicker": "Show in picker",
-  "settings.providers.row.pickerToggleLabel":
-    "Show {provider} in the model picker",
+  "settings.providers.row.pickerToggleLabel": "Show {provider} in the model picker",
   "settings.swarmModels.title": "Swarm preferred models",
   "settings.swarmModels.description":
     "Models the lead should prefer when planning members, by kind of work. A guide, not a rule.",
@@ -112,31 +105,24 @@ export const providers = {
   "settings.swarmModels.specialtiesHint":
     "Takes precedence over execution when a member's work matches.",
   "settings.swarmModels.decide": "Decision",
-  "settings.swarmModels.decideHint":
-    "Planning, design, review, judging results",
+  "settings.swarmModels.decideHint": "Planning, design, review, judging results",
   "settings.swarmModels.investigate": "Investigation",
-  "settings.swarmModels.investigateHint":
-    "Read-only research of code, docs and logs",
+  "settings.swarmModels.investigateHint": "Read-only research of code, docs and logs",
   "settings.swarmModels.execute": "Execution",
   "settings.swarmModels.executeHint": "Default for members that write files",
   "settings.swarmModels.frontend": "Frontend coding",
-  "settings.swarmModels.frontendHint":
-    "UI, components, styling and interactions",
+  "settings.swarmModels.frontendHint": "UI, components, styling and interactions",
   "settings.swarmModels.backend": "Backend coding",
-  "settings.swarmModels.backendHint":
-    "Business logic, APIs, data and systems code",
+  "settings.swarmModels.backendHint": "Business logic, APIs, data and systems code",
   "settings.swarmModels.text": "Text work",
-  "settings.swarmModels.textHint":
-    "Documentation, copy, translation and prose",
+  "settings.swarmModels.textHint": "Documentation, copy, translation and prose",
   "settings.swarmModels.leadDecides": "Lead decides",
   "settings.swarmModels.followDefault": "Follow default",
   "settings.swarmModels.clear": "Clear",
-  "settings.swarmModels.unavailable":
-    "Unavailable now; the lead chooses for this kind of work.",
+  "settings.swarmModels.unavailable": "Unavailable now; the lead chooses for this kind of work.",
   "settings.swarmModels.singleModel":
     "Only one model is available, so every kind of work will use it.",
-  "settings.swarmModels.noModels":
-    "No agent CLI was detected. Configure one in Agent CLIs first.",
+  "settings.swarmModels.noModels": "No agent CLI was detected. Configure one in Agent CLIs first.",
   "settings.swarmModels.openAgentClis": "Agent CLIs",
   "settings.swarmModels.checking": "Checking available models…",
   "settings.swarmModels.effortLabel": "{kind} effort",

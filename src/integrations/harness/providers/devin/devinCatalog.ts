@@ -1,8 +1,5 @@
 import { homeDir } from "../../../../platform/tauri/fs";
-import {
-  setHarnessModels,
-  type AgentModel,
-} from "../../../../features/sessions/model/models";
+import { setHarnessModels, type AgentModel } from "../../../../features/sessions/model/models";
 import { killChild, unwatchChild, watchChild } from "../../core/child";
 import { JsonRpcClient } from "../../core/jsonRpc";
 import { sessionIdFromResult } from "../antigravity/antigravityProtocol";
@@ -72,9 +69,7 @@ async function probeThoughtLevels(
   return levels;
 }
 
-export async function discoverDevinModels(
-  workingDirectory?: string,
-): Promise<AgentModel[]> {
+export async function discoverDevinModels(workingDirectory?: string): Promise<AgentModel[]> {
   const cwd = workingDirectory ?? (await homeDir());
   const probeId = `${PROBE_ID}-${crypto.randomUUID()}`;
   const rpc = new JsonRpcClient(

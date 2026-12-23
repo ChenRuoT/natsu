@@ -42,8 +42,7 @@ export function useFileDrop({
       setFileDrag(false);
       return;
     }
-    const dropRoot = () =>
-      anchor.current?.closest("[data-session-drop]") as HTMLElement | null;
+    const dropRoot = () => anchor.current?.closest("[data-session-drop]") as HTMLElement | null;
     let nativeDropAt = 0;
     let cancelled = false;
 
@@ -51,9 +50,7 @@ export function useFileDrop({
       const root = dropRoot();
       if (!root) return false;
       const rect = root.getBoundingClientRect();
-      return (
-        x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
-      );
+      return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
     };
 
     const onDragOver = (event: DragEvent) => {
@@ -85,8 +82,7 @@ export function useFileDrop({
 
     const onExplorerFilePointerDrag = (event: Event) => {
       if (state.current.remote) return;
-      const detail = (event as CustomEvent<ExplorerFilePointerDragDetail>)
-        .detail;
+      const detail = (event as CustomEvent<ExplorerFilePointerDragDetail>).detail;
       if (!detail || detail.type === "end") {
         setFileDrag(false);
         return;
@@ -106,10 +102,7 @@ export function useFileDrop({
     root?.addEventListener("dragover", onDragOver);
     root?.addEventListener("dragleave", onDragLeave);
     root?.addEventListener("drop", onDrop);
-    window.addEventListener(
-      EXPLORER_FILE_POINTER_DRAG_EVENT,
-      onExplorerFilePointerDrag,
-    );
+    window.addEventListener(EXPLORER_FILE_POINTER_DRAG_EVENT, onExplorerFilePointerDrag);
 
     let unlisten: (() => void) | undefined;
     void getCurrentWebview()
@@ -149,10 +142,7 @@ export function useFileDrop({
       root?.removeEventListener("dragover", onDragOver);
       root?.removeEventListener("dragleave", onDragLeave);
       root?.removeEventListener("drop", onDrop);
-      window.removeEventListener(
-        EXPLORER_FILE_POINTER_DRAG_EVENT,
-        onExplorerFilePointerDrag,
-      );
+      window.removeEventListener(EXPLORER_FILE_POINTER_DRAG_EVENT, onExplorerFilePointerDrag);
       unlisten?.();
     };
   }, [anchor, enabled, state, read, onError]);
@@ -168,9 +158,7 @@ function hasFiles(data: DataTransfer | null): data is DataTransfer {
   if (!data) return false;
   return (
     data.files.length > 0 ||
-    [...data.types].some(
-      (type) => type === "Files" || type === "application/x-moz-file",
-    ) ||
+    [...data.types].some((type) => type === "Files" || type === "application/x-moz-file") ||
     Array.from(data.items ?? []).some((item) => item.kind === "file")
   );
 }

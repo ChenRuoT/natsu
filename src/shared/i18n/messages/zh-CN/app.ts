@@ -30,10 +30,8 @@ export const appZh: Record<keyof typeof app, string> = {
   "onboarding.folderError": "无法打开文件夹选择器。",
   "onboarding.sessionCount": "{provider} · {count}",
   "onboarding.projectLimit": "一次设置最多可选 {count} 个项目。",
-  "onboarding.importError":
-    "会话导入未完成。可以重试，或带着当前可用的历史打开所选目录。",
-  "onboarding.importSummary":
-    "已导入 {imported} 条会话，另有 {skipped} 条未能恢复。",
+  "onboarding.importError": "会话导入未完成。可以重试，或带着当前可用的历史打开所选目录。",
+  "onboarding.importSummary": "已导入 {imported} 条会话，另有 {skipped} 条未能恢复。",
   "onboarding.importing": "正在恢复会话…",
   "onboarding.import": "导入并打开",
   "onboarding.openAvailable": "打开所选目录",
@@ -49,8 +47,7 @@ export const appZh: Record<keyof typeof app, string> = {
   "app.App.closeOtherTabsUnsaved": "其他标签页中有未保存的文件，仍要关闭吗？",
   "app.App.closeConversationUnsaved": "此会话中有未保存的文件，仍要关闭吗？",
   "app.App.closeAllTabsUnsaved": "所有标签页中有未保存的文件，仍要关闭吗？",
-  "app.App.closeAllFilesUnsaved":
-    "所有打开的文件中有未保存的更改，仍要关闭吗？",
+  "app.App.closeAllFilesUnsaved": "所有打开的文件中有未保存的更改，仍要关闭吗？",
   "app.App.monoConversationMissing": "此 Mono 的会话已不可用。",
   "app.App.conversationResetting": "此会话正在重置中。",
   "app.App.archiveConversationUnsaved": "此会话中有未保存的文件，仍要归档吗？",
@@ -75,23 +72,18 @@ export const appZh: Record<keyof typeof app, string> = {
   "app.App.workingCopyOrchestration": "切换工作副本前，请先停止此编排运行。",
   "app.App.workingCopyMissing": "此工作树已不可用，请刷新选择器。",
   "app.App.workingCopyChanged": "会话已更改，请重新选择工作副本。",
-  "app.App.deleteMonoConfirm":
-    "删除 {name}？其会话将被删除，其习惯也将停止。此操作无法撤销。",
-  "app.App.deleteSelectedConversations":
-    "删除所选的 {count} 个会话？此操作无法撤销。",
+  "app.App.deleteMonoConfirm": "删除 {name}？其会话将被删除，其习惯也将停止。此操作无法撤销。",
+  "app.App.deleteSelectedConversations": "删除所选的 {count} 个会话？此操作无法撤销。",
   "app.App.removedProviderAccount":
     "此会话使用的提供方账号已被移除。请在用量控件中切换账号，以开始新会话。",
-  "app.App.operatorOutsideRun":
-    "请在普通会话回合中使用 /operator，且不要处于编排运行中。",
+  "app.App.operatorOutsideRun": "请在普通会话回合中使用 /operator，且不要处于编排运行中。",
   "app.App.operatorQueued": "/operator 将在当前回合结束后开始新的回合。",
   "app.App.harnessNoFollowUp":
     "{harness} 无法在回合中途接收后续消息，请等待此回合结束，或先停止它。",
   "app.App.harnessSteerFailed": "{harness} 无法对当前回合插话",
-  "app.App.chatUnavailableBeforeSend":
-    "请求开始前会话已不可用。请在会话就绪后重试。",
+  "app.App.chatUnavailableBeforeSend": "请求开始前会话已不可用。请在会话就绪后重试。",
   "app.App.projectFolderOpenFailed": "无法打开项目文件夹。",
-  "app.App.harnessNotConnectedYet":
-    "{harness} 尚未连接，请安装并登录该提供方后重试。",
+  "app.App.harnessNotConnectedYet": "{harness} 尚未连接，请安装并登录该提供方后重试。",
   "app.App.harnessNotConnected": "运行环境未连接",
   "app.App.turnNotCompleted": "回合未完成",
   "app.App.sessionUnavailableRunning": "会话不可用或已在运行",
@@ -105,8 +97,7 @@ export const appZh: Record<keyof typeof app, string> = {
   "app.App.deliveryUnavailable": "投递不可用，请在 Agent 就绪后重试。",
   "app.App.swarmPlanningQueued": "Swarm 规划将在当前回合结束后开始。",
   "app.App.orchestrationPlanningQueued": "编排规划将在当前回合结束后开始。",
-  "app.App.accountHandoffFallback":
-    "无法将会话转移到另一个账号，已改为通过交接继续",
+  "app.App.accountHandoffFallback": "无法将会话转移到另一个账号，已改为通过交接继续",
   "app.App.projectCwdRequired": "此问题需要项目工作目录。",
   "app.App.codexModelUnavailable": "所选 Codex 模型不可用。",
   "app.App.completedTurnMissing": "已完成的回合已不可用。",
@@ -117,15 +108,12 @@ export const appZh: Record<keyof typeof app, string> = {
   "app.App.compactedContext": "已压缩上下文",
   "app.App.compactFailed": "{harness} 无法压缩此上下文",
   "app.App.leadSessionMissing": "主导会话不可用",
-  "app.App.workerWorktreeMissing":
-    "此 Worker 保留的工作树缺失，其已保存的更改无法自动重试。",
+  "app.App.workerWorktreeMissing": "此 Worker 保留的工作树缺失，其已保存的更改无法自动重试。",
   "app.App.workerConfigChanged":
     "此 Worker 的配置已更改，请先恢复其已批准的运行环境、模型和项目，再重试。",
-  "app.App.workerModelMismatch":
-    "已保存的 Worker 与其已批准的模型不再匹配，请新建分配。",
+  "app.App.workerModelMismatch": "已保存的 Worker 与其已批准的模型不再匹配，请新建分配。",
   "app.App.workerCheckoutMissing": "此 Worker 的隔离检出不可用",
-  "app.App.workerCheckoutUnregistered":
-    "Worker 或主导的检出已不再注册。已保留 Worker 的工作树。",
+  "app.App.workerCheckoutUnregistered": "Worker 或主导的检出已不再注册。已保留 Worker 的工作树。",
   "app.App.workerChangedOutsideScope":
     "它的检出改动了写入范围之外的文件：{files}。未合并任何内容，检出已保留。请让它撤销这些改动，或将其退役。",
   "app.App.swarmStopRunFirst": "请先停止当前的 Swarm，再准备新的方案。",
@@ -133,8 +121,7 @@ export const appZh: Record<keyof typeof app, string> = {
   "app.App.swarmLeadModelChanged": "主会话的模型已更改。请切回此卡片上显示的模型，或重新规划。",
   "app.App.swarmAutoStartFailed": "无法自动开始：{error}",
   "app.App.proposalConfirmWait": "请等待方案完成后再确认。",
-  "app.App.leadModelChanged":
-    "主导模型已更改。请切换回此卡片显示的模型，或生成新的方案。",
+  "app.App.leadModelChanged": "主导模型已更改。请切换回此卡片显示的模型，或生成新的方案。",
   "app.App.prChooseProject": "请先为此 PR 选择本地项目。",
   "app.App.prChooseChat": "请从此项目中选择一个对话。",
   "app.App.prChatBusy": "此对话正忙。请选择其他对话或新建一个对话。",

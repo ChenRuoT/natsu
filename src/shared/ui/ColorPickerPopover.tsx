@@ -40,19 +40,13 @@ export function ColorSwatchRow({
   const t = useT();
   const hit = size === "lg" ? "size-9" : "size-5";
   const dot = size === "lg" ? "size-7" : "size-3.5";
-  const pipetteActive =
-    customHighlighted ?? (customColor != null || customPickerOpen);
+  const pipetteActive = customHighlighted ?? (customColor != null || customPickerOpen);
   return (
-    <div
-      className={className ?? "flex items-center justify-between gap-1 px-0.5"}
-    >
+    <div className={className ?? "flex items-center justify-between gap-1 px-0.5"}>
       {colors.map((color, index) => {
-        const label =
-          labels?.[index] ??
-          t("ui.colorPicker.swatchLabel", { index: index + 1 });
+        const label = labels?.[index] ?? t("ui.colorPicker.swatchLabel", { index: index + 1 });
         const selected =
-          customColor == null &&
-          (colorIndex === index || (colorIndex == null && index === 0));
+          customColor == null && (colorIndex === index || (colorIndex == null && index === 0));
         return (
           <button
             key={color}
@@ -66,9 +60,7 @@ export function ColorSwatchRow({
           >
             <span
               className={`${dot} rounded-full ${
-                selected
-                  ? "ring-2 ring-content/80 ring-offset-1 ring-offset-transparent"
-                  : ""
+                selected ? "ring-2 ring-content/80 ring-offset-1 ring-offset-transparent" : ""
               }`}
               style={{ background: color }}
             />
@@ -87,16 +79,13 @@ export function ColorSwatchRow({
       >
         <span
           className={`grid ${dot} place-items-center overflow-hidden rounded-full ${
-            pipetteActive
-              ? "ring-2 ring-content/80 ring-offset-1 ring-offset-transparent"
-              : ""
+            pipetteActive ? "ring-2 ring-content/80 ring-offset-1 ring-offset-transparent" : ""
           }`}
           style={
             customColor
               ? { background: customColor }
               : {
-                  background:
-                    "conic-gradient(red, yellow, lime, aqua, blue, magenta, red)",
+                  background: "conic-gradient(red, yellow, lime, aqua, blue, magenta, red)",
                 }
           }
         >
@@ -120,9 +109,7 @@ export function ColorPickerPopover({ value, onChange }: Props) {
 
   useEffect(() => {
     const hex = normalizeHex(value);
-    setHsv((prev) =>
-      hsvToHex(prev.h, prev.s, prev.v) === hex ? prev : hexToHsv(hex),
-    );
+    setHsv((prev) => (hsvToHex(prev.h, prev.s, prev.v) === hex ? prev : hexToHsv(hex)));
   }, [value]);
 
   const applyHsv = useCallback(
@@ -199,6 +186,7 @@ export function ColorPickerPopover({ value, onChange }: Props) {
 
   return (
     <div className="mt-2 rounded-lg border border-content/10 bg-content/5 p-2">
+      {/** biome-ignore lint/a11y/useFocusableInteractive: baseline: pre-existing violation before Biome adoption */}
       <div
         ref={svRef}
         role="slider"
@@ -222,6 +210,7 @@ export function ColorPickerPopover({ value, onChange }: Props) {
         />
       </div>
 
+      {/** biome-ignore lint/a11y/useFocusableInteractive: baseline: pre-existing violation before Biome adoption */}
       <div
         ref={hueRef}
         role="slider"
@@ -231,8 +220,7 @@ export function ColorPickerPopover({ value, onChange }: Props) {
         aria-valuenow={Math.round(hsv.h)}
         className="relative mt-2 h-3 w-full cursor-ew-resize touch-none rounded-full"
         style={{
-          background:
-            "linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)",
+          background: "linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)",
         }}
         onPointerDown={onHuePointer}
       >

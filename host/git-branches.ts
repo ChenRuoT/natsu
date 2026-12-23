@@ -15,26 +15,17 @@ export type HostBranches = {
 };
 
 export async function hostBranches(cwd: string): Promise<HostBranches> {
-  const [{ stdout: names }, { stdout: remoteNames }, current] =
-    await Promise.all([
-      exec(
-        "git",
-        ["for-each-ref", "--format=%(refname:short)", "refs/heads"],
-        options(cwd),
-      ),
-      exec(
-        "git",
-        [
-          "for-each-ref",
-          "--format=%(refname:short)%00%(symref)",
-          "refs/remotes",
-        ],
-        options(cwd),
-      ),
-      exec("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], options(cwd))
-        .then(({ stdout }) => stdout.trim())
-        .catch(() => null),
-    ]);
+  const [{ stdout: names }, { stdout: remoteNames }, current] = await Promise.all([
+    exec("git", ["for-each-ref", "--format=%(refname:short)", "refs/heads"], options(cwd)),
+    exec(
+      "git",
+      ["for-each-ref", "--format=%(refname:short)%00%(symref)", "refs/remotes"],
+      options(cwd),
+    ),
+    exec("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], options(cwd))
+      .then(({ stdout }) => stdout.trim())
+      .catch(() => null),
+  ]);
   const remotes = remoteNames
     .split("\n")
     .filter(Boolean)
@@ -53,23 +44,15 @@ export async function switchHostBranch(
   branch: unknown,
   remote?: unknown,
 ): Promise<HostBranches> {
-  if (
-    typeof branch !== "string" ||
-    branch.length > 255 ||
-    !branch ||
-    branch.startsWith("-")
-  )
+  if (typeof branch !== "string" || branch.length > 255 || !branch || branch.startsWith("-"))
     throw new Error("Invalid branch");
   const state = await hostBranches(cwd);
   const remoteRef =
     typeof remote === "string" &&
-    state.remotes.some(
-      (entry) => entry.remote === remote && entry.name === branch,
-    )
+    state.remotes.some((entry) => entry.remote === remote && entry.name === branch)
       ? `refs/remotes/${remote}/${branch}`
       : null;
-  if (remote != null && !remoteRef)
-    throw new Error("Choose an available remote branch");
+  if (remote != null && !remoteRef) throw new Error("Choose an available remote branch");
   if (!state.branches.includes(branch) && !remoteRef)
     throw new Error("Choose an existing local branch");
   if (state.current === branch) return state;
@@ -78,24 +61,14 @@ export async function switchHostBranch(
     ["status", "--porcelain", "--untracked-files=all"],
     options(cwd),
   );
-  if (changes)
-    throw new Error(
-      "Commit or stash changes on the host before switching branches",
-    );
+  if (changes) throw new Error("Commit or stash changes on the host before switching branches");
   if (remoteRef && !state.branches.includes(branch))
-    await exec(
-      "git",
-      ["switch", "--track", "-c", branch, remoteRef],
-      options(cwd),
-    );
+    await exec("git", ["switch", "--track", "-c", branch, remoteRef], options(cwd));
   else await exec("git", ["switch", branch], options(cwd));
   return hostBranches(cwd);
 }
 
-export async function createHostBranch(
-  cwd: string,
-  branch: unknown,
-): Promise<HostBranches> {
+export async function createHostBranch(cwd: string, branch: unknown): Promise<HostBranches> {
   if (
     typeof branch !== "string" ||
     !branch ||
@@ -112,10 +85,7 @@ export async function createHostBranch(
     ["status", "--porcelain", "--untracked-files=all"],
     options(cwd),
   );
-  if (changes)
-    throw new Error(
-      "Commit or stash changes on the host before switching branches",
-    );
+  if (changes) throw new Error("Commit or stash changes on the host before switching branches");
   await exec("git", ["switch", "-c", branch], options(cwd));
   return hostBranches(cwd);
 }

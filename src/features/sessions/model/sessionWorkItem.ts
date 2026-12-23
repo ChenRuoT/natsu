@@ -96,9 +96,7 @@ export async function resolveLinkedWorkItem(
   }
 }
 
-export function linkedWorkItemFromInboxItem(
-  item: InboxItem,
-): LinkedWorkItem | null {
+export function linkedWorkItemFromInboxItem(item: InboxItem): LinkedWorkItem | null {
   if (
     item.provider !== "github" ||
     (item.kind !== "issue" && item.kind !== "pr") ||
@@ -122,9 +120,7 @@ export function linkedWorkItemFromAutomationEvent(run: {
   eventKey?: string;
 }): LinkedWorkItem | null {
   if (run.trigger !== "event" || run.eventKind !== "github") return null;
-  const match = /^github:(pr|issue):([^/:]+\/[^/:]+):([1-9]\d*)$/i.exec(
-    run.eventKey?.trim() ?? "",
-  );
+  const match = /^github:(pr|issue):([^/:]+\/[^/:]+):([1-9]\d*)$/i.exec(run.eventKey?.trim() ?? "");
   if (!match) return null;
   const number = Number(match[3]);
   if (!validNumber(number)) return null;
@@ -134,10 +130,7 @@ export function linkedWorkItemFromAutomationEvent(run: {
   return { kind, repo, number, url: githubUrl(repo, kind, number) };
 }
 
-export function inboxItemMatchesLinkedWorkItem(
-  item: InboxItem,
-  linked: LinkedWorkItem,
-): boolean {
+export function inboxItemMatchesLinkedWorkItem(item: InboxItem, linked: LinkedWorkItem): boolean {
   return (
     item.provider === "github" &&
     item.kind === linked.kind &&
@@ -152,9 +145,10 @@ export function linkedWorkItemInboxKey(linked: LinkedWorkItem): string {
 }
 
 /** Find local sessions whose persisted GitHub identity matches an Inbox row. */
-export function relatedSessionsForInboxItem<
-  T extends { linkedWorkItem?: LinkedWorkItem },
->(item: InboxItem, sessions: readonly T[]): T[] {
+export function relatedSessionsForInboxItem<T extends { linkedWorkItem?: LinkedWorkItem }>(
+  item: InboxItem,
+  sessions: readonly T[],
+): T[] {
   if (item.provider !== "github") return [];
   return sessions.filter(
     (session) =>

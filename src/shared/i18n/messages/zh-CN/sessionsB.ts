@@ -51,8 +51,7 @@ export const sessionsBZh: Record<keyof typeof sessionsB, string> = {
   "sessions.modeCommands.orchestratorPill": "编排器",
   "sessions.modeCommands.orchestratorPillTitle": "编排器模式",
   "sessions.modeCommands.orchestratorMenuLabel": "编排器",
-  "sessions.modeCommands.orchestratorMenuDescription":
-    "规划并协调 Agent 的工作",
+  "sessions.modeCommands.orchestratorMenuDescription": "规划并协调 Agent 的工作",
   "sessions.modeCommands.draftPill": "草稿",
   "sessions.modeCommands.draftPillTitle": "草稿模式",
   "sessions.modeCommands.draftMenuLabel": "草稿",
@@ -128,8 +127,7 @@ export const sessionsBZh: Record<keyof typeof sessionsB, string> = {
   "sessions.usageLimitNotice.limitReset": "用量限制已重置",
   "sessions.usageLimitNotice.dismiss": "关闭",
   "sessions.usageLimitNotice.dismissLabel": "关闭用量限制提示",
-  "sessions.usageLimitNotice.savedHint":
-    "你的对话已保存。请选择其他模型或账号以继续。",
+  "sessions.usageLimitNotice.savedHint": "你的对话已保存。请选择其他模型或账号以继续。",
   "sessions.usageLimitNotice.resume": "继续",
   "sessions.usageLimitNotice.cancelAutoResume": "取消自动继续",
   "sessions.usageLimitNotice.resumingAtReset": "将在重置后继续",
@@ -169,22 +167,16 @@ export const sessionsBZh: Record<keyof typeof sessionsB, string> = {
   "sessions.sessionCardPreview.issue": "议题",
   "sessions.secondOpinionButton.handoffTitle": "交接",
   "sessions.secondOpinionButton.handoffDisabled": "安装其他提供方以进行交接",
-  "sessions.secondOpinionButton.handoffDescription":
-    "将此会话交给其他 Agent 以继续工作。",
+  "sessions.secondOpinionButton.handoffDescription": "将此会话交给其他 Agent 以继续工作。",
   "sessions.secondOpinionButton.handoffMenuLabel": "将此会话交给其他 Agent",
   "sessions.secondOpinionButton.buildTitle": "使用其他模型构建",
   "sessions.secondOpinionButton.buildDisabled": "没有可用的构建提供方",
-  "sessions.secondOpinionButton.buildDescription":
-    "选择应构建此计划的模型和提供方。",
-  "sessions.secondOpinionButton.buildMenuLabel":
-    "使用其他模型或提供方构建此计划",
+  "sessions.secondOpinionButton.buildDescription": "选择应构建此计划的模型和提供方。",
+  "sessions.secondOpinionButton.buildMenuLabel": "使用其他模型或提供方构建此计划",
   "sessions.secondOpinionButton.secondOpinionTitle": "第二意见",
-  "sessions.secondOpinionButton.secondOpinionDisabled":
-    "没有可用于第二意见的其他模型",
-  "sessions.secondOpinionButton.secondOpinionDescription":
-    "将此回合发送给其他 Agent 审查工作。",
-  "sessions.secondOpinionButton.secondOpinionMenuLabel":
-    "将此回合发送给其他 Agent",
+  "sessions.secondOpinionButton.secondOpinionDisabled": "没有可用于第二意见的其他模型",
+  "sessions.secondOpinionButton.secondOpinionDescription": "将此回合发送给其他 Agent 审查工作。",
+  "sessions.secondOpinionButton.secondOpinionMenuLabel": "将此回合发送给其他 Agent",
   "sessions.secondOpinionButton.modelsLabel": "{provider} 模型",
   "sessions.secondOpinionButton.effortLabel": "{model} 推理强度",
   "sessions.secondOpinionCard.files.one": "{count} 个文件",
@@ -212,8 +204,7 @@ export const sessionsBZh: Record<keyof typeof sessionsB, string> = {
   "sessions.sessionReview.changed.other": "已更改 {count} 个文件",
   "sessions.sessionReview.changedTitle": "最近一个回合中记录的工作区更改",
   "sessions.sessionReview.undoTitle": "撤销已记录的更改",
-  "sessions.sessionReview.undoBusyTitle":
-    "此项目中有其他会话正在运行，无法撤销",
+  "sessions.sessionReview.undoBusyTitle": "此项目中有其他会话正在运行，无法撤销",
   "sessions.sessionReview.undoUnavailableTitle":
     "无法撤销：工作区已被共享、分支已移动，或已记录的文件之后又被修改",
   "sessions.sessionReview.undo": "撤销",
@@ -265,10 +256,8 @@ export const sessionsBZh: Record<keyof typeof sessionsB, string> = {
   "sessions.userLinkPreview.pullRequest": "拉取请求",
   "sessions.userLinkPreview.issue": "议题",
   "sessions.userLinkPreview.openItem": "在 {repo} 中打开{kind} #{number}",
-  "sessions.userLinkPreview.openItemTitled":
-    "在 {repo} 中打开{kind} #{number}：{title}",
-  "sessions.userLinkPreview.detailsUnavailable":
-    "此处无法显示详情，但仍可在 GitHub 上打开此链接。",
+  "sessions.userLinkPreview.openItemTitled": "在 {repo} 中打开{kind} #{number}：{title}",
+  "sessions.userLinkPreview.detailsUnavailable": "此处无法显示详情，但仍可在 GitHub 上打开此链接。",
   "sessions.userLinkPreview.assignedTo": "指派给 {people}",
   "sessions.userLinkPreview.openOnGithub": "点击标签即可在 GitHub 上打开",
   "sessions.userLinkPreview.loadingDetails": "正在加载 GitHub 详情",
@@ -289,8 +278,7 @@ export const sessionsBZh: Record<keyof typeof sessionsB, string> = {
   "sessions.models.settingServiceTier": "服务层级",
   "sessions.modelPicker.effort": "推理强度",
   "sessions.modelPicker.triggerTitle": "{label} · {title}",
-  "sessions.modelPicker.triggerTitleHint":
-    "{title} · 最近使用的模型：右键或 {shortcut}。",
+  "sessions.modelPicker.triggerTitleHint": "{title} · 最近使用的模型：右键或 {shortcut}。",
   "sessions.modelPicker.triggerLabel": "{harness}{provider} {model}{effort}",
   "sessions.modelPicker.providerPart": "（{provider}）",
   "sessions.modelPicker.effortPart": "，推理强度 {effort}",
@@ -320,8 +308,7 @@ export const sessionsBZh: Record<keyof typeof sessionsB, string> = {
   "sessions.session.runtimeModeAuto": "自动",
   "sessions.session.runtimeModeFullAccess": "完全访问",
   "sessions.session.runtimeModeSupervisedHint": "执行命令和修改文件前先询问。",
-  "sessions.session.runtimeModeAutoAcceptEditsHint":
-    "自动批准编辑，其他操作前先询问。",
+  "sessions.session.runtimeModeAutoAcceptEditsHint": "自动批准编辑，其他操作前先询问。",
   "sessions.session.runtimeModeAutoHint": "由 AI 审查者批准或拒绝操作。",
   "sessions.session.runtimeModeFullAccessHint":
     "在非计划回合中无需提示，直接允许命令、编辑和受支持的 MCP 确认。",

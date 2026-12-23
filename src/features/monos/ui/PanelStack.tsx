@@ -29,6 +29,7 @@ export function PanelStack({
 
   // Keep the layers in step with the pages, letting removed ones slide out.
   const keys = pages.map((page) => page.key).join("\u0000");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: baseline: pre-existing violation before Biome adoption
   useLayoutEffect(() => {
     setLayers((current) => {
       const wanted = new Set(pages.map((page) => page.key));
@@ -54,9 +55,7 @@ export function PanelStack({
         window.setTimeout(() => {
           timers.current.delete(layer.key);
           setLayers((current) =>
-            current.filter(
-              (entry) => !(entry.key === layer.key && entry.leaving),
-            ),
+            current.filter((entry) => !(entry.key === layer.key && entry.leaving)),
           );
         }, SLIDE_MS),
       );
@@ -101,13 +100,7 @@ export function PanelStack({
 }
 
 /** What lies under the top page: nudged left, faded out and out of reach. */
-function Covered({
-  covered,
-  children,
-}: {
-  covered: boolean;
-  children: ReactNode;
-}) {
+function Covered({ covered, children }: { covered: boolean; children: ReactNode }) {
   return (
     <div
       inert={covered || undefined}
@@ -146,11 +139,7 @@ function PageLayer({
       aria-hidden={covered || undefined}
       style={{
         transition: TRANSITION,
-        transform: !shown
-          ? "translateX(100%)"
-          : covered
-            ? "translateX(-18%)"
-            : "none",
+        transform: !shown ? "translateX(100%)" : covered ? "translateX(-18%)" : "none",
         opacity: covered ? 0 : 1,
       }}
       className="absolute inset-0 flex min-h-0 flex-col motion-reduce:!transition-none"

@@ -36,8 +36,7 @@ export function linearScale(min: number, max: number, count = 4): Scale {
 export function logScale(min: number, max: number): Scale {
   const ticks: number[] = [];
   for (let e = Math.floor(Math.log10(min)) - 1; ; e++) {
-    for (const n of [1, 2, 5])
-      ticks.push(Number((n * 10 ** e).toPrecision(12)));
+    for (const n of [1, 2, 5]) ticks.push(Number((n * 10 ** e).toPrecision(12)));
     if (10 ** e > max) break;
   }
   const first = ticks.filter((tick) => tick <= min * (1 + 1e-9)).length - 1;

@@ -41,7 +41,9 @@ const prefs = [
 
 afterEach(() => {
   vi.restoreAllMocks();
-  prefs.forEach((pref) => pref.save(pref.defaultValue));
+  prefs.forEach((pref) => {
+    pref.save(pref.defaultValue);
+  });
   localStorage.clear();
 });
 

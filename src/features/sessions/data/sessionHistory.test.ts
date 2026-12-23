@@ -89,11 +89,7 @@ describe("historyWithLiveSessions", () => {
       busy: id !== "lead",
     }));
     const rows = historyWithLiveSessions(
-      [
-        summary("lead", run.cwd),
-        summary("worker-a", run.cwd),
-        summary("unrelated", run.cwd),
-      ],
+      [summary("lead", run.cwd), summary("worker-a", run.cwd), summary("unrelated", run.cwd)],
       sessions,
       run.cwd,
       undefined,
@@ -120,13 +116,9 @@ describe("historyWithLiveSessions", () => {
     const rows = historyWithLiveSessions(merged, [], run.cwd);
     expect(rows.map((row) => row.id)).toEqual(["lead"]);
     expect(rows[0].orchestration?.tasks).toHaveLength(2);
-    const replacement = historyWithLiveSessions(
-      merged,
-      [],
-      run.cwd,
-      undefined,
-      [{ ...run, tasks: [] }],
-    );
+    const replacement = historyWithLiveSessions(merged, [], run.cwd, undefined, [
+      { ...run, tasks: [] },
+    ]);
     expect(replacement.map((row) => row.id)).toEqual(["lead"]);
     expect(replacement[0].orchestration?.tasks).toEqual([]);
   });
@@ -147,11 +139,7 @@ describe("historyWithLiveSessions", () => {
       blocks: [{ id: "u", role: "user" as const, text: "Fix PR #42" }],
       busy: true,
     };
-    const rows = historyWithLiveSessions(
-      [summary("live", cwd)],
-      [session],
-      cwd,
-    );
+    const rows = historyWithLiveSessions([summary("live", cwd)], [session], cwd);
     expect(rows[0]).toMatchObject({
       title: "cursor · Fix tab title refresh",
       linkedWorkItem,
@@ -169,10 +157,7 @@ describe("historyWithLiveSessions", () => {
   });
 
   it("drops persisted sessions from other projects", () => {
-    const history = [
-      summary("a1", "/tmp/project-a"),
-      summary("b1", "/tmp/project-b"),
-    ];
+    const history = [summary("a1", "/tmp/project-a"), summary("b1", "/tmp/project-b")];
     const rows = historyWithLiveSessions(history, [], "/tmp/project-a");
     expect(rows.map((row) => row.id)).toEqual(["a1"]);
   });
@@ -265,12 +250,10 @@ describe("historyWithLiveSessions", () => {
     session.blocks = [{ id: "u1", role: "user", text: "hello" }];
     session.busy = true;
 
-    const rows = historyWithLiveSessions(
-      history,
-      [session],
-      "/tmp/agent-terminal",
-      { repo: "agent-terminal", branch: "fix-gutter" },
-    );
+    const rows = historyWithLiveSessions(history, [session], "/tmp/agent-terminal", {
+      repo: "agent-terminal",
+      branch: "fix-gutter",
+    });
     const live = rows.find((row) => row.id === session.id);
     expect(live).toMatchObject({
       repo: "natsu",
@@ -309,9 +292,7 @@ describe("filterSessionsByArchive", () => {
       summary("a1", "/tmp/project-a"),
       { ...summary("a2", "/tmp/project-a"), archived: true },
     ];
-    expect(filterSessionsByArchive(rows, false).map((row) => row.id)).toEqual([
-      "a1",
-    ]);
+    expect(filterSessionsByArchive(rows, false).map((row) => row.id)).toEqual(["a1"]);
   });
 
   it("shows only archived sessions when filtered", () => {
@@ -319,22 +300,14 @@ describe("filterSessionsByArchive", () => {
       summary("a1", "/tmp/project-a"),
       { ...summary("a2", "/tmp/project-a"), archived: true },
     ];
-    expect(filterSessionsByArchive(rows, true).map((row) => row.id)).toEqual([
-      "a2",
-    ]);
+    expect(filterSessionsByArchive(rows, true).map((row) => row.id)).toEqual(["a2"]);
   });
 });
 
 describe("filterSessionsByQuery", () => {
   it("returns all rows when the query is empty", () => {
-    const rows = [
-      summary("a1", "/tmp/project-a"),
-      summary("a2", "/tmp/project-a"),
-    ];
-    expect(filterSessionsByQuery(rows, "  ").map((row) => row.id)).toEqual([
-      "a1",
-      "a2",
-    ]);
+    const rows = [summary("a1", "/tmp/project-a"), summary("a2", "/tmp/project-a")];
+    expect(filterSessionsByQuery(rows, "  ").map((row) => row.id)).toEqual(["a1", "a2"]);
   });
 
   it("matches conversation titles", () => {
@@ -348,9 +321,7 @@ describe("filterSessionsByQuery", () => {
         title: "cursor · Archive sessions",
       },
     ];
-    expect(filterSessionsByQuery(rows, "sidebar").map((row) => row.id)).toEqual(
-      ["a1"],
-    );
+    expect(filterSessionsByQuery(rows, "sidebar").map((row) => row.id)).toEqual(["a1"]);
   });
 
   it("matches model and branch labels", () => {
@@ -362,21 +333,14 @@ describe("filterSessionsByQuery", () => {
         branch: "fix-gutter",
       },
     ];
-    expect(filterSessionsByQuery(rows, "opus").map((row) => row.id)).toEqual([
-      "a2",
-    ]);
-    expect(filterSessionsByQuery(rows, "gutter").map((row) => row.id)).toEqual([
-      "a2",
-    ]);
+    expect(filterSessionsByQuery(rows, "opus").map((row) => row.id)).toEqual(["a2"]);
+    expect(filterSessionsByQuery(rows, "gutter").map((row) => row.id)).toEqual(["a2"]);
   });
 });
 
 describe("replaceProjectHistory", () => {
   it("swaps one project's rows and keeps the others cached", () => {
-    const current = [
-      summary("a1", "/tmp/project-a", 3),
-      summary("b1", "/tmp/project-b", 2),
-    ];
+    const current = [summary("a1", "/tmp/project-a", 3), summary("b1", "/tmp/project-b", 2)];
     const next = replaceProjectHistory(current, "/tmp/project-a", [
       summary("a2", "/tmp/project-a", 5),
     ]);
@@ -384,10 +348,7 @@ describe("replaceProjectHistory", () => {
   });
 
   it("clears a project that came back empty without touching the rest", () => {
-    const current = [
-      summary("a1", "/tmp/project-a", 3),
-      summary("b1", "/tmp/project-b", 2),
-    ];
+    const current = [summary("a1", "/tmp/project-a", 3), summary("b1", "/tmp/project-b", 2)];
     const next = replaceProjectHistory(current, "/tmp/project-a", []);
     expect(next.map((row) => row.id)).toEqual(["b1"]);
   });
@@ -395,27 +356,15 @@ describe("replaceProjectHistory", () => {
 
 describe("mergeProjectHistorySummary", () => {
   it("merges into its own project and leaves other projects cached", () => {
-    const current = [
-      summary("a1", "/tmp/project-a", 1),
-      summary("b1", "/tmp/project-b", 2),
-    ];
-    const next = mergeProjectHistorySummary(
-      current,
-      summary("a1", "/tmp/project-a", 9),
-    );
+    const current = [summary("a1", "/tmp/project-a", 1), summary("b1", "/tmp/project-b", 2)];
+    const next = mergeProjectHistorySummary(current, summary("a1", "/tmp/project-a", 9));
     expect(next.map((row) => row.id).sort()).toEqual(["a1", "b1"]);
     expect(next.find((row) => row.id === "a1")?.updatedAt).toBe(9);
   });
 
   it("does not leave a duplicate behind when a session changes project", () => {
-    const current = [
-      summary("a1", "/tmp/project-a", 1),
-      summary("b1", "/tmp/project-b", 2),
-    ];
-    const next = mergeProjectHistorySummary(
-      current,
-      summary("a1", "/tmp/project-b", 9),
-    );
+    const current = [summary("a1", "/tmp/project-a", 1), summary("b1", "/tmp/project-b", 2)];
+    const next = mergeProjectHistorySummary(current, summary("a1", "/tmp/project-b", 9));
     expect(next.map((row) => row.id).sort()).toEqual(["a1", "b1"]);
     expect(next.find((row) => row.id === "a1")?.cwd).toBe("/tmp/project-b");
   });
@@ -427,30 +376,19 @@ describe("pinned sessions", () => {
       summary("new", "/tmp/project-a", 20),
       { ...summary("pin", "/tmp/project-a", 5), pinned: true },
     ];
-    const next = mergeHistorySummary(
-      current,
-      summary("new", "/tmp/project-a", 30),
-    );
+    const next = mergeHistorySummary(current, summary("new", "/tmp/project-a", 30));
     expect(next.map((row) => row.id)).toEqual(["pin", "new"]);
   });
 
   it("preserves automation origin when an incoming summary omits it", () => {
-    const current = [
-      { ...summary("auto", "/tmp/project-a", 5), automationId: "automation-1" },
-    ];
-    const next = mergeHistorySummary(
-      current,
-      summary("auto", "/tmp/project-a", 9),
-    );
+    const current = [{ ...summary("auto", "/tmp/project-a", 5), automationId: "automation-1" }];
+    const next = mergeHistorySummary(current, summary("auto", "/tmp/project-a", 9));
     expect(next[0]?.automationId).toBe("automation-1");
   });
 
   it("preserves pin when an incoming summary omits it", () => {
     const current = [{ ...summary("pin", "/tmp/project-a", 5), pinned: true }];
-    const next = mergeHistorySummary(
-      current,
-      summary("pin", "/tmp/project-a", 9),
-    );
+    const next = mergeHistorySummary(current, summary("pin", "/tmp/project-a", 9));
     expect(next[0]).toMatchObject({ id: "pin", pinned: true, updatedAt: 9 });
   });
 

@@ -61,10 +61,7 @@ export function folderContaining(
   return folders.find((folder) => folder.sessionIds.includes(sessionId));
 }
 
-export function uniqueFolderName(
-  folders: SessionFolder[],
-  base = "New folder",
-): string {
+export function uniqueFolderName(folders: SessionFolder[], base = "New folder"): string {
   const names = new Set(folders.map((folder) => folder.name));
   if (!names.has(base)) return base;
   for (let n = 2; ; n += 1) {
@@ -96,9 +93,7 @@ export function mergeFolderSessionSummaries(
     for (const id of folder.sessionIds) grouped.add(id);
   }
   const have = new Set(visible.map((session) => session.id));
-  const extra = extras.filter(
-    (session) => grouped.has(session.id) && !have.has(session.id),
-  );
+  const extra = extras.filter((session) => grouped.has(session.id) && !have.has(session.id));
   if (extra.length === 0) return visible;
   return [...visible, ...extra];
 }
@@ -253,10 +248,7 @@ export function removeSessionFromFolder(
   );
 }
 
-export function dissolveFolder(
-  folders: SessionFolder[],
-  folderId: string,
-): SessionFolder[] {
+export function dissolveFolder(folders: SessionFolder[], folderId: string): SessionFolder[] {
   if (!folders.some((folder) => folder.id === folderId)) return folders;
   return folders.filter((folder) => folder.id !== folderId);
 }
@@ -270,9 +262,7 @@ export function renameFolder(
   if (!trimmed) return folders;
   const folder = folders.find((entry) => entry.id === folderId);
   if (!folder || folder.name === trimmed) return folders;
-  return folders.map((entry) =>
-    entry.id === folderId ? { ...entry, name: trimmed } : entry,
-  );
+  return folders.map((entry) => (entry.id === folderId ? { ...entry, name: trimmed } : entry));
 }
 
 export function setFolderCollapsed(
@@ -282,9 +272,7 @@ export function setFolderCollapsed(
 ): SessionFolder[] {
   const folder = folders.find((entry) => entry.id === folderId);
   if (!folder || folder.collapsed === collapsed) return folders;
-  return folders.map((entry) =>
-    entry.id === folderId ? { ...entry, collapsed } : entry,
-  );
+  return folders.map((entry) => (entry.id === folderId ? { ...entry, collapsed } : entry));
 }
 
 export function setFolderColor(
@@ -294,10 +282,7 @@ export function setFolderColor(
 ): SessionFolder[] {
   const folder = folders.find((entry) => entry.id === folderId);
   const nextIndex = sanitizeColorIndex(colorIndex);
-  if (
-    !folder ||
-    (folder.colorIndex === nextIndex && folder.customColor == null)
-  ) {
+  if (!folder || (folder.colorIndex === nextIndex && folder.customColor == null)) {
     return folders;
   }
   return folders.map((entry) => {
@@ -316,25 +301,18 @@ export function setFolderCustomColor(
   if (!folder) return folders;
   if (color == null) {
     if (folder.customColor == null) return folders;
-    return folders.map((entry) =>
-      entry.id === folderId ? withoutColors(entry) : entry,
-    );
+    return folders.map((entry) => (entry.id === folderId ? withoutColors(entry) : entry));
   }
   const hex = parseCustomHex(color);
   if (hex == null) return folders;
   if (folder.customColor === hex && folder.colorIndex == null) return folders;
   return folders.map((entry) =>
-    entry.id === folderId
-      ? { ...withoutColors(entry), customColor: hex }
-      : entry,
+    entry.id === folderId ? { ...withoutColors(entry), customColor: hex } : entry,
   );
 }
 
 /** Reorder only the named folders; anything else keeps its slot. */
-export function reorderSessionFolders(
-  folders: SessionFolder[],
-  ids: string[],
-): SessionFolder[] {
+export function reorderSessionFolders(folders: SessionFolder[], ids: string[]): SessionFolder[] {
   const idSet = new Set(ids);
   const moving = folders.filter((folder) => idSet.has(folder.id));
   const ordered = orderByIds(moving, ids);
@@ -345,9 +323,7 @@ export function reorderSessionFolders(
     return folders;
   }
   let next = 0;
-  return folders.map((folder) =>
-    idSet.has(folder.id) ? ordered[next++]! : folder,
-  );
+  return folders.map((folder) => (idSet.has(folder.id) ? ordered[next++]! : folder));
 }
 
 /** Saturated project palette or custom hex, or undefined for the default wash. */
@@ -408,10 +384,7 @@ export function applySessionListDrop(
     const next = addSessionToFolder(folders, dest.id, draggedId);
     return { folders: setFolderCollapsed(next, dest.id, false) };
   }
-  const { folders: next, id } = createFolderWithSessions(folders, [
-    draggedId,
-    target.id,
-  ]);
+  const { folders: next, id } = createFolderWithSessions(folders, [draggedId, target.id]);
   return id ? { folders: next, createdId: id } : { folders };
 }
 
@@ -443,10 +416,7 @@ export function loadSessionFolders(cwd: string): SessionFolder[] {
   return parseStore()[key] ?? [];
 }
 
-export function saveSessionFolders(
-  cwd: string,
-  folders: SessionFolder[],
-): void {
+export function saveSessionFolders(cwd: string, folders: SessionFolder[]): void {
   const key = storageKey(cwd);
   if (!key) return;
   try {
@@ -455,9 +425,7 @@ export function saveSessionFolders(
     else store[key] = folders;
     localStorage.setItem(KEY, JSON.stringify(store));
     if (typeof window !== "undefined") {
-      window.dispatchEvent(
-        new CustomEvent(CHANGE_EVENT, { detail: { cwd: key } }),
-      );
+      window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: { cwd: key } }));
     }
   } catch {
     // private mode / quota
@@ -508,34 +476,24 @@ function loadGroupCollapsed(cwd: string, storeKey: string): boolean {
     const parsed: unknown = JSON.parse(raw);
     return Boolean(
       parsed &&
-      typeof parsed === "object" &&
-      !Array.isArray(parsed) &&
-      (parsed as Record<string, unknown>)[key] === true,
+        typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
+        (parsed as Record<string, unknown>)[key] === true,
     );
   } catch {
     return false;
   }
 }
 
-export function savePinnedSessionsCollapsed(
-  cwd: string,
-  collapsed: boolean,
-): void {
+export function savePinnedSessionsCollapsed(cwd: string, collapsed: boolean): void {
   saveGroupCollapsed(cwd, collapsed, PINNED_COLLAPSED_KEY);
 }
 
-export function saveReminderSessionsCollapsed(
-  cwd: string,
-  collapsed: boolean,
-): void {
+export function saveReminderSessionsCollapsed(cwd: string, collapsed: boolean): void {
   saveGroupCollapsed(cwd, collapsed, REMINDERS_COLLAPSED_KEY);
 }
 
-function saveGroupCollapsed(
-  cwd: string,
-  collapsed: boolean,
-  storeKey: string,
-): void {
+function saveGroupCollapsed(cwd: string, collapsed: boolean, storeKey: string): void {
   const key = storageKey(cwd);
   if (!key) return;
   try {
@@ -553,10 +511,7 @@ function saveGroupCollapsed(
   }
 }
 
-export function subscribeSessionFolders(
-  cwd: string,
-  onChange: () => void,
-): () => void {
+export function subscribeSessionFolders(cwd: string, onChange: () => void): () => void {
   if (typeof window === "undefined") return () => undefined;
   const key = storageKey(cwd);
   if (!key) return () => undefined;
@@ -618,22 +573,14 @@ function parseFolder(value: unknown): SessionFolder | null {
     rec.sessionIds.filter((id): id is string => typeof id === "string" && !!id),
   );
   if (sessionIds.length === 0) return null;
-  const customColor = parseCustomHex(
-    typeof rec.customColor === "string" ? rec.customColor : null,
-  );
-  const colorIndex = sanitizeColorIndex(
-    typeof rec.colorIndex === "number" ? rec.colorIndex : null,
-  );
+  const customColor = parseCustomHex(typeof rec.customColor === "string" ? rec.customColor : null);
+  const colorIndex = sanitizeColorIndex(typeof rec.colorIndex === "number" ? rec.colorIndex : null);
   return {
     id: rec.id,
     name,
     sessionIds,
     collapsed: rec.collapsed === true,
-    ...(customColor != null
-      ? { customColor }
-      : colorIndex != null
-        ? { colorIndex }
-        : {}),
+    ...(customColor != null ? { customColor } : colorIndex != null ? { colorIndex } : {}),
   };
 }
 
@@ -658,10 +605,7 @@ function uniqueIds(ids: string[]): string[] {
   return out;
 }
 
-function removeSessions(
-  folders: SessionFolder[],
-  sessionIds: string[],
-): SessionFolder[] {
+function removeSessions(folders: SessionFolder[], sessionIds: string[]): SessionFolder[] {
   const drop = new Set(sessionIds);
   return removeEmpty(
     folders.map((folder) => {

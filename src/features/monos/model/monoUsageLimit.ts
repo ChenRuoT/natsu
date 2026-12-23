@@ -1,10 +1,7 @@
 import { CONTINUE_PROMPT } from "../../sessions/model/inFlight";
 import type { Session } from "../../sessions/model/session";
 import { sameProviderAccountId } from "../../providers/model/providerAccounts";
-import {
-  resumeUsageLimitedSession,
-  withUsageLimitAccount,
-} from "../../sessions/model/usageLimit";
+import { resumeUsageLimitedSession, withUsageLimitAccount } from "../../sessions/model/usageLimit";
 import { enqueueMonoMessage } from "./monoMessaging";
 
 /** Retry the existing outbox in order, or continue the stopped work once. */
@@ -33,7 +30,5 @@ export function switchMonoUsageLimitAccount(
     sameProviderAccountId(session.providerAccountId, accountId)
   )
     return session;
-  return resumeMonoUsageLimit(
-    withUsageLimitAccount(session, accountId, carried),
-  );
+  return resumeMonoUsageLimit(withUsageLimitAccount(session, accountId, carried));
 }

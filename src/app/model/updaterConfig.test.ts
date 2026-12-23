@@ -12,7 +12,14 @@ const { getVersion, getBundleType, check, message, ask, relaunch } = vi.hoisted(
 vi.mock("@tauri-apps/api/app", () => ({
   getVersion,
   getBundleType,
-  BundleType: { Nsis: "nsis", Msi: "msi", Deb: "deb", Rpm: "rpm", AppImage: "appimage", App: "app" },
+  BundleType: {
+    Nsis: "nsis",
+    Msi: "msi",
+    Deb: "deb",
+    Rpm: "rpm",
+    AppImage: "appimage",
+    App: "app",
+  },
 }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask, message }));
@@ -71,7 +78,11 @@ describe("updater", () => {
     expect(hint).toContain("https://github.com/ChenRuoT/natsu/releases/latest");
     expect(hint).not.toMatch(/[*<>]/);
     expect(hint).toContain("Replace the file name");
-    expect(hint).toContain(kind === "deb" ? "sudo apt install ./Natsu_X.Y.Z_amd64.deb" : "sudo dnf install ./Natsu-X.Y.Z-1.x86_64.rpm");
+    expect(hint).toContain(
+      kind === "deb"
+        ? "sudo apt install ./Natsu_X.Y.Z_amd64.deb"
+        : "sudo dnf install ./Natsu-X.Y.Z-1.x86_64.rpm",
+    );
   });
 
   it.each([

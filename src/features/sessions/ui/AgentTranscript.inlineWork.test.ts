@@ -77,20 +77,12 @@ function tool(id: string, status = "completed"): Block {
   };
 }
 
-function render(
-  blocks: Block[],
-  props: Partial<ComponentProps<typeof AgentTranscript>> = {},
-) {
-  act(() =>
-    root.render(
-      createElement(AgentTranscript, { blocks, inlineWork: true, ...props }),
-    ),
-  );
+function render(blocks: Block[], props: Partial<ComponentProps<typeof AgentTranscript>> = {}) {
+  act(() => root.render(createElement(AgentTranscript, { blocks, inlineWork: true, ...props })));
 }
 
 function status() {
-  return container.querySelector('[data-mono-work] [role="status"] .sr-only')
-    ?.textContent;
+  return container.querySelector('[data-mono-work] [role="status"] .sr-only')?.textContent;
 }
 
 function settleTicker() {
@@ -128,11 +120,9 @@ it("shows a document below its reply in the originating turn and opens it", () =
   const button = container.querySelector<HTMLButtonElement>(
     '[data-artifact-card="artifact-report"]',
   )!;
-  expect(
-    button
-      .closest("[data-transcript-turn]")
-      ?.getAttribute("data-transcript-turn"),
-  ).toBe("old");
+  expect(button.closest("[data-transcript-turn]")?.getAttribute("data-transcript-turn")).toBe(
+    "old",
+  );
   expect(container.querySelectorAll("[data-artifact-card]")).toHaveLength(1);
   expect(button.textContent).not.toContain(card.summary);
   act(() => button.click());
@@ -179,39 +169,27 @@ it("shows launched sessions as cards with live status, only in their turn", () =
     onShowWork: vi.fn(),
     onSaveNote: vi.fn(),
   });
-  const cards = [
-    ...container.querySelectorAll<HTMLButtonElement>("[data-launched-session]"),
-  ];
+  const cards = [...container.querySelectorAll<HTMLButtonElement>("[data-launched-session]")];
   expect(cards).toHaveLength(2);
-  expect(
-    cards[0]
-      .closest("[data-transcript-turn]")
-      ?.getAttribute("data-transcript-turn"),
-  ).toBe("user");
+  expect(cards[0].closest("[data-transcript-turn]")?.getAttribute("data-transcript-turn")).toBe(
+    "user",
+  );
   // The live title, its state and project; the rail no longer lists them.
   expect(cards.map((card) => card.dataset.state)).toEqual(["working", "done"]);
   expect(cards[0].textContent).toContain("Review #42");
   expect(cards[0].textContent).toContain("web");
   expect(cards[0].querySelector(".animate-spin")).not.toBeNull();
-  expect(cards[1].getAttribute("aria-label")).toBe(
-    "Open session Fix the build, done",
-  );
+  expect(cards[1].getAttribute("aria-label")).toBe("Open session Fix the build, done");
   expect(container.querySelector('[aria-label="Show sessions"]')).toBeNull();
   act(() => cards[1].click());
-  expect(onOpenSession).toHaveBeenCalledWith(
-    "user",
-    blocks.slice(2),
-    "app-mono-fix",
-  );
+  expect(onOpenSession).toHaveBeenCalledWith("user", blocks.slice(2), "app-mono-fix");
   render(blocks, {
     onOpenSession,
     launchedSessions,
     openSessionId: "app-mono-fix",
   });
   expect(
-    container
-      .querySelector('[data-launched-session="app-mono-fix"]')
-      ?.getAttribute("aria-pressed"),
+    container.querySelector('[data-launched-session="app-mono-fix"]')?.getAttribute("aria-pressed"),
   ).toBe("true");
 });
 
@@ -252,15 +230,9 @@ it("keeps launched sessions under the reply that started them when the Mono repo
   const started = container.querySelector('[data-chat-message="started"]')!;
   const cards = container.querySelector("[data-launched-sessions]")!;
   const report = container.querySelector('[data-chat-message="report"]')!;
-  expect(container.querySelectorAll("[data-launched-sessions]")).toHaveLength(
-    1,
-  );
-  expect(
-    started.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(
-    cards.compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  expect(container.querySelectorAll("[data-launched-sessions]")).toHaveLength(1);
+  expect(started.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(cards.compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it("keeps launched session cards in place while the Mono's report back arrives", () => {
@@ -325,9 +297,8 @@ it("keeps launched session cards in place while the Mono's report back arrives",
   );
   expect(cards()).toBe(shown);
   expect(
-    cards()!.compareDocumentPosition(
-      container.querySelector('[data-chat-message="report"]')!,
-    ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    cards()!.compareDocumentPosition(container.querySelector('[data-chat-message="report"]')!) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 });
 
@@ -400,29 +371,19 @@ it("shows reused sessions in the requesting Mono after its handoff reply, before
   const cards = container.querySelector("[data-launched-sessions]")!;
   expect(cards).not.toBeNull();
   expect(container.querySelectorAll("[data-launched-session]")).toHaveLength(2);
-  expect(
-    cards
-      .closest("[data-transcript-turn]")
-      ?.getAttribute("data-transcript-turn"),
-  ).toBe("user");
-  expect(
-    container
-      .querySelector('[data-chat-message="started"]')!
-      .compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(
-    cards.compareDocumentPosition(
-      container.querySelector('[data-chat-message="report"]')!,
-    ) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  act(() =>
-    cards.querySelector<HTMLButtonElement>("[data-launched-session]")!.click(),
-  );
-  expect(onOpenSession).toHaveBeenCalledWith(
+  expect(cards.closest("[data-transcript-turn]")?.getAttribute("data-transcript-turn")).toBe(
     "user",
-    blocks.slice(2),
-    launches[0].id,
   );
+  expect(
+    container.querySelector('[data-chat-message="started"]')!.compareDocumentPosition(cards) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    cards.compareDocumentPosition(container.querySelector('[data-chat-message="report"]')!) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  act(() => cards.querySelector<HTMLButtonElement>("[data-launched-session]")!.click());
+  expect(onOpenSession).toHaveBeenCalledWith("user", blocks.slice(2), launches[0].id);
 });
 
 it("waits for the final reply's reveal, then shows its artifact before the actions", () => {
@@ -453,9 +414,7 @@ it("waits for the final reply's reveal, then shows its artifact before the actio
   expect(container.querySelector("[data-artifact-results]")).toBeNull();
   // Session cards wait for the reply, so it never lands above them.
   expect(container.querySelector("[data-launched-sessions]")).toBeNull();
-  expect(
-    container.querySelector('[data-mono-work] [aria-label="Show activity"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[data-mono-work] [aria-label="Show activity"]')).not.toBeNull();
 
   const reply: Block = {
     id: "answer",
@@ -472,14 +431,7 @@ it("waits for the final reply's reveal, then shows its artifact before the actio
   expect(container.querySelector("[data-artifact-results]")).toBeNull();
   expect(container.textContent).not.toContain(reply.text);
 
-  render(
-    [
-      { ...user, durationMs: 17000 },
-      tool("call"),
-      { ...reply, streaming: false },
-    ],
-    actions,
-  );
+  render([{ ...user, durationMs: 17000 }, tool("call"), { ...reply, streaming: false }], actions);
   const answer = container.querySelector('[data-chat-message="answer"]')!;
   const cards = container.querySelector("[data-artifact-results]")!;
   const sessions = container.querySelector("[data-launched-sessions]")!;
@@ -501,32 +453,20 @@ it("waits for the final reply's reveal, then shows its artifact before the actio
   // finished DOM afresh to check the shipped rule after the fade ends.
   const finished = cards.parentElement!.cloneNode(true) as HTMLElement;
   document.body.append(finished);
-  expect(
-    getComputedStyle(finished.querySelector("[data-artifact-results]")!)
-      .display,
-  ).not.toBe("none");
-  expect(
-    getComputedStyle(finished.querySelector("[data-launched-sessions]")!)
-      .display,
-  ).not.toBe("none");
-  expect(
-    getComputedStyle(finished.querySelector("[data-turn-actions]")!).display,
-  ).not.toBe("none");
+  expect(getComputedStyle(finished.querySelector("[data-artifact-results]")!).display).not.toBe(
+    "none",
+  );
+  expect(getComputedStyle(finished.querySelector("[data-launched-sessions]")!).display).not.toBe(
+    "none",
+  );
+  expect(getComputedStyle(finished.querySelector("[data-turn-actions]")!).display).not.toBe("none");
   finished.remove();
   // Reply, then its sessions, then its artifacts.
-  expect(
-    answer.compareDocumentPosition(sessions) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(
-    sessions.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  expect(answer.compareDocumentPosition(sessions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(sessions.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(footer.querySelector('[aria-label="Show activity"]')).not.toBeNull();
-  expect(
-    answer.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(
-    cards.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  expect(answer.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(cards.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it("shows only the final reply, with no separate work summary or opening narration", () => {
@@ -567,9 +507,7 @@ it("opens the full turn activity from the footer beside copy and notes", () => {
     agentName: "Captain Awesome",
   });
   const turn = container.querySelector('[data-transcript-turn="user"]')!;
-  const activity = turn.querySelector<HTMLButtonElement>(
-    '[aria-label="Show activity"]',
-  )!;
+  const activity = turn.querySelector<HTMLButtonElement>('[aria-label="Show activity"]')!;
   expect(activity.closest("[data-turn-actions]")).not.toBeNull();
   expect(
     [...activity.parentElement!.querySelectorAll("button")].map((button) =>
@@ -577,11 +515,7 @@ it("opens the full turn activity from the footer beside copy and notes", () => {
     ),
   ).toEqual(["Copy response", "Save as note", "Show activity"]);
   expect(turn.querySelector("[data-mono-work] button")).toBeNull();
-  act(() =>
-    turn
-      .querySelector<HTMLButtonElement>('[aria-label="Show activity"]')!
-      .click(),
-  );
+  act(() => turn.querySelector<HTMLButtonElement>('[aria-label="Show activity"]')!.click());
   expect(onShowWork).toHaveBeenLastCalledWith("user", blocks.slice(2));
   expect(turn.querySelector('[aria-label="Show the work"]')).toBeNull();
   expect(onShowWork).toHaveBeenCalledOnce();
@@ -593,11 +527,9 @@ it("opens the full turn activity from the footer beside copy and notes", () => {
     agentName: "Captain Awesome",
   });
   expect(turn.querySelector('[aria-label="Hide the work"]')).toBeNull();
-  expect(
-    turn
-      .querySelector('[aria-label="Hide activity"]')
-      ?.getAttribute("aria-expanded"),
-  ).toBe("true");
+  expect(turn.querySelector('[aria-label="Hide activity"]')?.getAttribute("aria-expanded")).toBe(
+    "true",
+  );
 });
 
 it("keeps streamed progress inside the status row and reveals the final reply when done", () => {
@@ -640,9 +572,7 @@ it("keeps streamed progress inside the status row and reveals the final reply wh
   render(worked.map((block) => ({ ...block, streaming: false })));
   settleTicker();
   expect(status()).toBeUndefined();
-  expect(
-    container.querySelector('[data-chat-message="answer"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[data-chat-message="answer"]')).not.toBeNull();
   expect(group?.textContent).not.toContain("Everything passed.");
 });
 
@@ -695,9 +625,7 @@ it("opens live activity from the header ticker before any tool, while a direct a
   expect(header.textContent).toContain("Captain");
   expect(status()).toBe("Thinking…");
   expect(container.textContent).not.toContain("working for");
-  const activity = header.querySelector<HTMLButtonElement>(
-    '[aria-label="Show activity"]',
-  )!;
+  const activity = header.querySelector<HTMLButtonElement>('[aria-label="Show activity"]')!;
   expect(activity.contains(header.querySelector('[role="status"]'))).toBe(true);
   expect(activity.getAttribute("aria-expanded")).toBe("false");
   act(() => activity.click());
@@ -750,13 +678,9 @@ it("copies and saves only the final answer while the activity trail retains ever
   ];
   render(blocks, { onSaveNote, onShowWork: vi.fn() });
   await act(async () => {
+    container.querySelector<HTMLButtonElement>('[aria-label="Copy response"]')!.click();
     container
-      .querySelector<HTMLButtonElement>('[aria-label="Copy response"]')!
-      .click();
-    container
-      .querySelector<HTMLButtonElement>(
-        '[data-turn-actions] [aria-label="Save as note"]',
-      )!
+      .querySelector<HTMLButtonElement>('[data-turn-actions] [aria-label="Save as note"]')!
       .click();
   });
   const answer = "Everything passed.\n\nThe checks are complete.";
@@ -767,18 +691,10 @@ it("copies and saves only the final answer while the activity trail retains ever
 
   act(() => root.render(createElement(MonoActivityTrail, { blocks })));
   expect(
-    [
-      ...container.querySelectorAll<HTMLElement>("[data-mono-activity-block]"),
-    ].map((row) => row.dataset.monoActivityBlock),
-  ).toEqual([
-    "intro",
-    "reasoning",
-    "first",
-    "progress",
-    "second",
-    "answer",
-    "detail",
-  ]);
+    [...container.querySelectorAll<HTMLElement>("[data-mono-activity-block]")].map(
+      (row) => row.dataset.monoActivityBlock,
+    ),
+  ).toEqual(["intro", "reasoning", "first", "progress", "second", "answer", "detail"]);
   expect(container.textContent).toContain("I will inspect the files.");
   expect(container.textContent).toContain("Checking more files.");
 });
@@ -800,11 +716,7 @@ it("keeps interrupted work inspectable without presenting its opening as a final
   expect(container.textContent).toContain("Turn stopped.");
   expect(container.textContent).not.toContain("I will inspect the files.");
   expect(container.querySelector('[aria-label="Copy response"]')).toBeNull();
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Show activity"]')!
-      .click(),
-  );
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Show activity"]')!.click());
   expect(onShowWork).toHaveBeenCalledWith("user", blocks);
 });
 
@@ -845,9 +757,7 @@ it("marks the compact group for search without expanding its commands or narrati
   act(() => {
     expect(navigate?.("progress")).toBe(true);
   });
-  const current = container.querySelectorAll(
-    '[data-transcript-search-current="true"]',
-  );
+  const current = container.querySelectorAll('[data-transcript-search-current="true"]');
   expect(current).toHaveLength(1);
   expect(current[0].hasAttribute("data-mono-work")).toBe(true);
   expect(container.textContent).not.toContain("Trying another approach.");
@@ -874,9 +784,7 @@ it("keeps interrupted Mono messages together above one working indicator", () =>
     bottomAligned: true,
   };
   render(blocks, props);
-  const turn = container.querySelector(
-    '[data-transcript-turn="first-message"]',
-  )!;
+  const turn = container.querySelector('[data-transcript-turn="first-message"]')!;
   expect(container.querySelectorAll(".transcript-turn")).toHaveLength(1);
   expect(
     [...turn.querySelectorAll<HTMLElement>("[data-prompt-anchor]")].map(
@@ -886,9 +794,7 @@ it("keeps interrupted Mono messages together above one working indicator", () =>
   expect(turn.querySelectorAll('[data-message-stack="true"]')).toHaveLength(2);
   expect(turn.querySelectorAll("[data-mono-work]")).toHaveLength(1);
   const rows = [...turn.querySelectorAll("[data-transcript-search-item]")];
-  expect(
-    rows.slice(0, 3).every((row) => row.querySelector("[data-prompt-anchor]")),
-  ).toBe(true);
+  expect(rows.slice(0, 3).every((row) => row.querySelector("[data-prompt-anchor]"))).toBe(true);
   expect(rows[3].hasAttribute("data-mono-work")).toBe(true);
   render([...blocks, { id: "answer", role: "assistant", text: "Done" }], {
     ...props,
@@ -918,19 +824,13 @@ it("stacks the next message onto one the Mono only reacted to", () => {
     { id: "next", role: "user", text: "one more thing", startedAt: 2000 },
   ];
   render(blocks, props);
-  const stacked = container.querySelectorAll<HTMLElement>(
-    '[data-message-stack="true"]',
-  );
-  expect([...stacked].map((row) => row.dataset.promptAnchor)).toEqual([
-    "thanks",
-  ]);
+  const stacked = container.querySelectorAll<HTMLElement>('[data-message-stack="true"]');
+  expect([...stacked].map((row) => row.dataset.promptAnchor)).toEqual(["thanks"]);
   expect(container.querySelector('[data-mono-reaction="😊"]')).not.toBeNull();
   // It opens a turn, but sits as close as a message sent mid-turn.
-  expect(
-    container
-      .querySelector('[data-prompt-anchor="next"]')!
-      .classList.contains("pt-1"),
-  ).toBe(true);
+  expect(container.querySelector('[data-prompt-anchor="next"]')!.classList.contains("pt-1")).toBe(
+    true,
+  );
   render(blocks.slice(0, 2), props);
   expect(container.querySelector('[data-message-stack="true"]')).toBeNull();
 });
@@ -1011,20 +911,16 @@ it.each(["Follow up", "👍"])(
         busy: true,
         agentMascot: { mascot: "cat", color: "#6ba" },
         onRetryMessage,
-        messageDeliveries: new Map([
-          ["pending", { status: "failed", error: "Offline" }],
-        ]),
+        messageDeliveries: new Map([["pending", { status: "failed", error: "Offline" }]]),
       },
     );
     const bubble = container.querySelector('[data-prompt-anchor="pending"]')!;
     expect(bubble.getAttribute("data-message-delivery")).toBe("failed");
     expect(bubble.textContent).toContain(text);
-    expect(bubble.querySelector('[role="alert"]')?.textContent).toContain(
-      "Offline",
-    );
-    const retry = [
-      ...bubble.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent === "Retry")!;
+    expect(bubble.querySelector('[role="alert"]')?.textContent).toContain("Offline");
+    const retry = [...bubble.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Retry",
+    )!;
     act(() => retry.click());
     expect(onRetryMessage).toHaveBeenCalledWith("pending");
     render(
@@ -1038,12 +934,8 @@ it.each(["Follow up", "👍"])(
         messageDeliveries: new Map([["pending", { status: "pending" }]]),
       },
     );
-    expect(
-      container.querySelectorAll('[data-prompt-anchor="pending"]'),
-    ).toHaveLength(1);
-    expect(
-      container.querySelector('[data-prompt-anchor="pending"] [role="alert"]'),
-    ).toBeNull();
+    expect(container.querySelectorAll('[data-prompt-anchor="pending"]')).toHaveLength(1);
+    expect(container.querySelector('[data-prompt-anchor="pending"] [role="alert"]')).toBeNull();
     expect(container.textContent).not.toContain("Waiting to send");
     expect(container.textContent).not.toContain("Steer");
   },
@@ -1073,8 +965,6 @@ it("does not repeat a thought's first paragraph above it once opened", () => {
 
   expect(row.getAttribute("aria-label")).toBe("Hide thinking");
   expect(row.textContent).toBe("Thinking");
-  expect(container.textContent?.split("Check the config first.")).toHaveLength(
-    2,
-  );
+  expect(container.textContent?.split("Check the config first.")).toHaveLength(2);
   expect(container.textContent).toContain("Then run the tests.");
 });

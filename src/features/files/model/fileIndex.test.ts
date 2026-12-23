@@ -38,8 +38,7 @@ const extra: ProjectFile = {
 };
 
 vi.mock("../../../platform/tauri/fs", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../../platform/tauri/fs")>();
+  const actual = await importOriginal<typeof import("../../../platform/tauri/fs")>();
   return {
     ...actual,
     listProjectFiles: vi.fn(async () => files),
@@ -75,25 +74,20 @@ describe("resolveOpenablePath", () => {
   });
 
   it("matches a relative project path", async () => {
-    const resolved = await resolveOpenablePath(
-      cwd,
-      "apps/desktop/src/main.tsx",
-    );
+    const resolved = await resolveOpenablePath(cwd, "apps/desktop/src/main.tsx");
     expect(resolved).toBe(files[2].path);
   });
 
   it("still opens a direct file when the optional project index is unavailable", async () => {
     list.mockRejectedValue(new Error("Project scan unavailable"));
-    await expect(
-      resolveOpenablePath(cwd, "apps/desktop/src/main.tsx"),
-    ).resolves.toBe(files[2].path);
+    await expect(resolveOpenablePath(cwd, "apps/desktop/src/main.tsx")).resolves.toBe(
+      files[2].path,
+    );
   });
 
   it("preserves an exact path even when it is absent from the project index", async () => {
     const ignored = `${cwd}/ignored/App.tsx`;
-    await expect(
-      resolveFileOpenRequest(cwd, ignored, { exact: true }),
-    ).resolves.toBe(ignored);
+    await expect(resolveFileOpenRequest(cwd, ignored, { exact: true })).resolves.toBe(ignored);
     expect(list).not.toHaveBeenCalled();
   });
 });
@@ -154,9 +148,7 @@ describe("loadProjectFiles", () => {
   it("keeps both worktree indexes during repeated tab switches", async () => {
     const other = "/Users/me/project-worktree";
     const otherFiles = [{ ...extra, path: `${other}/pasted.ts` }];
-    list.mockImplementation(async (path) =>
-      path === cwd ? files : otherFiles,
-    );
+    list.mockImplementation(async (path) => (path === cwd ? files : otherFiles));
 
     for (let index = 0; index < 10; index++) {
       expect(await loadProjectFiles(cwd)).toBe(files);

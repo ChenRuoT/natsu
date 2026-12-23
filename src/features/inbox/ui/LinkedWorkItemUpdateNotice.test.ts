@@ -92,9 +92,7 @@ describe("linked work item update notice", () => {
         }),
       );
     });
-    expect(
-      document.body.querySelector('[aria-label^="New activity on"]'),
-    ).toBeNull();
+    expect(document.body.querySelector('[aria-label^="New activity on"]')).toBeNull();
 
     act(() => {
       root.render(
@@ -109,9 +107,7 @@ describe("linked work item update notice", () => {
       );
     });
     expect(
-      document.body.querySelector(
-        '[aria-label^="New activity on"] > .linked-activity-notice',
-      ),
+      document.body.querySelector('[aria-label^="New activity on"] > .linked-activity-notice'),
     ).not.toBeNull();
     expect(play).toHaveBeenCalledExactlyOnceWith("chime");
 
@@ -142,10 +138,7 @@ describe("linked work item update notice", () => {
   });
 
   it("stays silent after a tab remount but announces new activity", () => {
-    const renderNotice = (
-      card: LinkedWorkItemUpdateCard,
-      sessionId = "session-1",
-    ) => {
+    const renderNotice = (card: LinkedWorkItemUpdateCard, sessionId = "session-1") => {
       act(() => {
         root.render(
           createElement(LinkedWorkItemUpdateNotice, {
@@ -166,9 +159,7 @@ describe("linked work item update notice", () => {
     act(() => root.render(null));
     renderNotice({ ...baseCard });
     expect(play).toHaveBeenCalledTimes(1);
-    expect(
-      container.querySelector('[aria-label^="New activity on"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label^="New activity on"]')).not.toBeNull();
 
     const updatedCard = { ...baseCard, updatedAt: baseCard.updatedAt + 60_000 };
     renderNotice({ ...updatedCard, status: "loading" });
@@ -216,14 +207,10 @@ describe("linked work item update notice", () => {
     expect(notice?.querySelector(".popover-backdrop")).not.toBeNull();
     expect(document.body.textContent).toContain("1 new comment");
     expect(
-      notice?.querySelector(
-        'button[aria-label="Dismiss updates for Pull request 42"]',
-      ),
+      notice?.querySelector('button[aria-label="Dismiss updates for Pull request 42"]'),
     ).not.toBeNull();
     expect(button("Open PR").classList.contains("truncate")).toBe(true);
-    expect(button("Address with agent").classList).toContain(
-      "whitespace-nowrap",
-    );
+    expect(button("Address with agent").classList).toContain("whitespace-nowrap");
     act(() => button("Open PR").click());
     expect(onAcknowledge).toHaveBeenCalledTimes(1);
     expect(onOpenDiscussion).toHaveBeenCalledTimes(1);
@@ -265,9 +252,7 @@ describe("linked work item update notice", () => {
 
     act(() => button("Open commit").click());
     expect(onAcknowledge).toHaveBeenCalledTimes(1);
-    expect(openUrl).toHaveBeenCalledWith(
-      "https://github.com/acme/app/commit/abcdef123456",
-    );
+    expect(openUrl).toHaveBeenCalledWith("https://github.com/acme/app/commit/abcdef123456");
   });
 
   it("offers archive and confirmed-delete flows for a merged pull request", async () => {
@@ -290,9 +275,7 @@ describe("linked work item update notice", () => {
     });
 
     expect(document.body.textContent).toContain("Pull request merged");
-    expect(
-      button("Archive session").querySelector("span")?.classList,
-    ).toContain("truncate");
+    expect(button("Archive session").querySelector("span")?.classList).toContain("truncate");
     await act(async () => button("Delete…").click());
     expect(onDeleteSession).toHaveBeenCalledTimes(1);
     expect(onAcknowledge).not.toHaveBeenCalled();

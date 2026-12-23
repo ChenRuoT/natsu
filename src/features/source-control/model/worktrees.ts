@@ -25,15 +25,9 @@ export type Worktree = {
 };
 export type Worktrees = { worktrees: Worktree[]; defaultRoot: string };
 
-export const listWorktrees = (cwd: string) =>
-  invokeWorkspace<Worktrees>("git_worktrees", { cwd });
+export const listWorktrees = (cwd: string) => invokeWorkspace<Worktrees>("git_worktrees", { cwd });
 
-export async function createWorktree(
-  cwd: string,
-  branch: string,
-  base: string,
-  existing: boolean,
-) {
+export async function createWorktree(cwd: string, branch: string, base: string, existing: boolean) {
   const tree = await invoke<Worktree>("git_worktree_create", {
     cwd,
     branch,
@@ -44,10 +38,7 @@ export async function createWorktree(
   return tree;
 }
 
-export async function createOrchestrationWorktree(
-  cwd: string,
-  branch: string,
-) {
+export async function createOrchestrationWorktree(cwd: string, branch: string) {
   const tree = await invoke<Worktree>("git_orchestration_worktree_create", {
     cwd,
     branch,
@@ -56,11 +47,7 @@ export async function createOrchestrationWorktree(
   return tree;
 }
 
-export async function renameWorktreeBranch(
-  cwd: string,
-  path: string,
-  branch: string,
-) {
+export async function renameWorktreeBranch(cwd: string, path: string, branch: string) {
   const tree = await invoke<Worktree>("git_worktree_rename_branch", {
     cwd,
     path,
@@ -70,9 +57,7 @@ export async function renameWorktreeBranch(
   return tree;
 }
 
-export function temporaryWorktreeBranchName(
-  id: string = crypto.randomUUID(),
-): string {
+export function temporaryWorktreeBranchName(id: string = crypto.randomUUID()): string {
   const token = id
     .replace(/[^a-zA-Z0-9]/g, "")
     .slice(0, 8)
@@ -81,14 +66,23 @@ export function temporaryWorktreeBranchName(
 }
 
 export function orchestrationWorktreeBranchName(id: string): string {
-  const token = id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12).toLowerCase();
+  const token = id
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .slice(0, 12)
+    .toLowerCase();
   return `natsu/orch-${token || Date.now().toString(36)}`;
 }
 
 /** A swarm member's temporary branch; removed with its checkout. */
 export function swarmWorktreeBranchName(name: string, id: string): string {
-  const slug = name.replace(/[^a-z0-9-]+/gi, "-").toLowerCase().slice(0, 24);
-  const token = id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toLowerCase();
+  const slug = name
+    .replace(/[^a-z0-9-]+/gi, "-")
+    .toLowerCase()
+    .slice(0, 24);
+  const token = id
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .slice(0, 6)
+    .toLowerCase();
   return `natsu/swarm-${slug || "member"}-${token || Date.now().toString(36)}`;
 }
 
@@ -106,18 +100,17 @@ export async function removeWorktree(
   force = false,
   keepSessions = false,
 ) {
-  const result = await invoke<{ sessionIds: string[]; projectCwd: string }>(
-    "git_worktree_remove",
-    { cwd, path, force, keepSessions },
-  );
+  const result = await invoke<{ sessionIds: string[]; projectCwd: string }>("git_worktree_remove", {
+    cwd,
+    path,
+    force,
+    keepSessions,
+  });
   notifyGitChanged();
   return result;
 }
 
-export async function removeOrchestrationWorktree(
-  cwd: string,
-  path: string,
-) {
+export async function removeOrchestrationWorktree(cwd: string, path: string) {
   const result = await invoke<{ sessionIds: string[]; projectCwd: string }>(
     "git_orchestration_worktree_remove",
     { cwd, path },
@@ -126,10 +119,7 @@ export async function removeOrchestrationWorktree(
   return result;
 }
 
-export async function removeOrchestrationBranch(
-  cwd: string,
-  branch: string,
-) {
+export async function removeOrchestrationBranch(cwd: string, branch: string) {
   await invoke<void>("git_orchestration_branch_remove", { cwd, branch });
   notifyGitChanged();
 }
@@ -147,10 +137,7 @@ export async function worktreeDeletedExternally(path: string) {
   return !tree && !!parent;
 }
 
-export function assertWorktreeFilesClosed(
-  path: string,
-  files: readonly FilePaneTab[],
-) {
+export function assertWorktreeFilesClosed(path: string, files: readonly FilePaneTab[]) {
   if (
     files.some(
       (file) =>
@@ -164,19 +151,13 @@ export function assertWorktreeFilesClosed(
 
 export function worktreeSessionIds(
   tree: Worktree,
-  sessions: readonly Pick<
-    Session,
-    "id" | "cwd" | "worktreeCwd" | "worktreeRemoved"
-  >[],
+  sessions: readonly Pick<Session, "id" | "cwd" | "worktreeCwd" | "worktreeRemoved">[],
 ) {
   const ids = new Set(tree.sessionIds);
   for (const session of sessions) {
     // Live sessions override their last saved context.
     ids.delete(session.id);
-    if (
-      !session.worktreeRemoved &&
-      isEqualOrInside(session.worktreeCwd || session.cwd, tree.path)
-    )
+    if (!session.worktreeRemoved && isEqualOrInside(session.worktreeCwd || session.cwd, tree.path))
       ids.add(session.id);
   }
   return [...ids];
@@ -207,10 +188,7 @@ export function detachSessionWorktree<T extends { cwd: string; worktreeCwd?: str
 
 /** Existing working copies stay bound; removed ones can be replaced in place. */
 export function sessionInWorktree(session: Session, tree: Worktree): Session {
-  if (
-    !session.worktreeRemoved &&
-    pathKey(sessionWorkCwd(session)) === pathKey(tree.path)
-  )
+  if (!session.worktreeRemoved && pathKey(sessionWorkCwd(session)) === pathKey(tree.path))
     return session;
   const target =
     session.worktreeRemoved && !isBlankSession(session)
@@ -235,8 +213,7 @@ export function sessionInWorktree(session: Session, tree: Worktree): Session {
   return {
     ...target,
     worktreeRemoved: undefined,
-    worktreeCwd:
-      pathKey(tree.path) === pathKey(session.cwd) ? undefined : tree.path,
+    worktreeCwd: pathKey(tree.path) === pathKey(session.cwd) ? undefined : tree.path,
     branch: tree.branch ?? undefined,
     providerSessionId: undefined,
     context: undefined,

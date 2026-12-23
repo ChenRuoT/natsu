@@ -34,8 +34,7 @@ describe("hugeicons imports", () => {
       for (const match of source.matchAll(SPECIFIER)) {
         const spec = match[1];
         const allowedCatalog =
-          rel === CATALOG &&
-          (spec === "@hugeicons/react" || DEEP_ICON.test(spec));
+          rel === CATALOG && (spec === "@hugeicons/react" || DEEP_ICON.test(spec));
         if (allowedCatalog) continue;
         violations.push(`${rel}: ${spec}`);
       }

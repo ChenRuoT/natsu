@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { NativePopupHost } from "../../../shared/ui/NativePopupHost";
@@ -14,10 +8,7 @@ import {
   useProjectBranchesState,
 } from "../../source-control/hooks/useProjectBranches";
 import { WorkspacePicker } from "../../workspace/ui/WorkspacePicker";
-import {
-  QUICK_GIT_REQUEST,
-  type QuickGitRequest,
-} from "../model/quickGitPopup";
+import { QUICK_GIT_REQUEST, type QuickGitRequest } from "../model/quickGitPopup";
 import type { QuickWorkspace } from "../model/quickWorkspace";
 import { useT } from "../../../shared/i18n/i18n";
 
@@ -68,9 +59,7 @@ export function QuickGitPopup({ onShown }: { onShown: () => void }) {
       const height = Math.ceil(host.getBoundingClientRect().height);
       if (height <= 2 || height === lastHeight) return;
       lastHeight = height;
-      void invoke("quick_git_fit", { id: request.id, height }).catch(
-        () => undefined,
-      );
+      void invoke("quick_git_fit", { id: request.id, height }).catch(() => undefined);
     };
     const observer = new ResizeObserver(fit);
     observer.observe(host);
@@ -81,9 +70,7 @@ export function QuickGitPopup({ onShown }: { onShown: () => void }) {
   useEffect(() => {
     const focus = () =>
       requestAnimationFrame(() =>
-        host
-          ?.querySelector<HTMLInputElement>("input, textarea")
-          ?.focus({ preventScroll: true }),
+        host?.querySelector<HTMLInputElement>("input, textarea")?.focus({ preventScroll: true }),
       );
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
@@ -107,18 +94,10 @@ export function QuickGitPopup({ onShown }: { onShown: () => void }) {
       ref={setHost}
       className="max-h-[520px] overflow-y-auto rounded-xl border border-content/10 bg-background-base/45 text-content"
     >
-      <p
-        ref={errorRef}
-        role="alert"
-        className="empty:hidden px-3 py-2 text-xs text-red-400"
-      />
+      <p ref={errorRef} role="alert" className="empty:hidden px-3 py-2 text-xs text-red-400" />
       {host && request ? (
         <NativePopupHost value={host}>
-          <QuickGitPopupPicker
-            key={request.id}
-            request={request}
-            onFinish={finish}
-          />
+          <QuickGitPopupPicker key={request.id} request={request} onFinish={finish} />
         </NativePopupHost>
       ) : null}
     </div>
@@ -166,9 +145,7 @@ export function QuickGitPopupPicker({
     return (
       <div className="flex items-center gap-3 px-3 py-3 text-xs">
         <p role="status" className="flex-1 text-content/60">
-          {settled
-            ? t("quickComposer.gitPopup.loadFailed")
-            : t("quickComposer.gitPopup.loading")}
+          {settled ? t("quickComposer.gitPopup.loadFailed") : t("quickComposer.gitPopup.loading")}
         </p>
         <button
           type="button"
@@ -204,9 +181,7 @@ export function QuickGitPopupPicker({
         })
       }
       onBaseChange={(base) => finish({ ...choice, base })}
-      onSelectWorktree={async (tree) =>
-        finish({ cwd: choice.cwd, mode: "current", tree })
-      }
+      onSelectWorktree={async (tree) => finish({ cwd: choice.cwd, mode: "current", tree })}
       onClose={() => finish()}
     />
   );

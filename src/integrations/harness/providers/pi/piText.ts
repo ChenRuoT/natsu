@@ -1,10 +1,5 @@
 import { modelsFor } from "../../../../features/sessions/model/models";
-import {
-  killChild,
-  spawnChild,
-  unwatchChild,
-  watchChild,
-} from "../../core/child";
+import { killChild, spawnChild, unwatchChild, watchChild } from "../../core/child";
 import { PiRpc } from "./piClient";
 import { OMP_FLAVOR, PI_FLAVOR, type PiFlavor } from "./piFlavor";
 import {
@@ -53,19 +48,12 @@ function stateFor(flavor: PiFlavor): TextState {
   return state;
 }
 
-function pickTextModel(
-  flavor: PiFlavor,
-  requested?: string,
-): string | undefined {
+function pickTextModel(flavor: PiFlavor, requested?: string): string | undefined {
   const selected = requested?.trim();
   if (selected?.includes("/")) return selected;
-  const models = modelsFor(flavor.id).filter((model) =>
-    Boolean(model.nativeId?.includes("/")),
-  );
+  const models = modelsFor(flavor.id).filter((model) => Boolean(model.nativeId?.includes("/")));
   const cheap = models.find((model) =>
-    /haiku|mini|flash|nano|lite|luna/i.test(
-      `${model.nativeId ?? ""} ${model.name} ${model.id}`,
-    ),
+    /haiku|mini|flash|nano|lite|luna/i.test(`${model.nativeId ?? ""} ${model.name} ${model.id}`),
   );
   return (cheap ?? models[0])?.nativeId?.trim() || undefined;
 }
@@ -102,9 +90,7 @@ export async function runTextPrompt(
   },
 ): Promise<string> {
   const state = stateFor(flavor);
-  const run = state.turns
-    .catch(() => undefined)
-    .then(() => promptOnLive(flavor, input));
+  const run = state.turns.catch(() => undefined).then(() => promptOnLive(flavor, input));
   state.turns = run.then(
     () => undefined,
     () => undefined,
@@ -124,12 +110,7 @@ async function promptOnLive(
     onEvent?: (event: HarnessEvent) => void;
   },
 ): Promise<string> {
-  const session = await ensureLive(
-    flavor,
-    input.cwd,
-    input.model,
-    input.modelSettings,
-  );
+  const session = await ensureLive(flavor, input.cwd, input.model, input.modelSettings);
   const timeoutMs = input.timeoutMs ?? REQUEST_TIMEOUT_MS;
   try {
     await session.rpc.request({ type: "new_session" }).catch(() => undefined);
@@ -170,8 +151,7 @@ async function promptOnLive(
         turnPromise,
         new Promise<void>((_, reject) => {
           timer = setTimeout(
-            () =>
-              reject(new Error(`${flavor.label} text generation timed out`)),
+            () => reject(new Error(`${flavor.label} text generation timed out`)),
             timeoutMs,
           );
         }),
@@ -184,9 +164,7 @@ async function promptOnLive(
 
     let output = session.output.trim();
     if (!output) {
-      const rec = await session.rpc
-        .request({ type: "get_last_assistant_text" })
-        .catch(() => null);
+      const rec = await session.rpc.request({ type: "get_last_assistant_text" }).catch(() => null);
       const text = asRecord(rec?.data)?.text;
       if (typeof text === "string") output = text.trim();
     }

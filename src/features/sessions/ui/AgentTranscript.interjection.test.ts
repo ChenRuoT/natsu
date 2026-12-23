@@ -15,19 +15,18 @@ beforeEach(() => {
   // happy-dom has no layout; supply the measured dimensions, not an estimate
   // based on text length (a short string can wrap in a narrow transcript).
   bodyHeight = 200;
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
-    () => bodyHeight,
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => bodyHeight);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 40);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private callback: () => void) {}
+      observe(el: Element) {
+        if (el.tagName === "PRE") resize = this.callback;
+      }
+      disconnect() {}
+    },
   );
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
-    () => 40,
-  );
-  vi.stubGlobal("ResizeObserver", class {
-    constructor(private callback: () => void) {}
-    observe(el: Element) {
-      if (el.tagName === "PRE") resize = this.callback;
-    }
-    disconnect() {}
-  });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -44,23 +43,28 @@ afterEach(() => {
 // is still going. A settled turn folds it into the work trail as one compact
 // line instead, which the last test covers.
 function render(text: string, severity: "blocker" | "concern" = "concern") {
-  const blocks: Block[] = [{
-    id: "advisor",
-    role: "system",
-    text,
-    interjection: { customType: "advisor", severity },
-  }];
+  const blocks: Block[] = [
+    {
+      id: "advisor",
+      role: "system",
+      text,
+      interjection: { customType: "advisor", severity },
+    },
+  ];
   act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
 }
 
-const note = "Check the fallback.\n```ts\nconst result = read();\nif (!result) throw new Error('missing');\n```";
+const note =
+  "Check the fallback.\n```ts\nconst result = read();\nif (!result) throw new Error('missing');\n```";
 
 describe("AgentTranscript interjection preview", () => {
   it("clamps long blocker bodies by default while retaining the label and full text", () => {
     render(note, "blocker");
     expect(container.querySelector("pre")?.classList.contains("line-clamp-2")).toBe(true);
     expect(container.querySelector("pre")?.textContent).toBe(note);
-    expect(container.querySelector('[aria-label="Interjection: Advisor"]')?.textContent).toContain("Blocker");
+    expect(container.querySelector('[aria-label="Interjection: Advisor"]')?.textContent).toContain(
+      "Blocker",
+    );
     expect(container.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -91,21 +95,19 @@ describe("AgentTranscript interjection preview", () => {
   });
 
   it("settles into the work trail as one compact line that opens to the full note", () => {
-    const blocks: Block[] = [{
-      id: "advisor",
-      role: "system",
-      text: note,
-      interjection: { customType: "advisor", severity: "concern" },
-    }];
-    act(() =>
-      root.render(createElement(AgentTranscript, { blocks, busy: false })),
-    );
+    const blocks: Block[] = [
+      {
+        id: "advisor",
+        role: "system",
+        text: note,
+        interjection: { customType: "advisor", severity: "concern" },
+      },
+    ];
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: false })));
     // No divider, no clamped body: one line in the trail, named and
     // severity-marked, that opens on a click.
     expect(container.querySelector('[role="separator"]')).toBeNull();
-    const button = container.querySelector<HTMLButtonElement>(
-      'button[aria-expanded="false"]',
-    )!;
+    const button = container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
     expect(button).not.toBeNull();
     expect(button.textContent).toContain("Advisor");
     expect(button.textContent).toContain("Concern");

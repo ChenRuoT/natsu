@@ -14,9 +14,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
   }),
 }));
 
-const PNG_BYTES = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-]);
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 let container: HTMLDivElement;
 let root: Root;
@@ -118,9 +116,7 @@ async function waitForAlert() {
 
 async function send() {
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('button[aria-label="Send"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click(),
   );
 }
 
@@ -130,20 +126,18 @@ beforeEach(() => {
   clipboardPaths = [];
   clipboardPathsAreDirs = false;
   invoke.mockReset();
-  invoke.mockImplementation(
-    async (command: string, args?: { paths?: string[] }) => {
-      if (command === "clipboard_file_paths") return clipboardPaths;
-      if (command === "clipboard_image") return PNG_BYTES.buffer;
-      if (command === "inspect_paths")
-        return (args?.paths ?? []).map((path) => ({
-          path,
-          name: path.split("/").pop() ?? path,
-          size: 4096,
-          isDir: clipboardPathsAreDirs,
-        }));
-      return [];
-    },
-  );
+  invoke.mockImplementation(async (command: string, args?: { paths?: string[] }) => {
+    if (command === "clipboard_file_paths") return clipboardPaths;
+    if (command === "clipboard_image") return PNG_BYTES.buffer;
+    if (command === "inspect_paths")
+      return (args?.paths ?? []).map((path) => ({
+        path,
+        name: path.split("/").pop() ?? path,
+        size: 4096,
+        isDir: clipboardPathsAreDirs,
+      }));
+    return [];
+  });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -192,24 +186,22 @@ it("attaches a file copied in a file manager instead of inserting its URI", asyn
 
 it("takes a file URI back out when the webview inserted it and the file attached", async () => {
   let release: (() => void) | undefined;
-  invoke.mockImplementation(
-    async (command: string, args?: { paths?: string[] }) => {
-      if (command === "clipboard_file_paths") {
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        return ["/home/dev/report.pdf"];
-      }
-      if (command === "inspect_paths")
-        return (args?.paths ?? []).map((path) => ({
-          path,
-          name: path.split("/").pop() ?? path,
-          size: 4096,
-          isDir: false,
-        }));
-      return [];
-    },
-  );
+  invoke.mockImplementation(async (command: string, args?: { paths?: string[] }) => {
+    if (command === "clipboard_file_paths") {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return ["/home/dev/report.pdf"];
+    }
+    if (command === "inspect_paths")
+      return (args?.paths ?? []).map((path) => ({
+        path,
+        name: path.split("/").pop() ?? path,
+        size: 4096,
+        isDir: false,
+      }));
+    return [];
+  });
   const field = render("keep");
   field.setSelectionRange(4, 4);
   const event = paste(field, "file:///home/dev/report.pdf");
@@ -257,24 +249,22 @@ it("sends a screenshot that is still being read when the turn is sent", async ()
 
 it("does not attach a file that finishes reading after the draft was reset", async () => {
   let release: (() => void) | undefined;
-  invoke.mockImplementation(
-    async (command: string, args?: { paths?: string[] }) => {
-      if (command === "clipboard_file_paths") {
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        return ["/home/dev/report.pdf"];
-      }
-      if (command === "inspect_paths")
-        return (args?.paths ?? []).map((path) => ({
-          path,
-          name: path.split("/").pop() ?? path,
-          size: 4096,
-          isDir: false,
-        }));
-      return [];
-    },
-  );
+  invoke.mockImplementation(async (command: string, args?: { paths?: string[] }) => {
+    if (command === "clipboard_file_paths") {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return ["/home/dev/report.pdf"];
+    }
+    if (command === "inspect_paths")
+      return (args?.paths ?? []).map((path) => ({
+        path,
+        name: path.split("/").pop() ?? path,
+        size: 4096,
+        isDir: false,
+      }));
+    return [];
+  });
   paste(render("keep"), "file:///home/dev/report.pdf");
   rerender({ initialDraft: "", draftResetToken: 1 });
   release?.();
@@ -287,8 +277,7 @@ it("does not attach a file that finishes reading after the draft was reset", asy
 it("stays quiet when an empty paste has nothing to attach", async () => {
   invoke.mockImplementation(async (command: string) => {
     if (command === "clipboard_file_paths") return [];
-    if (command === "clipboard_image")
-      throw "The clipboard does not contain an image.";
+    if (command === "clipboard_image") throw "The clipboard does not contain an image.";
     return [];
   });
   const event = paste(render());
@@ -333,10 +322,7 @@ it("does not put a withheld URI into a draft that was reset while the read ran",
   expect(field.value).toBe("");
 
   release?.();
-  await settleUntil(
-    () => invoke.mock.calls.length > 0,
-    "the clipboard read to come back",
-  );
+  await settleUntil(() => invoke.mock.calls.length > 0, "the clipboard read to come back");
   await settle();
 
   // The URI belonged to a draft that no longer exists, so it is not put back.
@@ -409,10 +395,7 @@ it("attaches what fits and says how many copies it left out", async () => {
 it("fills the turn from later paths when an early one cannot be attached", async () => {
   clipboardPaths = [
     "/home/dev/.DS_Store",
-    ...Array.from(
-      { length: MAX_ATTACHMENTS },
-      (_, index) => `/home/dev/file-${index}.txt`,
-    ),
+    ...Array.from({ length: MAX_ATTACHMENTS }, (_, index) => `/home/dev/file-${index}.txt`),
   ];
   paste(render(), "file:///home/dev/.DS_Store");
   await waitForAttachments(MAX_ATTACHMENTS);
@@ -440,8 +423,7 @@ it("leaves a text paste to the webview without reading the native clipboard", as
 
 it("reports a clipboard it could not read instead of trying the image", async () => {
   invoke.mockImplementation(async (command: string) => {
-    if (command === "clipboard_file_paths")
-      throw "The clipboard could not be read on this system.";
+    if (command === "clipboard_file_paths") throw "The clipboard could not be read on this system.";
     return [];
   });
   const event = paste(render(), "file:///home/dev/report.pdf");
@@ -463,10 +445,6 @@ it("reports why a clipboard image could not be attached", async () => {
   paste(render());
   await waitForAlert();
 
-  expect(alert()).toBe(
-    "Clipboard image is too large to attach (maximum 20 MB).",
-  );
-  expect(
-    container.querySelector('[aria-label^="Open clipboard-image"]'),
-  ).toBeNull();
+  expect(alert()).toBe("Clipboard image is too large to attach (maximum 20 MB).");
+  expect(container.querySelector('[aria-label^="Open clipboard-image"]')).toBeNull();
 });

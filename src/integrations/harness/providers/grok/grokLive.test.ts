@@ -9,11 +9,7 @@ vi.mock("../../core/child", () => ({
   spawnChild: async () => undefined,
   killChild: async () => undefined,
   unwatchChild: () => undefined,
-  watchChild: (
-    _id: string,
-    line: (l: string) => void,
-    exit: (c: number | null) => void,
-  ) => {
+  watchChild: (_id: string, line: (l: string) => void, exit: (c: number | null) => void) => {
     onLine = line;
     onExit = exit;
   },
@@ -22,12 +18,9 @@ vi.mock("../../core/child", () => ({
   },
 }));
 
-const {
-  compactGrokContext,
-  sendGrokTurn,
-  respondGrokApproval,
-  stopGrokSession,
-} = await import("./grok");
+const { compactGrokContext, sendGrokTurn, respondGrokApproval, stopGrokSession } = await import(
+  "./grok"
+);
 import type { HarnessEvent } from "../../core/types";
 
 function reply(id: number, result: unknown) {
@@ -63,20 +56,11 @@ const initResult = {
 };
 
 async function handshake() {
-  await waitFor(
-    () => parse().some((m) => m.method === "initialize"),
-    "initialize",
-  );
+  await waitFor(() => parse().some((m) => m.method === "initialize"), "initialize");
   reply(parse().find((m) => m.method === "initialize")!.id, initResult);
-  await waitFor(
-    () => parse().some((m) => m.method === "authenticate"),
-    "authenticate",
-  );
+  await waitFor(() => parse().some((m) => m.method === "authenticate"), "authenticate");
   reply(parse().find((m) => m.method === "authenticate")!.id, {});
-  await waitFor(
-    () => parse().some((m) => m.method === "session/new"),
-    "session/new",
-  );
+  await waitFor(() => parse().some((m) => m.method === "session/new"), "session/new");
   reply(parse().find((m) => m.method === "session/new")!.id, {
     sessionId: "S1",
     models: { currentModelId: "grok-4.6" },
@@ -110,15 +94,9 @@ describe("grok live turn sequence", () => {
       onEvent: (e) => events.push(e),
     });
     await handshake();
-    await waitFor(
-      () => parse().some((m) => m.method === "session/set_mode"),
-      "set_mode",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/set_mode"), "set_mode");
     reply(parse().find((m) => m.method === "session/set_mode")!.id, {});
-    await waitFor(
-      () => parse().some((m) => m.method === "session/prompt"),
-      "prompt",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/prompt"), "prompt");
     const promptRequest = parse().find((m) => m.method === "session/prompt")!;
     expect(promptRequest.params.prompt).toEqual([
       { type: "text", text: "hey" },
@@ -145,10 +123,7 @@ describe("grok live turn sequence", () => {
       onEvent: (e) => events.push(e),
     });
     await handshake();
-    await waitFor(
-      () => parse().some((m) => m.method === "session/prompt"),
-      "prompt",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/prompt"), "prompt");
     const promptId = parse().find((m) => m.method === "session/prompt")!.id;
     onLine!(
       JSON.stringify({
@@ -170,15 +145,9 @@ describe("grok live turn sequence", () => {
         },
       }),
     );
-    await waitFor(
-      () => events.some((e) => e.type === "approval.requested"),
-      "approval.requested",
-    );
+    await waitFor(() => events.some((e) => e.type === "approval.requested"), "approval.requested");
     respondGrokApproval("t2", 1, "allow");
-    await waitFor(
-      () => parse().some((m) => m.id === 1 && m.result),
-      "permission response",
-    );
+    await waitFor(() => parse().some((m) => m.id === 1 && m.result), "permission response");
     const response = parse().find((m) => m.id === 1 && m.result);
     expect(response.result.outcome.optionId).toBe("allow-once");
     reply(promptId, { stopReason: "end_turn" });
@@ -203,10 +172,7 @@ describe("grok live turn sequence", () => {
       onEvent: (e) => turn1Events.push(e),
     });
     await handshake();
-    await waitFor(
-      () => parse().some((m) => m.method === "session/prompt"),
-      "prompt t1",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/prompt"), "prompt t1");
     reply(parse().find((m) => m.method === "session/prompt")!.id, {
       stopReason: "end_turn",
     });
@@ -218,10 +184,7 @@ describe("grok live turn sequence", () => {
       text: "again",
       onEvent: (e) => turn2Events.push(e),
     });
-    await waitFor(
-      () => parse().some((m) => m.method === "session/prompt"),
-      "prompt t2",
-    );
+    await waitFor(() => parse().some((m) => m.method === "session/prompt"), "prompt t2");
     onExit!(1);
     await turn2.catch(() => undefined);
 
@@ -245,9 +208,7 @@ describe("grok live turn sequence", () => {
       () => parse().some((message) => message.method === "session/prompt"),
       "session/prompt",
     );
-    const prompt = parse().find(
-      (message) => message.method === "session/prompt",
-    )!;
+    const prompt = parse().find((message) => message.method === "session/prompt")!;
     reply(prompt.id, { stopReason: "end_turn" });
     await turn;
     sent.length = 0;
@@ -260,19 +221,12 @@ describe("grok live turn sequence", () => {
       onEvent: () => undefined,
     });
     await waitFor(
-      () =>
-        parse().some(
-          (message) => message.method === "_x.ai/compact_conversation",
-        ),
+      () => parse().some((message) => message.method === "_x.ai/compact_conversation"),
       "compact_conversation",
     );
-    const request = parse().find(
-      (message) => message.method === "_x.ai/compact_conversation",
-    )!;
+    const request = parse().find((message) => message.method === "_x.ai/compact_conversation")!;
     expect(request.params).toEqual({ sessionId: "S1" });
-    expect(parse().some((message) => message.method === "session/prompt")).toBe(
-      false,
-    );
+    expect(parse().some((message) => message.method === "session/prompt")).toBe(false);
     reply(request.id, {});
     await compact;
     await stopGrokSession("t4");

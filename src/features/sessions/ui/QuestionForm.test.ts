@@ -3,10 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuestionForm } from "./QuestionForm";
-import type {
-  UserQuestionPrompt,
-  UserQuestionReply,
-} from "../model/userQuestion";
+import type { UserQuestionPrompt, UserQuestionReply } from "../model/userQuestion";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -55,16 +52,12 @@ function renderQuestion(
       }),
     ),
   );
-  return Array.from(
-    container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"),
-  );
+  return Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"));
 }
 
 function keyDown(target: Element, key: string) {
   act(() => {
-    target.dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-    );
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
 }
 
@@ -85,11 +78,7 @@ describe("QuestionForm keyboard navigation", () => {
     keyDown(options[1], "Enter");
     expect(options[1].getAttribute("aria-pressed")).toBe("true");
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[type="submit"]')!
-        .click(),
-    );
+    act(() => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
     expect(onReply).toHaveBeenCalledWith(7, {
       kind: "answered",
       answers: { colour: ["green"] },
@@ -176,9 +165,7 @@ describe("QuestionForm steps", () => {
 
   it("returns to the previous question with its answer and submits the change", () => {
     const onReply = vi.fn();
-    act(() =>
-      root.render(createElement(QuestionForm, { prompt: twoQuestions(), onReply })),
-    );
+    act(() => root.render(createElement(QuestionForm, { prompt: twoQuestions(), onReply })));
     expect(container.textContent).not.toContain("Back");
 
     act(() => button("Red").click());

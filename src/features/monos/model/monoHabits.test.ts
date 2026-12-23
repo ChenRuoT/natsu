@@ -60,9 +60,7 @@ it("validates schedules from the CLI", () => {
   });
   expect(() => habitSchedule({ kind: "monthly" })).toThrow("kind");
   expect(() => habitSchedule({ kind: "daily", time: "9am" })).toThrow("HH:MM");
-  expect(() => habitSchedule({ kind: "weekly", dayOfWeek: 7 })).toThrow(
-    "dayOfWeek",
-  );
+  expect(() => habitSchedule({ kind: "weekly", dayOfWeek: 7 })).toThrow("dayOfWeek");
   expect(() => habitSchedule({ kind: "daily", cron: "* *" })).toThrow("cron");
 });
 
@@ -93,17 +91,13 @@ it("moves to the next run and records how it went", () => {
     lastError: "timed out",
     lastRunAt: at(5, 9, 3),
   });
-  expect(afterRun(failed, at(6, 9), { kind: "quiet" })).not.toHaveProperty(
-    "lastError",
-  );
+  expect(afterRun(failed, at(6, 9), { kind: "quiet" })).not.toHaveProperty("lastError");
 });
 
 it("stays silent when the run has nothing to say", () => {
   expect(habitReport(QUIET_MARKER)).toBeUndefined();
   expect(habitReport(`  **${QUIET_MARKER}**. `)).toBeUndefined();
-  expect(
-    habitReport(`CI is green, all good.\n\n${QUIET_MARKER}`),
-  ).toBeUndefined();
+  expect(habitReport(`CI is green, all good.\n\n${QUIET_MARKER}`)).toBeUndefined();
   expect(habitReport("")).toBeUndefined();
   expect(habitReport("CI is red on main: the lint job fails since #712.")).toBe(
     "CI is red on main: the lint job fails since #712.",
@@ -209,10 +203,8 @@ it("lays out today: live first, then the day in order, nothing from other days",
   const running = habit({ id: "running", nextRunAt: at(6, 9) });
   const asked = habit({ id: "asked", nextRunAt: at(6, 9), runRequested: true });
   const paused = habit({ id: "paused", enabled: false, nextRunAt: at(5, 15) });
-  const today = habitsToday(
-    [later, tomorrow, ranThisMorning, running, asked, paused],
-    now,
-    (id) => (id === "running" ? at(5, 11, 58) : undefined),
+  const today = habitsToday([later, tomorrow, ranThisMorning, running, asked, paused], now, (id) =>
+    id === "running" ? at(5, 11, 58) : undefined,
   );
   expect(today.map((item) => [item.habit.id, item.state])).toEqual([
     ["running", "running"],

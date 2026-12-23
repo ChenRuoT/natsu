@@ -1,17 +1,8 @@
-import {
-  GitCompare,
-  GripVertical,
-  Terminal,
-  X,
-} from "../../../shared/ui/icons";
+import { GitCompare, GripVertical, Terminal, X } from "../../../shared/ui/icons";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { copyText } from "../../../platform/tauri/clipboard";
-import {
-  basename,
-  openPathWithDefaultApp,
-  revealPath,
-} from "../../../platform/tauri/fs";
+import { basename, openPathWithDefaultApp, revealPath } from "../../../platform/tauri/fs";
 import {
   isAgentTab,
   isChangesTab,
@@ -32,20 +23,12 @@ import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { useAnimatedReorder } from "../../../shared/hooks/useAnimatedReorder";
 import { useTabCloseMotion } from "../hooks/useTabCloseMotion";
 import { TabWidthMotion } from "../../../app/shell/ClosingTab";
-import {
-  ExplorerMenu,
-  type ExplorerMenuItem,
-} from "../../files/ui/ExplorerMenu";
+import { ExplorerMenu, type ExplorerMenuItem } from "../../files/ui/ExplorerMenu";
 import { FileActionError } from "../../files/ui/FileActionError";
 import { FileTypeIcon } from "../../files/ui/FileTypeIcon";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { TabLabel } from "../../../shared/ui/TabLabel";
-import {
-  t as tNow,
-  useT,
-  type MessageKey,
-  type TFunction,
-} from "../../../shared/i18n/i18n";
+import { t as tNow, useT, type MessageKey, type TFunction } from "../../../shared/i18n/i18n";
 
 type Props = {
   files: FilePaneTab[];
@@ -214,11 +197,7 @@ export function surfaceTabPresentation(
 }
 
 /** Tab tooltip: the path, then what is wrong with it. */
-export function appendProblems(
-  title: string,
-  errors: number,
-  t: TFunction = tNow,
-): string {
+export function appendProblems(title: string, errors: number, t: TFunction = tNow): string {
   if (!errors) return title;
   return errors === 1
     ? t("workspace.surfaceTabs.problems.one", { title, count: errors })
@@ -248,9 +227,7 @@ export function SurfaceTabs({
   const fileIds = files.map((file) => file.id);
   const sortable = useAnimatedReorder(fileIds, onReorder);
   const { displayed, setTabNode, finishMotion } = useTabCloseMotion(files);
-  const menuFile = menu
-    ? files.find((file) => file.id === menu.fileId)
-    : undefined;
+  const menuFile = menu ? files.find((file) => file.id === menu.fileId) : undefined;
 
   const onMenuPick = (id: string) => {
     if (!menuFile) return;
@@ -317,6 +294,7 @@ export function SurfaceTabs({
         className="scrollbar-none flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-none pl-1.5 pr-2.5"
       >
         {onPaneDragStart ? (
+          // biome-ignore lint/a11y/useSemanticElements: baseline: pre-existing violation before Biome adoption
           <div
             role="button"
             title={t("workspace.surfaceTabs.dragReorder")}
@@ -347,7 +325,9 @@ export function SurfaceTabs({
           const agent = isAgentTab(file) ? file.agent : null;
           const { label, iconName, tooltip } = surfaceTabPresentation(file);
           const tab = (
+            // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
             <div
+              key={file.id}
               ref={(el) => {
                 if (closing) return;
                 setTabNode(file.id, el);
@@ -373,11 +353,7 @@ export function SurfaceTabs({
               onPointerDown={(event) => {
                 if (closing) return;
                 if (event.button !== 0) return;
-                if (
-                  (event.target as HTMLElement | null)?.closest(
-                    "[data-no-drag]",
-                  )
-                ) {
+                if ((event.target as HTMLElement | null)?.closest("[data-no-drag]")) {
                   return;
                 }
                 onSelectFile(file.id);
@@ -414,15 +390,9 @@ export function SurfaceTabs({
                 {terminal ? (
                   <Terminal className="size-3.5 shrink-0" strokeWidth={1.75} />
                 ) : agent ? (
-                  <HarnessIcon
-                    harness={agent.harness}
-                    className="size-3.5 shrink-0"
-                  />
+                  <HarnessIcon harness={agent.harness} className="size-3.5 shrink-0" />
                 ) : changes || commit || review ? (
-                  <GitCompare
-                    className="size-3.5 shrink-0"
-                    strokeWidth={1.75}
-                  />
+                  <GitCompare className="size-3.5 shrink-0" strokeWidth={1.75} />
                 ) : (
                   <FileTypeIcon name={iconName} isDir={false} size={14} />
                 )}
@@ -438,6 +408,7 @@ export function SurfaceTabs({
                   {label}
                 </TabLabel>
                 {dirty ? (
+                  // biome-ignore lint/a11y/useAriaPropsSupportedByRole: baseline: pre-existing violation before Biome adoption
                   <span
                     className="size-1.5 shrink-0 rounded-full bg-content/70"
                     title={t("workspace.surfaceTabs.unsavedChanges")}
@@ -501,10 +472,7 @@ export function SurfaceTabs({
         />
       ) : null}
       {fileActionError ? (
-        <FileActionError
-          message={fileActionError}
-          onDismiss={() => setFileActionError(null)}
-        />
+        <FileActionError message={fileActionError} onDismiss={() => setFileActionError(null)} />
       ) : null}
     </div>
   );

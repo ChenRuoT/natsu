@@ -12,12 +12,7 @@ export function archiveFocusedSession(
   context: ArchiveContext,
   archive: (sessionId: string) => void,
 ): void {
-  if (
-    event.defaultPrevented ||
-    context.projectTerminalFocused ||
-    context.surfaceOpen
-  )
-    return;
+  if (event.defaultPrevented || context.projectTerminalFocused || context.surfaceOpen) return;
 
   const tab = context.tabs.find((entry) => entry.id === context.activeTabId);
   if (!tab || tab.diffFocused) return;

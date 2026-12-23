@@ -15,11 +15,8 @@ function readAll(): StoredTabs {
     const raw = localStorage.getItem(KEY);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-      return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter(([, tab]) => isProjectSidebarTab(tab)),
-    );
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter(([, tab]) => isProjectSidebarTab(tab)));
   } catch {
     return {};
   }
@@ -38,10 +35,7 @@ export function loadProjectSidebarTab(project: string): ProjectSidebarTab {
   return saved ?? loadSidebarTabOrder().find(isProjectSidebarTab) ?? "sessions";
 }
 
-export function saveProjectSidebarTab(
-  project: string,
-  tab: SidebarTabId,
-): void {
+export function saveProjectSidebarTab(project: string, tab: SidebarTabId): void {
   if (project === "~" || !isProjectSidebarTab(tab)) return;
   writeAll({ ...readAll(), [pathKey(project)]: tab });
 }

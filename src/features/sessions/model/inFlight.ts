@@ -4,8 +4,7 @@ import { sessionNeedsInput, type Session } from "./session";
 import { stopStreaming } from "../../../integrations/harness/core/apply";
 import type { ProjectReturnMemory } from "../../projects/model/projectReturn";
 
-export const INTERRUPT_MESSAGE =
-  "Turn interrupted when Natsu quit.";
+export const INTERRUPT_MESSAGE = "Turn interrupted when Natsu quit.";
 
 export const CONTINUE_PROMPT = "Continue from where you left off.";
 
@@ -26,9 +25,7 @@ export type ResumedWorkspace = {
 
 /** A turn or approval that would be lost if this webview died. */
 export function isInFlightSession(session: Session): boolean {
-  return (
-    !session.worktreeRemoved && (!!session.busy || sessionNeedsInput(session))
-  );
+  return !session.worktreeRemoved && (!!session.busy || sessionNeedsInput(session));
 }
 
 export function hasInFlightSessions(sessions: Session[]): boolean {
@@ -39,10 +36,7 @@ export function hasInFlightSessions(sessions: Session[]): boolean {
  * Busy chats in tab order, then parked ones still running after their tab closed.
  * Only persistable sessions can come back after a real quit.
  */
-export function inFlightRefs(
-  sessions: Session[],
-  tabs: WorkspaceTab[],
-): InFlightRef[] {
+export function inFlightRefs(sessions: Session[], tabs: WorkspaceTab[]): InFlightRef[] {
   const byId = new Map(sessions.map((session) => [session.id, session]));
   const seen = new Set<string>();
   const refs: InFlightRef[] = [];
@@ -91,9 +85,7 @@ export function markTurnInterrupted(session: Session): Session {
   };
 }
 
-export function workspaceFromResumed(
-  sessions: Session[],
-): ResumedWorkspace | null {
+export function workspaceFromResumed(sessions: Session[]): ResumedWorkspace | null {
   sessions = sessions.filter((session) => !session.inboxAsk);
   if (sessions.length === 0) return null;
   const tabs = sessions.map((session) => newTab(session.id));
@@ -167,9 +159,7 @@ function sealOpenWork(session: Session): Session {
         {
           ...rest,
           streaming: false,
-          tool: block.tool
-            ? { ...block.tool, status: "cancelled" }
-            : block.tool,
+          tool: block.tool ? { ...block.tool, status: "cancelled" } : block.tool,
           ...(approval?.decided ? { approval } : {}),
         },
       ];
@@ -182,7 +172,5 @@ function shouldCancelTool(block: Session["blocks"][number]): boolean {
   if (!block.tool) return false;
   if (block.streaming) return true;
   const status = block.tool.status?.toLowerCase() ?? "";
-  return (
-    status === "in_progress" || status === "pending" || status === "running"
-  );
+  return status === "in_progress" || status === "pending" || status === "running";
 }

@@ -112,10 +112,7 @@ describe("right panel tabs", () => {
   });
 
   it("repairs partial, duplicate and invalid saved orders", () => {
-    localStorage.setItem(
-      "natsu.rightPanelTabOrder",
-      JSON.stringify(["graph", "unknown", "graph"]),
-    );
+    localStorage.setItem("natsu.rightPanelTabOrder", JSON.stringify(["graph", "unknown", "graph"]));
     expect(loadRightPanelTabOrder()).toEqual(["graph", "files", "changes"]);
     localStorage.setItem("natsu.rightPanelTabOrder", "invalid JSON");
     expect(loadRightPanelTabOrder()).toEqual(["files", "changes", "graph"]);
@@ -274,9 +271,7 @@ describe("chat background setting", () => {
   it("stores and clears the app-owned background path", () => {
     expect(loadChatBackgroundPath()).toBeNull();
     saveChatBackgroundPath("/app-data/backgrounds/chat-background.webp");
-    expect(loadChatBackgroundPath()).toBe(
-      "/app-data/backgrounds/chat-background.webp",
-    );
+    expect(loadChatBackgroundPath()).toBe("/app-data/backgrounds/chat-background.webp");
     saveChatBackgroundPath(null);
     expect(loadChatBackgroundPath()).toBeNull();
   });
@@ -300,9 +295,7 @@ describe("chat background setting", () => {
   });
 
   it("defaults, persists, and validates the new-thread background effect", () => {
-    expect(loadNewThreadBackgroundEffect()).toBe(
-      NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
-    );
+    expect(loadNewThreadBackgroundEffect()).toBe(NEW_THREAD_BACKGROUND_EFFECT_DEFAULT);
     for (const effect of [
       "none",
       "dither",
@@ -315,9 +308,7 @@ describe("chat background setting", () => {
       expect(loadNewThreadBackgroundEffect()).toBe(effect);
     }
     localStorage.setItem(NEW_THREAD_BACKGROUND_EFFECT_KEY, "blur");
-    expect(loadNewThreadBackgroundEffect()).toBe(
-      NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
-    );
+    expect(loadNewThreadBackgroundEffect()).toBe(NEW_THREAD_BACKGROUND_EFFECT_DEFAULT);
   });
 });
 
@@ -349,9 +340,7 @@ describe("theme changes from another window", () => {
 
     changeInOtherWindow(ACCENT_COLOR_KEY, "#ff0000");
 
-    expect(
-      document.documentElement.style.getPropertyValue("--user-accent-color"),
-    ).toBe("#ff0000");
+    expect(document.documentElement.style.getPropertyValue("--user-accent-color")).toBe("#ff0000");
   });
 });
 

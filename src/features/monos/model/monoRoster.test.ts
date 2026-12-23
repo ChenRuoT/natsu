@@ -58,9 +58,9 @@ it("names its projects the way a sentence would", () => {
   const project = (name: string) => ({ path: `/code/${name}`, name });
   expect(monoProjectsPhrase([])).toBe("");
   expect(monoProjectsPhrase([project("app")])).toBe("app");
-  expect(
-    monoProjectsPhrase([project("app"), project("site"), project("api")]),
-  ).toBe("app, site and api");
+  expect(monoProjectsPhrase([project("app"), project("site"), project("api")])).toBe(
+    "app, site and api",
+  );
 });
 
 it("forgets its background along with the Mono", () => {

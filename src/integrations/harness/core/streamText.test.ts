@@ -9,16 +9,12 @@ describe("joinStreamText", () => {
 
   it("keeps heading and paragraph on separate lines", () => {
     const chunks = ["# Result", "\n", "\n", "Here is the answer."];
-    expect(chunks.reduce(joinStreamText, "")).toBe(
-      "# Result\n\nHere is the answer.",
-    );
+    expect(chunks.reduce(joinStreamText, "")).toBe("# Result\n\nHere is the answer.");
   });
 
   it("keeps GFM table row boundaries", () => {
     const chunks = ["| a | b |\n", "\n", "| --- | --- |\n", "| 1 | 2 |"];
-    expect(chunks.reduce(joinStreamText, "")).toBe(
-      "| a | b |\n\n| --- | --- |\n| 1 | 2 |",
-    );
+    expect(chunks.reduce(joinStreamText, "")).toBe("| a | b |\n\n| --- | --- |\n| 1 | 2 |");
   });
 
   it("does not drop a pipe that starts the next table row", () => {
@@ -52,12 +48,9 @@ describe("snapshotRemainder", () => {
   });
 
   it("does not paste an earlier snapshot once later text has already streamed", () => {
-    expect(
-      snapshotRemainder(
-        "I'll read the fileHere's what I found",
-        "I'll read the file",
-      ),
-    ).toBe("");
+    expect(snapshotRemainder("I'll read the fileHere's what I found", "I'll read the file")).toBe(
+      "",
+    );
   });
 });
 

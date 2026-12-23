@@ -167,8 +167,7 @@ export function createGarden(seed = 0x6e61): Garden {
 
   const along = (x: number, y: number) => x * windX + y * windY;
 
-  const hueAt = (x: number, y: number) =>
-    MAX_HUE * clamp(0.5 + 0.62 * (x / columns - y / rows));
+  const hueAt = (x: number, y: number) => MAX_HUE * clamp(0.5 + 0.62 * (x / columns - y / rows));
 
   function gustAt(position: number) {
     let total = 0;
@@ -206,10 +205,7 @@ export function createGarden(seed = 0x6e61): Garden {
       const y = fy * rows;
       const radius = size * scale;
       // Wind the florets outwards like sunflower seeds.
-      const count = Math.max(
-        9,
-        Math.round((radius * radius * 3) / FLORET_AREA),
-      );
+      const count = Math.max(9, Math.round((radius * radius * 3) / FLORET_AREA));
       const florets = new Float32Array(count * 3);
       for (let i = 0; i < count; i++) {
         const reach = 0.92 * Math.sqrt((i + 0.6) / count);
@@ -273,8 +269,7 @@ export function createGarden(seed = 0x6e61): Garden {
       petal.x = edge < rows ? -1 : edge - rows;
       petal.y = edge < rows ? edge : rows + 1;
     } else {
-      const head =
-        heads[heads.length - 1 - Math.floor(dice() * dice() * heads.length)];
+      const head = heads[heads.length - 1 - Math.floor(dice() * dice() * heads.length)];
       const angle = dice() * TAU;
       const reach = head.radius * Math.sqrt(dice()) * 0.8;
       petal.x = head.x + Math.cos(angle) * reach;
@@ -310,8 +305,7 @@ export function createGarden(seed = 0x6e61): Garden {
         // Four rounded lobes share one little eye. As the floret opens, the
         // tips spread and the valleys between neighbouring flowers deepen.
         const turn = Math.atan2(dy, dx) - angle + Math.PI / 4;
-        const fold =
-          turn - Math.floor(turn / (Math.PI / 2)) * (Math.PI / 2) - Math.PI / 4;
+        const fold = turn - Math.floor(turn / (Math.PI / 2)) * (Math.PI / 2) - Math.PI / 4;
         const reach = (distance * Math.cos(fold) - 0.42) / 0.61;
         const across = (distance * Math.sin(fold)) / (0.43 - 0.1 * opening);
         const ellipse = Math.hypot(reach, across);
@@ -321,11 +315,7 @@ export function createGarden(seed = 0x6e61): Garden {
         const face = clamp((1 - ellipse) * 1.5);
         const eye = Math.exp(-10 * distance * distance);
         const energy =
-          gain *
-          clamp(
-            tone * (0.5 + 0.5 * face - 0.6 * eye) +
-              0.4 * (sunX * dx + sunY * dy),
-          );
+          gain * clamp(tone * (0.5 + 0.5 * face - 0.6 * eye) + 0.4 * (sunX * dx + sunY * dy));
         const cell = row * columns + col;
         if (cover >= 0.5 || aim[cell] === 0) aimTint[cell] = hue;
         aim[cell] += cover * (energy - aim[cell]);
@@ -365,31 +355,19 @@ export function createGarden(seed = 0x6e61): Garden {
     const gust = gustAt(along(head.x, head.y));
     const near =
       touched *
-      Math.exp(
-        -((head.x - touchX) ** 2 + (head.y - touchY) ** 2) /
-          (head.radius * 1.6) ** 2,
-      );
+      Math.exp(-((head.x - touchX) ** 2 + (head.y - touchY) ** 2) / (head.radius * 1.6) ** 2);
     const phase = (TAU * time) / head.period + head.phase;
     // Near and far florets take different paths as the crown nods and turns.
     const yaw = 0.44 * Math.sin(phase) + 0.13 * Math.sin(2 * phase + 0.5);
     const nod = 0.28 * Math.cos(phase - 0.35);
     const lean = 2.6 * gust;
-    const driftX =
-      3.7 * Math.sin(phase - 0.5) + 1.1 * Math.cos(2 * phase) + windX * lean;
-    const driftY =
-      2.7 * Math.sin(phase + 1.1) +
-      0.8 * Math.cos(2 * phase - 0.4) +
-      windY * lean;
+    const driftX = 3.7 * Math.sin(phase - 0.5) + 1.1 * Math.cos(2 * phase) + windX * lean;
+    const driftY = 2.7 * Math.sin(phase + 1.1) + 0.8 * Math.cos(2 * phase - 0.4) + windY * lean;
     const cosTurn = Math.cos(head.turn);
     const sinTurn = Math.sin(head.turn);
     const quick = head.mirror > 0 ? 1 : 2;
     const spread = 0.5 + 0.5 * open;
-    embody(
-      head.x + k * driftX,
-      head.y + k * driftY,
-      head.radius * spread * 0.86,
-      head.gain * open,
-    );
+    embody(head.x + k * driftX, head.y + k * driftY, head.radius * spread * 0.86, head.gain * open);
     const count = head.florets.length / 3;
     if (placed.length < count * 7) placed = new Float32Array(count * 7);
     order.length = 0;
@@ -403,11 +381,8 @@ export function createGarden(seed = 0x6e61): Garden {
       let z = 8.5 * Math.sqrt(Math.max(0, 1 - (x0 / 14) ** 2 - (y0 / 13) ** 2));
       if (i % 3 === 2) z -= 3.5; // Glimpsed when its neighbours part.
       const wave =
-        quick * phase +
-        head.mirror * (x * 0.22 - y * 0.28) +
-        0.7 * Math.sin(i * 2.4 + head.seed);
-      const opening =
-        clamp(0.5 + 0.5 * Math.sin(wave) + 0.35 * gust + 0.5 * near) * open;
+        quick * phase + head.mirror * (x * 0.22 - y * 0.28) + 0.7 * Math.sin(i * 2.4 + head.seed);
+      const opening = clamp(0.5 + 0.5 * Math.sin(wave) + 0.35 * gust + 0.5 * near) * open;
       x += 1.25 * Math.sin(wave - 0.8) + 0.1 * x * Math.cos(phase + y * 0.18);
       y += 0.95 * Math.cos(wave) + 0.11 * y * Math.sin(phase - x * 0.14);
       z += 1.5 * opening;
@@ -418,11 +393,7 @@ export function createGarden(seed = 0x6e61): Garden {
       placed[at] = head.x + k * (driftX + spread * rx);
       placed[at + 1] = head.y + k * (driftY + spread * ry);
       placed[at + 2] = rz * Math.cos(nod) + y * Math.sin(nod);
-      placed[at + 3] =
-        k *
-        head.florets[i * 3 + 2] *
-        (0.74 + 0.4 * opening) *
-        (0.35 + 0.65 * open);
+      placed[at + 3] = k * head.florets[i * 3 + 2] * (0.74 + 0.4 * opening) * (0.35 + 0.65 * open);
       placed[at + 4] = i * 2.4 + head.turn + 0.4 * Math.sin(wave - 0.35);
       placed[at + 5] = opening;
       // The whole crown is a ball lit from the upper left.
@@ -438,8 +409,7 @@ export function createGarden(seed = 0x6e61): Garden {
     const sunY = -0.54 + 0.22 * Math.cos(phase);
     for (const i of order) {
       const at = i * 7;
-      const hue =
-        hueAt(placed[at], placed[at + 1]) + 1.1 * Math.sin(i * 2.4 + head.seed);
+      const hue = hueAt(placed[at], placed[at + 1]) + 1.1 * Math.sin(i * 2.4 + head.seed);
       illuminate(
         placed[at],
         placed[at + 1],
@@ -463,8 +433,7 @@ export function createGarden(seed = 0x6e61): Garden {
       const push = 0.55 + 1.5 * gustAt(along(petal.x, petal.y));
       const flutter = Math.sin(time * 1.3 + petal.seed) * 1.1;
       petal.x += (windX * petal.speed * push - windY * flutter) * seconds;
-      petal.y +=
-        (windY * petal.speed * push + windX * flutter + 0.35) * seconds;
+      petal.y += (windY * petal.speed * push + windX * flutter + 0.35) * seconds;
       petal.age += seconds;
       if (
         petal.age > petal.life ||
@@ -481,11 +450,7 @@ export function createGarden(seed = 0x6e61): Garden {
       // A tumbling petal catches the light on one side only.
       const tumble = 0.62 + 0.38 * Math.sin(time * 3.1 + petal.seed * 3);
       const energy =
-        0.78 *
-        tumble *
-        reveal *
-        smooth(petal.age / 0.6) *
-        smooth((petal.life - petal.age) / 1.6);
+        0.78 * tumble * reveal * smooth(petal.age / 0.6) * smooth((petal.life - petal.age) / 1.6);
       const cell = row * columns + col;
       if (energy > aim[cell]) {
         aim[cell] = energy;
@@ -513,8 +478,7 @@ export function createGarden(seed = 0x6e61): Garden {
           // The nearest cell is the lamp itself. Its neighbours only catch
           // the light, less of it the further out they sit.
           const nearest = col === lampColumn && row === lampRow;
-          const shine =
-            lamp * shelter * (nearest ? 1 : 0.85 * Math.exp(-away / 5));
+          const shine = lamp * shelter * (nearest ? 1 : 0.85 * Math.exp(-away / 5));
           if (want < 0.02) aimTint[cell] = hueAt(col + 0.5, row + 0.5);
           want += (1 - want) * shine;
         }
@@ -543,10 +507,7 @@ export function createGarden(seed = 0x6e61): Garden {
             0.1 * touched * Math.exp(-away / 18)) *
           (0.45 + 0.55 * reveal);
 
-        const shimmer =
-          1 +
-          0.07 * grain[cell] +
-          0.05 * Math.sin(time * 1.9 + grain[cell] * 40);
+        const shimmer = 1 + 0.07 * grain[cell] + 0.05 * Math.sin(time * 1.9 + grain[cell] * 40);
         const energy = clamp(lit * shimmer);
         const h = Math.round(tint[cell] * HUE_STEPS);
         const at = (h * LEVELS + Math.round(energy * (LEVELS - 1))) * 4;
@@ -556,10 +517,8 @@ export function createGarden(seed = 0x6e61): Garden {
         const alpha = over + below;
         const out = cell * 4;
         pixels[out] = (RAMP[at] * over + AMBIENT[g] * below) / alpha;
-        pixels[out + 1] =
-          (RAMP[at + 1] * over + AMBIENT[g + 1] * below) / alpha;
-        pixels[out + 2] =
-          (RAMP[at + 2] * over + AMBIENT[g + 2] * below) / alpha;
+        pixels[out + 1] = (RAMP[at + 1] * over + AMBIENT[g + 1] * below) / alpha;
+        pixels[out + 2] = (RAMP[at + 2] * over + AMBIENT[g + 2] * below) / alpha;
         pixels[out + 3] = alpha * 255;
       }
     }
@@ -569,9 +528,7 @@ export function createGarden(seed = 0x6e61): Garden {
     time += seconds;
     bloom += seconds;
     // The lamp catches quickly and dies down more slowly.
-    touched +=
-      ((touching ? 1 : 0) - touched) *
-      (1 - Math.exp(-seconds / (touching ? 0.12 : 0.45)));
+    touched += ((touching ? 1 : 0) - touched) * (1 - Math.exp(-seconds / (touching ? 0.12 : 0.45)));
     if (touched < 0.002) touched = 0;
     for (let i = 0; i < gusts.length; i++) {
       // Each gust crosses the window, then leaves a lull about as long.

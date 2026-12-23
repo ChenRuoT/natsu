@@ -53,10 +53,7 @@ const mutePresets: {
   },
 ];
 
-export function notificationMuteActions(
-  now = new Date(Date.now()),
-  t: TFunction = tNow,
-) {
+export function notificationMuteActions(now = new Date(Date.now()), t: TFunction = tNow) {
   return mutePresets.map((action) => {
     const label = action.label(t);
     if (action.milliseconds == null)
@@ -80,9 +77,7 @@ export function notificationMuteActions(
   });
 }
 
-export function notificationMuteDeadline(
-  id: string,
-): number | null | undefined {
+export function notificationMuteDeadline(id: string): number | null | undefined {
   const action = mutePresets.find((item) => item.id === id);
   if (!action || action.milliseconds === undefined) return undefined;
   return action.milliseconds === null ? null : Date.now() + action.milliseconds;

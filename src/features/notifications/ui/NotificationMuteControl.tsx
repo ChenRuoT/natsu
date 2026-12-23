@@ -11,10 +11,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import { BellOff, ChevronDown } from "../../../shared/ui/icons";
 import { t as tNow, useT } from "../../../shared/i18n/i18n";
-import {
-  isProjectMuted,
-  updateNotificationPreferences,
-} from "../model/notificationPreferences";
+import { isProjectMuted, updateNotificationPreferences } from "../model/notificationPreferences";
 
 type Props = {
   projectIds: readonly string[];
@@ -27,9 +24,7 @@ export function NotificationMuteControl({ projectIds, onChanged }: Props) {
   const [open, setOpen] = useState<"menu" | "custom" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const preferences = useProjectNotificationPreferences();
-  const muted = projectIds.filter((id) =>
-    isProjectMuted(preferences[id] ?? { disabled: [] }),
-  );
+  const muted = projectIds.filter((id) => isProjectMuted(preferences[id] ?? { disabled: [] }));
   const status =
     muted.length === 0
       ? null
@@ -87,9 +82,7 @@ export function NotificationMuteControl({ projectIds, onChanged }: Props) {
         onClick={() => setOpen(open ? null : "menu")}
       >
         <BellOff className="size-3.5" aria-hidden="true" />
-        {muted.length
-          ? t("notifications.muteControl.muted")
-          : t("notifications.muteControl.mute")}
+        {muted.length ? t("notifications.muteControl.muted") : t("notifications.muteControl.mute")}
         <ChevronDown className="size-3 text-content/40" aria-hidden="true" />
       </SecondaryButton>
       {error ? (
@@ -109,9 +102,7 @@ export function NotificationMuteControl({ projectIds, onChanged }: Props) {
             </p>
           }
           items={notificationMuteActions(undefined, t)}
-          onClose={() =>
-            close(Boolean(document.activeElement?.closest('[role="menu"]')))
-          }
+          onClose={() => close(Boolean(document.activeElement?.closest('[role="menu"]')))}
           onPick={(id) => {
             if (id === "mute:custom") {
               setOpen("custom");

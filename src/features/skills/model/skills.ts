@@ -14,11 +14,7 @@ import { isMarkdownBlockquotePosition } from "../../sessions/model/quoteDraft";
 import type { HarnessId } from "../../sessions/model/session";
 import { getHarness } from "../../../integrations/harness/core/registry";
 import type { NativeCommand } from "../../../integrations/harness/core/nativeCommands";
-import {
-  CREATE_SKILL_BODY,
-  CREATE_SKILL_DESCRIPTION,
-  CREATE_SKILL_NAME,
-} from "./createSkill";
+import { CREATE_SKILL_BODY, CREATE_SKILL_DESCRIPTION, CREATE_SKILL_NAME } from "./createSkill";
 
 export {
   rankSkills,
@@ -113,8 +109,7 @@ export const BUILTIN_CREATE_SKILL: BuiltinSkill = {
 };
 
 const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const SKILL_TOKEN_RE =
-  /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*(?::[a-z0-9]+(?:-[a-z0-9]+)*)?)(?=\s|$)/g;
+const SKILL_TOKEN_RE = /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*(?::[a-z0-9]+(?:-[a-z0-9]+)*)?)(?=\s|$)/g;
 const NATIVE_SKILL_TTL_MS = 30_000;
 const NATIVE_SKILL_RETRY_MS = 5_000;
 
@@ -149,13 +144,9 @@ export function hasNativeCommands(harness: HarnessId): boolean {
   return !!getHarness(harness)?.commands;
 }
 
-export function isNativeCommandPrompt(
-  text: string,
-  harness: HarnessId,
-): boolean {
+export function isNativeCommandPrompt(text: string, harness: HarnessId): boolean {
   return (
-    getHarness(harness)?.commands?.rawSlashCommands === true &&
-    /^\s*\/[^\s/\\]+(?=\s|$)/.test(text)
+    getHarness(harness)?.commands?.rawSlashCommands === true && /^\s*\/[^\s/\\]+(?=\s|$)/.test(text)
   );
 }
 
@@ -264,10 +255,7 @@ function startCatalogLoad(
   const generation = entry.generation;
   const promise = loadCatalog(context)
     .then((skills) => {
-      if (
-        catalogEntries.get(key) !== entry ||
-        entry.generation !== generation
-      ) {
+      if (catalogEntries.get(key) !== entry || entry.generation !== generation) {
         return catalogEntries.get(key)?.skills ?? [];
       }
       entry.skills = skills;
@@ -276,10 +264,7 @@ function startCatalogLoad(
       return skills;
     })
     .catch(() => {
-      if (
-        catalogEntries.get(key) !== entry ||
-        entry.generation !== generation
-      ) {
+      if (catalogEntries.get(key) !== entry || entry.generation !== generation) {
         return catalogEntries.get(key)?.skills ?? [];
       }
       if (hasNativeCommands(context.harness)) {
@@ -308,10 +293,12 @@ async function loadCatalog(context: SkillCatalogContext): Promise<Skill[]> {
   const provider = getHarness(context.harness)?.commands;
   if (provider) {
     const commands = await provider.discover(context);
-    return commands.map((command): NativeSkill => ({
-      kind: "native",
-      ...command,
-    }));
+    return commands.map(
+      (command): NativeSkill => ({
+        kind: "native",
+        ...command,
+      }),
+    );
   }
   const disabledPaths = loadDisabledSkillPaths();
   const discovered = await listSkills(context.cwd, disabledPaths);
@@ -351,8 +338,7 @@ export function skillNamesInText(text: string): string[] {
   const names: string[] = [];
   const seen = new Set<string>();
   SKILL_TOKEN_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = SKILL_TOKEN_RE.exec(text))) {
+  for (let match = SKILL_TOKEN_RE.exec(text); match; match = SKILL_TOKEN_RE.exec(text)) {
     const name = match[2];
     const start = match.index + (match[1]?.length ?? 0);
     if (!name || seen.has(name) || isMarkdownBlockquotePosition(text, start)) {
@@ -370,10 +356,7 @@ export type SkillTextPart = {
 };
 
 /** Split composer text so known `/skill` tokens can be highlighted. */
-export function skillTextParts(
-  text: string,
-  names: ReadonlySet<string>,
-): SkillTextPart[] {
+export function skillTextParts(text: string, names: ReadonlySet<string>): SkillTextPart[] {
   if (!text) return [];
   if (names.size === 0) return [{ text, skill: false }];
 
@@ -390,16 +373,11 @@ export function skillTextParts(
 
   SKILL_TOKEN_RE.lastIndex = 0;
   let cursor = 0;
-  let match: RegExpExecArray | null;
-  while ((match = SKILL_TOKEN_RE.exec(text))) {
+  for (let match = SKILL_TOKEN_RE.exec(text); match; match = SKILL_TOKEN_RE.exec(text)) {
     const name = match[2];
     const lead = match[1] ?? "";
     const start = match.index + lead.length;
-    if (
-      !name ||
-      !names.has(name) ||
-      isMarkdownBlockquotePosition(text, start)
-    ) {
+    if (!name || !names.has(name) || isMarkdownBlockquotePosition(text, start)) {
       continue;
     }
     const end = start + 1 + name.length;
@@ -472,9 +450,7 @@ export function warmNativeSkills(
   void load(context).catch(() => undefined);
 }
 
-export async function readSkillBody(
-  skill: FileSkill | BuiltinSkill,
-): Promise<string> {
+export async function readSkillBody(skill: FileSkill | BuiltinSkill): Promise<string> {
   if (skill.kind === "builtin") return CREATE_SKILL_BODY;
   try {
     return await readTextFile(skill.path);
@@ -529,10 +505,7 @@ export async function createBlankSkill(input: {
   if (!isValidSkillName(name)) {
     throw new Error(tNow("skills.skills.invalidName"));
   }
-  const root =
-    input.scope === "user" || !isLocalProject(input.cwd)
-      ? await homeDir()
-      : input.cwd;
+  const root = input.scope === "user" || !isLocalProject(input.cwd) ? await homeDir() : input.cwd;
   const relative = `.agents/skills/${name}`;
   await createPath(root, relative, true);
   const path = joinPath(root, `${relative}/SKILL.md`);

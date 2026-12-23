@@ -23,10 +23,8 @@ export const keybindings = {
   "settings.keybindings.when.draftComposer": "Draft session composer",
   "settings.keybindings.when.projectWithMono": "Project with a mono",
   "settings.keybindings.when.sessionFocusNoOverlay": "sessionFocus && !overlay",
-  "settings.keybindings.when.sessionBusyNoTerminal":
-    "sessionBusy && !terminalFocus",
-  "settings.keybindings.when.idleTextOrEmptyComposer":
-    "!overlay && (!textFocus || emptyComposer)",
+  "settings.keybindings.when.sessionBusyNoTerminal": "sessionBusy && !terminalFocus",
+  "settings.keybindings.when.idleTextOrEmptyComposer": "!overlay && (!textFocus || emptyComposer)",
   "settings.keybindings.when.notEditorFocus": "!editorFocus",
   "settings.keybindings.when.editorFocus": "editorFocus",
   "settings.keybindings.command.appCommandPalette": "App: Command Palette",
@@ -39,11 +37,9 @@ export const keybindings = {
   "settings.keybindings.command.appSettings": "App: Settings",
   "settings.keybindings.command.appSwitchModel": "App: Switch Model",
   "settings.keybindings.command.appToggleMono": "App: Toggle Mono",
-  "settings.keybindings.command.appToggleSessionSidebar":
-    "App: Toggle Session Sidebar",
+  "settings.keybindings.command.appToggleSessionSidebar": "App: Toggle Session Sidebar",
   "settings.keybindings.command.appToggleSidebar": "App: Toggle Sidebar",
-  "settings.keybindings.command.composerToggleWorkspace":
-    "Composer: Toggle Workspace",
+  "settings.keybindings.command.composerToggleWorkspace": "Composer: Toggle Workspace",
   "settings.keybindings.command.editorFind": "Editor: Find",
   "settings.keybindings.command.editorReplace": "Editor: Replace",
   "settings.keybindings.command.paneClose": "Pane: Close",
@@ -57,11 +53,9 @@ export const keybindings = {
   "settings.keybindings.command.projectPrevious": "Project: Previous",
   "settings.keybindings.command.sessionArchive": "Session: Archive",
   "settings.keybindings.command.sessionNext": "Session: Next",
-  "settings.keybindings.command.sessionNextInCurrentTab":
-    "Session: Next in Current Tab",
+  "settings.keybindings.command.sessionNextInCurrentTab": "Session: Next in Current Tab",
   "settings.keybindings.command.sessionPrevious": "Session: Previous",
-  "settings.keybindings.command.sessionPreviousInCurrentTab":
-    "Session: Previous in Current Tab",
+  "settings.keybindings.command.sessionPreviousInCurrentTab": "Session: Previous in Current Tab",
   "settings.keybindings.command.sessionStop": "Session: Stop",
   "settings.keybindings.command.tabActivate1to8": "Tab: Activate 1–8",
   "settings.keybindings.command.tabActivateLast": "Tab: Activate Last",

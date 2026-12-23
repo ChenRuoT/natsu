@@ -35,8 +35,6 @@ describe("nativeSkillContextForSession", () => {
   });
 
   it("ignores a non-Pi session", () => {
-    expect(
-      nativeSkillContextForSession({ harness: "claude", cwd: "/repo" }),
-    ).toBeNull();
+    expect(nativeSkillContextForSession({ harness: "claude", cwd: "/repo" })).toBeNull();
   });
 });

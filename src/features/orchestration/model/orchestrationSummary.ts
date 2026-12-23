@@ -34,8 +34,7 @@ export function summarizeOrchestration(
       harness,
       model,
       status,
-      needsInput:
-        !!byId.get(sessionId) && sessionNeedsInput(byId.get(sessionId)!),
+      needsInput: !!byId.get(sessionId) && sessionNeedsInput(byId.get(sessionId)!),
     })),
   };
 }
@@ -57,10 +56,7 @@ export function orchestrationTaskLabel(
   t: TFunction = tNow,
 ): string {
   if (task.needsInput) return t("orchestration.summary.needsInput");
-  if (
-    !summary.live &&
-    ["running", "cancelling", "queued"].includes(task.status)
-  )
+  if (!summary.live && ["running", "cancelling", "queued"].includes(task.status))
     return t("orchestration.summary.saved");
   if (summary.status === "paused" && task.status === "queued")
     return t("orchestration.summary.paused");
@@ -68,7 +64,6 @@ export function orchestrationTaskLabel(
     return summary.status === "active"
       ? t("orchestration.summary.idle")
       : t("orchestration.summary.done");
-  if (summary.swarm && task.status === "cancelled")
-    return t("orchestration.summary.retired");
+  if (summary.swarm && task.status === "cancelled") return t("orchestration.summary.retired");
   return t(TASK_STATUS_KEYS[task.status]);
 }

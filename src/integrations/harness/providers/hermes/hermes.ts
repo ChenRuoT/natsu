@@ -145,9 +145,7 @@ export async function cancelHermesTurn(sessionId: string): Promise<void> {
   live.muteUpdates = true;
   live.background.clear();
   resolveApprovals(live);
-  await live.acp
-    .notify("session/cancel", { sessionId: live.acpSessionId })
-    .catch(() => undefined);
+  await live.acp.notify("session/cancel", { sessionId: live.acpSessionId }).catch(() => undefined);
   live.acp.rejectPending(new Error("cancelled"));
 }
 
@@ -171,11 +169,7 @@ export async function forgetHermesSession(sessionId: string): Promise<void> {
   await stopHermesSession(sessionId);
 }
 
-export function bindHermesSession(
-  threadId: string,
-  acpSessionId: string,
-  cwd: string,
-): void {
+export function bindHermesSession(threadId: string, acpSessionId: string, cwd: string): void {
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
   resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
@@ -196,8 +190,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
 
   const resume = resumeByThread.get(input.sessionId);
   const canLoad = resume != null && resume.cwd === input.cwd;
-  if (resume && resume.cwd !== input.cwd)
-    resumeByThread.delete(input.sessionId);
+  if (resume && resume.cwd !== input.cwd) resumeByThread.delete(input.sessionId);
 
   const { path } = await resolveHermesBinary();
   const handlers: AcpHandlers = {};
@@ -253,14 +246,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     },
   );
 
-  await spawnChild(
-    input.sessionId,
-    path,
-    ["acp"],
-    input.cwd,
-    undefined,
-    "hermes",
-  );
+  await spawnChild(input.sessionId, path, ["acp"], input.cwd, undefined, "hermes");
 
   try {
     try {
@@ -310,8 +296,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       }
       acpSessionId = hermesSessionId(setup);
     }
-    if (!acpSessionId)
-      throw new Error("Hermes Agent did not return a session id");
+    if (!acpSessionId) throw new Error("Hermes Agent did not return a session id");
 
     const live: Live = {
       subagents: new AcpSubagents(),
@@ -345,10 +330,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   }
 }
 
-async function applyModelSelection(
-  live: Live,
-  input: HarnessSessionInput,
-): Promise<void> {
+async function applyModelSelection(live: Live, input: HarnessSessionInput): Promise<void> {
   const modelId = nativeModelId(input.model).trim();
   if (!modelId || modelId === "default" || modelId === live.modelId) return;
   await live.acp.request(
@@ -420,9 +402,7 @@ function handleNotification(live: Live, method: string, params: unknown): void {
   const dispatch = hermesBackgroundDispatch(params);
   if (dispatch) live.background.set(dispatch.delegationId, dispatch);
   const events = eventsFromAcpUpdate(params).map((event) =>
-    dispatch &&
-    event.type === "tool.updated" &&
-    event.callId === dispatch.callId
+    dispatch && event.type === "tool.updated" && event.callId === dispatch.callId
       ? { ...event, status: "in_progress" }
       : event,
   );
@@ -431,9 +411,7 @@ function handleNotification(live: Live, method: string, params: unknown): void {
   }
 }
 
-async function waitForBackground(
-  live: Live,
-): Promise<HermesBackgroundDispatch[]> {
+async function waitForBackground(live: Live): Promise<HermesBackgroundDispatch[]> {
   while (!live.cancelled && live.background.size > 0) {
     const entries = [...live.background.values()];
     const states = await Promise.all(
@@ -442,9 +420,7 @@ async function waitForBackground(
         finished: await backgroundFinished(entry),
       })),
     );
-    const finished = states
-      .filter((state) => state.finished)
-      .map((state) => state.entry);
+    const finished = states.filter((state) => state.finished).map((state) => state.entry);
     if (finished.length > 0) {
       for (const entry of finished) live.background.delete(entry.delegationId);
       return finished;
@@ -454,12 +430,8 @@ async function waitForBackground(
   return [];
 }
 
-async function backgroundFinished(
-  dispatch: HermesBackgroundDispatch,
-): Promise<boolean> {
-  const manifests = [
-    ...new Set(dispatch.transcripts.map(manifestPath).filter(Boolean)),
-  ];
+async function backgroundFinished(dispatch: HermesBackgroundDispatch): Promise<boolean> {
+  const manifests = [...new Set(dispatch.transcripts.map(manifestPath).filter(Boolean))];
   if (manifests.length === 0) return false;
   const states = await Promise.all(
     manifests.map(async (path) => {
@@ -494,18 +466,12 @@ async function backgroundFinished(
 }
 
 function manifestPath(transcript: string): string {
-  const slash = Math.max(
-    transcript.lastIndexOf("/"),
-    transcript.lastIndexOf("\\"),
-  );
+  const slash = Math.max(transcript.lastIndexOf("/"), transcript.lastIndexOf("\\"));
   if (slash < 0) return "";
   return `${transcript.slice(0, slash + 1)}manifest.json`;
 }
 
-function settleBackgroundRows(
-  live: Live,
-  finished: HermesBackgroundDispatch[],
-): void {
+function settleBackgroundRows(live: Live, finished: HermesBackgroundDispatch[]): void {
   for (const dispatch of finished) {
     live.onEvent({
       type: "tool.updated",
@@ -516,9 +482,7 @@ function settleBackgroundRows(
   }
 }
 
-async function backgroundHandoff(
-  finished: HermesBackgroundDispatch[],
-): Promise<string> {
+async function backgroundHandoff(finished: HermesBackgroundDispatch[]): Promise<string> {
   const reports = await Promise.all(
     finished.flatMap((dispatch) =>
       dispatch.transcripts.map(async (path) => {
@@ -561,11 +525,7 @@ async function handleRequest(
     .catch(() => undefined);
 }
 
-async function handlePermission(
-  live: Live,
-  id: number,
-  params: unknown,
-): Promise<void> {
+async function handlePermission(live: Live, id: number, params: unknown): Promise<void> {
   const request = permissionRequestFromAcp(params);
   if (request.callId) {
     live.onEvent({
@@ -587,11 +547,7 @@ async function handlePermission(
     return;
   }
 
-  const automatic = pickAutoOption(
-    live.runtimeMode,
-    request.kind,
-    request.optionIds,
-  );
+  const automatic = pickAutoOption(live.runtimeMode, request.kind, request.optionIds);
   if (automatic) {
     await respondPermission(live, id, automatic);
     return;
@@ -611,18 +567,10 @@ async function handlePermission(
   });
   live.approvals.delete(id);
   live.onEvent({ type: "approval.resolved", requestId: id, decision });
-  await respondPermission(
-    live,
-    id,
-    permissionOptionId(decision, request.optionIds),
-  );
+  await respondPermission(live, id, permissionOptionId(decision, request.optionIds));
 }
 
-async function respondPermission(
-  live: Live,
-  id: number,
-  optionId: string,
-): Promise<void> {
+async function respondPermission(live: Live, id: number, optionId: string): Promise<void> {
   await live.acp.respond(id, {
     outcome: { outcome: "selected", optionId },
   });

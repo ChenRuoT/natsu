@@ -178,9 +178,7 @@ describe("concurrent Git index reads", () => {
   it("does not mix worktrees and allows retries after failure", async () => {
     vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockRejectedValueOnce(new Error("Disk unavailable"));
-    await expect(gitDiffIndex("/failed-index")).rejects.toThrow(
-      "Disk unavailable",
-    );
+    await expect(gitDiffIndex("/failed-index")).rejects.toThrow("Disk unavailable");
     vi.mocked(invoke).mockResolvedValue({ files: [] });
     const a = gitDiffIndex("/failed-index");
     const b = gitDiffIndex("/another-index");

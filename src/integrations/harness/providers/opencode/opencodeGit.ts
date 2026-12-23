@@ -1,7 +1,4 @@
-import {
-  gitRangeContext,
-  gitStagedContext,
-} from "../../../../platform/tauri/fs";
+import { gitRangeContext, gitStagedContext } from "../../../../platform/tauri/fs";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -66,9 +63,7 @@ export async function generateOpenCodePrContent(
     console.debug("[natsu] pr content", error);
   }
   const title =
-    parsed?.title ||
-    range.commitSummary.split(/\r?\n/)[0]?.trim() ||
-    `Update ${range.head}`;
+    parsed?.title || range.commitSummary.split(/\r?\n/)[0]?.trim() || `Update ${range.head}`;
   return {
     title,
     body: parsed?.body || range.commitSummary.trim(),

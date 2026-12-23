@@ -3,7 +3,12 @@ import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { killChild, unwatchChild, watchChild } from "../../core/child";
 import { JsonRpcClient } from "../../core/jsonRpc";
 import type { TextPromptInput } from "../../core/registry";
-import { asRecord, permissionOptionId, permissionRequestFromAcp, sessionIdFromResult } from "../antigravity/antigravityProtocol";
+import {
+  asRecord,
+  permissionOptionId,
+  permissionRequestFromAcp,
+  sessionIdFromResult,
+} from "../antigravity/antigravityProtocol";
 import { startDevinAcp } from "./devin";
 import {
   devinAgentMessageText,
@@ -68,15 +73,9 @@ async function promptOnce(input: TextPromptInput): Promise<string> {
           method === "session/request_permission"
             ? (() => {
                 const request = permissionRequestFromAcp(params);
-                const optionId = permissionOptionId(
-                  "deny",
-                  request.optionIds,
-                  request.optionKinds,
-                );
+                const optionId = permissionOptionId("deny", request.optionIds, request.optionKinds);
                 return rpc.respond(id, {
-                  outcome: optionId
-                    ? { outcome: "selected", optionId }
-                    : { outcome: "cancelled" },
+                  outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" },
                 });
               })()
             : rpc.respondError(id, {
@@ -96,9 +95,7 @@ async function promptOnce(input: TextPromptInput): Promise<string> {
 
   let sessionId: string | undefined;
   const abort = abortTextPromptRace(input.signal, () =>
-    sessionId
-      ? rpc.notify("session/cancel", { sessionId }).catch(() => undefined)
-      : undefined,
+    sessionId ? rpc.notify("session/cancel", { sessionId }).catch(() => undefined) : undefined,
   );
   try {
     const run = async () => {
@@ -110,11 +107,7 @@ async function promptOnce(input: TextPromptInput): Promise<string> {
       );
       sessionId = sessionIdFromResult(created);
       if (!sessionId) throw new Error("Devin did not return a session id");
-      await rpc.request(
-        "session/set_mode",
-        { sessionId, modeId: "ask" },
-        REQUEST_TIMEOUT_MS,
-      );
+      await rpc.request("session/set_mode", { sessionId, modeId: "ask" }, REQUEST_TIMEOUT_MS);
       const options = asRecord(created)?.configOptions;
       const model = input.model
         ? devinModelValue(
@@ -124,8 +117,7 @@ async function promptOnce(input: TextPromptInput): Promise<string> {
           )
         : "";
       const advertised =
-        Array.isArray(options) &&
-        options.some((option) => asRecord(option)?.id === "model");
+        Array.isArray(options) && options.some((option) => asRecord(option)?.id === "model");
       // Efforts belong to the model: read them after switching to it.
       let config: unknown = created;
       if (model && model !== "default" && advertised) {

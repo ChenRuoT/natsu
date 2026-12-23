@@ -233,22 +233,16 @@ export function refreshClaudeCatalog(): Promise<void> {
   return inflight;
 }
 
-export async function discoverClaudeModels(
-  workingDirectory?: string,
-): Promise<AgentModel[]> {
-  const listed = await discoverViaListModels(workingDirectory).catch(
-    (error: unknown) => {
-      console.debug("[natsu] claude list_models catalog failed", error);
-      return [];
-    },
-  );
+export async function discoverClaudeModels(workingDirectory?: string): Promise<AgentModel[]> {
+  const listed = await discoverViaListModels(workingDirectory).catch((error: unknown) => {
+    console.debug("[natsu] claude list_models catalog failed", error);
+    return [];
+  });
   if (listed.length > 0) return listed;
   return discoverViaVersion(workingDirectory);
 }
 
-async function discoverViaListModels(
-  workingDirectory?: string,
-): Promise<AgentModel[]> {
+async function discoverViaListModels(workingDirectory?: string): Promise<AgentModel[]> {
   const { path } = await resolveClaudeBinary();
   const cwd = workingDirectory ?? (await homeDir());
   const sessionId = crypto.randomUUID();
@@ -267,9 +261,7 @@ async function discoverViaListModels(
     asked = true;
     void writeChild(
       probeId,
-      JSON.stringify(
-        buildControlRequest(LIST_MODELS_REQUEST_ID, { subtype: "list_models" }),
-      ),
+      JSON.stringify(buildControlRequest(LIST_MODELS_REQUEST_ID, { subtype: "list_models" })),
     ).catch((error: unknown) => {
       failed?.(error instanceof Error ? error : new Error(String(error)));
     });
@@ -305,9 +297,7 @@ async function discoverViaListModels(
     );
     await writeChild(
       probeId,
-      JSON.stringify(
-        buildControlRequest(INIT_REQUEST_ID, { subtype: "initialize" }),
-      ),
+      JSON.stringify(buildControlRequest(INIT_REQUEST_ID, { subtype: "initialize" })),
     );
     return await withTimeout(DISCOVERY_TIMEOUT_MS, pending, () => {
       void stop();
@@ -317,9 +307,7 @@ async function discoverViaListModels(
   }
 }
 
-async function discoverViaVersion(
-  workingDirectory?: string,
-): Promise<AgentModel[]> {
+async function discoverViaVersion(workingDirectory?: string): Promise<AgentModel[]> {
   const { path } = await resolveClaudeBinary();
   const cwd = workingDirectory ?? (await homeDir());
   const versionOut = await execChild(path, ["--version"], cwd, "claude");
@@ -327,11 +315,7 @@ async function discoverViaVersion(
   return modelsForClaudeVersion(version);
 }
 
-function withTimeout<T>(
-  ms: number,
-  promise: Promise<T>,
-  onTimeout: () => void,
-): Promise<T> {
+function withTimeout<T>(ms: number, promise: Promise<T>, onTimeout: () => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       onTimeout();
@@ -378,27 +362,19 @@ function modelFromListRow(raw: unknown): AgentModel | null {
   const displayName = stringField(rec, "displayName") ?? "";
   const description = stringField(rec, "description") ?? "";
   const name = pickerName(displayName, description, nativeId, fromResolved.id);
-  const settings = settingsFromListRow(
-    rec,
-    fromValue.context1m || fromResolved.context1m,
-  );
+  const settings = settingsFromListRow(rec, fromValue.context1m || fromResolved.context1m);
 
   return {
     id: claudeCatalogId(nativeId),
     harness: "claude",
     name,
     nativeId,
-    ...(fromResolved.id && fromResolved.id !== nativeId
-      ? { aliasTarget: fromResolved.id }
-      : {}),
+    ...(fromResolved.id && fromResolved.id !== nativeId ? { aliasTarget: fromResolved.id } : {}),
     ...(settings.length > 0 ? { settings } : {}),
   };
 }
 
-function settingsFromListRow(
-  rec: Record<string, unknown>,
-  context1m: boolean,
-): ModelSetting[] {
+function settingsFromListRow(rec: Record<string, unknown>, context1m: boolean): ModelSetting[] {
   const settings: ModelSetting[] = [];
   const levels = advertisedEffortLevels(rec);
   if (rec.supportsEffort === true || levels.length > 0) {
@@ -414,17 +390,15 @@ function settingsFromListRow(
 function advertisedEffortLevels(rec: Record<string, unknown>): string[] {
   const raw = rec.supportedEffortLevels;
   if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (level): level is string =>
-      typeof level === "string" && level.trim() !== "",
-  );
+  return raw.filter((level): level is string => typeof level === "string" && level.trim() !== "");
 }
 
 function effortSetting(levels: string[]): ModelSetting {
   const known = levels.filter((level) => EFFORT_LABELS[level]);
-  const options = (
-    known.length > 0 ? known : ["low", "medium", "high", "max"]
-  ).map((value) => ({ value, label: EFFORT_LABELS[value] ?? value }));
+  const options = (known.length > 0 ? known : ["low", "medium", "high", "max"]).map((value) => ({
+    value,
+    label: EFFORT_LABELS[value] ?? value,
+  }));
   if (options.some((option) => option.value === "xhigh")) {
     options.push({ value: "ultracode", label: "Ultracode" });
   }
@@ -482,9 +456,7 @@ function qualifyClaudeAliasName(name: string, resolvedModel: string): string {
   return `${match[1] ?? ""}${match[2]} ${resolved.version}${suffix}`;
 }
 
-function resolvedClaudeModelName(
-  model: string,
-): { family: string; version: string } | null {
+function resolvedClaudeModelName(model: string): { family: string; version: string } | null {
   const { id } = splitClaudeModelValue(model);
   if (!id.toLowerCase().startsWith("claude-")) return null;
   const parts = id.slice("claude-".length).split("-");
@@ -502,9 +474,7 @@ function resolvedClaudeModelName(
 
   const family = parts
     .slice(0, versionStart)
-    .map(
-      (part) => `${part[0]?.toUpperCase() ?? ""}${part.slice(1).toLowerCase()}`,
-    )
+    .map((part) => `${part[0]?.toUpperCase() ?? ""}${part.slice(1).toLowerCase()}`)
     .join(" ");
   return { family, version: version.join(".") };
 }
@@ -523,9 +493,7 @@ function splitClaudeModelValue(value: string): {
 }
 
 function claudeCatalogId(nativeId: string): string {
-  const slug = nativeId.startsWith("claude-")
-    ? nativeId.slice("claude-".length)
-    : nativeId;
+  const slug = nativeId.startsWith("claude-") ? nativeId.slice("claude-".length) : nativeId;
   return `claude:${slug}`;
 }
 
@@ -544,40 +512,26 @@ function claudeLaunchId(valueId: string, resolvedId: string): string {
   return resolvedId.startsWith("claude-") ? resolvedId : `claude-${nativeId}`;
 }
 
-export function modelsForClaudeVersion(
-  version: string | null | undefined,
-): AgentModel[] {
+export function modelsForClaudeVersion(version: string | null | undefined): AgentModel[] {
   return CLAUDE_MODEL_CATALOG.filter((model) => {
     const slug = model.nativeId ?? "";
     if (slug === "claude-opus-5-5") {
-      return version
-        ? compareSemver(version, MINIMUM_CLAUDE_OPUS_5_5_VERSION) >= 0
-        : false;
+      return version ? compareSemver(version, MINIMUM_CLAUDE_OPUS_5_5_VERSION) >= 0 : false;
     }
     if (slug === "claude-opus-5") {
-      return version
-        ? compareSemver(version, MINIMUM_CLAUDE_OPUS_5_VERSION) >= 0
-        : false;
+      return version ? compareSemver(version, MINIMUM_CLAUDE_OPUS_5_VERSION) >= 0 : false;
     }
     if (slug === "claude-sonnet-5") {
-      return version
-        ? compareSemver(version, MINIMUM_CLAUDE_SONNET_5_VERSION) >= 0
-        : false;
+      return version ? compareSemver(version, MINIMUM_CLAUDE_SONNET_5_VERSION) >= 0 : false;
     }
     if (slug === "claude-fable-5") {
-      return version
-        ? compareSemver(version, MINIMUM_CLAUDE_FABLE_5_VERSION) >= 0
-        : false;
+      return version ? compareSemver(version, MINIMUM_CLAUDE_FABLE_5_VERSION) >= 0 : false;
     }
     if (slug === "claude-opus-4-8") {
-      return version
-        ? compareSemver(version, MINIMUM_CLAUDE_OPUS_4_8_VERSION) >= 0
-        : false;
+      return version ? compareSemver(version, MINIMUM_CLAUDE_OPUS_4_8_VERSION) >= 0 : false;
     }
     if (slug === "claude-opus-4-7") {
-      return version
-        ? compareSemver(version, MINIMUM_CLAUDE_OPUS_4_7_VERSION) >= 0
-        : false;
+      return version ? compareSemver(version, MINIMUM_CLAUDE_OPUS_4_7_VERSION) >= 0 : false;
     }
     return true;
   });

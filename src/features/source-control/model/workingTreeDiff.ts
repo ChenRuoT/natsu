@@ -6,10 +6,7 @@ export type WorkingTreeDiffEntry = {
   file: GitChangedFile;
 };
 
-export function workingTreeDiffEntryId(
-  kind: GitFileDiffKind,
-  relative: string,
-): string {
+export function workingTreeDiffEntryId(kind: GitFileDiffKind, relative: string): string {
   return `${kind}:${relative}`;
 }
 

@@ -17,16 +17,15 @@ import {
 } from "../../../shared/lib/drag";
 import { FileTree } from "./FileTree";
 
-const { iconRender, directories, clipboardFiles, copied, dragDrop } =
-  vi.hoisted(() => ({
-    iconRender: vi.fn(),
-    directories: new Map<string, FsEntry[]>(),
-    clipboardFiles: [] as string[],
-    copied: [] as { from: string; destParent: string }[],
-    dragDrop: {
-      handler: null as null | ((event: { payload: unknown }) => void),
-    },
-  }));
+const { iconRender, directories, clipboardFiles, copied, dragDrop } = vi.hoisted(() => ({
+  iconRender: vi.fn(),
+  directories: new Map<string, FsEntry[]>(),
+  clipboardFiles: [] as string[],
+  copied: [] as { from: string; destParent: string }[],
+  dragDrop: {
+    handler: null as null | ((event: { payload: unknown }) => void),
+  },
+}));
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (command: string, args: Record<string, string>) => {
@@ -75,9 +74,7 @@ function folder(name: string, ignored = false): FsEntry {
 
 function pressPaste(el: HTMLElement) {
   return act(async () => {
-    el.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "v", metaKey: true, bubbles: true }),
-    );
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "v", metaKey: true, bubbles: true }));
   });
 }
 
@@ -96,13 +93,7 @@ function nativeDrop(paths: string[]) {
 }
 
 function render(tick = 0, hidden = false) {
-  root.render(
-    createElement(
-      "div",
-      { hidden, "data-tick": tick },
-      createElement(FileTree, props),
-    ),
-  );
+  root.render(createElement("div", { hidden, "data-tick": tick }, createElement(FileTree, props)));
 }
 
 function row(name: string): HTMLButtonElement {
@@ -137,35 +128,28 @@ describe("FileTree render isolation", () => {
 
     await act(async () => render());
 
-    const rootButton = container.querySelector<HTMLButtonElement>(
-      `button[title="${cwd}"]`,
-    )!;
+    const rootButton = container.querySelector<HTMLButtonElement>(`button[title="${cwd}"]`)!;
     expect(rootButton.textContent).toContain("mc/update-readme-tests");
     expect(rootButton.lastElementChild?.className).toContain("uppercase");
-    expect(
-      container.querySelector('[role="tree"]')?.getAttribute("aria-label"),
-    ).toBe("mc/update-readme-tests files");
+    expect(container.querySelector('[role="tree"]')?.getAttribute("aria-label")).toBe(
+      "mc/update-readme-tests files",
+    );
   });
 
   it("keeps room for descenders in truncated file names", async () => {
     await act(async () => render());
-    expect(row("first.ts").lastElementChild?.className).toContain(
-      "leading-label",
-    );
+    expect(row("first.ts").lastElementChild?.className).toContain("leading-label");
   });
 
-  it.each([false, true])(
-    "skips unchanged rows on parent updates (hidden=%s)",
-    async (hidden) => {
-      await act(async () => render(0, hidden));
-      expect(row("first.ts")).not.toBeNull();
-      iconRender.mockClear();
+  it.each([false, true])("skips unchanged rows on parent updates (hidden=%s)", async (hidden) => {
+    await act(async () => render(0, hidden));
+    expect(row("first.ts")).not.toBeNull();
+    iconRender.mockClear();
 
-      for (let tick = 1; tick <= 20; tick++) act(() => render(tick, hidden));
+    for (let tick = 1; tick <= 20; tick++) act(() => render(tick, hidden));
 
-      expect(iconRender.mock.calls.length).toBe(0);
-    },
-  );
+    expect(iconRender.mock.calls.length).toBe(0);
+  });
 
   it("still updates Git decorations and uses a changed navigation callback", async () => {
     await act(async () => render());
@@ -190,9 +174,7 @@ describe("FileTree render isolation", () => {
     saveExpanded(cwd, new Set());
     await act(async () => render());
     expect(row("first.ts")).toBeNull();
-    const expand = container.querySelector<HTMLButtonElement>(
-      "button[aria-expanded]",
-    )!;
+    const expand = container.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
     await act(async () => expand.click());
     expect(row("first.ts")).not.toBeNull();
 
@@ -258,9 +240,7 @@ describe("FileTree accepts files from outside the tree", () => {
     saveSelected(cwd, `${cwd}/first.ts`);
     await act(async () => render());
     await pressPaste(row("first.ts"));
-    expect(copied).toEqual([
-      { from: "/Users/me/Desktop/a.txt", destParent: cwd },
-    ]);
+    expect(copied).toEqual([{ from: "/Users/me/Desktop/a.txt", destParent: cwd }]);
   });
 
   it("pastes on a non-Latin layout", async () => {
@@ -268,9 +248,7 @@ describe("FileTree accepts files from outside the tree", () => {
     saveSelected(cwd, `${cwd}/docs`);
     await act(async () => render());
     await press(row("docs"), { key: "м", code: "KeyV", metaKey: true });
-    expect(copied).toEqual([
-      { from: "/Users/me/Desktop/a.txt", destParent: `${cwd}/docs` },
-    ]);
+    expect(copied).toEqual([{ from: "/Users/me/Desktop/a.txt", destParent: `${cwd}/docs` }]);
   });
 
   it("does nothing on paste when the clipboard holds no files", async () => {
@@ -284,14 +262,10 @@ describe("FileTree accepts files from outside the tree", () => {
     const { invoke } = await import("@tauri-apps/api/core");
     await act(async () => render());
     await act(async () => {
-      row("docs").dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-      );
+      row("docs").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     expect(document.querySelector("[role='menu']")).not.toBeNull();
-    expect(vi.mocked(invoke).mock.calls.map((c) => c[0])).not.toContain(
-      "clipboard_file_paths",
-    );
+    expect(vi.mocked(invoke).mock.calls.map((c) => c[0])).not.toContain("clipboard_file_paths");
   });
 
   it("copies a native file drop into the hovered folder", async () => {
@@ -307,9 +281,7 @@ describe("FileTree accepts files from outside the tree", () => {
     });
     expect(target.className).toContain("bg-selection");
     await nativeDrop(["/Users/me/Desktop/a.txt"]);
-    expect(copied).toEqual([
-      { from: "/Users/me/Desktop/a.txt", destParent: `${cwd}/docs` },
-    ]);
+    expect(copied).toEqual([{ from: "/Users/me/Desktop/a.txt", destParent: `${cwd}/docs` }]);
     expect(target.className).not.toContain("bg-selection");
   });
 
@@ -334,9 +306,7 @@ describe("FileTree copies paths", () => {
   });
 
   it("copies the project root path from the root row", async () => {
-    const rootRow = container.querySelector<HTMLButtonElement>(
-      "[data-explorer-root]",
-    );
+    const rootRow = container.querySelector<HTMLButtonElement>("[data-explorer-root]");
     if (!rootRow) throw new Error("Root row not rendered");
     await act(async () => rootRow.click());
     await press(rootRow, { key: "C", metaKey: true, shiftKey: true });
@@ -400,9 +370,7 @@ describe("FileTree starts Explorer file drags", () => {
       );
     });
 
-    const preview = document.querySelector<HTMLElement>(
-      ".explorer-file-drag-preview",
-    );
+    const preview = document.querySelector<HTMLElement>(".explorer-file-drag-preview");
     expect(preview).not.toBeNull();
     expect(preview?.getAttribute("aria-hidden")).toBe("true");
     expect(preview?.textContent).toContain("first.ts");
@@ -479,8 +447,7 @@ describe("FileTree starts Explorer file drags", () => {
 
 describe("FileTree keyboard navigation", () => {
   const selected = () =>
-    container.querySelector<HTMLButtonElement>('[role="treeitem"].bg-selection')
-      ?.title;
+    container.querySelector<HTMLButtonElement>('[role="treeitem"].bg-selection')?.title;
 
   beforeEach(async () => {
     directories.set(cwd, [folder("src"), file("first.ts"), file("second.ts")]);
@@ -500,11 +467,9 @@ describe("FileTree keyboard navigation", () => {
     await press(row("second.ts"), { key: "ArrowUp" });
     expect(selected()).toBe(`${cwd}/first.ts`);
     await press(row("first.ts"), { key: "Home" });
-    expect(
-      container
-        .querySelector("[data-explorer-root]")
-        ?.getAttribute("aria-expanded"),
-    ).toBe("true");
+    expect(container.querySelector("[data-explorer-root]")?.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
     expect(selected()).toBeUndefined();
   });
 
@@ -525,11 +490,7 @@ describe("FileTree keyboard navigation", () => {
     expect(row("src").getAttribute("aria-expanded")).toBe("true");
     await press(row("src"), { key: "End" });
     await press(row("second.ts"), { key: "Enter" });
-    expect(props.onOpenFile).toHaveBeenCalledWith(
-      `${cwd}/second.ts`,
-      undefined,
-      { exact: true },
-    );
+    expect(props.onOpenFile).toHaveBeenCalledWith(`${cwd}/second.ts`, undefined, { exact: true });
   });
 
   it("jumps to a row by typing its name", async () => {

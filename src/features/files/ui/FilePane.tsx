@@ -1,10 +1,7 @@
 import { lazySurface } from "../../../shared/ui/lazySurface";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { memo, useSyncExternalStore } from "react";
-import {
-  MarkdownViewShell,
-  useMarkdownMode,
-} from "../../sessions/ui/MarkdownModeToggle";
+import { MarkdownViewShell, useMarkdownMode } from "../../sessions/ui/MarkdownModeToggle";
 import { SurfaceTabs } from "../../workspace/ui/SurfaceTabs";
 import {
   isAgentTab,
@@ -25,10 +22,7 @@ import { editorPathsEqual } from "../../search/model/search";
 import type { PlanBuildTarget, Session } from "../../sessions/model/session";
 import { Play } from "../../../shared/ui/icons";
 import { BuildTargetButton } from "../../sessions/ui/SecondOpinionButton";
-import {
-  loadDiffViewer,
-  subscribeDiffViewer,
-} from "../../settings/model/settings";
+import { loadDiffViewer, subscribeDiffViewer } from "../../settings/model/settings";
 import { AgentTabView } from "../../sessions/ui/AgentTabView";
 import { MarkdownPreview } from "../../sessions/ui/AgentMarkdown";
 import { BinaryFileView } from "./BinaryFileView";
@@ -76,11 +70,7 @@ type Props = {
   onReorderFiles: (paneId: string, ids: string[]) => void;
   onOpenFile: (path: string) => void;
   onUpdatePlan: (sessionId: string, blockId: string, text: string) => void;
-  onBuildPlan: (
-    sessionId: string,
-    blockId: string,
-    target?: PlanBuildTarget,
-  ) => void;
+  onBuildPlan: (sessionId: string, blockId: string, target?: PlanBuildTarget) => void;
   editorNavigation?: EditorNavigationTarget | null;
   onPaneDragStart?: (event: ReactPointerEvent<HTMLElement>) => void;
   onTerminalMetaChange?: (fileId: string, patch: TerminalMetaPatch) => void;
@@ -110,12 +100,9 @@ function FilePaneComponent({
   onPaneDragStart,
   onTerminalMetaChange,
 }: Props) {
-  const diffViewer = useSyncExternalStore(
-    subscribeDiffViewer,
-    loadDiffViewer,
-    loadDiffViewer,
-  );
+  const diffViewer = useSyncExternalStore(subscribeDiffViewer, loadDiffViewer, loadDiffViewer);
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: baseline: pre-existing violation before Biome adoption
     <div
       className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
       onMouseDown={() => onFocus(pane.id)}
@@ -140,17 +127,12 @@ function FilePaneComponent({
           // its rendering and background work until the tab is active again.
           const active = visible && file.id === pane.activeFileId;
           const unifiedReview =
-            isChangesTab(file) ||
-            (diffViewer === "unified" && isReviewTab(file));
+            isChangesTab(file) || (diffViewer === "unified" && isReviewTab(file));
           return (
             <div
               key={file.id}
               aria-hidden={file.id !== pane.activeFileId}
-              className={
-                file.id === pane.activeFileId
-                  ? "absolute inset-0 h-full"
-                  : "hidden"
-              }
+              className={file.id === pane.activeFileId ? "absolute inset-0 h-full" : "hidden"}
             >
               {isSessionChangesTab(file) ? (
                 <SessionChangesDiff
@@ -160,11 +142,7 @@ function FilePaneComponent({
                   focusPath={file.path}
                 />
               ) : isCommitTab(file) ? (
-                <CommitDiff
-                  cwd={file.cwd}
-                  sha={file.commit.sha}
-                  visible={active}
-                />
+                <CommitDiff cwd={file.cwd} sha={file.commit.sha} visible={active} />
               ) : unifiedReview ? (
                 <WorkingTreeDiff
                   visible={active}
@@ -175,9 +153,7 @@ function FilePaneComponent({
               ) : isAgentTab(file) ? (
                 <AgentTabView
                   title={file.path}
-                  session={sessions.find(
-                    (entry) => entry.id === file.agent.sessionId,
-                  )}
+                  session={sessions.find((entry) => entry.id === file.agent.sessionId)}
                   visible={visible && file.id === pane.activeFileId}
                   focused={focused && file.id === pane.activeFileId}
                   onOpenFile={onOpenFile}
@@ -198,9 +174,7 @@ function FilePaneComponent({
                   cwd={file.cwd}
                   shell={file.shell}
                   active={focused && file.id === pane.activeFileId}
-                  onMetaChange={(patch) =>
-                    onTerminalMetaChange?.(file.id, patch)
-                  }
+                  onMetaChange={(patch) => onTerminalMetaChange?.(file.id, patch)}
                 />
               ) : isImagePath(file.path) || isVideoPath(file.path) ? (
                 <BinaryFileView
@@ -215,17 +189,12 @@ function FilePaneComponent({
                   showDiff={!!file.review}
                   active={focused && file.id === pane.activeFileId}
                   navigation={
-                    editorNavigation &&
-                    editorPathsEqual(file.path, editorNavigation.path)
+                    editorNavigation && editorPathsEqual(file.path, editorNavigation.path)
                       ? editorNavigation
                       : null
                   }
-                  onDirtyChange={(_path, dirty) =>
-                    onDirtyChange(file.id, dirty)
-                  }
-                  onErrorCountChange={(_path, count) =>
-                    onErrorCountChange(file.id, count)
-                  }
+                  onDirtyChange={(_path, dirty) => onDirtyChange(file.id, dirty)}
+                  onErrorCountChange={(_path, count) => onErrorCountChange(file.id, count)}
                   onOpenFile={onOpenFile}
                 />
               )}
@@ -268,9 +237,7 @@ export const FilePane = memo(FilePaneComponent, (previous, next) => {
     // Plans and agent tabs both read a live session object from this pane.
     const sessionId = file.plan?.sessionId ?? file.agent?.sessionId;
     if (!sessionId) continue;
-    const before = previous.sessions.find(
-      (session) => session.id === sessionId,
-    );
+    const before = previous.sessions.find((session) => session.id === sessionId);
     const after = next.sessions.find((session) => session.id === sessionId);
     if (before !== after) return false;
   }
@@ -288,29 +255,19 @@ function PlanSurface({
   sessions: Session[];
   onOpenFile: (path: string) => void;
   onUpdatePlan: (sessionId: string, blockId: string, text: string) => void;
-  onBuildPlan: (
-    sessionId: string,
-    blockId: string,
-    target?: PlanBuildTarget,
-  ) => void;
+  onBuildPlan: (sessionId: string, blockId: string, target?: PlanBuildTarget) => void;
 }) {
   const plan = file.plan;
   const [mode, setMode] = useMarkdownMode(file.path);
-  const session = plan
-    ? sessions.find((entry) => entry.id === plan.sessionId)
-    : undefined;
+  const session = plan ? sessions.find((entry) => entry.id === plan.sessionId) : undefined;
   const t = useT();
-  const block = plan
-    ? session?.blocks.find((entry) => entry.id === plan.blockId)
-    : undefined;
+  const block = plan ? session?.blocks.find((entry) => entry.id === plan.blockId) : undefined;
   const remote = !!session && isRemoteProjectPath(session.cwd);
 
   if (!block || !plan) {
     return (
       <div className="grid h-full place-items-center p-6 text-center">
-        <p className="text-[13px] text-content/70">
-          {t("files.filePane.planGone")}
-        </p>
+        <p className="text-[13px] text-content/70">{t("files.filePane.planGone")}</p>
       </div>
     );
   }
@@ -360,9 +317,7 @@ function PlanSurface({
                 model={session.model}
                 settings={session.modelSettings}
                 disabled={buildDisabled}
-                onPick={(target) =>
-                  onBuildPlan(plan.sessionId, block.id, target)
-                }
+                onPick={(target) => onBuildPlan(plan.sessionId, block.id, target)}
               />
             ) : null}
           </div>
@@ -378,9 +333,7 @@ function PlanSurface({
               block.plan?.status === "building" ||
               block.plan?.status === "built"
             }
-            onChange={(event) =>
-              onUpdatePlan(plan.sessionId, block.id, event.currentTarget.value)
-            }
+            onChange={(event) => onUpdatePlan(plan.sessionId, block.id, event.currentTarget.value)}
             className="h-full w-full resize-none overflow-auto bg-transparent px-5 pb-5 pt-14 font-mono text-[13px] leading-6 text-content outline-none disabled:opacity-70"
           />
         }

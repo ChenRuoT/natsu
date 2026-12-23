@@ -14,20 +14,17 @@ export const MAX_APPROVAL_DETAIL = 16 * 1024;
  */
 const HIDDEN =
   // eslint-disable-next-line no-control-regex
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally matches control/ANSI characters
   /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 
 function visible(text: string): string {
   return text
     .replace(/\r\n/g, "\n")
-    .replace(
-      HIDDEN,
-      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-    );
+    .replace(HIDDEN, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 function field(key: string, value: unknown): string {
-  const text =
-    typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return text.includes("\n") ? `${key}:\n${text}` : `${key}: ${text}`;
 }
 
@@ -91,22 +88,18 @@ export function acpToolInput(tool: unknown): Record<string, unknown> {
   const raw = rec.rawInput ?? rec.raw_input ?? rec.input;
   const input = asRecord(raw) ?? (present(raw) ? { input: raw } : {});
   const command =
-    typeof rec.command === "string" && !present(input.command)
-      ? { command: rec.command }
-      : {};
-  const changes = (Array.isArray(rec.content) ? rec.content : []).flatMap(
-    (entry) => {
-      const item = asRecord(entry);
-      if (item?.type !== "diff") return [];
-      return [
-        {
-          path: item.path,
-          before: item.oldText ?? null,
-          after: item.newText ?? null,
-        },
-      ];
-    },
-  );
+    typeof rec.command === "string" && !present(input.command) ? { command: rec.command } : {};
+  const changes = (Array.isArray(rec.content) ? rec.content : []).flatMap((entry) => {
+    const item = asRecord(entry);
+    if (item?.type !== "diff") return [];
+    return [
+      {
+        path: item.path,
+        before: item.oldText ?? null,
+        after: item.newText ?? null,
+      },
+    ];
+  });
   return {
     ...command,
     ...input,

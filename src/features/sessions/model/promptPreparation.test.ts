@@ -46,18 +46,17 @@ beforeEach(() => {
 });
 
 describe("preparePrompt", () => {
-  it.each([
-    "/workflow foo @README.md",
-    "/Review_Code a:b",
-    "/omp:compact custom instructions",
-  ])("preserves native command arguments: %s", async (text) => {
-    await expect(
-      preparePrompt(text, { harness: "omp", cwd: "/repo" }),
-    ).resolves.toBe(text.replace("/omp:compact", "/compact"));
-    expect(mocks.applyFileMentionsToTurn).not.toHaveBeenCalled();
-    expect(mocks.applyNotesToTurn).not.toHaveBeenCalled();
-    expect(mocks.applySkillsToTurn).not.toHaveBeenCalled();
-  });
+  it.each(["/workflow foo @README.md", "/Review_Code a:b", "/omp:compact custom instructions"])(
+    "preserves native command arguments: %s",
+    async (text) => {
+      await expect(preparePrompt(text, { harness: "omp", cwd: "/repo" })).resolves.toBe(
+        text.replace("/omp:compact", "/compact"),
+      );
+      expect(mocks.applyFileMentionsToTurn).not.toHaveBeenCalled();
+      expect(mocks.applyNotesToTurn).not.toHaveBeenCalled();
+      expect(mocks.applySkillsToTurn).not.toHaveBeenCalled();
+    },
+  );
   it("starts warmup before awaiting file mentions", async () => {
     const files = deferred<string>();
     mocks.applyFileMentionsToTurn.mockImplementation(() => {

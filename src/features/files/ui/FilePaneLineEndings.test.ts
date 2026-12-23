@@ -11,10 +11,7 @@ import { invalidateWatchedFiles } from "../model/fileWatch";
 const disk = vi.hoisted(() => ({ content: "" }));
 const written = vi.hoisted(() => ({ content: null as string | null }));
 const formatText = vi.hoisted(() =>
-  vi.fn(
-    async (): Promise<{ formatted: string; cursorOffset: number } | null> =>
-      null,
-  ),
+  vi.fn(async (): Promise<{ formatted: string; cursorOffset: number } | null> => null),
 );
 const invoke = vi.hoisted(() =>
   vi.fn(async (command: string, args?: Record<string, unknown>) => {
@@ -75,13 +72,9 @@ describe("file editor line endings", () => {
       ),
     );
     await act(async () =>
-      vi.waitFor(() =>
-        expect(container.querySelector(".cm-editor")).not.toBeNull(),
-      ),
+      vi.waitFor(() => expect(container.querySelector(".cm-editor")).not.toBeNull()),
     );
-    return EditorView.findFromDOM(
-      container.querySelector<HTMLElement>(".cm-editor")!,
-    )!;
+    return EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-editor")!)!;
   }
 
   it("saves a CRLF file back with CRLF line endings", async () => {
@@ -93,15 +86,11 @@ describe("file editor line endings", () => {
 
     await act(async () => {
       view.dispatch({ changes: { from: 0, insert: "intro\n" } });
-      view.contentDOM.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "s", ctrlKey: true }),
-      );
+      view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
     });
 
     await act(async () =>
-      vi.waitFor(() =>
-        expect(written.content).toBe("intro\r\nalpha\r\nbeta\r\n"),
-      ),
+      vi.waitFor(() => expect(written.content).toBe("intro\r\nalpha\r\nbeta\r\n")),
     );
     expect(invoke).toHaveBeenCalledWith("write_text_file", {
       path: "/repo/notes.txt",
@@ -127,9 +116,7 @@ describe("file editor line endings", () => {
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
-      await vi.waitFor(() =>
-        expect(written.content).toBe("second first alpha\n"),
-      );
+      await vi.waitFor(() => expect(written.content).toBe("second first alpha\n"));
     });
   });
 
@@ -165,10 +152,7 @@ describe("file editor line endings", () => {
   it("does not autosave an external change detected during formatting", async () => {
     disk.content = "alpha\n";
     const path = "/repo/notes.ts";
-    let finishFormatting!: (value: {
-      formatted: string;
-      cursorOffset: number;
-    }) => void;
+    let finishFormatting!: (value: { formatted: string; cursorOffset: number }) => void;
     formatText.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -207,9 +191,7 @@ describe("file editor line endings", () => {
 
     await act(async () => {
       view.dispatch({ changes: { from: 0, insert: "changed " } });
-      view.contentDOM.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "s", ctrlKey: true }),
-      );
+      view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
       await Promise.resolve();
     });
     expect(writeAttempts).toBe(1);
@@ -218,9 +200,7 @@ describe("file editor line endings", () => {
     // restores the autosave timer. Wait for that failure to settle first.
     await act(async () => {
       await vi.waitFor(() =>
-        expect(container.textContent).toContain(
-          "Save failed: disk unavailable",
-        ),
+        expect(container.textContent).toContain("Save failed: disk unavailable"),
       );
     });
 
@@ -250,19 +230,13 @@ describe("file editor line endings", () => {
       const view = await renderEditor("/repo/crlf.txt");
       await act(async () => {
         view.dispatch({ changes: { from: 0, insert: "first\n" } });
-        view.contentDOM.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "s", ctrlKey: true }),
-        );
+        view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
       });
-      expect(writes).toEqual([
-        { path: "/repo/crlf.txt", content: "first\r\nalpha\r\nbeta\r\n" },
-      ]);
+      expect(writes).toEqual([{ path: "/repo/crlf.txt", content: "first\r\nalpha\r\nbeta\r\n" }]);
 
       await act(async () => {
         view.dispatch({ changes: { from: 0, insert: "second\n" } });
-        view.contentDOM.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "s", ctrlKey: true }),
-        );
+        view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
       });
       expect(writes).toHaveLength(1);
 

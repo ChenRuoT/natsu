@@ -5,9 +5,7 @@ import { archiveFocusedSession } from "./archiveShortcut";
 class ElementStub {
   constructor(readonly ancestors: string[] = []) {}
   closest(selector: string) {
-    return selector.split(", ").some((part) => this.ancestors.includes(part))
-      ? this
-      : null;
+    return selector.split(", ").some((part) => this.ancestors.includes(part)) ? this : null;
   }
   getClientRects = vi.fn(() => [{}]);
 }
@@ -45,12 +43,7 @@ function fixture() {
     archive,
     overlays,
     style,
-    run: () =>
-      archiveFocusedSession(
-        event as unknown as KeyboardEvent,
-        context,
-        archive,
-      ),
+    run: () => archiveFocusedSession(event as unknown as KeyboardEvent, context, archive),
   };
 }
 
@@ -73,14 +66,11 @@ describe("archive shortcut routing", () => {
     expect(f.archive).toHaveBeenCalledExactlyOnceWith("other");
   });
 
-  it.each(["editor", "terminal"])(
-    "preserves the key in a focused %s pane",
-    (pane) => {
-      const f = fixture();
-      f.context.tabs[0].focusedId = pane;
-      expectUntouched(f);
-    },
-  );
+  it.each(["editor", "terminal"])("preserves the key in a focused %s pane", (pane) => {
+    const f = fixture();
+    f.context.tabs[0].focusedId = pane;
+    expectUntouched(f);
+  });
 
   it.each(["diff", "dock", "surface", "missing tab", "already handled"])(
     "preserves the key when blocked by %s",
@@ -111,17 +101,14 @@ describe("archive shortcut routing", () => {
     "[data-popover-side]",
     "[data-skill-picker]",
     "[data-mention-picker]",
-  ])(
-    "blocks an open %s even when focus remains in the composer",
-    (selector) => {
-      const f = fixture();
-      f.overlays.push({ selector, element: new ElementStub() });
-      expectUntouched(f);
-      f.overlays.pop();
-      f.run();
-      expect(f.archive).toHaveBeenCalledExactlyOnceWith("session");
-    },
-  );
+  ])("blocks an open %s even when focus remains in the composer", (selector) => {
+    const f = fixture();
+    f.overlays.push({ selector, element: new ElementStub() });
+    expectUntouched(f);
+    f.overlays.pop();
+    f.run();
+    expect(f.archive).toHaveBeenCalledExactlyOnceWith("session");
+  });
 
   it("leaves a TabGroupMenu rename input event untouched", () => {
     const f = fixture();
@@ -130,20 +117,16 @@ describe("archive shortcut routing", () => {
     expectUntouched(f);
   });
 
-  it.each([
-    "no layout",
-    "hidden visibility",
-    "[hidden]",
-    "[inert]",
-    '[aria-hidden="true"]',
-  ])("ignores an inactive overlay (%s)", (hidden) => {
-    const f = fixture();
-    const element = new ElementStub([hidden]);
-    if (hidden === "no layout") element.getClientRects.mockReturnValue([]);
-    if (hidden === "hidden visibility")
-      f.style.mockReturnValue({ visibility: "hidden" });
-    f.overlays.push({ selector: "[data-skill-picker]", element });
-    f.run();
-    expect(f.archive).toHaveBeenCalledExactlyOnceWith("session");
-  });
+  it.each(["no layout", "hidden visibility", "[hidden]", "[inert]", '[aria-hidden="true"]'])(
+    "ignores an inactive overlay (%s)",
+    (hidden) => {
+      const f = fixture();
+      const element = new ElementStub([hidden]);
+      if (hidden === "no layout") element.getClientRects.mockReturnValue([]);
+      if (hidden === "hidden visibility") f.style.mockReturnValue({ visibility: "hidden" });
+      f.overlays.push({ selector: "[data-skill-picker]", element });
+      f.run();
+      expect(f.archive).toHaveBeenCalledExactlyOnceWith("session");
+    },
+  );
 });

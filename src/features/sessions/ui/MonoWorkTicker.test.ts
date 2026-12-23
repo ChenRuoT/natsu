@@ -57,9 +57,7 @@ it("pushes the old row upward with the new one below, then removes the old row",
   advance(850);
   expect(container.querySelector('[data-moving="true"]')).not.toBeNull();
   expect(
-    Array.from(container.querySelectorAll(".mono-work-ticker-row")).map(
-      (row) => row.textContent,
-    ),
+    Array.from(container.querySelectorAll(".mono-work-ticker-row")).map((row) => row.textContent),
   ).toEqual([running.label, thinking.label]);
   expect(container.querySelector(".sr-only")?.textContent).toBe(thinking.label);
   advance(340);
