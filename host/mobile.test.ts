@@ -39,7 +39,7 @@ function proof(invitation: string, key = createPrivateKey({
   }).toString("base64");
 }
 
-function setup() {
+async function setup() {
   const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "natsu-mobile-test-")));
   const store = new HostStore(join(directory, "host.db"));
   const project = store.addProject(directory, "Repo");
@@ -68,14 +68,14 @@ function setup() {
     },
     () => "build-box",
   );
-  const session = engine.command({
+  const session = (await engine.command({
     type: "create",
     commandId: "create",
     projectId: project.id,
     harness: "codex",
     model: "codex:test",
     runtimeMode: "supervised",
-  }).sessionId;
+  })).sessionId;
   cleanups.push(async () => {
     mobile.close();
     await engine.close();
@@ -117,7 +117,7 @@ describe("direct phone pairing", () => {
   });
 
   it("pairs once per invitation and admits the phone instead of the invitation", async () => {
-    const { mobile } = setup();
+    const { mobile } = await setup();
     const { decoded, join, enrolled, peer } = await pair(mobile);
     expect(decoded).toMatchObject({
       version: 1,
@@ -134,7 +134,7 @@ describe("direct phone pairing", () => {
   });
 
   it("keeps one invitation at a time and refuses expired ones", async () => {
-    const { mobile, store } = setup();
+    const { mobile, store } = await setup();
     await mobile.enable("127.0.0.1:38416", [{ host: "127.0.0.1", port: 38416 }]);
     await mobile.invite();
     await mobile.invite();
@@ -148,7 +148,7 @@ describe("direct phone pairing", () => {
   });
 
   it("checks the device on every request, so revoking and disabling take effect at once", async () => {
-    const { mobile } = setup();
+    const { mobile } = await setup();
     const { enrolled, peer } = await pair(mobile);
     await expect(mobile.request("ef".repeat(32), call("workspace.list"))).rejects.toThrow(
       "Device revoked or not paired",
@@ -171,7 +171,7 @@ describe("direct phone pairing", () => {
   });
 
   it("will not replace its identity while phones are paired", async () => {
-    const { mobile, store } = setup();
+    const { mobile, store } = await setup();
     await pair(mobile);
     store.db.prepare("DELETE FROM metadata WHERE key='mobile.identity'").run();
     await expect(mobile.identity()).rejects.toThrow("Revoke paired phones");
@@ -180,9 +180,9 @@ describe("direct phone pairing", () => {
 
 describe("what a directly paired phone reads", () => {
   it("lists the host's projects and sessions in the phone's shapes", async () => {
-    const { mobile, engine, project, session, turns } = setup();
+    const { mobile, engine, project, session, turns } = await setup();
     const { peer } = await pair(mobile);
-    engine.command({ type: "send", commandId: "send", sessionId: session, text: "Fix the build" });
+    await engine.command({ type: "send", commandId: "send", sessionId: session, text: "Fix the build" });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     turns[0].input.onEvent({ type: "approval.requested", requestId: 1, title: "Run npm test?" });
     await vi.waitFor(() => expect(engine.store.session(session).session.blocks.some((b) => b.approval)).toBe(true));
@@ -214,7 +214,7 @@ describe("what a directly paired phone reads", () => {
   });
 
   it("streams a running turn to a watch and ends it when the phone is revoked", async () => {
-    const { mobile, engine, session, turns } = setup();
+    const { mobile, engine, session, turns } = await setup();
     const { peer, enrolled } = await pair(mobile);
     const id = mobile.watch(peer, { ...call("conversation.watch", { conversationId: session, incremental: true }), watch: true });
     const first = await mobile.next(id, 0);
@@ -222,7 +222,7 @@ describe("what a directly paired phone reads", () => {
     // Nothing changed: the poll waits, then comes back empty.
     expect((await mobile.next(id, 20)).frames).toEqual([]);
     const waiting = mobile.next(id, 5_000);
-    engine.command({ type: "send", commandId: "send", sessionId: session, text: "Write docs" });
+    await engine.command({ type: "send", commandId: "send", sessionId: session, text: "Write docs" });
     const streamed = await waiting;
     expect(streamed.frames[0]).toMatchObject({ busy: true });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
@@ -243,7 +243,7 @@ describe("what a directly paired phone reads", () => {
 
 describe("continuing work from a directly paired phone", () => {
   const bound = async () => {
-    const context = setup();
+    const context = await setup();
     context.mobile.bind({
       engine: context.engine,
       providers: ["codex"],
@@ -362,7 +362,7 @@ describe("continuing work from a directly paired phone", () => {
     const context = await bound();
     const { send, session, store, engine, provider } = context;
     const prompt = await ask(context);
-    engine.command(
+    await engine.command(
       { type: "approve", commandId: "desk", sessionId: session, runId: store.session(session).runId, requestId: 7, decision: "deny" },
       { device: "Work PC" },
     );
@@ -446,7 +446,7 @@ describe("continuing work from a directly paired phone", () => {
 
 describe("a project's pages from a directly paired phone", () => {
   const repository = async () => {
-    const context = setup();
+    const context = await setup();
     const { directory, engine } = context;
     const git = (...args: string[]) => execFileSync("git", args, { cwd: directory, stdio: "pipe", encoding: "utf8" });
     git("init", "-q", "-b", "main");
@@ -501,7 +501,7 @@ describe("a project's pages from a directly paired phone", () => {
     expect(git("log", "--format=%s").trim().split("\n")).toEqual(["second", "first"]);
     // Nothing left to commit: the failure comes back, not "pending" for ever.
     await expect(until(commit, "g3")).rejects.toThrow();
-    engine.command({ type: "send", commandId: "t", sessionId: session, text: "Go" });
+    await engine.command({ type: "send", commandId: "t", sessionId: session, text: "Go" });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     await expect(until({ action: "stageAll" }, "g4")).rejects.toThrow("running host sessions");
     turns[0].finish();
@@ -511,7 +511,7 @@ describe("a project's pages from a directly paired phone", () => {
 describe("notifications", () => {
   const token = "ExponentPushToken[abc]";
   const subscribed = async (disabled: string[] = []) => {
-    const context = setup();
+    const context = await setup();
     const { engine, mobile, session, turns } = context;
     mobile.bind({ engine, providers: ["codex"], models: async () => ({ models: {}, errors: {} }) });
     const paired = await pair(mobile);
@@ -525,7 +525,7 @@ describe("notifications", () => {
       mobile.request(paired.peer, { version: 1, id: method, method, params });
     await send("device.push", { token, disabled, locale: "en" });
     // Started by a desktop, in a session the phone never opened.
-    engine.command({ type: "send", commandId: "desk", sessionId: session, text: "Deploy the secret project" });
+    await engine.command({ type: "send", commandId: "desk", sessionId: session, text: "Deploy the secret project" });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     const { onEvent } = turns[0].input;
     return { ...context, ...paired, sent, send, onEvent };
@@ -574,7 +574,7 @@ describe("notifications", () => {
 
   it("stops with the pairing, and stays silent about a turn the person stopped", async () => {
     const { sent, mobile, engine, store, session } = await subscribed();
-    engine.command({ type: "cancel", commandId: "stop", sessionId: session, runId: store.session(session).runId });
+    await engine.command({ type: "cancel", commandId: "stop", sessionId: session, runId: store.session(session).runId });
     await vi.waitFor(() => expect(store.session(session).status).toBe("idle"));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(sent).toEqual([]);
@@ -586,7 +586,7 @@ describe("notifications", () => {
 
 describe("a desktop managing this host's phones", () => {
   it("enables, invites, revokes and disables over the host's RPC", async () => {
-    const { mobile, engine, store } = setup();
+    const { mobile, engine, store } = await setup();
     const sync = vi.fn(async () => {});
     const admin = new HostMobileAdmin(
       mobile,
@@ -650,7 +650,7 @@ describe("a desktop managing this host's phones", () => {
 
 describe("the relay route", () => {
   it("accepts only the relay's secret and forwards peer-tagged frames", async () => {
-    const { mobile, engine } = setup();
+    const { mobile, engine } = await setup();
     const { peer } = await pair(mobile);
     const server = createHostServer(engine, ["codex"], undefined, { host: mobile, secret: "relay-secret" });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
