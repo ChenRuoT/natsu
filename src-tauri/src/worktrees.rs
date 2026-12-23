@@ -1422,10 +1422,10 @@ mod tests {
         .unwrap();
         std::fs::write(dirty_path.join("untracked.txt"), "dirty\n").unwrap();
 
-        let dirty_nested = dirty_path.join("nested");
-        std::fs::create_dir_all(&dirty_nested).unwrap();
         #[cfg(unix)]
         let dirty_symlink = {
+            let dirty_nested = dirty_path.join("nested");
+            std::fs::create_dir_all(&dirty_nested).unwrap();
             let link = repo.0.join("dirty-link");
             std::os::unix::fs::symlink(&dirty_nested, &link).unwrap();
             link
@@ -1436,7 +1436,7 @@ mod tests {
         let store = SessionStore::open_in_memory().unwrap();
         {
             let conn = store.lock_conn().unwrap();
-            let mut rows: Vec<(&str, String, Option<String>, i64, i64)> = vec![
+            let rows: Vec<(&str, String, Option<String>, i64, i64)> = vec![
                 ("main-direct", path_to_js(&root), None, 0, 0),
                 (
                     "clean-worktree",
@@ -1482,9 +1482,9 @@ mod tests {
                     0,
                     0,
                 ),
+                #[cfg(unix)]
+                ("dirty-symlink", path_to_js(&dirty_symlink), None, 0, 0),
             ];
-            #[cfg(unix)]
-            rows.push(("dirty-symlink", path_to_js(&dirty_symlink), None, 0, 0));
 
             for (id, cwd, worktree, archived, removed) in rows {
                 conn.execute(
