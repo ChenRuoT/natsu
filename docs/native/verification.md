@@ -63,6 +63,8 @@ isolated dev DB first, then production `natsu.db` during dogfooding):
 | Area | Verification steps | Windows 11 | macOS |
 | --- | --- | --- | --- |
 | **Remote SSH with `host/`** | Add/connect SSH remote host; verify `host/` install or update on remote machine (`127.0.0.1:3774` loopback daemon); browse remote files and Git status/diff; run and resume a remote provider session; verify disconnect/reconnect recovery and restoration after desktop restart | [ ] | [ ] |
+| **Phone access on a host (Natsu Mesh)** | In Settings → Connections, turn on **Phone access** for a connected host with a phone paired only to the desktop: it is named and must be confirmed. The host's projects then leave that phone (also after restarting the desktop, and with the host offline). Pair the phone from the host's code; revoke it there and confirm it has no way back in through the desktop | [ ] | [ ] |
+| **Phone approvals** | Answer an approval from the phone: the desktop card goes and the chat says which phone decided. A shortened request offers Deny only; one already answered says who answered; Stop from an old screen does not end a newer turn | [ ] | [ ] |
 | **Mobile QUIC pairing (`UDP 38416`)** | Generate `natsu://pair?i=...` QR/link on desktop; pair mobile companion; verify live session list, streaming transcript sync, sending message & Stop from phone, offline-draft reconnect behavior, and unpair/re-pair cleanly | [ ] | [ ] |
 
 ### 4. ADR-2 takeover, packaging, installation, and self-update
