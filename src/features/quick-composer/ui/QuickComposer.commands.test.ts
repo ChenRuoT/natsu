@@ -242,3 +242,10 @@ it("keeps /plan in the prompt and sends the plan intent", async () => {
     }),
   });
 });
+
+it("wraps composer controls and hints in a labeled <main> landmark", () => {
+  const main = container.querySelector('main[aria-label="Quick Composer"]');
+  expect(main).not.toBeNull();
+  expect(main?.contains(prompt)).toBe(true);
+  expect(main?.textContent).toContain("Start");
+});

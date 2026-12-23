@@ -331,3 +331,19 @@ it("reads a Mono's document in a sheet over the chat and slides it away", async 
   expect(container.querySelector("[data-artifact-sheet]")).toBeNull();
   vi.useRealTimers();
 });
+
+it("wraps primary content in a <main> landmark below header and beside nav", async () => {
+  await render();
+  const main = container.querySelector("main");
+  expect(main).not.toBeNull();
+  expect(container.querySelector("nav")?.contains(main!)).toBe(false);
+  expect(container.querySelector("header")?.contains(main!)).toBe(false);
+  expect(main?.textContent).toContain("Captain's conversation");
+  expect(main?.querySelector('[aria-label="Message Captain"]')).not.toBeNull();
+
+  // Loading state remains inside <main>.
+  act(() => receive({ payload: { ...snapshot(1), session: null } }));
+  const loader = container.querySelector("[data-floating-mono-loader]");
+  expect(loader).not.toBeNull();
+  expect(container.querySelector("main")?.contains(loader!)).toBe(true);
+});

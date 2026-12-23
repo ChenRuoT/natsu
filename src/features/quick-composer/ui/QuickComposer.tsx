@@ -157,7 +157,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
     attachmentsSupported && !busy,
     setError,
   );
-  const frameRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -491,8 +491,9 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
 
   return (
     // Selectors expand below the toolbar without moving the prompt.
-    <div
+    <main
       ref={frameRef}
+      aria-label="Quick Composer"
       onPaste={attachments.onPaste}
       onDragOver={attachments.onDragOver}
       onDragLeave={attachments.onDragLeave}
@@ -899,7 +900,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           ) : null}
         </div>
       ) : null}
-    </div>
+    </main>
   );
 }
 

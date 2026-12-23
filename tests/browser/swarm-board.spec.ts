@@ -17,13 +17,14 @@ test("post, filter by member, fold long posts and act on a narrow board", async 
   await board.getByLabel("Recipient").selectOption("tests");
   await board.getByLabel("Post to the board").fill("Check the error types too.");
   await board.getByRole("button", { name: "Post", exact: true }).click();
-  await expect(board.getByRole("list", { name: "Posts" })).toContainText("Check the error types too.");
+  await expect(board.getByRole("region", { name: "Round 2" })).toContainText("Check the error types too.");
 
   const members = board.getByRole("navigation", { name: "Members" });
   await members.getByRole("button", { name: /^docs/ }).click();
   await expect(board.getByText("No posts from or to docs")).toBeVisible();
+  await expect(board.getByRole("list")).toHaveCount(0);
   await members.getByRole("button", { name: /^docs/ }).click();
-  await expect(board.getByRole("list", { name: "Posts" }).getByRole("listitem")).toHaveCount(5);
+  await expect(board.getByRole("listitem")).toHaveCount(5);
 
   await board.getByRole("button", { name: "+20 turns" }).click();
   await expect(board).toContainText("Turn 11/32");
@@ -36,29 +37,31 @@ test("rounds divide the board and @mentions of members lead to their posts", asy
   await page.setViewportSize({ width: 560, height: 900 });
   await page.goto("/tests/browser/swarm-board.html", { waitUntil: "domcontentloaded" });
   const board = page.getByRole("region", { name: "Swarm board" });
-  const posts = board.getByRole("list", { name: "Posts" });
-  await expect(posts.getByRole("separator")).toHaveCount(2);
-  await expect(posts.getByRole("separator", { name: "Round 2" })).toContainText("1 post");
+  const round1 = board.getByRole("region", { name: "Round 1" });
+  const round2 = board.getByRole("region", { name: "Round 2" });
+  await expect(board.getByRole("region", { name: /^Round \d+$/ })).toHaveCount(2);
+  await expect(round2).toContainText("1 post");
+  await expect(board.locator('ol [role="separator"]')).toHaveCount(0);
 
   // Only members and the lead are links; paths, code and strangers are plain text.
-  const link = (name: string) => posts.getByRole("button", { name, exact: true });
+  const link = (name: string) => board.getByRole("button", { name, exact: true });
   await expect(link("@tests")).toHaveCount(1);
-  await expect(posts.getByText("@nobody")).not.toHaveClass(/swarm-mention/);
-  await expect(posts.getByText("@types/node", { exact: false })).not.toHaveClass(/swarm-mention/);
+  await expect(round1.getByText("@nobody")).not.toHaveClass(/swarm-mention/);
+  await expect(round1.getByText("@types/node", { exact: false })).not.toHaveClass(/swarm-mention/);
 
   // @tests in post #2 leads to tests' reply, post #3.
   await link("@tests").click();
-  await expect(posts.locator("[data-post='3']")).toHaveAttribute("data-flash", "");
-  await expect(posts.locator("[data-post='3']")).toBeInViewport();
+  await expect(board.locator("[data-post='3']")).toHaveAttribute("data-flash", "");
+  await expect(board.locator("[data-post='3']")).toBeInViewport();
   // A member with no post is blue but not a link.
   await expect(board.getByText("@docs")).toHaveClass(/swarm-mention/);
   await expect(link("@docs")).toHaveCount(0);
 
   // A jump out of a filter that hides the target clears the filter.
   await board.getByRole("navigation", { name: "Members" }).getByRole("button", { name: /^tests/ }).click();
-  await expect(posts.locator("[data-post='4']")).toHaveCount(0);
-  await posts.getByRole("button", { name: "@lead", exact: true }).first().click();
-  await expect(posts.locator("[data-post='4']")).toHaveCount(1);
+  await expect(board.locator("[data-post='4']")).toHaveCount(0);
+  await board.getByRole("button", { name: "@lead", exact: true }).first().click();
+  await expect(board.locator("[data-post='4']")).toHaveCount(1);
   await board.screenshot({ path: "test-results/swarm-board-rounds.png" });
 });
 
@@ -66,18 +69,18 @@ test("the board puts posts beside members when the card is wide, and below when 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/tests/browser/swarm-board.html", { waitUntil: "domcontentloaded" });
   const board = page.getByRole("region", { name: "Swarm board" });
-  const rect = (name: "Members" | "Posts") =>
+  const rect = (name: "Members" | "Round 1") =>
     board
-      .getByRole(name === "Members" ? "navigation" : "list", { name })
+      .getByRole(name === "Members" ? "navigation" : "region", { name })
       .evaluate((el) => {
         const { x, right, y, bottom } = el.getBoundingClientRect();
         return { x, right, y, bottom };
       });
-  expect((await rect("Posts")).x).toBeGreaterThanOrEqual((await rect("Members")).right - 1);
+  expect((await rect("Round 1")).x).toBeGreaterThanOrEqual((await rect("Members")).right - 1);
   await page.locator("[data-board]").evaluate((el) => {
     el.style.width = "350px";
   });
-  expect((await rect("Posts")).y).toBeGreaterThanOrEqual((await rect("Members")).bottom - 1);
+  expect((await rect("Round 1")).y).toBeGreaterThanOrEqual((await rect("Members")).bottom - 1);
   expect(await board.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 

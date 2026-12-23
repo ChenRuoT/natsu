@@ -150,7 +150,7 @@ export function SwarmBoard({
   const [error, setError] = useState("");
   const [flash, setFlash] = useState<number | null>(null);
   const [goto, setGoto] = useState<{ n: number; tick: number } | null>(null);
-  const list = useRef<HTMLOListElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const active = run.status === "active";
   const canContinue = (run.status === "finished" || run.status === "stopped") && !!reopen;
   const members = run.members;
@@ -166,6 +166,16 @@ export function SwarmBoard({
     for (const round of roundOf) sizes.set(round, (sizes.get(round) ?? 0) + 1);
     return sizes;
   }, [roundOf]);
+  const grouped = useMemo(() => {
+    const groups: { round: number; posts: SwarmPost[] }[] = [];
+    for (const entry of posts) {
+      const round = roundOf[entry.n - 1];
+      const last = groups[groups.length - 1];
+      if (last && last.round === round) last.posts.push(entry);
+      else groups.push({ round, posts: [entry] });
+    }
+    return groups;
+  }, [posts, roundOf]);
   const handles = useMemo(
     () => new Set([LEAD, ALL, ...members.map((entry) => entry.name)]),
     [members],
@@ -348,60 +358,58 @@ export function SwarmBoard({
           })}
         </nav>
         <div className="min-w-0">
-          <ol ref={list} aria-label="Posts" className="max-h-96 overflow-y-auto px-3">
-            {posts.map((entry, index) => {
-              const round = roundOf[entry.n - 1];
-              const opens = index === 0 || round !== roundOf[posts[index - 1].n - 1];
-              const target = (name: string) =>
-                name === ALL || name === entry.from ? undefined : jumpTarget(run.posts, name, entry.n);
-              return (
-                <Fragment key={entry.n}>
-                  {opens && (
-                    <li
-                      role="separator"
-                      aria-label={`Round ${round}`}
-                      className="swarm-round flex items-center gap-2 pt-3 pb-1 text-[10px] font-medium uppercase tracking-wide text-content/40"
-                    >
-                      <span>Round {round}</span>
-                      <span aria-hidden className="h-px flex-1 bg-content/10" />
-                      <span className="normal-case tracking-normal tabular-nums">
-                        {roundSize.get(round)} {roundSize.get(round) === 1 ? "post" : "posts"}
-                      </span>
-                    </li>
-                  )}
-                  <li
-                    data-post={entry.n}
-                    data-flash={flash === entry.n ? "" : undefined}
-                    className={`swarm-post my-1 rounded-r-md border-l-2 py-1.5 pr-2 pl-2.5 ${hueOf(members, entry.from)}`}
-                  >
-                    <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-content/45">
-                      <span className="swarm-author font-medium">{label(entry.from)}</span>
-                      <span aria-hidden>→</span>
-                      <span className="truncate">
-                        {entry.to.length
-                          ? entry.to.map((name, position) => (
-                              <Fragment key={name}>
-                                {position > 0 && ", "}
-                                <Mention text={label(name)} target={target(name)} jump={jump} />
-                              </Fragment>
-                            ))
-                          : "Board"}
-                      </span>
-                      {entry.quiet && <span title="Read at the next turn; does not wake">· quiet</span>}
-                      <span className="ml-auto tabular-nums">
-                        #{entry.n} ·{" "}
-                        <time dateTime={new Date(entry.at).toISOString()}>
-                          {new Date(entry.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                        </time>
-                      </span>
-                    </div>
-                    <PostText post={entry} handles={handles} target={target} jump={jump} />
-                  </li>
-                </Fragment>
-              );
-            })}
-          </ol>
-          {!posts.length && (
+          {posts.length ? (
+            <div ref={list} className="max-h-96 overflow-y-auto px-3">
+              {grouped.map((group) => (
+                <section key={group.round} aria-label={`Round ${group.round}`}>
+                  <div className="swarm-round flex items-center gap-2 pt-3 pb-1 text-[10px] font-medium uppercase tracking-wide text-content/40">
+                    <span>Round {group.round}</span>
+                    <span aria-hidden className="h-px flex-1 bg-content/10" />
+                    <span className="normal-case tracking-normal tabular-nums">
+                      {roundSize.get(group.round)} {roundSize.get(group.round) === 1 ? "post" : "posts"}
+                    </span>
+                  </div>
+                  <ol aria-label={`Round ${group.round} posts`}>
+                    {group.posts.map((entry) => {
+                      const target = (name: string) =>
+                        name === ALL || name === entry.from ? undefined : jumpTarget(run.posts, name, entry.n);
+                      return (
+                        <li
+                          key={entry.n}
+                          data-post={entry.n}
+                          data-flash={flash === entry.n ? "" : undefined}
+                          className={`swarm-post my-1 rounded-r-md border-l-2 py-1.5 pr-2 pl-2.5 ${hueOf(members, entry.from)}`}
+                        >
+                          <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-content/45">
+                            <span className="swarm-author font-medium">{label(entry.from)}</span>
+                            <span aria-hidden>→</span>
+                            <span className="truncate">
+                              {entry.to.length
+                                ? entry.to.map((name, position) => (
+                                    <Fragment key={name}>
+                                      {position > 0 && ", "}
+                                      <Mention text={label(name)} target={target(name)} jump={jump} />
+                                    </Fragment>
+                                  ))
+                                : "Board"}
+                            </span>
+                            {entry.quiet && <span title="Read at the next turn; does not wake">· quiet</span>}
+                            <span className="ml-auto tabular-nums">
+                              #{entry.n} ·{" "}
+                              <time dateTime={new Date(entry.at).toISOString()}>
+                                {new Date(entry.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                              </time>
+                            </span>
+                          </div>
+                          <PostText post={entry} handles={handles} target={target} jump={jump} />
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </section>
+              ))}
+            </div>
+          ) : (
             <p className="px-3 py-3 text-[12px] text-content/45">
               {filter ? `No posts from or to ${filter}` : "No posts yet"}
             </p>

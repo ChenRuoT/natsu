@@ -230,60 +230,62 @@ export function FloatingMonoChat({ onShown }: { onShown: () => void }) {
             <X className="size-4" />
           </button>
         </header>
-        {loading ? (
-          <div
-            data-floating-mono-loader
-            role={failure ? "alert" : "status"}
-            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-8 text-center"
-          >
-            {mono ? (
-              <PixelMascot
-                name={mono.mascot}
-                color={mono.color}
-                className="size-12"
-              />
-            ) : (
-              <img
-                src="/natsu.png"
-                alt=""
-                className="size-18 object-contain"
-              />
-            )}
-            <p className="text-[13px] text-content/50">
-              {failure ?? t("mono.floating.loadingConversation")}
-            </p>
-          </div>
-        ) : (
-          <>
-            {failure ? (
-              <p
-                role="alert"
-                className="shrink-0 border-b border-content/8 px-3 py-2 text-[12px] text-red-400"
-              >
-                {failure}
+        <main className="flex min-h-0 flex-1 flex-col">
+          {loading ? (
+            <div
+              data-floating-mono-loader
+              role={failure ? "alert" : "status"}
+              className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-8 text-center"
+            >
+              {mono ? (
+                <PixelMascot
+                  name={mono.mascot}
+                  color={mono.color}
+                  className="size-12"
+                />
+              ) : (
+                <img
+                  src="/natsu.png"
+                  alt=""
+                  className="size-18 object-contain"
+                />
+              )}
+              <p className="text-[13px] text-content/50">
+                {failure ?? t("mono.floating.loadingConversation")}
               </p>
-            ) : null}
-            <FloatingConversation
-              key={view.session!.id}
-              mono={mono!}
-              session={view.session!}
-              focus={focus}
+            </div>
+          ) : (
+            <>
+              {failure ? (
+                <p
+                  role="alert"
+                  className="shrink-0 border-b border-content/8 px-3 py-2 text-[12px] text-red-400"
+                >
+                  {failure}
+                </p>
+              ) : null}
+              <FloatingConversation
+                key={view.session!.id}
+                mono={mono!}
+                session={view.session!}
+                focus={focus}
+                action={action}
+                onOpenArtifact={setArtifactId}
+              />
+            </>
+          )}
+          {artifactId && !loading ? (
+            <ArtifactSheet
+              key={artifactId}
+              id={artifactId}
               action={action}
-              onOpenArtifact={setArtifactId}
+              onClose={() => {
+                setArtifactId(null);
+                setFocus((n) => n + 1);
+              }}
             />
-          </>
-        )}
-        {artifactId && !loading ? (
-          <ArtifactSheet
-            key={artifactId}
-            id={artifactId}
-            action={action}
-            onClose={() => {
-              setArtifactId(null);
-              setFocus((n) => n + 1);
-            }}
-          />
-        ) : null}
+          ) : null}
+        </main>
       </div>
     </div>
   );

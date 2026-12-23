@@ -6,7 +6,7 @@ const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 /** Animate the card itself so native vibrancy and its shadow follow its height. */
 export function useQuickPickerMotion(
-  frameRef: RefObject<HTMLDivElement | null>,
+  frameRef: RefObject<HTMLElement | null>,
   pickerRef: RefObject<HTMLDivElement | null>,
   picker:
     "project" | "model" | "permissions" | "attachments" | "commands" | null,
