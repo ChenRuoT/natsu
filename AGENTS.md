@@ -147,7 +147,7 @@ New-Item -ItemType Junction -Path "E:\natsu-worktrees\<slug>\node_modules" -Targ
 This is valid only while the worktree's `package.json` and `package-lock.json` match `E:\natsu`'s. If a branch changes dependencies, run `npm install` in `E:\natsu` on a matching lockfile first, or give that worktree its own install.
 
 ### Pre-commit Hooks (Lefthook + Biome)
-- `npm install` runs `"prepare": "lefthook install"` automatically in local checkouts (Lefthook skips hook installation in CI). You can also run `npx lefthook install` manually at any time.
+- `npm install` runs `"prepare": "node scripts/prepare-hooks.mjs"`, which invokes `lefthook install` automatically in local checkouts and skips hook installation in CI unless `LEFTHOOK=1` is set. You can also run `npx lefthook install` manually at any time.
 - On `git commit`, Lefthook (`lefthook.yml`) runs Biome lint and format checks on staged `.ts`, `.tsx`, `.js`, `.mjs`, and `.cjs` files inside `src/`, `host/`, and `scripts/`.
 - In linked Git worktrees, Git shares the main repository's `.git/hooks/` configuration and resolves Biome through the junctioned `node_modules` directory without requiring a separate `npm install`.
 
