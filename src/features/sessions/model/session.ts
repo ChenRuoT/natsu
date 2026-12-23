@@ -95,6 +95,8 @@ export type EditedResendRejection = {
 export type ComposerTurnOptions = {
   intent?: TurnIntent;
   resendEdited?: boolean;
+  /** Target user block id when editing and rewinding a settled turn. */
+  editedBlockId?: string;
   /** Restore an edited prompt when the resend rejects asynchronously. */
   onResendRejected?: (recovery: EditedResendRejection) => void;
   /** Promote an existing unsent transcript block instead of appending a turn. */
@@ -357,6 +359,8 @@ export type Block = {
   appRequestId?: string;
   /** Provider-reported token metrics for this user turn, when available. */
   turnMetrics?: TurnMetrics;
+  /** Workspace checkpoint turn id captured before this user turn ran. */
+  checkpointTurnId?: string;
   tool?: {
     callId?: string;
     title?: string;

@@ -273,8 +273,10 @@ type Props = {
   planBuildTargets?: boolean;
   onSecondOpinion?: (target: ModelTarget, turn: Block[]) => void;
   onHandoff?: (target: ModelTarget, turn: Block[]) => void;
-  onEditLastTurn?: () => void;
+  onEditLastTurn?: (blockId?: string) => void;
   editingLastTurn?: boolean;
+  editingBlockId?: string | null;
+  canEditBlock?: (block: Block) => boolean;
   onJumpToBottomChange?: (show: boolean) => void;
 
   onJumpToBottomReady?: (jump: () => void) => void;
@@ -342,6 +344,8 @@ function AgentTranscriptComponent({
   onHandoff,
   onEditLastTurn,
   editingLastTurn = false,
+  editingBlockId = null,
+  canEditBlock,
   onJumpToBottomChange,
   onJumpToBottomReady,
   onRevealReady,
@@ -1504,15 +1508,22 @@ function AgentTranscriptComponent({
                   onEditLastTurn &&
                   settled &&
                   item.block.role === "user" &&
-                  item.block.id === editableUserBlockId &&
-                  !item.block.draft
-                    ? onEditLastTurn
+                  !item.block.draft &&
+                  !item.block.internal &&
+                  (canEditBlock
+                    ? canEditBlock(item.block)
+                    : item.block.id === editableUserBlockId)
+                    ? () => onEditLastTurn(item.block.id)
                     : undefined
                 }
                 editing={
-                  editingLastTurn &&
                   item.block.role === "user" &&
-                  item.block.id === editableUserBlockId
+                  (editingBlockId != null
+                    ? item.block.id === editingBlockId
+                    : Boolean(
+                        editingLastTurn &&
+                          item.block.id === editableUserBlockId,
+                      ))
                 }
               />
             );

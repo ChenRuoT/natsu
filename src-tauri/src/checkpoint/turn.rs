@@ -494,6 +494,108 @@ impl CheckpointStore {
         self.keep_turn(session_id, cwd, relative.as_deref())
     }
 
+    pub(super) fn restore_turn_before(
+        &self,
+        session_id: &str,
+        cwd: &str,
+        turn_id: &str,
+    ) -> Result<Option<CheckpointStatus>, String> {
+        let dir = self.session_dir(session_id);
+        let saved_path = dir.join("turns").join(format!("{turn_id}.json"));
+        if !saved_path.exists() {
+            return Err("No saved workspace checkpoint is available for that turn".into());
+        }
+        let saved: SavedTurn =
+            serde_json::from_slice(&std::fs::read(&saved_path).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        let canonical = std::fs::canonicalize(project_root(cwd)?).map_err(|e| e.to_string())?;
+        if saved.cwd != path_to_js(&canonical) {
+            return Err("Workspace path changed since the recorded checkpoint".into());
+        }
+        if saved.turn.error.is_some() || saved.turn.shared {
+            return Err(
+                "Cannot safely restore checkpoint: the workspace was shared or capture failed"
+                    .into(),
+            );
+        }
+        let root = Path::new(&saved.cwd);
+        if !self.active_turns(root, session_id)?.is_empty() {
+            return Err(
+                "Cannot safely restore checkpoint while another session is active in this workspace"
+                    .into(),
+            );
+        }
+        let head = run_git(root, &["rev-parse", "--verify", "HEAD"])
+            .ok()
+            .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string());
+        if head != saved.turn.head {
+            return Err(
+                "Cannot safely restore checkpoint: the branch HEAD moved since that turn".into(),
+            );
+        }
+        let before = match saved.turn.before.as_deref() {
+            Some(oid) => oid.to_owned(),
+            None => {
+                let reference = turn_ref(session_id, turn_id, "before");
+                let bytes = run_git(root, &["rev-parse", "--verify", &reference])
+                    .map_err(|_| "Missing turn baseline checkpoint".to_owned())?;
+                String::from_utf8_lossy(&bytes).trim().to_owned()
+            }
+        };
+        let mut review = self.matching_turn_review(session_id, cwd)?;
+        if let Some(latest) = review.as_ref().and_then(|r| r.latest.as_ref()) {
+            if latest.shared || latest.error.is_some() || latest.head != saved.turn.head {
+                return Err(
+                    "Cannot safely restore checkpoint: later workspace changes were shared or on a different HEAD"
+                        .into(),
+                );
+            }
+        }
+        let after = review
+            .as_ref()
+            .and_then(|r| r.latest.as_ref())
+            .and_then(|t| t.after.as_deref())
+            .or(saved.turn.after.as_deref())
+            .ok_or("Missing recorded workspace state after the turn")?
+            .to_owned();
+        let diff = changes_between(root, &before, &after)?;
+        if diff.iter().any(|change| !restorable(root, change)) {
+            return Err(
+                "Cannot safely restore checkpoint: a workspace file changed outside this session"
+                    .into(),
+            );
+        }
+        for change in &diff {
+            if change.before.is_some() {
+                run_git(
+                    root,
+                    &[
+                        "restore",
+                        "--source",
+                        &before,
+                        "--worktree",
+                        "--",
+                        &change.relative,
+                    ],
+                )?;
+            } else {
+                let target = root.join(&change.relative);
+                if target.exists() {
+                    std::fs::remove_file(target).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        if let Some(review) = review.as_mut() {
+            if let Some(latest) = review.latest.as_mut() {
+                latest
+                    .dismissed
+                    .extend(diff.into_iter().map(|c| c.relative));
+            }
+            write_review(&dir, review)?;
+        }
+        self.turn_status(session_id, cwd)
+    }
+
     pub(super) fn forget_turns(&self, session_id: &str) -> Result<(), String> {
         let dir = self.session_dir(session_id);
         let mut repos = BTreeSet::new();
@@ -694,6 +796,10 @@ fn capture_workspace(root: &Path, reference: &str) -> Result<String, String> {
 fn changes(root: &Path, turn: &RecordedTurn) -> Result<Vec<Change>, String> {
     let before = turn.before.as_deref().ok_or("Missing turn baseline")?;
     let after = turn.after.as_deref().ok_or("Missing turn result")?;
+    changes_between(root, before, after)
+}
+
+fn changes_between(root: &Path, before: &str, after: &str) -> Result<Vec<Change>, String> {
     let args = [
         "diff",
         "--relative",

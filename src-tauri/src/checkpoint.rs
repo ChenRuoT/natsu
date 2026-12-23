@@ -858,6 +858,23 @@ pub async fn session_checkpoint_undo(
 }
 
 #[tauri::command]
+pub async fn session_checkpoint_restore_turn(
+    store: State<'_, CheckpointStore>,
+    session_id: String,
+    cwd: String,
+    turn_id: String,
+) -> Result<Option<CheckpointStatus>, String> {
+    validate_id(&session_id, "session")?;
+    validate_id(&turn_id, "turn")?;
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        store.exclusive(|store| store.restore_turn_before(&session_id, &cwd, &turn_id))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn session_checkpoint_keep(
     store: State<'_, CheckpointStore>,
     session_id: String,

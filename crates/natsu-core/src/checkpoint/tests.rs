@@ -969,3 +969,45 @@ fn checkpoints_scope_nested_workspaces_and_repositories_without_head() {
     f.store.undo("unborn", cwd, None).unwrap();
     assert!(!unborn.join("new.txt").exists());
 }
+
+#[test]
+fn restore_turn_before_reverts_multi_turn_edits_and_refuses_external_changes() {
+    let f = Fixture::new();
+    f.store.begin_turn("session", f.cwd(), "turn-1").unwrap();
+    f.write("a.txt", "turn 1\n");
+    f.write("created.txt", "by turn 1\n");
+    f.store.finish_turn("session", f.cwd(), "turn-1").unwrap();
+
+    f.store.begin_turn("session", f.cwd(), "turn-2").unwrap();
+    f.write("a.txt", "turn 2\n");
+    f.write("second.txt", "by turn 2\n");
+    f.store.finish_turn("session", f.cwd(), "turn-2").unwrap();
+
+    // External modification blocks unsafe restore without overwriting any file.
+    f.write("second.txt", "edited by user externally\n");
+    assert!(f
+        .store
+        .restore_turn_before("session", f.cwd(), "turn-1")
+        .is_err());
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
+        "turn 2\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("second.txt")).unwrap(),
+        "edited by user externally\n"
+    );
+
+    // Once external change matches recorded state, restoring to before turn-1
+    // reverts both turns cleanly.
+    f.write("second.txt", "by turn 2\n");
+    f.store
+        .restore_turn_before("session", f.cwd(), "turn-1")
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
+        "original\n"
+    );
+    assert!(!f.repo.join("created.txt").exists());
+    assert!(!f.repo.join("second.txt").exists());
+}

@@ -129,10 +129,16 @@ export const sessionsA = {
   "sessions.composer.nothingToAttachFromDrop":
     "Nothing to attach from that drop — the file may have been moved, renamed, or deleted.",
   "sessions.composer.cancelEdit": "Cancel edit",
+  "sessions.composer.cancel": "Cancel",
+  "sessions.composer.replaceAndEdit": "Replace & edit",
+  "sessions.composer.confirmReplaceDraft":
+    "Replace current draft, attachments, or queued messages to edit this message?",
   "sessions.composer.saveDraft": "Save draft",
   "sessions.composer.send": "Send",
   "sessions.composer.stop": "Stop",
-  "sessions.composer.stopEditingLastMessage": "Stop editing last message",
+  "sessions.composer.stopEditingLastMessage": "Stop editing message",
+  "sessions.checkpoint.restoreSkipped":
+    "Could not restore workspace files before the edited turn: {reason}",
   "sessions.accessPicker.changesNextTurnSuffix":
     " Changes apply to the next turn.",
   "sessions.accessPicker.label": "Access",

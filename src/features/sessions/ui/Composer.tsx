@@ -249,6 +249,7 @@ type Props = {
   allowBusySubmit?: boolean;
   editLastTurnSupported?: boolean;
   lastTurnRecall?: LastTurnRecall | null;
+  resolveTurnRecall?: (blockId?: string) => LastTurnRecall | null;
   queuedMessages?: QueuedMessage[];
   queueStatus?: MessageQueueStatus;
   usageLimit?: UsageLimit;
@@ -306,8 +307,9 @@ type Props = {
   providerAccountId?: string;
   onOpenFile?: (path: string) => void;
   onDraftChange?: (text: string) => void;
-  onRecallLastTurnReady?: (recall: () => void) => void;
+  onRecallLastTurnReady?: (recall: (blockId?: string) => void) => void;
   onEditingLastTurnChange?: (editing: boolean) => void;
+  onEditingTurnChange?: (blockId: string | null) => void;
   children?: ReactNode;
 };
 
@@ -380,6 +382,7 @@ export function Composer({
   allowBusySubmit = true,
   editLastTurnSupported = false,
   lastTurnRecall = null,
+  resolveTurnRecall,
   queuedMessages = [],
   queueStatus,
   usageLimit,
@@ -427,6 +430,7 @@ export function Composer({
   onDraftChange,
   onRecallLastTurnReady,
   onEditingLastTurnChange,
+  onEditingTurnChange,
   children,
 }: Props) {
   const t = useT();
@@ -538,6 +542,11 @@ export function Composer({
   const [mention, setMention] = useState<MentionToken | null>(null);
   const [mentionActive, setMentionActive] = useState(0);
   const [resendEdited, setResendEdited] = useState(false);
+  const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
+  const [pendingEditConfirm, setPendingEditConfirm] = useState<{
+    blockId?: string;
+    recall: LastTurnRecall;
+  } | null>(null);
   const [runnerEnabled, setRunnerEnabled] = useState(loadComposerRunner);
   const autocorrect = useComposerAutocorrect();
   const [runnerLive, setRunnerLive] = useState(
@@ -1256,7 +1265,10 @@ export function Composer({
     attachmentsRef.current = [];
     setAttachments([]);
     setResendEdited(false);
+    setEditingBlockId(null);
+    setPendingEditConfirm(null);
     onEditingLastTurnChange?.(false);
+    onEditingTurnChange?.(null);
     setPlusOpen(false);
     setSlash(null);
     setMention(null);
@@ -1264,41 +1276,92 @@ export function Composer({
     setSelectedMcp([]);
     syncHasValue("", []);
     ref.current?.focus();
-  }, [onDraftChange, onEditingLastTurnChange, syncHasValue]);
-
-  const recallLastTurn = useCallback(() => {
-    if (!editLastTurnSupported || !lastTurnRecall) return;
-    if (resendEdited) {
-      exitEditMode();
-      return;
-    }
-    restoreDraft(
-      lastTurnRecall.text,
-      lastTurnRecall.attachments,
-      new Set(lastTurnRecall.attachments.map((file) => file.id)),
-    );
-    setResendEdited(true);
-    onEditingLastTurnChange?.(true);
   }, [
-    editLastTurnSupported,
-    exitEditMode,
-    lastTurnRecall,
+    onDraftChange,
     onEditingLastTurnChange,
-    resendEdited,
-    restoreDraft,
+    onEditingTurnChange,
+    syncHasValue,
   ]);
+
+  const applyTurnRecall = useCallback(
+    (blockId: string | undefined, recall: LastTurnRecall) => {
+      if (queuedMessages?.length && onDeleteQueuedMessage) {
+        for (const msg of queuedMessages) {
+          onDeleteQueuedMessage(msg.id);
+        }
+      }
+      restoreDraft(
+        recall.text,
+        recall.attachments,
+        new Set(recall.attachments.map((file) => file.id)),
+      );
+      setPendingEditConfirm(null);
+      setResendEdited(true);
+      setEditingBlockId(blockId ?? null);
+      onEditingLastTurnChange?.(true);
+      onEditingTurnChange?.(blockId ?? null);
+    },
+    [
+      onDeleteQueuedMessage,
+      onEditingLastTurnChange,
+      onEditingTurnChange,
+      queuedMessages,
+      restoreDraft,
+    ],
+  );
+
+  const recallLastTurn = useCallback(
+    (blockId?: string) => {
+      if (!editLastTurnSupported) return;
+      if (resendEdited && (blockId === undefined || blockId === editingBlockId)) {
+        exitEditMode();
+        return;
+      }
+      const recall = resolveTurnRecall
+        ? resolveTurnRecall(blockId)
+        : lastTurnRecall;
+      if (!recall) return;
+      const currentText = (ref.current?.value ?? draft).trim();
+      const hasDraftConflict =
+        !resendEdited &&
+        (currentText.length > 0 || attachmentsRef.current.length > 0);
+      const hasQueuedConflict = (queuedMessages?.length ?? 0) > 0;
+      if (hasDraftConflict || hasQueuedConflict) {
+        setPendingEditConfirm({ blockId, recall });
+        return;
+      }
+      applyTurnRecall(blockId, recall);
+    },
+    [
+      applyTurnRecall,
+      draft,
+      editLastTurnSupported,
+      editingBlockId,
+      exitEditMode,
+      lastTurnRecall,
+      queuedMessages?.length,
+      resendEdited,
+      resolveTurnRecall,
+    ],
+  );
 
   useEffect(() => {
     draftRevisionRef.current += 1;
     setResendEdited(false);
+    setEditingBlockId(null);
+    setPendingEditConfirm(null);
     onEditingLastTurnChange?.(false);
-  }, [sessionId, onEditingLastTurnChange]);
+    onEditingTurnChange?.(null);
+  }, [sessionId, onEditingLastTurnChange, onEditingTurnChange]);
 
   useEffect(() => {
     if (editLastTurnSupported) return;
     setResendEdited(false);
+    setEditingBlockId(null);
+    setPendingEditConfirm(null);
     onEditingLastTurnChange?.(false);
-  }, [editLastTurnSupported, onEditingLastTurnChange]);
+    onEditingTurnChange?.(null);
+  }, [editLastTurnSupported, onEditingLastTurnChange, onEditingTurnChange]);
 
   useEffect(() => {
     if (!editLastTurnSupported || !onRecallLastTurnReady) return;
@@ -1460,12 +1523,15 @@ export function Composer({
         ...(resendEdited
           ? {
               resendEdited: true,
+              ...(editingBlockId ? { editedBlockId: editingBlockId } : {}),
               onResendRejected: ({ providerRewound }) => {
                 if (draftRevisionRef.current !== resendDraftRevision) return;
                 restoreDraft(swarm ? value : text, files, resendBorrowedAttachmentIds);
                 setSelectedMcp(resendSelectedMcp);
                 setResendEdited(!providerRewound);
+                setEditingBlockId(providerRewound ? null : editingBlockId);
                 onEditingLastTurnChange?.(!providerRewound);
+                onEditingTurnChange?.(providerRewound ? null : editingBlockId);
               },
             }
           : {}),
@@ -1490,7 +1556,10 @@ export function Composer({
     setAttachments([]);
     setSelectedMcp([]);
     setResendEdited(false);
+    setEditingBlockId(null);
+    setPendingEditConfirm(null);
     onEditingLastTurnChange?.(false);
+    onEditingTurnChange?.(null);
     setPlanSelected(false);
     setOperatorSelected(false);
     setOrchestrationSelected(false);
@@ -2528,7 +2597,35 @@ export function Composer({
               </div>
             </div>
 
-            {resendEdited ? (
+            {pendingEditConfirm ? (
+              <div
+                className="flex shrink-0 items-center gap-1"
+                title={t("sessions.composer.confirmReplaceDraft")}
+              >
+                <button
+                  type="button"
+                  title={t("sessions.composer.confirmReplaceDraft")}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() =>
+                    applyTurnRecall(
+                      pendingEditConfirm.blockId,
+                      pendingEditConfirm.recall,
+                    )
+                  }
+                  className="edit-last-turn-button flex h-6.5 shrink-0 items-center gap-1 rounded-md border border-current/25 px-2 text-[11px] font-medium transition-[background-color,color,border-color] hover:border-current/40 hover:bg-content/15 hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                >
+                  <span>{t("sessions.composer.replaceAndEdit")}</span>
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => setPendingEditConfirm(null)}
+                  className="flex h-6.5 shrink-0 items-center gap-1 rounded-md border border-current/15 px-2 text-[11px] font-medium text-content/70 transition-[background-color,color,border-color] hover:border-current/30 hover:bg-content/10 hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                >
+                  <span>{t("sessions.composer.cancel")}</span>
+                </button>
+              </div>
+            ) : resendEdited ? (
               <button
                 type="button"
                 title={t("sessions.composer.stopEditingLastMessage")}

@@ -8,6 +8,8 @@ use std::path::PathBuf;
 pub(super) struct State {
     active: bool,
     prepared: Option<EditSnapshot>,
+    /// Target turn awaiting user confirmation before replacing drafts/attachments/queue.
+    pending_confirm_turn: Option<usize>,
     /// A confirmed provider mutation followed by a storage conflict requires a
     /// history reload, rather than silently appending to inconsistent context.
     blocked: bool,
@@ -16,23 +18,74 @@ impl State {
     pub(super) fn pending(&self) -> bool {
         self.active || self.prepared.is_some() || self.blocked
     }
+    pub(super) fn confirming(&self) -> bool {
+        self.pending_confirm_turn.is_some()
+    }
 }
 
-fn latest_user(rows: &[Row]) -> Option<usize> {
-    rows.iter().rposition(|row| row.first && row.role == "user")
+fn provider_turn_id_for_row(
+    rows: &[Row],
+    turns: &std::collections::HashMap<usize, natsu_core::agent::TurnInfo>,
+    turn: usize,
+) -> Option<String> {
+    let next_user = (turn + 1..rows.len())
+        .find(|&i| rows[i].first && rows[i].role == "user")
+        .unwrap_or(rows.len());
+    turns
+        .iter()
+        .filter(|&(&row, _)| row >= turn && row < next_user)
+        .min_by_key(|(row, _)| **row)
+        .and_then(|(_, info)| info.provider_turn_id.clone())
 }
 impl Conversation {
     pub(super) fn cancel_edit_last_turn(&mut self, cx: &mut Context<Self>) -> bool {
         if self.editing_last_turn.active || self.editing_last_turn.blocked {
             return false;
         }
-        if self.editing_last_turn.prepared.take().is_none() {
+        let had_confirm = self.editing_last_turn.pending_confirm_turn.take().is_some();
+        let had_prepared = self.editing_last_turn.prepared.take().is_some();
+        if !had_confirm && !had_prepared {
             return false;
         }
         self.status = "Ready".into();
         self.run_history_actions(cx);
         cx.notify();
         true
+    }
+    pub(super) fn dismiss_edit_confirm(&mut self, cx: &mut Context<Self>) {
+        if self.editing_last_turn.pending_confirm_turn.take().is_some() {
+            self.status = "Ready".into();
+            cx.notify();
+        }
+    }
+    pub(super) fn confirm_edit_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(turn) = self.editing_last_turn.pending_confirm_turn.take() else {
+            return;
+        };
+        if let Some(reason) = self.hard_edit_blocker(cx) {
+            self.status = reason;
+            cx.notify();
+            return;
+        }
+        self.input
+            .update(cx, |input, cx| input.set_text(String::new(), cx));
+        self.attachments.clear();
+        self.follow_ups.edit = None;
+        let cleared_follow_ups =
+            !self.follow_ups.state.messages.is_empty() || self.follow_ups.state.draft.is_some();
+        let cleared_state = if cleared_follow_ups {
+            self.follow_ups.state.messages.clear();
+            self.follow_ups.state.draft = None;
+            self.follow_ups.state.paused = false;
+            self.follow_ups.state.revision += 1;
+            self.follow_ups.persisted = self.follow_ups.state.revision;
+            self.transcript
+                .update(cx, |view, cx| view.set_saved_draft(None, cx));
+            Some(self.follow_ups.state.clone())
+        } else {
+            None
+        };
+        self.start_prepare_edit_turn(turn, cleared_state, window, cx);
     }
     pub(super) fn defer_edit_transfer(
         &mut self,
@@ -55,31 +108,55 @@ impl Conversation {
         self.status = tr("Finish or cancel the current message edit to continue").into();
         cx.notify();
     }
-    fn can_prepare_edit(&self, cx: &gpui::App) -> bool {
-        self.history_ready()
-            && !self.busy
-            && !self.stopping
-            && !self.editing_last_turn.pending()
-            && self.settings.mono.is_none()
-            && !self.settings.worktree_removed
-            && provider::supports_rewind(Kind::from_id(&self.summary.provider))
-            && !self.account_switching
-            && !self.preparing_worktree
-            && !self.attaching
-            && !self.planning_orchestration
-            && self.orchestration_progress.is_none()
-            && !self.needs_approval()
-            && self.questions.is_empty()
-            && self.controls.is_none()
-            && self.follow_ups.state.messages.is_empty()
-            && self.follow_ups.state.draft.is_none()
-            && self.follow_ups.edit.is_none()
-            && self.follow_ups.sending.is_none()
-            && self.follow_ups.requested.is_none()
-            && self.follow_ups.state.revision == self.follow_ups.persisted
-            && self.input.read(cx).content.is_empty()
-            && !self.input.read(cx).is_composing()
-            && self.attachments.is_empty()
+    fn hard_edit_blocker(&self, cx: &gpui::App) -> Option<String> {
+        if !self.history_ready() {
+            return Some(tr("Conversation is still loading").into());
+        }
+        if self.busy || self.stopping {
+            return Some(tr("Stop the current turn before editing a message").into());
+        }
+        if self.editing_last_turn.pending() {
+            return Some(tr("Finish or cancel the current message edit to continue").into());
+        }
+        if self.settings.mono.is_some() {
+            return Some(tr("Editing messages is unavailable in Mono chats").into());
+        }
+        if self.settings.worktree_removed {
+            return Some(tr("Cannot edit messages after the worktree was removed").into());
+        }
+        if !provider::supports_rewind(Kind::from_id(&self.summary.provider)) {
+            return Some(tr("This provider does not support editing messages").into());
+        }
+        if self.account_switching
+            || self.preparing_worktree
+            || self.attaching
+            || self.planning_orchestration
+            || self.orchestration_progress.is_some()
+        {
+            return Some(
+                tr("Wait for the current workspace action to finish before editing").into(),
+            );
+        }
+        if self.needs_approval() || !self.questions.is_empty() || self.controls.is_some() {
+            return Some(tr("Resolve pending approvals or questions before editing").into());
+        }
+        if self.follow_ups.sending.is_some()
+            || self.follow_ups.requested.is_some()
+            || self.follow_ups.state.revision != self.follow_ups.persisted
+        {
+            return Some(tr("Wait for queued messages to sync before editing").into());
+        }
+        if self.input.read(cx).is_composing() {
+            return Some(tr("Finish composing input before editing a message").into());
+        }
+        None
+    }
+    fn has_edit_confirmation_conflicts(&self, cx: &gpui::App) -> bool {
+        !self.follow_ups.state.messages.is_empty()
+            || self.follow_ups.state.draft.is_some()
+            || self.follow_ups.edit.is_some()
+            || !self.input.read(cx).content.is_empty()
+            || !self.attachments.is_empty()
     }
     pub(super) fn begin_edit_last_turn(
         &mut self,
@@ -88,26 +165,44 @@ impl Conversation {
         cx: &mut Context<Self>,
     ) {
         if self.is_remote() {
-            self.status =
-                tr("Editing the last message is not supported by this remote host.").into();
+            self.status = tr("Editing messages is not supported by this remote host.").into();
             cx.notify();
             return;
         }
-        // The action is tied to a painted source row. A history restoration may
-        // replace that row, so never replay this intent against an empty cache.
-        if !self.can_prepare_edit(cx) {
+        if let Some(reason) = self.hard_edit_blocker(cx) {
+            self.status = reason;
+            cx.notify();
             return;
         }
+        let rows = self.transcript.read(cx).source_rows();
+        if !rows
+            .get(turn)
+            .is_some_and(|row| row.first && row.role == "user")
+        {
+            self.status = tr("Selected message is not an editable user turn").into();
+            cx.notify();
+            return;
+        }
+        if self.has_edit_confirmation_conflicts(cx) {
+            self.editing_last_turn.pending_confirm_turn = Some(turn);
+            self.status =
+                tr("Confirm replacing current draft, attachments, or queued messages to edit")
+                    .into();
+            cx.notify();
+            return;
+        }
+        self.editing_last_turn.pending_confirm_turn = None;
+        self.start_prepare_edit_turn(turn, None, window, cx);
+    }
+    fn start_prepare_edit_turn(
+        &mut self,
+        turn: usize,
+        cleared_follow_ups: Option<natsu_core::follow_up::State>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let rows = self.transcript.read(cx).source_rows().to_vec();
-        if latest_user(&rows) != Some(turn) {
-            return;
-        }
-        let exact = self
-            .settings
-            .turns
-            .iter()
-            .max_by_key(|(row, _)| **row)
-            .and_then(|(_, info)| info.provider_turn_id.clone());
+        let exact = provider_turn_id_for_row(&rows, &self.settings.turns, turn);
         self.editing_last_turn.active = true;
         self.status = tr("Preparing edit…").into();
         self.response_menu = None;
@@ -115,7 +210,12 @@ impl Conversation {
         let id = self.summary.id;
         let binding = self.summary.provider_id.clone();
         let work = cx.background_executor().spawn(async move {
-            locked(&store)?.prepare_edit_last_turn(id, &rows, exact.as_deref())
+            if let Some(mut state) = cleared_follow_ups {
+                let directory = locked(&store)?.data_dir().map(Path::to_path_buf);
+                state.retain_attachments(id, directory.as_deref())?;
+                locked(&store)?.save_follow_ups(id, &state)?;
+            }
+            locked(&store)?.prepare_edit_turn(id, &rows, Some(turn), exact.as_deref())
         });
         window.focus(&self.input.focus_handle(cx), cx);
         cx.spawn(async move |this, cx| {
@@ -135,14 +235,15 @@ impl Conversation {
                             .update(cx, |input, cx| input.set_text(edit.prompt.clone(), cx));
                         this.attachments = edit.attachments.clone();
                         this.editing_last_turn.prepared = Some(edit);
-                        this.status = tr("Editing last message — send to replace its turn").into();
+                        this.status =
+                            tr("Editing message — send to rewind and replay from this turn").into();
                     }
                     Ok(_) => {
                         this.status = tr("Composer or conversation changed; edit cancelled").into()
                     }
                     Err(error) => {
                         this.status =
-                            tr_fmt("Could not edit last message: {error}", &[("error", &error)])
+                            tr_fmt("Could not edit message: {error}", &[("error", &error)])
                     }
                 }
                 if !this.editing_last_turn.pending() {
@@ -264,9 +365,13 @@ impl Conversation {
         let work = cx.background_executor().spawn(async move {
             natsu_core::composer::validate_attachments(&checked_attachments)?;
             locked(&store)?.validate_edit_last_turn(id, &edit)?;
-            let binding = match provider::rewind_last_turn(request, edit.provider_turn_id.as_deref()) {
-                Ok(binding)=>binding,
-                Err(error)=> {
+            let target = provider::RewindTarget {
+                before_turn: edit.provider_turn_id.as_deref(),
+                user_turn_index: Some(edit.user_turn_index),
+            };
+            let binding = match provider::rewind_turn(request, target) {
+                Ok(binding) => binding,
+                Err(error) => {
                     if error.provider_may_have_changed {
                         locked(&store)?.mark_edit_recovery_required(id)?;
                         return Err(format!("Provider recovery required: {error}"));
@@ -276,25 +381,45 @@ impl Conversation {
             };
             // Provider confirmation is the only path to the destructive write.
             match locked(&store)?.finish_edit_last_turn(id, &edit, &binding) {
-                Ok(()) => Ok((edit, binding)),
+                Ok(()) => {
+                    let mut checkpoint_warning = None;
+                    if let (Some(cp_turn_id), Some(cp_store)) = (
+                        edit.checkpoint_turn_id.as_deref(),
+                        natsu_core::checkpoint::store(),
+                    ) {
+                        let session_key = id.to_string();
+                        if let Err(err) = cp_store.exclusive(|cp| {
+                            cp.restore_turn_before(&session_key, &edit.cwd, cp_turn_id)
+                        }) {
+                            checkpoint_warning = Some(err);
+                        }
+                    }
+                    Ok((edit, binding, checkpoint_warning))
+                }
                 Err(error) => Err(format!(
                     "Provider recovery required: Provider rewound, but local history changed: {error}"
                 )),
             }
         });
         cx.spawn(async move |this,cx| {
-            let result: Result<(EditSnapshot,String),String> = work.await;
+            let result: Result<(EditSnapshot,String,Option<String>),String> = work.await;
             let _ = this.update(cx,|this,cx| {
                 this.editing_last_turn.active = false;
                 this.input.update(cx,|input,_| input.set_read_only(false));
                 match result {
-                    Ok((edit,binding)) => {
+                    Ok((edit,binding,checkpoint_warning)) => {
                         this.editing_last_turn.prepared = None;
                         this.summary.provider_id = Some(binding);
                         this.settings.turns.retain(|&row,_| row < edit.start);
                         this.transcript.update(cx,|view,cx| view.replace_history(edit.rows[..edit.start].to_vec(),cx));
                         this.summary.has_messages = edit.start > 0;
                         this.context = None;
+                        if let Some(warning) = checkpoint_warning {
+                            this.status = tr_fmt(
+                                "Rewound conversation; kept current workspace files ({warning})",
+                                &[("warning", &warning)],
+                            );
+                        }
                         if this.input.read(cx).content.as_str() == prompt && this.attachments == attachments {
                             // Normal submit still owns mode commands, attachments,
                             // account checks, durable acceptance and failure recovery.
@@ -484,6 +609,63 @@ mod tests {
             assert!(chat.editing_last_turn.blocked);
             assert_eq!(chat.input.read(cx).content, "Unsent edited prompt");
             assert!(!chat.cancel_edit_last_turn(cx));
+        });
+    }
+    #[gpui::test]
+    fn hard_blockers_report_status_and_drafts_trigger_confirmation_guard(cx: &mut TestAppContext) {
+        let mut store = Store::open(Path::new(":memory:")).unwrap();
+        let mut session = store.create("codex", "/project").unwrap();
+        store.provider_id(session.id, "thread").unwrap();
+        session.provider_id = Some("thread".into());
+        let mut transcript = Transcript::default();
+        transcript.begin("user");
+        transcript.append("First");
+        transcript.begin("assistant");
+        transcript.append("Reply 1");
+        transcript.begin("user");
+        transcript.append("Second");
+        transcript.begin("assistant");
+        transcript.append("Reply 2");
+        store.write_rows(session.id, 0, &transcript.rows).unwrap();
+        let chat = cx.new(|cx| Conversation::new(session, Arc::new(Mutex::new(store)), cx));
+        chat.update(cx, |chat, cx| {
+            chat.loaded = true;
+            chat.transcript
+                .update(cx, |view, cx| view.patch(0, transcript.rows.clone(), cx));
+            // Hard blocker: busy sets a clear message instead of failing silently.
+            chat.busy = true;
+            assert!(chat.hard_edit_blocker(cx).is_some());
+            chat.busy = false;
+            assert!(chat.hard_edit_blocker(cx).is_none());
+
+            // Soft conflict: active composer text triggers confirmation instead of blocking.
+            chat.input
+                .update(cx, |input, cx| input.set_text("Unsent draft".into(), cx));
+            assert!(chat.has_edit_confirmation_conflicts(cx));
+
+            // Provider turn id lookup resolves per-turn rather than only the last turn.
+            chat.settings.turns.insert(
+                1,
+                natsu_core::agent::TurnInfo {
+                    provider_turn_id: Some("turn-1".into()),
+                    ..Default::default()
+                },
+            );
+            chat.settings.turns.insert(
+                3,
+                natsu_core::agent::TurnInfo {
+                    provider_turn_id: Some("turn-2".into()),
+                    ..Default::default()
+                },
+            );
+            assert_eq!(
+                provider_turn_id_for_row(&transcript.rows, &chat.settings.turns, 0).as_deref(),
+                Some("turn-1")
+            );
+            assert_eq!(
+                provider_turn_id_for_row(&transcript.rows, &chat.settings.turns, 2).as_deref(),
+                Some("turn-2")
+            );
         });
     }
 }

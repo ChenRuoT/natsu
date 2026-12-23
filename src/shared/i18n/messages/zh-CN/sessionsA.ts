@@ -123,10 +123,16 @@ export const sessionsAZh: Record<keyof typeof sessionsA, string> = {
   "sessions.composer.nothingToAttachFromDrop":
     "拖放的内容中没有可附加的文件，文件可能已被移动、重命名或删除。",
   "sessions.composer.cancelEdit": "取消编辑",
+  "sessions.composer.cancel": "取消",
+  "sessions.composer.replaceAndEdit": "替换并编辑",
+  "sessions.composer.confirmReplaceDraft":
+    "要替换当前草稿、附件或排队消息以编辑此消息吗？",
   "sessions.composer.saveDraft": "保存草稿",
   "sessions.composer.send": "发送",
   "sessions.composer.stop": "停止",
-  "sessions.composer.stopEditingLastMessage": "停止编辑上一条消息",
+  "sessions.composer.stopEditingLastMessage": "停止编辑消息",
+  "sessions.checkpoint.restoreSkipped":
+    "无法恢复编辑回合前的工作区文件：{reason}",
   "sessions.accessPicker.changesNextTurnSuffix": " 更改将在下一回合生效。",
   "sessions.accessPicker.label": "访问权限",
   "sessions.accessPicker.busyNotice":

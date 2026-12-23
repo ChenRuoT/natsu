@@ -3377,6 +3377,32 @@ impl Conversation {
                     .flex()
                     .items_center()
                     .gap(px(8.))
+                    .when(self.editing_last_turn.confirming(), |d| {
+                        d.child(
+                            div()
+                                .id("confirm-edit-turn")
+                                .role(Role::Button)
+                                .aria_label(tr("Replace & edit"))
+                                .text_size(px(11.))
+                                .text_color(gpui::rgb(ACCENT))
+                                .child(tr("Replace & edit"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.confirm_edit_turn(window, cx);
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id("dismiss-edit-confirm")
+                                .role(Role::Button)
+                                .aria_label(tr("Cancel"))
+                                .text_size(px(11.))
+                                .text_color(content(0.6))
+                                .child(tr("Cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.dismiss_edit_confirm(cx);
+                                })),
+                        )
+                    })
                     .when(self.editing_last_turn.pending(), |d| {
                         d.child(
                             div()

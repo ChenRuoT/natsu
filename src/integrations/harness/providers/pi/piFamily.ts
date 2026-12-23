@@ -305,10 +305,17 @@ export async function rewindLastTurn(
 
   const forkMessages = await live.rpc.request({ type: "get_fork_messages" });
   const messages = forkMessagesFromRpcData(forkMessages.data);
-  const last = messages[messages.length - 1];
-  if (!last) throw new Error("No user message to edit");
+  const targetIndex =
+    input.userTurnIndex !== undefined
+      ? input.userTurnIndex
+      : messages.length - 1;
+  const target =
+    targetIndex >= 0 && targetIndex < messages.length
+      ? messages[targetIndex]
+      : undefined;
+  if (!target) throw new Error("No user message to edit");
 
-  const fork = await live.rpc.request({ type: "fork", entryId: last.entryId });
+  const fork = await live.rpc.request({ type: "fork", entryId: target.entryId });
   if (asRecord(fork.data)?.cancelled === true) {
     throw new Error("Edit cancelled");
   }

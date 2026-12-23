@@ -236,12 +236,18 @@ export async function rewindOpenCodeLastTurn(
     throw new Error("Stop the current turn before editing the last message");
   }
 
-  const messageID = await latestOpenCodeUserMessageId(live);
+  const messageID = await latestOpenCodeUserMessageId(
+    live,
+    input.userTurnIndex,
+  );
   await live.client.revertSession(live.openCodeSessionId, messageID);
   return { submitted: false };
 }
 
-async function latestOpenCodeUserMessageId(live: Live): Promise<string> {
+async function latestOpenCodeUserMessageId(
+  live: Live,
+  userTurnIndex?: number,
+): Promise<string> {
   const messages = await live.client.getMessages(live.openCodeSessionId);
   const candidates = messages.flatMap((message) => {
     const info = asRecord(message.info);
@@ -263,16 +269,20 @@ async function latestOpenCodeUserMessageId(live: Live): Promise<string> {
     (candidate): candidate is { id: string; created: number } =>
       candidate.created !== undefined,
   );
-  const latest =
+  const ordered =
     candidates.length > 0 && timestamped.length === candidates.length
-      ? timestamped.reduce((current, candidate) =>
-          candidate.created >= current.created ? candidate : current,
-        )
-      : candidates[candidates.length - 1];
-  if (!latest) {
-    throw new Error("OpenCode did not expose the last user message");
+      ? [...timestamped].sort((a, b) => a.created - b.created)
+      : candidates;
+  const targetIndex =
+    userTurnIndex !== undefined ? userTurnIndex : ordered.length - 1;
+  const target =
+    targetIndex >= 0 && targetIndex < ordered.length
+      ? ordered[targetIndex]
+      : undefined;
+  if (!target) {
+    throw new Error("OpenCode did not expose the target user message");
   }
-  return latest.id;
+  return target.id;
 }
 
 export async function steerOpenCodeTurn(input: SteerTurnInput): Promise<void> {

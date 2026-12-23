@@ -244,7 +244,11 @@ export async function rewindCodexLastTurn(
     throw new Error("Stop the current turn before editing the last message");
   }
 
-  const beforeTurnId = await lastUserTurnId(live, input.providerTurnId);
+  const beforeTurnId = await lastUserTurnId(
+    live,
+    input.providerTurnId,
+    input.userTurnIndex,
+  );
   await live.rpc.request("thread/revert", {
     threadId: live.threadId,
     beforeTurnId,
@@ -255,6 +259,7 @@ export async function rewindCodexLastTurn(
 async function lastUserTurnId(
   live: Live,
   providerTurnId?: string,
+  userTurnIndex?: number,
 ): Promise<string> {
   const exact = providerTurnId?.trim();
   if (exact) return exact;
@@ -269,15 +274,23 @@ async function lastUserTurnId(
     },
   );
   const turns = Array.isArray(page.data) ? page.data : [];
-  const userTurn = turns.find((candidate) => {
-    const turn = asRecord(candidate);
-    return (
-      Array.isArray(turn?.items) &&
-      turn.items.some(
-        (item) => stringField(asRecord(item), "type") === "userMessage",
-      )
-    );
-  });
+  const userTurns = turns
+    .filter((candidate) => {
+      const turn = asRecord(candidate);
+      return (
+        Array.isArray(turn?.items) &&
+        turn.items.some(
+          (item) => stringField(asRecord(item), "type") === "userMessage",
+        )
+      );
+    })
+    .reverse();
+  const targetIndex =
+    userTurnIndex !== undefined ? userTurnIndex : userTurns.length - 1;
+  const userTurn =
+    targetIndex >= 0 && targetIndex < userTurns.length
+      ? userTurns[targetIndex]
+      : undefined;
   const latest = asRecord(userTurn);
   const turnId = stringField(latest, "id");
   if (!turnId) throw new Error("Codex did not expose a user turn id to edit");

@@ -436,6 +436,7 @@ import { useSessionChangeTotals } from "../features/sessions/ui/SessionReview";
 import {
   createEditedResendAttempt,
   createEditedResendCoordinator,
+  lastUserTurnStartIndex,
 } from "../features/sessions/model/editLastTurn";
 import {
   beginSessionTurn,
@@ -448,6 +449,7 @@ import {
   keepSessionChanges,
   notifyReviewChanged,
   prepareSessionCheckpoint,
+  restoreSessionTurnCheckpoint,
   sessionCheckpointCleanupSafe,
   syncWorkerCheckpoint,
 } from "../features/sessions/model/checkpoint";
@@ -7342,7 +7344,11 @@ function Workspace({
         ? withPlanBuildTarget(draftCleared, options.buildTarget)
         : draftCleared;
       const editedResend = options?.resendEdited
-        ? createEditedResendAttempt(current, options.onResendRejected)
+        ? createEditedResendAttempt(
+            current,
+            options.onResendRejected,
+            options.editedBlockId,
+          )
         : undefined;
       if (options?.resendEdited && !editedResend) return false;
       const editedProviderTurnId = editedResend?.providerTurnId;
@@ -7975,7 +7981,7 @@ function Workspace({
                   })
                 : appendUser(prepared, visibleText, visible, cards);
             }
-            return queuedMonoMessage
+            const withUser = queuedMonoMessage
               ? acknowledgeMonoMessage(
                   { ...next, title: titled },
                   queuedMonoMessage,
@@ -7992,9 +7998,19 @@ function Workspace({
                   visible,
                   cards,
                 );
+            if (!activeCheckpointTurnId) return withUser;
+            const lastUserIdx = lastUserTurnStartIndex(withUser.blocks);
+            if (lastUserIdx < 0) return withUser;
+            const blocks = withUser.blocks.slice();
+            blocks[lastUserIdx] = {
+              ...blocks[lastUserIdx],
+              checkpointTurnId: activeCheckpointTurnId,
+            };
+            return { ...withUser, blocks };
           }),
         );
       };
+      let activeCheckpointTurnId: string | undefined;
       if (!options?.resendEdited) {
         flushSync(commitSubmittedTurn);
       }
@@ -8317,48 +8333,9 @@ function Workspace({
           });
         };
 
-        const checkpointTurnId =
-          !current.inboxAsk &&
-          !orchestrator.forSession(sessionId) &&
-          !swarm.forSession(sessionId)
-            ? await beginSessionTurn(
-                sessionId,
-                workCwd,
-                sessionEditPaths(current.blocks),
-              )
-            : undefined;
-        if (turnGen.current.get(sessionId) !== gen) {
-          if (checkpointTurnId) {
-            await finishSessionTurn(sessionId, workCwd, {
-              turnId: checkpointTurnId,
-            });
-          }
-          return;
-        }
+        let checkpointTurnId: string | undefined;
         let buildSucceeded = false;
         try {
-          const prepared = await prepareAttachments(attachments);
-          const prompt =
-            intent === "build" && approvedPlan
-              ? buildPlanPrompt(approvedPlan.text)
-              : await preparePrompt(harnessText, {
-                  harness: current.harness,
-                  sessionId,
-                  cwd: workCwd,
-                });
-          const turnPrompt = proposalDraft
-            ? options?.orchestrationRetry?.response
-              ? teamRepairPrompt(proposalDraft, {
-                  error: options.orchestrationRetry.error,
-                  response: options.orchestrationRetry.response,
-                })
-              : teamPlanningPrompt(proposalDraft, prompt)
-            : intent === "plan" && !rawCommand
-              ? planTurnPrompt(prompt)
-              : prompt;
-          const earlier = queuedHandoff
-            ? userMessagesAfterHandoff(current)
-            : [];
           if (editedResend && canRewindHarnessLastTurn(current.harness)) {
             try {
               await rewindHarnessLastTurn({
@@ -8379,6 +8356,7 @@ function Workspace({
                 ...(editedProviderTurnId
                   ? { providerTurnId: editedProviderTurnId }
                   : {}),
+                userTurnIndex: editedResend.userTurnIndex,
                 onEvent: (event) => {
                   if (turnGen.current.get(sessionId) !== gen) return;
                   enqueueHarnessEvent(sessionId, event);
@@ -8415,7 +8393,91 @@ function Workspace({
               recoverEditedResend();
               return;
             }
+            if (editedResend.checkpointTurnId) {
+              try {
+                await restoreSessionTurnCheckpoint(
+                  sessionId,
+                  workCwd,
+                  editedResend.checkpointTurnId,
+                );
+                notifyReviewChanged();
+                notifyDirsChanged();
+              } catch (error) {
+                const reason =
+                  error instanceof Error ? error.message : String(error);
+                setSessions((prev) =>
+                  prev.map((session) =>
+                    session.id === sessionId
+                      ? {
+                          ...session,
+                          blocks: [
+                            ...session.blocks,
+                            {
+                              id: crypto.randomUUID(),
+                              role: "system",
+                              text: tNow("sessions.checkpoint.restoreSkipped", {
+                                reason,
+                              }),
+                            },
+                          ],
+                        }
+                      : session,
+                  ),
+                );
+              }
+            }
           }
+          checkpointTurnId =
+            !current.inboxAsk &&
+            !orchestrator.forSession(sessionId) &&
+            !swarm.forSession(sessionId)
+              ? await beginSessionTurn(
+                  sessionId,
+                  workCwd,
+                  sessionEditPaths(current.blocks),
+                )
+              : undefined;
+          activeCheckpointTurnId = checkpointTurnId;
+          if (checkpointTurnId && !editedResend) {
+            const turnId = checkpointTurnId;
+            setSessions((prev) =>
+              prev.map((session) => {
+                if (session.id !== sessionId) return session;
+                const idx = lastUserTurnStartIndex(session.blocks);
+                if (idx < 0 || session.blocks[idx].checkpointTurnId) {
+                  return session;
+                }
+                const blocks = session.blocks.slice();
+                blocks[idx] = { ...blocks[idx], checkpointTurnId: turnId };
+                return { ...session, blocks };
+              }),
+            );
+          }
+          if (turnGen.current.get(sessionId) !== gen) {
+            return;
+          }
+          const prepared = await prepareAttachments(attachments);
+          const prompt =
+            intent === "build" && approvedPlan
+              ? buildPlanPrompt(approvedPlan.text)
+              : await preparePrompt(harnessText, {
+                  harness: current.harness,
+                  sessionId,
+                  cwd: workCwd,
+                });
+          const turnPrompt = proposalDraft
+            ? options?.orchestrationRetry?.response
+              ? teamRepairPrompt(proposalDraft, {
+                  error: options.orchestrationRetry.error,
+                  response: options.orchestrationRetry.response,
+                })
+              : teamPlanningPrompt(proposalDraft, prompt)
+            : intent === "plan" && !rawCommand
+              ? planTurnPrompt(prompt)
+              : prompt;
+          const earlier = queuedHandoff
+            ? userMessagesAfterHandoff(current)
+            : [];
           const sendTurn = (text: string, turnAttachments = prepared) =>
             sendHarnessTurn({
               harness: current.harness,

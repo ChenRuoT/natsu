@@ -106,7 +106,7 @@ import { isOpus55Model } from "../model/opusWelcome";
 import { AstraWelcome } from "./AstraWelcome";
 import { OpusWelcome } from "./OpusWelcome";
 import { projectKey } from "../../../shared/lib/paths";
-import { canEditLastTurn, lastTurnRecall } from "../model/editLastTurn";
+import { canRequestEditTurn, lastTurnRecall } from "../model/editLastTurn";
 import {
   loadProjectChatBackgroundSettings,
   projectChatBackgroundImageRevision,
@@ -395,12 +395,23 @@ const LocalSessionPane = memo(function LocalSessionPane({
     () => monoMessageDeliveries(session),
     [session.queuedMessages, session.queueStatus],
   );
-  const recallLastTurnRef = useRef<(() => void) | null>(null);
+  const recallLastTurnRef = useRef<((blockId?: string) => void) | null>(null);
   const remote = remoteSession;
   // A Mono's chat is a running conversation; what was said stays said.
-  const editLastTurnSupported =
-    !remote && !monoForSession(session.id) && canEditLastTurn(session);
-  const turnRecall = editLastTurnSupported ? lastTurnRecall(session) : null;
+  const canEditSessionTurn = useCallback(
+    (blockId?: string) =>
+      !remote &&
+      !monoForSession(session.id) &&
+      canRequestEditTurn(session, blockId),
+    [remote, session],
+  );
+  const editLastTurnSupported = canEditSessionTurn();
+  const resolveTurnRecall = useCallback(
+    (blockId?: string) =>
+      canEditSessionTurn(blockId) ? lastTurnRecall(session, blockId) : null,
+    [canEditSessionTurn, session],
+  );
+  const turnRecall = resolveTurnRecall();
   const draftBlock = sessionDraftBlock(session);
   useSyncExternalStore(
     subscribeProjectChatBackground,
@@ -474,8 +485,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const jumpVisibility = useTranscriptJumpVisibility();
   const t = useT();
   const [editingLastTurn, setEditingLastTurn] = useState(false);
+  const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
   useEffect(() => {
     setEditingLastTurn(false);
+    setEditingBlockId(null);
   }, [session.id, editLastTurnSupported]);
   const modelWelcomeSequence = useRef(0);
   const [modelWelcome, setModelWelcome] = useState<{
@@ -803,10 +816,12 @@ const LocalSessionPane = memo(function LocalSessionPane({
       busy={!!session.busy}
       editLastTurnSupported={editLastTurnSupported}
       lastTurnRecall={turnRecall}
+      resolveTurnRecall={resolveTurnRecall}
       onRecallLastTurnReady={(recall) => {
         recallLastTurnRef.current = recall;
       }}
       onEditingLastTurnChange={setEditingLastTurn}
+      onEditingTurnChange={setEditingBlockId}
     />
   );
 
@@ -1086,11 +1101,13 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     onNavigateReady={onNavigateReady}
                     onScrollerChange={setTranscriptScroller}
                     editingLastTurn={editingLastTurn}
+                    editingBlockId={editingBlockId}
+                    canEditBlock={(block) => canEditSessionTurn(block.id)}
                     onEditLastTurn={
                       editLastTurnSupported && !monoTranscript.viewingOlderPage
-                        ? () => {
+                        ? (blockId) => {
                             onFocus(session.id);
-                            recallLastTurnRef.current?.();
+                            recallLastTurnRef.current?.(blockId);
                           }
                         : undefined
                     }

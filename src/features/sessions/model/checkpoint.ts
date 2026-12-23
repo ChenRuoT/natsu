@@ -252,6 +252,23 @@ export function undoSessionChanges(
   );
 }
 
+/** Restore workspace files to the pre-turn checkpoint for a specific turn ID. */
+export function restoreSessionTurnCheckpoint(
+  sessionId: string,
+  cwd: string,
+  turnId: string,
+): Promise<CheckpointStatus> {
+  return enqueueCheckpoint(sessionId, () =>
+    invoke<CheckpointStatus>("session_checkpoint_restore_turn", {
+      sessionId,
+      cwd,
+      turnId,
+    }),
+  ).finally(() => {
+    notifyReviewChanged(sessionId);
+  });
+}
+
 export function keepSessionChanges(
   sessionId: string,
   cwd: string,

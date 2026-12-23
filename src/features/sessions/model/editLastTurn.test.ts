@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   canEditLastTurn,
+  canRequestEditTurn,
   createEditedResendAttempt,
   createEditedResendCoordinator,
   lastEditableTurnStartIndex,
@@ -200,5 +201,85 @@ describe("editLastTurn", () => {
       }),
     ).toBe(false);
     expect(canEditLastTurn({ ...chat([]), harness: "claude" })).toBe(false);
+  });
+
+  it("targets an earlier settled user turn by block id and truncates subsequent turns", () => {
+    const session = chat([
+      { id: "u1", role: "user", text: "first", checkpointTurnId: "cp-1" },
+      { id: "a1", role: "assistant", text: "reply 1" },
+      { id: "u2", role: "user", text: "second", checkpointTurnId: "cp-2" },
+      { id: "a2", role: "assistant", text: "reply 2" },
+      { id: "u3", role: "user", text: "third", checkpointTurnId: "cp-3" },
+      { id: "a3", role: "assistant", text: "reply 3" },
+    ]);
+
+    expect(canEditLastTurn(session, "u2")).toBe(true);
+    expect(lastTurnRecall(session, "u2")).toEqual({
+      text: "second",
+      attachments: [],
+    });
+    expect(lastEditableTurnStartIndex(session, "u2")).toBe(2);
+    expect(
+      truncateBeforeLastEditableTurn(session, "u2").map((b) => b.id),
+    ).toEqual(["u1", "a1"]);
+
+    const prep = prepareEditedResend(session, "u2");
+    expect(prep).toEqual({
+      blocks: [
+        { id: "u1", role: "user", text: "first", checkpointTurnId: "cp-1" },
+        { id: "a1", role: "assistant", text: "reply 1" },
+      ],
+      targetBlockId: "u2",
+      userTurnIndex: 1,
+      checkpointTurnId: "cp-2",
+    });
+
+    const attempt = createEditedResendAttempt(session, undefined, "u2")!;
+    attempt.markProviderRewound();
+    expect(attempt.recoverAfterFailure(session).blocks.map((b) => b.id)).toEqual(
+      ["u1", "a1"],
+    );
+  });
+
+  it("allows requesting edit when queued messages exist so UI can prompt for confirmation", () => {
+    const session = {
+      ...chat([
+        { id: "u1", role: "user", text: "first" },
+        { id: "a1", role: "assistant", text: "reply 1" },
+      ]),
+      queuedMessages: [{ id: "q1", text: "queued", attachments: [] }],
+    };
+
+    expect(canRequestEditTurn(session, "u1")).toBe(true);
+    expect(canEditLastTurn(session, "u1")).toBe(false);
+  });
+
+  it("refuses editing contextual earlier turns or sessions with handoff blocks", () => {
+    const withContextual = chat([
+      {
+        id: "u1",
+        role: "user",
+        text: "repair turn",
+        ciContext: "Check failed: expected 200, got 500",
+      },
+      { id: "a1", role: "assistant", text: "ok" },
+      { id: "u2", role: "user", text: "follow up" },
+      { id: "a2", role: "assistant", text: "done" },
+    ]);
+    expect(canEditLastTurn(withContextual, "u1")).toBe(false);
+    expect(canEditLastTurn(withContextual, "u2")).toBe(true);
+
+    const withHandoff = chat([
+      { id: "u1", role: "user", text: "first" },
+      {
+        id: "h1",
+        role: "handoff",
+        text: "summary",
+        handoff: { from: "claude", to: "pi", status: "ready" },
+      },
+      { id: "u2", role: "user", text: "second" },
+    ]);
+    expect(canEditLastTurn(withHandoff, "u1")).toBe(false);
+    expect(canEditLastTurn(withHandoff, "u2")).toBe(false);
   });
 });

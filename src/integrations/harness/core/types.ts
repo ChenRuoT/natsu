@@ -205,6 +205,8 @@ export type SteerTurnInput = {
 export type RewindLastTurnInput = CompactContextInput & {
   /** Provider turn boundary for the visible user message, when known. */
   providerTurnId?: string;
+  /** 0-based index of the user turn to rewind before (defaults to the latest turn). */
+  userTurnIndex?: number;
   /** When set, Cursor may resend via session/edit_prompt in one RPC. */
   text?: string;
   attachments?: Attachment[];

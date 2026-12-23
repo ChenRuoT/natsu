@@ -62,7 +62,7 @@ pub fn forget_session(kind: Kind, provider_id: &str, account_id: &str, cwd: &Pat
 mod questions;
 mod rewind;
 mod tasks;
-pub use rewind::{rewind_last_turn, supports_rewind, RewindError};
+pub use rewind::{rewind_last_turn, rewind_turn, supports_rewind, RewindError, RewindTarget};
 #[cfg(all(test, unix))]
 mod text_tests;
 pub use kind::Kind;

@@ -601,6 +601,7 @@ pub fn run() {
             checkpoint::session_checkpoint_forget,
             checkpoint::session_checkpoint_file_diff,
             checkpoint::session_checkpoint_undo,
+            checkpoint::session_checkpoint_restore_turn,
             checkpoint::session_checkpoint_keep,
             set_traffic_lights_visible,
             set_window_background_blur,
