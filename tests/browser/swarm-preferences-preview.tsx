@@ -326,7 +326,7 @@ function PrototypePreview() {
           <h1 className="text-[16px] font-semibold">
             Swarm 角色偏好模型 · 交互原型预览
           </h1>
-          <p className="mt-0.5 text-[12px] text-content/50">
+          <p className="mt-0.5 text-[12px] text-content-secondary">
             上方为 Settings → Providers 中的真实配置卡片，下方为规划态 SwarmCard 快照与注入提示词预览。
           </p>
         </div>

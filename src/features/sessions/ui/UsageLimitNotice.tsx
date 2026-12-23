@@ -38,8 +38,8 @@ export function UsageLimitNotice({
     <div
       className={
         variant === "mono"
-          ? "mx-1.5 mb-2 rounded-lg border border-amber-400/20 bg-amber-400/6 px-3 py-2.5 text-[12px] text-content/60"
-          : "px-2 text-content/55"
+          ? "mx-1.5 mb-2 rounded-lg border border-amber-400/20 bg-amber-400/6 px-3 py-2.5 text-[12px] text-content-secondary"
+          : "px-2 text-content-secondary"
       }
       data-usage-limit
       role="status"
@@ -97,7 +97,7 @@ export function UsageLimitNotice({
             {t("sessions.usageLimitNotice.savedHint")}
           </p>
           {limit.resetsAt != null ? (
-            <p className="mt-1 text-content/45">
+            <p className="mt-1 text-content-muted">
               {waiting
                 ? t("sessions.usageLimitNotice.resets", {
                     time: formatUsageLimitReset(limit.resetsAt, now),

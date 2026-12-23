@@ -74,7 +74,7 @@ export function SessionCardPreview({
       className="overflow-y-auto overscroll-contain px-3 py-2.5"
     >
       <div className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-content/55">
+        <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-content-secondary">
           <HarnessIcon
             harness={session.harness}
             className="size-3.5 shrink-0"
@@ -105,11 +105,11 @@ export function SessionCardPreview({
         >
           {session.worktreeRemoved ? (
             <>
-              <span className="text-content/50">
+              <span className="text-content-secondary">
                 {t("sessions.sessionCardPreview.removed")}
               </span>
               {session.worktreeCwd ? (
-                <span className="mt-0.5 block text-content/40">
+                <span className="mt-0.5 block text-content-muted">
                   {prettyCwd(session.worktreeCwd)}
                 </span>
               ) : null}
@@ -153,7 +153,7 @@ export function SessionCardPreview({
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <dt className="text-[11px] leading-4 text-content/45">{label}</dt>
+      <dt className="text-[11px] leading-4 text-content-muted">{label}</dt>
       <dd className="min-w-0 text-[11px] leading-4 text-content/80 [overflow-wrap:anywhere]">
         {children}
       </dd>

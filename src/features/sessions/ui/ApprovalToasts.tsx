@@ -122,7 +122,7 @@ function ApprovalToastCard({
         <span className="line-clamp-3 text-[12px] leading-relaxed text-content/70">
           {label}
         </span>
-        <span className="text-[11px] text-content/40">{harness}</span>
+        <span className="text-[11px] text-content-muted">{harness}</span>
       </button>
       {notice.kind === "question" ? null : (
         <div className="flex gap-2 border-t border-stroke px-3.5 py-2.5">

@@ -36,12 +36,12 @@ const STATUS: Record<SwarmRun["status"], string> = {
 };
 
 const secondary =
-  "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] text-content/50 hover:bg-content/8 hover:text-content disabled:opacity-35";
+  "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] text-content-secondary hover:bg-content/8 hover:text-content disabled:opacity-35";
 const primary =
   "flex h-7 items-center gap-1.5 rounded-md bg-content px-2.5 text-[11px] font-medium text-background-base hover:bg-content/80 disabled:opacity-40";
 const field =
-  "w-full rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content outline-none placeholder:text-content/35 focus:border-content/30";
-const fieldLabel = "mb-1 block text-[11px] leading-tight text-content/45";
+  "w-full rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content outline-none placeholder:text-content-muted focus:border-content/30";
+const fieldLabel = "mb-1 block text-[11px] leading-tight text-content-muted";
 
 function Radios({
   label,
@@ -66,7 +66,7 @@ function Radios({
           className={`grid h-5 min-w-5 place-items-center rounded-[5px] px-1 text-[11px] leading-none tabular-nums ${
             value === number
               ? "bg-selection-hover font-medium text-content"
-              : "text-content/45 hover:bg-content/8 hover:text-content"
+              : "text-content-muted hover:bg-content/8 hover:text-content"
           }`}
         >
           {number}
@@ -103,15 +103,15 @@ function PlanMember({
           aria-label={`Details for ${member.name}`}
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-content/65 hover:text-content"
+          className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-content-secondary hover:text-content"
         >
           {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
           <span className="shrink-0 text-[12px] font-medium text-content/80">{member.name}</span>
-          <span className="truncate text-[12px] text-content/50" title={member.role}>
+          <span className="truncate text-[12px] text-content-secondary" title={member.role}>
             {member.role}
           </span>
           {!member.wake && (
-            <span className="shrink-0 text-[11px] text-content/35" title="Starts when a post reaches it">
+            <span className="shrink-0 text-[11px] text-content-muted" title="Starts when a post reaches it">
               · waits
             </span>
           )}
@@ -127,7 +127,7 @@ function PlanMember({
             />
           ) : (
             <span
-              className="flex min-w-0 items-center gap-1.5 text-[11px] text-content/50"
+              className="flex min-w-0 items-center gap-1.5 text-[11px] text-content-secondary"
               title={HARNESS_TITLE[member.harness]}
             >
               <HarnessIcon harness={member.harness} className="size-3 shrink-0" />
@@ -140,7 +140,7 @@ function PlanMember({
         </div>
       </div>
       {open && (
-        <div className="space-y-2.5 px-3 pb-3 pl-8 text-[11px] leading-4 text-content/45">
+        <div className="space-y-2.5 px-3 pb-3 pl-8 text-[11px] leading-4 text-content-muted">
           {editable ? (
             <>
               <label className="block">
@@ -163,7 +163,7 @@ function PlanMember({
               </label>
             </>
           ) : (
-            <p className="whitespace-pre-wrap text-[12px] leading-5 text-content/60">{member.brief}</p>
+            <p className="whitespace-pre-wrap text-[12px] leading-5 text-content-secondary">{member.brief}</p>
           )}
           <p>{member.files.length ? `Writes · ${member.files.join(", ")}` : "Read-only"}</p>
           {!!member.watches.length && <p>Watches · {member.watches.join(", ")}</p>}
@@ -227,17 +227,17 @@ function PreferenceSummary({
     <div
       data-swarm-preferences
       title={t("swarm.card.preferencesHint")}
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-stroke px-3 py-1.5 text-[11px] leading-4 text-content/50"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-stroke px-3 py-1.5 text-[11px] leading-4 text-content-secondary"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-        <span className="shrink-0 text-content/40">
+        <span className="shrink-0 text-content-muted">
           {t("swarm.card.preferences")}
         </span>
         {entries.map((entry, index) => (
           <span
             key={entry.kind}
             className={`inline-flex items-center gap-1 ${
-              entry.unavailable ? "text-amber-500/90" : "text-content/65"
+              entry.unavailable ? "text-amber-800 dark:text-amber-400" : "text-content-secondary"
             }`}
           >
             {index > 0 ? (
@@ -258,7 +258,7 @@ function PreferenceSummary({
         <button
           type="button"
           onClick={onOpenSettings}
-          className="shrink-0 text-content/50 underline-offset-2 hover:text-content hover:underline"
+          className="shrink-0 text-content-secondary underline-offset-2 hover:text-content hover:underline"
         >
           {t("swarm.card.preferencesOpen")}
         </button>
@@ -310,7 +310,7 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
       data-swarm-card
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2.5 px-3 py-2.5">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-content/8 text-content/55">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-content/8 text-content-secondary">
           {planning || starting ? (
             <CircleDashed className="size-4 animate-spin" />
           ) : (
@@ -321,7 +321,7 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
           <div className="truncate text-[13px] font-medium leading-tight text-content/90">
             {planning ? "Planning the swarm…" : (run?.title ?? proposal.title)}
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] leading-tight text-content/45">
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] leading-tight text-content-muted">
             <HarnessIcon harness={proposal.author.harness} className="size-3 shrink-0" />
             <span className="truncate" title={HARNESS_TITLE[proposal.author.harness]}>
               Swarm · Lead · {proposal.author.name}
@@ -424,24 +424,24 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
         </div>
       </div>
       {planning && (
-        <p className="px-3 pb-2.5 text-[12px] leading-5 text-content/50">
+        <p className="px-3 pb-2.5 text-[12px] leading-5 text-content-secondary">
           {proposal.choices.length
             ? "Your lead is choosing members, what each owns and who watches whom. The plan appears here when it is ready."
             : "Checking available harnesses and models…"}
         </p>
       )}
       {!run && !planning && proposal.summary && (
-        <p className="px-3 pb-2.5 text-[12px] leading-5 text-content/55">{proposal.summary}</p>
+        <p className="px-3 pb-2.5 text-[12px] leading-5 text-content-secondary">{proposal.summary}</p>
       )}
       {!run && proposal.isolation === "shared" && (
-        <p className="px-3 pb-2.5 text-[11px] leading-4 text-content/45">
+        <p className="px-3 pb-2.5 text-[11px] leading-4 text-content-muted">
           This folder is not a Git repository with a commit, so writers edit it directly, each in
           its own files. Their changes land as they make them; there is no separate checkout to
           review or merge.
         </p>
       )}
       {proposal.autoStarted && (
-        <p data-swarm-auto-started className="px-3 pb-2.5 text-[11px] leading-4 text-content/45">
+        <p data-swarm-auto-started className="px-3 pb-2.5 text-[11px] leading-4 text-content-muted">
           Started without confirmation: this thread is in {RUNTIME_MODE_LABEL[proposal.autoStarted]}, so its
           members act without asking. Stop ends every member&apos;s turn.
         </p>
@@ -478,7 +478,7 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
             type="button"
             aria-expanded={showBoard}
             onClick={() => setShowBoard(!showBoard)}
-            className="flex h-8 w-full items-center gap-1.5 border-t border-stroke px-3 text-left text-[11px] text-content/45 hover:bg-content/5 hover:text-content/70"
+            className="flex h-8 w-full items-center gap-1.5 border-t border-stroke px-3 text-left text-[11px] text-content-muted hover:bg-content/5 hover:text-content/70"
           >
             {showBoard ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
             {showBoard ? "Hide board" : `Show board · ${run.posts.length} posts`}
@@ -500,7 +500,7 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
         </p>
       )}
       {!run && !planning && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-stroke px-3 py-2 text-[11px] text-content/45">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-stroke px-3 py-2 text-[11px] text-content-muted">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {editable ? (
               <>

@@ -36,10 +36,10 @@ export function DeleteSessionDialog({
           />
           <span>
             {t("sessions.deleteSessionDialog.alsoDeleteWorktree")}
-            <span className="mt-1 block break-all text-[11px] text-content/45">
+            <span className="mt-1 block break-all text-[11px] text-content-muted">
               {prettyCwd(unusedWorktree)}
             </span>
-            <span className="mt-1 block text-[11px] text-content/45">
+            <span className="mt-1 block text-[11px] text-content-muted">
               {t("sessions.deleteSessionDialog.worktreeKeptHint")}
             </span>
           </span>

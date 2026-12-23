@@ -172,7 +172,7 @@ export function CheckRepairForm({
           </p>
           <p
             title={checks.map((check) => check.name).join(", ")}
-            className="mt-0.5 truncate text-[11px] leading-4 text-content/45"
+            className="mt-0.5 truncate text-[11px] leading-4 text-content-muted"
           >
             {t("inbox.checkRepairForm.subtitle", {
               summary:
@@ -189,12 +189,12 @@ export function CheckRepairForm({
           type="button"
           aria-label={t("inbox.checkRepairForm.closeLabel")}
           onClick={() => dismiss()}
-          className="grid size-6 shrink-0 place-items-center rounded-md text-content/40 hover:bg-content/10 hover:text-content"
+          className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
         >
           <X className="size-3.5" strokeWidth={1.75} />
         </button>
       </div>
-      <label className="mx-1.5 flex h-9 shrink-0 items-center gap-2 rounded-md bg-content/5 px-2.5 text-content/40 focus-within:text-content/65">
+      <label className="mx-1.5 flex h-9 shrink-0 items-center gap-2 rounded-md bg-content/5 px-2.5 text-content-muted focus-within:text-content/65">
         <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
         <input
           ref={searchRef}
@@ -223,7 +223,7 @@ export function CheckRepairForm({
               setSessionId(choices[active]?.id ?? "");
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+          className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
         />
       </label>
       <div
@@ -252,7 +252,7 @@ export function CheckRepairForm({
               className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12px] disabled:opacity-50 ${index === active ? "bg-selection text-content" : "text-content/70 hover:bg-content/5 hover:text-content"}`}
             >
               <Icon
-                className="size-3.5 shrink-0 text-content/50"
+                className="size-3.5 shrink-0 text-content-secondary"
                 strokeWidth={1.75}
               />
               <span
@@ -271,7 +271,7 @@ export function CheckRepairForm({
           );
         })}
         {choices.length === 1 && query.trim() ? (
-          <p className="px-2.5 py-3 text-[12px] text-content/45">
+          <p className="px-2.5 py-3 text-[12px] text-content-muted">
             {t("inbox.checkRepairForm.noMatching")}
           </p>
         ) : null}
@@ -285,7 +285,7 @@ export function CheckRepairForm({
         </p>
       ) : null}
       {blocked && !busy ? (
-        <p role="status" className="px-3.5 pb-3 text-[12px] leading-4 text-content/55">
+        <p role="status" className="px-3.5 pb-3 text-[12px] leading-4 text-content-secondary">
           {t("inbox.checkRepairForm.blockedNotice")}
         </p>
       ) : null}
@@ -294,7 +294,7 @@ export function CheckRepairForm({
           <p className="truncate text-content/65" title={selectedTitle}>
             {selectedTitle}
           </p>
-          <p className="text-content/35">{t("inbox.checkRepairForm.ciDetails")}</p>
+          <p className="text-content-muted">{t("inbox.checkRepairForm.ciDetails")}</p>
         </div>
         <button
           type="button"

@@ -108,7 +108,7 @@ export function MonoIntroCard({ look, onCreate, onHide }: Props) {
         </div>
       </div>
 
-      <p className="px-2.5 pt-1.5 text-[11px] leading-snug text-content/55">
+      <p className="px-2.5 pt-1.5 text-[11px] leading-snug text-content-secondary">
         {t("mono.intro.description")}
       </p>
 

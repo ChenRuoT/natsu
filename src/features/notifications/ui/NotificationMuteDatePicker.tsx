@@ -62,7 +62,7 @@ export function NotificationMuteDatePicker({
         }
       }}
     >
-      <p className="mb-3 px-1 text-[11px] text-content/45">
+      <p className="mb-3 px-1 text-[11px] text-content-muted">
         {t("notifications.muteDatePicker.untilLabel")}
       </p>
       <DateTimePicker
@@ -83,7 +83,7 @@ export function NotificationMuteDatePicker({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded px-2 py-1.5 text-xs text-content/50 hover:bg-content/5 hover:text-content focus-visible:outline-2 focus-visible:outline-accent"
+          className="rounded px-2 py-1.5 text-xs text-content-secondary hover:bg-content/5 hover:text-content focus-visible:outline-2 focus-visible:outline-accent"
         >
           {t("notifications.muteDatePicker.cancel")}
         </button>

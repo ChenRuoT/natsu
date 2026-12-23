@@ -22,7 +22,7 @@ import {
 const TONE = {
   danger: "text-red-400",
   warn: "text-amber-400",
-  muted: "text-content/35",
+  muted: "text-content-muted",
 };
 
 function Consequence({
@@ -98,8 +98,8 @@ export function DeleteWorktreeDialog({
           {t("scm.deleteWorktreeDialog.permanentNote")}
         </p>
         <div className="rounded-lg border border-content/10 bg-content/5 p-3">
-          <p className="flex items-start gap-2.5 text-[12px] text-content/55">
-            <Folder className="mt-px size-3.5 shrink-0 text-content/35" />
+          <p className="flex items-start gap-2.5 text-[12px] text-content-secondary">
+            <Folder className="mt-px size-3.5 shrink-0 text-content-muted" />
             <span className="min-w-0 flex-1 break-all font-mono">
               {prettyCwd(tree.path)}
             </span>

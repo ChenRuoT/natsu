@@ -801,14 +801,14 @@ export function ModelPicker({
         </span>
         {!triggerLabel && triggerEffortLabel ? (
           <span
-            className={`shrink-0 text-content/50 ${variant === "pill" ? "text-[11px]" : ""} ${labelClassName}`}
+            className={`shrink-0 text-content-secondary ${variant === "pill" ? "text-[11px]" : ""} ${labelClassName}`}
           >
             {triggerEffortLabel}
           </span>
         ) : null}
         {variant === "text" ? null : (
           <ChevronDown
-            className={`size-3 shrink-0 text-content/50 ${open ? "rotate-180" : ""}`}
+            className={`size-3 shrink-0 text-content-secondary ${open ? "rotate-180" : ""}`}
             strokeWidth={1.75}
           />
         )}
@@ -878,7 +878,7 @@ export function ModelPicker({
                     }`}
                   >
                     <span className="min-w-0 flex-1">{t("sessions.modelPicker.model")}</span>
-                    <span className="flex min-w-0 max-w-36 items-center gap-1 text-content/55">
+                    <span className="flex min-w-0 max-w-36 items-center gap-1 text-content-secondary">
                       <HarnessIcon
                         harness={current.harness}
                         className="size-3.5 shrink-0"
@@ -886,7 +886,7 @@ export function ModelPicker({
                       <span className="min-w-0 truncate">{current.name}</span>
                     </span>
                     <ChevronRight
-                      className="size-3.5 shrink-0 text-content/45"
+                      className="size-3.5 shrink-0 text-content-muted"
                       strokeWidth={1.75}
                     />
                   </button>
@@ -947,11 +947,11 @@ export function ModelPicker({
                     </span>
                   ) : (
                     <>
-                      <span className="min-w-0 max-w-28 truncate text-content/55">
+                      <span className="min-w-0 max-w-28 truncate text-content-secondary">
                         {settingValueLabel(setting, values, t)}
                       </span>
                       <ChevronRight
-                        className="size-3.5 shrink-0 text-content/45"
+                        className="size-3.5 shrink-0 text-content-muted"
                         strokeWidth={1.75}
                       />
                     </>
@@ -1002,7 +1002,7 @@ export function ModelPicker({
                     </span>
                     {selected ? (
                       <Check
-                        className="size-3.5 shrink-0 text-content/50"
+                        className="size-3.5 shrink-0 text-content-secondary"
                         strokeWidth={2}
                       />
                     ) : null}
@@ -1083,14 +1083,14 @@ export function ModelPicker({
                   <span className="block truncate text-[13px] leading-4">
                     {item.name}
                   </span>
-                  <span className="block truncate text-[11px] leading-4 text-content/45">
+                  <span className="block truncate text-[11px] leading-4 text-content-muted">
                     {HARNESS_TITLE[item.harness]}
                     {item.provider ? ` · ${item.provider.name}` : ""}
                   </span>
                 </span>
                 {selected ? (
                   <Check
-                    className="size-3.5 shrink-0 text-content/55"
+                    className="size-3.5 shrink-0 text-content-secondary"
                     strokeWidth={2}
                   />
                 ) : null}
@@ -1176,7 +1176,7 @@ function textControlClass(open: boolean, extra = ""): string {
   return `flex h-6.5 min-w-0 items-center rounded-md px-1.5 text-[12px] transition-colors ${extra} ${
     open
       ? "bg-content/8 text-content"
-      : "text-content/55 hover:bg-content/8 hover:text-content"
+      : "text-content-secondary hover:bg-content/8 hover:text-content"
   }`;
 }
 
@@ -1307,7 +1307,7 @@ function TogglePill({
     >
       <span
         className={`min-w-0 truncate ${variant === "pill" ? "text-[11px]" : ""} ${
-          on ? "" : variant === "text" ? "opacity-50" : "text-content/50"
+          on ? "" : variant === "text" ? "opacity-50" : "text-content-secondary"
         }`}
       >
         {settingText(setting.label, t)}
@@ -1405,7 +1405,7 @@ function SelectPill({
         </span>
         {variant === "text" ? null : (
           <ChevronDown
-            className={`size-3 shrink-0 text-content/50 ${open ? "rotate-180" : ""}`}
+            className={`size-3 shrink-0 text-content-secondary ${open ? "rotate-180" : ""}`}
             strokeWidth={1.75}
           />
         )}
@@ -1450,7 +1450,7 @@ function SelectPill({
                 aria-label={grouped ? settingLabel(menuSetting, t) : undefined}
               >
                 {grouped ? (
-                  <div className="px-2.5 pb-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-content/40">
+                  <div className="px-2.5 pb-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-content-muted">
                     {settingLabel(menuSetting, t)}
                   </div>
                 ) : null}
@@ -1485,7 +1485,7 @@ function SelectPill({
                       </span>
                       {selected ? (
                         <Check
-                          className="size-3.5 shrink-0 text-content/50"
+                          className="size-3.5 shrink-0 text-content-secondary"
                           strokeWidth={2}
                         />
                       ) : null}
@@ -1663,7 +1663,7 @@ function ModelFlyout({
       </nav>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <label className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2.5 text-content/50">
+        <label className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2.5 text-content-secondary">
           <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
           <input
             ref={searchRef}
@@ -1671,7 +1671,7 @@ function ModelFlyout({
             value={query}
             placeholder={t("sessions.modelPicker.searchPlaceholder")}
             aria-label={t("sessions.modelPicker.searchPlaceholder")}
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/40"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content-muted"
             onChange={(event) => onQuery(event.target.value)}
             onKeyDown={onSearchKey}
           />
@@ -1684,7 +1684,7 @@ function ModelFlyout({
           className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1"
         >
           {models.length === 0 ? (
-            <div className="px-2 py-3 text-[12px] text-content/50">
+            <div className="px-2 py-3 text-[12px] text-content-secondary">
               {tab === "favorites" && !query.trim()
                 ? t("sessions.modelPicker.noFavorites")
                 : tab !== "favorites" && !source.available(tab)
@@ -1701,7 +1701,7 @@ function ModelFlyout({
                 aria-label={group.name}
               >
                 {group.name ? (
-                  <div className="px-2.5 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wide text-content/40">
+                  <div className="px-2.5 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wide text-content-muted">
                     {group.name}
                   </div>
                 ) : null}
@@ -1750,7 +1750,7 @@ function ModelFlyout({
                         </span>
                       </button>
                       {tab === "favorites" ? (
-                        <span className="max-w-24 shrink-0 truncate text-[10px] text-content/40">
+                        <span className="max-w-24 shrink-0 truncate text-[10px] text-content-muted">
                           {provenance}
                         </span>
                       ) : null}
@@ -1773,8 +1773,8 @@ function ModelFlyout({
                         }}
                         className={`grid size-6 shrink-0 place-items-center rounded-md transition-opacity ${
                           favorited
-                            ? "text-content/60"
-                            : "text-content/35 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                            ? "text-content-secondary"
+                            : "text-content-muted opacity-0 group-hover:opacity-100 focus:opacity-100"
                         }`}
                       >
                         <Star
@@ -1789,7 +1789,7 @@ function ModelFlyout({
                           className="grid size-6 shrink-0 place-items-center"
                         >
                           <Check
-                            className="size-3.5 text-content/55"
+                            className="size-3.5 text-content-secondary"
                             strokeWidth={2}
                           />
                         </span>
@@ -1830,7 +1830,7 @@ function ProviderTabButton({
       className={`grid size-8 shrink-0 place-items-center rounded-md ${
         selected
           ? "bg-selection-strong text-content"
-          : "text-content/45 hover:bg-content/8 hover:text-content"
+          : "text-content-muted hover:bg-content/8 hover:text-content"
       }`}
     >
       <span className="shrink-0">{children}</span>

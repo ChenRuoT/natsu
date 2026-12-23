@@ -374,7 +374,7 @@ export function BranchPicker({
           data-branch-picker
           className="flex flex-col overflow-hidden"
         >
-          <label className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2.5 text-content/50">
+          <label className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2.5 text-content-secondary">
             <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
             <input
               ref={search}
@@ -387,7 +387,7 @@ export function BranchPicker({
               autoCorrect="off"
               autoCapitalize="off"
               disabled={busy}
-              className="min-w-0 flex-1 bg-transparent font-sans text-[13px] text-content outline-none placeholder:text-content/40 disabled:opacity-60"
+              className="min-w-0 flex-1 bg-transparent font-sans text-[13px] text-content outline-none placeholder:text-content-muted disabled:opacity-60"
               onChange={(e) => {
                 setQuery(e.target.value);
                 setActive(0);
@@ -464,7 +464,7 @@ function BranchList({
 
   if (rows.length === 0) {
     return (
-      <div className="min-h-0 flex-1 px-3 py-4 text-[12px] text-content/50">
+      <div className="min-h-0 flex-1 px-3 py-4 text-[12px] text-content-secondary">
         {emptyLabel}
       </div>
     );
@@ -501,7 +501,7 @@ function BranchList({
               <Check className="size-3.5 shrink-0" strokeWidth={1.75} />
             ) : (
               <GitBranch
-                className="size-3.5 shrink-0 text-content/50"
+                className="size-3.5 shrink-0 text-content-secondary"
                 strokeWidth={1.75}
               />
             )}
@@ -511,7 +511,7 @@ function BranchList({
               {row.branch.name}
             </span>
             {row.branch.remote ? (
-              <span className="shrink-0 rounded bg-content/6 px-1.5 py-0.5 text-[10px] text-content/40">
+              <span className="shrink-0 rounded bg-content/6 px-1.5 py-0.5 text-[10px] text-content-muted">
                 {row.branch.remote}
               </span>
             ) : null}

@@ -329,7 +329,7 @@ function TabHarnesses({
       })}
       {extra > 0 ? (
         <span
-          className={`pl-0.5 text-[10px] leading-none ${dimmed ? "text-content/50" : "text-content"}`}
+          className={`pl-0.5 text-[10px] leading-none ${dimmed ? "text-content-secondary" : "text-content"}`}
         >
           +{extra}
         </span>
@@ -421,7 +421,7 @@ function TitleTabItem({
         } ${
           active
             ? "bg-selection text-content"
-            : "text-content/50 hover:bg-content/5 hover:text-content"
+            : "text-content-secondary hover:bg-content/5 hover:text-content"
         }`}
       >
         {AppViewIcon ? (
@@ -443,7 +443,7 @@ function TitleTabItem({
         ) : tab.terminal || !fileIcon ? (
           <Terminal
             className={`size-3.5 shrink-0 ${
-              active ? "text-content" : "text-content/55"
+              active ? "text-content" : "text-content-secondary"
             }`}
             strokeWidth={1.75}
           />
@@ -473,7 +473,7 @@ function TitleTabItem({
             ) : null}
           </span>
           {meta ? (
-            <TabLabel className="hidden text-[10px] leading-tight text-content/45 @min-[11rem]:block">
+            <TabLabel className="hidden text-[10px] leading-tight text-content-muted @min-[11rem]:block">
               {meta}
             </TabLabel>
           ) : null}
@@ -491,7 +491,7 @@ function TitleTabItem({
             e.stopPropagation();
             onClose(tab.id);
           }}
-          className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-content/50 opacity-0 hover:bg-content/10 hover:text-content group-hover:opacity-100"
+          className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-content-secondary opacity-0 hover:bg-content/10 hover:text-content group-hover:opacity-100"
         >
           <X className="size-3" strokeWidth={1.75} />
         </button>
@@ -594,7 +594,7 @@ export function IconButton({
             ? "text-accent hover:bg-content/10"
             : active
               ? "text-content hover:bg-content/10"
-              : "text-content/50 hover:bg-content/10 hover:text-content"
+              : "text-content-secondary hover:bg-content/10 hover:text-content"
       }`}
     >
       {children}
@@ -1273,7 +1273,7 @@ function TitleBarComponent({
           onNewTerminal={onNewTerminal}
           buttonClassName="flex h-full min-w-0 max-w-64 shrink items-center gap-2 px-6 text-left text-sm font-medium leading-tight"
         >
-          <span className="min-w-0 truncate text-content/50">
+          <span className="min-w-0 truncate text-content-secondary">
             {t("shell.titleBar.noProject")}
           </span>
         </CwdPicker>
@@ -1392,7 +1392,7 @@ function TitleBarComponent({
                   })}
                   data-tauri-drag-region="false"
                   onClick={onNewSession}
-                  className="ml-0.5 grid size-7.5 shrink-0 cursor-default place-items-center rounded-md bg-content/4 text-content/50 opacity-65 hover:bg-content/7 hover:text-content hover:opacity-100 focus-visible:opacity-100"
+                  className="ml-0.5 grid size-7.5 shrink-0 cursor-default place-items-center rounded-md bg-content/4 text-content-secondary opacity-65 hover:bg-content/7 hover:text-content hover:opacity-100 focus-visible:opacity-100"
                 >
                   <Plus className="size-3.5" strokeWidth={1.75} />
                 </button>
@@ -1403,7 +1403,7 @@ function TitleBarComponent({
 
         {!IS_MAC && !IS_WIN && !content ? (
           <div className="flex min-w-0 flex-1 items-center justify-center px-4">
-            <span className="pointer-events-none truncate text-[11.5px] font-medium text-content/40 select-none">
+            <span className="pointer-events-none truncate text-[11.5px] font-medium text-content-muted select-none">
               {systemTitle}
             </span>
           </div>
@@ -1450,7 +1450,7 @@ function MonoTitle({ look, state }: { look: MonoLook; state: MonoState }) {
       <span
         data-mono-status={state.status}
         className={`shrink-0 text-[12px] ${
-          state.status === "needs-you" ? "text-accent" : "text-content/45"
+          state.status === "needs-you" ? "text-accent" : "text-content-muted"
         }`}
       >
         {t(MONO_STATUS_LABEL_KEY[state.status])}

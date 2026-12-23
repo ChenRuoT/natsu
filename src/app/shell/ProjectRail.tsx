@@ -679,7 +679,7 @@ function ProjectSection({
     <div className="shrink-0 mb-2">
       <ProjectSectionHeader label={label} onAdd={onAdd} />
       {items.length === 0 && emptyLabel ? (
-        <p className="px-4 pb-1 text-[11px] leading-tight text-content/40">
+        <p className="px-4 pb-1 text-[11px] leading-tight text-content-muted">
           {emptyLabel}
         </p>
       ) : null}
@@ -723,7 +723,7 @@ function ProjectSectionHeader({
   return (
     <div className="flex items-center gap-1 px-3 pb-1.5 pt-1">
       {/* As tall as the header buttons, so every section header matches. */}
-      <span className="min-w-0 flex-1 truncate px-1 text-xs leading-5 text-content/50">
+      <span className="min-w-0 flex-1 truncate px-1 text-xs leading-5 text-content-secondary">
         {label}
       </span>
       {onAddGroup ? (
@@ -735,7 +735,7 @@ function ProjectSectionHeader({
             const rect = event.currentTarget.getBoundingClientRect();
             onAddGroup(rect.left, rect.bottom);
           }}
-          className="grid size-5 shrink-0 place-items-center rounded-md text-content/50 hover:bg-content/8 hover:text-content"
+          className="grid size-5 shrink-0 place-items-center rounded-md text-content-secondary hover:bg-content/8 hover:text-content"
         >
           <FolderPlus className="size-3.5" strokeWidth={1.75} />
         </button>
@@ -887,7 +887,7 @@ function ProjectGroupSection({
             event.stopPropagation();
             openMenu(event.currentTarget);
           }}
-          className="absolute right-1 top-1/2 hidden size-6 -translate-y-1/2 place-items-center rounded-md text-content/55 hover:bg-content/8 hover:text-content group-hover:grid group-has-[button:focus-visible]:grid"
+          className="absolute right-1 top-1/2 hidden size-6 -translate-y-1/2 place-items-center rounded-md text-content-secondary hover:bg-content/8 hover:text-content group-hover:grid group-has-[button:focus-visible]:grid"
         >
           <MoreHorizontal className="size-4" strokeWidth={1.75} />
         </button>
@@ -1083,7 +1083,7 @@ function ProjectCard({
           <span className={labelClassName}>{name}</span>
         )}
         {machine ? (
-          <span className="min-w-0 flex-1 truncate text-[11px] leading-tight text-content/45">
+          <span className="min-w-0 flex-1 truncate text-[11px] leading-tight text-content-muted">
             {machine.name}
           </span>
         ) : null}
@@ -1096,7 +1096,7 @@ function ProjectCard({
           <span
             role="img"
             aria-label={connection}
-            className="relative grid size-4 shrink-0 place-items-center text-content/45"
+            className="relative grid size-4 shrink-0 place-items-center text-content-muted"
           >
             <Internet
               className="size-3"
@@ -1142,7 +1142,7 @@ function ProjectCard({
             event.detail === 0 ? rect.bottom : event.clientY,
           );
         }}
-        className="absolute right-1 top-1/2 hidden size-6 -translate-y-1/2 place-items-center rounded-md text-content/55 hover:bg-content/8 hover:text-content group-hover:grid group-has-[button:focus-visible]:grid"
+        className="absolute right-1 top-1/2 hidden size-6 -translate-y-1/2 place-items-center rounded-md text-content-secondary hover:bg-content/8 hover:text-content group-hover:grid group-has-[button:focus-visible]:grid"
       >
         <MoreHorizontal className="size-4" strokeWidth={1.75} />
       </button>
@@ -1164,7 +1164,7 @@ function ProjectCard({
           event.stopPropagation();
           onTogglePin(item.path);
         }}
-        className="absolute left-2 top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-sm text-content/55 opacity-0 pointer-events-none transition-opacity hover:text-content group-hover:pointer-events-auto group-hover:opacity-100"
+        className="absolute left-2 top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-sm text-content-secondary opacity-0 pointer-events-none transition-opacity hover:text-content group-hover:pointer-events-auto group-hover:opacity-100"
       >
         {pinned ? (
           <PinOff className="size-3.5" strokeWidth={1.75} />
@@ -1285,7 +1285,7 @@ function AddProjectButton({ onOpenFolder }: { onOpenFolder: () => void }) {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="grid size-5 shrink-0 place-items-center rounded-md text-content/50 hover:bg-content/8 hover:text-content aria-expanded:bg-content/8 aria-expanded:text-content"
+        className="grid size-5 shrink-0 place-items-center rounded-md text-content-secondary hover:bg-content/8 hover:text-content aria-expanded:bg-content/8 aria-expanded:text-content"
       >
         <Plus className="size-3.5" strokeWidth={1.75} />
       </button>

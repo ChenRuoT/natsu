@@ -120,7 +120,7 @@ export function BinaryFileView({ path, cwd, visible = true }: Props) {
 
   if (state.status === "loading") {
     return (
-      <div className="grid h-full place-items-center text-[12px] text-content/45">
+      <div className="grid h-full place-items-center text-[12px] text-content-muted">
         {t("files.binaryFile.opening", { name: basename(path) })}
       </div>
     );
@@ -284,7 +284,7 @@ function VideoView({
           }}
         />
       </div>
-      <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-stroke px-3 text-[11px] text-content/50">
+      <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-stroke px-3 text-[11px] text-content-secondary">
         <span className="tabular-nums">
           {metadata ? `${metadata.width} × ${metadata.height}` : "—"}
         </span>
@@ -516,7 +516,7 @@ function ImageView({
           }
         />
       </div>
-      <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-stroke px-3 text-[11px] text-content/50">
+      <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-stroke px-3 text-[11px] text-content-secondary">
         <span className="tabular-nums">
           {natural ? `${natural.w} × ${natural.h}` : "—"}
         </span>
@@ -629,8 +629,8 @@ function FileCard({
       <div className="max-w-md text-center">
         {icon}
         <p className="text-[13px] text-content">{title}</p>
-        <p className="mt-1 text-[12px] leading-5 text-content/50">{detail}</p>
-        <p className="mt-1 truncate font-mono text-[11px] text-content/35">
+        <p className="mt-1 text-[12px] leading-5 text-content-secondary">{detail}</p>
+        <p className="mt-1 truncate font-mono text-[11px] text-content-muted">
           {displayPath(path, cwd)}
         </p>
         <div className="mt-4 flex items-center justify-center gap-2">

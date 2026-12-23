@@ -421,7 +421,7 @@ function SessionSearchBar({
             event.stopPropagation();
             onQueryChange("");
           }}
-          className="h-full w-full min-w-0 rounded-md bg-transparent py-0 pl-7 pr-2 text-[12px] text-content outline-none placeholder:text-content/35"
+          className="h-full w-full min-w-0 rounded-md bg-transparent py-0 pl-7 pr-2 text-[12px] text-content outline-none placeholder:text-content-muted"
         />
       </div>
       <button
@@ -436,7 +436,7 @@ function SessionSearchBar({
           const rect = filterButton.current?.getBoundingClientRect();
           if (rect) setMenu({ x: rect.right - 228, y: rect.bottom + 2 });
         }}
-        className={`grid size-6 place-items-center rounded-md text-content/50 hover:bg-content/10 hover:text-content ${
+        className={`grid size-6 place-items-center rounded-md text-content-secondary hover:bg-content/10 hover:text-content ${
           menu || active ? "bg-selection text-content" : ""
         }`}
       >
@@ -535,7 +535,7 @@ function TabButton({
       className={`flex h-6 items-center rounded-md px-2 text-[12px] transition-colors duration-200 ${
         selected
           ? "bg-content/8 text-content"
-          : "text-content/45 hover:bg-content/5 hover:text-content/80"
+          : "text-content-muted hover:bg-content/5 hover:text-content/80"
       }`}
     >
       {dot ? (
@@ -595,7 +595,7 @@ function DocumentRow({
     >
       <span
         aria-hidden
-        className="grid size-7 shrink-0 place-items-center rounded-md bg-content/6 text-content/60"
+        className="grid size-7 shrink-0 place-items-center rounded-md bg-content/6 text-content-secondary"
       >
         <ArtifactIcon kind={card.kind} className="size-3.5" />
       </span>
@@ -603,7 +603,7 @@ function DocumentRow({
         <span className="truncate text-[12px] leading-5 text-content/85">
           {card.title}
         </span>
-        <span className="truncate text-[11px] leading-4 text-content/40">
+        <span className="truncate text-[11px] leading-4 text-content-muted">
           {card.summary || label}
         </span>
       </span>

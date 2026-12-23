@@ -40,7 +40,7 @@ const EMPTY: FloatingMonoView = {
   error: null,
 };
 const BUTTON =
-  "grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content disabled:opacity-30";
+  "grid size-7 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/8 hover:text-content disabled:opacity-30";
 const SURFACE =
   "sidebar-glass flex h-full min-h-0 overflow-hidden rounded-2xl font-sans text-content";
 /**
@@ -194,7 +194,7 @@ export function FloatingMonoChat({ onShown }: { onShown: () => void }) {
                 <MonoStatus
                   state={state}
                   color={mono.color}
-                  className="pointer-events-none text-[11px] leading-3.5 text-content/45"
+                  className="pointer-events-none text-[11px] leading-3.5 text-content-muted"
                 />
               </>
             ) : null}
@@ -249,7 +249,7 @@ export function FloatingMonoChat({ onShown }: { onShown: () => void }) {
                 className="size-18 object-contain"
               />
             )}
-            <p className="text-[13px] text-content/50">
+            <p className="text-[13px] text-content-secondary">
               {failure ?? t("mono.floating.loadingConversation")}
             </p>
           </div>
@@ -364,7 +364,7 @@ function MonoRail({
           setCreating(true);
           void onCreate().finally(() => setCreating(false));
         }}
-        className="grid size-8 shrink-0 place-items-center rounded-lg border border-content/10 bg-content/5 text-content/60 hover:bg-content/10 hover:text-content disabled:opacity-40"
+        className="grid size-8 shrink-0 place-items-center rounded-lg border border-content/10 bg-content/5 text-content-secondary hover:bg-content/10 hover:text-content disabled:opacity-40"
       >
         <Plus className="size-3.5" strokeWidth={1.75} />
       </button>
@@ -409,7 +409,7 @@ function FloatingConversation({
               color={mono.color}
               className="size-12"
             />
-            <p className="text-[13px] leading-6 text-content/45">
+            <p className="text-[13px] leading-6 text-content-muted">
               Say hello to {mono.name}, ask a question, or hand over some work.
             </p>
           </div>
@@ -468,7 +468,7 @@ function FloatingConversation({
         </div>
       ) : null}
       {session.usageLimit ? (
-        <div className="shrink-0 px-3 pb-2 text-[12px] text-content/60">
+        <div className="shrink-0 px-3 pb-2 text-[12px] text-content-secondary">
           <p>{t("mono.floating.usageLimit")}</p>
           <button
             type="button"
@@ -583,7 +583,7 @@ function ArtifactSheet({
           <span className="h-1 w-9 rounded-full bg-content/20" />
         </div>
         <header className="flex shrink-0 items-center gap-1 px-3 pt-1 pb-2">
-          <span className="min-w-0 flex-1 truncate px-1 text-[12px] text-content/50">
+          <span className="min-w-0 flex-1 truncate px-1 text-[12px] text-content-secondary">
             {label}
           </span>
           {artifact ? (
@@ -631,11 +631,11 @@ function ArtifactSheet({
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-5">
           {!loaded ? (
-            <p role="status" className="text-[13px] text-content/50">
+            <p role="status" className="text-[13px] text-content-secondary">
               {t("mono.floating.loadingDocument")}
             </p>
           ) : !artifact ? (
-            <p role="alert" className="text-[13px] text-content/60">
+            <p role="alert" className="text-[13px] text-content-secondary">
               {error ?? t("mono.floating.documentUnavailable")}
             </p>
           ) : (
@@ -645,7 +645,7 @@ function ArtifactSheet({
                 onOpenFile={(path) => void action({ kind: "openFile", path })}
               />
               {error ? (
-                <p role="alert" className="mt-3 text-[12px] text-content/60">
+                <p role="alert" className="mt-3 text-[12px] text-content-secondary">
                   {error}
                 </p>
               ) : null}

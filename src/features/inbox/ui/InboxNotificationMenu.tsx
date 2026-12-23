@@ -118,7 +118,7 @@ export function InboxNotificationMenu({
           <p className="text-xs font-medium text-content">
             {t("inbox.notificationMenu.title")}
           </p>
-          <p role="status" className="text-xs text-content/50">
+          <p role="status" className="text-xs text-content-secondary">
             {allIds.length === 1
               ? t("inbox.notificationMenu.summary.one", {
                   count: allIds.length,

@@ -29,7 +29,7 @@ const LIST_COMPONENTS: EmojiPickerListComponents = {
   CategoryHeader: ({ category, ...props }) => (
     <div
       {...props}
-      className="px-1 pt-2 pb-1 text-[11px] font-medium text-content/45"
+      className="px-1 pt-2 pb-1 text-[11px] font-medium text-content-muted"
     >
       {category.label}
     </div>
@@ -109,20 +109,20 @@ export function EmojiPickerPopover({
       >
         <div className="p-2 pb-1">
           <label className="flex h-8 items-center gap-2 rounded-md border border-content/10 bg-content/5 px-2 focus-within:border-accent/60">
-            <Search className="size-3.5 shrink-0 text-content/45" />
+            <Search className="size-3.5 shrink-0 text-content-muted" />
             <Picker.Search
               ref={searchField}
               aria-label={t("ui.emojiPicker.search")}
               placeholder={t("ui.emojiPicker.search")}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35 [&::-webkit-search-cancel-button]:hidden"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content-muted [&::-webkit-search-cancel-button]:hidden"
             />
           </label>
         </div>
         {recent.length > 0 && !search ? (
           <div className="px-2">
-            <p className="px-1 pt-1 pb-1 text-[11px] font-medium text-content/45">
+            <p className="px-1 pt-1 pb-1 text-[11px] font-medium text-content-muted">
               {t("ui.emojiPicker.recent")}
             </p>
             <div className="flex flex-wrap">
@@ -145,10 +145,10 @@ export function EmojiPickerPopover({
           ref={viewport}
           className="relative min-h-0 flex-1 px-2 outline-none"
         >
-          <Picker.Loading className="absolute inset-0 grid place-items-center text-[12px] text-content/45">
+          <Picker.Loading className="absolute inset-0 grid place-items-center text-[12px] text-content-muted">
             {t("ui.emojiPicker.loading")}
           </Picker.Loading>
-          <Picker.Empty className="absolute inset-0 grid place-items-center text-[12px] text-content/45">
+          <Picker.Empty className="absolute inset-0 grid place-items-center text-[12px] text-content-muted">
             {t("ui.emojiPicker.empty")}
           </Picker.Empty>
           <Picker.List
@@ -160,7 +160,7 @@ export function EmojiPickerPopover({
           {search ? (
             <Picker.ActiveEmoji>
               {({ emoji }) => (
-                <p className="min-w-0 flex-1 truncate px-1 text-[12px] text-content/55">
+                <p className="min-w-0 flex-1 truncate px-1 text-[12px] text-content-secondary">
                   {emoji ? emoji.label : t("ui.emojiPicker.pickEmoji")}
                 </p>
               )}

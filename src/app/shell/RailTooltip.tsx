@@ -108,7 +108,7 @@ export function useRailTooltip(side: PopoverSide = "right"): {
     >
       <span className="font-medium text-content">{tip.label}</span>
       {tip.detail ? (
-        <span className="ml-1.5 text-content/55">{tip.detail}</span>
+        <span className="ml-1.5 text-content-secondary">{tip.detail}</span>
       ) : null}
       {tip.additions > 0 ? (
         <span className="ml-1.5 font-semibold tabular-nums text-diff-add-fg">

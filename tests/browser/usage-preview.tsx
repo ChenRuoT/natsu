@@ -88,7 +88,7 @@ loadRows().then((rows) => {
     <main className="h-screen overflow-y-auto bg-background-base text-content">
       <div className="@container/settings mx-auto max-w-5xl px-5 py-7">
         <h1 className="text-lg font-medium">{title}</h1>
-        <p className="mb-5 mt-1 text-xs text-content/55">
+        <p className="mb-5 mt-1 text-xs text-content-secondary">
           {source} · {english ? `${rows.length} turns · Last 365 days` : `${rows.length} 个回合 · 最近 365 天`}
         </p>
         <StatisticsPage initialRange={initialRange} />

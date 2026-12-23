@@ -24,7 +24,7 @@ export function WhatsNewBody({ version }: { version: string }) {
           streaming={false}
         />
       ) : (
-        <p className="text-[13px] text-content/60">
+        <p className="text-[13px] text-content-secondary">
           {t("shell.whatsNew.unavailable")}
         </p>
       )}

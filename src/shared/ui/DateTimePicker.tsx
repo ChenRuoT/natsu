@@ -166,7 +166,7 @@ export function DateTimePicker({
           className="flex items-baseline gap-1.5 text-xs font-medium text-content/90"
         >
           {monthLabel}{" "}
-          <span className="font-normal tabular-nums text-content/40">
+          <span className="font-normal tabular-nums text-content-muted">
             {month.getFullYear()}
           </span>
         </span>
@@ -176,7 +176,7 @@ export function DateTimePicker({
             aria-label={t("ui.dateTimePicker.previousMonth")}
             disabled={previousDisabled}
             onClick={() => navigate(shiftMonth(focusedDate, -1), false)}
-            className="grid size-7 place-items-center rounded text-content/55 hover:bg-content/5 hover:text-content focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-30"
+            className="grid size-7 place-items-center rounded text-content-secondary hover:bg-content/5 hover:text-content focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-30"
           >
             <ChevronLeft className="size-3.5" />
           </button>
@@ -184,7 +184,7 @@ export function DateTimePicker({
             type="button"
             aria-label={t("ui.dateTimePicker.nextMonth")}
             onClick={() => navigate(shiftMonth(focusedDate, 1), false)}
-            className="grid size-7 place-items-center rounded text-content/55 hover:bg-content/5 hover:text-content focus-visible:outline-2 focus-visible:outline-accent"
+            className="grid size-7 place-items-center rounded text-content-secondary hover:bg-content/5 hover:text-content focus-visible:outline-2 focus-visible:outline-accent"
           >
             <ChevronRight className="size-3.5" />
           </button>
@@ -196,7 +196,7 @@ export function DateTimePicker({
             <span
               key={label}
               role="columnheader"
-              className="pb-1.5 text-center text-[10px] font-normal text-content/40"
+              className="pb-1.5 text-center text-[10px] font-normal text-content-muted"
             >
               {label}
             </span>
@@ -248,12 +248,12 @@ export function DateTimePicker({
             className="flex items-center gap-1.5 text-xs text-content/70"
           >
             <Clock
-              className="size-3 shrink-0 text-content/40"
+              className="size-3 shrink-0 text-content-muted"
               aria-hidden="true"
             />
             {t("ui.dateTimePicker.time")}
           </label>
-          <p id={timeHintId} className="mt-0.5 text-[10px] text-content/40">
+          <p id={timeHintId} className="mt-0.5 text-[10px] text-content-muted">
             {t("ui.dateTimePicker.localTimeHint")}
           </p>
         </div>

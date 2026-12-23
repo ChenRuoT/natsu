@@ -63,11 +63,11 @@ export function RemoveProjectDialog({ name, path, onCancel, onConfirm }: Props) 
           <h2 className="text-[13px] font-medium leading-tight text-content">
             {t("projects.removeProjectDialog.title", { name })}
           </h2>
-          <p className="text-[12px] leading-snug text-content/55">
+          <p className="text-[12px] leading-snug text-content-secondary">
             {t("projects.removeProjectDialog.body")}
           </p>
           {sessions != null && sessions > 0 ? (
-            <p className="text-[12px] leading-snug text-content/45">
+            <p className="text-[12px] leading-snug text-content-muted">
               {sessions === 1
                 ? t("projects.removeProjectDialog.savedConversations.one")
                 : t("projects.removeProjectDialog.savedConversations.other", {
@@ -75,7 +75,7 @@ export function RemoveProjectDialog({ name, path, onCancel, onConfirm }: Props) 
                   })}
             </p>
           ) : null}
-          <p className="truncate text-[11px] leading-tight text-content/40">
+          <p className="truncate text-[11px] leading-tight text-content-muted">
             {prettyCwd(path)}
           </p>
         </div>

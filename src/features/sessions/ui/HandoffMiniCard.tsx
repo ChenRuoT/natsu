@@ -32,10 +32,10 @@ export function HandoffMiniCard({ card, onDismiss }: Props) {
         <div className="flex w-full flex-col text-left">
           <span className="flex min-w-0 items-center gap-1.5">
             <Replace
-              className="size-3.5 shrink-0 text-content/45"
+              className="size-3.5 shrink-0 text-content-muted"
               strokeWidth={1.75}
             />
-            <span className="min-w-0 truncate text-[11px] text-content/50">
+            <span className="min-w-0 truncate text-[11px] text-content-secondary">
               {t("sessions.handoffMiniCard.label")}
             </span>
           </span>
@@ -43,19 +43,19 @@ export function HandoffMiniCard({ card, onDismiss }: Props) {
             <HarnessIcon harness={card.from} className="size-3.5 shrink-0" />
             <span className="min-w-0 truncate">{HARNESS_TITLE[card.from]}</span>
             <ChevronRight
-              className="size-3 shrink-0 text-content/35"
+              className="size-3 shrink-0 text-content-muted"
               strokeWidth={1.75}
             />
             <HarnessIcon harness={card.to} className="size-3.5 shrink-0" />
             <span className="min-w-0 truncate">{HARNESS_TITLE[card.to]}</span>
           </span>
           {card.request ? (
-            <span className="mt-1 line-clamp-1 text-[11px] text-content/45">
+            <span className="mt-1 line-clamp-1 text-[11px] text-content-muted">
               {card.request}
             </span>
           ) : null}
           {files ? (
-            <span className="mt-1 text-[11px] leading-4 text-content/45">
+            <span className="mt-1 text-[11px] leading-4 text-content-muted">
               {files}
             </span>
           ) : null}
@@ -66,7 +66,7 @@ export function HandoffMiniCard({ card, onDismiss }: Props) {
             title={t("sessions.handoffMiniCard.remove")}
             aria-label={t("sessions.handoffMiniCard.removeLabel")}
             onClick={onDismiss}
-            className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded text-content/40 hover:bg-content/10 hover:text-content"
+            className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded text-content-muted hover:bg-content/10 hover:text-content"
           >
             <X className="size-3" strokeWidth={2} />
           </button>

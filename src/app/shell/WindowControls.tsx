@@ -64,7 +64,7 @@ export function WindowControls() {
         aria-label={t("shell.windowControls.minimizeLabel")}
         data-tauri-drag-region="false"
         onClick={handleMinimize}
-        className="flex w-10 items-center justify-center text-content/60 transition-colors hover:bg-content/10 hover:text-content"
+        className="flex w-10 items-center justify-center text-content-secondary transition-colors hover:bg-content/10 hover:text-content"
       >
         <Minus className="size-3.5" strokeWidth={1.75} />
       </button>
@@ -82,7 +82,7 @@ export function WindowControls() {
         }
         data-tauri-drag-region="false"
         onClick={handleToggleMaximize}
-        className="flex w-10 items-center justify-center text-content/60 transition-colors hover:bg-content/10 hover:text-content"
+        className="flex w-10 items-center justify-center text-content-secondary transition-colors hover:bg-content/10 hover:text-content"
       >
         {isMaximized ? (
           <Copy className="size-3" strokeWidth={1.75} />
@@ -96,7 +96,7 @@ export function WindowControls() {
         aria-label={t("shell.windowControls.closeLabel")}
         data-tauri-drag-region="false"
         onClick={handleClose}
-        className="flex w-10 items-center justify-center text-content/60 transition-colors hover:bg-red-600 hover:text-white"
+        className="flex w-10 items-center justify-center text-content-secondary transition-colors hover:bg-red-600 hover:text-white"
       >
         <X className="size-3.5" strokeWidth={1.75} />
       </button>

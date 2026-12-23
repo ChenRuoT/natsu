@@ -106,7 +106,7 @@ export function UsageLimitAccountPicker({
             : t("sessions.usageLimitAccountPicker.switch")}
         </span>
         <ChevronDown
-          className={`size-3 shrink-0 text-content/50 ${open ? "rotate-180" : ""}`}
+          className={`size-3 shrink-0 text-content-secondary ${open ? "rotate-180" : ""}`}
           strokeWidth={1.75}
         />
       </button>
@@ -141,7 +141,7 @@ export function UsageLimitAccountPicker({
             >
               <HarnessIcon
                 harness={harness}
-                className="size-3.5 shrink-0 text-content/55"
+                className="size-3.5 shrink-0 text-content-secondary"
               />
               <span className="min-w-0 flex-1 truncate">{account.label}</span>
             </button>

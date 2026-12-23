@@ -122,7 +122,7 @@ export function QuickPermissions({
             <span className="block text-[13px] font-medium">
               {t(QUICK_PERMISSION_KEYS[mode].label)}
             </span>
-            <span className="mt-0.5 block text-[11px] text-content/45">
+            <span className="mt-0.5 block text-[11px] text-content-muted">
               {t(QUICK_PERMISSION_KEYS[mode].hint)}
             </span>
           </span>

@@ -321,7 +321,7 @@ function InboxSourceTab({
       className={`flex h-6 min-w-0 flex-1 items-center justify-center rounded-md px-2 text-[12px] leading-none ${
         selected
           ? "bg-selection text-content"
-          : "text-content/50 hover:bg-content/5 hover:text-content"
+          : "text-content-secondary hover:bg-content/5 hover:text-content"
       }`}
     >
       <span className="flex items-center gap-1.5">
@@ -353,12 +353,12 @@ function InboxDetailTab({
       aria-selected={selected}
       onClick={onSelect}
       className={`relative flex h-9 items-center text-[12px] leading-none ${
-        selected ? "text-content" : "text-content/50 hover:text-content"
+        selected ? "text-content" : "text-content-secondary hover:text-content"
       }`}
     >
       {label}
       {count ? (
-        <span className="ml-1.5 rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] tabular-nums text-content/60">
+        <span className="ml-1.5 rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] tabular-nums text-content-secondary">
           {count}
         </span>
       ) : null}
@@ -977,7 +977,7 @@ export function InboxView({
             className={`flex h-6 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-[12px] leading-none ${
               connectMenuOpen
                 ? "bg-selection text-content"
-                : "text-content/40 hover:bg-content/5 hover:text-content"
+                : "text-content-muted hover:bg-content/5 hover:text-content"
             }`}
           >
             <Plus className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -998,7 +998,7 @@ export function InboxView({
               aria-label={t("inbox.view.filter")}
               spellCheck={false}
               autoComplete="off"
-              className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] text-content outline-none placeholder:text-content/40"
+              className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] text-content outline-none placeholder:text-content-muted"
             />
           </div>
           <button
@@ -1008,7 +1008,7 @@ export function InboxView({
             aria-expanded={!!filterMenu}
             aria-haspopup="menu"
             onClick={onFilterButtonClick}
-            className={`grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content ${
+            className={`grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content ${
               filterMenu || filtersActive ? "bg-selection text-content" : ""
             }`}
           >
@@ -1026,7 +1026,7 @@ export function InboxView({
                   : t("inbox.view.readSaveFailed"),
               )
             }
-            className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-content/45"
+            className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-content-muted"
           >
             <CheckCheck className="size-3.5" strokeWidth={1.75} />
           </button>
@@ -1034,7 +1034,7 @@ export function InboxView({
             type="button"
             aria-label={t("inbox.view.refresh")}
             onClick={() => setRefresh((value) => value + 1)}
-            className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content"
+            className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
           >
             {loading || revalidating ? (
               <LoaderCircle
@@ -1057,17 +1057,17 @@ export function InboxView({
         className="min-h-0 flex-1 overflow-y-auto overscroll-none"
       >
         {noSourcesConnected ? (
-          <p className="px-3 py-3 text-[12px] text-content/50">
+          <p className="px-3 py-3 text-[12px] text-content-secondary">
             {t("inbox.view.addConnectionHint")}
           </p>
         ) : sourceError && visibleItems.length === 0 ? (
-          <p className="px-3 py-2 text-[12px] text-content/50">{sourceError}</p>
+          <p className="px-3 py-2 text-[12px] text-content-secondary">{sourceError}</p>
         ) : loading && items.length === 0 ? (
-          <div className="flex justify-center py-10 text-content/40">
+          <div className="flex justify-center py-10 text-content-muted">
             <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
           </div>
         ) : visibleItems.length === 0 ? (
-          <p className="px-3 py-2 text-[12px] text-content/50">
+          <p className="px-3 py-2 text-[12px] text-content-secondary">
             {narrowedByUser
               ? searchNarrowed
                 ? isTrackerSource(source)
@@ -1202,7 +1202,7 @@ export function InboxView({
           )}
           <div className="flex min-w-0 flex-1 items-center gap-2 px-3 text-[13px]">
             <Inbox
-              className="size-3.5 shrink-0 text-content/45"
+              className="size-3.5 shrink-0 text-content-muted"
               strokeWidth={1.75}
             />
             <span className="min-w-0 truncate text-content">
@@ -1443,7 +1443,7 @@ export function LinkedWorkItemPanel({
           ) : error ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
               <CircleX className="size-5 text-rose-400/90" strokeWidth={1.75} />
-              <p role="alert" className="max-w-sm text-[12px] text-content/55">
+              <p role="alert" className="max-w-sm text-[12px] text-content-secondary">
                 {error}
               </p>
               <button
@@ -1456,7 +1456,7 @@ export function LinkedWorkItemPanel({
               </button>
             </div>
           ) : (
-            <div className="flex h-full items-center justify-center text-content/40">
+            <div className="flex h-full items-center justify-center text-content-muted">
               <LoaderCircle
                 className="size-4 animate-spin"
                 strokeWidth={1.75}
@@ -1499,7 +1499,7 @@ function InboxDetailBody({
     return (
       <div className="flex h-full flex-col items-center justify-center px-6 text-center">
         <Inbox className="mb-3 size-6 text-content/30" strokeWidth={1.75} />
-        <p className="text-[13px] text-content/45">
+        <p className="text-[13px] text-content-muted">
           {t("inbox.view.selectItem")}
         </p>
       </div>
@@ -1536,7 +1536,7 @@ export function inboxStatusMark(item: InboxItem): InboxStatusMark {
   if (label === "Draft") {
     return {
       Icon: GitPullRequestDraft,
-      className: "text-content/50",
+      className: "text-content-secondary",
       label,
     };
   }
@@ -1648,7 +1648,7 @@ function InboxCard({
             className={`size-3 shrink-0 ${status.className}`}
             strokeWidth={1.75}
           />
-          <span className="min-w-0 truncate text-[11px] text-content/50">
+          <span className="min-w-0 truncate text-[11px] text-content-secondary">
             {t("inbox.card.kindRef", {
               kind: kindLabel,
               ref: inboxItemRef(item),
@@ -1670,7 +1670,7 @@ function InboxCard({
               </span>
             ) : null}
             {time ? (
-              <span className="text-[11px] tabular-nums text-content/45">
+              <span className="text-[11px] tabular-nums text-content-muted">
                 {time}
               </span>
             ) : null}
@@ -1684,7 +1684,7 @@ function InboxCard({
         {item.title}
       </span>
       <span className="mt-1 flex min-w-0 items-center gap-2">
-        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-content/45">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-content-muted">
           {tracker || !item.projectPath ? null : logoPath ? (
             <ProjectLogoIcon
               path={logoPath}
@@ -1968,7 +1968,7 @@ export function GithubPrActions({
         </button>
       ) : null}
       {notice ? (
-        <span role="status" className="text-[11px] text-content/55">
+        <span role="status" className="text-[11px] text-content-secondary">
           {notice}
         </span>
       ) : null}
@@ -2013,7 +2013,7 @@ export function GithubPrActions({
                 <span className="block text-[12px] font-medium leading-tight">
                   {t(option.labelKey)}
                 </span>
-                <span className="mt-0.5 block text-[11px] leading-snug text-content/45">
+                <span className="mt-0.5 block text-[11px] leading-snug text-content-muted">
                   {t(option.descriptionKey)}
                 </span>
               </span>
@@ -2037,7 +2037,7 @@ export function GithubPrActions({
             <h2 className="text-[13px] font-medium text-content">
               {confirmCopy.title}
             </h2>
-            <p className="text-[12px] leading-snug text-content/55">
+            <p className="text-[12px] leading-snug text-content-secondary">
               {confirmCopy.detail}
             </p>
           </div>
@@ -2258,7 +2258,7 @@ export function InboxDetail({
       ? "text-emerald-400/90"
       : reviewDecision.toUpperCase() === "CHANGES_REQUESTED"
         ? "text-rose-400/90"
-        : "text-content/50";
+        : "text-content-secondary";
   const baseRef =
     details?.baseRefName?.trim() || thread?.baseRefName?.trim() || "";
   const headRef =
@@ -2710,7 +2710,7 @@ export function InboxDetail({
     <div
       data-inbox-detail-identity
       data-inbox-detail-fixed-header={panel ? "" : undefined}
-      className={`flex min-w-0 items-center gap-2 text-[12px] text-content/50 ${
+      className={`flex min-w-0 items-center gap-2 text-[12px] text-content-secondary ${
         panel ? "h-9 shrink-0 border-b border-stroke px-4 pr-[34px]" : ""
       }`}
     >
@@ -2787,7 +2787,7 @@ export function InboxDetail({
               >
                 {item.title}
               </h1>
-              <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-[12px] text-content/50">
+              <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-[12px] text-content-secondary">
                 {authorName ? (
                   <InboxPerson
                     name={authorName}
@@ -2878,7 +2878,7 @@ export function InboxDetail({
               </div>
               {!panel && relatedSessions.length > 0 ? (
                 <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-                  <span className="mr-0.5 inline-flex shrink-0 items-center gap-1 text-[11px] text-content/45">
+                  <span className="mr-0.5 inline-flex shrink-0 items-center gap-1 text-[11px] text-content-muted">
                     <MessageMultiple className="size-3.5" strokeWidth={1.75} />
                     {relatedSessions.length === 1
                       ? t("inbox.detail.related.one")
@@ -2899,7 +2899,7 @@ export function InboxDetail({
                       >
                         <span className="truncate">{title}</span>
                         {session.archived ? (
-                          <span className="shrink-0 text-content/40">
+                          <span className="shrink-0 text-content-muted">
                             {t("inbox.detail.archived")}
                           </span>
                         ) : null}
@@ -3036,7 +3036,7 @@ export function InboxDetail({
                       className={`rounded px-2.5 py-1 text-[11px] leading-none ${
                         diffMode === "hunks"
                           ? "bg-selection text-content"
-                          : "text-content/45 hover:text-content/70"
+                          : "text-content-muted hover:text-content/70"
                       }`}
                     >
                       {t("inbox.detail.hunks")}
@@ -3048,7 +3048,7 @@ export function InboxDetail({
                       className={`rounded px-2.5 py-1 text-[11px] leading-none ${
                         diffMode === "full"
                           ? "bg-selection text-content"
-                          : "text-content/45 hover:text-content/70"
+                          : "text-content-muted hover:text-content/70"
                       }`}
                     >
                       {t("inbox.detail.fullFile")}
@@ -3082,14 +3082,14 @@ export function InboxDetail({
             ) : null}
             {isPr && tab === "code" ? (
               diffLoading ? (
-                <div className="flex justify-center py-10 text-content/40">
+                <div className="flex justify-center py-10 text-content-muted">
                   <LoaderCircle
                     className="size-4 animate-spin"
                     strokeWidth={1.75}
                   />
                 </div>
               ) : diffError ? (
-                <p className="text-[13px] text-content/50">{diffError}</p>
+                <p className="text-[13px] text-content-secondary">{diffError}</p>
               ) : prDiff ? (
                 <InboxPrDiff
                   key={`${item.projectPath}:${item.number}:${revision}:${diffMode}`}
@@ -3098,7 +3098,7 @@ export function InboxDetail({
                   focusPath={diffFocusPath}
                 />
               ) : (
-                <p className="text-[13px] text-content/45">
+                <p className="text-[13px] text-content-muted">
                   {t("inbox.detail.noFileChanges")}
                 </p>
               )
@@ -3128,14 +3128,14 @@ export function InboxDetail({
                 }
               />
             ) : loading || overviewSettling ? (
-              <div className="flex justify-center py-10 text-content/40">
+              <div className="flex justify-center py-10 text-content-muted">
                 <LoaderCircle
                   className="size-4 animate-spin"
                   strokeWidth={1.75}
                 />
               </div>
             ) : error ? (
-              <p className="text-[13px] text-content/50">{error}</p>
+              <p className="text-[13px] text-content-secondary">{error}</p>
             ) : (
               <>
                 {panel ? (
@@ -3150,7 +3150,7 @@ export function InboxDetail({
                     allowRemoteMedia
                   />
                 ) : (
-                  <p className="text-[13px] text-content/45">
+                  <p className="text-[13px] text-content-muted">
                     {t("inbox.detail.noDescription")}
                   </p>
                 )}
@@ -3220,7 +3220,7 @@ function CopyBranchNameButton({ branch }: { branch: string }) {
       aria-label={
         copied ? t("inbox.copyBranch.copied") : t("inbox.copyBranch.label")
       }
-      className="shrink-0 rounded p-0.5 text-content/40 hover:bg-content/8 hover:text-content/70"
+      className="shrink-0 rounded p-0.5 text-content-muted hover:bg-content/8 hover:text-content/70"
       onClick={() => {
         void copyText(branch).then(
           () => {
@@ -3277,7 +3277,7 @@ function InboxPerson({
       ) : (
         <span
           aria-hidden
-          className="grid shrink-0 place-items-center rounded-full bg-content/12 font-medium text-content/55"
+          className="grid shrink-0 place-items-center rounded-full bg-content/12 font-medium text-content-secondary"
           style={{
             width: size,
             height: size,
@@ -3346,7 +3346,7 @@ function InboxProjectPicker({
           {selected?.name ?? t("inbox.projectPicker.choose")}
         </span>
         <ChevronDown
-          className="size-3 shrink-0 text-content/45"
+          className="size-3 shrink-0 text-content-muted"
           strokeWidth={1.75}
         />
       </button>
@@ -3397,7 +3397,7 @@ function InboxLabel({
   const color = labelColor(label.color);
   return (
     <span
-      className={`inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-px text-content/50 bg-content/8 ${
+      className={`inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-px text-content-secondary bg-content/8 ${
         compact ? "max-w-20 text-[10px]" : "text-[11px]"
       }`}
     >

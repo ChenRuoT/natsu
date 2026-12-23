@@ -27,11 +27,11 @@ const STATUS_DOT: Record<AccountStatusTone, string> = {
 };
 
 const STATUS_TEXT: Record<AccountStatusTone, string> = {
-  ready: "text-content/60",
+  ready: "text-content-secondary",
   low: "text-amber-400/90",
   exhausted: "text-red-400/90",
-  checking: "text-content/35",
-  unknown: "text-content/35",
+  checking: "text-content-muted",
+  unknown: "text-content-muted",
 };
 
 /** Dot + word, e.g. "● Ready" or "● Exhausted back in 31m". */
@@ -57,7 +57,7 @@ export function AccountStatusLabel({
         {status.label}
       </span>
       {status.detail ? (
-        <span className="min-w-0 truncate text-content/40">
+        <span className="min-w-0 truncate text-content-muted">
           {status.detail}
         </span>
       ) : null}
@@ -82,7 +82,7 @@ export function AccountUsageRefresh({ usage }: { usage: AccountUsage }) {
       onClick={usage.refresh}
       aria-label={t("providers.accountUsage.refreshLabel")}
       title={t("providers.accountUsage.refreshLabel")}
-      className="grid size-7 place-items-center rounded-md text-content/40 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96] disabled:opacity-40"
+      className="grid size-7 place-items-center rounded-md text-content-muted transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96] disabled:opacity-40"
     >
       <RefreshCw
         className={`size-3.5 ${usage.refreshing ? "animate-spin" : ""}`}
@@ -153,7 +153,7 @@ export function AccountUsageMeters({
           className="w-16 text-[10px] leading-3"
           title={t("providers.accountUsage.extraBalanceTitle")}
         >
-          <div className="truncate text-content/40">
+          <div className="truncate text-content-muted">
             {t("providers.accountUsage.extraLabel")}
           </div>
           <div className="mt-1 font-medium tabular-nums text-content/70">
@@ -203,11 +203,11 @@ export function UsageMeter({
       }
     >
       <div className="flex items-baseline justify-between gap-2 text-[10px] leading-3">
-        <span className="min-w-0 truncate text-content/40">
+        <span className="min-w-0 truncate text-content-muted">
           {titleText} · <span className="tabular-nums">{reset}</span>
         </span>
         <span
-          className={`shrink-0 tabular-nums ${full ? "font-medium text-red-400" : "text-content/60"}`}
+          className={`shrink-0 tabular-nums ${full ? "font-medium text-red-400" : "text-content-secondary"}`}
         >
           {showRemaining
             ? t("providers.accountUsage.percentLeft", {

@@ -393,7 +393,7 @@ export function UnifiedDiffView({
   };
   if (stableFiles.length === 0)
     return (
-      <p className="px-4 py-6 text-[13px] text-content/45">
+      <p className="px-4 py-6 text-[13px] text-content-muted">
         {t("scm.unifiedDiffView.noFileChanges")}
       </p>
     );
@@ -456,7 +456,7 @@ export function UnifiedDiffView({
             <ChevronUp className="size-3.5" />
           </IconButton>
           <span
-            className="min-w-9 select-none text-center text-[10px] font-normal tabular-nums text-content/40"
+            className="min-w-9 select-none text-center text-[10px] font-normal tabular-nums text-content-muted"
             aria-label={t("scm.unifiedDiffView.hunkPosition")}
           >
             {document.hunks.length
@@ -491,7 +491,7 @@ export function UnifiedDiffView({
         </div>
       </PaneHeader>
       {truncated ? (
-        <p className="border-b border-stroke px-3 py-2 text-[12px] text-content/45">
+        <p className="border-b border-stroke px-3 py-2 text-[12px] text-content-muted">
           {t("scm.unifiedDiffView.truncated")}
         </p>
       ) : null}
@@ -688,7 +688,7 @@ const ReviewRowView = memo(function ReviewRowView({
     return (
       <div className={className} style={style}>
         {lane === "code" ? (
-          <span className="px-3 text-[12px] text-content/45">{row.text}</span>
+          <span className="px-3 text-[12px] text-content-muted">{row.text}</span>
         ) : null}
       </div>
     );
@@ -705,7 +705,7 @@ const ReviewRowView = memo(function ReviewRowView({
             <span>{t("scm.unifiedDiffView.newColumn")}</span>
           </span>
         ) : (
-          <span className="min-w-0 truncate px-3 font-mono text-[11px] text-content/50">
+          <span className="min-w-0 truncate px-3 font-mono text-[11px] text-content-secondary">
             {row.text}
           </span>
         )}
@@ -756,13 +756,13 @@ const FileHeader = memo(function FileHeader({
         className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
         title={file.label}
       >
-        <Chevron className="size-3.5 shrink-0 text-content/40" />
+        <Chevron className="size-3.5 shrink-0 text-content-muted" />
         <FileTypeIcon name={name} isDir={false} size={15} />
         <span className="min-w-0 truncate text-[12px] font-medium text-content/90">
           {directory ? name : file.label}
         </span>
         {directory ? (
-          <span className="min-w-0 truncate text-[11px] font-normal text-content/40">
+          <span className="min-w-0 truncate text-[11px] font-normal text-content-muted">
             {directory}
           </span>
         ) : null}
@@ -938,7 +938,7 @@ function IconButton({
       aria-label={title}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-content/45 hover:bg-content/5 hover:text-content disabled:cursor-default disabled:opacity-30"
+      className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-content-muted hover:bg-content/5 hover:text-content disabled:cursor-default disabled:opacity-30"
     >
       {children}
     </button>

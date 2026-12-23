@@ -49,12 +49,12 @@ export function PlanPreview({
       <div className="flex items-start gap-2.5 px-3 py-2.5">
         {streaming ? (
           <CircleDashed
-            className="mt-0.5 size-4 shrink-0 text-content/40"
+            className="mt-0.5 size-4 shrink-0 text-content-muted"
             strokeWidth={1.75}
           />
         ) : (
           <AiIdea
-            className="mt-0.5 size-4 shrink-0 text-content/40"
+            className="mt-0.5 size-4 shrink-0 text-content-muted"
             strokeWidth={1.75}
           />
         )}
@@ -77,7 +77,7 @@ export function PlanPreview({
             </span>
           )}
           {summary ? (
-            <p className="mt-0.5 line-clamp-3 font-sans text-[12px] leading-4.5 text-content/50">
+            <p className="mt-0.5 line-clamp-3 font-sans text-[12px] leading-4.5 text-content-secondary">
               {summary}
             </p>
           ) : null}

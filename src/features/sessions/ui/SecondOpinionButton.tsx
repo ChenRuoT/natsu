@@ -407,7 +407,7 @@ export function SecondOpinionButton({
           `rounded-md p-1 disabled:pointer-events-none disabled:opacity-40 ${
             open
               ? "bg-content/8 text-content/70"
-              : "text-content/40 hover:bg-content/8 hover:text-content/70"
+              : "text-content-muted hover:bg-content/8 hover:text-content/70"
           }`
         }
         onClick={() => {
@@ -435,13 +435,13 @@ export function SecondOpinionButton({
             className="p-1 font-sans"
           >
             <div className="px-1.5 pb-2 pt-1.5">
-              <p className="text-[11px] leading-3 text-content/50 text-balance">
+              <p className="text-[11px] leading-3 text-content-secondary text-balance">
                 {description}
               </p>
             </div>
             <div className="mx-1 mb-1 h-px bg-content/10" />
             {targets.length === 0 ? (
-              <div className="px-2.5 py-2 text-[12px] leading-4 text-content/50">
+              <div className="px-2.5 py-2 text-[12px] leading-4 text-content-secondary">
                 {disabledTitle}
               </div>
             ) : (
@@ -484,7 +484,7 @@ export function SecondOpinionButton({
                     </span>
                     {modelsFor(harness).length > 0 ? (
                       <ChevronRight
-                        className="size-3.5 shrink-0 text-content/40"
+                        className="size-3.5 shrink-0 text-content-muted"
                         strokeWidth={1.75}
                       />
                     ) : null}
@@ -556,13 +556,13 @@ export function SecondOpinionButton({
                     </span>
                     {model.id === preferred ? (
                       <Check
-                        className="size-3 shrink-0 text-content/45"
+                        className="size-3 shrink-0 text-content-muted"
                         strokeWidth={2}
                       />
                     ) : null}
                     {modelEffortSetting(model)?.options.length ? (
                       <ChevronRight
-                        className="size-3.5 shrink-0 text-content/40"
+                        className="size-3.5 shrink-0 text-content-muted"
                         strokeWidth={1.75}
                       />
                     ) : null}
@@ -609,7 +609,7 @@ export function SecondOpinionButton({
                     </span>
                     {selected ? (
                       <Check
-                        className="size-3.5 shrink-0 text-content/50"
+                        className="size-3.5 shrink-0 text-content-secondary"
                         strokeWidth={2}
                       />
                     ) : null}

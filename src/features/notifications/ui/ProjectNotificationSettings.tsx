@@ -120,7 +120,7 @@ export function ProjectNotificationSettings({
           <h2 className="text-[13px] font-semibold text-content">
             {t("settings.notifications.title")}
           </h2>
-          <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+          <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
             {t("settings.notifications.description")}
           </p>
         </div>
@@ -154,7 +154,7 @@ export function ProjectNotificationSettings({
         {projects.length === 0 ? (
           <p
             role="status"
-            className="px-4 py-3.5 text-[12px] leading-relaxed text-content/45"
+            className="px-4 py-3.5 text-[12px] leading-relaxed text-content-muted"
           >
             {t("settings.notifications.emptyHint")}
           </p>
@@ -163,7 +163,7 @@ export function ProjectNotificationSettings({
           <>
             {selecting ? (
               <div className="flex min-h-9 flex-wrap items-center justify-between gap-3 border-b border-content/5 px-4 py-3.5">
-                <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-content/55 hover:text-content/80">
+                <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-content-secondary hover:text-content/80">
                   <ProjectSelection
                     label={t("settings.notifications.selectAll")}
                     checked={selectedIds.length === projects.length}
@@ -283,7 +283,7 @@ export function ProjectNotificationSettings({
                               />
                             ) : (
                               <Folder
-                                className="size-4 text-content/40"
+                                className="size-4 text-content-muted"
                                 aria-hidden="true"
                               />
                             )}
@@ -295,7 +295,7 @@ export function ProjectNotificationSettings({
                             >
                               {project.name}
                             </p>
-                            <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+                            <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
                               {project.kind === "local"
                                 ? t("settings.notifications.localProject")
                                 : ""}
@@ -310,7 +310,7 @@ export function ProjectNotificationSettings({
                             </p>
                           </div>
                           <ChevronRight
-                            className={`size-3.5 shrink-0 text-content/40 ${isExpanded ? "rotate-90" : ""}`}
+                            className={`size-3.5 shrink-0 text-content-muted ${isExpanded ? "rotate-90" : ""}`}
                             aria-hidden="true"
                           />
                         </button>
@@ -335,7 +335,7 @@ export function ProjectNotificationSettings({
                           <p
                             id={muteHintId}
                             role="status"
-                            className="pt-3.5 text-[12px] leading-relaxed text-content/45"
+                            className="pt-3.5 text-[12px] leading-relaxed text-content-muted"
                           >
                             {t("settings.notifications.mutedHint")}
                           </p>

@@ -580,11 +580,11 @@ export function TerminalGridBackground() {
       </div>
 
       {playing ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 grid grid-cols-3 items-center px-3 py-2 font-mono text-[11px] tracking-[0.14em] text-content/50">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 grid grid-cols-3 items-center px-3 py-2 font-mono text-[11px] tracking-[0.14em] text-content-secondary">
           <span>
             {t("terminal.gridBackground.score", { score })}
             {game.lives ? (
-              <span className="ml-3 text-content/35">
+              <span className="ml-3 text-content-muted">
                 {lives > 0
                   ? "•".repeat(lives)
                   : t("terminal.gridBackground.gameOver")}
@@ -605,7 +605,7 @@ export function TerminalGridBackground() {
                   className={`cursor-pointer border px-2 py-1 ${
                     on
                       ? "border-content/40 bg-content/10 text-content"
-                      : "border-content/10 text-content/40 hover:border-content/25 hover:text-content/70"
+                      : "border-content/10 text-content-muted hover:border-content/25 hover:text-content/70"
                   }`}
                 >
                   {t(ARCADE_MODE_KEYS[id])}
@@ -620,9 +620,9 @@ export function TerminalGridBackground() {
               onClick={releaseControl}
               className="pointer-events-auto cursor-pointer border border-content/20 bg-background-base/70 px-2 py-1 text-content/70 hover:border-content/40 hover:text-content"
             >
-              <span className="text-content/35">[</span>{" "}
+              <span className="text-content-muted">[</span>{" "}
               {t("terminal.gridBackground.release")}{" "}
-              <span className="text-content/35">]</span>
+              <span className="text-content-muted">]</span>
             </button>
           </div>
         </div>
@@ -636,7 +636,7 @@ export function TerminalGridBackground() {
               onClick={takeControl}
               className="pointer-events-none flex cursor-pointer items-center gap-2 border border-content/25 bg-background-base/80 px-3 py-1.5 font-mono text-[11px] tracking-[0.16em] text-content/85 shadow-lg backdrop-blur-sm group-hover:pointer-events-auto hover:border-content/45 hover:bg-content/10 hover:text-content"
             >
-              <span className="text-content/40">[</span>
+              <span className="text-content-muted">[</span>
               {t("terminal.gridBackground.takeControl")}
               <span className="text-content/25">·</span>
               {t(game.labelKey)}
@@ -644,7 +644,7 @@ export function TerminalGridBackground() {
                 className="inline-block h-3 w-1.5 bg-content/75 motion-safe:group-hover:animate-pulse"
                 aria-hidden
               />
-              <span className="text-content/40">]</span>
+              <span className="text-content-muted">]</span>
             </button>
           </div>
           {GRID_GAMES.length > 1 ? (

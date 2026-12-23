@@ -115,14 +115,14 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
       >
         <div className="flex items-center gap-1.5">
           <MessageSquare
-            className="size-3.5 shrink-0 text-content/45"
+            className="size-3.5 shrink-0 text-content-muted"
             strokeWidth={1.75}
           />
-          <span className="min-w-0 flex-1 truncate text-[11px] text-content/50">
+          <span className="min-w-0 flex-1 truncate text-[11px] text-content-secondary">
             {title}
           </span>
           {total > 1 ? (
-            <span className="shrink-0 text-[11px] text-content/40">
+            <span className="shrink-0 text-[11px] text-content-muted">
               {t("sessions.questionForm.position", {
                 current: index + 1,
                 total,
@@ -131,7 +131,7 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
           ) : null}
           <button
             type="button"
-            className="h-6 shrink-0 rounded-md px-1.5 text-[11px] text-content/55 hover:bg-content/10 hover:text-content"
+            className="h-6 shrink-0 rounded-md px-1.5 text-[11px] text-content-secondary hover:bg-content/10 hover:text-content"
             onClick={skipCurrent}
           >
             {t("sessions.questionForm.skip")}
@@ -177,7 +177,7 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
         <div className="mt-2.5 flex items-center justify-end gap-2">
           {prompt.autoResolveAt != null ? (
             <span
-              className="mr-auto text-[11px] text-content/40"
+              className="mr-auto text-[11px] text-content-muted"
               title={t("sessions.questionForm.interactHint")}
             >
               {prompt.autoResolveAt - now > 60_000
@@ -193,7 +193,7 @@ export function QuestionForm({ prompt, onReply, onInteraction }: Props) {
           {index > 0 ? (
             <button
               type="button"
-              className="h-6 shrink-0 rounded-md px-1.5 text-[11px] text-content/55 hover:bg-content/10 hover:text-content"
+              className="h-6 shrink-0 rounded-md px-1.5 text-[11px] text-content-secondary hover:bg-content/10 hover:text-content"
               onClick={goBack}
             >
               {t("sessions.questionForm.back")}
@@ -284,7 +284,7 @@ function QuestionFields({
         {question.prompt}
       </p>
       {question.multiSelect ? (
-        <p className="mt-0.5 text-[11px] text-content/40">
+        <p className="mt-0.5 text-[11px] text-content-muted">
           {t("sessions.questionForm.selectAll")}
         </p>
       ) : null}
@@ -293,7 +293,7 @@ function QuestionFields({
           value={custom}
           onChange={(event) => onCustom(event.target.value)}
           placeholder={t("sessions.questionForm.typeAnswer")}
-          className="mt-1.5 w-full rounded-md border border-content/15 bg-transparent px-2 py-1 text-[12px] text-content outline-none placeholder:text-content/35 focus:border-content/30"
+          className="mt-1.5 w-full rounded-md border border-content/15 bg-transparent px-2 py-1 text-[12px] text-content outline-none placeholder:text-content-muted focus:border-content/30"
         />
       ) : (
         <div
@@ -352,7 +352,7 @@ function QuestionFields({
                         : option.label}
                     </span>
                     {option.description ? (
-                      <span className="mt-0.5 block text-[11px] leading-snug text-content/50">
+                      <span className="mt-0.5 block text-[11px] leading-snug text-content-secondary">
                         {option.description}
                       </span>
                     ) : null}
@@ -363,7 +363,7 @@ function QuestionFields({
                     value={custom}
                     onChange={(event) => onCustom(event.target.value)}
                     placeholder={t("sessions.questionForm.typeAnswer")}
-                    className="mt-1 w-full rounded-md border border-content/15 bg-transparent px-2 py-1 text-[12px] text-content outline-none placeholder:text-content/35 focus:border-content/30"
+                    className="mt-1 w-full rounded-md border border-content/15 bg-transparent px-2 py-1 text-[12px] text-content outline-none placeholder:text-content-muted focus:border-content/30"
                     onClick={(event) => event.stopPropagation()}
                     onFocus={() => {
                       if (!customSelected) onSelect(customId);

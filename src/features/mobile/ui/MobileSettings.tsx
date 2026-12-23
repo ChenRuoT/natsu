@@ -24,7 +24,7 @@ const input =
 const button =
   "rounded-lg bg-selection px-3 py-2 text-[13px] font-medium hover:bg-selection-hover disabled:opacity-40";
 const quiet =
-  "px-3 py-2 text-[13px] text-content/50 hover:text-content disabled:opacity-40";
+  "px-3 py-2 text-[13px] text-content-secondary hover:text-content disabled:opacity-40";
 
 export function MobileSettings() {
   const t = useT();
@@ -152,14 +152,14 @@ export function MobileSettings() {
             <h2 className="text-[13px] font-semibold text-content">
               {t("settings.mobile.title")}
             </h2>
-            <span className="rounded-md border border-content/10 bg-content/5 px-1.5 py-0.5 text-[10px] font-medium text-content/60">
+            <span className="rounded-md border border-content/10 bg-content/5 px-1.5 py-0.5 text-[10px] font-medium text-content-secondary">
               {t("settings.mobile.betaBadge")}
             </span>
           </div>
-          <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+          <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
             {t("settings.mobile.intro")}
           </p>
-          <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+          <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
             {t("settings.mobile.testFlight")}
           </p>
         </div>
@@ -202,18 +202,18 @@ export function MobileSettings() {
           {devices.map((device) => (
             <div key={device.id}>
               <div className="flex items-center gap-3 px-4 py-4">
-                <SmartPhone className="size-5 shrink-0 text-content/45" />
+                <SmartPhone className="size-5 shrink-0 text-content-muted" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-medium">
                     {device.name}
                   </div>
-                  <div className="mt-1 text-[12px] text-content/50">
+                  <div className="mt-1 text-[12px] text-content-secondary">
                     {t("settings.mobile.paired")}
                   </div>
                 </div>
                 <button
                   disabled={busy}
-                  className="rounded p-2 text-content/40 hover:bg-selection hover:text-content disabled:opacity-40"
+                  className="rounded p-2 text-content-muted hover:bg-selection hover:text-content disabled:opacity-40"
                   aria-label={t("settings.mobile.removeLabel", {
                     name: device.name,
                   })}
@@ -232,7 +232,7 @@ export function MobileSettings() {
                   aria-label={t("settings.mobile.confirmRemoveLabel", {
                     name: device.name,
                   })}
-                  className="flex flex-col gap-3 border-t border-stroke bg-content/3 px-4 py-4 text-[12px] leading-relaxed text-content/60"
+                  className="flex flex-col gap-3 border-t border-stroke bg-content/3 px-4 py-4 text-[12px] leading-relaxed text-content-secondary"
                 >
                   <p className="text-[13px] font-medium text-content">
                     {t("settings.mobile.confirmRemoveTitle", {
@@ -276,7 +276,7 @@ export function MobileSettings() {
           ))}
         </div>
       ) : status ? (
-        <div className="rounded-xl border border-dashed border-content/15 px-5 py-8 text-center text-[13px] text-content/45">
+        <div className="rounded-xl border border-dashed border-content/15 px-5 py-8 text-center text-[13px] text-content-muted">
           {t("settings.mobile.empty")}
         </div>
       ) : null}
@@ -296,7 +296,7 @@ export function MobileSettings() {
       )}
 
       {status ? (
-        <details className="text-[12px] text-content/45">
+        <details className="text-[12px] text-content-muted">
           <summary className="cursor-pointer">
             {t("settings.mobile.remoteSummary")}
           </summary>

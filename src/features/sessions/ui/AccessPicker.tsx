@@ -128,7 +128,7 @@ export function AccessPicker({
           {t(RUNTIME_MODE_LABEL_KEY[value])}
         </span>
         <ChevronDown
-          className={`size-3 shrink-0 text-content/50 ${open ? "rotate-180" : ""}`}
+          className={`size-3 shrink-0 text-content-secondary ${open ? "rotate-180" : ""}`}
           strokeWidth={1.75}
         />
       </button>
@@ -173,7 +173,7 @@ export function AccessPicker({
                   <span className="block text-[13px] font-medium leading-5">
                     {t(RUNTIME_MODE_LABEL_KEY[mode])}
                   </span>
-                  <span className="mt-0.5 block text-[11px] leading-4 text-content/50">
+                  <span className="mt-0.5 block text-[11px] leading-4 text-content-secondary">
                     {t(RUNTIME_MODE_HINT_KEY[mode])}
                   </span>
                 </span>
@@ -181,7 +181,7 @@ export function AccessPicker({
             );
           })}
           {busy ? (
-            <p className="px-2 py-1.5 text-[11px] leading-4 text-content/50">
+            <p className="px-2 py-1.5 text-[11px] leading-4 text-content-secondary">
               {t("sessions.accessPicker.busyNotice")}
             </p>
           ) : null}

@@ -168,7 +168,7 @@ export function ProjectSearch({
 
   if (!cwd || cwd === "~") {
     return (
-      <p className="px-3 py-2 text-[12px] text-content/50">
+      <p className="px-3 py-2 text-[12px] text-content-secondary">
         {t("projects.projectSearch.noFolder")}
       </p>
     );
@@ -182,11 +182,11 @@ export function ProjectSearch({
           onClick={onClose}
           title={t("projects.projectSearch.backToFiles")}
           aria-label={t("projects.projectSearch.backToFiles")}
-          className="grid size-7 shrink-0 place-items-center rounded-md text-content/50 hover:bg-content/10 hover:text-content"
+          className="grid size-7 shrink-0 place-items-center rounded-md text-content-secondary hover:bg-content/10 hover:text-content"
         >
           <ChevronLeft className="size-4" strokeWidth={1.75} />
         </button>
-        <span className="min-w-0 flex-1 truncate text-[12px] text-content/55">
+        <span className="min-w-0 flex-1 truncate text-[12px] text-content-secondary">
           {t("projects.projectSearch.heading")}
         </span>
       </div>
@@ -200,7 +200,7 @@ export function ProjectSearch({
             placeholder={t("projects.projectSearch.searchLabel")}
             aria-label={t("projects.projectSearch.searchLabel")}
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent py-1.5 text-[12px] text-content outline-none placeholder:text-content/35"
+            className="min-w-0 flex-1 bg-transparent py-1.5 text-[12px] text-content outline-none placeholder:text-content-muted"
           />
           <Toggle
             label={t("projects.projectSearch.matchCase")}
@@ -230,7 +230,7 @@ export function ProjectSearch({
           placeholder={t("projects.projectSearch.includeLabel")}
           aria-label={t("projects.projectSearch.includeLabel")}
           spellCheck={false}
-          className="w-full rounded-md border border-content/10 bg-content/5 px-2 py-1.5 text-[11px] text-content outline-none placeholder:text-content/35"
+          className="w-full rounded-md border border-content/10 bg-content/5 px-2 py-1.5 text-[11px] text-content outline-none placeholder:text-content-muted"
         />
         <input
           value={exclude}
@@ -238,11 +238,11 @@ export function ProjectSearch({
           placeholder={t("projects.projectSearch.excludeLabel")}
           aria-label={t("projects.projectSearch.excludeLabel")}
           spellCheck={false}
-          className="w-full rounded-md border border-content/10 bg-content/5 px-2 py-1.5 text-[11px] text-content outline-none placeholder:text-content/35"
+          className="w-full rounded-md border border-content/10 bg-content/5 px-2 py-1.5 text-[11px] text-content outline-none placeholder:text-content-muted"
         />
       </div>
 
-      <div className="flex min-h-8 shrink-0 items-center gap-2 px-3 py-1.5 text-[11px] text-content/45">
+      <div className="flex min-h-8 shrink-0 items-center gap-2 px-3 py-1.5 text-[11px] text-content-muted">
         {loading ? (
           <>
             <LoaderCircle className="size-3 animate-spin" strokeWidth={1.75} />
@@ -278,7 +278,7 @@ export function ProjectSearch({
               </span>
             </div>
             <p
-              className="truncate px-2 pb-1 text-[10px] text-content/40"
+              className="truncate px-2 pb-1 text-[10px] text-content-muted"
               title={group.relative}
             >
               {group.relative}
@@ -292,7 +292,7 @@ export function ProjectSearch({
                     onDoubleClick={() => openMatch(match, true)}
                     className="flex w-full items-start gap-2 px-2 py-1 text-left hover:bg-content/5"
                   >
-                    <span className="w-7 shrink-0 pt-px text-right font-mono text-[11px] text-content/35 tabular-nums">
+                    <span className="w-7 shrink-0 pt-px text-right font-mono text-[11px] text-content-muted tabular-nums">
                       {match.line}
                     </span>
                     <span className="min-w-0 flex-1 truncate font-mono text-[11px] leading-5 text-content/80">
@@ -335,7 +335,7 @@ function Toggle({
       className={`grid size-6 place-items-center rounded-sm ${
         active
           ? "bg-selection-hover text-content"
-          : "text-content/40 hover:bg-content/10 hover:text-content/70"
+          : "text-content-muted hover:bg-content/10 hover:text-content/70"
       }`}
     >
       {children}

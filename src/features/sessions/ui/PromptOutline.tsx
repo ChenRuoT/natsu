@@ -345,12 +345,12 @@ export function PromptOutline({
               {preview.title}
             </p>
             {preview.reply ? (
-              <p className="line-clamp-2 text-sm leading-snug text-content/45">
+              <p className="line-clamp-2 text-sm leading-snug text-content-muted">
                 {preview.reply}
               </p>
             ) : null}
             {preview.detail ? (
-              <p className="line-clamp-2 border-l-2 border-content/15 pl-3 text-sm leading-snug text-content/35">
+              <p className="line-clamp-2 border-l-2 border-content/15 pl-3 text-sm leading-snug text-content-muted">
                 {preview.detail}
               </p>
             ) : null}

@@ -131,7 +131,7 @@ export function SwitchBranchDialog({
           <h2 className="text-[13px] font-medium leading-tight text-content">
             {t("scm.switchBranchDialog.heading")}
           </h2>
-          <p className="text-[12px] leading-snug text-content/55">
+          <p className="text-[12px] leading-snug text-content-secondary">
             {creating
               ? t("scm.switchBranchDialog.creatingWarning", { branch })
               : t("scm.switchBranchDialog.switchingWarning", { branch })}
@@ -148,7 +148,7 @@ export function SwitchBranchDialog({
             })}
             disabled={Boolean(busy) || generating}
             aria-label={t("scm.switchBranchDialog.commitMessage")}
-            className="max-h-40 w-full resize-none overflow-y-auto rounded-md bg-content/10 py-1 pr-8 pl-2 text-[13px] leading-5 text-content outline-none placeholder:text-content/35 disabled:opacity-40"
+            className="max-h-40 w-full resize-none overflow-y-auto rounded-md bg-content/10 py-1 pr-8 pl-2 text-[13px] leading-5 text-content outline-none placeholder:text-content-muted disabled:opacity-40"
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={(event) => {
               if (

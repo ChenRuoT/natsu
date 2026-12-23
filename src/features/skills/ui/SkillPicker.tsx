@@ -145,7 +145,7 @@ function SkillList({
 
   if (skills.length === 0) {
     return (
-      <p className="px-3 py-2.5 text-[12px] text-content/50">
+      <p className="px-3 py-2.5 text-[12px] text-content-secondary">
         {query.trim()
           ? t("skills.skillPicker.noMatches")
           : t("skills.skillPicker.noCommands")}
@@ -183,17 +183,17 @@ function SkillList({
               <span className="truncate text-[13px]">
                 /{skill.invocation}
               </span>
-              <span className="shrink-0 text-[10px] uppercase tracking-wide text-content/40">
+              <span className="shrink-0 text-[10px] uppercase tracking-wide text-content-muted">
                 {scopeLabel(skill, t)}
               </span>
             </span>
             {!compact && skill.description ? (
-              <span className="line-clamp-2 text-[11px] leading-4 text-content/50">
+              <span className="line-clamp-2 text-[11px] leading-4 text-content-secondary">
                 {commandDescription(skill, t)}
               </span>
             ) : null}
             {!compact && skill.kind === "native" && (skill.inputHint || skill.subcommands?.length) ? (
-              <span className="line-clamp-2 text-[11px] text-content/40">
+              <span className="line-clamp-2 text-[11px] text-content-muted">
                 {skill.inputHint || skill.subcommands?.map((sub) => sub.usage || sub.name).join(" · ")}
               </span>
             ) : null}
@@ -254,7 +254,7 @@ export function CreateSkillForm({
       }}
       className="px-2.5 py-2"
     >
-      <p className="mb-2 text-[11px] text-content/50">
+      <p className="mb-2 text-[11px] text-content-secondary">
         {t("skills.skillPicker.createHint")}
       </p>
       <input
@@ -265,7 +265,7 @@ export function CreateSkillForm({
         aria-label={t("skills.skillPicker.nameLabel")}
         disabled={busy}
         onChange={(e) => setName(e.target.value)}
-        className={`mb-2 w-full rounded-md bg-content/10 px-2 py-1.5 text-[13px] text-content outline-none placeholder:text-content/40 ${monospace ? "font-mono" : "font-sans"}`}
+        className={`mb-2 w-full rounded-md bg-content/10 px-2 py-1.5 text-[13px] text-content outline-none placeholder:text-content-muted ${monospace ? "font-mono" : "font-sans"}`}
       />
       <div className="mb-2 flex gap-1">
         <ScopeButton
@@ -288,7 +288,7 @@ export function CreateSkillForm({
       {error ? (
         <p className="mb-2 text-[12px] text-content/70">{error}</p>
       ) : !name.trim() || valid ? null : (
-        <p className="mb-2 text-[12px] text-content/50">
+        <p className="mb-2 text-[12px] text-content-secondary">
           {t("skills.skillPicker.nameHint")}
         </p>
       )}
@@ -297,7 +297,7 @@ export function CreateSkillForm({
           type="button"
           disabled={busy}
           onClick={onCancel}
-          className="rounded-md px-2 py-1 text-[12px] text-content/50 hover:bg-content/10 hover:text-content"
+          className="rounded-md px-2 py-1 text-[12px] text-content-secondary hover:bg-content/10 hover:text-content"
         >
           {t("skills.skillPicker.cancel")}
         </button>
@@ -341,7 +341,7 @@ function ScopeButton({
     >
       <span className="text-[12px]">{label}</span>
       <span
-        className={`truncate text-[10px] text-content/40 ${monospace ? "font-mono" : "font-sans"}`}
+        className={`truncate text-[10px] text-content-muted ${monospace ? "font-mono" : "font-sans"}`}
       >
         {hint}
       </span>

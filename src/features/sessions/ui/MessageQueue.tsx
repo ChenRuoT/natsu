@@ -74,7 +74,7 @@ export function MessageQueue({
   };
 
   return (
-    <div className="px-2 text-content/55" data-message-queue>
+    <div className="px-2 text-content-secondary" data-message-queue>
       <div
         className="relative z-0 rounded-t-[10px] border border-b-0 border-content/10 bg-content/3 px-2.5 py-0.5"
         data-message-queue-card
@@ -102,7 +102,7 @@ export function MessageQueue({
           </div>
         ) : null}
         {variant === "messages" && !paused ? (
-          <div role="status" className="py-1 text-[11px] text-content/50">
+          <div role="status" className="py-1 text-[11px] text-content-secondary">
             {sendingId
               ? t("sessions.messageQueue.sending")
               : t("sessions.messageQueue.waiting")}
@@ -137,7 +137,7 @@ export function MessageQueue({
                 index > 0 ? "border-t border-content/5" : ""
               }`}
             >
-              <ListEnd className="size-3.5 shrink-0 text-content/35" />
+              <ListEnd className="size-3.5 shrink-0 text-content-muted" />
               {editing ? (
                 <>
                   <textarea
@@ -197,7 +197,7 @@ export function MessageQueue({
                       type="button"
                       disabled={sending}
                       onClick={() => onSteer?.(message.id)}
-                      className="flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-content/50 transition-colors hover:bg-content/8 hover:text-content/90 disabled:opacity-40"
+                      className="flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-content-secondary transition-colors hover:bg-content/8 hover:text-content/90 disabled:opacity-40"
                     >
                       <CornerDownRight className="size-3.5" />
                       {t("sessions.messageQueue.steer")}
@@ -209,7 +209,7 @@ export function MessageQueue({
                     aria-label={t("sessions.messageQueue.editLabel")}
                     disabled={sending || !!message.monoSessionCompletion}
                     onClick={() => startEdit(message)}
-                    className="grid size-6 shrink-0 place-items-center rounded-md text-content/40 transition-colors hover:bg-content/8 hover:text-content/90 disabled:opacity-40"
+                    className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted transition-colors hover:bg-content/8 hover:text-content/90 disabled:opacity-40"
                   >
                     <Pencil className="size-3.5" />
                   </button>
@@ -219,7 +219,7 @@ export function MessageQueue({
                     aria-label={t("sessions.messageQueue.removeLabel")}
                     disabled={sending}
                     onClick={() => onDelete?.(message.id)}
-                    className="grid size-6 shrink-0 place-items-center rounded-md text-content/40 transition-colors hover:bg-content/8 hover:text-content/90 disabled:opacity-40"
+                    className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted transition-colors hover:bg-content/8 hover:text-content/90 disabled:opacity-40"
                   >
                     <Trash2 className="size-3.5" />
                   </button>

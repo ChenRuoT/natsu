@@ -101,10 +101,10 @@ export function LiveAgentsPreview({
             aria-hidden
             className="size-1.5 shrink-0 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)] motion-safe:animate-pulse"
           />
-          <span className="min-w-0 flex-1 truncate text-xs text-content/50">
+          <span className="min-w-0 flex-1 truncate text-xs text-content-secondary">
             {t("sessions.liveAgentsPreview.working")}
           </span>
-          <span className="text-[11px] tabular-nums text-content/40">
+          <span className="text-[11px] tabular-nums text-content-muted">
             {agents.length}
           </span>
         </div>
@@ -133,7 +133,7 @@ export function LiveAgentsPreview({
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded((open) => !open)}
-            className="flex w-full items-center justify-center gap-1 px-2 py-1.5 text-[11px] text-content/50 hover:bg-content/8 hover:text-content"
+            className="flex w-full items-center justify-center gap-1 px-2 py-1.5 text-[11px] text-content-secondary hover:bg-content/8 hover:text-content"
           >
             {expanded ? (
               <ChevronUp className="size-3" strokeWidth={1.75} />
@@ -229,7 +229,7 @@ function LiveAgentCard({
             ? "text-amber-400"
             : agent.done
               ? "text-emerald-400"
-              : "text-content/50"
+              : "text-content-secondary"
         }`}
       >
         {agent.needsApproval ? (
@@ -241,7 +241,7 @@ function LiveAgentCard({
         )}
         <span className="min-w-0 truncate">{activity}</span>
       </span>
-      <span className="mt-1 flex min-w-0 items-center gap-1.5 pl-4 text-[11px] leading-tight text-content/45">
+      <span className="mt-1 flex min-w-0 items-center gap-1.5 pl-4 text-[11px] leading-tight text-content-muted">
         <HarnessIcon harness={agent.harness} className="size-3 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{project}</span>
         {elapsed ? (

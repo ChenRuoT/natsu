@@ -50,7 +50,7 @@ function overallMark(overall: GithubPrChecksOverall): {
 } {
   switch (overall.kind) {
     case "loading":
-      return { Icon: LoaderCircle, className: "animate-spin text-content/45" };
+      return { Icon: LoaderCircle, className: "animate-spin text-content-muted" };
     case "error":
       return { Icon: AlertCircle, className: "text-rose-400/90" };
     case "fail":
@@ -63,7 +63,7 @@ function overallMark(overall: GithubPrChecksOverall): {
     case "pass":
       return { Icon: CheckCircle, className: "text-emerald-400/90" };
     case "neutral":
-      return { Icon: CircleDashed, className: "text-content/45" };
+      return { Icon: CircleDashed, className: "text-content-muted" };
   }
 }
 
@@ -77,13 +77,13 @@ function checkMark(state: GithubPrCheckState): {
     case "fail":
       return { Icon: CircleX, className: "text-rose-400/90" };
     case "pending":
-      return { Icon: LoaderCircle, className: "animate-spin text-content/55" };
+      return { Icon: LoaderCircle, className: "animate-spin text-content-secondary" };
     case "cancel":
-      return { Icon: Minus, className: "text-content/45" };
+      return { Icon: Minus, className: "text-content-muted" };
     case "unknown":
-      return { Icon: CircleHelp, className: "text-content/45" };
+      return { Icon: CircleHelp, className: "text-content-muted" };
     case "skipping":
-      return { Icon: CircleDashed, className: "text-content/40" };
+      return { Icon: CircleDashed, className: "text-content-muted" };
   }
 }
 
@@ -112,7 +112,7 @@ export function PrChecksTab({
       aria-label={label}
       title={label}
       onClick={onSelect}
-      className={`${TAB} ${selected ? "text-content" : "text-content/50 hover:text-content"}`}
+      className={`${TAB} ${selected ? "text-content" : "text-content-secondary hover:text-content"}`}
     >
       <span className="leading-none">{t("inbox.prChecks.tab.name")}</span>
       <mark.Icon
@@ -132,7 +132,7 @@ export function PrChecksTab({
 }
 
 const REFRESH_BUTTON =
-  "grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-content/45";
+  "grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-content-muted";
 
 function selectedChecksStillFailed(
   selected: readonly GithubPrCheck[],
@@ -305,7 +305,7 @@ function PrCheckRow({
             {check.name}
           </span>
           {workflow ? (
-            <span className="min-w-0 shrink-[2] truncate text-[11px] text-content/40 @max-[560px]/checks:hidden">
+            <span className="min-w-0 shrink-[2] truncate text-[11px] text-content-muted @max-[560px]/checks:hidden">
               {workflow}
             </span>
           ) : null}
@@ -313,7 +313,7 @@ function PrCheckRow({
         {(!repairItem || expanded) && (failureMessage || failedStep) ? (
           <span
             title={subtitle}
-            className="mt-0.5 min-w-0 truncate text-[12px] leading-relaxed text-content/55 @max-[420px]/checks:text-[11px]"
+            className="mt-0.5 min-w-0 truncate text-[12px] leading-relaxed text-content-secondary @max-[420px]/checks:text-[11px]"
           >
             {subtitle}
           </span>
@@ -377,7 +377,7 @@ function PrCheckRow({
             </span>
           )}
         </span>
-        <span className="mr-1 w-11 shrink-0 whitespace-nowrap text-right text-[10px] tabular-nums text-content/40 @max-[480px]/checks:hidden">
+        <span className="mr-1 w-11 shrink-0 whitespace-nowrap text-right text-[10px] tabular-nums text-content-muted @max-[480px]/checks:hidden">
           {duration}
         </span>
         {onFix ? (
@@ -408,7 +408,7 @@ function PrCheckRow({
             aria-expanded={expanded}
             aria-controls={detailsId}
             onClick={() => setExpanded(!expanded)}
-            className="grid size-7 shrink-0 place-items-center rounded-lg text-content/40 hover:bg-content/5 hover:text-content focus-visible:outline focus-visible:outline-1 focus-visible:outline-content/50"
+            className="grid size-7 shrink-0 place-items-center rounded-lg text-content-muted hover:bg-content/5 hover:text-content focus-visible:outline focus-visible:outline-1 focus-visible:outline-content/50"
           >
             <ChevronRight
               className={`size-3 transition-transform motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`}
@@ -440,7 +440,7 @@ function PrCheckRow({
           {loading && !details ? (
             <p
               role="status"
-              className="flex items-center gap-2 px-2 py-1 text-content/50"
+              className="flex items-center gap-2 px-2 py-1 text-content-secondary"
             >
               <LoaderCircle
                 className="size-4 shrink-0 animate-spin"
@@ -450,7 +450,7 @@ function PrCheckRow({
             </p>
           ) : null}
           {error ? (
-            <div role="alert" className="space-y-2 text-content/60">
+            <div role="alert" className="space-y-2 text-content-secondary">
               <p>{t("inbox.prChecks.row.loadFailed")}</p>
               <p className="break-words text-[11px]">{error}</p>
               <button
@@ -474,10 +474,10 @@ function PrCheckRow({
               ) : null}
               {details.steps.length ? (
                 <details className="group/steps">
-                  <summary className="flex cursor-pointer list-none items-center gap-1 text-[11px] text-content/50 hover:text-content [&::-webkit-details-marker]:hidden">
+                  <summary className="flex cursor-pointer list-none items-center gap-1 text-[11px] text-content-secondary hover:text-content [&::-webkit-details-marker]:hidden">
                     <ChevronRight className="size-3 transition-transform group-open/steps:rotate-90 motion-reduce:transition-none" />
                     {t("inbox.prChecks.row.viewSteps")}
-                    <span className="ml-auto pl-2 text-right text-[10px] text-content/35 @max-[420px]/checks:hidden">
+                    <span className="ml-auto pl-2 text-right text-[10px] text-content-muted @max-[420px]/checks:hidden">
                       {describeCheckCounts(countChecks(details.steps), t)}
                     </span>
                   </summary>
@@ -506,7 +506,7 @@ function PrCheckRow({
                               })}
                             </span>
                           </span>
-                          <span className="shrink-0 tabular-nums text-content/45">
+                          <span className="shrink-0 tabular-nums text-content-muted">
                             {checkDuration(step.startedAt, step.completedAt)}
                           </span>
                         </li>
@@ -515,19 +515,19 @@ function PrCheckRow({
                   </ol>
                 </details>
               ) : (
-                <p className="text-content/50">
+                <p className="text-content-secondary">
                   {t("inbox.prChecks.row.noSteps")}
                 </p>
               )}
               {check.state === "fail" &&
               !details.annotations.length &&
               !details.notice ? (
-                <p className="mt-3 text-content/50">
+                <p className="mt-3 text-content-secondary">
                   {t("inbox.prChecks.row.noAnnotations")}
                 </p>
               ) : null}
               {details.notice ? (
-                <p role="status" className="mt-3 text-content/50">
+                <p role="status" className="mt-3 text-content-secondary">
                   {details.notice}
                 </p>
               ) : null}
@@ -591,7 +591,7 @@ export function InboxPrChecks({
   }, [selection, selectionValid]);
   if (loading) {
     return (
-      <div className="flex justify-center py-10 text-content/40">
+      <div className="flex justify-center py-10 text-content-muted">
         <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
       </div>
     );
@@ -599,7 +599,7 @@ export function InboxPrChecks({
   if (!checks && error) {
     return (
       <div className="flex flex-col items-start gap-2" data-inbox-pr-checks>
-        <p role="alert" className="text-[13px] text-content/50">
+        <p role="alert" className="text-[13px] text-content-secondary">
           {error}
         </p>
         <button
@@ -660,7 +660,7 @@ export function InboxPrChecks({
                 {headline}
               </h2>
               {summary ? (
-                <p className="mt-1 text-[12px] text-content/55">
+                <p className="mt-1 text-[12px] text-content-secondary">
                   {t("inbox.prChecks.summary", {
                     summary: summary.charAt(0).toUpperCase() + summary.slice(1),
                   })}
@@ -738,7 +738,7 @@ export function InboxPrChecks({
         />
       ) : null}
       {stale && error ? (
-        <p role="status" className="px-2 text-[12px] text-content/55">
+        <p role="status" className="px-2 text-[12px] text-content-secondary">
           {t("inbox.prChecks.staleNotice")}
         </p>
       ) : null}
@@ -781,20 +781,20 @@ export function InboxPrChecks({
                   setShowOthers(false);
                   setSelection(null);
                 }}
-                className={`inline-flex items-center gap-2 rounded-md px-2.5 py-1 text-[12px] disabled:opacity-40 ${activeFilter === value ? "bg-selection text-content shadow-sm" : "text-content/50 hover:text-content"}`}
+                className={`inline-flex items-center gap-2 rounded-md px-2.5 py-1 text-[12px] disabled:opacity-40 ${activeFilter === value ? "bg-selection text-content shadow-sm" : "text-content-secondary hover:text-content"}`}
               >
                 {label}
-                <span className="tabular-nums text-content/40">{count}</span>
+                <span className="tabular-nums text-content-muted">{count}</span>
               </button>
             ))}
           </div>
-          <span className="text-[10px] text-content/40 @max-[420px]/checks:hidden">
+          <span className="text-[10px] text-content-muted @max-[420px]/checks:hidden">
             {counts.fail ? t("inbox.prChecks.failuresFirst") : ""}
           </span>
         </div>
       ) : null}
       {rows.length === 0 ? (
-        <p className="text-[13px] text-content/45">
+        <p className="text-[13px] text-content-muted">
           {t("inbox.prChecks.noChecks")}
         </p>
       ) : (
@@ -806,9 +806,9 @@ export function InboxPrChecks({
                 hidden={group.hidden}
                 className={group.hidden ? "hidden" : ""}
               >
-                <h3 className="mb-1.5 mt-3 flex items-center gap-2 px-2 text-[12px] font-normal text-content/55">
+                <h3 className="mb-1.5 mt-3 flex items-center gap-2 px-2 text-[12px] font-normal text-content-secondary">
                   {checkStateLabel(group.state, t)}
-                  <span className="text-[10px] text-content/35">
+                  <span className="text-[10px] text-content-muted">
                     {group.rows.length}
                   </span>
                 </h3>
@@ -878,7 +878,7 @@ export function InboxPrChecks({
               type="button"
               aria-expanded={showOthers}
               onClick={() => setShowOthers(!showOthers)}
-              className="mt-3 flex items-center gap-2 border-t border-stroke px-2 pt-4 text-left text-[11px] text-content/50 hover:text-content"
+              className="mt-3 flex items-center gap-2 border-t border-stroke px-2 pt-4 text-left text-[11px] text-content-secondary hover:text-content"
             >
               <ChevronRight
                 className={`size-3 ${showOthers ? "rotate-90" : ""}`}

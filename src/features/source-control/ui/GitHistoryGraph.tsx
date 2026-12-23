@@ -113,17 +113,17 @@ export function GitHistoryGraph({
             expanded ? "h-7" : "h-full"
           }`}
         >
-          <span className="text-[10px] font-semibold tracking-[0.04em] text-content/55 uppercase">
+          <span className="text-[10px] font-semibold tracking-[0.04em] text-content-secondary uppercase">
             {t("scm.gitHistoryGraph.graph")}
           </span>
           {expanded ? (
             <ChevronDown
-              className="ml-auto size-3.5 shrink-0 text-content/50"
+              className="ml-auto size-3.5 shrink-0 text-content-secondary"
               strokeWidth={1.75}
             />
           ) : (
             <ChevronRight
-              className="ml-auto size-3.5 shrink-0 text-content/50"
+              className="ml-auto size-3.5 shrink-0 text-content-secondary"
               strokeWidth={1.75}
             />
           )}
@@ -146,21 +146,21 @@ export function GitHistoryGraph({
           className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-none"
         >
           {!cwd || cwd === "~" ? (
-            <p className="px-3 py-2 text-[12px] text-content/45">
+            <p className="px-3 py-2 text-[12px] text-content-muted">
               {t("scm.gitHistoryGraph.noProjectFolder")}
             </p>
           ) : error && commits.length === 0 ? (
             standalone ? null : (
-              <p className="px-3 py-2 text-[12px] text-content/45">{error}</p>
+              <p className="px-3 py-2 text-[12px] text-content-muted">{error}</p>
             )
           ) : commits.length === 0 ? (
-            <p className="px-3 py-2 text-[12px] text-content/45">
+            <p className="px-3 py-2 text-[12px] text-content-muted">
               {loading
                 ? t("scm.gitHistoryGraph.loadingHistory")
                 : t("scm.gitHistoryGraph.noCommitsYet")}
             </p>
           ) : items.length === 0 ? (
-            <p className="px-3 py-4 text-center text-[12px] text-content/45">
+            <p className="px-3 py-4 text-center text-[12px] text-content-muted">
               {t("scm.gitHistoryGraph.noMatchingCommits")}
             </p>
           ) : (
@@ -218,7 +218,7 @@ function HistoryToolbar({
   const head = commits.find((commit) => commit.head);
   const branch = head?.refs.find((ref) => ref.kind === "local")?.name;
   const actionClass =
-    "flex size-6 shrink-0 items-center justify-center rounded-md text-content/50 hover:bg-content/5 hover:text-content disabled:pointer-events-none disabled:opacity-40";
+    "flex size-6 shrink-0 items-center justify-center rounded-md text-content-secondary hover:bg-content/5 hover:text-content disabled:pointer-events-none disabled:opacity-40";
   return (
     <div className="shrink-0">
       <PaneHeader
@@ -228,7 +228,7 @@ function HistoryToolbar({
       >
         {searchOpen ? (
           <>
-            <Search aria-hidden className="size-3.5 shrink-0 text-content/45" />
+            <Search aria-hidden className="size-3.5 shrink-0 text-content-muted" />
             <input
               ref={searchInput}
               type="text"
@@ -243,7 +243,7 @@ function HistoryToolbar({
                   closeSearch();
                 }
               }}
-              className="h-full min-w-0 flex-1 bg-transparent text-[12px] font-normal text-content outline-none placeholder:text-content/35"
+              className="h-full min-w-0 flex-1 bg-transparent text-[12px] font-normal text-content outline-none placeholder:text-content-muted"
             />
             <button
               type="button"
@@ -258,7 +258,7 @@ function HistoryToolbar({
         ) : (
           <>
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <GitBranch className="size-3.5 shrink-0 text-content/45" />
+              <GitBranch className="size-3.5 shrink-0 text-content-muted" />
               <span
                 className="truncate"
                 title={
@@ -400,7 +400,7 @@ function HistoryRow({
               </span>
               {badge ? <RefPill refInfo={badge} /> : null}
             </span>
-            <span className="flex min-w-0 items-center gap-1.5 text-[10px] leading-3.5 text-content/40">
+            <span className="flex min-w-0 items-center gap-1.5 text-[10px] leading-3.5 text-content-muted">
               <span className="min-w-0 flex-1 truncate">{commit.author}</span>
               {validDate ? (
                 <time className="shrink-0" dateTime={date.toISOString()}>
@@ -423,7 +423,7 @@ function HistoryRow({
                 {commit.subject || commit.shortSha}
               </span>
               {commit.author ? (
-                <span className="ml-2 min-w-0 shrink truncate text-[12px] leading-[22px] text-content/45">
+                <span className="ml-2 min-w-0 shrink truncate text-[12px] leading-[22px] text-content-muted">
                   {commit.author}
                 </span>
               ) : null}
@@ -441,7 +441,7 @@ function RefPill({ refInfo }: { refInfo: GraphRef }) {
   return (
     <span
       className={`ml-1 flex h-3.5 min-w-0 max-w-[6.5rem] shrink-0 self-center items-center gap-0.5 truncate rounded-full px-1.5 text-[10px] leading-none ${
-        refInfo.color ? "" : "bg-content/10 text-content/55"
+        refInfo.color ? "" : "bg-content/10 text-content-secondary"
       }`}
       style={
         refInfo.color

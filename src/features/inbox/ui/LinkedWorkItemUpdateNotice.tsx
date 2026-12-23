@@ -160,7 +160,7 @@ export function LinkedWorkItemUpdateNotice({
         <div className="relative z-[1] flex items-center justify-between gap-0.5 border-b border-stroke px-3 py-2">
           <div className="flex items-center gap-1.5">
             <span className="size-2 shrink-0 rounded-full bg-accent" />
-            <KindIcon className="size-3.5 text-content/55" strokeWidth={1.75} />
+            <KindIcon className="size-3.5 text-content-secondary" strokeWidth={1.75} />
             <span className="min-w-0 flex-1 truncate text-[12px] font-semibold">
               {t("inbox.linkedUpdate.title")}
             </span>
@@ -173,7 +173,7 @@ export function LinkedWorkItemUpdateNotice({
               number: card.number,
             })}
             onClick={dismiss}
-            className="grid size-6 shrink-0 place-items-center rounded-md text-content/40 hover:bg-content/10 hover:text-content"
+            className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
           >
             <X className="size-3" strokeWidth={2} />
           </button>
@@ -188,7 +188,7 @@ export function LinkedWorkItemUpdateNotice({
             }}
             className="block w-full text-left"
           >
-            <span className="block text-[11px] text-content/50">
+            <span className="block text-[11px] text-content-secondary">
               {t("inbox.linkedUpdate.itemRef", {
                 kind: kindLabel,
                 number: card.number,
@@ -199,7 +199,7 @@ export function LinkedWorkItemUpdateNotice({
               {card.title}
             </span>
           </button>
-          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-content/55">
+          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-content-secondary">
             <span>{linkedWorkItemUpdateSummary(card, t)}</span>
           </div>
         </div>
@@ -219,7 +219,7 @@ export function LinkedWorkItemUpdateNotice({
                 }}
                 className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-content/5 disabled:cursor-default disabled:hover:bg-transparent"
               >
-                <span className="mt-0.5 text-content/45">
+                <span className="mt-0.5 text-content-muted">
                   <ActivityIcon entry={entry} />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -228,11 +228,11 @@ export function LinkedWorkItemUpdateNotice({
                       {entryKindLabel(entry, t)}
                     </span>
                     {entry.author ? (
-                      <span className="min-w-0 truncate text-content/45">
+                      <span className="min-w-0 truncate text-content-muted">
                         @{entry.author}
                       </span>
                     ) : null}
-                    <span className="ml-auto shrink-0 text-content/35">
+                    <span className="ml-auto shrink-0 text-content-muted">
                       {formatRelativeTime(entry.createdAt, Date.now(), locale)}
                     </span>
                   </span>
@@ -259,7 +259,7 @@ export function LinkedWorkItemUpdateNotice({
               <span className="font-medium text-content/75">
                 {terminalLabel}
               </span>
-              <span className="text-content/45">
+              <span className="text-content-muted">
                 {t("inbox.linkedUpdate.cleanup")}
               </span>
             </div>

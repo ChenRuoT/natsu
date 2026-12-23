@@ -213,7 +213,7 @@ export function StatisticsPage({
           onClick={() => setToday(new Date())}
           aria-label={t("settings.statistics.refresh")}
           title={t("settings.statistics.refresh")}
-          className="ml-auto grid size-7 place-items-center rounded-md text-content/45 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96]"
+          className="ml-auto grid size-7 place-items-center rounded-md text-content-muted transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96]"
         >
           <RefreshCw
             className={`size-3.5 ${loading && rows ? "animate-spin" : ""}`}
@@ -226,7 +226,7 @@ export function StatisticsPage({
           {t("settings.statistics.loadError", { error })}
         </p>
       ) : !rows ? (
-        <p role="status" className="pt-4 text-[12px] text-content/45">
+        <p role="status" className="pt-4 text-[12px] text-content-muted">
           {t("settings.statistics.loading")}
         </p>
       ) : (
@@ -261,14 +261,14 @@ export function StatisticsPage({
                     }`}
                   />
                   <div
-                    className={`text-[12px] ${metric === key ? "text-content/75" : "text-content/45 group-hover:text-content/65"}`}
+                    className={`text-[12px] ${metric === key ? "text-content/75" : "text-content-muted group-hover:text-content/65"}`}
                   >
                     {t(metricLabels[key])}
                   </div>
                   <div className="my-0.5 text-[22px] font-semibold leading-8 text-content">
                     {tiles[key].value}
                   </div>
-                  <div className="truncate text-[11px] text-content/45">
+                  <div className="truncate text-[11px] text-content-muted">
                     {tiles[key].note}
                   </div>
                 </button>
@@ -308,7 +308,7 @@ export function StatisticsPage({
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[30rem] text-right text-[12px] tabular-nums">
-                    <thead className="text-[11px] text-content/45">
+                    <thead className="text-[11px] text-content-muted">
                       <tr>
                         {[
                           t("settings.statistics.model"),
@@ -365,7 +365,7 @@ export function StatisticsPage({
                                     {model ??
                                       t("settings.statistics.unknownModel")}
                                   </span>
-                                  <span className="block text-[12px] text-content/45">
+                                  <span className="block text-[12px] text-content-muted">
                                     {providerTitle(provider)}
                                   </span>
                                 </span>
@@ -417,7 +417,7 @@ export function StatisticsPage({
                     type="button"
                     aria-expanded={ratesOpen}
                     onClick={() => setRatesOpen((open) => !open)}
-                    className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[12px] text-content/60 hover:text-content"
+                    className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[12px] text-content-secondary hover:text-content"
                   >
                     <ChevronRight
                       className={`size-3.5 transition-transform duration-150 ${ratesOpen ? "rotate-90" : ""}`}
@@ -427,7 +427,7 @@ export function StatisticsPage({
                   </button>
                   {ratesOpen && (
                     <div className="px-4 pb-3.5">
-                      <p className="max-w-2xl pb-3 text-[12px] leading-relaxed text-content/45">
+                      <p className="max-w-2xl pb-3 text-[12px] leading-relaxed text-content-muted">
                         {t("settings.statistics.rateHelp")}
                       </p>
                       <div className="grid gap-2">
@@ -449,7 +449,7 @@ export function StatisticsPage({
                                 {(["input", "output"] as const).map((field) => (
                                   <label
                                     key={field}
-                                    className="inline-flex items-center gap-2 text-content/45"
+                                    className="inline-flex items-center gap-2 text-content-muted"
                                   >
                                     {t(
                                       field === "input"
@@ -490,7 +490,7 @@ export function StatisticsPage({
                 </div>
               </>
             ) : (
-              <p className="px-4 py-8 text-center text-[12px] text-content/45">
+              <p className="px-4 py-8 text-center text-[12px] text-content-muted">
                 {t("settings.statistics.empty")}
               </p>
             )}

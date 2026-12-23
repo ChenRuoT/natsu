@@ -165,7 +165,7 @@ export function TranscriptFind({
         className="pointer-events-auto flex w-[min(360px,calc(100cqw-24px))] items-center gap-1 rounded-lg border border-content/10 bg-content/5 p-1 shadow-lg backdrop-blur-xl"
       >
         <Search
-          className="ml-1 size-3.5 shrink-0 text-content/50"
+          className="ml-1 size-3.5 shrink-0 text-content-secondary"
           strokeWidth={1.75}
         />
         <input
@@ -188,11 +188,11 @@ export function TranscriptFind({
               step(event.shiftKey ? -1 : 1);
             }
           }}
-          className="w-44 min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/40"
+          className="w-44 min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
         />
         <span
           aria-live="polite"
-          className="min-w-[10ch] shrink-0 whitespace-nowrap text-right font-mono text-[11px] tabular-nums text-content/50"
+          className="min-w-[10ch] shrink-0 whitespace-nowrap text-right font-mono text-[11px] tabular-nums text-content-secondary"
         >
           {searching
             ? t("sessions.transcriptFind.searching")
@@ -250,7 +250,7 @@ function FindButton({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-6 place-items-center rounded text-content/55 hover:bg-content/10 hover:text-content disabled:opacity-30"
+      className="grid size-6 place-items-center rounded text-content-secondary hover:bg-content/10 hover:text-content disabled:opacity-30"
     >
       {children}
     </button>

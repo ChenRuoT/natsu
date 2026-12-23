@@ -203,7 +203,7 @@ export function HarnessUpdateNotice({
             type="button"
             aria-label={t("providers.harnessUpdateNotice.dismissLabel")}
             disabled={busy}
-            className="grid size-6 shrink-0 place-items-center rounded-md text-content/40 hover:bg-content/10 hover:text-content disabled:opacity-40 disabled:hover:bg-transparent"
+            className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-40 disabled:hover:bg-transparent"
             onClick={dismiss}
           >
             <X className="size-3" strokeWidth={2} />
@@ -219,7 +219,7 @@ export function HarnessUpdateNotice({
             />
           ))}
         </div>
-        <p className="border-t border-stroke px-3 py-2 text-[11px] text-content/50">
+        <p className="border-t border-stroke px-3 py-2 text-[11px] text-content-secondary">
           {anyUpdated
             ? t("providers.harnessUpdateNotice.refreshedNote")
             : t("providers.harnessUpdateNotice.latestNote")}
@@ -256,7 +256,7 @@ function HarnessUpdateRow({
           </span>
         ) : (
           <>
-            <span className="shrink-0 font-mono text-[11px] text-content/50">
+            <span className="shrink-0 font-mono text-[11px] text-content-secondary">
               {update.installed} → {update.latest}
             </span>
             <button

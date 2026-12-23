@@ -34,7 +34,7 @@ export function UpdateRailCard({ update, onOpen, onDismiss }: Props) {
           <span className="block truncate text-[12px] font-medium leading-tight text-content">
             {t("shell.updateRailCard.updatedTo", { version: update.version })}
           </span>
-          <span className="mt-0.5 block truncate text-[11px] leading-tight text-content/50">
+          <span className="mt-0.5 block truncate text-[11px] leading-tight text-content-secondary">
             {t("shell.updateRailCard.whatsNew")}
           </span>
         </span>
@@ -43,7 +43,7 @@ export function UpdateRailCard({ update, onOpen, onDismiss }: Props) {
         type="button"
         aria-label={t("shell.updateRailCard.dismissLabel")}
         onClick={onDismiss}
-        className="absolute right-1 top-1 grid size-6 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="absolute right-1 top-1 grid size-6 place-items-center rounded-md text-content-muted hover:bg-content/8 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <X className="size-3.5" strokeWidth={1.75} />
       </button>

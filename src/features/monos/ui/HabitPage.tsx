@@ -163,7 +163,7 @@ export function HabitPage({
         <Section title={t("mono.habit.recentRuns")}>
           {runningSince != null ? <RunningRow since={runningSince} /> : null}
           {runs.length === 0 && runningSince == null ? (
-            <p className="px-2 py-3 text-[12px] text-content/40">
+            <p className="px-2 py-3 text-[12px] text-content-muted">
               {t("mono.habit.notRunYet")}
             </p>
           ) : (
@@ -182,7 +182,7 @@ export function HabitPage({
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center">
-      <dt className="flex h-7 items-center text-content/45">{label}</dt>
+      <dt className="flex h-7 items-center text-content-muted">{label}</dt>
       <dd className="min-w-0 truncate text-content/85">{children}</dd>
     </div>
   );
@@ -191,7 +191,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-t border-stroke px-2 pb-4 pt-3">
-      <h4 className="px-2 pb-2 text-[11px] font-medium uppercase tracking-wide text-content/40">
+      <h4 className="px-2 pb-2 text-[11px] font-medium uppercase tracking-wide text-content-muted">
         {title}
       </h4>
       {children}
@@ -225,7 +225,7 @@ function RunningRow({ since }: { since: number }) {
       <span className="flex-1 text-content/85">
         {t("mono.habit.runningNow")}
       </span>
-      <span className="text-content/40">
+      <span className="text-content-muted">
         <RunningFor since={since} />
       </span>
     </div>
@@ -255,7 +255,7 @@ function RunRow({ run, cwd }: { run: HabitRun; cwd: string }) {
         <span className="min-w-0 flex-1 truncate text-content/85">
           {t(outcome.labelKey)}
         </span>
-        <span className="shrink-0 tabular-nums text-content/40">
+        <span className="shrink-0 tabular-nums text-content-muted">
           {when(run.at, Date.now(), t)}
           {run.durationMs ? ` · ${duration(run.durationMs, t)}` : ""}
         </span>

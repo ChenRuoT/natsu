@@ -1145,7 +1145,7 @@ function AgentTranscriptComponent({
           <div className="flex justify-center px-4 py-2">
             <button
               type="button"
-              className="text-content/60 hover:text-content"
+              className="text-content-secondary hover:text-content"
               onClick={() => {
                 stickToBottom.current = true;
                 prependHeight.current = null;
@@ -1162,7 +1162,7 @@ function AgentTranscriptComponent({
         {loadEarlierOnScroll && (loadingEarlier || loadEarlierError) ? (
           <div
             role="status"
-            className="pointer-events-none sticky top-0 z-10 h-0 text-center font-sans text-[12px] text-content/60"
+            className="pointer-events-none sticky top-0 z-10 h-0 text-center font-sans text-[12px] text-content-secondary"
           >
             <span className="inline-block rounded-md bg-background-base px-2.5 py-1.5">
               {loadingEarlier
@@ -1175,7 +1175,7 @@ function AgentTranscriptComponent({
           <div className="flex justify-center px-4 py-3">
             <button
               type="button"
-              className="rounded-md bg-content/8 px-2.5 py-1.5 font-sans text-[12px] text-content/60 hover:bg-content/12 hover:text-content"
+              className="rounded-md bg-content/8 px-2.5 py-1.5 font-sans text-[12px] text-content-secondary hover:bg-content/12 hover:text-content"
               onClick={() => void loadEarlier()}
               disabled={loadingEarlier}
             >
@@ -1889,7 +1889,7 @@ function DaySeparator({ at }: { at: number }) {
     >
       <span className="rounded-full bg-content/[0.07] px-3 py-1 leading-4">
         <span className="font-semibold text-content/75">{day}</span>{" "}
-        <span className="text-content/45">{time}</span>
+        <span className="text-content-muted">{time}</span>
       </span>
     </div>
   );
@@ -1906,7 +1906,7 @@ function InitialThinking({
   const t = useT();
   return (
     <div
-      className={`min-w-0 pt-3 pb-1 font-sans text-sm text-content/50 ${embedded ? "" : "px-4"}`}
+      className={`min-w-0 pt-3 pb-1 font-sans text-sm text-content-secondary ${embedded ? "" : "px-4"}`}
     >
       {live ? (
         <Shimmer duration={1.6}>{t("sessions.agentTranscript.thinking")}</Shimmer>
@@ -2023,7 +2023,7 @@ function TurnDuration({
     <div
       data-turn-actions
       aria-label={label}
-      className={`flex w-full min-w-0 max-w-full items-center gap-2.5 overflow-hidden px-4 pt-1 pb-3 font-sans text-sm text-content/40${revealOnHover ? " turn-actions-hover" : ""}`}
+      className={`flex w-full min-w-0 max-w-full items-center gap-2.5 overflow-hidden px-4 pt-1 pb-3 font-sans text-sm text-content-muted${revealOnHover ? " turn-actions-hover" : ""}`}
     >
       <span className="flex shrink-0 items-center gap-1">
         {output ? (
@@ -2051,7 +2051,7 @@ function TurnDuration({
             }
             aria-expanded={!!workExpanded}
             onClick={onShowWork}
-            className={`rounded-md p-1 outline-none hover:bg-content/8 hover:text-content/70 focus-visible:ring-1 focus-visible:ring-accent ${workExpanded ? "bg-content/8 text-content/70" : "text-content/40"}`}
+            className={`rounded-md p-1 outline-none hover:bg-content/8 hover:text-content/70 focus-visible:ring-1 focus-visible:ring-accent ${workExpanded ? "bg-content/8 text-content/70" : "text-content-muted"}`}
           >
             <ListBullet className="size-3.5" strokeWidth={1.75} />
           </button>
@@ -2086,7 +2086,7 @@ function TurnDuration({
       {completedAt != null ? (
         <span className="flex shrink-0 items-center gap-2.5">
           {dot}
-          <span className="shrink-0 text-content/35">
+          <span className="shrink-0 text-content-muted">
             {formatClockTime(completedAt)}
           </span>
         </span>
@@ -2161,7 +2161,7 @@ function TurnMetricsBadge({
         tabIndex={0}
         aria-label={t("sessions.agentTranscript.turnMetricsLabel", { label })}
         title={t("sessions.agentTranscript.turnMetrics")}
-        className="grid rounded-md p-1 text-content/40 outline-none hover:bg-content/8 hover:text-content/70 focus-visible:ring-1 focus-visible:ring-accent"
+        className="grid rounded-md p-1 text-content-muted outline-none hover:bg-content/8 hover:text-content/70 focus-visible:ring-1 focus-visible:ring-accent"
       >
         <ChartBreakoutSquare className="size-3.5" strokeWidth={1.75} />
       </span>
@@ -2174,7 +2174,7 @@ function TurnMetricsBadge({
         >
           <div className="text-[12px] leading-4 text-content">{headline}</div>
           {detail ? (
-            <div className="text-[11px] leading-4 text-content/50">
+            <div className="text-[11px] leading-4 text-content-secondary">
               {detail}
             </div>
           ) : null}
@@ -2248,7 +2248,7 @@ function CopyTurnButton({
             ? t("sessions.agentTranscript.copied")
             : copyLabel
         }
-        className="-ml-1 rounded-md p-1 text-content/40 hover:bg-content/8 hover:text-content/70"
+        className="-ml-1 rounded-md p-1 text-content-muted hover:bg-content/8 hover:text-content/70"
         onClick={(event) => {
           event.stopPropagation();
           setError(null);
@@ -2320,7 +2320,7 @@ function SaveNoteButton({
             ? t("sessions.agentTranscript.savedToNotes")
             : t("sessions.agentTranscript.saveAsNote")
         }
-        className="rounded-md p-1 text-content/40 hover:bg-content/8 hover:text-content/70"
+        className="rounded-md p-1 text-content-muted hover:bg-content/8 hover:text-content/70"
         onClick={async () => {
           setError(null);
           setSaved(false);
@@ -2377,7 +2377,7 @@ function EditLastTurnButton({
       className={`rounded-md p-1 transition-[background-color,color] duration-150 focus-visible:ring-1 focus-visible:ring-accent ${
         editing
           ? "edit-last-turn-button"
-          : "text-content/40 hover:bg-content/8 hover:text-content/70"
+          : "text-content-muted hover:bg-content/8 hover:text-content/70"
       }`}
     >
       <Pencil className="size-3.5" strokeWidth={1.75} />
@@ -2554,7 +2554,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
       return <InterjectionDivider block={block} />;
     }
     return (
-      <div className={`${embedded ? "" : "px-4"} py-2 text-content/50`}>
+      <div className={`${embedded ? "" : "px-4"} py-2 text-content-secondary`}>
         <pre className="min-w-0 whitespace-pre-wrap break-words">
           {block.text}
         </pre>
@@ -2755,7 +2755,7 @@ function UserMessageBlock({
 
   const deliveryControl =
     delivery && delivery.status !== "pending" ? (
-      <div className="flex max-w-full items-center gap-2 px-3 pt-1 font-sans text-xs text-content/50">
+      <div className="flex max-w-full items-center gap-2 px-3 pt-1 font-sans text-xs text-content-secondary">
         <span role={delivery.error ? "alert" : "status"}>
           {delivery.error
             ? t("sessions.agentTranscript.notSentWithError", {
@@ -2906,7 +2906,7 @@ function UserMessageBlock({
                 <button
                   type="button"
                   aria-expanded={expanded}
-                  className="mt-1 rounded px-1 py-0.5 text-xs text-content/60 hover:bg-content/8 hover:text-content"
+                  className="mt-1 rounded px-1 py-0.5 text-xs text-content-secondary hover:bg-content/8 hover:text-content"
                   onClick={toggle}
                 >
                   {expanded
@@ -2919,11 +2919,11 @@ function UserMessageBlock({
                   className="group/ci mt-2 min-w-0 border-t border-content/10 pt-2"
                   onClick={(event) => event.stopPropagation()}
                 >
-                  <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded text-xs text-content/50 transition-colors hover:text-content/80 focus-visible:outline focus-visible:outline-1 focus-visible:outline-content/40 [&::-webkit-details-marker]:hidden">
+                  <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded text-xs text-content-secondary transition-colors hover:text-content/80 focus-visible:outline focus-visible:outline-1 focus-visible:outline-content/40 [&::-webkit-details-marker]:hidden">
                     <ChevronRight className="size-3 shrink-0 transition-transform group-open/ci:rotate-90" />
                     <span>{t("sessions.agentTranscript.ciContext")}</span>
                   </summary>
-                  <p className="mt-2 text-xs text-content/50">
+                  <p className="mt-2 text-xs text-content-secondary">
                     {t("sessions.agentTranscript.ciContextHint")}
                   </p>
                   <pre className="mt-2 max-h-72 min-w-0 overflow-auto overscroll-contain rounded-md bg-content/5 p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-content/70">
@@ -2933,7 +2933,7 @@ function UserMessageBlock({
               ) : null}
               {block.draft ? (
                 <div className="mt-2 flex items-center justify-between gap-4 border-t border-dashed border-content/20 pt-2">
-                  <span className="flex items-center gap-1.5 text-xs text-content/50">
+                  <span className="flex items-center gap-1.5 text-xs text-content-secondary">
                     <CircleDashed className="size-3.5" strokeWidth={1.75} />
                     {t("sessions.agentTranscript.draft")}
                   </span>
@@ -2943,7 +2943,7 @@ function UserMessageBlock({
                       title={t("sessions.agentTranscript.removeDraft")}
                       aria-label={t("sessions.agentTranscript.removeDraft")}
                       onClick={() => onRemoveDraft?.(block)}
-                      className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-content/55 hover:bg-content/10 hover:text-content"
+                      className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-content-secondary hover:bg-content/10 hover:text-content"
                     >
                       <Trash2 className="size-3.5" strokeWidth={1.75} />
                       {t("sessions.agentTranscript.remove")}
@@ -3009,7 +3009,7 @@ function UserMessageBlock({
               <time
                 dateTime={new Date(messageAt).toISOString()}
                 title={new Date(messageAt).toLocaleString()}
-                className="ml-1 font-sans text-xs text-content/40"
+                className="ml-1 font-sans text-xs text-content-muted"
               >
                 {formatClockTime(messageAt)}
               </time>
@@ -3125,7 +3125,7 @@ function WorkFoldLine({
         // Open, the chevron stays put: it is the way back, and hunting for it
         // under the cursor is no way to close what you opened.
         <ChevronRight
-          className="size-3.5 rotate-90 text-content/45"
+          className="size-3.5 rotate-90 text-content-muted"
           strokeWidth={1.75}
         />
       ) : (
@@ -3150,7 +3150,7 @@ function WorkFoldLine({
           )}
           {expandable ? (
             <ChevronRight
-              className="absolute size-3.5 text-content/45 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+              className="absolute size-3.5 text-content-muted opacity-0 transition-opacity duration-200 group-hover:opacity-100"
               strokeWidth={1.75}
             />
           ) : null}
@@ -3163,7 +3163,7 @@ function WorkFoldLine({
   const label = live ? (
     title
   ) : (
-    <span className="min-w-0 flex-1 truncate font-sans text-sm text-content/50 transition-colors duration-200 group-hover:text-content/80">
+    <span className="min-w-0 flex-1 truncate font-sans text-sm text-content-secondary transition-colors duration-200 group-hover:text-content/80">
       {title}
     </span>
   );
@@ -3508,7 +3508,7 @@ function MonoTurnHeader({
       data-mono-work
       data-transcript-search-item
       data-transcript-search-current={searchCurrent || undefined}
-      className="flex min-w-0 items-center gap-1.5 px-4 py-1 font-sans text-sm text-content/50"
+      className="flex min-w-0 items-center gap-1.5 px-4 py-1 font-sans text-sm text-content-secondary"
     >
       {active ? (
         <>
@@ -3810,7 +3810,7 @@ function ActivityPhaseGroup({
   ) : (
     // Dimmed to sit with the icons: the work is chrome around the answer, and
     // only the answer reads at full strength.
-    <span className="min-w-0 flex-1 truncate font-sans text-sm text-content/50 transition-colors duration-200 group-hover:text-content/80">
+    <span className="min-w-0 flex-1 truncate font-sans text-sm text-content-secondary transition-colors duration-200 group-hover:text-content/80">
       {title}
     </span>
   );
@@ -3852,7 +3852,7 @@ function ActivityPhaseGroup({
             />
           )}
           <ChevronRight
-            className={`absolute size-3.5 text-content/45 opacity-0 transition-transform duration-200 group-hover:opacity-100 ${
+            className={`absolute size-3.5 text-content-muted opacity-0 transition-transform duration-200 group-hover:opacity-100 ${
               open ? "rotate-90" : ""
             }`}
             strokeWidth={1.75}
@@ -4142,7 +4142,7 @@ function SubagentPanel({
         </span>
       )}
       {model || status ? (
-        <span className="flex min-w-0 max-w-[55%] shrink-0 items-baseline gap-2 font-sans text-[12px] text-content/40">
+        <span className="flex min-w-0 max-w-[55%] shrink-0 items-baseline gap-2 font-sans text-[12px] text-content-muted">
           {model ? (
             <span
               className="truncate"
@@ -4194,7 +4194,7 @@ function SubagentPanel({
         <SubagentMascot name={name} state={state} active={active} />
         {label}
         <ChevronRight
-          className={`size-3.5 shrink-0 text-content/35 transition-transform duration-200 group-hover:text-content/60 ${
+          className={`size-3.5 shrink-0 text-content-muted transition-transform duration-200 group-hover:text-content-secondary ${
             open ? "rotate-90" : ""
           }`}
           strokeWidth={1.75}
@@ -4265,7 +4265,7 @@ function SubagentMascot({
             ? "text-red-400"
             : state === "pending"
               ? "text-content/70"
-              : "text-content/45"
+              : "text-content-muted"
         }`}
       />
     </span>
@@ -4336,7 +4336,7 @@ function ActivityPhaseIcon({
   className?: string;
 }) {
   const props = {
-    className: `size-3.5 shrink-0 text-content/45 ${className}`,
+    className: `size-3.5 shrink-0 text-content-muted ${className}`,
     strokeWidth: 1.75,
   };
   if (kind === "edit") return <PenLine {...props} />;
@@ -4429,7 +4429,7 @@ function ActivityStatusRow({ block }: { block: Block }) {
     <div className="flex min-w-0 items-center gap-1.5 py-1">
       <span
         title={block.text}
-        className="min-w-0 flex-1 truncate font-sans text-sm text-content/50"
+        className="min-w-0 flex-1 truncate font-sans text-sm text-content-secondary"
       >
         {block.text.trim()}
       </span>
@@ -4451,7 +4451,7 @@ function ActivityInterjectionRow({ block }: { block: Block }) {
   const summary = proseSummary(block.text);
   const label = (
     <span className="min-w-0 flex-1 truncate font-sans text-sm">
-      <span className="text-content/55">{chrome.label}</span>
+      <span className="text-content-secondary">{chrome.label}</span>
       {chrome.severityText ? (
         <span className={`text-[11px] ${chrome.severityClass}`}>
           {" "}
@@ -4459,7 +4459,7 @@ function ActivityInterjectionRow({ block }: { block: Block }) {
         </span>
       ) : null}
       {summary ? (
-        <span className="text-content/50 transition-colors duration-200 group-hover:text-content/75">
+        <span className="text-content-secondary transition-colors duration-200 group-hover:text-content/75">
           {" · "}
           {summary}
         </span>
@@ -4533,13 +4533,13 @@ function ActivityThinkingRow({
   const pulse = block.streaming ? "zen-thinking-pulse" : "";
   const icon = bare ? null : (
     <Minus
-      className={`size-3.5 shrink-0 text-content/40 ${pulse}`}
+      className={`size-3.5 shrink-0 text-content-muted ${pulse}`}
       strokeWidth={1.75}
     />
   );
   const label = (
     <span
-      className={`min-w-0 flex-1 truncate font-sans text-sm text-content/50 ${
+      className={`min-w-0 flex-1 truncate font-sans text-sm text-content-secondary ${
         bare ? pulse : ""
       }`}
     >
@@ -4574,7 +4574,7 @@ function ActivityThinkingRow({
       >
         {icon}
         <span
-          className={`min-w-0 flex-1 truncate font-sans text-sm text-content/50 transition-colors duration-200 group-hover:text-content/75 ${
+          className={`min-w-0 flex-1 truncate font-sans text-sm text-content-secondary transition-colors duration-200 group-hover:text-content/75 ${
             bare ? pulse : ""
           }`}
         >
@@ -4617,7 +4617,7 @@ function ActivityNoteRow({
   const [open, setOpen] = useState(false);
   const text = proseSummary(block.text);
   const icon = bare ? null : (
-    <Minus className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
+    <Minus className="size-3.5 shrink-0 text-content-secondary" strokeWidth={1.75} />
   );
 
   if (!expandable) {
@@ -4798,7 +4798,7 @@ function NatsuCallRow({
   const summary = (
     <>
       <span
-        className={`shrink-0 font-sans text-sm ${state === "rejected" ? "text-red-400" : "text-content/50"}`}
+        className={`shrink-0 font-sans text-sm ${state === "rejected" ? "text-red-400" : "text-content-secondary"}`}
       >
         {verb}
       </span>
@@ -4866,14 +4866,14 @@ function ActivityToolIcon({
   if (state === "pending") {
     return (
       <CircleDashed
-        className={`size-3.5 shrink-0 text-content/40 ${live ? "zen-tool-spin" : ""}`}
+        className={`size-3.5 shrink-0 text-content-muted ${live ? "zen-tool-spin" : ""}`}
         strokeWidth={1.75}
       />
     );
   }
 
   return (
-    <Minus className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
+    <Minus className="size-3.5 shrink-0 text-content-secondary" strokeWidth={1.75} />
   );
 }
 
@@ -5068,7 +5068,7 @@ function ToolCall({
             onOpenFile={onOpenFile}
           />
           <ChevronRight
-            className={`size-3.5 shrink-0 text-content/35 transition-transform ${open ? "rotate-90" : ""}`}
+            className={`size-3.5 shrink-0 text-content-muted transition-transform ${open ? "rotate-90" : ""}`}
             strokeWidth={1.75}
           />
         </button>
@@ -5088,7 +5088,7 @@ function ToolCall({
         </div>
       )}
       {open && expandable ? (
-        <pre className="mt-1.5 min-w-0 whitespace-pre-wrap break-words px-2.5 font-mono text-[12px] leading-5 text-content/55">
+        <pre className="mt-1.5 min-w-0 whitespace-pre-wrap break-words px-2.5 font-mono text-[12px] leading-5 text-content-secondary">
           {expanded}
         </pre>
       ) : null}
@@ -5144,7 +5144,7 @@ function ToolCallSummary({
     previewMatchesFile &&
     (preview.contentOnly ||
       preview.lines?.some((line) => line.kind !== "context"));
-  const actionTone = failed ? "text-red-400" : "text-content/50";
+  const actionTone = failed ? "text-red-400" : "text-content-secondary";
   const targetTone = failed
     ? "text-red-400"
     : chip
@@ -5223,7 +5223,7 @@ function ToolCallIcon({ state }: { state: ToolCallState }) {
   if (state === "pending") {
     return (
       <CircleDashed
-        className="size-3.5 shrink-0 text-content/40"
+        className="size-3.5 shrink-0 text-content-muted"
         strokeWidth={1.75}
       />
     );
@@ -5284,11 +5284,11 @@ function HandoffDivider({ block }: { block: Block }) {
                 })
               : t("sessions.agentTranscript.continuedWith", { label })
           }
-          className="flex max-w-[min(100%,20rem)] items-center gap-1.5 px-1.5 font-sans text-[12px] text-content/55"
+          className="flex max-w-[min(100%,20rem)] items-center gap-1.5 px-1.5 font-sans text-[12px] text-content-secondary"
         >
           {preparing ? (
             <>
-              <TerminalSpinner className="inline-block w-3.5 shrink-0 select-none text-center text-[11px] leading-none text-content/45" />
+              <TerminalSpinner className="inline-block w-3.5 shrink-0 select-none text-center text-[11px] leading-none text-content-muted" />
               <Shimmer duration={1.4}>{label}</Shimmer>
             </>
           ) : (
@@ -5331,7 +5331,7 @@ function interjectionChrome(
       ? "text-red-400"
       : meta.severity === "concern"
         ? "text-amber-400"
-        : "text-content/55";
+        : "text-content-secondary";
   return { label, severityText, severityClass };
 }
 
@@ -5374,7 +5374,7 @@ function InterjectionDivider({ block }: { block: Block }) {
         <div
           role="separator"
           aria-label={t("wiring.agentTranscript.interjection", { label })}
-          className="flex items-center gap-2 px-1.5 font-sans text-[12px] text-content/55"
+          className="flex items-center gap-2 px-1.5 font-sans text-[12px] text-content-secondary"
         >
           <span>{label}</span>
           {severityText ? (
@@ -5398,7 +5398,7 @@ function InterjectionDivider({ block }: { block: Block }) {
               type="button"
               aria-expanded={expanded}
               onClick={() => setExpanded((value) => !value)}
-              className="mt-1 py-1 font-sans text-xs text-content/55 hover:text-content"
+              className="mt-1 py-1 font-sans text-xs text-content-secondary hover:text-content"
             >
               {expanded
                 ? t("sessions.agentTranscript.showLess")

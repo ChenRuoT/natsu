@@ -112,7 +112,7 @@ export const MODE_COMMAND_STYLES: Record<string, ModeCommandStyle> = {
     menu: {
       labelKey: "sessions.modeCommands.draftMenuLabel",
       descriptionKey: "sessions.modeCommands.draftMenuDescription",
-      iconClassName: "text-content/60",
+      iconClassName: "text-content-secondary",
     },
   },
   [BTW_COMMAND.name]: {

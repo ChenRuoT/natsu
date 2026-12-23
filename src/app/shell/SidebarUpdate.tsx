@@ -147,7 +147,7 @@ export function SidebarUpdate({
         <span className="block truncate text-[12px] font-medium leading-tight">
           {label}
         </span>
-        <span className="ml-auto block text-[11px] text-content/40">
+        <span className="ml-auto block text-[11px] text-content-muted">
           {t("shell.sidebarUpdate.currentVersion", {
             version: snapshot.currentVersion,
           })}

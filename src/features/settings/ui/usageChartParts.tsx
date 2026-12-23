@@ -26,7 +26,7 @@ export function Section({
         <div className="min-w-0 flex-1 basis-64">
           <h2 className="text-[13px] font-semibold text-content">{title}</h2>
           {description ? (
-            <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-content/45">
+            <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-content-muted">
               {description}
             </p>
           ) : null}
@@ -68,7 +68,7 @@ export function Segmented<T extends string>({
           className={`inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] px-2.5 py-1 transition-colors ${
             value === option.value
               ? "bg-selection text-content"
-              : "text-content/50 hover:text-content"
+              : "text-content-secondary hover:text-content"
           }`}
         >
           {option.label}
@@ -166,7 +166,7 @@ export function TooltipRow({
   return (
     <div className="flex items-center gap-2">
       {mark}
-      <span className="min-w-0 flex-1 truncate text-content/60">{name}</span>
+      <span className="min-w-0 flex-1 truncate text-content-secondary">{name}</span>
       <span className="pl-3 font-medium tabular-nums">{value}</span>
     </div>
   );

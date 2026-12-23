@@ -91,7 +91,7 @@ function GenericLinkPreview({ link }: { link: UserLink }) {
       className="user-link-preview group mx-0.5 text-sky-400/90 hover:text-sky-300 hover:underline"
       onClick={(event) => openExternalLink(event, link.url)}
     >
-      <span className="mr-1 inline-flex size-4 items-center justify-center overflow-hidden rounded bg-background-base/50 align-[-0.125em] text-[9px] font-semibold uppercase text-content/55">
+      <span className="mr-1 inline-flex size-4 items-center justify-center overflow-hidden rounded bg-background-base/50 align-[-0.125em] text-[9px] font-semibold uppercase text-content-secondary">
         {favicon ? (
           <img
             src={favicon}
@@ -361,8 +361,8 @@ function GithubWorkItemCard({
         <span className="min-w-0 truncate font-medium text-content/65">
           {parsed.repo}
         </span>
-        <span className="shrink-0 text-content/35">·</span>
-        <span className="shrink-0 font-mono tabular-nums text-content/50">
+        <span className="shrink-0 text-content-muted">·</span>
+        <span className="shrink-0 font-mono tabular-nums text-content-secondary">
           #{parsed.number}
         </span>
         <span
@@ -378,7 +378,7 @@ function GithubWorkItemCard({
             {item.title}
           </h3>
           {summary ? (
-            <p className="mt-1.5 line-clamp-3 text-[11px] leading-[1.45] text-content/55">
+            <p className="mt-1.5 line-clamp-3 text-[11px] leading-[1.45] text-content-secondary">
               {summary}
             </p>
           ) : null}
@@ -394,11 +394,11 @@ function GithubWorkItemCard({
             #{parsed.number}
           </h3>
           {summary ? (
-            <p className="mt-1.5 line-clamp-3 text-[11px] leading-[1.45] text-content/55">
+            <p className="mt-1.5 line-clamp-3 text-[11px] leading-[1.45] text-content-secondary">
               {summary}
             </p>
           ) : (
-            <p className="mt-1 text-[11px] leading-relaxed text-content/50">
+            <p className="mt-1 text-[11px] leading-relaxed text-content-secondary">
               {t("sessions.userLinkPreview.detailsUnavailable")}
             </p>
           )}
@@ -406,7 +406,7 @@ function GithubWorkItemCard({
       )}
 
       {details?.author || updated ? (
-        <div className="mt-2.5 flex min-w-0 items-center gap-1.5 text-[10px] text-content/45">
+        <div className="mt-2.5 flex min-w-0 items-center gap-1.5 text-[10px] text-content-muted">
           {details?.author ? (
             <GithubPerson
               name={details.author}
@@ -419,7 +419,7 @@ function GithubWorkItemCard({
       ) : null}
 
       {hasBranches ? (
-        <div className="mt-2 flex min-w-0 items-center gap-1.5 rounded-md bg-content/[0.045] px-2 py-1.5 text-[10px] text-content/50">
+        <div className="mt-2 flex min-w-0 items-center gap-1.5 rounded-md bg-content/[0.045] px-2 py-1.5 text-[10px] text-content-secondary">
           <GitCompare className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 truncate font-mono">
             {details.baseRefName} ← {details.headRefName}
@@ -433,7 +433,7 @@ function GithubWorkItemCard({
             {labels.slice(0, 3).map((label) => (
               <span
                 key={label.name}
-                className="inline-flex max-w-28 items-center gap-1 rounded-full border border-content/10 bg-content/[0.035] px-1.5 py-0.5 text-[9px] text-content/55"
+                className="inline-flex max-w-28 items-center gap-1 rounded-full border border-content/10 bg-content/[0.035] px-1.5 py-0.5 text-[9px] text-content-secondary"
               >
                 <span
                   aria-hidden="true"
@@ -444,7 +444,7 @@ function GithubWorkItemCard({
               </span>
             ))}
             {labels.length > 3 ? (
-              <span className="px-1 text-[9px] text-content/35">
+              <span className="px-1 text-[9px] text-content-muted">
                 +{labels.length - 3}
               </span>
             ) : null}
@@ -469,7 +469,7 @@ function GithubWorkItemCard({
         </div>
       ) : null}
 
-      <div className="mt-3 flex items-center gap-1.5 border-t border-content/[0.07] pt-2 text-[10px] text-content/35">
+      <div className="mt-3 flex items-center gap-1.5 border-t border-content/[0.07] pt-2 text-[10px] text-content-muted">
         <ExternalLink className="size-3" aria-hidden="true" />
         {t("sessions.userLinkPreview.openOnGithub")}
       </div>
@@ -501,7 +501,7 @@ function GithubPerson({
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <GithubAvatar name={name} avatarUrl={avatarUrl} size={16} />
-      <span className="min-w-0 truncate font-medium text-content/55">
+      <span className="min-w-0 truncate font-medium text-content-secondary">
         {name}
       </span>
     </span>
@@ -522,7 +522,7 @@ function GithubAvatar({
     return (
       <span
         aria-hidden="true"
-        className="grid shrink-0 place-items-center rounded-full border border-background-base bg-content/10 font-medium text-content/50"
+        className="grid shrink-0 place-items-center rounded-full border border-background-base bg-content/10 font-medium text-content-secondary"
         style={{
           width: size,
           height: size,
@@ -560,14 +560,14 @@ function workItemStatus(
         kind === "pr"
           ? t("sessions.userLinkPreview.pullRequest")
           : t("sessions.userLinkPreview.issue"),
-      className: "text-content/50",
+      className: "text-content-secondary",
     };
   }
   if (item?.draft) {
     return {
       Icon: GitPullRequestDraft,
       label: t("sessions.userLinkPreview.statusDraft"),
-      className: "text-content/50",
+      className: "text-content-secondary",
     };
   }
   if (item?.state === "merged") {

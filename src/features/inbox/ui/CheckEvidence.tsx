@@ -42,7 +42,7 @@ export function CheckEvidence({
         <button
           type="button"
           onClick={() => setShowAll(true)}
-          className="rounded px-2 py-1 text-[11px] text-content/55 hover:bg-content/5 hover:text-content"
+          className="rounded px-2 py-1 text-[11px] text-content-secondary hover:bg-content/5 hover:text-content"
         >
           {annotations.length - 5 === 1
             ? t("inbox.checkEvidence.showMore.one", { count: 1 })
@@ -138,7 +138,7 @@ function CheckAnnotation({
               title={t("inbox.checkEvidence.viewSourceTitle")}
               aria-label={t("inbox.checkEvidence.viewOnGithub", { location })}
               onClick={() => void openUrl(fileUrl)}
-              className="-my-1 -mr-1 grid size-6 shrink-0 place-items-center rounded text-content/40 hover:bg-content/5 hover:text-content"
+              className="-my-1 -mr-1 grid size-6 shrink-0 place-items-center rounded text-content-muted hover:bg-content/5 hover:text-content"
             >
               <ExternalLink className="size-3" strokeWidth={1.75} />
             </button>
@@ -153,7 +153,7 @@ function CheckAnnotation({
           {excerpt.map((line, index) => (
             <div
               key={index}
-              className={`flex min-w-max gap-4 border-l-2 pr-3 ${firstLine + index === annotation.line ? "border-rose-400/40 bg-rose-400/[0.06] text-content/85" : "border-transparent text-content/45"}`}
+              className={`flex min-w-max gap-4 border-l-2 pr-3 ${firstLine + index === annotation.line ? "border-rose-400/40 bg-rose-400/[0.06] text-content/85" : "border-transparent text-content-muted"}`}
             >
               <span className="w-8 shrink-0 select-none text-right tabular-nums text-content/30">
                 {firstLine + index}
@@ -180,7 +180,7 @@ function CheckAnnotation({
             </pre>
           ) : null}
           {canRead && source?.key === sourceKey && !excerpt.length ? (
-            <p className="mt-2 text-[10px] text-content/40">
+            <p className="mt-2 text-[10px] text-content-muted">
               {t("inbox.checkEvidence.previewUnavailable")}
             </p>
           ) : null}

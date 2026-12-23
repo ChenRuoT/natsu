@@ -42,7 +42,7 @@ export function ArtifactCard({
     >
       <ArtifactIcon
         kind={card.kind}
-        className="size-4 shrink-0 text-content/55"
+        className="size-4 shrink-0 text-content-secondary"
       />
       <span className="min-w-0 truncate text-[13px] text-content">
         {card.title}

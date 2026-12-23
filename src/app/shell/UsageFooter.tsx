@@ -147,7 +147,7 @@ export function UsageFooter({
       // Inset: the card's edge above reads as part of the gap, so a little
       // room below keeps the chips optically centred. The pills line up with
       // the card's edges, which carry their own padding.
-      className={`flex shrink-0 items-center gap-1.5 overflow-x-auto text-[11px] text-content/55${
+      className={`flex shrink-0 items-center gap-1.5 overflow-x-auto text-[11px] text-content-secondary${
         inset
           ? " inset-footer mr-1.5 h-[30px] pb-0.5"
           : " h-7 border-t border-stroke px-3"
@@ -193,7 +193,7 @@ export function UsageFooter({
               } ${
                 projectTerminalOpen
                   ? "text-accent"
-                  : "text-content/40 hover:text-content"
+                  : "text-content-muted hover:text-content"
               }`}
               aria-label={terminalLabel}
               aria-pressed={projectTerminalOpen}
@@ -783,7 +783,7 @@ function RunningTerminalChip({
               <span className="min-w-0 flex-1 truncate">
                 {terminal.process}
               </span>
-              <span className="max-w-[7rem] shrink-0 truncate text-[11px] text-content/40">
+              <span className="max-w-[7rem] shrink-0 truncate text-[11px] text-content-muted">
                 {terminal.label}
               </span>
             </button>

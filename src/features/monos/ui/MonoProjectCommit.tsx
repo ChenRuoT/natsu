@@ -455,7 +455,7 @@ export function MonoProjectCommit({
                 void commit(false);
               }
             }}
-            className="max-h-40 w-full resize-none overflow-y-auto rounded-md bg-content/10 py-1 pr-8 pl-2 text-[13px] leading-5 text-content outline-none placeholder:text-content/35 disabled:opacity-40"
+            className="max-h-40 w-full resize-none overflow-y-auto rounded-md bg-content/10 py-1 pr-8 pl-2 text-[13px] leading-5 text-content outline-none placeholder:text-content-muted disabled:opacity-40"
           />
           <button
             type="button"
@@ -575,7 +575,7 @@ export function MonoProjectCommit({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-none py-1">
         {changed.length === 0 ? (
-          <p role="status" className="px-3 py-2 text-[12px] text-content/45">
+          <p role="status" className="px-3 py-2 text-[12px] text-content-muted">
             {status ??
               (index
                 ? t("mono.commit.noChanges")
@@ -586,7 +586,7 @@ export function MonoProjectCommit({
             {status ? (
               <p
                 role="status"
-                className="px-3 pb-1 text-[11px] text-content/55"
+                className="px-3 pb-1 text-[11px] text-content-secondary"
               >
                 {status}
               </p>

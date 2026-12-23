@@ -59,7 +59,7 @@ export function NotificationMuteControl({ projectIds, onChanged }: Props) {
   return (
     <div className="flex max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
       {status ? (
-        <span role="status" className="text-[11px] text-content/50">
+        <span role="status" className="text-[11px] text-content-secondary">
           {status}
         </span>
       ) : null}
@@ -90,7 +90,7 @@ export function NotificationMuteControl({ projectIds, onChanged }: Props) {
         {muted.length
           ? t("notifications.muteControl.muted")
           : t("notifications.muteControl.mute")}
-        <ChevronDown className="size-3 text-content/40" aria-hidden="true" />
+        <ChevronDown className="size-3 text-content-muted" aria-hidden="true" />
       </SecondaryButton>
       {error ? (
         <p role="alert" className="w-full text-xs text-red-400">
@@ -104,7 +104,7 @@ export function NotificationMuteControl({ projectIds, onChanged }: Props) {
           ariaLabel={t("notifications.muteControl.muteLabel")}
           width={244}
           header={
-            <p className="px-2 py-1.5 text-[11px] text-content/45">
+            <p className="px-2 py-1.5 text-[11px] text-content-muted">
               {t("notifications.muteControl.menuHeader")}
             </p>
           }

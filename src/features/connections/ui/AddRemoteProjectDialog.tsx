@@ -130,13 +130,13 @@ export function AddRemoteProjectDialog({
           <h2 className="text-[13px] font-medium leading-tight text-content">
             {t("connections.addRemote.heading")}
           </h2>
-          <p className="text-[12px] leading-snug text-content/55">
+          <p className="text-[12px] leading-snug text-content-secondary">
             {t("connections.addRemote.intro")}
           </p>
         </div>
         {!loaded ? null : !machine ? (
           <>
-            <p className="text-[12px] leading-snug text-content/55">
+            <p className="text-[12px] leading-snug text-content-secondary">
               {t("connections.addRemote.noMachines")}
             </p>
             <div className="flex justify-end gap-2">
@@ -174,7 +174,7 @@ export function AddRemoteProjectDialog({
                 searchable={false}
               />
             ) : (
-              <p className="text-[12px] text-content/55">
+              <p className="text-[12px] text-content-secondary">
                 {richText(
                   t("connections.addRemote.onMachine", { name: machine.name }),
                   {
@@ -215,12 +215,12 @@ export function AddRemoteProjectDialog({
                   />
                 ))}
                 {directory && !directory.entries.length ? (
-                  <p className="px-2 py-1.5 text-[12px] text-content/45">
+                  <p className="px-2 py-1.5 text-[12px] text-content-muted">
                     {t("connections.addRemote.noSubfolders")}
                   </p>
                 ) : null}
                 {!directory && loading ? (
-                  <p className="px-2 py-1.5 text-[12px] text-content/45">
+                  <p className="px-2 py-1.5 text-[12px] text-content-muted">
                     {t("connections.addRemote.loadingFolders")}
                   </p>
                 ) : null}
@@ -268,7 +268,7 @@ function FolderRow({ name, onOpen }: { name: string; onOpen: () => void }) {
       className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-content/75 hover:bg-content/8 hover:text-content"
     >
       <Folder
-        className="size-3.5 shrink-0 text-content/45"
+        className="size-3.5 shrink-0 text-content-muted"
         strokeWidth={1.75}
       />
       <span className="min-w-0 flex-1 truncate">{name}</span>

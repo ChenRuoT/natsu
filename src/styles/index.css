@@ -36,6 +36,12 @@
   --color-content: hsl(
     var(--theme-hue) var(--theme-saturation) var(--content-lightness)
   );
+  --color-content-secondary: hsl(
+    var(--theme-hue) var(--theme-saturation) var(--content-secondary-lightness)
+  );
+  --color-content-muted: hsl(
+    var(--theme-hue) var(--theme-saturation) var(--content-muted-lightness)
+  );
   /* Structural separators: use border-stroke, divide-stroke, or bg-stroke. */
   --color-stroke: color-mix(in srgb, var(--color-content) 7%, transparent);
   /* Interactive fills keep their dark-theme contrast but use gentler ink in
@@ -94,7 +100,7 @@
     transparent
   );
   --color-diff-del: #f43f5e;
-  --color-diff-del-fg: #fda4af;
+  --color-diff-del-fg: #fecdd3;
   --color-diff-del-bg: color-mix(
     in srgb,
     var(--color-diff-del) 15%,
@@ -198,6 +204,8 @@
   --selection-emphasis-strength: 20%;
   --background-lightness: var(--theme-dark-lightness);
   --content-lightness: 92%;
+  --content-secondary-lightness: 82%;
+  --content-muted-lightness: 77%;
   --link-color: #7dd3fc;
   --color-skill: #e8c547;
   --color-mention: #38bdf8;
@@ -210,13 +218,15 @@ html {
 
 html.theme-light {
   /* Deepen the petal rim tones for marks drawn on a pale surface. */
-  --color-brand-glacier: color-mix(in srgb, #57a5e6 82%, black);
-  --color-brand-mist: color-mix(in srgb, #d97da4 82%, black);
+  --color-brand-glacier: color-mix(in srgb, #57a5e6 64%, black);
+  --color-brand-mist: color-mix(in srgb, #d97da4 56%, black);
   --background-lightness: 97%;
   --content-lightness: 18%;
+  --content-secondary-lightness: 35%;
+  --content-muted-lightness: 40%;
   --link-color: hsl(211 92% 40%);
-  --color-skill: #a07c10;
-  --color-mention: #0284c7;
+  --color-skill: #785c08;
+  --color-mention: #0369a1;
   --color-markdown-heading: #be185d;
   --selection-subtle-strength: 5%;
   --selection-strength: 6%;
@@ -533,6 +543,16 @@ html.layout-inset.theme-light {
    `--color-content`, so they follow. Menus and popovers sit on the shell. */
 html.layout-inset.has-workspace-theme {
   --color-content: var(--wt-dark-content);
+  --color-content-secondary: color-mix(
+    in srgb,
+    var(--wt-dark-content) 82%,
+    var(--wt-dark-surface)
+  );
+  --color-content-muted: color-mix(
+    in srgb,
+    var(--wt-dark-content) 72%,
+    var(--wt-dark-surface)
+  );
   --color-background-base: var(--wt-dark-surface);
   --color-accent: var(--wt-dark-accent);
   --link-color: var(--wt-dark-link);
@@ -551,6 +571,16 @@ html.layout-inset.has-workspace-theme {
 
 html.layout-inset.has-workspace-theme.theme-light {
   --color-content: var(--wt-light-content);
+  --color-content-secondary: color-mix(
+    in srgb,
+    var(--wt-light-content) 78%,
+    var(--wt-light-surface)
+  );
+  --color-content-muted: color-mix(
+    in srgb,
+    var(--wt-light-content) 68%,
+    var(--wt-light-surface)
+  );
   --color-background-base: var(--wt-light-surface);
   --color-accent: var(--wt-light-accent);
   --link-color: var(--wt-light-link);
@@ -1677,12 +1707,12 @@ html.theme-light .swarm-comb {
 /* Swarm board: one colour slot per author (a second cue beside the name), and
    @mentions in the same blue as the composer's. */
 .swarm-board {
-  --swarm-l: 66%;
+  --swarm-l: 78%;
   --swarm-s: 55%;
 }
 
 html.theme-light .swarm-board {
-  --swarm-l: 34%;
+  --swarm-l: 27%;
   --swarm-s: 62%;
 }
 
@@ -2147,7 +2177,7 @@ input,
   border: 0;
   border-inline-start: 2px solid
     color-mix(in srgb, var(--color-content) 16%, transparent);
-  color: color-mix(in srgb, var(--color-content) 55%, transparent);
+  color: var(--color-content-secondary);
 }
 
 .workspace-surface[aria-hidden="true"] {
@@ -2381,12 +2411,8 @@ html.has-user-accent .primary-action:disabled {
 }
 
 .composer-field::placeholder {
-  color: color-mix(in srgb, var(--color-content) 40%, transparent);
-  -webkit-text-fill-color: color-mix(
-    in srgb,
-    var(--color-content) 40%,
-    transparent
-  );
+  color: var(--color-content-muted);
+  -webkit-text-fill-color: var(--color-content-muted);
 }
 
 .markdown-source-heading {
@@ -2400,12 +2426,8 @@ html.has-user-accent .primary-action:disabled {
 }
 
 .markdown-source-field::placeholder {
-  color: color-mix(in srgb, var(--color-content) 35%, transparent);
-  -webkit-text-fill-color: color-mix(
-    in srgb,
-    var(--color-content) 35%,
-    transparent
-  );
+  color: var(--color-content-muted);
+  -webkit-text-fill-color: var(--color-content-muted);
 }
 
 .composer-toolbar::-webkit-scrollbar,
@@ -2515,7 +2537,7 @@ header[data-tauri-drag-region] button {
   outline: none;
   background: transparent;
   box-shadow: none;
-  color: color-mix(in srgb, var(--color-content) 45%, transparent);
+  color: var(--color-content-muted);
   transition:
     color 160ms ease,
     background-color 160ms ease;
@@ -2693,7 +2715,7 @@ header[data-tauri-drag-region] button {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--color-content) 55%, transparent);
+  color: var(--color-content-secondary);
 }
 
 .whats-new-md.agent-markdown [data-streamdown="heading-3"]:first-child {
@@ -2776,7 +2798,7 @@ header[data-tauri-drag-region] button {
 .agent-markdown [data-streamdown="code-block-body"] code > span::before {
   width: 24px;
   margin-right: 8px;
-  color: color-mix(in srgb, var(--color-content) 35%, transparent);
+  color: var(--color-content-muted);
   font-size: 10px;
 }
 
@@ -2876,7 +2898,7 @@ html:not(.theme-light) .markdown-code-token {
 
 .agent-reasoning.agent-markdown p,
 .agent-reasoning.agent-markdown li {
-  color: color-mix(in srgb, var(--color-content) 48%, transparent);
+  color: var(--color-content-muted);
 }
 
 .agent-reasoning.agent-markdown p strong,
@@ -2885,7 +2907,7 @@ html:not(.theme-light) .markdown-code-token {
 .agent-reasoning.agent-markdown li strong,
 .agent-reasoning.agent-markdown li em,
 .agent-reasoning.agent-markdown li [data-streamdown="strong"] {
-  color: color-mix(in srgb, var(--color-content) 62%, transparent) !important;
+  color: var(--color-content-secondary) !important;
 }
 
 .agent-markdown .mermaid-block svg {

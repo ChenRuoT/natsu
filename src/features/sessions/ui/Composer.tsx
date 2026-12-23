@@ -334,8 +334,8 @@ function ToolButton({
       className={`grid size-6.5 shrink-0 place-items-center rounded-md ${
         active
           ? "bg-selection-emphasis text-content"
-          : "bg-selection text-content/50 hover:bg-selection-hover hover:text-content"
-      } disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-content/50`}
+          : "bg-selection text-content-secondary hover:bg-selection-hover hover:text-content"
+      } disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-content-secondary`}
     >
       {children}
     </button>
@@ -2230,7 +2230,7 @@ export function Composer({
                   data-composer-plus
                   className="p-1.5"
                 >
-                  <p className="px-2 pb-1 pt-0.5 text-[10px] font-medium uppercase tracking-wide text-content/40">
+                  <p className="px-2 pb-1 pt-0.5 text-[10px] font-medium uppercase tracking-wide text-content-muted">
                     {t("sessions.composer.addToMessage")}
                   </p>
                   <button
@@ -2248,7 +2248,7 @@ export function Composer({
                       <span className="block text-[13px]">
                         {t("sessions.composer.uploadFile")}
                       </span>
-                      <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
+                      <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content-muted">
                         {attachmentsSupported
                           ? t("sessions.composer.attachFilesOrImages")
                           : remote && !remoteFeatures?.attachments
@@ -2281,7 +2281,7 @@ export function Composer({
                         <span className="block text-[13px]">
                           {t("sessions.composer.planMode")}
                         </span>
-                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
+                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content-muted">
                           {t("sessions.composer.planModeHint")}
                         </span>
                       </span>
@@ -2314,7 +2314,7 @@ export function Composer({
                         <span className="block text-[13px]">
                           {t("sessions.composer.operator")}
                         </span>
-                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
+                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content-muted">
                           {t("sessions.composer.operatorHint")}
                         </span>
                       </span>
@@ -2356,7 +2356,7 @@ export function Composer({
                           </span>
                           <ModeMenuBadge name={SWARM_COMMAND.name} />
                         </span>
-                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
+                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content-muted">
                           {t("sessions.composer.swarmHint")}
                         </span>
                       </span>
@@ -2389,7 +2389,7 @@ export function Composer({
                           </span>
                           <ModeMenuBadge name={ORCHESTRATOR_COMMAND.name} />
                         </span>
-                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
+                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content-muted">
                           {t("sessions.composer.orchestratorHint")}
                         </span>
                       </span>
@@ -2415,12 +2415,12 @@ export function Composer({
                       }}
                       className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-content hover:bg-content/10"
                     >
-                      <CircleDashed className="mt-0.5 size-4 shrink-0 text-content/60" />
+                      <CircleDashed className="mt-0.5 size-4 shrink-0 text-content-secondary" />
                       <span className="min-w-0 flex-1">
                         <span className="block text-[13px]">
                           {t("sessions.composer.draft")}
                         </span>
-                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
+                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content-muted">
                           {t("sessions.composer.draftHint")}
                         </span>
                       </span>

@@ -89,7 +89,7 @@ export function CreateWorktreeDialog({
         className="flex flex-col gap-4 p-4"
         onSubmit={(e) => void submit(e)}
       >
-        <p className="text-[12px] text-content/55">
+        <p className="text-[12px] text-content-secondary">
           {t("scm.createWorktreeDialog.independentCopy", {
             path: prettyCwd(cwd),
           })}
@@ -169,7 +169,7 @@ export function CreateWorktreeDialog({
           </div>
         )}
         {defaultRoot && (
-          <p className="break-all text-[11px] text-content/40">
+          <p className="break-all text-[11px] text-content-muted">
             {t("scm.createWorktreeDialog.createdIn", {
               path: prettyCwd(defaultRoot),
             })}

@@ -62,7 +62,7 @@ export function ConfirmReset({
         <Modal title={title} size="sm" onClose={close}>
           <div className="flex flex-col gap-3 px-4 pb-4 pt-3">
             <p className="text-[13px] leading-5 text-content/70">{body}</p>
-            <p className="text-[12px] leading-5 text-content/50">{kept}</p>
+            <p className="text-[12px] leading-5 text-content-secondary">{kept}</p>
             {error ? (
               <p role="alert" className="text-[12px] leading-5 text-red-400">
                 {failure} {error}

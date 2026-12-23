@@ -89,7 +89,7 @@ export function OrchestrationSidebarAgents({
     (task) => task.status === "completed",
   ).length;
   const action =
-    "rounded px-1.5 py-0.5 text-[11px] text-content/55 hover:bg-content/10 hover:text-content disabled:opacity-35";
+    "rounded px-1.5 py-0.5 text-[11px] text-content-secondary hover:bg-content/10 hover:text-content disabled:opacity-35";
   // Sits inside an already-lit row, so it needs its own surface to read as a
   // button rather than as another line of text.
   const solidAction =
@@ -99,7 +99,7 @@ export function OrchestrationSidebarAgents({
     // half its 16px icon, less the step's own 6px rail offset.
     <div className={tree ? "relative ml-2.5 pb-1 pt-1" : "relative mt-1.5"}>
       {tree ? null : (
-        <div className="mb-0.5 px-0.5 flex items-center justify-between text-[11px] text-content/45">
+        <div className="mb-0.5 px-0.5 flex items-center justify-between text-[11px] text-content-muted">
           <span>
             {t(
               summary.tasks.length === 1
@@ -180,7 +180,7 @@ export function OrchestrationSidebarAgents({
                 {/* One slot: the chevron stands in for the harness mark
                     whenever this row is open or under the pointer. On the
                     rail the mark stays: the curve already shows the nesting. */}
-                <span className="grid size-3.5 shrink-0 place-items-center text-content/45">
+                <span className="grid size-3.5 shrink-0 place-items-center text-content-muted">
                   {tree ? (
                     <HarnessIcon
                       harness={task.harness}
@@ -204,7 +204,7 @@ export function OrchestrationSidebarAgents({
                 <span
                   className={`min-w-0 flex-1 truncate leading-snug ${
                     tree
-                      ? `text-[13px] ${open ? "text-content" : "text-content/55 group-hover/agent:text-content/80"}`
+                      ? `text-[13px] ${open ? "text-content" : "text-content-secondary group-hover/agent:text-content/80"}`
                       : "text-[12px] text-content/80"
                   }`}
                 >
@@ -221,7 +221,7 @@ export function OrchestrationSidebarAgents({
                         ? "text-accent"
                         : task.status === "completed"
                           ? "text-emerald-400"
-                          : "text-content/45"
+                          : "text-content-muted"
                   }`}
                 >
                   {task.needsInput ||
@@ -244,7 +244,7 @@ export function OrchestrationSidebarAgents({
                   className={`space-y-2 pb-3 pr-2 ${tree ? "pl-1.5 pt-1.5" : "pl-6.5"}`}
                 >
                   <p
-                    className="flex min-w-0 items-center gap-1.5 text-[11px] text-content/45"
+                    className="flex min-w-0 items-center gap-1.5 text-[11px] text-content-muted"
                     title={`${model} · ${HARNESS_TITLE[task.harness]}`}
                   >
                     <HarnessIcon
@@ -308,7 +308,7 @@ export function OrchestrationSidebarAgents({
           agents together. Resume has no other home, so it stays. */}
       {run?.status === "paused" && (
         <div className="mt-1.5 space-y-1.5 border-t border-stroke pt-1.5">
-          <p className="px-0.5 text-[11px] leading-relaxed text-content/45">
+          <p className="px-0.5 text-[11px] leading-relaxed text-content-muted">
             {stopping
               ? t("orchestration.sidebarAgents.stoppingNote")
               : leadBusy

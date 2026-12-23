@@ -276,7 +276,7 @@ export function NotesView({
             aria-label={t("notes.notesView.filter")}
             spellCheck={false}
             autoComplete="off"
-            className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] text-content outline-none placeholder:text-content/40"
+            className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] text-content outline-none placeholder:text-content-muted"
           />
         </div>
         <button
@@ -285,7 +285,7 @@ export function NotesView({
           aria-label={t("notes.notesView.newNote")}
           disabled={creating}
           onClick={() => void onCreate()}
-          className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content disabled:opacity-40"
+          className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-40"
         >
           {creating ? (
             <LoaderCircle
@@ -302,13 +302,13 @@ export function NotesView({
         className="min-h-0 flex-1 overflow-y-auto overscroll-none"
       >
         {error && notes.length === 0 ? (
-          <p className="px-3 py-2 text-[12px] text-content/50">{error}</p>
+          <p className="px-3 py-2 text-[12px] text-content-secondary">{error}</p>
         ) : loading && notes.length === 0 ? (
-          <div className="flex justify-center py-10 text-content/40">
+          <div className="flex justify-center py-10 text-content-muted">
             <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
           </div>
         ) : visible.length === 0 ? (
-          <p className="px-3 py-2 text-[12px] text-content/50">
+          <p className="px-3 py-2 text-[12px] text-content-secondary">
             {query.trim()
               ? t("notes.notesView.noMatching")
               : t("notes.notesView.empty")}
@@ -364,7 +364,7 @@ export function NotesView({
           )}
           <div className="flex min-w-0 flex-1 items-center gap-2 px-3 text-[13px]">
             <File
-              className="size-3.5 shrink-0 text-content/45"
+              className="size-3.5 shrink-0 text-content-muted"
               strokeWidth={1.75}
             />
             <span className="min-w-0 truncate text-content">
@@ -445,7 +445,7 @@ function NoteDetailTab({
       aria-selected={selected}
       onClick={onSelect}
       className={`relative flex h-9 items-center text-[12px] leading-none ${
-        selected ? "text-content" : "text-content/50 hover:text-content"
+        selected ? "text-content" : "text-content-secondary hover:text-content"
       }`}
     >
       {label}
@@ -487,7 +487,7 @@ function NoteCard({
     >
       <span className="flex items-center gap-2">
         {project && note.sourceCwd ? (
-          <span className="min-w-0 flex-1 text-[11px] text-content/50">
+          <span className="min-w-0 flex-1 text-[11px] text-content-secondary">
             <NoteProjectMark
               cwd={note.sourceCwd}
               logos={logos}
@@ -500,7 +500,7 @@ function NoteCard({
           <span className="min-w-0 flex-1" />
         )}
         {time ? (
-          <span className="shrink-0 text-[11px] tabular-nums text-content/45">
+          <span className="shrink-0 text-[11px] tabular-nums text-content-muted">
             {time}
           </span>
         ) : null}
@@ -509,7 +509,7 @@ function NoteCard({
         {note.title}
       </span>
       {preview ? (
-        <span className="mt-1 line-clamp-1 text-[12px] leading-snug text-content/45">
+        <span className="mt-1 line-clamp-1 text-[12px] leading-snug text-content-muted">
           {preview}
         </span>
       ) : null}
@@ -518,13 +518,13 @@ function NoteCard({
           {note.tags.slice(0, 3).map((tag) => (
             <span
               key={tag}
-              className="max-w-24 truncate rounded bg-content/8 px-1.5 py-0.5 text-[10px] leading-none text-content/55"
+              className="max-w-24 truncate rounded bg-content/8 px-1.5 py-0.5 text-[10px] leading-none text-content-secondary"
             >
               #{tag}
             </span>
           ))}
           {note.tags.length > 3 ? (
-            <span className="shrink-0 text-[10px] text-content/40">
+            <span className="shrink-0 text-[10px] text-content-muted">
               +{note.tags.length - 3}
             </span>
           ) : null}
@@ -554,7 +554,7 @@ function NoteDetail({
     return (
       <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-center px-6 text-center">
         <File className="mb-3 size-6 text-content/30" strokeWidth={1.75} />
-        <p className="text-[13px] text-content/45">
+        <p className="text-[13px] text-content-muted">
           {t("notes.notesView.selectNote")}
         </p>
       </div>
@@ -860,7 +860,7 @@ function NoteEditor({
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-8 py-8">
         <header className="flex flex-col gap-3">
-          <div className="flex min-w-0 items-center gap-2 text-[12px] text-content/50">
+          <div className="flex min-w-0 items-center gap-2 text-[12px] text-content-secondary">
             <File className="size-3.5 shrink-0" strokeWidth={1.75} />
             <span>{t("notes.noteEditor.noteLabel")}</span>
             {note.slug ? (
@@ -898,11 +898,11 @@ function NoteEditor({
             }}
             onKeyDown={onTitleKeyDown}
             aria-label={t("notes.noteEditor.titleLabel")}
-            className="w-full border-0 bg-transparent p-0 text-[20px] font-semibold leading-tight text-content outline-none placeholder:text-content/35"
+            className="w-full border-0 bg-transparent p-0 text-[20px] font-semibold leading-tight text-content outline-none placeholder:text-content-muted"
             placeholder={t("notes.noteEditor.untitled")}
           />
           {time ? (
-            <div className="text-[12px] text-content/50">
+            <div className="text-[12px] text-content-secondary">
               {t("notes.noteEditor.updated", { time })}
             </div>
           ) : null}
@@ -1025,7 +1025,7 @@ function NoteEditor({
           ) : body.trim() ? (
             <AgentMarkdown text={body} cwd={sourceCwd} hardBreaks />
           ) : (
-            <p className="text-[13px] text-content/45">
+            <p className="text-[13px] text-content-muted">
               {t("notes.noteEditor.noDescription")}
             </p>
           )}
@@ -1056,7 +1056,7 @@ function NoteTagsEditor({
       className="flex min-w-0 flex-wrap items-center gap-1.5"
       aria-label={t("notes.noteEditor.tags")}
     >
-      <span className="mr-0.5 text-[11px] text-content/45">
+      <span className="mr-0.5 text-[11px] text-content-muted">
         {t("notes.noteEditor.tags")}
       </span>
       {tags.map((tag) => (
@@ -1070,7 +1070,7 @@ function NoteTagsEditor({
             title={t("notes.noteEditor.removeTag", { tag })}
             aria-label={t("notes.noteEditor.removeTag", { tag })}
             onClick={() => onChange(tags.filter((item) => item !== tag))}
-            className="grid size-4 shrink-0 place-items-center rounded text-content/40 hover:bg-content/10 hover:text-content"
+            className="grid size-4 shrink-0 place-items-center rounded text-content-muted hover:bg-content/10 hover:text-content"
           >
             <X className="size-2.5" strokeWidth={1.75} />
           </button>
@@ -1101,7 +1101,7 @@ function NoteTagsEditor({
           placeholder={t("notes.noteEditor.addTagPlaceholder")}
           spellCheck={false}
           autoComplete="off"
-          className="h-6 min-w-20 flex-1 border-0 bg-transparent px-1 text-[11px] text-content outline-none placeholder:text-content/35"
+          className="h-6 min-w-20 flex-1 border-0 bg-transparent px-1 text-[11px] text-content outline-none placeholder:text-content-muted"
         />
       ) : null}
     </div>

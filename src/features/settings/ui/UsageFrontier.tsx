@@ -206,12 +206,12 @@ export function UsageFrontier({
     >
       <div className="px-4 pb-3.5 pt-3">
         {!points.length ? (
-          <p className="py-8 text-center text-[12px] text-content/45">
+          <p className="py-8 text-center text-[12px] text-content-muted">
             {t("settings.statistics.compareEmpty")}
           </p>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-1 text-[11px] text-content/55">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-1 text-[11px] text-content-secondary">
               <span className="inline-flex items-center gap-1.5">
                 <i className="size-2 rounded-full bg-brand-glacier" />
                 {t("settings.statistics.pareto")}
@@ -232,7 +232,7 @@ export function UsageFrontier({
                 <i className="h-3 w-0.5 rounded-full bg-content/25" />
                 {t("settings.statistics.speedRangeLegend")}
               </span>
-              <span className="ml-auto text-content/45">
+              <span className="ml-auto text-content-muted">
                 {t("settings.statistics.better")}
               </span>
             </div>
@@ -380,7 +380,7 @@ export function UsageFrontier({
                     className={`pointer-events-none absolute inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-4 ${
                       p.status === "frontier" || p.status === "near"
                         ? "font-medium text-content/85"
-                        : "text-content/55"
+                        : "text-content-secondary"
                     }`}
                     style={{ left: box.x, top: box.y }}
                   >
@@ -425,7 +425,7 @@ export function UsageFrontier({
                     name={t("settings.statistics.timedTurns")}
                     value={shown.turns}
                   />
-                  <p className="mt-1.5 border-t border-content/10 pt-1.5 text-content/60">
+                  <p className="mt-1.5 border-t border-content/10 pt-1.5 text-content-secondary">
                     {verdict(shown)}
                   </p>
                 </ChartTooltip>
@@ -434,7 +434,7 @@ export function UsageFrontier({
           </>
         )}
         {missing > 0 && (
-          <p className="pt-2 text-[11px] text-content/45">
+          <p className="pt-2 text-[11px] text-content-muted">
             {t(
               expense === "cost"
                 ? "settings.statistics.frontierMissingCost"

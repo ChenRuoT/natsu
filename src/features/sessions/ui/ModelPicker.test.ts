@@ -151,7 +151,7 @@ describe("model picker", () => {
     expect(trigger.getAttribute("aria-label")).toBe(
       "Grok Build Grok 4.6, effort High",
     );
-    expect(trigger.querySelector(".text-content\\/50")?.textContent).toBe(
+    expect(trigger.querySelector(".text-content-secondary")?.textContent).toBe(
       "High",
     );
     expect(trigger.querySelector("svg")).not.toBeNull();

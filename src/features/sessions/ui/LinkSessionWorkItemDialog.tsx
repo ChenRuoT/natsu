@@ -70,7 +70,7 @@ export function LinkSessionWorkItemDialog({
               {error}
             </span>
           ) : (
-            <span className="text-[11px] text-content/45">
+            <span className="text-[11px] text-content-muted">
               {t("sessions.linkWorkItemDialog.pasteHint")}
             </span>
           )}

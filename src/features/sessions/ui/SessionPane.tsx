@@ -855,7 +855,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
         >
           {onPaneDragStart ? (
             <GripVertical
-              className="size-3.5 shrink-0 text-content/35"
+              className="size-3.5 shrink-0 text-content-muted"
               strokeWidth={1.75}
             />
           ) : null}
@@ -875,7 +875,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
             })}
             aria-label={t("sessions.sessionPane.closePaneLabel")}
             data-no-drag
-            className="grid size-5 shrink-0 place-items-center rounded text-content/50 hover:bg-content/10 hover:text-content"
+            className="grid size-5 shrink-0 place-items-center rounded text-content-secondary hover:bg-content/10 hover:text-content"
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {
@@ -1229,7 +1229,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     // drops it first, then shows the model controls as icons.
                     tools={
                       monoComposerUsage ? (
-                        <div className="flex shrink-0 items-center gap-0.5 text-[11px] text-content/55 @max-md:hidden">
+                        <div className="flex shrink-0 items-center gap-0.5 text-[11px] text-content-secondary @max-md:hidden">
                           <UsageChips
                             providers={monoUsageProviders(session.harness)}
                             session={{

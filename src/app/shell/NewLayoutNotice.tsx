@@ -59,13 +59,13 @@ export function NewLayoutNotice({
         <p className="text-[13px] font-semibold">
           {t("shell.newLayoutNotice.title")}
         </p>
-        <p className="mt-1 text-[12px] leading-relaxed text-content/60">
+        <p className="mt-1 text-[12px] leading-relaxed text-content-secondary">
           {t("shell.newLayoutNotice.body")}
         </p>
         <div className="mt-3 flex justify-end gap-2">
           <button
             type="button"
-            className="rounded-md px-2.5 py-1.5 text-[12px] text-content/60 hover:bg-content/10 hover:text-content"
+            className="rounded-md px-2.5 py-1.5 text-[12px] text-content-secondary hover:bg-content/10 hover:text-content"
             onClick={() => saveNewLayoutPromptDismissed(true)}
           >
             {t("shell.newLayoutNotice.notNow")}

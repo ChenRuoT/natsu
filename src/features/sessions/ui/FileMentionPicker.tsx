@@ -64,7 +64,7 @@ export function FileMentionPicker({
       className="overflow-hidden rounded-lg border border-content/10 bg-content/5 backdrop-blur-xl"
     >
       {files.length === 0 ? (
-        <p className="px-3 py-2.5 text-[12px] text-content/50">
+        <p className="px-3 py-2.5 text-[12px] text-content-secondary">
             {loading
               ? t("sessions.fileMentionPicker.indexing")
               : query.trim()
@@ -136,11 +136,11 @@ export function FileMentionPicker({
                   {file.isDir ? "/" : null}
                 </span>
                 {note ? (
-                  <span className="shrink-0 font-mono text-[11px] text-content/40">
+                  <span className="shrink-0 font-mono text-[11px] text-content-muted">
                     {t("sessions.fileMentionPicker.note")}
                   </span>
                 ) : dir ? (
-                  <span className="min-w-0 max-w-[45%] truncate font-mono text-[11px] text-content/40">
+                  <span className="min-w-0 max-w-[45%] truncate font-mono text-[11px] text-content-muted">
                     <MatchText
                       text={dir}
                       positions={file.positions.filter((pos) => pos < slash)}

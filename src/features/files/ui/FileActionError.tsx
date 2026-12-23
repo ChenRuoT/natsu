@@ -19,7 +19,7 @@ export function FileActionError({
       <button
         type="button"
         aria-label={t("files.fileActionError.dismissLabel")}
-        className="shrink-0 text-content/60 hover:text-content"
+        className="shrink-0 text-content-secondary hover:text-content"
         onClick={onDismiss}
       >
         {t("files.fileActionError.dismiss")}

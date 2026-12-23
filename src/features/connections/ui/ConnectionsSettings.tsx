@@ -252,7 +252,7 @@ export function ConnectionsSettings() {
           <h2 className="text-[13px] font-semibold text-content">
             {t("settings.connections.heading")}
           </h2>
-          <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+          <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
             {t("settings.connections.intro")}
           </p>
         </div>
@@ -275,12 +275,12 @@ export function ConnectionsSettings() {
           {machines.map((machine) => (
             <div key={machine.id}>
               <div className="flex items-center gap-3 px-4 py-4">
-                <Internet className="size-5 shrink-0 text-content/45" />
+                <Internet className="size-5 shrink-0 text-content-muted" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-medium">
                     {machine.name}
                   </div>
-                  <div className="mt-1 truncate text-[12px] text-content/45">
+                  <div className="mt-1 truncate text-[12px] text-content-muted">
                     {machine.ssh
                       ? machine.ssh.port
                         ? t("settings.connections.sshTargetPort", {
@@ -292,14 +292,14 @@ export function ConnectionsSettings() {
                           })
                       : machine.endpoint}
                   </div>
-                  <div className="mt-1 text-[12px] text-content/50">
+                  <div className="mt-1 text-[12px] text-content-secondary">
                     {t(
                       status[machine.id] ??
                         "settings.connections.status.checking",
                     )}
                   </div>
                   {machine.ssh && needsUpdate[machine.id] ? (
-                    <div className="mt-1 text-[11px] text-content/45">
+                    <div className="mt-1 text-[11px] text-content-muted">
                       {t("settings.connections.updateNote")}
                     </div>
                   ) : null}
@@ -327,7 +327,7 @@ export function ConnectionsSettings() {
                 )}
                 <button
                   disabled={busy || revoking}
-                  className="rounded p-2 text-content/40 hover:bg-selection hover:text-content disabled:opacity-40"
+                  className="rounded p-2 text-content-muted hover:bg-selection hover:text-content disabled:opacity-40"
                   aria-label={t("settings.connections.removeLabel", {
                     name: machine.name,
                   })}
@@ -346,7 +346,7 @@ export function ConnectionsSettings() {
                   aria-label={t("settings.connections.removeConfirmLabel", {
                     name: machine.name,
                   })}
-                  className="flex flex-col gap-3 border-t border-stroke bg-content/3 px-4 py-4 text-[12px] leading-relaxed text-content/60"
+                  className="flex flex-col gap-3 border-t border-stroke bg-content/3 px-4 py-4 text-[12px] leading-relaxed text-content-secondary"
                 >
                   <p className="text-[13px] font-medium text-content">
                     {t("settings.connections.removeQuestion", {
@@ -380,7 +380,7 @@ export function ConnectionsSettings() {
                       {t("settings.connections.removeLocalOnly")}
                     </button>
                     <button
-                      className="px-3 py-2 text-[13px] text-content/50"
+                      className="px-3 py-2 text-[13px] text-content-secondary"
                       disabled={revoking}
                       onClick={() => setRemoving(undefined)}
                     >
@@ -393,7 +393,7 @@ export function ConnectionsSettings() {
           ))}
         </div>
       ) : loaded && !adding ? (
-        <div className="rounded-xl border border-dashed border-content/15 px-5 py-8 text-center text-[13px] text-content/45">
+        <div className="rounded-xl border border-dashed border-content/15 px-5 py-8 text-center text-[13px] text-content-muted">
           {t("settings.connections.emptyState")}
         </div>
       ) : null}
@@ -409,7 +409,7 @@ export function ConnectionsSettings() {
             <h3 className="text-[14px] font-medium">
               {t("settings.connections.sshTitle")}
             </h3>
-            <span className="rounded bg-selection px-2 py-1 text-[11px] text-content/60">
+            <span className="rounded bg-selection px-2 py-1 text-[11px] text-content-secondary">
               SSH
             </span>
           </div>
@@ -444,7 +444,7 @@ export function ConnectionsSettings() {
               spellCheck={false}
             />
           </label>
-          <details className="text-[12px] text-content/50">
+          <details className="text-[12px] text-content-secondary">
             <summary className="cursor-pointer">
               {t("settings.connections.advanced")}
             </summary>
@@ -462,10 +462,10 @@ export function ConnectionsSettings() {
               />
             </label>
           </details>
-          <p className="text-[12px] leading-relaxed text-content/45">
+          <p className="text-[12px] leading-relaxed text-content-muted">
             {t("settings.connections.setupNote")}
           </p>
-          <p className="text-[12px] leading-relaxed text-content/45">
+          <p className="text-[12px] leading-relaxed text-content-muted">
             {richText(t("settings.connections.linuxNote"), {
               code: (chunk) => (
                 <code className="rounded bg-content/10 px-1">{chunk}</code>
@@ -476,7 +476,7 @@ export function ConnectionsSettings() {
             <button
               type="button"
               disabled={busy}
-              className="px-3 py-2 text-[13px] text-content/50"
+              className="px-3 py-2 text-[13px] text-content-secondary"
               onClick={() => setAdding(false)}
             >
               {t("settings.connections.cancel")}
@@ -546,7 +546,7 @@ export function ConnectionsSettings() {
           )}
           <button
             type="button"
-            className="self-start text-[12px] text-content/50 hover:text-content"
+            className="self-start text-[12px] text-content-secondary hover:text-content"
             onClick={() => {
               if (jobId)
                 void invoke("remote_ssh_cancel", { jobId }).catch((reason) =>
@@ -571,7 +571,7 @@ export function ConnectionsSettings() {
           {notice}
         </p>
       )}
-      <details className="text-[12px] text-content/45">
+      <details className="text-[12px] text-content-muted">
         <summary className="cursor-pointer">
           {t("settings.connections.byUrlSummary")}
         </summary>

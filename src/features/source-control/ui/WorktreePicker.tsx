@@ -182,7 +182,7 @@ export function WorktreePicker({
           className="flex flex-col overflow-hidden"
         >
           <label className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2">
-            <Search className="size-3.5 text-content/40" />
+            <Search className="size-3.5 text-content-muted" />
             <input
               ref={search}
               aria-label={t("scm.worktreePicker.searchWorkingCopies")}
@@ -213,12 +213,12 @@ export function WorktreePicker({
             />
           </label>
           {worktreeRemoved && (
-            <p className="shrink-0 px-3 pt-2 pb-1 text-[11px] text-content/50">
+            <p className="shrink-0 px-3 pt-2 pb-1 text-[11px] text-content-secondary">
               {t("scm.worktreePicker.worktreeDeletedNote")}
             </p>
           )}
           {opensNewSession && !worktreeRemoved && (
-            <p className="shrink-0 px-3 pt-2 pb-1 text-[11px] text-content/50">
+            <p className="shrink-0 px-3 pt-2 pb-1 text-[11px] text-content-secondary">
               {t("scm.worktreePicker.opensNewSessionNote")}
             </p>
           )}
@@ -228,7 +228,7 @@ export function WorktreePicker({
             aria-label={t("scm.worktreePicker.workingCopies")}
           >
             {!data && !loadError && (
-              <div className="flex items-center gap-2 p-2 text-[12px] text-content/50">
+              <div className="flex items-center gap-2 p-2 text-[12px] text-content-secondary">
                 <Loader className="size-3.5 animate-spin" />
                 {t("scm.worktreePicker.loadingWorkingCopies")}
               </div>
@@ -250,9 +250,9 @@ export function WorktreePicker({
                 className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left disabled:opacity-40 ${active === index ? "bg-selection" : "hover:bg-content/5"}`}
               >
                 {tree.isMain ? (
-                  <GitBranch className="size-3.5 shrink-0 text-content/50" />
+                  <GitBranch className="size-3.5 shrink-0 text-content-secondary" />
                 ) : (
-                  <FolderTree className="size-3.5 shrink-0 text-content/50" />
+                  <FolderTree className="size-3.5 shrink-0 text-content-secondary" />
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12px]">
@@ -261,7 +261,7 @@ export function WorktreePicker({
                         head: tree.head.slice(0, 7),
                       })}
                   </span>
-                  <span className="block truncate text-[10px] text-content/40">
+                  <span className="block truncate text-[10px] text-content-muted">
                     {tree.isMain
                       ? t("scm.worktreePicker.projectFolder")
                       : prettyCwd(tree.path)}
@@ -275,7 +275,7 @@ export function WorktreePicker({
               </button>
             ))}
             {data && !rows.length && (
-              <p className="p-2 text-[12px] text-content/45">
+              <p className="p-2 text-[12px] text-content-muted">
                 {t("scm.worktreePicker.noMatchingWorkingCopies")}
               </p>
             )}
@@ -305,7 +305,7 @@ export function WorktreePicker({
                 setOpen(false);
                 setBranchPicker(true);
               }}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-content/55 hover:bg-content/8 disabled:opacity-40"
+              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-content-secondary hover:bg-content/8 disabled:opacity-40"
             >
               <GitBranch className="size-3.5" />
               {t("scm.worktreePicker.switchBranch")}
@@ -318,7 +318,7 @@ export function WorktreePicker({
                   dismiss();
                   onManage();
                 }}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-content/55 hover:bg-content/8"
+                className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-content-secondary hover:bg-content/8"
               >
                 <Settings className="size-3.5" />
                 {t("scm.worktreePicker.manageWorktrees")}

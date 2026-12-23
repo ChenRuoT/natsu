@@ -28,7 +28,7 @@ export function ImageAltText({ alt, title }: { alt?: string; title?: string }) {
     <span
       data-image-alt=""
       title={title}
-      className="text-[0.92em] italic text-content/45"
+      className="text-[0.92em] italic text-content-muted"
     >
       {text}
     </span>

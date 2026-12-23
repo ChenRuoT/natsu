@@ -72,22 +72,22 @@ export type UsageChipVariant = "footer" | "inset" | "composer";
 
 export const USAGE_CHIP_CLASSES: Record<UsageChipVariant, string> = {
   footer:
-    "-mx-1 inline-flex h-5 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1 text-content/55 transition-[background-color,color,transform] duration-150 ease-out hover:bg-content/10 hover:text-content focus-visible:outline-2 focus-visible:outline-accent active:scale-[0.97]",
+    "-mx-1 inline-flex h-5 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1 text-content-secondary transition-[background-color,color,transform] duration-150 ease-out hover:bg-content/10 hover:text-content focus-visible:outline-2 focus-visible:outline-accent active:scale-[0.97]",
   inset:
-    "inline-flex h-5 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-content/55 transition-[background-color,color,transform] duration-150 ease-out hover:bg-content/10 hover:text-content focus-visible:outline-2 focus-visible:outline-accent active:scale-[0.97]",
+    "inline-flex h-5 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-content-secondary transition-[background-color,color,transform] duration-150 ease-out hover:bg-content/10 hover:text-content focus-visible:outline-2 focus-visible:outline-accent active:scale-[0.97]",
   composer:
-    "inline-flex h-6.5 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-content/55 transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-accent",
+    "inline-flex h-6.5 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-content-secondary transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-accent",
 };
 
 /** The refresh button beside the usage chips, per variant. */
 
 export const USAGE_REFRESH_CLASSES: Record<UsageChipVariant, string> = {
   footer:
-    "grid size-4.5 shrink-0 place-items-center rounded-md text-content/40 hover:bg-content/10 hover:text-content disabled:opacity-50",
+    "grid size-4.5 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-50",
   inset:
-    "-ml-1 grid size-5 shrink-0 place-items-center rounded-full text-content/40 hover:bg-content/10 hover:text-content disabled:opacity-50",
+    "-ml-1 grid size-5 shrink-0 place-items-center rounded-full text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-50",
   composer:
-    "grid size-6.5 shrink-0 place-items-center rounded-md text-content/40 transition-colors hover:bg-content/8 hover:text-content disabled:opacity-50",
+    "grid size-6.5 shrink-0 place-items-center rounded-md text-content-muted transition-colors hover:bg-content/8 hover:text-content disabled:opacity-50",
 };
 
 type ResetActionState =
@@ -283,19 +283,19 @@ export function UsageProviderChip({
       >
         <HarnessIcon harness={iconHarness} className="size-3 shrink-0" />
         {loading ? (
-          <span className="animate-pulse text-content/35">···</span>
+          <span className="animate-pulse text-content-muted">···</span>
         ) : disconnected ? (
-          <span className="text-content/35">
+          <span className="text-content-muted">
             {t("shell.usageChip.notConnectedShort")}
           </span>
         ) : windows.length === 0 ? (
-          <span className="text-content/35">
+          <span className="text-content-muted">
             {emptyUsageLabel(limits, t)}
           </span>
         ) : (
           <>
             {accounts.length > 1 && activeAccount ? (
-              <span className="max-w-24 truncate text-content/45">
+              <span className="max-w-24 truncate text-content-muted">
                 {activeAccount.label}
               </span>
             ) : null}
@@ -397,17 +397,17 @@ export function UsageProviderChip({
                       provider: providerLabel,
                     })}
                   </h2>
-                  <p className="mt-0.5 text-[10px] leading-4 text-content/40">
+                  <p className="mt-0.5 text-[10px] leading-4 text-content-muted">
                     {updatedLabel(limits, now, t)}
                   </p>
                   {presentation?.sourceLabel ? (
-                    <p className="mt-0.5 text-[10px] leading-4 text-content/55">
+                    <p className="mt-0.5 text-[10px] leading-4 text-content-secondary">
                       {presentation.sourceLabel}
                     </p>
                   ) : null}
                   {canManageAccounts ? (
                     <div
-                      className="pointer-events-none relative mt-1 -ml-1 inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 text-[10px] text-content/55"
+                      className="pointer-events-none relative mt-1 -ml-1 inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 text-[10px] text-content-secondary"
                     >
                       {/* Keep account switching separate from email revelation. */}
                       <button
@@ -425,7 +425,7 @@ export function UsageProviderChip({
                         key={activeAccount && identityKey(activeAccount)}
                         identity={activeIdentity}
                         fallback={claudeAuthLabel(limits.claudeAuthMethod, t)}
-                        className="text-content/35"
+                        className="text-content-muted"
                       />
                       <ChevronRight
                         className="size-2.5 shrink-0"
@@ -436,7 +436,7 @@ export function UsageProviderChip({
                   ) : null}
                 </div>
                 {limits.status === "fetching" ? (
-                  <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-content/40">
+                  <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-content-muted">
                     <RefreshCw
                       className="size-2.5 animate-spin"
                       strokeWidth={1.75}
@@ -562,11 +562,11 @@ function AccountSwitchRow({
         onClick={onClick}
       >
         <span className="min-w-0 flex-1 truncate">{accountLabel}</span>
-        <span className="text-[10px] text-content/40">
+        <span className="text-[10px] text-content-muted">
           {t("shell.usageChip.switch")}
         </span>
         <ChevronRight
-          className="size-3 shrink-0 text-content/35"
+          className="size-3 shrink-0 text-content-muted"
           strokeWidth={1.75}
           aria-hidden
         />
@@ -605,7 +605,7 @@ function ProviderAccountPicker({
       <div className="flex h-7 items-center gap-1">
         <button
           type="button"
-          className="grid size-6 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content"
+          className="grid size-6 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
           aria-label={t("shell.usageChip.backToUsageAria")}
           onClick={onBack}
         >
@@ -615,7 +615,7 @@ function ProviderAccountPicker({
           {t("shell.usageChip.accountsTitle", { provider: providerLabel })}
         </h2>
       </div>
-      <p className="mt-1 px-1 text-[10px] leading-4 text-content/40">
+      <p className="mt-1 px-1 text-[10px] leading-4 text-content-muted">
         {t("shell.usageChip.accountsIntro")}
       </p>
       <div
@@ -654,10 +654,10 @@ function ProviderAccountPicker({
                   <span className="shrink-0 truncate">{account.label}</span>
                   <ProviderAccountSubtitle
                     identity={identity}
-                    className="text-[10px] text-content/35"
+                    className="text-[10px] text-content-muted"
                   />
                   {orgTag ? (
-                    <span className="max-w-[6rem] shrink-0 truncate rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content/50">
+                    <span className="max-w-[6rem] shrink-0 truncate rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content-secondary">
                       {orgTag}
                     </span>
                   ) : null}
@@ -702,7 +702,7 @@ function ProviderAccountPicker({
       </div>
       <button
         type="button"
-        className="mt-2 flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[11px] text-content/55 hover:bg-content/[0.07] hover:text-content"
+        className="mt-2 flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[11px] text-content-secondary hover:bg-content/[0.07] hover:text-content"
         onClick={onAdd}
       >
         <Plus className="size-3.5" strokeWidth={1.75} aria-hidden />
@@ -711,7 +711,7 @@ function ProviderAccountPicker({
       {onManage ? (
         <button
           type="button"
-          className="mt-0.5 flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[11px] text-content/45 hover:bg-content/[0.07] hover:text-content"
+          className="mt-0.5 flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[11px] text-content-muted hover:bg-content/[0.07] hover:text-content"
           onClick={() => {
             onManage();
           }}
@@ -740,7 +740,7 @@ function SwitchSuggestion({
   return (
     <section className="mt-2 flex items-center gap-2.5 rounded-lg bg-content/[0.045] px-3 py-2.5 ring-1 ring-inset ring-content/[0.06]">
       <div className="min-w-0 flex-1">
-        <p className="text-[10px] leading-4 text-content/45">
+        <p className="text-[10px] leading-4 text-content-muted">
           {exhausted
             ? t("shell.usageChip.outOfUsageSwitch")
             : t("shell.usageChip.runningLowSwitch")}
@@ -803,7 +803,7 @@ function AddProviderAccount({
       <div className="flex h-7 items-center gap-1">
         <button
           type="button"
-          className="grid size-6 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content disabled:opacity-40"
+          className="grid size-6 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-40"
           aria-label={t("shell.usageChip.backToAccountsAria")}
           disabled={running}
           onClick={onBack}
@@ -814,10 +814,10 @@ function AddProviderAccount({
           {t("shell.usageChip.addAccountTitle", { provider: providerLabel })}
         </h2>
       </div>
-      <p className="mt-1 px-1 text-[10px] leading-4 text-content/40">
+      <p className="mt-1 px-1 text-[10px] leading-4 text-content-muted">
         {t("shell.usageChip.addAccountHint")}
       </p>
-      <label className="mt-3 block text-[10px] font-medium text-content/55">
+      <label className="mt-3 block text-[10px] font-medium text-content-secondary">
         {t("shell.usageChip.accountName")}
         <input
           autoFocus
@@ -924,7 +924,7 @@ function UsageWindowCard({
           style={{ width: `${shown}%` }}
         />
       </div>
-      <div className="mt-1.5 flex items-center justify-between gap-3 text-[10px] leading-4 text-content/40">
+      <div className="mt-1.5 flex items-center justify-between gap-3 text-[10px] leading-4 text-content-muted">
         <span className="tabular-nums">
           {t(
             showRemaining
@@ -1005,7 +1005,7 @@ function BankedResets({
               {count}
             </span>
           </div>
-          <p className="mt-0.5 text-[10px] leading-4 text-content/40">
+          <p className="mt-0.5 text-[10px] leading-4 text-content-muted">
             {count === 1
               ? t("shell.usageChip.resetsAvailable.one", { count })
               : t("shell.usageChip.resetsAvailable.other", { count })}
@@ -1146,13 +1146,13 @@ function BankedResetRow({
           t("shell.usageChip.bankedResetFallback", { number: index + 1 })}
       </h4>
       {credit?.description ? (
-        <p className="mt-0.5 text-[10px] leading-4 text-content/45">
+        <p className="mt-0.5 text-[10px] leading-4 text-content-muted">
           {credit.description}
         </p>
       ) : null}
       <div className="mt-1.5 flex min-h-6 items-center justify-between gap-2">
         <p
-          className="min-w-0 truncate text-[10px] tabular-nums text-content/40"
+          className="min-w-0 truncate text-[10px] tabular-nums text-content-muted"
           title={
             credit?.expiresAt == null
               ? undefined
@@ -1168,7 +1168,7 @@ function BankedResetRow({
                 })}
         </p>
         {action === "using" ? (
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] text-content/45">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] text-content-muted">
             <RefreshCw
               className="size-3 animate-spin"
               strokeWidth={1.75}
@@ -1181,7 +1181,7 @@ function BankedResetRow({
             className={`shrink-0 text-[10px] ${
               action === "reset"
                 ? "text-emerald-700 dark:text-emerald-300"
-                : "text-content/50"
+                : "text-content-secondary"
             }`}
             role="status"
           >
@@ -1200,13 +1200,13 @@ function BankedResetRow({
       </div>
       {action === "confirming" ? (
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-content/[0.07] pt-2">
-          <p className="text-[10px] leading-4 text-content/50">
+          <p className="text-[10px] leading-4 text-content-secondary">
             {t("shell.usageChip.spendConfirm")}
           </p>
           <div className="flex shrink-0 gap-1">
             <button
               type="button"
-              className="h-6 rounded-md px-2 text-[10px] text-content/50 hover:bg-content/10 hover:text-content"
+              className="h-6 rounded-md px-2 text-[10px] text-content-secondary hover:bg-content/10 hover:text-content"
               onClick={onCancel}
             >
               {t("shell.usageChip.cancel")}
@@ -1245,7 +1245,7 @@ function EmptyUsageState({
               : t("shell.usageChip.usageUnavailable")}
       </p>
       {limits.error ? (
-        <p className="mx-auto mt-1 max-w-[15rem] text-[10px] leading-4 text-content/40">
+        <p className="mx-auto mt-1 max-w-[15rem] text-[10px] leading-4 text-content-muted">
           {limits.error}
         </p>
       ) : null}

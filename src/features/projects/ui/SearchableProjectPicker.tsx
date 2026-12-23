@@ -174,7 +174,7 @@ export function SearchableProjectPicker({
             ? "bg-selection text-content"
             : appearance === "filled"
               ? "bg-content/10 text-content hover:bg-content/[0.14]"
-              : "text-content/50 hover:bg-content/5 hover:text-content"
+              : "text-content-secondary hover:bg-content/5 hover:text-content"
         }${buttonClassName ? ` ${buttonClassName}` : ""}`}
       >
         {activeMono ? (
@@ -205,7 +205,7 @@ export function SearchableProjectPicker({
               {activeMono?.name ?? label}
             </span>
             <ChevronDown
-              className={`size-3 shrink-0 text-content/45 transition-transform ${
+              className={`size-3 shrink-0 text-content-muted transition-transform ${
                 open ? "rotate-180" : ""
               }`}
               strokeWidth={1.75}
@@ -406,7 +406,7 @@ export function ProjectPickerPopover({
       onKeyDown={onPickerKeyDown}
       className="flex flex-col overflow-hidden"
     >
-      <label className="flex h-11 shrink-0 items-center gap-2.5 border-b border-stroke px-3 text-content/45 focus-within:text-content/70">
+      <label className="flex h-11 shrink-0 items-center gap-2.5 border-b border-stroke px-3 text-content-muted focus-within:text-content/70">
         <Search className="size-4 shrink-0" strokeWidth={1.75} />
         <span className="sr-only">
           {t("projects.projectPicker.searchProjectsSrLabel")}
@@ -423,7 +423,7 @@ export function ProjectPickerPopover({
               ? t("projects.projectPicker.searchMonosAndProjects")
               : t("projects.projectPicker.searchProjects")
           }
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35"
+          className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content-muted"
         />
       </label>
       <div
@@ -459,7 +459,7 @@ export function ProjectPickerPopover({
             <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
               {mono.name}
             </span>
-            <span className="shrink-0 text-[11px] text-content/40">
+            <span className="shrink-0 text-[11px] text-content-muted">
               {t("projects.projectPicker.monoBadge")}
             </span>
           </button>
@@ -530,14 +530,14 @@ export function ProjectPickerPopover({
                 <span className="min-w-0 max-w-[calc(100%_-_36px)] shrink-0 truncate text-[13px] font-medium">
                   {itemLabel}
                 </span>
-                <span className="min-w-0 max-w-28 flex-1 truncate font-mono text-[11px] text-content/40">
+                <span className="min-w-0 max-w-28 flex-1 truncate font-mono text-[11px] text-content-muted">
                   {prettyParent(item.path)}
                 </span>
               </button>
             );
           })
         ) : filteredMonos.length ? null : (
-          <p className="px-2.5 py-5 text-center text-[12px] text-content/45">
+          <p className="px-2.5 py-5 text-center text-[12px] text-content-muted">
             {emptyMessage}
           </p>
         )}

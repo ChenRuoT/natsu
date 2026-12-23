@@ -225,7 +225,7 @@ export function SkillsPage({
             {header}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <span className="shrink-0 text-[12px] text-content/40 tabular-nums">
+                <span className="shrink-0 text-[12px] text-content-muted tabular-nums">
                   {skills == null
                     ? "…"
                     : t(
@@ -235,7 +235,7 @@ export function SkillsPage({
                         { count: filtered.length },
                       )}
                 </span>
-                <label className="flex h-7 w-52 min-w-0 flex-1 items-center gap-2 rounded-md border border-content/10 px-2 text-content/45 focus-within:border-content/20">
+                <label className="flex h-7 w-52 min-w-0 flex-1 items-center gap-2 rounded-md border border-content/10 px-2 text-content-muted focus-within:border-content/20">
                   <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
                   <input
                     ref={filterInput}
@@ -245,7 +245,7 @@ export function SkillsPage({
                     aria-label={t("settings.skills.filterLabel")}
                     spellCheck={false}
                     autoComplete="off"
-                    className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+                    className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
                   />
                 </label>
                 <button
@@ -258,7 +258,7 @@ export function SkillsPage({
                     window.dispatchEvent(new Event(SKILLS_CHANGE_EVENT));
                     setReload((value) => value + 1);
                   }}
-                  className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content"
+                  className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
                 >
                   <RefreshCw className="size-3.5" strokeWidth={1.75} />
                 </button>
@@ -317,13 +317,13 @@ export function SkillsPage({
                 {error}
               </p>
             ) : skills == null ? (
-              <p className="text-[12px] text-content/45">
+              <p className="text-[12px] text-content-muted">
                 {t("settings.skills.loading")}
               </p>
             ) : (
               <div className="overflow-hidden rounded-lg border border-content/10">
                 {filtered.length === 0 ? (
-                  <p className="px-3 py-3 text-[12px] text-content/45">
+                  <p className="px-3 py-3 text-[12px] text-content-muted">
                     {skills.length === 0
                       ? t("settings.skills.emptyHint")
                       : t("settings.skills.noMatches")}
@@ -352,14 +352,14 @@ export function SkillsPage({
                           >
                             {skill.name}
                           </button>
-                          <span className="shrink-0 rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-content/60">
+                          <span className="shrink-0 rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-content-secondary">
                             {skill.scope === "user"
                               ? t("settings.skills.scopePersonal")
                               : skill.scope === "builtin"
                                 ? "Natsu"
                                 : t("settings.skills.scopeProject")}
                           </span>
-                          <span className="w-20 shrink-0 truncate text-right font-sans text-[11px] text-content/40">
+                          <span className="w-20 shrink-0 truncate text-right font-sans text-[11px] text-content-muted">
                             {skill.source}
                           </span>
                           <button
@@ -379,7 +379,7 @@ export function SkillsPage({
                         </div>
                         {skill.description ? (
                           <p
-                            className="mt-0.5 truncate text-[12px] text-content/55"
+                            className="mt-0.5 truncate text-[12px] text-content-secondary"
                             title={skill.description}
                           >
                             {skill.description}
@@ -387,7 +387,7 @@ export function SkillsPage({
                         ) : null}
                         <div className="mt-0.5 flex items-center gap-1">
                           <p
-                            className="min-w-0 flex-1 truncate font-sans text-[11px] text-content/35"
+                            className="min-w-0 flex-1 truncate font-sans text-[11px] text-content-muted"
                             title={skill.path}
                           >
                             {skill.path}
@@ -402,7 +402,7 @@ export function SkillsPage({
                             aria-controls={previewOpen ? previewId : undefined}
                             aria-expanded={previewSkill?.path === skill.path}
                             onClick={() => onPreview(skill, "icon")}
-                            className="grid size-5 shrink-0 place-items-center rounded text-content/40 hover:bg-content/10 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            className="grid size-5 shrink-0 place-items-center rounded text-content-muted hover:bg-content/10 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <Eye
                               className="size-3"
@@ -417,7 +417,7 @@ export function SkillsPage({
                             })}
                             title={t("settings.skills.copyPathTitle")}
                             onClick={() => onCopyPath(skill.path)}
-                            className="grid size-5 shrink-0 place-items-center rounded text-content/40 hover:bg-content/10 hover:text-content"
+                            className="grid size-5 shrink-0 place-items-center rounded text-content-muted hover:bg-content/10 hover:text-content"
                           >
                             <Copy className="size-3" strokeWidth={1.75} />
                           </button>
@@ -428,7 +428,7 @@ export function SkillsPage({
                             })}
                             title={t("settings.skills.revealTitle")}
                             onClick={() => onReveal(skill.path)}
-                            className="grid size-5 shrink-0 place-items-center rounded text-content/40 hover:bg-content/10 hover:text-content"
+                            className="grid size-5 shrink-0 place-items-center rounded text-content-muted hover:bg-content/10 hover:text-content"
                           >
                             <FolderOpen className="size-3" strokeWidth={1.75} />
                           </button>
@@ -440,7 +440,7 @@ export function SkillsPage({
               </div>
             )}
 
-            <p className="pt-3 text-[12px] text-content/40">
+            <p className="pt-3 text-[12px] text-content-muted">
               {richText(t("settings.skills.locationNote"), {
                 path: (chunk) => (
                   <span className="font-sans">{chunk}</span>
@@ -465,13 +465,13 @@ export function SkillsPage({
                 aria-label={t("settings.skills.closePreviewLabel")}
                 title={t("settings.skills.closePreviewTitle")}
                 onClick={() => setPreviewSkill(null)}
-                className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <X className="size-3.5" strokeWidth={1.75} />
               </button>
             </header>
             <div className="shrink-0 space-y-3 border-b border-stroke px-4 pt-1 pb-3">
-              <p className="select-text break-all text-[11px] text-content/50">
+              <p className="select-text break-all text-[11px] text-content-secondary">
                 {previewSkill.path}
               </p>
               <div className="flex justify-end">
@@ -495,7 +495,7 @@ export function SkillsPage({
               ) : previewText === null ? (
                 <p
                   role="status"
-                  className="px-4 py-5 text-[12px] text-content/50"
+                  className="px-4 py-5 text-[12px] text-content-secondary"
                 >
                   {t("settings.skills.previewLoading")}
                 </p>

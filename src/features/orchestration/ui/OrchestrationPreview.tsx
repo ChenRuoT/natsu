@@ -215,7 +215,7 @@ export function AssignmentModel({
           setInEffort(false);
           setOpen(!open);
         }}
-        className="flex h-7 max-w-full items-center gap-1.5 rounded-md bg-content/5 px-2 text-[11px] text-content/60 hover:bg-content/10 hover:text-content disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-content/5 disabled:hover:text-content/60"
+        className="flex h-7 max-w-full items-center gap-1.5 rounded-md bg-content/5 px-2 text-[11px] text-content-secondary hover:bg-content/10 hover:text-content disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-content/5 disabled:hover:text-content-secondary"
       >
         {task.harness && task.model ? (
           <>
@@ -227,7 +227,7 @@ export function AssignmentModel({
             </span>
           </>
         ) : (
-          <span className="truncate text-content/45">{placeholder ?? ""}</span>
+          <span className="truncate text-content-muted">{placeholder ?? ""}</span>
         )}
         <ChevronDown className="size-3 shrink-0" />
       </button>
@@ -247,7 +247,7 @@ export function AssignmentModel({
           data-assignment-model-target
           className="flex flex-col overflow-hidden"
         >
-          <label className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2.5 text-content/50">
+          <label className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2.5 text-content-secondary">
             <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
             <input
               ref={search}
@@ -263,7 +263,7 @@ export function AssignmentModel({
                 setInEffort(false);
               }}
               onKeyDown={onSearchKey}
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/40"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content-muted"
             />
           </label>
           <div
@@ -307,26 +307,26 @@ export function AssignmentModel({
                   <span className="block truncate text-[13px] leading-tight text-content">
                     {choice.name}
                   </span>
-                  <span className="mt-0.5 block truncate text-[11px] leading-tight text-content/45">
+                  <span className="mt-0.5 block truncate text-[11px] leading-tight text-content-muted">
                     {HARNESS_TITLE[choice.harness]}
                   </span>
                 </span>
                 {choice === selected && (
                   <Check
-                    className="size-3.5 shrink-0 text-content/55"
+                    className="size-3.5 shrink-0 text-content-secondary"
                     strokeWidth={2}
                   />
                 )}
                 {effortForChoice(choice)?.options.length ? (
                   <ChevronRight
-                    className="size-3.5 shrink-0 text-content/40"
+                    className="size-3.5 shrink-0 text-content-muted"
                     strokeWidth={1.75}
                   />
                 ) : null}
               </button>
             ))}
             {!matches.length && (
-              <p className="px-2 py-3 text-[12px] text-content/45">
+              <p className="px-2 py-3 text-[12px] text-content-muted">
                 {t("orchestration.preview.noMatchingModels")}
               </p>
             )}
@@ -375,7 +375,7 @@ export function AssignmentModel({
                 <span className="min-w-0 flex-1 truncate">{option.label}</span>
                 {selectedOption ? (
                   <Check
-                    className="size-3.5 shrink-0 text-content/50"
+                    className="size-3.5 shrink-0 text-content-secondary"
                     strokeWidth={2}
                   />
                 ) : null}
@@ -405,7 +405,7 @@ function WorkerHelp() {
         onMouseLeave={() => setHovered(false)}
         onFocus={() => setHovered(true)}
         onBlur={() => setHovered(false)}
-        className="grid size-4 shrink-0 place-items-center rounded-full text-content/35 hover:text-content/70"
+        className="grid size-4 shrink-0 place-items-center rounded-full text-content-muted hover:text-content/70"
       >
         <CircleHelp className="size-3.5" strokeWidth={1.75} />
       </button>
@@ -421,7 +421,7 @@ function WorkerHelp() {
           <div className="text-[12px] leading-4 text-content">
             {t("orchestration.preview.workersHelpTitle")}
           </div>
-          <div className="mt-1 text-[11px] leading-4 text-content/50">
+          <div className="mt-1 text-[11px] leading-4 text-content-secondary">
             {t("orchestration.preview.workersHelpBody")}
           </div>
         </Popover>
@@ -519,10 +519,10 @@ export function OrchestrationPreview({
     });
   };
   const secondary =
-    "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] text-content/50 hover:bg-content/8 hover:text-content disabled:opacity-35";
+    "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] text-content-secondary hover:bg-content/8 hover:text-content disabled:opacity-35";
   const field =
-    "w-full rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content outline-none placeholder:text-content/35 focus:border-content/30";
-  const fieldLabel = "mb-1 block text-[11px] leading-tight text-content/45";
+    "w-full rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content outline-none placeholder:text-content-muted focus:border-content/30";
+  const fieldLabel = "mb-1 block text-[11px] leading-tight text-content-muted";
   return (
     <div
       className="mb-2 overflow-hidden rounded-xl border border-content/10 bg-content/3 font-sans"
@@ -530,7 +530,7 @@ export function OrchestrationPreview({
       data-orchestration-review
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2.5 px-3 py-2.5">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-content/8 text-content/55">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-content/8 text-content-secondary">
           {planning || proposal.status === "starting" ? (
             <CircleDashed className="size-4 animate-spin" />
           ) : (
@@ -541,7 +541,7 @@ export function OrchestrationPreview({
           <div className="truncate text-[13px] font-medium leading-tight text-content/90">
             {planning ? t("orchestration.preview.planning") : proposal.title}
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] leading-tight text-content/45">
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] leading-tight text-content-muted">
             <HarnessIcon
               harness={proposal.author.harness}
               className="size-3 shrink-0"
@@ -611,7 +611,7 @@ export function OrchestrationPreview({
         </div>
       </div>
       {planning && (
-        <p className="px-3 pb-2.5 text-[12px] leading-5 text-content/50">
+        <p className="px-3 pb-2.5 text-[12px] leading-5 text-content-secondary">
           {proposal.settings.choices.length
             ? t("orchestration.preview.chooserHint")
             : t("orchestration.preview.checkingModels")}
@@ -674,7 +674,7 @@ export function OrchestrationPreview({
                       />
                     ) : (
                       <span
-                        className="flex min-w-0 items-center gap-1.5 text-[11px] text-content/50"
+                        className="flex min-w-0 items-center gap-1.5 text-[11px] text-content-secondary"
                         title={HARNESS_TITLE[task.harness]}
                       >
                         <HarnessIcon
@@ -690,7 +690,7 @@ export function OrchestrationPreview({
                   </div>
                 </div>
                 {open && (
-                  <div className="space-y-2.5 px-3 pb-3 pl-8 text-[11px] leading-4 text-content/45">
+                  <div className="space-y-2.5 px-3 pb-3 pl-8 text-[11px] leading-4 text-content-muted">
                     {editable ? (
                       <>
                         <label className="block">
@@ -729,7 +729,7 @@ export function OrchestrationPreview({
                         </label>
                       </>
                     ) : (
-                      <p className="whitespace-pre-wrap text-[12px] leading-5 text-content/60">
+                      <p className="whitespace-pre-wrap text-[12px] leading-5 text-content-secondary">
                         {task.prompt}
                       </p>
                     )}
@@ -757,7 +757,7 @@ export function OrchestrationPreview({
           type="button"
           aria-expanded={showAll}
           onClick={() => setShowAll(!showAll)}
-          className="flex h-8 w-full items-center gap-1.5 border-t border-stroke px-3 text-left text-[11px] text-content/45 hover:bg-content/5 hover:text-content/70"
+          className="flex h-8 w-full items-center gap-1.5 border-t border-stroke px-3 text-left text-[11px] text-content-muted hover:bg-content/5 hover:text-content/70"
         >
           {showAll ? (
             <ChevronDown className="size-3.5" />
@@ -780,7 +780,7 @@ export function OrchestrationPreview({
         </p>
       )}
       {!planning && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stroke px-3 py-2 text-[11px] text-content/45">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stroke px-3 py-2 text-[11px] text-content-muted">
           <div className="flex items-center gap-1.5">
             {editable ? (
               <>
@@ -808,7 +808,7 @@ export function OrchestrationPreview({
                       className={`grid size-5 place-items-center rounded-[5px] text-[11px] leading-none tabular-nums ${
                         proposal.settings.maxWorkers === number
                           ? "bg-selection-hover font-medium text-content"
-                          : "text-content/45 hover:bg-content/8 hover:text-content"
+                          : "text-content-muted hover:bg-content/8 hover:text-content"
                       }`}
                     >
                       {number}

@@ -43,7 +43,7 @@ export function MarkdownSourceEditor({
         {lines.map((line, index) => (
           <Fragment key={index}>
             {lineNumbers ? (
-              <div className="select-none pr-2 text-right tabular-nums whitespace-nowrap text-content/40">
+              <div className="select-none pr-2 text-right tabular-nums whitespace-nowrap text-content-muted">
                 {index + 1}
               </div>
             ) : null}

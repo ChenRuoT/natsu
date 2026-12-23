@@ -194,7 +194,7 @@ export function GitChangesPanel({
 
   if (!cwd || cwd === "~") {
     return (
-      <p className="px-3 py-2 text-[12px] text-content/50">
+      <p className="px-3 py-2 text-[12px] text-content-secondary">
         {t("scm.gitChangesPanel.noProjectFolder")}
       </p>
     );
@@ -214,23 +214,23 @@ export function GitChangesPanel({
         {status ? (
           <span
             role="status"
-            className="min-w-0 truncate text-[11px] text-content/50"
+            className="min-w-0 truncate text-[11px] text-content-secondary"
           >
             {status}
           </span>
         ) : null}
         {index?.branch ? (
           <div className="relative ml-auto flex min-w-0 items-center gap-2">
-            <span className="flex min-w-0 items-center gap-1 text-[11px] text-content/50">
+            <span className="flex min-w-0 items-center gap-1 text-[11px] text-content-secondary">
               <GitBranch className="size-3 shrink-0" strokeWidth={1.75} />
               <span className="min-w-0 truncate">{index.branch}</span>
               {index.ahead > 0 ? (
-                <span className="shrink-0 tabular-nums text-content/40">
+                <span className="shrink-0 tabular-nums text-content-muted">
                   ↑{index.ahead}
                 </span>
               ) : null}
               {index.behind > 0 ? (
-                <span className="shrink-0 tabular-nums text-content/40">
+                <span className="shrink-0 tabular-nums text-content-muted">
                   ↓{index.behind}
                 </span>
               ) : null}
@@ -243,7 +243,7 @@ export function GitChangesPanel({
               aria-expanded={branchMenuOpen}
               disabled={busy !== null}
               onClick={() => setBranchMenuOpen((open) => !open)}
-              className="grid size-6 shrink-0 place-items-center rounded-md text-content/50 hover:bg-content/5 hover:text-content disabled:opacity-40 aria-expanded:bg-content/10 aria-expanded:text-content"
+              className="grid size-6 shrink-0 place-items-center rounded-md text-content-secondary hover:bg-content/5 hover:text-content disabled:opacity-40 aria-expanded:bg-content/10 aria-expanded:text-content"
             >
               {busy === "pull" ? (
                 <Loader className="size-3.5 animate-spin" strokeWidth={1.75} />
@@ -746,7 +746,7 @@ function ChangedFiles({
                 void commit(false);
               }
             }}
-            className="max-h-40 w-full resize-none overflow-y-auto rounded-md bg-content/10 py-1 pr-8 pl-2 text-[13px] leading-5 text-content outline-none placeholder:text-content/35 disabled:opacity-40"
+            className="max-h-40 w-full resize-none overflow-y-auto rounded-md bg-content/10 py-1 pr-8 pl-2 text-[13px] leading-5 text-content outline-none placeholder:text-content-muted disabled:opacity-40"
           />
           <button
             type="button"
@@ -884,7 +884,7 @@ function ChangedFiles({
         className="min-h-0 flex-1 overflow-y-auto overscroll-none py-1"
       >
         {files.length === 0 ? (
-          <p className="px-3 py-2 text-[12px] text-content/45">
+          <p className="px-3 py-2 text-[12px] text-content-muted">
             {index
               ? index.ahead > 0 || index.behind > 0
                 ? syncStatusLabel(index, t)
@@ -1166,12 +1166,12 @@ export function GitSyncActions({
             {t("scm.gitChangesPanel.syncChanges")}
           </span>
           {behind > 0 ? (
-            <span className="shrink-0 tabular-nums text-content/55">
+            <span className="shrink-0 tabular-nums text-content-secondary">
               ↓{behind}
             </span>
           ) : null}
           {ahead > 0 ? (
-            <span className="shrink-0 tabular-nums text-content/55">
+            <span className="shrink-0 tabular-nums text-content-secondary">
               ↑{ahead}
             </span>
           ) : null}
@@ -1246,16 +1246,16 @@ export function FileSection({
         >
           {open ? (
             <ChevronDown
-              className="size-3.5 shrink-0 text-content/50"
+              className="size-3.5 shrink-0 text-content-secondary"
               strokeWidth={1.75}
             />
           ) : (
             <ChevronRight
-              className="size-3.5 shrink-0 text-content/50"
+              className="size-3.5 shrink-0 text-content-secondary"
               strokeWidth={1.75}
             />
           )}
-          <span className="min-w-0 truncate text-[10px] font-semibold tracking-[0.04em] text-content/55 uppercase">
+          <span className="min-w-0 truncate text-[10px] font-semibold tracking-[0.04em] text-content-secondary uppercase">
             {title}
           </span>
           <span className="ml-1 grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-accent/80 px-1 text-[8px] text-white">
@@ -1431,7 +1431,7 @@ function ChangeDirRow({
           onClick={toggle}
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
         >
-          <span className="grid size-4 shrink-0 place-items-center text-content/50">
+          <span className="grid size-4 shrink-0 place-items-center text-content-secondary">
             {open ? (
               <ChevronDown className="size-3.5" strokeWidth={1.75} />
             ) : (
@@ -1471,7 +1471,7 @@ function ChangeDirRow({
         </div>
         <span
           className={`grid w-3.5 shrink-0 place-items-center ${
-            dir.status ? statusColor(dir.status) : "text-content/40"
+            dir.status ? statusColor(dir.status) : "text-content-muted"
           }`}
           aria-hidden
         >
@@ -1601,7 +1601,7 @@ function ChangeRow({
           <span className="min-w-0 flex-1 truncate">
             <span className="text-[13px] font-medium">{name}</span>
             {dir ? (
-              <span className="ml-1.5 text-[11px] text-content/40">{dir}</span>
+              <span className="ml-1.5 text-[11px] text-content-muted">{dir}</span>
             ) : null}
           </span>
         </button>
@@ -1665,7 +1665,7 @@ function IconAction({
       aria-label={title}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-5 place-items-center rounded text-content/55 hover:bg-content/10 hover:text-content disabled:opacity-40"
+      className="grid size-5 place-items-center rounded text-content-secondary hover:bg-content/10 hover:text-content disabled:opacity-40"
     >
       {children}
     </button>

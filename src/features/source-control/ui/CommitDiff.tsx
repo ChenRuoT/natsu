@@ -175,7 +175,7 @@ export function CommitDiff({ cwd, sha, visible = true }: Props) {
 
   if (!cwd || cwd === "~") {
     return (
-      <p className="grid h-full place-items-center text-[13px] text-content/45">
+      <p className="grid h-full place-items-center text-[13px] text-content-muted">
         {t("scm.commitDiff.noProjectFolder")}
       </p>
     );
@@ -187,13 +187,13 @@ export function CommitDiff({ cwd, sha, visible = true }: Props) {
         <p className="text-[13px] text-content">
           {t("scm.commitDiff.loadCommitFailed")}
         </p>
-        <p className="mt-1 text-[12px] text-content/50">{error}</p>
+        <p className="mt-1 text-[12px] text-content-secondary">{error}</p>
       </div>
     );
   }
   if (files == null) {
     return (
-      <div className="grid h-full place-items-center text-content/40">
+      <div className="grid h-full place-items-center text-content-muted">
         <Loader className="size-4 animate-spin" strokeWidth={1.75} />
       </div>
     );

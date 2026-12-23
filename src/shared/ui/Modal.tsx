@@ -117,7 +117,7 @@ export function ModalPanel({
               {description ? (
                 <p
                   id={descriptionId}
-                  className="mt-0.5 truncate text-[12px] leading-snug text-content/50"
+                  className="mt-0.5 truncate text-[12px] leading-snug text-content-secondary"
                 >
                   {description}
                 </p>
@@ -129,7 +129,7 @@ export function ModalPanel({
                 type="button"
                 aria-label={t("ui.modal.close")}
                 onClick={onClose}
-                className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="grid size-7 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/8 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <X className="size-3.5" strokeWidth={1.75} />
               </button>

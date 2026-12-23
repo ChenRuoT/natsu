@@ -53,7 +53,7 @@ function Fixture() {
   const [blocks, setBlocks] = useState(() => turns(0));
   return (
     <div className="flex h-full min-h-0 flex-col bg-background-base text-content">
-      <div className="flex shrink-0 items-center gap-3 border-b border-stroke px-4 py-2 font-sans text-xs text-content/60">
+      <div className="flex shrink-0 items-center gap-3 border-b border-stroke px-4 py-2 font-sans text-xs text-content-secondary">
         <button
           type="button"
           className="rounded-md bg-content px-2.5 py-1 font-medium text-background-base hover:bg-content/80"

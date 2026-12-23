@@ -95,7 +95,7 @@ export function WorktreesPage({
         </button>
       </div>
       <div className="flex items-center justify-between gap-3">
-        <p className="min-w-0 flex-1 text-[12px] text-content/50">
+        <p className="min-w-0 flex-1 text-[12px] text-content-secondary">
           {t("settings.worktrees.scopeNote")}
         </p>
         <button
@@ -122,7 +122,7 @@ export function WorktreesPage({
         </p>
       )}
       {!project ? (
-        <p className="text-[12px] text-content/50">
+        <p className="text-[12px] text-content-secondary">
           {t("settings.worktrees.noProject")}
         </p>
       ) : !data && loadError ? (
@@ -130,17 +130,17 @@ export function WorktreesPage({
           {loadError}
         </p>
       ) : !data ? (
-        <p className="flex items-center gap-2 text-[12px] text-content/50">
+        <p className="flex items-center gap-2 text-[12px] text-content-secondary">
           <Loader className="size-4 animate-spin" />
           {t("settings.worktrees.loading")}
         </p>
       ) : !worktrees.length ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-stroke px-4 py-8 text-center">
-          <FolderTree className="size-5 text-content/35" />
+          <FolderTree className="size-5 text-content-muted" />
           <p className="text-[13px] font-medium">
             {t("settings.worktrees.emptyTitle")}
           </p>
-          <p className="text-[12px] text-content/50">
+          <p className="text-[12px] text-content-secondary">
             {t("settings.worktrees.emptyHint")}
           </p>
         </div>
@@ -156,22 +156,22 @@ export function WorktreesPage({
             const name = tree.branch ?? t("settings.worktrees.fallbackName");
             return (
               <div key={tree.path} className="flex items-start gap-3 p-4">
-                <FolderTree className="mt-0.5 size-4 shrink-0 text-content/45" />
+                <FolderTree className="mt-0.5 size-4 shrink-0 text-content-muted" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[13px] font-medium">
                       {projectName(tree.path)}
                     </span>
                     {pathKey(tree.path) === pathKey(project) && (
-                      <span className="text-[10px] text-content/40">
+                      <span className="text-[10px] text-content-muted">
                         {t("settings.worktrees.selectedFolder")}
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 break-all text-[11px] text-content/40">
+                  <p className="mt-1 break-all text-[11px] text-content-muted">
                     {prettyCwd(tree.path)}
                   </p>
-                  <p className="mt-2 flex items-center gap-1.5 text-[11px] text-content/55">
+                  <p className="mt-2 flex items-center gap-1.5 text-[11px] text-content-secondary">
                     <GitBranch className="size-3 shrink-0" />
                     <span className="min-w-0 break-all">
                       {tree.branch
@@ -183,7 +183,7 @@ export function WorktreesPage({
                           })}
                     </span>
                   </p>
-                  <p className="mt-2 flex flex-wrap gap-x-3 text-[11px] text-content/55">
+                  <p className="mt-2 flex flex-wrap gap-x-3 text-[11px] text-content-secondary">
                     <span>
                       {count === 1
                         ? t("settings.worktrees.sessionCount.one", { count })
@@ -220,7 +220,7 @@ export function WorktreesPage({
                   onClick={() =>
                     void revealPath(tree.path).catch((e) => setError(String(e)))
                   }
-                  className="rounded-md p-1.5 text-content/40 hover:bg-content/8 hover:text-content disabled:opacity-30"
+                  className="rounded-md p-1.5 text-content-muted hover:bg-content/8 hover:text-content disabled:opacity-30"
                 >
                   <FolderOpen className="size-4" />
                 </button>
@@ -233,7 +233,7 @@ export function WorktreesPage({
                     setError(undefined);
                     setDeleting(tree);
                   }}
-                  className="rounded-md p-1.5 text-content/40 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-25"
+                  className="rounded-md p-1.5 text-content-muted hover:bg-red-500/10 hover:text-red-400 disabled:opacity-25"
                 >
                   <Trash2 className="size-4" />
                 </button>
@@ -243,7 +243,7 @@ export function WorktreesPage({
         </div>
       )}
       {data && (
-        <p className="break-all text-[11px] text-content/40">
+        <p className="break-all text-[11px] text-content-muted">
           {t("settings.worktrees.defaultRootNote", {
             path: prettyCwd(data.defaultRoot),
           })}

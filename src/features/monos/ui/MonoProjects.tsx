@@ -75,7 +75,7 @@ export function MonoProjects({
               {project.name}
             </span>
             <span
-              className="truncate text-[11px] leading-4 text-content/40"
+              className="truncate text-[11px] leading-4 text-content-muted"
               title={project.path}
             >
               {prettyCwd(project.path)}
@@ -86,7 +86,7 @@ export function MonoProjects({
             aria-label={t("mono.projects.remove", { name: project.name })}
             title={t("mono.projects.remove", { name: project.name })}
             onClick={() => removeMonoProject(monoId, project.path)}
-            className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 opacity-0 hover:bg-content/8 hover:text-content focus-visible:opacity-100 group-hover:opacity-100"
+            className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted opacity-0 hover:bg-content/8 hover:text-content focus-visible:opacity-100 group-hover:opacity-100"
           >
             <X className="size-3.5" strokeWidth={1.75} />
           </button>
@@ -98,7 +98,7 @@ export function MonoProjects({
         aria-haspopup="dialog"
         aria-expanded={adding}
         onClick={() => setAdding((open) => !open)}
-        className="flex h-11 w-full items-center gap-3 px-3 text-left text-[13px] text-content/55 first:rounded-t-xl last:rounded-b-xl hover:bg-content/4 hover:text-content aria-expanded:bg-content/4 aria-expanded:text-content"
+        className="flex h-11 w-full items-center gap-3 px-3 text-left text-[13px] text-content-secondary first:rounded-t-xl last:rounded-b-xl hover:bg-content/4 hover:text-content aria-expanded:bg-content/4 aria-expanded:text-content"
       >
         <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-dashed border-content/15">
           <Plus className="size-3.5 shrink-0" strokeWidth={1.75} />

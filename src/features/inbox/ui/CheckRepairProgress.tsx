@@ -164,7 +164,7 @@ export function useCheckRepairs(
   return [...groups.values()];
 }
 
-const neutral = "text-content/55";
+const neutral = "text-content-secondary";
 const positive = "text-emerald-700 dark:text-emerald-400";
 const negative = "text-rose-700 dark:text-rose-400";
 const active = "text-amber-700 dark:text-amber-400";
@@ -390,7 +390,7 @@ function RepairCard({
           </span>
           <ChevronRight
             aria-hidden="true"
-            className={`size-3 shrink-0 text-content/40 transition-transform motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`}
+            className={`size-3 shrink-0 text-content-muted transition-transform motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`}
           />
         </button>
         {canShowCheck ? (
@@ -416,7 +416,7 @@ function RepairCard({
       {expanded ? (
         <div
           id={detailsId}
-          className="space-y-2 border-t border-stroke px-3 py-2.5 text-[11px] text-content/55"
+          className="space-y-2 border-t border-stroke px-3 py-2.5 text-[11px] text-content-secondary"
         >
           <p>{t("inbox.checkRepairProgress.includedChecks")}</p>
           <ul className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">

@@ -126,13 +126,13 @@ export function MonoRailSection({
         className={
           // The inset sidebar's section labels.
           project
-            ? "flex h-7 items-center gap-1 px-2 text-[12px] font-medium text-content/50"
+            ? "flex h-7 items-center gap-1 px-2 text-[12px] font-medium text-content-secondary"
             : "flex items-center gap-1 px-3 pb-1.5 pt-1"
         }
       >
         <span
           className={`min-w-0 flex-1 truncate${
-            project ? "" : " px-1 text-xs leading-5 text-content/50"
+            project ? "" : " px-1 text-xs leading-5 text-content-secondary"
           }`}
         >
           {t("shell.monoRail.label")}
@@ -143,7 +143,7 @@ export function MonoRailSection({
             title={t("shell.monoRail.newMono")}
             aria-label={t("shell.monoRail.newMono")}
             onClick={() => onCreate(project ? [project] : undefined)}
-            className={`grid size-5 shrink-0 place-items-center rounded-md text-content/50 hover:bg-content/8 hover:text-content${
+            className={`grid size-5 shrink-0 place-items-center rounded-md text-content-secondary hover:bg-content/8 hover:text-content${
               project ? " -mr-0.5" : ""
             }`}
           >
@@ -263,7 +263,7 @@ export function MonoRailSection({
                   event.stopPropagation();
                   setMenu({ id: mono.id, anchor: event.currentTarget });
                 }}
-                className="absolute right-1 top-1/2 hidden size-6 -translate-y-1/2 place-items-center rounded-md text-content/55 hover:bg-content/8 hover:text-content group-hover:grid group-has-[button:focus-visible]:grid"
+                className="absolute right-1 top-1/2 hidden size-6 -translate-y-1/2 place-items-center rounded-md text-content-secondary hover:bg-content/8 hover:text-content group-hover:grid group-has-[button:focus-visible]:grid"
               >
                 <MoreHorizontal className="size-4" strokeWidth={1.75} />
               </button>
@@ -365,7 +365,7 @@ function MonoMenu({
           commitName();
           onClose();
         }}
-        className="mb-2 w-full rounded-lg border border-content/10 bg-content/5 px-2.5 py-1.5 text-[13px] text-content outline-none ring-accent/40 placeholder:text-content/45 focus:ring-1"
+        className="mb-2 w-full rounded-lg border border-content/10 bg-content/5 px-2.5 py-1.5 text-[13px] text-content outline-none ring-accent/40 placeholder:text-content-muted focus:ring-1"
       />
       <div className="mb-2 flex flex-col gap-2">
         <MascotPicker

@@ -215,7 +215,7 @@ export function ResourcePressureNotice({
               title={t("notifications.resourcePressure.chipTitle", {
                 reasons: reasons.join(" · "),
               })}
-              className={`inline-flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap ${insetChip ? "rounded-full px-2" : "rounded-md px-1.5"} text-content/55 transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-accent ${open ? "bg-content/8 text-content" : ""}`}
+              className={`inline-flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap ${insetChip ? "rounded-full px-2" : "rounded-md px-1.5"} text-content-secondary transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-accent ${open ? "bg-content/8 text-content" : ""}`}
             >
               <CircleAlert
                 className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400"
@@ -247,7 +247,7 @@ export function ResourcePressureNotice({
                     ? reasons.join(" · ")
                     : t("notifications.resourcePressure.normalTitle")}
                 </p>
-                <p className="mt-0.5 text-[12px] leading-relaxed text-content/55">
+                <p className="mt-0.5 text-[12px] leading-relaxed text-content-secondary">
                   {pressure.active
                     ? t("notifications.resourcePressure.activeHint")
                     : t("notifications.resourcePressure.normalHint")}
@@ -275,13 +275,13 @@ export function ResourcePressureNotice({
             {loading && !processes.length ? (
               <p
                 role="status"
-                className="flex items-center justify-center gap-2 py-8 text-[12px] text-content/50"
+                className="flex items-center justify-center gap-2 py-8 text-[12px] text-content-secondary"
               >
                 <Loader className="size-3.5 animate-spin" />
                 {t("notifications.resourcePressure.checking")}
               </p>
             ) : !processes.length && !error ? (
-              <p className="py-6 text-center text-[12px] leading-relaxed text-content/50">
+              <p className="py-6 text-center text-[12px] leading-relaxed text-content-secondary">
                 {pressure.active
                   ? t("notifications.resourcePressure.emptyActive")
                   : t("notifications.resourcePressure.empty")}
@@ -289,7 +289,7 @@ export function ResourcePressureNotice({
             ) : null}
             {processes.length ? (
               <>
-                <p className="mt-4 mb-1 text-[11px] font-medium text-content/45">
+                <p className="mt-4 mb-1 text-[11px] font-medium text-content-muted">
                   {groups.size === 1
                     ? t("notifications.resourcePressure.sessionsRunning.one", {
                         count: groups.size,
@@ -324,7 +324,7 @@ export function ResourcePressureNotice({
                         className="py-3"
                       >
                         <div className="flex items-center gap-2.5">
-                          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-content/5 text-content/50">
+                          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-content/5 text-content-secondary">
                             {session ? (
                               <HarnessIcon harness={session.harness} />
                             ) : (
@@ -367,7 +367,7 @@ export function ResourcePressureNotice({
                           ) : null}
                         </div>
                         <details className="group/processes ml-[34px] mt-0.5">
-                          <summary className="flex cursor-pointer list-none items-center gap-1 text-[11px] text-content/45 hover:text-content/75 [&::-webkit-details-marker]:hidden">
+                          <summary className="flex cursor-pointer list-none items-center gap-1 text-[11px] text-content-muted hover:text-content/75 [&::-webkit-details-marker]:hidden">
                             <ChevronDown className="size-3 shrink-0 -rotate-90 transition-transform group-open/processes:rotate-0" />
                             {rows.length === 1
                               ? t(
@@ -399,7 +399,7 @@ export function ResourcePressureNotice({
                                     {process.command}
                                   </code>
                                   <p
-                                    className="truncate text-[10px] tabular-nums text-content/40"
+                                    className="truncate text-[10px] tabular-nums text-content-muted"
                                     title={process.cwd}
                                   >
                                     {t(
@@ -439,7 +439,7 @@ export function ResourcePressureNotice({
                                   disabled={
                                     !!stopping || (process.agent && !session)
                                   }
-                                  className="shrink-0 rounded px-1.5 py-1 text-[11px] text-content/50 hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40 dark:hover:text-red-400"
+                                  className="shrink-0 rounded px-1.5 py-1 text-[11px] text-content-secondary hover:bg-red-500/10 hover:text-red-500 disabled:opacity-40 dark:hover:text-red-400"
                                   onClick={() =>
                                     void stopWork(process.identity, () =>
                                       process.agent
@@ -465,7 +465,7 @@ export function ResourcePressureNotice({
                     );
                   })}
                 </div>
-                <p className="mt-3 border-t border-stroke pt-3 text-[11px] text-content/40">
+                <p className="mt-3 border-t border-stroke pt-3 text-[11px] text-content-muted">
                   {t("notifications.resourcePressure.keepsConversations")}
                 </p>
               </>

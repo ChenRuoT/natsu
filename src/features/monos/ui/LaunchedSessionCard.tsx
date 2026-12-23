@@ -28,7 +28,7 @@ const STATUS: Record<
     labelKey: "mono.launched.working",
     icon: (
       <Loader
-        className="size-4 shrink-0 animate-spin text-content/55 motion-reduce:animate-none"
+        className="size-4 shrink-0 animate-spin text-content-secondary motion-reduce:animate-none"
         strokeWidth={1.75}
       />
     ),
@@ -43,7 +43,7 @@ const STATUS: Record<
     labelKey: "mono.launched.draft",
     icon: (
       <CircleDashed
-        className="size-4 shrink-0 text-content/45"
+        className="size-4 shrink-0 text-content-muted"
         strokeWidth={1.75}
       />
     ),
@@ -60,7 +60,7 @@ const STATUS: Record<
   stopped: {
     labelKey: "mono.launched.stopped",
     icon: (
-      <CircleX className="size-4 shrink-0 text-content/45" strokeWidth={1.75} />
+      <CircleX className="size-4 shrink-0 text-content-muted" strokeWidth={1.75} />
     ),
   },
   done: {
@@ -120,7 +120,7 @@ export function LaunchedSessionCard({
     >
       {status?.icon ?? (
         <Chatting
-          className="size-4 shrink-0 text-content/45"
+          className="size-4 shrink-0 text-content-muted"
           strokeWidth={1.75}
         />
       )}

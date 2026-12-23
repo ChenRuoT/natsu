@@ -58,7 +58,7 @@ export function RailAction({
       className={`relative flex w-full items-center gap-2 rounded-md px-2 h-8  text-left ${
         active
           ? "bg-selection text-content"
-          : "text-content/50 hover:bg-content/10 hover:text-content"
+          : "text-content-secondary hover:bg-content/10 hover:text-content"
       } disabled:cursor-default disabled:opacity-40`}
     >
       {badge != null ? (
@@ -79,7 +79,7 @@ export function RailAction({
       {dot ? (
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-accent" />
       ) : shortcut ? (
-        <span aria-hidden className="shrink-0 text-[11px] text-content/40">
+        <span aria-hidden className="shrink-0 text-[11px] text-content-muted">
           {shortcut}
         </span>
       ) : null}
@@ -111,7 +111,7 @@ export function RailSearch({
       className={`relative flex w-full items-center gap-2 rounded-md border border-content/8 px-1.5 shadow-sm h-8 text-left ${
         active
           ? "bg-selection text-content"
-          : "text-content/50 hover:bg-content/10 hover:text-content"
+          : "text-content-secondary hover:bg-content/10 hover:text-content"
       } disabled:cursor-default disabled:opacity-40`}
     >
       <Icon className="size-4 shrink-0 opacity-70" strokeWidth={1.75} />
@@ -119,7 +119,7 @@ export function RailSearch({
         {label}
       </span>
       {shortcut ? (
-        <span aria-hidden className="shrink-0 text-[11px] text-content/40">
+        <span aria-hidden className="shrink-0 text-[11px] text-content-muted">
           {shortcut}
         </span>
       ) : null}

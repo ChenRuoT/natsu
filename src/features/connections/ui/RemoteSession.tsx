@@ -131,7 +131,7 @@ export function RemoteSession({
   if (!project || !machine)
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="text-[13px] text-content/60">
+        <p className="text-[13px] text-content-secondary">
           {!project
             ? t("connections.remoteSession.missingDetails")
             : loaded
@@ -1270,7 +1270,7 @@ function ConnectedRemoteSession({
             <span className="min-w-0 flex-1 truncate" title={notice.detail}>
               {notice.text}
               {notice.detail ? (
-                <span className="text-content/40"> {notice.detail}</span>
+                <span className="text-content-muted"> {notice.detail}</span>
               ) : null}
             </span>
             {notice.action ? (

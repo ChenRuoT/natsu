@@ -108,7 +108,7 @@ function PostText({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="mt-0.5 text-[11px] text-content/45 hover:text-content/75"
+          className="mt-0.5 text-[11px] text-content-muted hover:text-content/75"
         >
           {open ? "Show less" : `Show all · ${post.text.length.toLocaleString()} characters`}
         </button>
@@ -219,10 +219,10 @@ export function SwarmBoard({
   const working = members.filter((entry) => entry.state === "running").length;
   const label = (name: string) =>
     name === LEAD ? "Lead" : name === "user" ? "You" : name === ALL ? "All members" : name;
-  const quiet = "h-6 rounded-md px-2 text-[11px] text-content/50 hover:bg-content/8 hover:text-content disabled:opacity-35";
+  const quiet = "h-6 rounded-md px-2 text-[11px] text-content-secondary hover:bg-content/8 hover:text-content disabled:opacity-35";
   return (
     <section aria-label="Swarm board" className="swarm-board @container border-t border-stroke">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-[11px] tabular-nums text-content/45">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-[11px] tabular-nums text-content-muted">
         <span>
           Turn {run.turns}/{run.limits.turns}
         </span>
@@ -246,7 +246,7 @@ export function SwarmBoard({
             disabled={pending}
             title="Raise the turn budget"
             onClick={() => void perform(() => extend(20))}
-            className="ml-auto h-5 rounded-md px-1.5 text-[11px] text-content/55 hover:bg-content/8 hover:text-content disabled:opacity-35"
+            className="ml-auto h-5 rounded-md px-1.5 text-[11px] text-content-secondary hover:bg-content/8 hover:text-content disabled:opacity-35"
           >
             +20 turns
           </button>
@@ -291,19 +291,19 @@ export function SwarmBoard({
                       className={`truncate text-[12px] font-medium ${
                         live(entry)
                           ? `swarm-author ${hueOf(members, entry.name)}`
-                          : "text-content/40 line-through"
+                          : "text-content-muted line-through"
                       }`}
                     >
                       {entry.name}
                     </span>
-                    <span className="ml-auto shrink-0 text-[11px] text-content/40">
+                    <span className="ml-auto shrink-0 text-[11px] text-content-muted">
                       {STATE[entry.state]}
                     </span>
                   </span>
-                  <span className="mt-0.5 block truncate pl-3 text-[11px] text-content/50" title={entry.role}>
+                  <span className="mt-0.5 block truncate pl-3 text-[11px] text-content-secondary" title={entry.role}>
                     {entry.role}
                   </span>
-                  <span className="mt-0.5 flex min-w-0 items-center gap-1 pl-3 text-[11px] text-content/40">
+                  <span className="mt-0.5 flex min-w-0 items-center gap-1 pl-3 text-[11px] text-content-muted">
                     <HarnessIcon harness={entry.harness} className="size-3 shrink-0 opacity-75" />
                     <span className="truncate" title={`${HARNESS_TITLE[entry.harness]} · ${entry.model}`}>
                       {findModel(entry.model)?.name ?? entry.model}
@@ -313,7 +313,7 @@ export function SwarmBoard({
                     </span>
                   </span>
                   {entry.state === "stopped" && entry.note && (
-                    <span className="mt-0.5 block pl-3 text-[11px] leading-4 text-amber-400/90">
+                    <span className="mt-0.5 block pl-3 text-[11px] leading-4 text-amber-800 dark:text-amber-400">
                       {entry.note}
                     </span>
                   )}
@@ -360,7 +360,7 @@ export function SwarmBoard({
                     <li
                       role="separator"
                       aria-label={`Round ${round}`}
-                      className="swarm-round flex items-center gap-2 pt-3 pb-1 text-[10px] font-medium uppercase tracking-wide text-content/40"
+                      className="swarm-round flex items-center gap-2 pt-3 pb-1 text-[10px] font-medium uppercase tracking-wide text-content-muted"
                     >
                       <span>Round {round}</span>
                       <span aria-hidden className="h-px flex-1 bg-content/10" />
@@ -374,7 +374,7 @@ export function SwarmBoard({
                     data-flash={flash === entry.n ? "" : undefined}
                     className={`swarm-post my-1 rounded-r-md border-l-2 py-1.5 pr-2 pl-2.5 ${hueOf(members, entry.from)}`}
                   >
-                    <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-content/45">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-content-muted">
                       <span className="swarm-author font-medium">{label(entry.from)}</span>
                       <span aria-hidden>→</span>
                       <span className="truncate">
@@ -402,7 +402,7 @@ export function SwarmBoard({
             })}
           </ol>
           {!posts.length && (
-            <p className="px-3 py-3 text-[12px] text-content/45">
+            <p className="px-3 py-3 text-[12px] text-content-muted">
               {filter ? `No posts from or to ${filter}` : "No posts yet"}
             </p>
           )}
@@ -432,7 +432,7 @@ export function SwarmBoard({
             disabled={pending}
             maxLength={20_000}
             onChange={(event) => setDraft(event.target.value)}
-            className="h-7 min-w-0 flex-1 rounded-md border border-content/12 bg-background-base/40 px-2 text-[12px] text-content outline-none placeholder:text-content/35 focus:border-content/30"
+            className="h-7 min-w-0 flex-1 rounded-md border border-content/12 bg-background-base/40 px-2 text-[12px] text-content outline-none placeholder:text-content-muted focus:border-content/30"
           />
           <button
             type="submit"

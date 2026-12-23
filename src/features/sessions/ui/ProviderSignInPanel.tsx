@@ -40,7 +40,7 @@ export function ProviderSignInPanel({
           ? t("sessions.providerSignInPanel.signedInTo", { provider: title })
           : t("sessions.providerSignInPanel.authRequired")}
       </h2>
-      <p className="mt-1 max-w-56 text-[11px] leading-4 text-content/45">
+      <p className="mt-1 max-w-56 text-[11px] leading-4 text-content-muted">
         {complete
           ? t("sessions.providerSignInPanel.retryHint")
           : t("sessions.providerSignInPanel.signInHint", { provider: title })}

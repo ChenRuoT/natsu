@@ -60,7 +60,7 @@ export function SessionFolderPicker({ folders, onPick, onDismiss }: Props) {
       className="overflow-hidden rounded-lg border border-content/10 bg-content/5 backdrop-blur-xl"
     >
       <div className="flex items-center gap-2 border-b border-stroke px-2.5 py-2">
-        <Folder className="size-3.5 shrink-0 text-content/50" />
+        <Folder className="size-3.5 shrink-0 text-content-secondary" />
         <input
           ref={inputRef}
           value={query}
@@ -90,14 +90,14 @@ export function SessionFolderPicker({ folders, onPick, onDismiss }: Props) {
               pick(rows[active]);
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35"
+          className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content-muted"
         />
         <button
           type="button"
           title={t("sessions.sessionFolderPicker.cancel")}
           aria-label={t("sessions.sessionFolderPicker.cancel")}
           onClick={onDismiss}
-          className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content"
+          className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
         >
           <X className="size-3.5" />
         </button>
@@ -109,7 +109,7 @@ export function SessionFolderPicker({ folders, onPick, onDismiss }: Props) {
         className="max-h-[min(240px,40vh)] overflow-y-auto overscroll-none p-1"
       >
         {rows.length === 0 ? (
-          <p className="px-2 py-2 text-[12px] text-content/50">
+          <p className="px-2 py-2 text-[12px] text-content-secondary">
             {t("sessions.sessionFolderPicker.emptyHint")}
           </p>
         ) : (
@@ -136,7 +136,7 @@ export function SessionFolderPicker({ folders, onPick, onDismiss }: Props) {
                 }`}
               >
                 {folder ? (
-                  <Folder className="size-3.5 shrink-0 text-content/50" />
+                  <Folder className="size-3.5 shrink-0 text-content-secondary" />
                 ) : (
                   <Plus className="size-3.5 shrink-0 text-skill" />
                 )}
@@ -148,7 +148,7 @@ export function SessionFolderPicker({ folders, onPick, onDismiss }: Props) {
                       })}
                 </span>
                 {folder ? (
-                  <span className="shrink-0 text-[11px] tabular-nums text-content/40">
+                  <span className="shrink-0 text-[11px] tabular-nums text-content-muted">
                     {folder.sessionIds.length}
                   </span>
                 ) : null}

@@ -175,7 +175,7 @@ export function AutomationsView({
           )}
           <div className="flex min-w-0 flex-1 items-center gap-2 px-3 text-[13px]">
             <Zap
-              className="size-3.5 shrink-0 text-content/45"
+              className="size-3.5 shrink-0 text-content-muted"
               strokeWidth={1.75}
             />
             <span className="min-w-0 truncate text-content">
@@ -402,7 +402,7 @@ function AutomationsContent({
       <aside className="flex w-[280px] shrink-0 flex-col border-r border-stroke">
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-stroke px-2">
           <label className="relative flex h-7 min-w-0 flex-1 items-center">
-            <Search className="pointer-events-none absolute left-2 size-3 shrink-0 text-content/40" />
+            <Search className="pointer-events-none absolute left-2 size-3 shrink-0 text-content-muted" />
             <span className="sr-only">{t("automations.view.filterLabel")}</span>
             <input
               value={query}
@@ -410,7 +410,7 @@ function AutomationsContent({
               placeholder={t("automations.view.filterLabel")}
               spellCheck={false}
               autoComplete="off"
-              className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] outline-none placeholder:text-content/40"
+              className="h-7 w-full rounded-md bg-transparent pl-7 pr-2 text-[12px] outline-none placeholder:text-content-muted"
             />
           </label>
           <button
@@ -418,7 +418,7 @@ function AutomationsContent({
             title={t("automations.view.newLabel")}
             aria-label={t("automations.view.newLabel")}
             onClick={beginCreate}
-            className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content"
+            className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
           >
             <Plus className="size-3.5" strokeWidth={1.75} />
           </button>
@@ -428,7 +428,7 @@ function AutomationsContent({
           className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1.5"
         >
           {loading ? (
-            <div className="grid place-items-center py-12 text-content/35">
+            <div className="grid place-items-center py-12 text-content-muted">
               <LoaderCircle className="size-4 animate-spin" />
             </div>
           ) : visible.length > 0 ? (
@@ -458,7 +458,7 @@ function AutomationsContent({
               ))}
             </ul>
           ) : (
-            <p className="px-3 py-8 text-center text-[12px] text-content/45">
+            <p className="px-3 py-8 text-center text-[12px] text-content-muted">
               {query.trim()
                 ? t("automations.view.noMatches")
                 : t("automations.view.empty")}
@@ -475,7 +475,7 @@ function AutomationsContent({
           </div>
         ) : null}
         {loading && !editorDraft ? (
-          <div className="grid min-h-0 flex-1 place-items-center text-content/35">
+          <div className="grid min-h-0 flex-1 place-items-center text-content-muted">
             <LoaderCircle className="size-4 animate-spin" />
           </div>
         ) : editorDraft ? (
@@ -568,7 +568,7 @@ function AutomationCard({
         onClick={onSelect}
         className="block w-full rounded-md px-2.5 py-2 text-left"
       >
-        <span className="flex min-w-0 items-center gap-1.5 pr-8 text-[10px] text-content/45">
+        <span className="flex min-w-0 items-center gap-1.5 pr-8 text-[10px] text-content-muted">
           <TriggerMark
             kind={
               automationTriggers(automation)[0]?.kind ?? automation.triggerKind
@@ -580,7 +580,7 @@ function AutomationCard({
         <span className="mt-1 block truncate text-[13px] font-semibold text-content">
           {automation.name}
         </span>
-        <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-content/45">
+        <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-content-muted">
           {logoPath ? (
             <ProjectLogoIcon
               path={logoPath}
@@ -604,7 +604,7 @@ function AutomationCard({
           ) : null}
           <span
             title={model.name}
-            className="ml-auto flex min-w-0 max-w-28 items-center gap-1 text-content/50"
+            className="ml-auto flex min-w-0 max-w-28 items-center gap-1 text-content-secondary"
           >
             <HarnessIcon
               harness={automation.harness}
@@ -652,7 +652,7 @@ function AutomationPicker({
         <h1 className="text-[20px] font-semibold leading-tight text-content">
           {t("automations.picker.title")}
         </h1>
-        <p className="mt-1.5 text-[13px] text-content/50">
+        <p className="mt-1.5 text-[13px] text-content-secondary">
           {t("automations.picker.subtitle")}
         </p>
         <div className="mt-4 flex flex-wrap gap-1.5">
@@ -666,7 +666,7 @@ function AutomationPicker({
                 className={`h-7 rounded-full px-3 text-[12px] font-medium ${
                   selected
                     ? "bg-content text-background-base"
-                    : "text-content/55 hover:bg-content/8 hover:text-content"
+                    : "text-content-secondary hover:bg-content/8 hover:text-content"
                 }`}
               >
                 {t(option.labelKey)}
@@ -688,7 +688,7 @@ function AutomationPicker({
                 <span className="block text-[13px] font-medium text-content">
                   {t("automations.picker.blankTitle")}
                 </span>
-                <span className="mt-1 block text-[12px] leading-snug text-content/50">
+                <span className="mt-1 block text-[12px] leading-snug text-content-secondary">
                   {t("automations.picker.blankDescription")}
                 </span>
               </span>
@@ -712,12 +712,12 @@ function AutomationPicker({
                     <span className="block text-[13px] font-medium text-content">
                       {copy ? t(copy.name) : template.name}
                     </span>
-                    <span className="mt-1 block text-[12px] leading-snug text-content/50">
+                    <span className="mt-1 block text-[12px] leading-snug text-content-secondary">
                       {copy ? t(copy.description) : template.description}
                     </span>
                   </span>
                 </div>
-                <span className="mt-auto flex min-w-0 items-center gap-1.5 pt-3 text-[11px] text-content/45">
+                <span className="mt-auto flex min-w-0 items-center gap-1.5 pt-3 text-[11px] text-content-muted">
                   <TriggerMark
                     kind={template.trigger.kind}
                     className="size-3"
@@ -771,7 +771,7 @@ function RunRow({
         <span className="flex min-w-0 items-center gap-2 text-content">
           <TriggerMark
             kind={trigger.kind}
-            className="size-3.5 shrink-0 text-content/40"
+            className="size-3.5 shrink-0 text-content-muted"
           />
           <span className="min-w-0 truncate">{trigger.label}</span>
         </span>
@@ -781,7 +781,7 @@ function RunRow({
         <span>
           <RunStatusPill status={run.status} />
         </span>
-        <span className="text-right tabular-nums text-content/55">
+        <span className="text-right tabular-nums text-content-secondary">
           {formatAutomationRunDuration(run)}
         </span>
       </button>
@@ -817,7 +817,7 @@ function runStatusTone(status: AutomationRun["status"]): string {
   if (status === "succeeded") return "bg-emerald-500/12 text-emerald-400";
   if (status === "failed") return "bg-rose-500/12 text-rose-400";
   if (status === "skipped") return "bg-amber-500/12 text-amber-400";
-  if (status === "cancelled") return "bg-content/8 text-content/50";
+  if (status === "cancelled") return "bg-content/8 text-content-secondary";
   return "bg-blue-500/12 text-blue-400";
 }
 
@@ -1044,7 +1044,7 @@ function AutomationEditor({
                 value={draft.name}
                 onChange={(event) => update("name", event.target.value)}
                 placeholder={t("automations.editor.untitled")}
-                className="min-w-0 flex-1 bg-transparent text-[20px] font-semibold leading-tight text-content outline-none placeholder:text-content/35"
+                className="min-w-0 flex-1 bg-transparent text-[20px] font-semibold leading-tight text-content outline-none placeholder:text-content-muted"
               />
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                 {!draft.id || dirty ? (
@@ -1087,7 +1087,7 @@ function AutomationEditor({
                 </button>
               </div>
             </div>
-            <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-[12px] text-content/50">
+            <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-[12px] text-content-secondary">
               <ToggleSwitch
                 label={
                   draft.enabled
@@ -1131,7 +1131,7 @@ function AutomationEditor({
                     className={`grid size-6.5 shrink-0 place-items-center rounded-md ${
                       menuOpen
                         ? "bg-selection text-content"
-                        : "text-content/50 hover:bg-content/5 hover:text-content"
+                        : "text-content-secondary hover:bg-content/5 hover:text-content"
                     }`}
                   >
                     <MoreHorizontal className="size-3.5" strokeWidth={1.75} />
@@ -1246,7 +1246,7 @@ function AutomationEditor({
                     setTriggerCategory(null);
                     setTriggerOpen((open) => !open);
                   }}
-                  className={`flex h-12 w-full items-center gap-2 px-3 text-left text-[13px] text-content/55 transition-colors duration-150 ease-out hover:bg-content/4 hover:text-content disabled:pointer-events-none disabled:opacity-40 ${
+                  className={`flex h-12 w-full items-center gap-2 px-3 text-left text-[13px] text-content-secondary transition-colors duration-150 ease-out hover:bg-content/4 hover:text-content disabled:pointer-events-none disabled:opacity-40 ${
                     draft.triggers.length > 0 ? "rounded-b-md" : "rounded-md"
                   }`}
                 >
@@ -1271,7 +1271,7 @@ function AutomationEditor({
                   }}
                   className="overflow-hidden"
                 >
-                  <label className="flex h-11 items-center gap-2.5 border-b border-stroke px-3 text-content/45 focus-within:text-content/70">
+                  <label className="flex h-11 items-center gap-2.5 border-b border-stroke px-3 text-content-muted focus-within:text-content/70">
                     <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
                     <span className="sr-only">
                       {t("automations.editor.searchTriggers")}
@@ -1281,7 +1281,7 @@ function AutomationEditor({
                       value={triggerQuery}
                       onChange={(event) => setTriggerQuery(event.target.value)}
                       placeholder={t("automations.editor.searchTriggers")}
-                      className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35"
+                      className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content-muted"
                     />
                   </label>
                   <div className="p-1">
@@ -1323,7 +1323,7 @@ function AutomationEditor({
                           }}
                           className={`flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] ${
                             !ready
-                              ? "cursor-default text-content/35"
+                              ? "cursor-default text-content-muted"
                               : triggerCategory === option.value
                                 ? "bg-selection text-content"
                                 : "text-content/70 hover:bg-content/5 hover:text-content"
@@ -1337,9 +1337,9 @@ function AutomationEditor({
                             {t(option.labelKey)}
                           </span>
                           {ready ? (
-                            <ChevronRight className="size-3.5 text-content/45" />
+                            <ChevronRight className="size-3.5 text-content-muted" />
                           ) : (
-                            <span className="shrink-0 text-[11px] text-content/35">
+                            <span className="shrink-0 text-[11px] text-content-muted">
                               {t("automations.editor.notConnected")}
                             </span>
                           )}
@@ -1347,7 +1347,7 @@ function AutomationEditor({
                       );
                     })}
                     {triggerCategories.length === 0 ? (
-                      <p className="px-2 py-5 text-center text-[12px] text-content/40">
+                      <p className="px-2 py-5 text-center text-[12px] text-content-muted">
                         {t("automations.editor.noMatchingTriggers")}
                       </p>
                     ) : null}
@@ -1442,7 +1442,7 @@ function AutomationEditor({
                   </div>
                 </div>
               </div>
-              <p className="mt-2 px-1 text-[11px] text-content/35">
+              <p className="mt-2 px-1 text-[11px] text-content-muted">
                 {t("automations.editor.promptHint")}
               </p>
             </section>
@@ -1509,11 +1509,11 @@ function AutomationEditor({
                   <span className="block text-[13px] font-medium text-content/75">
                     {t("automations.editor.advanced")}
                   </span>
-                  <span className="mt-0.5 block text-[11px] text-content/40">
+                  <span className="mt-0.5 block text-[11px] text-content-muted">
                     {t("automations.editor.advancedHint")}
                   </span>
                 </span>
-                <ChevronDown className="size-3.5 text-content/40" />
+                <ChevronDown className="size-3.5 text-content-muted" />
               </summary>
               <div className="divide-y divide-content/7 border-t border-content/8">
                 <SettingsRow
@@ -1537,7 +1537,7 @@ function AutomationEditor({
             <SectionTitle>{t("automations.editor.tabHistory")}</SectionTitle>
             {runs.length > 0 ? (
               <div className="mt-3 overflow-hidden rounded-md border border-content/10">
-                <div className={`${RUN_GRID} h-10 text-[11px] text-content/40`}>
+                <div className={`${RUN_GRID} h-10 text-[11px] text-content-muted`}>
                   <span>{t("automations.runs.trigger")}</span>
                   <span>{t("automations.runs.triggered")}</span>
                   <span>{t("automations.runs.status")}</span>
@@ -1557,7 +1557,7 @@ function AutomationEditor({
                 </ul>
               </div>
             ) : (
-              <div className="mt-3 rounded-md border border-dashed border-content/10 px-4 py-16 text-center text-[12px] text-content/40">
+              <div className="mt-3 rounded-md border border-dashed border-content/10 px-4 py-16 text-center text-[12px] text-content-muted">
                 {t("automations.editor.notRunYet")}
               </div>
             )}
@@ -1591,7 +1591,7 @@ function PromptField({
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <h2 className="px-1 text-[12px] font-medium text-content/50">{children}</h2>
+    <h2 className="px-1 text-[12px] font-medium text-content-secondary">{children}</h2>
   );
 }
 
@@ -1609,7 +1609,7 @@ function SettingsRow({
       <span className="min-w-0">
         <span className="block text-[12px] text-content/75">{label}</span>
         {hint ? (
-          <span className="mt-0.5 block text-[11px] leading-snug text-content/40">
+          <span className="mt-0.5 block text-[11px] leading-snug text-content-muted">
             {hint}
           </span>
         ) : null}
@@ -1668,7 +1668,7 @@ function PageTab({
       aria-controls={controls}
       onClick={onSelect}
       className={`relative flex h-9 items-center text-[12px] leading-none ${
-        selected ? "text-content" : "text-content/50 hover:text-content"
+        selected ? "text-content" : "text-content-secondary hover:text-content"
       }`}
     >
       {label}
@@ -1897,7 +1897,7 @@ function TriggerRow({
     <div className="group flex min-h-10 items-center gap-2.5 py-1">
       <TriggerMark
         kind={trigger.kind}
-        className="size-3.5 shrink-0 text-content/45"
+        className="size-3.5 shrink-0 text-content-muted"
       />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-content/70">
         {trigger.kind === "time" ? (
@@ -1919,7 +1919,7 @@ function TriggerRow({
         type="button"
         aria-label={t("automations.trigger.removeLabel")}
         onClick={onRemove}
-        className="grid size-7 shrink-0 place-items-center rounded-md text-content/35 opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-content/8 hover:text-content focus-visible:opacity-100"
+        className="grid size-7 shrink-0 place-items-center rounded-md text-content-muted opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-content/8 hover:text-content focus-visible:opacity-100"
       >
         <X className="size-3.5" />
       </button>
@@ -1984,8 +1984,8 @@ function TimeTriggerSentence({
           onChange={(value) => onChange({ ...trigger, time: value })}
         />
       )}
-      <span className="text-content/45">{gmtOffsetLabel()}</span>
-      <span className="ml-1 text-content/35">
+      <span className="text-content-muted">{gmtOffsetLabel()}</span>
+      <span className="ml-1 text-content-muted">
         {nextRunPreview(nextAt, t)}
       </span>
     </>

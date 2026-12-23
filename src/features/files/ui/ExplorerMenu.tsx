@@ -249,20 +249,20 @@ export function ExplorerMenu({
         <span className="min-w-0 flex-1">
           <span className="block truncate">{item.label}</span>
           {item.description ? (
-            <span className="mt-1 block text-[11px] leading-snug text-content/50">
+            <span className="mt-1 block text-[11px] leading-snug text-content-secondary">
               {item.description}
             </span>
           ) : null}
         </span>
         {hasSubmenu ? (
           <ChevronRight
-            className="size-3.5 shrink-0 text-content/50"
+            className="size-3.5 shrink-0 text-content-secondary"
             strokeWidth={1.75}
           />
         ) : item.checked ? (
           <Check className="size-3.5 shrink-0" strokeWidth={2.25} />
         ) : item.shortcut ? (
-          <span className="shrink-0 text-[11px] text-content/40">
+          <span className="shrink-0 text-[11px] text-content-muted">
             {item.shortcut}
           </span>
         ) : null}

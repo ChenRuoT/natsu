@@ -118,7 +118,7 @@ function ToggleSetting({
       className={`flex h-6.5 items-center gap-1 rounded-md px-1.5 ${
         on
           ? "bg-selection-emphasis text-content"
-          : "bg-selection text-content/50 hover:bg-selection-hover hover:text-content"
+          : "bg-selection text-content-secondary hover:bg-selection-hover hover:text-content"
       }`}
     >
       <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -224,7 +224,7 @@ function SelectSetting({
             : settingText(setting.label, t)}
         </span>
         <ChevronDown
-          className={`size-3 shrink-0 text-content/50 ${open ? "rotate-180" : ""}`}
+          className={`size-3 shrink-0 text-content-secondary ${open ? "rotate-180" : ""}`}
           strokeWidth={1.75}
         />
       </button>

@@ -503,7 +503,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
         if (picker) closePicker();
         else dismiss();
       }}
-      className="relative flex max-h-[520px] flex-col overflow-clip rounded-[16px] border border-content/10 bg-background-base/45 text-content"
+      className="relative flex max-h-[520px] flex-col overflow-clip rounded-[16px] border border-content/10 bg-background-base text-content"
     >
       <div
         title={t("quickComposer.composer.dragToMove")}
@@ -523,7 +523,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
         aria-label={t("quickComposer.composer.closeComposer")}
         title={t("quickComposer.composer.closeTitle")}
         onClick={dismiss}
-        className="absolute right-2 top-3.5 z-20 grid size-5 place-items-center rounded text-content/35 hover:bg-selection-hover hover:text-content"
+        className="absolute right-2 top-3.5 z-20 grid size-5 place-items-center rounded text-content-muted hover:bg-selection-hover hover:text-content"
       >
         <X className="size-3" />
       </button>
@@ -549,7 +549,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           disabled={projects.length === 0}
           title={t("quickComposer.composer.projectTitle")}
           aria-expanded={picker === "project"}
-          className={`ml-auto flex min-w-0 max-w-[40%] shrink items-center gap-1.5 rounded-md px-1.5 h-6 text-[12px] disabled:opacity-50 ${picker === "project" ? "bg-selection-emphasis text-content" : "text-content/55 hover:bg-selection-hover hover:text-content"}`}
+          className={`ml-auto flex min-w-0 max-w-[40%] shrink items-center gap-1.5 rounded-md px-1.5 h-6 text-[12px] disabled:opacity-50 ${picker === "project" ? "bg-selection-emphasis text-content" : "text-content-secondary hover:bg-selection-hover hover:text-content"}`}
         >
           {cwd ? (
             <QuickProjectIcon
@@ -698,7 +698,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
             <ChevronDown className="size-3 shrink-0 opacity-60" />
           </button>
         ) : null}
-        <span className="ml-auto flex shrink-0 items-center gap-3 text-[11px] text-content/45">
+        <span className="ml-auto flex shrink-0 items-center gap-3 text-[11px] text-content-muted">
           {attachments.loading ? (
             <span role="status">
               {t("quickComposer.composer.addingAttachment")}
@@ -781,7 +781,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
               className="shrink-0 border-t border-stroke p-2"
             >
               {commandOptions.length === 0 ? (
-                <p className="px-2 py-2 text-[12px] text-content/45">
+                <p className="px-2 py-2 text-[12px] text-content-muted">
                   {t("quickComposer.composer.noMatchingCommands")}
                 </p>
               ) : (
@@ -799,7 +799,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
                     className={optionClass(index, true)}
                   >
                     <CommandLabel name={command.name} />
-                    <span className="text-[11px] leading-4 text-content/50">
+                    <span className="text-[11px] leading-4 text-content-secondary">
                       {commandDescription(command, t)}
                     </span>
                   </button>
@@ -833,7 +833,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
 
           {picker === "project" ? (
             <div className="flex min-h-0 flex-col border-t border-stroke">
-              <label className="flex shrink-0 items-center gap-2 px-4 py-2 text-content/45">
+              <label className="flex shrink-0 items-center gap-2 px-4 py-2 text-content-muted">
                 <Search className="size-3.5 shrink-0" />
                 <input
                   ref={queryRef}
@@ -856,7 +856,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
                   aria-label={t("quickComposer.composer.findProject")}
                   spellCheck={false}
                   autoComplete="off"
-                  className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content-muted"
                 />
               </label>
               <div
@@ -866,7 +866,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
                 className="min-h-0 max-h-64 overflow-y-auto overscroll-none px-2 pb-2"
               >
                 {optionCount === 0 ? (
-                  <p className="px-2 py-2 text-[12px] text-content/45">
+                  <p className="px-2 py-2 text-[12px] text-content-muted">
                     {t("quickComposer.composer.noMatches")}
                   </p>
                 ) : (
@@ -888,7 +888,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
                         className="size-3 shrink-0"
                       />
                       <span className="truncate">{projectName(path)}</span>
-                      <span className="ml-auto truncate pl-3 text-[11px] text-content/40">
+                      <span className="ml-auto truncate pl-3 text-[11px] text-content-muted">
                         {prettyParent(path)}
                       </span>
                     </button>
@@ -919,7 +919,7 @@ function CommandLabel({ name }: { name: string }) {
 
 function Kbd({ children }: { children: string }) {
   return (
-    <kbd className="rounded border border-content/12 px-1 font-sans text-[10px] text-content/55">
+    <kbd className="rounded border border-content/12 px-1 font-sans text-[10px] text-content-secondary">
       {children}
     </kbd>
   );

@@ -104,7 +104,7 @@ export function NewHabitPage({
                 create();
               }
             }}
-            className="h-8 w-full rounded-md bg-transparent px-2 text-[13px] font-medium text-content outline-none placeholder:text-content/35 hover:bg-content/5 focus:bg-content/5"
+            className="h-8 w-full rounded-md bg-transparent px-2 text-[13px] font-medium text-content outline-none placeholder:text-content-muted hover:bg-content/5 focus:bg-content/5"
           />
         </div>
 
@@ -166,7 +166,7 @@ function ScheduleFields({
       />
       {kind === "weekly" ? (
         <>
-          <span className="text-content/45">{t("mono.newHabit.on")}</span>
+          <span className="text-content-muted">{t("mono.newHabit.on")}</span>
           <SearchableSelect
             label={t("mono.newHabit.day")}
             value={String(schedule.dayOfWeek)}
@@ -179,7 +179,7 @@ function ScheduleFields({
           />
         </>
       ) : null}
-      <span className="text-content/45">{t("mono.newHabit.at")}</span>
+      <span className="text-content-muted">{t("mono.newHabit.at")}</span>
       {kind === "hourly" ? (
         <SearchableSelect
           label={t("mono.newHabit.minute")}
@@ -231,7 +231,7 @@ function Instructions({
           onSubmit();
         }
       }}
-      className="block w-full resize-none rounded-md bg-transparent px-2 py-1 text-[12px] leading-5 text-content/75 outline-none placeholder:text-content/35 hover:bg-content/5 focus:bg-content/5 focus:text-content/90"
+      className="block w-full resize-none rounded-md bg-transparent px-2 py-1 text-[12px] leading-5 text-content/75 outline-none placeholder:text-content-muted hover:bg-content/5 focus:bg-content/5 focus:text-content/90"
     />
   );
 }

@@ -76,7 +76,7 @@ export function InboxDescriptionSummary({
 
   if (!body.trim()) {
     return (
-      <p className="text-[13px] text-content/45">
+      <p className="text-[13px] text-content-muted">
         {t("inbox.prOverview.noDescription")}
       </p>
     );
@@ -96,7 +96,7 @@ export function InboxDescriptionSummary({
           {excerpt.text}
         </p>
       ) : (
-        <p className="text-[13px] text-content/45">
+        <p className="text-[13px] text-content-muted">
           {t("inbox.prOverview.mediaOnly")}
         </p>
       )}
@@ -104,7 +104,7 @@ export function InboxDescriptionSummary({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((current) => !current)}
-        className="inline-flex items-center gap-1 self-start text-[12px] text-content/50 hover:text-content"
+        className="inline-flex items-center gap-1 self-start text-[12px] text-content-secondary hover:text-content"
       >
         <ChevronDown
           className={`size-3.5 transition-transform ${
@@ -116,7 +116,7 @@ export function InboxDescriptionSummary({
           ? t("inbox.prOverview.showLess")
           : t("inbox.prOverview.showFull")}
         {!expanded && excerpt.images > 0 ? (
-          <span className="text-content/35">
+          <span className="text-content-muted">
             {excerpt.images === 1
               ? t("inbox.prOverview.images.one", { count: excerpt.images })
               : t("inbox.prOverview.images.other", { count: excerpt.images })}
@@ -148,7 +148,7 @@ export function InboxPrChangesGlance({
 
   return (
     <section data-inbox-pr-glance className="flex flex-col gap-2">
-      <div className="flex items-center gap-2 text-[12px] text-content/50">
+      <div className="flex items-center gap-2 text-[12px] text-content-secondary">
         <h2 className="text-content/70">
           {t("inbox.prOverview.changedFiles")}
         </h2>
@@ -173,7 +173,7 @@ export function InboxPrChangesGlance({
         ) : null}
         {loading ? (
           <LoaderCircle
-            className="size-3 animate-spin text-content/35"
+            className="size-3 animate-spin text-content-muted"
             strokeWidth={1.75}
           />
         ) : null}
@@ -191,9 +191,9 @@ export function InboxPrChangesGlance({
         ) : null}
       </div>
       {error && !diff ? (
-        <p className="text-[12px] text-content/45">{error}</p>
+        <p className="text-[12px] text-content-muted">{error}</p>
       ) : diff && files.length === 0 ? (
-        <p className="text-[12px] text-content/45">
+        <p className="text-[12px] text-content-muted">
           {t("inbox.prOverview.noFileChanges")}
         </p>
       ) : shown.length > 0 ? (
@@ -218,7 +218,7 @@ export function InboxPrChangesGlance({
                 >
                   <FileTypeIcon name={name} isDir={false} size={16} />
                   <span className="flex min-w-0 flex-1 font-mono text-[12px]">
-                    <span className="min-w-0 truncate text-content/40">
+                    <span className="min-w-0 truncate text-content-muted">
                       {dir}
                     </span>
                     <span className="shrink-0 text-content/85">{name}</span>

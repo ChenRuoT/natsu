@@ -121,7 +121,7 @@ export function ArtifactReader({
       )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-none px-4 py-3">
         {!loaded ? (
-          <p role="status" className="text-[13px] text-content/50">
+          <p role="status" className="text-[13px] text-content-secondary">
             {t("artifacts.panel.loading")}
           </p>
         ) : error && !artifact ? (
@@ -129,14 +129,14 @@ export function ArtifactReader({
             {error}
           </p>
         ) : !artifact ? (
-          <p role="status" className="text-[13px] text-content/50">
+          <p role="status" className="text-[13px] text-content-secondary">
             {t("artifacts.panel.gone")}
           </p>
         ) : (
           <article data-artifact-reader={artifact.id}>
             <ArtifactContent artifact={artifact} onOpenFile={onOpenFile} />
             {error ? (
-              <p role="alert" className="mt-3 text-[12px] text-content/60">
+              <p role="alert" className="mt-3 text-[12px] text-content-secondary">
                 {error}
               </p>
             ) : null}

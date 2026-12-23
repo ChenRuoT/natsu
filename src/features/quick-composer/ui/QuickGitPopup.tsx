@@ -105,7 +105,7 @@ export function QuickGitPopup({ onShown }: { onShown: () => void }) {
   return (
     <div
       ref={setHost}
-      className="max-h-[520px] overflow-y-auto rounded-xl border border-content/10 bg-background-base/45 text-content"
+      className="max-h-[520px] overflow-y-auto rounded-xl border border-content/10 bg-background-base text-content"
     >
       <p
         ref={errorRef}
@@ -165,7 +165,7 @@ export function QuickGitPopupPicker({
   if (waiting)
     return (
       <div className="flex items-center gap-3 px-3 py-3 text-xs">
-        <p role="status" className="flex-1 text-content/60">
+        <p role="status" className="flex-1 text-content-secondary">
           {settled
             ? t("quickComposer.gitPopup.loadFailed")
             : t("quickComposer.gitPopup.loading")}

@@ -727,7 +727,7 @@ export function BtwSheet({
                     className={`group flex h-7 max-w-[15rem] shrink-0 items-center rounded-md transition-colors ${
                       selected
                         ? "bg-content/10 text-content"
-                        : "text-content/50 hover:bg-content/5 hover:text-content/80"
+                        : "text-content-secondary hover:bg-content/5 hover:text-content/80"
                     }`}
                   >
                     <button
@@ -759,7 +759,7 @@ export function BtwSheet({
                           : t("sessions.btwSheet.discard")
                       }
                       onClick={() => btw.closeTab(tab)}
-                      className={`mr-1 grid size-5 shrink-0 place-items-center rounded text-content/40 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent ${
+                      className={`mr-1 grid size-5 shrink-0 place-items-center rounded text-content-muted transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent ${
                         selected ? "" : "opacity-0 group-hover:opacity-100"
                       }`}
                     >
@@ -775,7 +775,7 @@ export function BtwSheet({
                 aria-label={t("sessions.btwSheet.newSideQuestion")}
                 title={t("sessions.btwSheet.newSideQuestion")}
                 onClick={btw.startDraft}
-                className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                className="grid size-7 shrink-0 place-items-center rounded-md text-content-muted transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
               >
                 <Plus className="size-3.5" strokeWidth={1.75} />
               </button>
@@ -785,7 +785,7 @@ export function BtwSheet({
               aria-label={t("sessions.btwSheet.backToConversation")}
               title={t("sessions.btwSheet.backToConversationEsc")}
               onClick={btw.close}
-              className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+              className="grid size-7 shrink-0 place-items-center rounded-md text-content-muted transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
             >
               <ChevronDown className="size-4" strokeWidth={1.75} />
             </button>

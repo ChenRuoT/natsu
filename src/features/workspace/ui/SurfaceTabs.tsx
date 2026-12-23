@@ -322,7 +322,7 @@ export function SurfaceTabs({
             title={t("workspace.surfaceTabs.dragReorder")}
             aria-label={t("workspace.surfaceTabs.dragReorder")}
             tabIndex={-1}
-            className="grid h-7.5 w-5 shrink-0 cursor-grab place-items-center rounded-md text-content/35 hover:bg-content/5 hover:text-content/70 active:cursor-grabbing touch-none"
+            className="grid h-7.5 w-5 shrink-0 cursor-grab place-items-center rounded-md text-content-muted hover:bg-content/5 hover:text-content/70 active:cursor-grabbing touch-none"
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               event.preventDefault();
@@ -408,7 +408,7 @@ export function SurfaceTabs({
                 className={`relative flex h-7.5 min-w-0 flex-1 cursor-default items-center gap-1.5 self-center rounded-md px-2 pr-7 text-left text-[13px] ${
                   active
                     ? "bg-selection text-content"
-                    : "text-content/50 hover:bg-content/5 hover:text-content"
+                    : "text-content-secondary hover:bg-content/5 hover:text-content"
                 }`}
               >
                 {terminal ? (
@@ -455,7 +455,7 @@ export function SurfaceTabs({
                   event.stopPropagation();
                   onCloseFile(file.id);
                 }}
-                className={`absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-content/50 hover:bg-content/10 hover:text-content ${
+                className={`absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-content-secondary hover:bg-content/10 hover:text-content ${
                   active ? "opacity-100" : "opacity-0 group-hover:opacity-100"
                 }`}
               >

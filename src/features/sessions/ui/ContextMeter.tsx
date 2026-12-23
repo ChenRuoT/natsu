@@ -16,7 +16,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 function ringClass(ratio: number): string {
   if (ratio >= 0.9) return "text-red-400";
   if (ratio >= 0.75) return "text-amber-400";
-  return "text-content/45";
+  return "text-content-muted";
 }
 
 /**
@@ -91,7 +91,7 @@ export function ContextMeter({
           className={`w-max px-2.5 py-1.5 ${actionsOpen ? "" : "pointer-events-none"}`}
         >
           <div className="text-[12px] leading-4 text-content">{headline}</div>
-          <div className="text-[11px] leading-4 text-content/50">{detail}</div>
+          <div className="text-[11px] leading-4 text-content-secondary">{detail}</div>
           {actionsOpen ? (
             <button
               type="button"

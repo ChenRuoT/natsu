@@ -23,18 +23,18 @@ export function SecondOpinionCard({ card }: Props) {
           ? t("sessions.secondOpinionCard.handoff")
           : t("sessions.secondOpinionCard.secondOpinion")}
       </div>
-      <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-content/50">
+      <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-content-secondary">
         <HarnessIcon harness={card.from} className="size-3 shrink-0" />
         <span className="truncate">{HARNESS_TITLE[card.from]}</span>
         <ChevronRight
-          className="size-3 shrink-0 text-content/35"
+          className="size-3 shrink-0 text-content-muted"
           strokeWidth={1.75}
         />
         <HarnessIcon harness={card.to} className="size-3 shrink-0" />
         <span className="truncate">{HARNESS_TITLE[card.to]}</span>
       </div>
       {files ? (
-        <div className="mt-1 text-[11px] leading-4 text-content/45">
+        <div className="mt-1 text-[11px] leading-4 text-content-muted">
           {files}
         </div>
       ) : null}

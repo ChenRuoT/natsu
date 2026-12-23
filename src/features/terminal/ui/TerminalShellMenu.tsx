@@ -71,7 +71,7 @@ export function TerminalShellMenu({
       onContextMenu={(event) => event.preventDefault()}
       className="p-1 font-sans"
     >
-      <div className="px-2 pb-1 pt-1.5 text-[11px] leading-none text-content/45">
+      <div className="px-2 pb-1 pt-1.5 text-[11px] leading-none text-content-muted">
         {t("terminal.shellMenu.defaultHint")}
       </div>
       {TERMINAL_SHELLS.map((shell, index) => (

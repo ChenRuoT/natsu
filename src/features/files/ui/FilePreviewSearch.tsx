@@ -378,7 +378,7 @@ export function FilePreviewSearch({
               className={`w-[13ch] shrink-0 overflow-hidden pl-2 text-right font-mono text-[11px] tabular-nums text-ellipsis whitespace-nowrap ${
                 (query && total === 0) || result.invalid
                   ? "text-red-400"
-                  : "text-content/45"
+                  : "text-content-muted"
               }`}
             >
               {count}
@@ -464,7 +464,7 @@ function FindToggle({
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
       className={`grid size-6 shrink-0 place-items-center rounded-md font-mono text-[11px] font-semibold hover:bg-content/10 hover:text-content ${
-        pressed ? "bg-accent/25 text-content" : "text-content/60"
+        pressed ? "bg-accent/25 text-content" : "text-content-secondary"
       }`}
     >
       {label}
@@ -493,7 +493,7 @@ function FindButton({
       disabled={disabled}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
-      className="grid size-6 shrink-0 place-items-center rounded-md text-content/60 hover:bg-content/10 hover:text-content disabled:opacity-35"
+      className="grid size-6 shrink-0 place-items-center rounded-md text-content-secondary hover:bg-content/10 hover:text-content disabled:opacity-35"
     >
       {children}
     </button>

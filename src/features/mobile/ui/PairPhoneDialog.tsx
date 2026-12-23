@@ -20,7 +20,7 @@ const LINEUP = [
 ] as const;
 
 const iconButton =
-  "grid size-7 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content disabled:opacity-40";
+  "grid size-7 place-items-center rounded-md text-content-muted hover:bg-content/8 hover:text-content disabled:opacity-40";
 
 /** Shows a one-use pairing code for the Natsu mobile app to scan. */
 export function PairPhoneDialog({
@@ -74,7 +74,7 @@ export function PairPhoneDialog({
         <h3 className="text-[22px] font-semibold tracking-tight text-content">
           {t("settings.mobile.pairDialog.heading")}
         </h3>
-        <p className="mt-1.5 text-center text-[12px] leading-relaxed text-content/50">
+        <p className="mt-1.5 text-center text-[12px] leading-relaxed text-content-secondary">
           {richText(t("settings.mobile.pairDialog.instructions"), {
             action: (chunk) => (
               <span className="font-medium text-content/80">{chunk}</span>
@@ -104,7 +104,7 @@ export function PairPhoneDialog({
             )}
           </div>
 
-          <div className="mt-1.5 flex h-10 w-full items-center gap-2 pl-1 text-[12px] text-content/50">
+          <div className="mt-1.5 flex h-10 w-full items-center gap-2 pl-1 text-[12px] text-content-secondary">
             <Clock className="size-3.5 shrink-0" />
             <span className="flex-1 tabular-nums" role="status">
               {expired
@@ -136,7 +136,7 @@ export function PairPhoneDialog({
           </div>
         </div>
 
-        <p className="mt-4 text-center text-[12px] leading-relaxed text-content/45">
+        <p className="mt-4 text-center text-[12px] leading-relaxed text-content-muted">
           {t("settings.mobile.pairDialog.fallback")}
         </p>
       </div>

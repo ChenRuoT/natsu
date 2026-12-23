@@ -74,7 +74,7 @@ export function SessionReview({
           <p className="text-[12px] font-medium text-content/80">
             {t("sessions.sessionReview.couldNotRecord")}
           </p>
-          <p className="mt-1 text-[11px] text-content/50">{error}</p>
+          <p className="mt-1 text-[11px] text-content-secondary">{error}</p>
         </div>
       </div>
     );
@@ -113,7 +113,7 @@ export function SessionReview({
         data-session-review
       >
         <div className="flex min-w-0 items-center gap-2.5 px-3 py-2.5">
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-content/8 text-content/55">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-content/8 text-content-secondary">
             <FileDiff className="size-4" strokeWidth={1.75} />
           </span>
           <div className="min-w-0 flex-1">
@@ -149,7 +149,7 @@ export function SessionReview({
               }
               disabled={disabled || !canUndoAll}
               onClick={() => run("undo")}
-              className="h-7 rounded-md px-2.5 text-[11px] text-content/50 hover:bg-content/8 hover:text-content disabled:opacity-35"
+              className="h-7 rounded-md px-2.5 text-[11px] text-content-secondary hover:bg-content/8 hover:text-content disabled:opacity-35"
             >
               {t("sessions.sessionReview.undo")}
             </button>
@@ -158,7 +158,7 @@ export function SessionReview({
               title={t("sessions.sessionReview.keepTitle")}
               disabled={disabled}
               onClick={() => run("keep")}
-              className="h-7 rounded-md px-2.5 text-[11px] text-content/50 hover:bg-content/8 hover:text-content disabled:opacity-35"
+              className="h-7 rounded-md px-2.5 text-[11px] text-content-secondary hover:bg-content/8 hover:text-content disabled:opacity-35"
             >
               {t("sessions.sessionReview.keep")}
             </button>
@@ -167,7 +167,7 @@ export function SessionReview({
                 type="button"
                 title={t("sessions.sessionReview.commitTitle")}
                 onClick={() => onCommit({ sessionId, cwd })}
-                className="h-7 rounded-md px-2.5 text-[11px] text-content/50 hover:bg-content/8 hover:text-content"
+                className="h-7 rounded-md px-2.5 text-[11px] text-content-secondary hover:bg-content/8 hover:text-content"
               >
                 {t("sessions.sessionReview.commit")}
               </button>
@@ -203,7 +203,7 @@ export function SessionReview({
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded((open) => !open)}
-            className="flex h-8 w-full items-center gap-1.5 border-t border-content/5 px-3 text-left text-[11px] text-content/45 hover:bg-content/5 hover:text-content/70"
+            className="flex h-8 w-full items-center gap-1.5 border-t border-content/5 px-3 text-left text-[11px] text-content-muted hover:bg-content/5 hover:text-content/70"
           >
             {expanded ? (
               <ChevronDown className="size-3.5" strokeWidth={1.75} />
@@ -369,7 +369,7 @@ function DiffCounts({ file }: { file: CheckpointFile }) {
     return (
       <span
         title={t("sessions.sessionReview.diffUnavailableTitle")}
-        className="shrink-0 text-[11px] font-medium text-content/45"
+        className="shrink-0 text-[11px] font-medium text-content-muted"
       >
         {t("sessions.sessionReview.diffUnavailable")}
       </span>

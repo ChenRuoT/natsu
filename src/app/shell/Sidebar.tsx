@@ -2076,7 +2076,7 @@ function SidebarComponent({
           setSearchQuery("");
         }
       }}
-      className="h-full w-full min-w-0 rounded-md bg-transparent py-0 pl-7 pr-2 text-[12px] text-content outline-none placeholder:text-content/35"
+      className="h-full w-full min-w-0 rounded-md bg-transparent py-0 pl-7 pr-2 text-[12px] text-content outline-none placeholder:text-content-muted"
     />
   );
 
@@ -2132,7 +2132,7 @@ function SidebarComponent({
             onTabPick(itemId);
           }}
           className={`flex h-6 min-w-0 flex-1 items-center justify-center self-center rounded-md px-2 text-[12px] leading-none ${
-            active ? "bg-selection text-content" : "text-content/50"
+            active ? "bg-selection text-content" : "text-content-secondary"
           }`}
         >
           {isChangesTab && hasChangeStats ? (
@@ -2539,7 +2539,7 @@ function SidebarComponent({
           ) : null}
         </div>
       ) : (
-        <p className="px-3 py-2 text-[12px] text-content/50">
+        <p className="px-3 py-2 text-[12px] text-content-secondary">
           {t("shell.sidebar.noProjectFolder")}
         </p>
       )}
@@ -2711,7 +2711,7 @@ function SidebarComponent({
             <MonoRailSection {...railMonos} project={cwd} />
           ) : null}
           {!cwd || cwd === "~" ? (
-            <div className="px-3 py-2 text-[12px] text-content/50">
+            <div className="px-3 py-2 text-[12px] text-content-secondary">
               <p>{t("shell.sidebar.noProjectFolder")}</p>
               {inset && onOpenProject ? (
                 <button
@@ -2735,7 +2735,7 @@ function SidebarComponent({
             */}
               {pendingFirstLoad ? null : status === "error" &&
                 projectSessions.length === 0 ? (
-                <p className="px-3 py-2 text-[12px] text-content/50">
+                <p className="px-3 py-2 text-[12px] text-content-secondary">
                   {t("shell.sidebar.loadSessionsFailed")}
                 </p>
               ) : visibleSessions.length === 0 ? (
@@ -2748,7 +2748,7 @@ function SidebarComponent({
                     "this project has nothing in it" case earns the illustration. */}
                   {narrowedByUser ? (
                     <p
-                      className={`${inset ? "px-2" : "px-3"} py-2 text-[12px] text-content/50`}
+                      className={`${inset ? "px-2" : "px-3"} py-2 text-[12px] text-content-secondary`}
                     >
                       {searchNarrowed
                         ? t("shell.sidebar.noMatchingSessions")
@@ -2756,7 +2756,7 @@ function SidebarComponent({
                     </p>
                   ) : remoteProject && !remote.machine ? (
                     <p
-                      className={`${inset ? "px-2" : "px-3"} py-2 text-[12px] text-content/45`}
+                      className={`${inset ? "px-2" : "px-3"} py-2 text-[12px] text-content-muted`}
                     >
                       {t("shell.sidebar.remoteNotConnected")}
                     </p>
@@ -3042,7 +3042,7 @@ function SidebarComponent({
                                       onClick={() =>
                                         onNewInFolder(entry.folder.id)
                                       }
-                                      className="relative flex w-full items-center gap-1 rounded-md border border-transparent px-2.5 py-1.5 text-left text-content/45 hover:bg-content/10 hover:text-content"
+                                      className="relative flex w-full items-center gap-1 rounded-md border border-transparent px-2.5 py-1.5 text-left text-content-muted hover:bg-content/10 hover:text-content"
                                     >
                                       <Plus
                                         className="size-3 shrink-0"
@@ -3999,7 +3999,7 @@ function CompactRailAction({
       className={`relative grid size-8 shrink-0 place-items-center rounded-md active:scale-[0.97] ${
         active
           ? "bg-selection text-content"
-          : "text-content/50 hover:bg-content/10 hover:text-content"
+          : "text-content-secondary hover:bg-content/10 hover:text-content"
       } disabled:cursor-default disabled:opacity-35`}
     >
       <Icon
@@ -4105,7 +4105,7 @@ function ProjectSpacesBar({
         disabled={disabled}
         data-tauri-drag-region="false"
         onClick={() => step(direction)}
-        className="grid size-5 shrink-0 place-items-center rounded-md text-content/50 hover:bg-content/10 hover:text-content disabled:pointer-events-none disabled:opacity-30"
+        className="grid size-5 shrink-0 place-items-center rounded-md text-content-secondary hover:bg-content/10 hover:text-content disabled:pointer-events-none disabled:opacity-30"
       >
         <Icon className="size-3.5" strokeWidth={1.75} />
       </button>
@@ -4269,7 +4269,7 @@ function RightPanel({
                   onTabChange(itemId);
                 }}
                 className={`flex h-6 min-w-0 flex-1 items-center justify-center self-center rounded-md px-2 text-[12px] leading-none ${
-                  active ? "bg-selection text-content" : "text-content/50"
+                  active ? "bg-selection text-content" : "text-content-secondary"
                 }`}
               >
                 {isChangesTab && hasChangeStats ? (
@@ -4365,7 +4365,7 @@ function SidebarSectionLabel({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex h-7 shrink-0 items-center gap-1 px-2 text-[12px] font-medium text-content/50">
+    <div className="flex h-7 shrink-0 items-center gap-1 px-2 text-[12px] font-medium text-content-secondary">
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {/* Pulled out so a button's icon, not its padding, lines up with the
           rows' trailing edge (their padding and border). */}
@@ -4497,7 +4497,7 @@ function SessionsHeaderButton({
       aria-haspopup={hasPopup ? "menu" : undefined}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={onClick}
-      className={`relative z-50 grid size-6 place-items-center rounded-md text-content/50 hover:bg-content/10 hover:text-content ${
+      className={`relative z-50 grid size-6 place-items-center rounded-md text-content-secondary hover:bg-content/10 hover:text-content ${
         open || active ? "bg-selection text-content" : ""
       }`}
     >
@@ -4608,7 +4608,7 @@ function FolderRow({
             onRename();
           }
         }}
-        className={`relative flex h-7 w-full touch-none items-center gap-1.5 rounded-md px-2 text-left text-[12px] font-medium text-content/50 hover:text-content/80 ${
+        className={`relative flex h-7 w-full touch-none items-center gap-1.5 rounded-md px-2 text-left text-[12px] font-medium text-content-secondary hover:text-content/80 ${
           dropTarget ? "text-content" : ""
         }`}
       >
@@ -4663,7 +4663,7 @@ function FolderRow({
           ? "text-content"
           : dense
             ? // Muted like the links above it, Search through Automations.
-              "text-content/50 hover:bg-content/10 hover:text-content"
+              "text-content-secondary hover:bg-content/10 hover:text-content"
             : expanded
               ? "text-content hover:bg-content/10"
               : "text-content/80 hover:bg-content/10 hover:text-content"
@@ -4674,7 +4674,7 @@ function FolderRow({
       ) : null}
       <span
         className={`relative grid size-4 shrink-0 place-items-center ${
-          dense ? "opacity-70" : accent ? "" : "text-content/50"
+          dense ? "opacity-70" : accent ? "" : "text-content-secondary"
         }`}
         style={accent ? { color: accent } : undefined}
       >
@@ -4723,7 +4723,7 @@ function FolderRow({
       </span>
       <span
         className={`relative flex shrink-0 items-center gap-1 text-[11px] tabular-nums ${
-          dense ? "text-content/40" : "text-content/45"
+          dense ? "text-content-muted" : "text-content-muted"
         }`}
       >
         {!expanded && needsApproval ? (
@@ -4788,7 +4788,7 @@ function FolderRenameRow({
       {dropTarget ? (
         <div className="pointer-events-none absolute inset-0 rounded-md bg-accent/20" />
       ) : null}
-      <span className="relative grid size-4 shrink-0 place-items-center text-content/50">
+      <span className="relative grid size-4 shrink-0 place-items-center text-content-secondary">
         <ChevronDown className="size-3.5" strokeWidth={1.75} />
       </span>
       <input
@@ -4809,7 +4809,7 @@ function FolderRenameRow({
         }}
         className="relative min-w-0 flex-1 rounded bg-content/10 px-2 py-0.5 text-[13px] font-semibold leading-snug text-content outline-none ring-1 ring-accent/40"
       />
-      <span className="relative shrink-0 text-[11px] tabular-nums text-content/45">
+      <span className="relative shrink-0 text-[11px] tabular-nums text-content-muted">
         {memberCount}
       </span>
     </div>
@@ -5073,8 +5073,8 @@ export const SessionCard = memo(function SessionCard({
       : done
         ? "text-emerald-400"
         : draft
-          ? "text-content/55"
-          : "text-content/45";
+          ? "text-content-secondary"
+          : "text-content-muted";
   const status = (
     <span
       className={`flex shrink-0 items-center gap-1 text-[11px] tabular-nums ${statusClass}`}
@@ -5427,7 +5427,7 @@ export const SessionCard = memo(function SessionCard({
                     chevron in its mark's place on hover: selecting it opens
                     the rail below. */}
                 {expandable ? (
-                  <span className="hidden size-4 shrink-0 place-items-center text-content/60 group-hover:grid">
+                  <span className="hidden size-4 shrink-0 place-items-center text-content-secondary group-hover:grid">
                     <ChevronDown className="size-3.5" strokeWidth={1.75} />
                   </span>
                 ) : null}
@@ -5461,7 +5461,7 @@ export const SessionCard = memo(function SessionCard({
                 )}
                 {session.pinned ? (
                   <Pin
-                    className="-mx-0.5 size-3.5 shrink-0 text-content/45"
+                    className="-mx-0.5 size-3.5 shrink-0 text-content-muted"
                     strokeWidth={1.75}
                   />
                 ) : null}
@@ -5472,7 +5472,7 @@ export const SessionCard = memo(function SessionCard({
                       ? `text-[13px] ${
                           isActive || isSelected
                             ? "text-content"
-                            : "text-content/55 group-hover:text-content/80"
+                            : "text-content-secondary group-hover:text-content/80"
                         }`
                       : "text-sm font-medium text-content"
                   }`}
@@ -5509,7 +5509,7 @@ export const SessionCard = memo(function SessionCard({
                       }}
                       // Pulled right so its box sits as far from the card's
                       // right edge as from its top.
-                      className="-mr-[3px] hidden size-5 place-items-center rounded-md text-content/50 hover:bg-content/10 hover:text-content group-focus-within:grid group-hover:grid"
+                      className="-mr-[3px] hidden size-5 place-items-center rounded-md text-content-secondary hover:bg-content/10 hover:text-content group-focus-within:grid group-hover:grid"
                     >
                       <Archive className="size-3 shrink-0" strokeWidth={1.75} />
                     </button>
@@ -5517,7 +5517,7 @@ export const SessionCard = memo(function SessionCard({
                   {/* A state worth noticing takes the time's place, as an icon
                     so the row keeps its alignment. */}
                   <span
-                    className={`flex items-center text-[11px] tabular-nums text-content/40 ${
+                    className={`flex items-center text-[11px] tabular-nums text-content-muted ${
                       onArchive
                         ? "group-focus-within:hidden group-hover:hidden"
                         : ""
@@ -5555,7 +5555,7 @@ export const SessionCard = memo(function SessionCard({
                     harness={session.harness}
                     className="size-3.5 shrink-0"
                   />
-                  <span className="min-w-0 truncate text-[11px] text-content/50">
+                  <span className="min-w-0 truncate text-[11px] text-content-secondary">
                     {model}
                   </span>
                 </span>
@@ -5573,7 +5573,7 @@ export const SessionCard = memo(function SessionCard({
               >
                 {session.pinned ? (
                   <Pin
-                    className="size-3 shrink-0 text-content/45"
+                    className="size-3 shrink-0 text-content-muted"
                     strokeWidth={1.75}
                   />
                 ) : null}
@@ -5600,7 +5600,7 @@ export const SessionCard = memo(function SessionCard({
             <span className="relative mt-1 flex items-center gap-2">
               {project && !gitLabel ? (
                 <span
-                  className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-content/45"
+                  className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-content-muted"
                   title={session.cwd}
                 >
                   <Folder className="size-3 shrink-0" strokeWidth={1.75} />
@@ -5608,7 +5608,7 @@ export const SessionCard = memo(function SessionCard({
                 </span>
               ) : gitLabel ? (
                 <span
-                  className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-content/45"
+                  className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-content-muted"
                   title={
                     session.worktreeCwd
                       ? `${gitLabel}\n${session.worktreeCwd}`
@@ -5629,7 +5629,7 @@ export const SessionCard = memo(function SessionCard({
                 {modelInFooter && model ? (
                   <span
                     title={model}
-                    className="flex min-w-0 items-center text-[11px] text-content/50"
+                    className="flex min-w-0 items-center text-[11px] text-content-secondary"
                   >
                     <span className="max-w-0 truncate pr-0 opacity-0 transition-[max-width,opacity,padding] duration-200 ease-out group-focus-within:max-w-32 group-focus-within:pr-1.5 group-focus-within:opacity-100 group-hover:max-w-32 group-hover:pr-1.5 group-hover:opacity-100 motion-reduce:transition-none">
                       {model}
@@ -5655,7 +5655,7 @@ export const SessionCard = memo(function SessionCard({
                       event.stopPropagation();
                       onArchive(session.id, !session.archived);
                     }}
-                    className="pointer-events-none grid size-5 place-items-center rounded-md text-content/50 opacity-0 hover:bg-content/10 hover:text-content group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+                    className="pointer-events-none grid size-5 place-items-center rounded-md text-content-secondary opacity-0 hover:bg-content/10 hover:text-content group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
                   >
                     <Archive className="size-3 shrink-0" strokeWidth={1.75} />
                   </button>
@@ -5756,7 +5756,7 @@ export const SessionCard = memo(function SessionCard({
               <span className="text-[11px] font-semibold text-content/85">
                 {t("shell.sidebar.subagents")}
               </span>
-              <span className="shrink-0 text-[10px] tabular-nums text-content/45">
+              <span className="shrink-0 text-[10px] tabular-nums text-content-muted">
                 {t("shell.sidebar.subagentsDone", {
                   done: orchestrationDone,
                   total: orchestration.tasks.length,
@@ -5789,7 +5789,7 @@ export const SessionCard = memo(function SessionCard({
                             ? "text-accent"
                             : task.status === "completed"
                               ? "text-emerald-400"
-                              : "text-content/45"
+                              : "text-content-muted"
                       }`}
                     >
                       {label}

@@ -291,7 +291,7 @@ function Trend({
       </svg>
       {blank && (
         <p
-          className="pointer-events-none absolute inset-x-0 text-center text-[12px] text-content/45"
+          className="pointer-events-none absolute inset-x-0 text-center text-[12px] text-content-muted"
           style={{ top: (top + bottom) / 2 - 9, paddingLeft: left }}
         >
           {emptyText}
@@ -299,7 +299,7 @@ function Trend({
       )}
       {active && hover !== null && (
         <ChartTooltip x={x(hover)} y={top} width={width}>
-          <div className="text-content/60">{active.time}</div>
+          <div className="text-content-secondary">{active.time}</div>
           <div className="mb-1 text-[13px] font-semibold tabular-nums">
             {shown == null ? t("settings.statistics.missing") : format(shown)}
           </div>
@@ -320,7 +320,7 @@ function Trend({
             />
           ))}
           {active.models.length > 5 && (
-            <div className="pl-[18px] text-content/45">
+            <div className="pl-[18px] text-content-muted">
               {t("settings.statistics.moreModels", {
                 count: active.models.length - 5,
               })}
@@ -381,7 +381,7 @@ function Calendar({
   const axis = (row: number, col: number, text: string) => (
     <span
       key={row + "-" + col}
-      className="self-center whitespace-nowrap pr-1.5 text-[10px] leading-none text-content/45"
+      className="self-center whitespace-nowrap pr-1.5 text-[10px] leading-none text-content-muted"
       style={{ gridRow: row, gridColumn: col }}
     >
       {text}
@@ -460,7 +460,7 @@ function Calendar({
           </ChartTooltip>
         )}
       </div>
-      <div className="mt-2.5 flex items-center justify-end gap-1 text-[10px] text-content/45">
+      <div className="mt-2.5 flex items-center justify-end gap-1 text-[10px] text-content-muted">
         <span className="pr-0.5">{t("settings.statistics.less")}</span>
         {tones.map((tone) => (
           <i key={tone} className={`size-2.5 rounded-[3px] ${tone}`} />
@@ -561,7 +561,7 @@ export function UsageActivityChart({
   return (
     <div className={`px-4 pb-3.5 pt-3 ${metricAccent(metric)}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-        <p className="text-[12px] text-content/45">
+        <p className="text-[12px] text-content-muted">
           {date.format(start)} – {date.format(end)}
           <span className="px-1.5">·</span>
           {t(

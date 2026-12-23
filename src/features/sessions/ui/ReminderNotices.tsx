@@ -84,7 +84,7 @@ export function ReminderNotices({
           <span className="flex-1 text-[12px] font-semibold">
             {t("sessions.reminderNotices.label")}
           </span>
-          <span role="status" className="text-[11px] text-content/50">
+          <span role="status" className="text-[11px] text-content-secondary">
             {reminders.length || ""}
           </span>
         </div>
@@ -107,7 +107,7 @@ export function ReminderNotices({
                   {sessionDisplayTitle(reminder.title, reminder.harness)}
                 </span>
                 <span
-                  className="mt-1 block truncate text-[11px] text-content/50"
+                  className="mt-1 block truncate text-[11px] text-content-secondary"
                   title={formatReminderTime(reminder.dueAt)}
                 >
                   {projectName(reminder.cwd)} ·{" "}
@@ -135,7 +135,7 @@ export function ReminderNotices({
                   {t("sessions.reminderNotices.snooze")}
                 </button>
                 <button
-                  className="ml-auto rounded-md px-2 py-1 text-content/50 hover:bg-content/10"
+                  className="ml-auto rounded-md px-2 py-1 text-content-secondary hover:bg-content/10"
                   onClick={() =>
                     onDismiss([reminder.sessionId], reminder.dueAt)
                   }
@@ -148,7 +148,7 @@ export function ReminderNotices({
         </div>
         {!notifications && reminders.length ? (
           <button
-            className="w-full border-t border-stroke px-3 py-2 text-left text-[11px] text-content/50 hover:text-content"
+            className="w-full border-t border-stroke px-3 py-2 text-left text-[11px] text-content-secondary hover:text-content"
             onClick={onOpenSettings}
           >
             {t("sessions.reminderNotices.alertsOff")}

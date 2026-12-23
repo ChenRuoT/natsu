@@ -122,7 +122,7 @@ export function HabitRow({
         <span
           aria-hidden
           className={`grid size-7 shrink-0 place-items-center rounded-md bg-content/6 ${
-            habit.enabled || running ? "text-content/60" : "text-content/30"
+            habit.enabled || running ? "text-content-secondary" : "text-content/30"
           }`}
         >
           {running ? (
@@ -134,12 +134,12 @@ export function HabitRow({
         <span className="flex min-w-0 flex-1 flex-col">
           <span
             className={`truncate text-[12px] leading-5 ${
-              habit.enabled || running ? "text-content/85" : "text-content/45"
+              habit.enabled || running ? "text-content/85" : "text-content-muted"
             }`}
           >
             {habit.name}
           </span>
-          <span className="truncate text-[11px] leading-4 text-content/40">
+          <span className="truncate text-[11px] leading-4 text-content-muted">
             {running ? (
               <>
                 {t("mono.habit.runningNow")} ·{" "}
@@ -210,7 +210,7 @@ export function HabitButton({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-6 place-items-center rounded text-content/50 enabled:hover:bg-content/8 enabled:hover:text-content disabled:opacity-35"
+      className="grid size-6 place-items-center rounded text-content-secondary enabled:hover:bg-content/8 enabled:hover:text-content disabled:opacity-35"
     >
       {children}
     </button>
@@ -250,7 +250,7 @@ export function HabitsList({
   const group = (title: string, items: Habit[]) =>
     items.length ? (
       <section aria-label={title} className="flex flex-col gap-1.5">
-        <h4 className="px-2 text-[11px] font-medium uppercase tracking-wide text-content/40">
+        <h4 className="px-2 text-[11px] font-medium uppercase tracking-wide text-content-muted">
           {title}
           <span className="ml-1.5 tabular-nums text-content/30">
             {items.length}
@@ -398,7 +398,7 @@ export function HabitsEmpty() {
         <path d={CLOCK_GLOW_PATH} opacity={0.4} />
         <path d={CLOCK_PATH} />
       </svg>
-      <p className="text-[12px] text-content/45">{t("mono.habit.noneYet")}</p>
+      <p className="text-[12px] text-content-muted">{t("mono.habit.noneYet")}</p>
     </div>
   );
 }

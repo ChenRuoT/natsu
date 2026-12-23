@@ -245,7 +245,7 @@ export function SidebarWorktreeSwitcher({
             ? t("scm.sidebarWorktreeSwitcher.creatingWorktree")
             : t("scm.sidebarWorktreeSwitcher.switchingWorkingCopy")
         }
-        className="size-3.5 shrink-0 animate-spin text-content/45"
+        className="size-3.5 shrink-0 animate-spin text-content-muted"
       />
     ) : null;
   return (
@@ -304,7 +304,7 @@ export function SidebarWorktreeSwitcher({
           {project.icon}
           <span className="min-w-0 truncate">{project.name}</span>
           {focus ? (
-            <span className="min-w-0 shrink-[2] truncate font-normal text-content/45">
+            <span className="min-w-0 shrink-[2] truncate font-normal text-content-muted">
               {focused?.branch ??
                 focus.branch ??
                 t("scm.sidebarWorktreeSwitcher.detachedLower")}
@@ -312,7 +312,7 @@ export function SidebarWorktreeSwitcher({
           ) : null}
           {busyIcon ?? (
             <ChevronDown
-              className="size-3.5 shrink-0 text-content/45"
+              className="size-3.5 shrink-0 text-content-muted"
               strokeWidth={1.75}
             />
           )}
@@ -365,13 +365,13 @@ export function SidebarWorktreeSwitcher({
               }`}
             >
               <FolderTree
-                className="size-4 shrink-0 text-content/55"
+                className="size-4 shrink-0 text-content-secondary"
                 strokeWidth={1.75}
               />
               <span className="min-w-0 flex-1 truncate">
                 {t("scm.sidebarWorktreeSwitcher.switchWorktree")}
               </span>
-              <span className="min-w-0 max-w-24 shrink truncate text-[11px] text-content/40">
+              <span className="min-w-0 max-w-24 shrink truncate text-[11px] text-content-muted">
                 {focus
                   ? (focused?.branch ??
                     focus.branch ??
@@ -379,7 +379,7 @@ export function SidebarWorktreeSwitcher({
                   : (main?.branch ?? "")}
               </span>
               <ChevronRight
-                className="size-3.5 shrink-0 text-content/40"
+                className="size-3.5 shrink-0 text-content-muted"
                 strokeWidth={1.75}
               />
             </button>
@@ -420,14 +420,14 @@ export function SidebarWorktreeSwitcher({
               }`}
             >
               <Folder
-                className="size-4 shrink-0 text-content/55"
+                className="size-4 shrink-0 text-content-secondary"
                 strokeWidth={1.75}
               />
               <span className="min-w-0 flex-1 truncate">
                 {t("scm.sidebarWorktreeSwitcher.switchProject")}
               </span>
               <ChevronRight
-                className="size-3.5 shrink-0 text-content/40"
+                className="size-3.5 shrink-0 text-content-muted"
                 strokeWidth={1.75}
               />
             </button>
@@ -452,14 +452,14 @@ export function SidebarWorktreeSwitcher({
                 }`}
               >
                 <SlidersHorizontal
-                  className="size-4 shrink-0 text-content/55"
+                  className="size-4 shrink-0 text-content-secondary"
                   strokeWidth={1.75}
                 />
                 <span className="min-w-0 flex-1 truncate">
                   {t("scm.sidebarWorktreeSwitcher.projectSettings")}
                 </span>
                 <ChevronRight
-                  className="size-3.5 shrink-0 text-content/40"
+                  className="size-3.5 shrink-0 text-content-muted"
                   strokeWidth={1.75}
                 />
               </button>
@@ -482,14 +482,14 @@ export function SidebarWorktreeSwitcher({
                 className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] hover:bg-content/8"
               >
                 <Settings
-                  className="size-4 shrink-0 text-content/55"
+                  className="size-4 shrink-0 text-content-secondary"
                   strokeWidth={1.75}
                 />
                 <span className="min-w-0 flex-1 truncate">
                   {t("scm.sidebarWorktreeSwitcher.settings")}
                 </span>
                 {project.settingsShortcut ? (
-                  <span className="shrink-0 text-[11px] text-content/40">
+                  <span className="shrink-0 text-[11px] text-content-muted">
                     {project.settingsShortcut}
                   </span>
                 ) : null}
@@ -530,7 +530,7 @@ export function SidebarWorktreeSwitcher({
         >
           <span className="min-w-0 truncate">{title}</span>
           {busyIcon ?? (
-            <ChevronsUpDown className="size-3.5 shrink-0 text-content/45" />
+            <ChevronsUpDown className="size-3.5 shrink-0 text-content-muted" />
           )}
         </button>
       )}
@@ -556,7 +556,7 @@ export function SidebarWorktreeSwitcher({
           aria-label={t("scm.sidebarWorktreeSwitcher.workingCopies")}
           className="flex flex-col overflow-hidden"
         >
-          <label className="flex h-11 shrink-0 items-center gap-2.5 border-b border-stroke px-3 text-content/45 focus-within:text-content/70">
+          <label className="flex h-11 shrink-0 items-center gap-2.5 border-b border-stroke px-3 text-content-muted focus-within:text-content/70">
             <Search className="size-4 shrink-0" strokeWidth={1.75} />
             <span className="sr-only">
               {t("scm.sidebarWorktreeSwitcher.searchWorkingCopies")}
@@ -593,7 +593,7 @@ export function SidebarWorktreeSwitcher({
                   else if (canCreate) void create();
                 }
               }}
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/35 disabled:opacity-60"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content-muted disabled:opacity-60"
             />
           </label>
           <div
@@ -602,7 +602,7 @@ export function SidebarWorktreeSwitcher({
             className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1.5"
           >
             {!data && !error ? (
-              <div className="flex items-center gap-2 p-2 text-[12px] text-content/50">
+              <div className="flex items-center gap-2 p-2 text-[12px] text-content-secondary">
                 <Loader className="size-3.5 animate-spin" />
                 {t("scm.sidebarWorktreeSwitcher.loadingWorkingCopies")}
               </div>
@@ -629,15 +629,15 @@ export function SidebarWorktreeSwitcher({
                   }`}
                 >
                   {tree.isMain ? (
-                    <GitBranch className="size-3.5 shrink-0 text-content/50" />
+                    <GitBranch className="size-3.5 shrink-0 text-content-secondary" />
                   ) : (
-                    <FolderTree className="size-3.5 shrink-0 text-content/50" />
+                    <FolderTree className="size-3.5 shrink-0 text-content-secondary" />
                   )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12px]">
                       {tree.label}
                     </span>
-                    <span className="block truncate text-[10px] text-content/40">
+                    <span className="block truncate text-[10px] text-content-muted">
                       {tree.detail}
                     </span>
                   </span>
@@ -647,7 +647,7 @@ export function SidebarWorktreeSwitcher({
               );
             })}
             {data && rows.length === 0 ? (
-              <p className="px-2.5 py-5 text-center text-[12px] text-content/45">
+              <p className="px-2.5 py-5 text-center text-[12px] text-content-muted">
                 {t("scm.sidebarWorktreeSwitcher.noMatchingWorkingCopies")}
               </p>
             ) : null}
@@ -708,7 +708,7 @@ function OpenTabs({ stats }: { stats?: { tabs: number; busy: boolean } }) {
     <span
       title={label}
       aria-label={label}
-      className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-content/40"
+      className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-content-muted"
     >
       {stats.busy ? (
         <span className="size-1.5 animate-pulse rounded-full bg-accent" />

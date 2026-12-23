@@ -42,7 +42,7 @@ export function GeneratedImage({ image }: { image: GeneratedImageMeta }) {
 
   if (state.status === "loading") {
     return (
-      <div className="px-4 py-3 text-xs text-content/45" role="status">
+      <div className="px-4 py-3 text-xs text-content-muted" role="status">
         {t("sessions.generatedImage.loading")}
       </div>
     );
@@ -50,7 +50,7 @@ export function GeneratedImage({ image }: { image: GeneratedImageMeta }) {
 
   if (state.status === "error") {
     return (
-      <div className="px-4 py-3 text-xs text-content/50" role="alert">
+      <div className="px-4 py-3 text-xs text-content-secondary" role="alert">
         {t("sessions.generatedImage.loadFailed")}
       </div>
     );
@@ -73,7 +73,7 @@ export function GeneratedImage({ image }: { image: GeneratedImageMeta }) {
           className="max-h-[min(70vh,640px)] max-w-full object-contain"
         />
       </button>
-      <div className="mt-1 flex min-w-0 items-center gap-2 text-[11px] text-content/45">
+      <div className="mt-1 flex min-w-0 items-center gap-2 text-[11px] text-content-muted">
         <span className="truncate">{image.name}</span>
         <span>{formatFileSize(state.size)}</span>
       </div>

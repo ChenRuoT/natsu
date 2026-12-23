@@ -98,7 +98,7 @@ export function MonoSettingsDialog({
           aria-label={t("mono.settings.navLabel")}
           className="flex w-48 shrink-0 flex-col gap-px border-r border-stroke p-2"
         >
-          <p className="px-2.5 pb-2 pt-1.5 text-[11px] text-content/45">
+          <p className="px-2.5 pb-2 pt-1.5 text-[11px] text-content-muted">
             {t("mono.settings.navHeading")}
           </p>
           {SECTIONS.map(({ id, labelKey, icon: Icon }) => (
@@ -296,7 +296,7 @@ function GroupHeading({
     <div className="px-1 pb-2 pt-7">
       <h4 className="text-[12px] font-medium text-content/70">{title}</h4>
       {description ? (
-        <p className="text-[12px] leading-5 text-content/40">{description}</p>
+        <p className="text-[12px] leading-5 text-content-muted">{description}</p>
       ) : null}
     </div>
   );
@@ -329,7 +329,7 @@ function SettingRow({
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-[13px] leading-5 text-content/90">{label}</span>
         {description ? (
-          <span className="text-[12px] leading-5 text-content/40">
+          <span className="text-[12px] leading-5 text-content-muted">
             {description}
           </span>
         ) : null}
@@ -440,7 +440,7 @@ function NameField({ monoId, fallback }: { monoId: string; fallback: string }) {
           event.currentTarget.blur();
         }
       }}
-      className="mt-3 h-8 w-full max-w-64 rounded-md bg-transparent px-2 text-center text-[15px] font-medium text-content outline-none placeholder:text-content/60 hover:bg-content/5 focus:bg-content/5"
+      className="mt-3 h-8 w-full max-w-64 rounded-md bg-transparent px-2 text-center text-[15px] font-medium text-content outline-none placeholder:text-content-secondary hover:bg-content/5 focus:bg-content/5"
     />
   );
 }

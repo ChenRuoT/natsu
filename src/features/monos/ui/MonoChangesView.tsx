@@ -261,7 +261,7 @@ function ProjectTabs({
             className={`flex h-6 shrink-0 items-center gap-0.5 rounded-md text-[12px] leading-none ${
               active
                 ? "bg-selection text-content"
-                : "text-content/50 hover:text-content/80"
+                : "text-content-secondary hover:text-content/80"
             } ${checkouts.length > 1 ? "pr-1" : ""}`}
           >
             <button
@@ -296,7 +296,7 @@ function ProjectTabs({
               )}
               <span className="max-w-40 truncate">{label}</span>
               {count > 0 ? (
-                <span className="tabular-nums text-content/40">{count}</span>
+                <span className="tabular-nums text-content-muted">{count}</span>
               ) : null}
             </button>
             {checkouts.length > 1 ? (
@@ -341,7 +341,7 @@ function CheckoutPicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="grid size-4.5 place-items-center rounded text-content/45 hover:bg-content/8 hover:text-content aria-expanded:bg-content/8"
+        className="grid size-4.5 place-items-center rounded text-content-muted hover:bg-content/8 hover:text-content aria-expanded:bg-content/8"
       >
         <ChevronDown className="size-3" />
       </button>
@@ -373,22 +373,22 @@ function CheckoutPicker({
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-content/5"
               >
                 {root === main ? (
-                  <GitBranch className="size-3.5 shrink-0 text-content/50" />
+                  <GitBranch className="size-3.5 shrink-0 text-content-secondary" />
                 ) : (
-                  <FolderTree className="size-3.5 shrink-0 text-content/50" />
+                  <FolderTree className="size-3.5 shrink-0 text-content-secondary" />
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12px]">
                     {branch ?? projectName(root)}
                   </span>
-                  <span className="block truncate text-[10px] text-content/40">
+                  <span className="block truncate text-[10px] text-content-muted">
                     {root === main
                       ? t("mono.changes.projectFolder")
                       : prettyCwd(root)}
                   </span>
                 </span>
                 {files.length > 0 ? (
-                  <span className="shrink-0 text-[11px] tabular-nums text-content/40">
+                  <span className="shrink-0 text-[11px] tabular-nums text-content-muted">
                     {files.length}
                   </span>
                 ) : null}

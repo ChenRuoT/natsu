@@ -420,7 +420,7 @@ export function FileEditor({
 
   if (loadState.status === "loading") {
     return (
-      <div className="grid h-full place-items-center text-[12px] text-content/45">
+      <div className="grid h-full place-items-center text-[12px] text-content-muted">
         {t("files.fileEditor.opening", { name: basename(path) })}
       </div>
     );
@@ -434,7 +434,7 @@ export function FileEditor({
           <p className="text-[13px] text-content">
             {t("files.fileEditor.couldNotOpen", { name: basename(path) })}
           </p>
-          <p className="mt-1 text-[12px] leading-5 text-content/50">
+          <p className="mt-1 text-[12px] leading-5 text-content-secondary">
             {loadState.message}
           </p>
           <button
@@ -455,7 +455,7 @@ export function FileEditor({
       {showDiff && gitDiff?.eolOnly && (
         <p
           role="status"
-          className="shrink-0 border-b border-stroke px-3 py-1 text-[12px] text-content/60"
+          className="shrink-0 border-b border-stroke px-3 py-1 text-[12px] text-content-secondary"
         >
           {gitDiff.kind === "staged"
             ? t("files.fileEditor.eolStaged")
@@ -531,7 +531,7 @@ export function FileEditor({
           }
         />
       )}
-      <footer className="flex h-6 shrink-0 items-center border-t border-stroke px-2.5 font-mono text-[10.5px] text-content/40">
+      <footer className="flex h-6 shrink-0 items-center border-t border-stroke px-2.5 font-mono text-[10.5px] text-content-muted">
         <span className="min-w-0 flex-1 truncate" title={path}>
           {relativePath}
         </span>
@@ -1108,7 +1108,7 @@ function DiffChunkNav({
         >
           <ChevronUp className="size-3.5" strokeWidth={1.75} />
         </button>
-        <span className="min-w-10 px-0.5 text-center font-mono text-[10.5px] font-medium tabular-nums text-content/55 select-none">
+        <span className="min-w-10 px-0.5 text-center font-mono text-[10.5px] font-medium tabular-nums text-content-secondary select-none">
           {total === 0 ? "0/0" : `${index + 1}/${total}`}
         </span>
         <button

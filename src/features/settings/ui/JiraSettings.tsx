@@ -99,7 +99,7 @@ export function JiraSettings() {
   return (
     <div className="px-4 py-3.5">
       {checking ? (
-        <p className="text-[12px] text-content/45">
+        <p className="text-[12px] text-content-muted">
           {t("settings.inbox.jira.checking")}
         </p>
       ) : status?.connected ? (
@@ -124,7 +124,7 @@ export function JiraSettings() {
           }}
           className="flex flex-col gap-3"
         >
-          <p className="text-[12px] leading-relaxed text-content/45">
+          <p className="text-[12px] leading-relaxed text-content-muted">
             {t("settings.inbox.jira.connectHelp")}
           </p>
           {(
@@ -212,7 +212,7 @@ export function JiraSettings() {
               {t("settings.inbox.jira.refreshProjects")}
             </SecondaryButton>
           </div>
-          <p className="text-[12px] text-content/45">
+          <p className="text-[12px] text-content-muted">
             {t("settings.inbox.jira.projectsHelp")}
           </p>
           {projects.map((project) => (
@@ -233,7 +233,7 @@ export function JiraSettings() {
                 }}
               />
               {project.name}{" "}
-              <span className="text-content/40">{project.key}</span>
+              <span className="text-content-muted">{project.key}</span>
             </label>
           ))}
         </div>

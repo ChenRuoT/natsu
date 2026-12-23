@@ -108,7 +108,7 @@ function McpPicker<T extends string>({
           {selected?.label ?? value}
         </span>
         <ChevronDown
-          className={`size-3.5 shrink-0 text-content/50 transition-transform ${open ? "rotate-180" : ""}`}
+          className={`size-3.5 shrink-0 text-content-secondary transition-transform ${open ? "rotate-180" : ""}`}
           strokeWidth={1.75}
         />
       </button>
@@ -252,7 +252,7 @@ function AddServerModal({
         </div>
         <label className="block text-xs text-content/65">
           {t("settings.mcp.nameLabel")}{" "}
-          <span className="text-content/40">
+          <span className="text-content-muted">
             {t("settings.mcp.nameOptional")}
           </span>
           <input
@@ -277,7 +277,7 @@ function AddServerModal({
             }
           />
         </label>
-        <p className="text-xs text-content/45">
+        <p className="text-xs text-content-muted">
           {t("settings.mcp.configHelp")}
         </p>
         {error ? (
@@ -477,7 +477,7 @@ function McpConnections({
             </h2>
             {projectPicker}
           </div>
-          <p className="mt-1 text-xs text-content/55">
+          <p className="mt-1 text-xs text-content-secondary">
             {t("settings.mcp.intro")}
           </p>
         </div>
@@ -505,7 +505,7 @@ function McpConnections({
                 : t("settings.mcp.showingAvailableProvidersTitle")
             }
             onClick={() => setShowAllProviders(!showAllProviders)}
-            className={`grid size-7 place-items-center rounded-md border border-content/10 hover:bg-content/5 ${showAllProviders ? "bg-selection text-content" : "text-content/55"}`}
+            className={`grid size-7 place-items-center rounded-md border border-content/10 hover:bg-content/5 ${showAllProviders ? "bg-selection text-content" : "text-content-secondary"}`}
           >
             <ListFilter className="size-3.5" />
           </button>
@@ -530,7 +530,7 @@ function McpConnections({
             type="button"
             aria-pressed={filter === provider}
             onClick={() => setFilter(provider)}
-            className={`inline-flex min-w-0 items-center gap-1.5 rounded-[5px] px-2.5 py-1 ${filter === provider ? "bg-selection text-content" : "text-content/50 hover:text-content"}`}
+            className={`inline-flex min-w-0 items-center gap-1.5 rounded-[5px] px-2.5 py-1 ${filter === provider ? "bg-selection text-content" : "text-content-secondary hover:text-content"}`}
           >
             {provider === "all" ? (
               <Globe className="size-3.5" />
@@ -558,14 +558,14 @@ function McpConnections({
         </p>
       ) : null}
       {claudeError && (filter === "all" || filter === "claude") ? (
-        <p className="text-xs text-content/55">
+        <p className="text-xs text-content-secondary">
           {t("settings.mcp.claudeStatusUnavailable", { error: claudeError })}
         </p>
       ) : null}
       {loading ? (
-        <p className="text-sm text-content/55">{t("settings.mcp.checking")}</p>
+        <p className="text-sm text-content-secondary">{t("settings.mcp.checking")}</p>
       ) : visible.length === 0 ? (
-        <p className="text-sm text-content/55">{t("settings.mcp.empty")}</p>
+        <p className="text-sm text-content-secondary">{t("settings.mcp.empty")}</p>
       ) : (
         <div className="overflow-hidden rounded-xl border border-content/10 bg-content/3">
           {visible.map((server) => (
@@ -580,14 +580,14 @@ function McpConnections({
                 <div className="text-[13px] font-medium text-content">
                   {server.name}
                 </div>
-                <div className="mt-1 text-[12px] leading-relaxed text-content/45">
+                <div className="mt-1 text-[12px] leading-relaxed text-content-muted">
                   {MCP_PROVIDER_LABELS[server.provider]} ·{" "}
                   {t(SCOPE_INLINE_KEYS[server.scope])} ·{" "}
                   {server.transport || "MCP"} · {server.status}
                 </div>
                 {server.configPath ? (
                   <div
-                    className="truncate text-[11px] text-content/35"
+                    className="truncate text-[11px] text-content-muted"
                     title={server.configPath}
                   >
                     {server.configPath}
@@ -609,7 +609,7 @@ function McpConnections({
               {server.provider === "claude" ? (
                 <>
                   {!server.configPath ? (
-                    <label className="text-xs text-content/55">
+                    <label className="text-xs text-content-secondary">
                       {t("settings.mcp.scopeFieldLabel")}{" "}
                       <select
                         aria-label={t("settings.mcp.removeScopeLabel", {
@@ -662,7 +662,7 @@ function McpConnections({
           ))}
         </div>
       )}
-      <p className="text-xs text-content/45">{t("settings.mcp.footnote")}</p>
+      <p className="text-xs text-content-muted">{t("settings.mcp.footnote")}</p>
       {addOpen ? (
         <AddServerModal
           cwd={cwd}

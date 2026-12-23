@@ -280,7 +280,7 @@ export function TabGroupMenu({
               />
             </button>
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] text-content/50">
+              <p className="text-[11px] text-content-secondary">
                 {t("workspace.tabGroupMenu.projectLogo")}
               </p>
               <p className="truncate text-[12px] text-content/70">
@@ -298,7 +298,7 @@ export function TabGroupMenu({
                 onClick={() => {
                   void clearProjectLogo(projectKey(logoProject)).then(onLogoChange);
                 }}
-                className="grid size-7 shrink-0 place-items-center rounded-md text-content/50 hover:bg-content/10 hover:text-content"
+                className="grid size-7 shrink-0 place-items-center rounded-md text-content-secondary hover:bg-content/10 hover:text-content"
               >
                 <Trash2 className="size-3.5" strokeWidth={1.75} />
               </button>
@@ -328,7 +328,7 @@ export function TabGroupMenu({
         ) : null}
 
         <div className="mb-2 px-0.5">
-          <p className="mb-1 text-[11px] text-content/50">
+          <p className="mb-1 text-[11px] text-content-secondary">
             {t("workspace.tabGroupMenu.mascot")}
           </p>
           <div className="flex items-center justify-between gap-1">
@@ -500,20 +500,20 @@ function MenuRow({
             : "text-content hover:bg-content/5"
       }`}
     >
-      <Icon className="size-3.5 shrink-0 text-content/55" strokeWidth={1.75} />
+      <Icon className="size-3.5 shrink-0 text-content-secondary" strokeWidth={1.75} />
       <span className={`min-w-0 flex-1 leading-label ${item.description ? "py-2" : "truncate"}`}>
         {item.label}
         {item.description ? (
-          <span className="mt-1 block text-[11px] leading-snug text-content/60">
+          <span className="mt-1 block text-[11px] leading-snug text-content-secondary">
             {item.description}
           </span>
         ) : null}
       </span>
       {item.submenu ? (
-        <ChevronRight className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
+        <ChevronRight className="size-3.5 shrink-0 text-content-secondary" strokeWidth={1.75} />
       ) : null}
       {item.shortcut ? (
-        <span className="shrink-0 text-[11px] text-content/40">
+        <span className="shrink-0 text-[11px] text-content-muted">
           {item.shortcut}
         </span>
       ) : null}

@@ -606,7 +606,7 @@ export function SettingsView({
           inTitleBar ? "pr-3 pl-1" : "px-3"
         }`}
       >
-        <span className="shrink-0 text-content/45">
+        <span className="shrink-0 text-content-muted">
           {t("settings.general.breadcrumbRoot")}
         </span>
         <span aria-hidden className="shrink-0 text-content/25">
@@ -626,7 +626,7 @@ export function SettingsView({
           <button
             type="button"
             onClick={appearance.restoreDefaults}
-            className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-content/50 hover:bg-content/10 hover:text-content"
+            className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-content-secondary hover:bg-content/10 hover:text-content"
           >
             <RotateCcw className="size-3.5" strokeWidth={1.75} />
             {t("settings.general.restoreDefaults")}
@@ -806,7 +806,7 @@ function SettingsSearch({
 
   return (
     <div ref={root} className="relative shrink-0">
-      <label className="flex h-7 w-48 items-center gap-2 rounded-md border border-content/10 px-2 text-content/45 focus-within:border-content/20">
+      <label className="flex h-7 w-48 items-center gap-2 rounded-md border border-content/10 px-2 text-content-muted focus-within:border-content/20">
         <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
         <input
           ref={input}
@@ -820,7 +820,7 @@ function SettingsSearch({
           aria-controls={listId}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+          className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
         />
         {query ? (
           <button
@@ -831,7 +831,7 @@ function SettingsSearch({
               setQuery("");
               input.current?.focus();
             }}
-            className="grid size-4 shrink-0 place-items-center rounded text-content/45 hover:text-content"
+            className="grid size-4 shrink-0 place-items-center rounded text-content-muted hover:text-content"
           >
             <X className="size-3" strokeWidth={2} />
           </button>
@@ -854,7 +854,7 @@ function SettingsSearch({
           className="overflow-y-auto overscroll-contain p-1"
         >
           {results.length === 0 ? (
-            <p className="px-2 py-1.5 text-[12px] text-content/45">
+            <p className="px-2 py-1.5 text-[12px] text-content-muted">
               {t("settings.search.empty")}
             </p>
           ) : (
@@ -874,7 +874,7 @@ function SettingsSearch({
                 }`}
               >
                 <span className="min-w-0 flex-1 truncate">{result.label}</span>
-                <span className="shrink-0 text-[11px] text-content/40">
+                <span className="shrink-0 text-[11px] text-content-muted">
                   {result.settingId
                     ? result.sectionLabel
                     : t("settings.search.pageLabel")}
@@ -1002,7 +1002,7 @@ function GeneralPage({
             <NotificationsBlocked />
           ) : null}
           {notificationsEnabled && notificationPermission === "unsupported" ? (
-            <span className="text-[12px] text-content/45">
+            <span className="text-[12px] text-content-muted">
               {t("settings.general.notificationsUnsupported")}
             </span>
           ) : null}
@@ -1067,7 +1067,7 @@ function GeneralPage({
             })}
           >
             {quickComposerError ? (
-              <span className="text-[12px] text-content/45">
+              <span className="text-[12px] text-content-muted">
                 {quickComposerError}
               </span>
             ) : null}
@@ -1497,7 +1497,7 @@ function GithubSettings() {
         label={t("settings.inbox.github.connection")}
         description={description}
       >
-        <span className="text-[12px] text-content/50">{label}</span>
+        <span className="text-[12px] text-content-secondary">{label}</span>
         {!checking && !status?.installed ? (
           <SecondaryButton
             onClick={() => {
@@ -1589,7 +1589,7 @@ function GitlabSettings() {
       >
         {connected ? (
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-            <span className="max-w-56 truncate text-[12px] text-content/50">
+            <span className="max-w-56 truncate text-[12px] text-content-secondary">
               {url}
             </span>
             <SecondaryButton
@@ -1610,7 +1610,7 @@ function GitlabSettings() {
                 aria-label={t("settings.inbox.gitlab.urlLabel")}
                 autoComplete="url"
                 spellCheck={false}
-                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
               />
             </label>
             <label className="flex h-7 w-52 max-w-full shrink-0 items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
@@ -1625,7 +1625,7 @@ function GitlabSettings() {
                 aria-label={t("settings.inbox.gitlab.tokenLabel")}
                 autoComplete="off"
                 spellCheck={false}
-                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
               />
             </label>
             <SecondaryButton
@@ -1715,7 +1715,7 @@ function AzureDevOpsSettings() {
       >
         {connected ? (
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-            <span className="max-w-56 truncate text-[12px] text-content/50">
+            <span className="max-w-56 truncate text-[12px] text-content-secondary">
               {url}
             </span>
             <SecondaryButton
@@ -1736,7 +1736,7 @@ function AzureDevOpsSettings() {
                 aria-label={t("settings.inbox.azure.orgUrlLabel")}
                 autoComplete="url"
                 spellCheck={false}
-                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
               />
             </label>
             <label className="flex h-7 w-52 max-w-full shrink-0 items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
@@ -1751,7 +1751,7 @@ function AzureDevOpsSettings() {
                 aria-label={t("settings.inbox.azure.tokenLabel")}
                 autoComplete="off"
                 spellCheck={false}
-                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
               />
             </label>
             <SecondaryButton
@@ -1885,7 +1885,7 @@ function LinearSettings() {
                 aria-label={t("settings.inbox.linear.apiKeyLabel")}
                 autoComplete="off"
                 spellCheck={false}
-                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+                className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
               />
             </label>
             <SecondaryButton
@@ -1909,7 +1909,7 @@ function LinearSettings() {
           <div className="text-[13px] font-medium text-content">
             {t("settings.inbox.linear.teams")}
           </div>
-          <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+          <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
             {t("settings.inbox.linear.teamsHelp")}
           </p>
           <div className="-mx-2 mt-2 flex flex-col gap-0.5">
@@ -1925,7 +1925,7 @@ function LinearSettings() {
                   <span className="min-w-0 flex-1 truncate">
                     {team.name}
                     {team.key ? (
-                      <span className="ml-1.5 text-content/40">{team.key}</span>
+                      <span className="ml-1.5 text-content-muted">{team.key}</span>
                     ) : null}
                   </span>
                   {checked ? (
@@ -2009,7 +2009,7 @@ function UpdateRow({
       label={
         <span className="flex items-baseline gap-2">
           {t("settings.general.version")}
-          <span className="font-mono text-[12px] text-content/45">
+          <span className="font-mono text-[12px] text-content-muted">
             {snapshot.currentVersion}
           </span>
         </span>
@@ -2730,7 +2730,7 @@ function ChatBackgroundCard({
                   }}
                 />
               )}
-              <span className="pointer-events-none absolute bottom-2 left-2 text-[11px] text-content/40">
+              <span className="pointer-events-none absolute bottom-2 left-2 text-[11px] text-content-muted">
                 {t("settings.appearance.chatBackground.preview", {
                   percent: emptyVisibility,
                 })}
@@ -2741,7 +2741,7 @@ function ChatBackgroundCard({
               type="button"
               onClick={() => void appearance.onChooseChatBackground()}
               disabled={busy}
-              className="flex h-36 w-full flex-col items-center justify-center gap-2 text-content/40 hover:bg-content/5 hover:text-content/70 disabled:cursor-default disabled:opacity-40"
+              className="flex h-36 w-full flex-col items-center justify-center gap-2 text-content-muted hover:bg-content/5 hover:text-content/70 disabled:cursor-default disabled:opacity-40"
             >
               {busy ? (
                 <Loader className="size-5 animate-spin" aria-hidden />
@@ -3016,7 +3016,7 @@ function ShortcutEditor({
             busy ? "opacity-50" : ""
           } ${
             display === null
-              ? "border-dashed border-content/15 text-content/35"
+              ? "border-dashed border-content/15 text-content-muted"
               : "border-content/15 text-content/80 hover:bg-content/10"
           }`}
         />
@@ -3026,7 +3026,7 @@ function ShortcutEditor({
             aria-label={t("settings.keybindings.resetLabel", { name })}
             disabled={busy}
             onClick={() => void run(onReset)}
-            className="rounded-md px-1 py-1 text-content/35 hover:bg-content/10 hover:text-content disabled:opacity-50"
+            className="rounded-md px-1 py-1 text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-50"
           >
             <RotateCcw className="size-3.5" />
           </button>
@@ -3034,7 +3034,7 @@ function ShortcutEditor({
       </div>
       {recording ? (
         <p
-          className="pointer-events-none absolute top-1/2 right-full z-40 mr-3 -translate-y-1/2 text-[10px] whitespace-nowrap text-content/50"
+          className="pointer-events-none absolute top-1/2 right-full z-40 mr-3 -translate-y-1/2 text-[10px] whitespace-nowrap text-content-secondary"
           aria-live="polite"
         >
           {t("settings.keybindings.recordHint")}
@@ -3229,7 +3229,7 @@ function KeybindingsPage() {
       description={t("settings.keybindings.group.description")}
       action={
         <div className="flex items-center gap-3">
-          <span className="shrink-0 text-[12px] text-content/40 tabular-nums">
+          <span className="shrink-0 text-[12px] text-content-muted tabular-nums">
             {t(
               rows.length === 1
                 ? "settings.keybindings.bindingCount.one"
@@ -3237,7 +3237,7 @@ function KeybindingsPage() {
               { count: rows.length },
             )}
           </span>
-          <label className="flex h-7 w-44 shrink-0 items-center gap-2 rounded-md border border-content/10 px-2 text-content/45 focus-within:border-content/20">
+          <label className="flex h-7 w-44 shrink-0 items-center gap-2 rounded-md border border-content/10 px-2 text-content-muted focus-within:border-content/20">
             <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
             <input
               value={query}
@@ -3246,13 +3246,13 @@ function KeybindingsPage() {
               aria-label={t("settings.keybindings.filterLabel")}
               spellCheck={false}
               autoComplete="off"
-              className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
+              className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
             />
           </label>
         </div>
       }
     >
-      <div className="flex items-center border-b border-stroke bg-content/5 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-content/40">
+      <div className="flex items-center border-b border-stroke bg-content/5 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-content-muted">
         <span className="min-w-0 flex-1">
           {t("settings.keybindings.columnCommand")}
         </span>
@@ -3264,7 +3264,7 @@ function KeybindingsPage() {
         </span>
       </div>
       {rows.length === 0 ? (
-        <p className="px-4 py-3 text-[12px] text-content/45">
+        <p className="px-4 py-3 text-[12px] text-content-muted">
           {t("settings.keybindings.noMatches")}
         </p>
       ) : (
@@ -3277,13 +3277,13 @@ function KeybindingsPage() {
               className="flex h-11 items-center border-b border-content/5 px-4 text-[12px] last:border-b-0"
             >
               <span
-                className={`min-w-0 flex-1 truncate ${disabled ? "text-content/45" : ""}`}
+                className={`min-w-0 flex-1 truncate ${disabled ? "text-content-muted" : ""}`}
               >
                 {keybindingText(row.command, KEYBINDING_COMMAND_KEYS, t)}
               </span>
               {row.fixed ? (
                 <span className="w-40 shrink-0">
-                  <span className="inline-block h-6 w-28 truncate rounded-md border border-content/10 px-1.5 font-mono text-[11px] leading-6 text-content/60">
+                  <span className="inline-block h-6 w-28 truncate rounded-md border border-content/10 px-1.5 font-mono text-[11px] leading-6 text-content-secondary">
                     {row.keys}
                   </span>
                 </span>
@@ -3297,7 +3297,7 @@ function KeybindingsPage() {
                   onSave={save}
                 />
               )}
-              <span className="w-28 shrink-0 font-mono text-[11px] text-content/40">
+              <span className="w-28 shrink-0 font-mono text-[11px] text-content-muted">
                 {keybindingText(row.when, KEYBINDING_WHEN_KEYS, t)}
               </span>
             </div>
@@ -3485,7 +3485,7 @@ function ProviderBinaryControl({
         className={`grid size-6 place-items-center rounded hover:bg-content/10 focus-visible:outline-2 focus-visible:outline-accent ${
           restartRequired
             ? "text-amber-300"
-            : "text-content/35 hover:text-content"
+            : "text-content-muted hover:text-content"
         }`}
       >
         <FolderOpen className="size-3.5" strokeWidth={1.75} />
@@ -3530,10 +3530,10 @@ function ProviderBinaryControl({
               {t("settings.providers.binary.heading", { provider: title })}
             </span>
             <div className="flex items-center gap-1.5">
-              <span className="rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] text-content/50">
+              <span className="rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] text-content-secondary">
                 {t("settings.providers.binary.globalPathBadge")}
               </span>
-              <span className="rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] text-content/50">
+              <span className="rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] text-content-secondary">
                 {error
                   ? t("settings.providers.binary.needsAttentionBadge")
                   : restartRequired
@@ -3548,7 +3548,7 @@ function ProviderBinaryControl({
             <form className="mt-2" onSubmit={submit}>
               <label
                 htmlFor={`${provider}-binary-path`}
-                className="text-[11px] text-content/50"
+                className="text-[11px] text-content-secondary"
               >
                 {t("settings.providers.binary.pathLabel")}
               </label>
@@ -3564,9 +3564,9 @@ function ProviderBinaryControl({
                 disabled={working}
                 autoFocus
                 onChange={(event) => setDraft(event.target.value)}
-                className="mt-1.5 h-8 w-full rounded-md border border-content/10 bg-content/[0.04] px-2 font-mono text-[11px] text-content outline-none placeholder:font-sans placeholder:text-content/35 focus:border-accent/45 disabled:opacity-50"
+                className="mt-1.5 h-8 w-full rounded-md border border-content/10 bg-content/[0.04] px-2 font-mono text-[11px] text-content outline-none placeholder:font-sans placeholder:text-content-muted focus:border-accent/45 disabled:opacity-50"
               />
-              <p className="mt-1.5 text-[10px] text-content/40">
+              <p className="mt-1.5 text-[10px] text-content-muted">
                 {t("settings.providers.binary.pathHelp")}
               </p>
               {error ? (
@@ -3610,7 +3610,7 @@ function ProviderBinaryControl({
                       ? t("settings.providers.binary.unresolved")
                       : t("settings.providers.binary.checkingSelected"))}
                 </span>
-                <span className="mt-1 block max-h-10 overflow-y-auto whitespace-pre-wrap break-words text-[10px] text-content/40">
+                <span className="mt-1 block max-h-10 overflow-y-auto whitespace-pre-wrap break-words text-[10px] text-content-muted">
                   {inspection?.version ??
                     (error
                       ? t("settings.providers.binary.retryToCheck")
@@ -3742,7 +3742,7 @@ function ProvidersPage({
         label: t("settings.providers.page.scopeGlobal"),
         icon: (
           <Globe
-            className="size-3.5 shrink-0 text-content/60"
+            className="size-3.5 shrink-0 text-content-secondary"
             strokeWidth={1.75}
           />
         ),
@@ -4056,7 +4056,7 @@ export function SwarmModelPreferencesSettings({
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium text-content">{label}</div>
-            <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+            <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
               {hint}
             </p>
             {resolved.status === "unavailable" ? (
@@ -4070,7 +4070,7 @@ export function SwarmModelPreferencesSettings({
           </div>
           <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
             {resolved.status === "checking" ? (
-              <span className="text-[12px] text-content/45">
+              <span className="text-[12px] text-content-muted">
                 {t("settings.swarmModels.checking")}
               </span>
             ) : singleModel &&
@@ -4080,7 +4080,7 @@ export function SwarmModelPreferencesSettings({
               onlyEffort ? (
               <>
                 <span
-                  className="flex h-7 items-center gap-1.5 rounded-md bg-content/5 px-2 text-[11px] text-content/55"
+                  className="flex h-7 items-center gap-1.5 rounded-md bg-content/5 px-2 text-[11px] text-content-secondary"
                   title={HARNESS_TITLE[onlyChoice.harness]}
                 >
                   <HarnessIcon
@@ -4159,7 +4159,7 @@ export function SwarmModelPreferencesSettings({
               <button
                 type="button"
                 onClick={() => onSave(null)}
-                className="h-7 rounded-md px-2 text-[11px] text-content/50 hover:bg-content/8 hover:text-content"
+                className="h-7 rounded-md px-2 text-[11px] text-content-secondary hover:bg-content/8 hover:text-content"
               >
                 {t("settings.swarmModels.clear")}
               </button>
@@ -4177,7 +4177,7 @@ export function SwarmModelPreferencesSettings({
       description={t("settings.swarmModels.description")}
     >
       {noModels || singleModel ? (
-        <div className="border-b border-content/5 bg-content/[0.015] px-4 py-2.5 text-[12px] leading-relaxed text-content/50">
+        <div className="border-b border-content/5 bg-content/[0.015] px-4 py-2.5 text-[12px] leading-relaxed text-content-secondary">
           {noModels ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-amber-500/90">
               <span>{t("settings.swarmModels.noModels")}</span>
@@ -4190,7 +4190,7 @@ export function SwarmModelPreferencesSettings({
               </button>
             </p>
           ) : (
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-content/55">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-content-secondary">
               <span>{t("settings.swarmModels.singleModel")}</span>
               <button
                 type="button"
@@ -4203,7 +4203,7 @@ export function SwarmModelPreferencesSettings({
           )}
         </div>
       ) : null}
-      <div className="border-b border-content/5 bg-content/[0.02] px-4 py-2 text-[11px] font-medium text-content/50">
+      <div className="border-b border-content/5 bg-content/[0.02] px-4 py-2 text-[11px] font-medium text-content-secondary">
         {t("settings.swarmModels.rolesHeading")}
       </div>
       {SWARM_WORK_KINDS.map((kind) =>
@@ -4217,10 +4217,10 @@ export function SwarmModelPreferencesSettings({
         }),
       )}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-y border-content/5 bg-content/[0.02] px-4 py-2">
-        <span className="text-[11px] font-medium text-content/50">
+        <span className="text-[11px] font-medium text-content-secondary">
           {t("settings.swarmModels.specialtiesHeading")}
         </span>
-        <span className="text-[11px] text-content/40">
+        <span className="text-[11px] text-content-muted">
           {t("settings.swarmModels.specialtiesHint")}
         </span>
       </div>
@@ -4400,7 +4400,7 @@ function ProviderAccountsSettings() {
                   <div className="text-[13px] font-medium text-content">
                     {HARNESS_TITLE[provider]}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-content/40">
+                  <div className="mt-0.5 text-[11px] text-content-muted">
                     {t(
                       accounts.length === 1
                         ? "settings.providers.accounts.count.one"
@@ -4455,7 +4455,7 @@ function ProviderAccountsSettings() {
                           {account.label}
                         </span>
                         {orgTag ? (
-                          <span className="max-w-[8rem] shrink-0 truncate rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content/50">
+                          <span className="max-w-[8rem] shrink-0 truncate rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content-secondary">
                             {orgTag}
                           </span>
                         ) : null}
@@ -4494,7 +4494,7 @@ function ProviderAccountsSettings() {
                         )}
                         title={t("settings.providers.accounts.renameTitle")}
                         onClick={() => startRename(account)}
-                        className="grid size-7 place-items-center rounded-md text-content/40 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96] disabled:opacity-35"
+                        className="grid size-7 place-items-center rounded-md text-content-muted transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96] disabled:opacity-35"
                       >
                         <Pencil className="size-3.5" strokeWidth={1.75} />
                       </button>
@@ -4510,7 +4510,7 @@ function ProviderAccountsSettings() {
                           )}
                           title={t("settings.providers.accounts.removeTitle")}
                           onClick={() => void removeAccount(account)}
-                          className="grid size-7 place-items-center rounded-md text-content/35 transition-transform duration-150 hover:bg-red-400/10 hover:text-red-400 active:scale-[0.96] disabled:opacity-35"
+                          className="grid size-7 place-items-center rounded-md text-content-muted transition-transform duration-150 hover:bg-red-400/10 hover:text-red-400 active:scale-[0.96] disabled:opacity-35"
                         >
                           {removing ? (
                             <Loader className="size-3.5 animate-spin" />
@@ -4601,7 +4601,7 @@ function ProviderAccountEditor({
           type="button"
           disabled={working}
           onClick={onCancel}
-          className="flex h-6 shrink-0 items-center rounded-[4.5px] bg-content/[0.05] px-2.5 text-[11px] text-content/45 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.97] disabled:opacity-40"
+          className="flex h-6 shrink-0 items-center rounded-[4.5px] bg-content/[0.05] px-2.5 text-[11px] text-content-muted transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.97] disabled:opacity-40"
         >
           {t("settings.providers.common.cancelButton")}
         </button>
@@ -4689,7 +4689,7 @@ function ProviderRow({
           {HARNESS_TITLE[harness]}
           <ProviderBinaryControl provider={harness} />
           {isDefault ? (
-            <span className="rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-content/60">
+            <span className="rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-content-secondary">
               {t("settings.providers.row.defaultBadge")}
             </span>
           ) : null}
@@ -4737,7 +4737,7 @@ function ProviderRow({
       </SecondaryButton>
       {available ? (
         <div className="flex items-center gap-2">
-          <span className="text-[12px] text-content/50">
+          <span className="text-[12px] text-content-secondary">
             {pickerLocked
               ? t("settings.providers.row.hiddenGlobally")
               : t("settings.providers.row.showInPicker")}
@@ -4815,7 +4815,7 @@ function ArchivePage({
         description={t("settings.archive.projectsDescription")}
       >
         {archivedProjects.length === 0 ? (
-          <p className="px-4 py-3.5 text-[12px] text-content/45">
+          <p className="px-4 py-3.5 text-[12px] text-content-muted">
             {t("settings.archive.noProjects")}
           </p>
         ) : (
@@ -4828,7 +4828,7 @@ function ArchivePage({
                 <div className="truncate text-[13px]">
                   {archivedProjectLabel(project.path)}
                 </div>
-                <div className="truncate text-[11px] text-content/40">
+                <div className="truncate text-[11px] text-content-muted">
                   {prettyCwd(project.path)}
                 </div>
               </div>
@@ -4866,11 +4866,11 @@ function ArchivePage({
           />
         </Row>
         {!looksLikeProject(cwd) ? (
-          <p className="px-4 py-3.5 text-[12px] text-content/45">
+          <p className="px-4 py-3.5 text-[12px] text-content-muted">
             {t("settings.archive.openProjectHint")}
           </p>
         ) : archived.length === 0 ? (
-          <p className="px-4 py-3.5 text-[12px] text-content/45">
+          <p className="px-4 py-3.5 text-[12px] text-content-muted">
             {t("settings.archive.noConversations")}
           </p>
         ) : (
@@ -4890,7 +4890,7 @@ function ArchivePage({
               >
                 {sessionDisplayTitle(session.title, session.harness)}
               </button>
-              <span className="shrink-0 text-[11px] text-content/35 tabular-nums">
+              <span className="shrink-0 text-[11px] text-content-muted tabular-nums">
                 {formatDate(session.updatedAt)}
               </span>
               <SecondaryButton
@@ -5001,7 +5001,7 @@ function MonosPage() {
         {monos.length ? (
           monos.map((mono) => <MonoRow key={mono.id} mono={mono} />)
         ) : (
-          <p className="px-4 py-3.5 text-[12px] text-content/45">
+          <p className="px-4 py-3.5 text-[12px] text-content-muted">
             {t("settings.monos.noMonos")}
           </p>
         )}
@@ -5034,7 +5034,7 @@ function MonoRow({ mono }: { mono: Mono }) {
           : t("settings.monos.noProjects")
       }
     >
-      <span className="text-[12px] leading-5 text-content/50">
+      <span className="text-[12px] leading-5 text-content-secondary">
         {t("settings.monos.sessionVisibilityHint")}
       </span>
       <Toggle
@@ -5066,7 +5066,7 @@ function MonoRow({ mono }: { mono: Mono }) {
               name: look.name,
             })}
             onClick={open}
-            className="grid size-7 place-items-center rounded-md text-content/40 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96]"
+            className="grid size-7 place-items-center rounded-md text-content-muted transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96]"
           >
             <RotateCcw className="size-3.5" strokeWidth={1.75} />
           </button>
@@ -5089,7 +5089,7 @@ function PageHeader({
         {title}
       </h1>
       {description ? (
-        <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-content/45">
+        <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-content-muted">
           {description}
         </p>
       ) : null}
@@ -5128,7 +5128,7 @@ function Group({
         <div className="min-w-0 flex-1">
           <h2 className="text-[13px] font-semibold text-content">{title}</h2>
           {description ? (
-            <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+            <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
               {description}
             </p>
           ) : null}
@@ -5172,7 +5172,7 @@ function Row({
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-medium text-content">{label}</div>
         {description ? (
-          <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+          <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
             {description}
           </p>
         ) : null}
@@ -5221,7 +5221,7 @@ function Segmented<T extends string>({
           className={`min-w-0 rounded-[5px] px-2.5 py-1 ${
             value === option.value
               ? "bg-selection text-content"
-              : "text-content/50 hover:text-content"
+              : "text-content-secondary hover:text-content"
           }`}
         >
           {option.label}
@@ -5370,7 +5370,7 @@ function AccentColorPicker({
 function NotificationsBlocked() {
   const t = useT();
   return (
-    <span className="flex items-center gap-2 text-[12px] text-content/45">
+    <span className="flex items-center gap-2 text-[12px] text-content-muted">
       {t("settings.widgets.notificationsBlocked.permissionNeeded")}
       {IS_MAC || IS_WIN ? (
         <button
@@ -5534,7 +5534,7 @@ function Select({
           </span>
         </span>
         <ChevronDown
-          className={`size-3.5 shrink-0 text-content/50 transition-transform ${open ? "rotate-180" : ""}`}
+          className={`size-3.5 shrink-0 text-content-secondary transition-transform ${open ? "rotate-180" : ""}`}
           strokeWidth={1.75}
         />
       </button>

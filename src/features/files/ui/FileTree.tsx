@@ -1097,14 +1097,14 @@ export const FileTree = memo(function FileTree({
               dragOverPath === cwd ? "bg-selection" : ""
             }`}
           >
-            <span className="grid size-4 shrink-0 place-items-center text-content/50">
+            <span className="grid size-4 shrink-0 place-items-center text-content-secondary">
               {rootOpen ? (
                 <ChevronDown className="size-3.5" strokeWidth={1.75} />
               ) : (
                 <ChevronRight className="size-3.5" strokeWidth={1.75} />
               )}
             </span>
-            <span className="min-w-0 truncate text-[11px] font-semibold tracking-[0.08em] text-content/50 uppercase">
+            <span className="min-w-0 truncate text-[11px] font-semibold tracking-[0.08em] text-content-secondary uppercase">
               {name}
             </span>
           </button>
@@ -1173,7 +1173,7 @@ function HeaderIcon({
       className={`flex h-6 min-w-0 flex-1 items-center justify-center self-center rounded-md ${
         active
           ? "bg-selection text-content"
-          : "text-content/50 hover:bg-content/5 hover:text-content"
+          : "text-content-secondary hover:bg-content/5 hover:text-content"
       }`}
     >
       {children}
@@ -1218,13 +1218,13 @@ function TreeChildren({
   return (
     <>
       {error ? (
-        <p className="truncate pr-2 text-[12px] text-content/50" style={pad}>
+        <p className="truncate pr-2 text-[12px] text-content-secondary" style={pad}>
           {error}
         </p>
       ) : null}
       {show && ctx.creating?.isDir ? row : null}
       {loading && !error ? (
-        <p className="pr-2 text-[12px] text-content/50" style={pad}>
+        <p className="pr-2 text-[12px] text-content-secondary" style={pad}>
           …
         </p>
       ) : null}
@@ -1344,7 +1344,7 @@ function TreeNode({ entry, depth }: { entry: FsEntry; depth: number }) {
             dragOverPath === entry.path ? "bg-selection" : ""
           }`}
         >
-          <span className="grid size-4 shrink-0 place-items-center text-content/50">
+          <span className="grid size-4 shrink-0 place-items-center text-content-secondary">
             {entry.isDir ? (
               open ? (
                 <ChevronDown className="size-3.5" strokeWidth={1.75} />
@@ -1358,7 +1358,7 @@ function TreeNode({ entry, depth }: { entry: FsEntry; depth: number }) {
           </span>
           <span
             className={`min-w-0 truncate leading-label ${
-              entry.ignored ? "italic text-content/50" : (gitColor ?? "")
+              entry.ignored ? "italic text-content-secondary" : (gitColor ?? "")
             }`}
           >
             {entry.name}
@@ -1451,7 +1451,7 @@ export function NameRow({
         style={{ paddingLeft: 8 + depth * 12 }}
         className="flex h-7.5 w-full items-center gap-1 bg-content/10 pr-2"
       >
-        <span className="grid size-4 shrink-0 place-items-center text-content/50">
+        <span className="grid size-4 shrink-0 place-items-center text-content-secondary">
           {isDir ? (
             <ChevronRight className="size-3.5" strokeWidth={1.75} />
           ) : null}

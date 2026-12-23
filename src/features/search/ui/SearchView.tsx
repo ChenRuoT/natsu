@@ -376,7 +376,7 @@ export function SearchView({
   const empty = !trimmed;
   const noResults = !empty && hits.length === 0 && !loading;
   const limitNotice = truncated ? (
-    <p className="px-2.5 py-1 text-[11px] text-content/45">
+    <p className="px-2.5 py-1 text-[11px] text-content-muted">
       {t("search.searchView.limitNotice")}
     </p>
   ) : null;
@@ -397,7 +397,7 @@ export function SearchView({
         {tabbed || besideRail ? null : (
           <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
         )}
-        <label className="flex min-w-0 flex-1 items-center gap-2 px-3 text-content/50">
+        <label className="flex min-w-0 flex-1 items-center gap-2 px-3 text-content-secondary">
           <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
           <input
             ref={inputRef}
@@ -411,11 +411,11 @@ export function SearchView({
             autoCorrect="off"
             autoCapitalize="off"
             data-tauri-drag-region="false"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none select-text placeholder:text-content/40"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none select-text placeholder:text-content-muted"
           />
           {loading ? (
             <LoaderCircle
-              className="size-3.5 shrink-0 animate-spin text-content/35"
+              className="size-3.5 shrink-0 animate-spin text-content-muted"
               strokeWidth={1.75}
             />
           ) : null}
@@ -435,7 +435,7 @@ export function SearchView({
               className={`rounded-md px-2 py-1 text-[12px] ${
                 selected
                   ? "bg-selection text-content"
-                  : "text-content/50 hover:bg-content/5 hover:text-content"
+                  : "text-content-secondary hover:bg-content/5 hover:text-content"
               }`}
             >
               {t(item.labelKey)}
@@ -458,7 +458,7 @@ export function SearchView({
           <p className="px-2 py-1.5 text-[12px] text-red-400">{error}</p>
         ) : noResults ? (
           <>
-            <p className="px-2 py-1.5 text-[12px] text-content/50">
+            <p className="px-2 py-1.5 text-[12px] text-content-secondary">
               {t("search.searchView.noResults")}
             </p>
             {limitNotice}
@@ -505,11 +505,11 @@ function EmptyState() {
           )}
         </div>
         <div className="absolute grid size-14 place-items-center rounded-2xl bg-content/6 backdrop-blur-sm">
-          <Search className="size-6 text-content/50" strokeWidth={1.75} />
+          <Search className="size-6 text-content-secondary" strokeWidth={1.75} />
         </div>
       </div>
 
-      <p className="max-w-xs text-center text-[13px] text-content/45">
+      <p className="max-w-xs text-center text-[13px] text-content-muted">
         {t("search.searchView.emptyHint")}
       </p>
     </div>
@@ -591,7 +591,7 @@ function ResultList({
             </span>
             <span className="min-w-0 flex-1 truncate">{row.title}</span>
             {row.meta ? (
-              <span className="min-w-0 max-w-[45%] truncate font-mono text-[11px] text-content/40">
+              <span className="min-w-0 max-w-[45%] truncate font-mono text-[11px] text-content-muted">
                 {row.meta}
               </span>
             ) : null}
@@ -617,7 +617,7 @@ function rowCopy(
     return {
       icon: (
         <MessageSquare
-          className="size-3.5 text-content/55"
+          className="size-3.5 text-content-secondary"
           strokeWidth={1.75}
         />
       ),

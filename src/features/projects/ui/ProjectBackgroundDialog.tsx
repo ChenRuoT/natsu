@@ -209,7 +209,7 @@ export function ProjectBackgroundDialog({
                 />
               )
             ) : (
-              <div className="grid h-40 place-items-center text-[12px] text-content/40">
+              <div className="grid h-40 place-items-center text-[12px] text-content-muted">
                 {t("projects.backgroundDialog.empty")}
               </div>
             )}
@@ -227,7 +227,7 @@ export function ProjectBackgroundDialog({
               ? t("projects.backgroundDialog.changeImage")
               : t("projects.backgroundDialog.chooseImage")}
           </button>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-content/45">
+          <p className="mt-1.5 text-[11px] leading-relaxed text-content-muted">
             {locked
               ? t("projects.backgroundDialog.lockedHint", { name })
               : path
@@ -246,7 +246,7 @@ export function ProjectBackgroundDialog({
                 <span className="text-[13px] font-medium text-content">
                   {t("projects.backgroundDialog.effectTitle")}
                 </span>
-                <p className="text-[11px] text-content/45 line-clamp-1">
+                <p className="text-[11px] text-content-muted line-clamp-1">
                   {t(NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTION_KEYS[effect])}
                 </p>
               </div>
@@ -297,7 +297,7 @@ export function ProjectBackgroundDialog({
                     className={`rounded-[5px] px-1.5 py-1 ${
                       scope === option.value
                         ? "bg-selection text-content"
-                        : "text-content/50 hover:text-content"
+                        : "text-content-secondary hover:text-content"
                     }`}
                   >
                     {option.label}

@@ -116,7 +116,7 @@ function StatusRow({
     <div className="mono-work-ticker-row flex min-w-0 items-center gap-1.5">
       {showIcon ? (
         <Icon
-          className="size-3.5 shrink-0 text-content/45 transition-colors duration-200 group-hover/mono-work:text-content/80"
+          className="size-3.5 shrink-0 text-content-muted transition-colors duration-200 group-hover/mono-work:text-content/80"
           strokeWidth={1.75}
         />
       ) : null}
@@ -125,7 +125,7 @@ function StatusRow({
           {status.label}
         </Shimmer>
       ) : (
-        <span className="min-w-0 truncate font-sans text-sm text-content/50 transition-colors duration-200 group-hover/mono-work:text-content/80">
+        <span className="min-w-0 truncate font-sans text-sm text-content-secondary transition-colors duration-200 group-hover/mono-work:text-content/80">
           {status.label}
         </span>
       )}

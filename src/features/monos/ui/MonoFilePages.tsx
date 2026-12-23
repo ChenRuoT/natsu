@@ -241,7 +241,7 @@ function FactIcon({ dim = false }: { dim?: boolean }) {
     <span
       aria-hidden
       className={`grid size-7 shrink-0 place-items-center rounded-md bg-content/6 ${
-        dim ? "text-content/30" : "text-content/60"
+        dim ? "text-content/30" : "text-content-secondary"
       }`}
     >
       <StickyNote className="size-3.5" strokeWidth={1.75} />
@@ -272,13 +272,13 @@ function FactRow({
       <span className="flex min-w-0 flex-1 flex-col">
         <span
           className={`truncate text-[12px] leading-5 ${
-            struck ? "text-content/35 line-through" : "text-content/85"
+            struck ? "text-content-muted line-through" : "text-content/85"
           }`}
         >
           {text}
         </span>
         {date ? (
-          <span className="text-[11px] leading-4 text-content/40">
+          <span className="text-[11px] leading-4 text-content-muted">
             {shortDate(date)}
           </span>
         ) : null}
@@ -395,7 +395,7 @@ function FactEditor({
         onBlur={() => {
           void commit(true);
         }}
-        className="block min-h-7 min-w-0 flex-1 resize-none bg-transparent py-[5px] text-[12px] leading-[18px] text-content/90 outline-none placeholder:text-content/35"
+        className="block min-h-7 min-w-0 flex-1 resize-none bg-transparent py-[5px] text-[12px] leading-[18px] text-content/90 outline-none placeholder:text-content-muted"
       />
     </div>
   );
