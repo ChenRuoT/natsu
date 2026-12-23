@@ -660,7 +660,7 @@ export function TerminalGridBackground() {
                     aria-pressed={on}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => showGame(i)}
-                    className="pointer-events-auto flex h-4 w-4 cursor-pointer items-center justify-center"
+                    className="pointer-events-auto flex size-6 min-h-6 min-w-6 cursor-pointer items-center justify-center"
                   >
                     <span
                       className={`block h-1.5 w-1.5 ${

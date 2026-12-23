@@ -38,13 +38,13 @@ export function ColorSwatchRow({
   size?: "sm" | "lg";
 }) {
   const t = useT();
-  const hit = size === "lg" ? "size-9" : "size-5";
+  const hit = size === "lg" ? "size-9" : "size-6 min-h-6 min-w-6 shrink-0";
   const dot = size === "lg" ? "size-7" : "size-3.5";
   const pipetteActive =
     customHighlighted ?? (customColor != null || customPickerOpen);
   return (
     <div
-      className={className ?? "flex items-center justify-between gap-1 px-0.5"}
+      className={className ?? "flex items-center justify-between"}
     >
       {colors.map((color, index) => {
         const label =

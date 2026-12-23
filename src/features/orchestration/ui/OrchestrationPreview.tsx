@@ -25,6 +25,7 @@ import {
 import { LAYER } from "../../../shared/lib/layers";
 import { OrchestrationActions } from "./OrchestrationActions";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
+import { CompactRadioGroup } from "../../../shared/ui/CompactRadioGroup";
 import { Popover } from "../../../shared/ui/Popover";
 import {
   Check,
@@ -785,36 +786,20 @@ export function OrchestrationPreview({
             {editable ? (
               <>
                 <span>{t("orchestration.preview.parallelWorkers")}</span>
-                <div
-                  role="radiogroup"
-                  aria-label={t("orchestration.preview.parallelWorkers")}
-                  className="flex items-center gap-0.5 rounded-md bg-content/5 p-0.5"
-                >
-                  {[1, 2, 3, 4].map((number) => (
-                    <button
-                      key={number}
-                      type="button"
-                      role="radio"
-                      aria-checked={proposal.settings.maxWorkers === number}
-                      onClick={() =>
-                        actions?.update(proposal.leadId, block.id, {
-                          ...proposal,
-                          settings: {
-                            ...proposal.settings,
-                            maxWorkers: number,
-                          },
-                        })
-                      }
-                      className={`grid size-5 place-items-center rounded-[5px] text-[11px] leading-none tabular-nums ${
-                        proposal.settings.maxWorkers === number
-                          ? "bg-selection-hover font-medium text-content"
-                          : "text-content/45 hover:bg-content/8 hover:text-content"
-                      }`}
-                    >
-                      {number}
-                    </button>
-                  ))}
-                </div>
+                <CompactRadioGroup
+                  label={t("orchestration.preview.parallelWorkers")}
+                  values={[1, 2, 3, 4]}
+                  value={proposal.settings.maxWorkers}
+                  onChange={(maxWorkers) =>
+                    actions?.update(proposal.leadId, block.id, {
+                      ...proposal,
+                      settings: {
+                        ...proposal.settings,
+                        maxWorkers,
+                      },
+                    })
+                  }
+                />
               </>
             ) : (
               <span>

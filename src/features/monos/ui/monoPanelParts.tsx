@@ -302,7 +302,7 @@ export function ColorPicker({
     <div ref={anchor} role="group" aria-label={t("mono.panel.color")}>
       <ColorSwatchRow
         className={`grid place-items-center px-1 ${
-          columns === 5 ? "grid-cols-5 gap-y-2" : "grid-cols-10 gap-0.5"
+          columns === 5 ? "grid-cols-5 gap-y-2" : "grid-cols-10"
         }`}
         size={columns === 5 ? "lg" : "sm"}
         colors={MONO_COLORS}

@@ -5322,7 +5322,7 @@ function AccentColorPicker({
   const presetIndex = value == null ? 0 : colorIndex >= 0 ? colorIndex + 1 : -1;
 
   return (
-    <div ref={root} className="w-48">
+    <div ref={root} className="w-56">
       <ColorSwatchRow
         colors={["var(--color-content)", ...ACCENT_COLOR_PRESETS]}
         labels={[

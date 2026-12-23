@@ -272,8 +272,8 @@
 
 .first-launch-swatches button {
   display: grid;
-  width: 21px;
-  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
   place-items: center;
   border-radius: 50%;
 }

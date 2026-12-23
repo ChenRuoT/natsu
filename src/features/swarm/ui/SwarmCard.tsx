@@ -7,6 +7,7 @@ import {
   AssignmentModel,
   InstructionsField,
 } from "../../orchestration/ui/OrchestrationPreview";
+import { CompactRadioGroup } from "../../../shared/ui/CompactRadioGroup";
 import {
   Check,
   ChevronDown,
@@ -42,39 +43,6 @@ const primary =
 const field =
   "w-full rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content outline-none placeholder:text-content/35 focus:border-content/30";
 const fieldLabel = "mb-1 block text-[11px] leading-tight text-content/45";
-
-function Radios({
-  label,
-  values,
-  value,
-  onChange,
-}: {
-  label: string;
-  values: readonly number[];
-  value: number;
-  onChange(value: number): void;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="flex items-center gap-0.5 rounded-md bg-content/5 p-0.5">
-      {values.map((number) => (
-        <button
-          key={number}
-          type="button"
-          role="radio"
-          aria-checked={value === number}
-          onClick={() => onChange(number)}
-          className={`grid h-5 min-w-5 place-items-center rounded-[5px] px-1 text-[11px] leading-none tabular-nums ${
-            value === number
-              ? "bg-selection-hover font-medium text-content"
-              : "text-content/45 hover:bg-content/8 hover:text-content"
-          }`}
-        >
-          {number}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** One planned member: name, model, and on expansion the brief the lead wrote for it. */
 function PlanMember({
@@ -508,7 +476,7 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
                   <span title="Members in a turn at the same time; the rest wait for a free slot">
                     Running at once
                   </span>
-                  <Radios
+                  <CompactRadioGroup
                     label="Running at once"
                     values={ACTIVE_CHOICES}
                     value={proposal.limits.active}
@@ -519,7 +487,7 @@ export function SwarmCard({ block, busy }: { block: Block; busy?: boolean }) {
                   <span title="Member and lead turns together. Once it is spent, members start no new turns and the lead is told; you can add more from the board.">
                     Turn budget
                   </span>
-                  <Radios
+                  <CompactRadioGroup
                     label="Turn budget"
                     values={TURN_CHOICES}
                     value={proposal.limits.turns}

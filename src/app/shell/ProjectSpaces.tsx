@@ -137,7 +137,7 @@ export function ProjectSpacesBar({
               onClick={() => {
                 if (!current) onSelectProject(path);
               }}
-              className="group grid size-5 shrink-0 place-items-center rounded-full"
+              className="group grid size-6 min-h-6 min-w-6 shrink-0 place-items-center rounded-full"
             >
               <span
                 className={`block rounded-full transition-[width,height,background-color] duration-200 ease-out motion-reduce:transition-none ${
