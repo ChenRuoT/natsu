@@ -16,7 +16,9 @@ const pty = vi.hoisted(() => ({
   resizePty: vi.fn(async () => {}),
   writePty: vi.fn(async () => {}),
   subscribePty: vi.fn(() => () => {}),
-  getPtyStatus: vi.fn(async () => ({ foreground: null })),
+  getPtyStatus: vi.fn(
+    async (): Promise<{ foreground: string | null }> => ({ foreground: null }),
+  ),
 }));
 vi.mock("../../../platform/tauri/pty", () => pty);
 const xterm = vi.hoisted(() => ({
@@ -60,6 +62,7 @@ vi.mock("@xterm/xterm", () => ({
 import { TerminalView } from "./TerminalView";
 
 afterEach(() => {
+  vi.useRealTimers();
   xterm.options.length = 0;
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -345,5 +348,230 @@ it("uses the terminal-specific font stack", async () => {
     });
     host.remove();
     document.documentElement.style.removeProperty("--font-terminal");
+  }
+});
+
+it("does not poll getPtyStatus while hidden across timer ticks", async () => {
+  vi.useFakeTimers();
+  const { host, root } = setup();
+  const onMetaChange = vi.fn();
+  try {
+    await act(async () => {
+      root.render(
+        createElement(TerminalView, {
+          id: "hidden-term",
+          cwd: "/tmp",
+          active: false,
+          visible: false,
+          onMetaChange,
+        }),
+      );
+    });
+    expect(pty.spawnPty).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(pty.getPtyStatus).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    host.remove();
+  }
+});
+
+it("polls getPtyStatus immediately when becoming visible and stops when hidden again", async () => {
+  vi.useFakeTimers();
+  const { host, root } = setup();
+  const onMetaChange = vi.fn();
+  pty.getPtyStatus.mockResolvedValue({ foreground: "cargo test" });
+  const renderView = (visible: boolean) =>
+    createElement(TerminalView, {
+      id: "toggle-term",
+      cwd: "/tmp",
+      active: visible,
+      visible,
+      onMetaChange,
+    });
+  try {
+    await act(async () => {
+      root.render(renderView(false));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(pty.getPtyStatus).not.toHaveBeenCalled();
+
+    // Flipping visible false -> true triggers an immediate refresh.
+    await act(async () => {
+      root.render(renderView(true));
+    });
+    expect(pty.getPtyStatus).toHaveBeenCalledTimes(1);
+    expect(pty.getPtyStatus).toHaveBeenLastCalledWith("toggle-term");
+    expect(onMetaChange).toHaveBeenLastCalledWith({
+      title: "cargo test",
+      foreground: "cargo test",
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(pty.getPtyStatus).toHaveBeenCalledTimes(3);
+
+    // Flipping visible true -> false clears the interval and stops polling.
+    await act(async () => {
+      root.render(renderView(false));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(pty.getPtyStatus).toHaveBeenCalledTimes(3);
+
+    // Returning to visible catches up even if the foreground process exited while hidden.
+    pty.getPtyStatus.mockResolvedValue({ foreground: null });
+    await act(async () => {
+      root.render(renderView(true));
+    });
+    expect(pty.getPtyStatus).toHaveBeenCalledTimes(4);
+    expect(onMetaChange).toHaveBeenLastCalledWith({
+      title: "tmp",
+      foreground: null,
+    });
+    // Visibility toggles never tear down or respawn the underlying PTY.
+    expect(pty.spawnPty).toHaveBeenCalledTimes(1);
+    expect(pty.killPty).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    host.remove();
+  }
+});
+
+it("polls only visible terminals when multiple mounted docks and tabs are hidden", async () => {
+  vi.useFakeTimers();
+  const { host, root } = setup();
+  const onMetaChange = vi.fn();
+  try {
+    await act(async () => {
+      root.render(
+        createElement(
+          "div",
+          null,
+          createElement(TerminalView, {
+            id: "visible-dock",
+            cwd: "/tmp",
+            active: true,
+            visible: true,
+            onMetaChange,
+          }),
+          createElement(TerminalView, {
+            id: "hidden-dock-1",
+            cwd: "/tmp",
+            active: false,
+            visible: false,
+            onMetaChange,
+          }),
+          createElement(TerminalView, {
+            id: "hidden-dock-2",
+            cwd: "/tmp",
+            active: false,
+            visible: false,
+            onMetaChange,
+          }),
+          createElement(TerminalView, {
+            id: "hidden-tab-1",
+            cwd: "/tmp",
+            active: false,
+            visible: false,
+            onMetaChange,
+          }),
+        ),
+      );
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(pty.getPtyStatus).toHaveBeenCalledTimes(3);
+    expect(pty.getPtyStatus.mock.calls).toEqual([
+      ["visible-dock"],
+      ["visible-dock"],
+      ["visible-dock"],
+    ]);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    host.remove();
+  }
+});
+
+it("preserves document.hidden and inFlight guards while visible", async () => {
+  vi.useFakeTimers();
+  const { host, root } = setup();
+  const onMetaChange = vi.fn();
+  const hiddenDescriptor = Object.getOwnPropertyDescriptor(document, "hidden");
+  const setDocumentHidden = (hidden: boolean) => {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => hidden,
+    });
+  };
+  let resolveStatus!: (value: { foreground: string | null }) => void;
+  pty.getPtyStatus.mockImplementationOnce(
+    () =>
+      new Promise<{ foreground: string | null }>((resolve) => {
+        resolveStatus = resolve;
+      }),
+  );
+  try {
+    setDocumentHidden(true);
+    await act(async () => {
+      root.render(
+        createElement(TerminalView, {
+          id: "guarded-term",
+          cwd: "/tmp",
+          active: true,
+          visible: true,
+          onMetaChange,
+        }),
+      );
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(pty.getPtyStatus).not.toHaveBeenCalled();
+
+    setDocumentHidden(false);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(pty.getPtyStatus).toHaveBeenCalledTimes(1);
+
+    // Subsequent ticks do not overlap while the first request is in flight.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(pty.getPtyStatus).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveStatus({ foreground: "vim" });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(pty.getPtyStatus).toHaveBeenCalledTimes(2);
+  } finally {
+    if (hiddenDescriptor) {
+      Object.defineProperty(document, "hidden", hiddenDescriptor);
+    } else {
+      delete (document as unknown as Record<string, unknown>).hidden;
+    }
+    await act(async () => {
+      root.unmount();
+    });
+    host.remove();
   }
 });

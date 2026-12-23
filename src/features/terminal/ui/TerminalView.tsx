@@ -37,6 +37,8 @@ type Props = {
   /** Windows shell to start; unset keeps the system default. */
   shell?: TerminalShell;
   active: boolean;
+  /** False when the containing dock or tab is mounted but hidden. */
+  visible?: boolean;
   onMetaChange?: (patch: TerminalMetaPatch) => void;
 };
 
@@ -159,7 +161,14 @@ function openTerminalLink(uri: string) {
   void openUrl(uri).catch(() => undefined);
 }
 
-export function TerminalView({ id, cwd, shell, active, onMetaChange }: Props) {
+export function TerminalView({
+  id,
+  cwd,
+  shell,
+  active,
+  visible = true,
+  onMetaChange,
+}: Props) {
   const outerRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -408,6 +417,7 @@ export function TerminalView({ id, cwd, shell, active, onMetaChange }: Props) {
       term.dispose();
       termRef.current = null;
       spawned.current = false;
+      runningProcessRef.current = null;
     };
   }, [id]);
 
@@ -417,9 +427,10 @@ export function TerminalView({ id, cwd, shell, active, onMetaChange }: Props) {
   const wantsMeta = !!onMetaChange;
 
   useEffect(() => {
-    if (!wantsMeta) return;
-    let lastForeground: string | null = null;
+    if (!wantsMeta || !visible) return;
+    let lastForeground: string | null = runningProcessRef.current;
     let inFlight = false;
+    let cancelled = false;
     const refresh = () => {
       if (!spawned.current) return;
       // Each status read forks `ps`; an off-screen window has no title to paint.
@@ -428,6 +439,7 @@ export function TerminalView({ id, cwd, shell, active, onMetaChange }: Props) {
       inFlight = true;
       void getPtyStatus(id)
         .then(({ foreground }) => {
+          if (cancelled) return;
           const fg = foreground?.trim() || null;
           runningProcessRef.current = fg;
           if (fg === lastForeground) return;
@@ -447,10 +459,11 @@ export function TerminalView({ id, cwd, shell, active, onMetaChange }: Props) {
     const interval = setInterval(refresh, 1000);
     document.addEventListener("visibilitychange", refresh);
     return () => {
+      cancelled = true;
       clearInterval(interval);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [id, cwd, wantsMeta]);
+  }, [id, cwd, wantsMeta, visible]);
 
   useEffect(() => {
     if (!active) return;

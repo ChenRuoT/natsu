@@ -42,6 +42,8 @@ const TerminalView = lazySurface(async () => {
 
 type Props = {
   dock: ProjectTerminalDock;
+  /** False when the dock is closed or belongs to an inactive project. */
+  visible?: boolean;
   focused: boolean;
   onFocus: () => void;
   onHide: () => void;
@@ -85,6 +87,7 @@ function hideIcon(side: DockSide) {
 
 export function ProjectTerminalDock({
   dock,
+  visible = true,
   focused,
   onFocus,
   onHide,
@@ -291,6 +294,7 @@ export function ProjectTerminalDock({
               cwd={file.cwd}
               shell={file.shell}
               active={focused && file.id === dock.pane.activeFileId}
+              visible={visible && file.id === dock.pane.activeFileId}
               onMetaChange={(patch) => onTerminalMetaChange?.(file.id, patch)}
             />
           </div>

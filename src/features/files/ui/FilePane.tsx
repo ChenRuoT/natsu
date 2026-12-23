@@ -198,6 +198,7 @@ function FilePaneComponent({
                   cwd={file.cwd}
                   shell={file.shell}
                   active={focused && file.id === pane.activeFileId}
+                  visible={visible && file.id === pane.activeFileId}
                   onMetaChange={(patch) =>
                     onTerminalMetaChange?.(file.id, patch)
                   }
