@@ -36,8 +36,8 @@ pub(crate) enum Answer {
 }
 
 /// Show the last saved reading until a newer one arrives. A window that has
-/// reset since, or may have, is left out.
-pub(super) fn restore(store: &natsu_core::store::Store, now: i64) {
+/// reset since, or may have, is left out. True when there was one to restore.
+pub(super) fn restore(store: &natsu_core::store::Store, now: i64) -> bool {
     let mut recorded_at = 0;
     let windows: Vec<_> = [300, 10_080]
         .into_iter()
@@ -57,9 +57,11 @@ pub(super) fn restore(store: &natsu_core::store::Store, now: i64) {
             })
         })
         .collect();
-    if !windows.is_empty() {
+    let found = !windows.is_empty();
+    if found {
         usage::restore_claude_token_windows(windows, recorded_at);
     }
+    found
 }
 
 fn error_text(message: &str) -> String {
@@ -70,7 +72,7 @@ fn error_text(message: &str) -> String {
 }
 
 impl Accounts {
-    fn claude_key(&self) -> Key {
+    pub(super) fn claude_key(&self) -> Key {
         Key::new(Kind::Claude, self.profile(accounts::DEFAULT), None)
     }
     fn token_snapshot(&self) -> Option<&Snapshot> {
@@ -404,12 +406,13 @@ mod tests {
         );
         store.record_quota_samples(&samples).unwrap();
         usage::clear_claude_token_windows();
-        restore(&store, now);
+        assert!(restore(&store, now));
         assert_eq!(
             usage::claude_token_windows(now),
             (vec![weekly], now - 60_000)
         );
         usage::clear_claude_token_windows();
+        assert!(!restore(&store, now + 2 * 86_400_000));
         drop(store);
         let _ = std::fs::remove_dir_all(&dir);
     }

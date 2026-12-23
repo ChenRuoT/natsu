@@ -36,9 +36,10 @@ pub(crate) fn install(store: Database, cx: &mut App) {
     if get(cx).is_some() {
         return;
     }
+    let mut restored = false;
     let (root, book) = locked(&store)
         .map(|s| {
-            claude_quota::restore(&s, usage::now_ms());
+            restored = claude_quota::restore(&s, usage::now_ms());
             (
                 s.data_dir().map(Path::to_path_buf),
                 s.provider_accounts().unwrap_or_default(),
@@ -52,6 +53,13 @@ pub(crate) fn install(store: Database, cx: &mut App) {
         ))
     });
     let center = cx.new(|cx| Accounts::new(root, book, store, cx));
+    if restored {
+        // A saved reading shows once the login is known to be a token; this
+        // only checks that, and sends nothing.
+        center.update(cx, |center, cx| {
+            center.refresh(center.claude_key(), false, cx);
+        });
+    }
     cx.set_global(Shared(center));
 }
 
