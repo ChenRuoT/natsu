@@ -5,6 +5,7 @@
 > **基线提交**：`main` @ `8c41327b`（2026-12-08，已包含 PR #33 `feat/dsh-gpui-mobile` 与 PR #34 `fix/harness-idle-prompt-timeout`）
 > **目标**：将 Rust + GPUI 原生桌面端（`crates/natsu-core` + `crates/natsu-gpui`）推进至 **Windows 11 + macOS 双主力生产可用（Linux 次优先）**，正式替代 React + Tauri v2 桌面端成为 Natsu 生产主力应用。
 > **当前进度（2026-12-11）**：M0–M4 已全部完成（含 PR #69 手工核对通过），ADR-1 至 ADR-4 已最终拍板，正式进入 **M5（用量统计页移植、ADR-2 直接接管、打包自更新、端到端回归与 Cutover）**。
+> **更新（2026-12-23）**：用户决定提前启动 Tauri 移除，不再等 M5 签收。GPUI 是唯一的桌面端，Tauri 待删除，不再接受任何改动，缺陷修复也不例外（[规则与两种例外](../../AGENTS.md#desktop-policy-gpui-only-tauri-pending-removal)）。M5 验收与试用条件尚未满足，下文清单仍然有效；代码尚未删除，移除工作另开 issue 规划。下文与此不一致的 Tauri 安排以本条为准。
 
 ---
 
@@ -18,7 +19,7 @@
 
 ### 1.2 四条核心执行原则
 
-1. **冻结 Tauri 侧大特性**：从本路线图启动起，Tauri 桌面端只接受关键 Bug 修复与安全补丁，不再叠加新的重型产品功能，避免迁移目标不断后移。
+1. **停止 Tauri 侧开发**：Tauri 桌面端待删除，不接受任何改动（2026-12-23 起；此前为只接受关键 Bug 修复与安全补丁）。
 2. **Windows 11 优先探底**：业务模块搬运（Job Object、托盘、通知、Swarm 等）工作量明确且有 `src-tauri/` 现成代码参考；唯一不可控变量是 `vendor/gpui-pre-windows` 在 Windows 11 真机上的 **DirectX 渲染、中文 IME、高 DPI 与显存稳定性**，必须在 M0 最先验证。
 3. **区分“Cutover 达标线”与“Post-Cutover 长尾项”**：Cutover 阶段以 **Windows 11 + macOS 日常主力可用、数据零丢失、核心功能无回退** 为准；不因追求 100% 边缘能力对齐（如全量 12 Provider 冷门特性、Linux 全发行版打磨、屏幕阅读器完整覆盖）无限期推迟切换。
 4. **守住工程与合规底线**：
@@ -359,7 +360,7 @@ flowchart LR
 | **ADR-1** | 非 macOS 端 HTML Artifact 渲染 | **保持现状：原生 `visuals` + 外部浏览器安全预览** | 不在 Windows 嵌入 WebView2 子窗口；交互式可视化统一走 GPUI 原生 `visuals`，历史 HTML 产物在非 macOS 通过结构化预览卡 + 沙箱临时文件在默认浏览器打开。 |
 | **ADR-2** | 正式切换后的 App ID 与安装包覆盖策略 | **直接接管 `com.chenruot.natsu`，升级时自动导入旧版 Tauri WebView2 偏好** | 正式版统一应用 ID（`com.chenruot.natsu`）、安装路径、Windows AUMID、日志与更新通道；首次启动从 Tauri WebView2 存储自动导入偏好并写入完成标记；保留隔离开发库（`Natsu Development`）与防 Tauri/GPUI 并发打开 `natsu.db` 保护。 |
 | **ADR-3** | `vendor/gpui-pre 0.3.9` 补丁策略 | **锁定 `gpui-pre 0.3.9`，仅打最小必需补丁** | Cutover 期不做框架大版本升级，严格保持最小改动并在 `docs/native/migration.md` 与 `NOTICE` 中记录；维持禁用 `zed-scap` / `screen-capture` 的构建守卫。框架升级留待 Post-Cutover。 |
-| **ADR-4** | Tauri 退场与代码清理节奏 | **Cutover 完成后即刻清理 Tauri 代码** | M5 实施与 Dogfooding 期间暂保留 `src/`、`src-tauri/` 与 `release.yml` 兜底；正式 Cutover 验收通过后立即清理 Tauri 桌面端代码与依赖（不再额外维护 1–2 个双端过渡版本），保留 `host/`、`mobile/`、`crates/mobile-link/` 及 MIT/`NOTICE` 归属。 |
+| **ADR-4** | Tauri 退场与代码清理节奏 | **Cutover 完成后即刻清理 Tauri 代码** | M5 实施与 Dogfooding 期间暂保留 `src/`、`src-tauri/` 与 `release.yml` 兜底；正式 Cutover 验收通过后立即清理 Tauri 桌面端代码与依赖（不再额外维护 1–2 个双端过渡版本），保留 `host/`、`mobile/`、`crates/mobile-link/` 及 MIT/`NOTICE` 归属。**2026-12-23 更新**：用户决定提前启动移除，不再等 Cutover 验收；M5 验收与试用条件尚未满足，代码尚未删除。 |
 
 ---
 
