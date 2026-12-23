@@ -823,6 +823,18 @@ impl Protocol {
                     let detail = known
                         .map(|call| format!("{}\n{}\n{}", call.name, call.input, call.output))
                         .unwrap_or_else(|| serde_json::to_string_pretty(tool).unwrap_or_default());
+                    // The prompt may only cite a call announced before it.
+                    let mut asked = self.announced.get(call_id).cloned().unwrap_or_default();
+                    asked.extend(super::approval_request::acp_input(tool));
+                    let full = super::approval_request::describe(&Value::Object(asked));
+                    // `respond` falls back to a standing permission without one.
+                    let allow_once = request["options"].as_array().is_some_and(|options| {
+                        options.iter().any(|o| {
+                            o["kind"] == "allow_once"
+                                || o["optionId"] == "allow_once"
+                                || o["optionId"] == "allow-once"
+                        })
+                    });
                     let id = v["id"].to_string();
                     let mut permission = request.clone();
                     if matches!(self.request.kind, Kind::Devin | Kind::Dsh)
@@ -881,6 +893,8 @@ impl Protocol {
                                 && request["options"].as_array().is_some_and(|options| {
                                     options.iter().any(|o| o["kind"] == "allow_always")
                                 }),
+                            request: full,
+                            allow_once,
                         }));
                     }
                 } else {
@@ -1187,6 +1201,10 @@ impl Protocol {
                 let is_new = !self.tools.contains_key(id);
                 if let Some(kind) = tool["kind"].as_str() {
                     self.acp.tool_kinds.insert(id.into(), kind.into());
+                }
+                let input = super::approval_request::acp_input(tool);
+                if !input.is_empty() {
+                    self.announced.entry(id.into()).or_default().extend(input);
                 }
                 let call = self.tools.entry(id.into()).or_insert_with(|| {
                     ToolCall::new(
@@ -1655,9 +1673,11 @@ pub(super) fn respond(
     let preference = match &decision {
         Decision::Allow => ["allow_once", "allow_always"],
         Decision::Session => ["allow_always", "allow_once"],
-        Decision::Deny | Decision::KeepOpen | Decision::Answer(_) | Decision::Steer(_) => {
-            ["reject_once", "reject_always"]
-        }
+        Decision::Deny
+        | Decision::KeepOpen
+        | Decision::Answer(_)
+        | Decision::Steer(_)
+        | Decision::Note(_) => ["reject_once", "reject_always"],
     };
     let options: Vec<_> = request["options"]
         .as_array()

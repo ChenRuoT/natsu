@@ -395,4 +395,11 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Operator and orchestration are not available on remote projects.", "远程项目中无法使用 Operator 和编排功能。"),
     ("Restore message", "恢复消息"),
     ("Reset time unknown", "重置时间未知"),
+    // Approvals decided from a paired phone (conversation/mobile.rs)
+    ("This request is no longer waiting for an answer", "此请求已不再等待答复"),
+    ("This request was already allowed from {device}", "此请求已由 {device} 允许"),
+    ("This request was already denied from {device}", "此请求已由 {device} 拒绝"),
+    ("This request was already allowed on the desktop", "此请求已在桌面端允许"),
+    ("This request was already denied on the desktop", "此请求已在桌面端拒绝"),
+    ("Your phone can’t show all of this request. Allow it on the desktop.", "手机无法完整显示此请求，请在桌面端允许。"),
 ];

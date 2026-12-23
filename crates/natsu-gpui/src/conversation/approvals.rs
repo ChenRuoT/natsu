@@ -173,6 +173,8 @@ mod tests {
             title: "Run a command?".into(),
             detail: "git status --short".into(),
             can_remember,
+            request: None,
+            allow_once: true,
         }
     }
 

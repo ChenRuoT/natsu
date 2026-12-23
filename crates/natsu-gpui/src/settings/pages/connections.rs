@@ -21,6 +21,8 @@ use std::{
     time::Duration,
 };
 
+use super::host_phones::{self, HostPhones};
+
 const TARGET: &str = "SSH target";
 const NAME: &str = "Machine name";
 const PORT: &str = "SSH port";
@@ -35,7 +37,7 @@ pub(in crate::settings) struct ConnectionsState {
     advanced: bool,
     initialized: bool,
     loaded: bool,
-    machines: Vec<Machine>,
+    pub(super) machines: Vec<Machine>,
     status: HashMap<String, String>,
     needs_update: HashSet<String>,
     busy: bool,
@@ -53,6 +55,7 @@ pub(in crate::settings) struct ConnectionsState {
     refresh: Option<Task<()>>,
     progress: AnchorSlot,
     reveal_prompt: bool,
+    pub(super) phones: HostPhones,
 }
 
 /// Dropping Settings while an SSH job is waiting must terminate its askpass wait.
@@ -77,6 +80,12 @@ struct Health {
     needs_update: bool,
 }
 
+pub(super) fn supports(host: &Value, capability: &str) -> bool {
+    host.get("capabilities")
+        .and_then(Value::as_array)
+        .is_some_and(|values| values.iter().any(|v| v.as_str() == Some(capability)))
+}
+
 fn describe_health(environment: &str, host: &Value) -> Result<Health, String> {
     if host.get("environmentId").and_then(Value::as_str) != Some(environment) {
         return Err("Host identity changed".into());
@@ -85,12 +94,7 @@ fn describe_health(environment: &str, host: &Value) -> Result<Health, String> {
         .get("providers")
         .and_then(Value::as_array)
         .ok_or_else(|| "Host returned an invalid provider list".to_owned())?;
-    let supports = |capability| {
-        host.get("capabilities")
-            .and_then(Value::as_array)
-            .is_some_and(|values| values.iter().any(|v| v.as_str() == Some(capability)))
-    };
-    let needs_update = !supports("workspace.run") || !supports("git.worktreeCreate");
+    let needs_update = !supports(host, "workspace.run") || !supports(host, "git.worktreeCreate");
     Ok(Health {
         label: tr(if needs_update {
             "Connected · host update needed for Explorer and Changes"
@@ -117,7 +121,7 @@ fn parse_port(value: &str) -> Result<Option<u16>, String> {
         .ok_or_else(|| tr("SSH port must be between 1 and 65535.").into())
 }
 
-fn paragraph(text: impl Into<SharedString>) -> Div {
+pub(super) fn paragraph(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(12.))
         .line_height(px(19.5))
@@ -252,6 +256,7 @@ impl SettingsView {
         self.connections.revoking = false;
         self.connections.answering = false;
         self.connections.removing = None;
+        self.connections.phones.leave();
         self.clear_connection_field(ANSWER, cx);
         self.clear_connection_field(TOKEN, cx);
     }
@@ -265,6 +270,9 @@ impl SettingsView {
         }
         if self.connections.removing.take().is_some() {
             cx.notify();
+            return true;
+        }
+        if self.dismiss_host_phones(cx) {
             return true;
         }
         if self.connections.adding {
@@ -325,6 +333,7 @@ impl SettingsView {
             return;
         };
         let generation = self.connections.generation;
+        let phones = self.connections.phones.revisions();
         let work = cx.background_executor().spawn(async move {
             let machines = remote.list()?;
             let providers: Vec<_> = natsu_core::provider::Kind::ALL
@@ -334,14 +343,15 @@ impl SettingsView {
             let statuses = machines
                 .iter()
                 .map(|machine| {
-                    let health = remote
-                        .request(
-                            &machine.id,
-                            "environment.describe",
-                            json!({"supportedProviders": providers}),
-                        )
-                        .and_then(|host| describe_health(&machine.environment_id, &host));
-                    (machine.id.clone(), health)
+                    let host = remote.request(
+                        &machine.id,
+                        "environment.describe",
+                        json!({"supportedProviders": providers}),
+                    );
+                    let phones = host_phones::read_report(&remote, &machine.id, &host);
+                    let health =
+                        host.and_then(|host| describe_health(&machine.environment_id, &host));
+                    (machine.id.clone(), health, phones)
                 })
                 .collect::<Vec<_>>();
             Ok::<_, String>((machines, statuses))
@@ -357,7 +367,8 @@ impl SettingsView {
                 match result {
                     Ok((machines, statuses)) => {
                         this.connections.machines = machines;
-                        for (id, health) in statuses {
+                        for (id, health, report) in statuses {
+                            this.connections.phones.checked(id.clone(), report, &phones);
                             match health {
                                 Ok(health) => {
                                     this.connections.status.insert(id.clone(), health.label);
@@ -746,6 +757,7 @@ impl SettingsView {
                                 if this.connections.busy || this.connections.revoking { return; }
                                 this.connections.error.clear(); this.connections.removing = Some(remove_id.clone()); cx.notify();
                             }))))
+                    .child(self.host_phones_section(&machine, cx))
                     .when(self.connections.removing.as_ref() == Some(&id), |d| d.child(self.remove_connection_confirmation(machine.clone(), cx))));
             }
             page.push(list.into_any_element());

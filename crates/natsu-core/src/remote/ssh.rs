@@ -613,6 +613,14 @@ impl Tunnels {
             }
         }
     }
+    /// Whether the machine's tunnel is up, without starting one.
+    pub fn live(&self, id: &str) -> bool {
+        let Some(slot) = self.slots().get(id).cloned() else {
+            return false;
+        };
+        let mut current = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        current.tunnel.as_mut().is_some_and(Tunnel::alive)
+    }
     pub fn invalidate(&self, id: &str, lease: &TunnelLease) {
         let Some(slot) = self.slots().get(id).cloned() else {
             return;
@@ -707,6 +715,32 @@ mod tests {
             },
         );
         assert!(newer.lock().unwrap().failure.is_none());
+    }
+    #[test]
+    fn only_a_running_tunnel_is_live_and_asking_starts_none() {
+        let tunnels = Tunnels::default();
+        assert!(!tunnels.live("host"));
+        assert!(tunnels.slots().is_empty());
+        // Waits for input on every platform, as a tunnel stays up.
+        let child = Command::new("sort")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let tunnel = Tunnel {
+            child,
+            port: 1,
+            stderr: Default::default(),
+        };
+        tunnels.insert("host".into(), tunnel);
+        assert!(tunnels.live("host"));
+        let slot = tunnels.slots()["host"].clone();
+        let mut current = slot.lock().unwrap();
+        let child = &mut current.tunnel.as_mut().unwrap().child;
+        child.kill().unwrap();
+        child.wait().unwrap();
+        drop(current);
+        assert!(!tunnels.live("host"));
     }
     // scripts/test-remote-ssh.py creates an isolated sshd, host and keypair.
     // This test uses the production tunnel lifecycle and shell transport.

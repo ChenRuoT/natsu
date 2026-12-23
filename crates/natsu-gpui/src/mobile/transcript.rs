@@ -4,7 +4,7 @@
 //! phone's `Turn` JSON (mobile/src/features/workspace/types.ts) out.
 //!
 //! Known gaps against the React port, because native rows do not carry them:
-//! approvals are not persisted, so no "Waiting for approval on desktop" notice
+//! approvals are not persisted, so no "Waiting for approval" notice
 //! (the live header still says `waiting`); there are no Mono habits, operator
 //! prompts or background-task labels; and assignment wrappers stay in user
 //! text, as the desktop shows them.
@@ -179,7 +179,7 @@ pub(crate) fn build(source: &Source, range: std::ops::Range<usize>) -> Vec<Value
                     let what = if pending.question {
                         "Question waiting on desktop"
                     } else {
-                        "Waiting for approval on desktop"
+                        "Waiting for approval"
                     };
                     json!({
                         "type": "notice",
@@ -951,10 +951,7 @@ mod tests {
         let items = built.last().unwrap()["items"].as_array().unwrap();
         let notices: Vec<_> = items.iter().filter(|i| i["type"] == "notice").collect();
         assert_eq!(notices[0]["id"], "input:a1");
-        assert_eq!(
-            notices[0]["text"],
-            "Waiting for approval on desktop: Run npm test"
-        );
+        assert_eq!(notices[0]["text"], "Waiting for approval: Run npm test");
         assert_eq!(
             notices[1]["text"],
             "Question waiting on desktop: Which branch?"

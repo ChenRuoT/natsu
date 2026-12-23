@@ -90,6 +90,14 @@ impl State {
     }
 }
 
+/// The notification category phones know a waiting request by.
+fn input_category(kind: approvals::InputKind) -> &'static str {
+    match kind {
+        approvals::InputKind::Approval => "agentApproval",
+        approvals::InputKind::Question => "agentQuestion",
+    }
+}
+
 impl Shell {
     /// Tracks whether the window is active, which decides how notices are
     /// delivered, and starts native notifications. Runs once, when the shell
@@ -451,7 +459,7 @@ impl Shell {
                 };
                 self.deliver_session_notice(
                     &summary,
-                    "agentInput",
+                    input_category(input.kind),
                     &body,
                     Some(crate::sound::Cue::Input),
                     cx,
@@ -561,7 +569,7 @@ impl Shell {
                 let summary = view.read(cx).summary.clone();
                 self.deliver_session_notice(
                     &summary,
-                    "agentInput",
+                    input_category(input.kind),
                     &input.label,
                     Some(crate::sound::Cue::Input),
                     cx,
@@ -665,7 +673,11 @@ impl Shell {
         self.notify_mobile(summary, category, body, cx);
         self.dispatch_notice(
             summary,
-            category,
+            // One setting here for both; phones have one for each.
+            match category {
+                "agentApproval" | "agentQuestion" => "agentInput",
+                category => category,
+            },
             Target::Session(summary.id),
             body,
             cue,

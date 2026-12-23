@@ -222,6 +222,12 @@ pub struct Approval {
     pub title: String,
     pub detail: String,
     pub can_remember: bool,
+    /// All the agent asks to do, from the provider's own request: `detail` may
+    /// be shortened or a label. None when the provider did not say, and then
+    /// only someone at the desktop may allow it.
+    pub request: Option<String>,
+    /// Whether the provider takes an answer for this one request only.
+    pub allow_once: bool,
 }
 #[derive(Clone, Debug)]
 pub enum Decision {
@@ -231,6 +237,18 @@ pub enum Decision {
     Deny,
     Answer(Vec<Vec<String>>),
     KeepOpen,
+    /// Not an answer: a line for the chat, such as which phone decided.
+    Note(String),
+}
+impl Decision {
+    /// The chat line a [`Decision::Note`] becomes.
+    pub(crate) fn note(text: String) -> crate::provider::Event {
+        crate::provider::Event::Interjection {
+            text,
+            custom_type: "custom".into(),
+            severity: None,
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct QuestionOption {

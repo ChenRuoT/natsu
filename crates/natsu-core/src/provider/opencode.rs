@@ -458,7 +458,9 @@ pub(super) fn run(
             }
             if let Some(controls) = &controls {
                 while let Ok(control) = controls.try_recv() {
-                    if let Decision::Steer(message) = control.decision {
+                    if let Decision::Note(text) = control.decision {
+                        emit(vec![Decision::note(text)])?;
+                    } else if let Decision::Steer(message) = control.decision {
                         queue.push_back(message);
                     } else {
                         let events = state.respond(&client, control)?;

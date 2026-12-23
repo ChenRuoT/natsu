@@ -45,6 +45,17 @@ impl Conversation {
         decision: Decision,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.decide_request(request_id, decision, None, cx)
+    }
+
+    /// As above, by a paired phone when `device` names one.
+    pub(super) fn decide_request(
+        &mut self,
+        request_id: &str,
+        decision: Decision,
+        device: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(index) = self
             .approvals
             .iter()
@@ -59,6 +70,7 @@ impl Conversation {
         {
             return false;
         }
+        let allowed = !matches!(decision, Decision::Deny);
         let Some(controls) = &self.controls else {
             self.status = tr("The provider is no longer waiting for this approval").into();
             cx.notify();
@@ -76,6 +88,7 @@ impl Conversation {
             return false;
         }
         self.approvals.remove(index);
+        self.approval_instances.decided(request_id, allowed, device);
         self.status = if !self.approvals.is_empty() {
             tr("Waiting for approval")
         } else if !self.questions.is_empty() {

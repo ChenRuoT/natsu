@@ -36,6 +36,11 @@ const MAX_RECEIPTS: usize = 1000;
 const MAX_GIT_JOBS: usize = 100;
 const MAX_ATTACHMENTS: usize = 10;
 const MAX_MESSAGE: usize = 100_000;
+/// How often hosts this desktop relays are asked whether phones now reach
+/// them directly, which can also be turned on at the host.
+const HOST_ACCESS_INTERVAL: Duration = Duration::from_secs(30);
+/// Why a phone cannot use a project here (see `Shell::mobile_exposed`).
+const DIRECT_HOST: &str = "Phones connect to this machine directly now. Pair your phone with it to keep using its projects.";
 
 #[derive(Default)]
 pub(super) struct Mobile {
@@ -153,6 +158,10 @@ struct Snapshot<'a> {
     /// The question the agent waits on, as the phone's card shows it; null
     /// for none, as always for a saved conversation.
     question: Value,
+    /// The approvals it waits on, likewise; none is an empty list.
+    approvals: Value,
+    /// The running turn; null for none.
+    run_id: Value,
     /// The store cursor for turns above `rows`, which the phone pages in
     /// through `conversation.older`.
     history: Option<i64>,
@@ -255,6 +264,47 @@ impl Shell {
             }
         })
         .detach();
+        cx.spawn(async move |this, cx| {
+            // Each reply is remembered by the connections themselves.
+            while let Ok(check) = this.update(cx, |this, cx| this.check_host_access(cx)) {
+                check.await;
+                if this
+                    .update(cx, |this, cx| this.close_blocked_watches(cx))
+                    .is_err()
+                {
+                    break;
+                }
+                cx.background_executor().timer(HOST_ACCESS_INTERVAL).await;
+            }
+        })
+        .detach();
+    }
+
+    /// Asks the machines whose projects phones see here to describe
+    /// themselves. One that cannot be reached, or only by logging in again,
+    /// keeps its last known answer; opening a session there asks it too.
+    fn check_host_access(&self, cx: &App) -> Task<()> {
+        if !self.mobile.host.as_ref().is_some_and(MobileHost::enabled) {
+            return Task::ready(());
+        }
+        let environments: HashSet<String> = self
+            .workspace_projects(cx)
+            .iter()
+            .filter_map(|path| Some(natsu_core::remote::parse_remote_path(path)?.environment_id))
+            .collect();
+        if environments.is_empty() {
+            return Task::ready(());
+        }
+        let remote = self.remote.clone();
+        cx.background_executor().spawn(async move {
+            for machine in remote.list().unwrap_or_default() {
+                if environments.contains(&machine.environment_id)
+                    && remote.reachable_without_login(&machine)
+                {
+                    let _ = remote.request(&machine.id, "environment.describe", json!({}));
+                }
+            }
+        })
     }
 
     pub(super) fn shutdown_mobile_host(&mut self) {
@@ -347,10 +397,57 @@ impl Shell {
         }
     }
 
+    // MARK: exposure
+
+    /// The one check on what paired phones may see and use here: not what is
+    /// on a host they reach directly. It would leave a phone revoked there a
+    /// way back in. Every phone request, frame and notice goes through it.
+    fn mobile_exposed(&self, cwd: &str) -> bool {
+        natsu_core::remote::parse_remote_path(cwd)
+            .is_none_or(|remote| !self.remote.direct_phone_access(&remote.environment_id))
+    }
+
+    fn mobile_target_exposed(&self, target: &Target, cx: &App) -> Result<(), String> {
+        let (session, _) = self.mobile_session(target, cx);
+        let blocked = session.is_some_and(|id| {
+            let live = self.sessions.get(&id).map(|view| &view.read(cx).summary);
+            live.or_else(|| self.session_summaries.get(&id))
+                .is_some_and(|summary| !self.mobile_exposed(&summary.cwd))
+        });
+        if blocked {
+            Err(DIRECT_HOST.into())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Ends what phones already follow once it is no longer theirs to see.
+    fn close_blocked_watches(&mut self, cx: &mut Context<Self>) {
+        let blocked: Vec<String> = self
+            .mobile
+            .watches
+            .iter()
+            .filter(|(_, watch)| self.mobile_target_exposed(&watch.target, cx).is_err())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in blocked {
+            self.mobile.watches.remove(&id);
+            if let Some(host) = &self.mobile.host {
+                host.end_watch(&id, DIRECT_HOST);
+            }
+        }
+    }
+
     // MARK: catalog
 
-    /// Projects on the rail and those Monos work in.
     fn mobile_projects(&self, cx: &App) -> Vec<String> {
+        let mut paths = self.workspace_projects(cx);
+        paths.retain(|path| self.mobile_exposed(path));
+        paths
+    }
+
+    /// Projects on the rail and those Monos work in.
+    fn workspace_projects(&self, cx: &App) -> Vec<String> {
         let mut paths: Vec<String> = Vec::new();
         let monos = self
             .monos
@@ -378,10 +475,15 @@ impl Shell {
     }
 
     fn mobile_project_path(&self, id: &str, cx: &App) -> Result<String, String> {
-        self.mobile_projects(cx)
+        let path = self
+            .workspace_projects(cx)
             .into_iter()
             .find(|path| project_id(path) == id)
-            .ok_or_else(|| "Project is no longer available".into())
+            .ok_or("Project is no longer available")?;
+        if !self.mobile_exposed(&path) {
+            return Err(DIRECT_HOST.into());
+        }
+        Ok(path)
     }
 
     /// What a new session in `cwd` starts with, as a new desktop tab would.
@@ -443,7 +545,8 @@ impl Shell {
             .collect()
     }
 
-    fn publish_mobile_catalog(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn publish_mobile_catalog(&mut self, cx: &mut Context<Self>) {
+        self.close_blocked_watches(cx);
         let Some(host) = self.mobile.host.clone() else {
             return;
         };
@@ -502,7 +605,9 @@ impl Shell {
                                 "lastActiveAt": chat.summary.updated_at,
                             })
                         });
-                        (mono.clone(), live)
+                        let mut mono = mono.clone();
+                        mono.projects.retain(|path| self.mobile_exposed(path));
+                        (mono, live)
                     })
                     .collect()
             })
@@ -631,12 +736,16 @@ impl Shell {
 
     fn mobile_target(&self, id: &str, cx: &App) -> Result<Target, String> {
         if let Some(mono) = id.strip_prefix("mono:") {
-            return self
+            if !self
                 .monos
                 .as_ref()
                 .is_some_and(|m| m.read(cx).roster.get(mono).is_some())
-                .then(|| Target::Mono(mono.to_owned()))
-                .ok_or_else(|| "Mono is no longer available".into());
+            {
+                return Err("Mono is no longer available".into());
+            }
+            let target = Target::Mono(mono.to_owned());
+            self.mobile_target_exposed(&target, cx)?;
+            return Ok(target);
         }
         let session = self
             .mobile
@@ -647,7 +756,9 @@ impl Shell {
             .or_else(|| locked(&self.store).ok()?.resolve_existing_session_id(id))
             .filter(|id| self.session_summaries.contains_key(id))
             .ok_or("Session is no longer available")?;
-        Ok(Target::Session(session))
+        let target = Target::Session(session);
+        self.mobile_target_exposed(&target, cx)?;
+        Ok(target)
     }
 
     /// The sessions a Mono started, as the cards in its chat show them on the
@@ -667,6 +778,7 @@ impl Shell {
         let projects = self.mobile_projects(cx);
         crate::monos::cards::launch_views(&mono, self, cx)
             .into_iter()
+            .filter(|(_, view)| self.mobile_exposed(&view.cwd))
             .map(|(id, view)| {
                 // A worktree's session belongs to the project it was made from.
                 let cwd = view.cwd.as_str();
@@ -742,6 +854,10 @@ impl Shell {
                 request.reply(Ok(project::file_highlight(&job, from)));
             }
             "project.gitAction" => self.mobile_git_action(request, cx),
+            "command.status" => {
+                let status = self.mobile_command_status(&request);
+                request.reply(status);
+            }
             method if method.starts_with("project.") => self.mobile_project(request, cx),
             _ => self.mobile_command(request, window, cx),
         }
@@ -784,6 +900,11 @@ impl Shell {
     /// same command ID until it is done, and asking again never reruns it.
     fn mobile_git_action(&mut self, request: Request, cx: &mut Context<Self>) {
         let signature = request.params.to_string();
+        let project = string(&request.params, "projectId").unwrap_or_default();
+        let cwd = match self.mobile_project_path(&project, cx) {
+            Ok(cwd) => cwd,
+            Err(error) => return request.reply(Err(error)),
+        };
         let result = match self.mobile.git_jobs.get(&request.command_id) {
             Some(job) if job.signature != signature => {
                 return request.reply(Err(
@@ -792,13 +913,6 @@ impl Shell {
             }
             Some(job) => job.result.clone(),
             None => {
-                let cwd = match self.mobile_project_path(
-                    &string(&request.params, "projectId").unwrap_or_default(),
-                    cx,
-                ) {
-                    Ok(cwd) => cwd,
-                    Err(error) => return request.reply(Err(error)),
-                };
                 let result = Arc::new(Mutex::new(None));
                 let slot = result.clone();
                 let params = request.params.clone();
@@ -896,6 +1010,8 @@ impl Shell {
                 "usageLimit": snapshot.usage_limit,
                 "older": start > 0 || snapshot.history.is_some(),
                 "question": snapshot.question,
+                "approvals": snapshot.approvals,
+                "runId": snapshot.run_id,
             })))
         };
         match self.with_live_snapshot(&target, cx, &page) {
@@ -1059,6 +1175,8 @@ impl Shell {
             pending: chat.mobile_pending(cx),
             launches: &launches,
             question: chat.mobile_question(cx),
+            approvals: chat.mobile_approvals(),
+            run_id: json!(chat.mobile_run_id()),
             history: chat.transcript.read(cx).older_history_cursor(),
         };
         Some(f(&snapshot))
@@ -1182,6 +1300,7 @@ impl Shell {
     }
 
     fn push_mobile_watches(&mut self, cx: &mut Context<Self>) {
+        self.close_blocked_watches(cx);
         let Some(host) = self.mobile.host.clone() else {
             return;
         };
@@ -1207,6 +1326,8 @@ impl Shell {
                     built,
                     snapshot.busy,
                     snapshot.question.clone(),
+                    snapshot.approvals.clone(),
+                    snapshot.run_id.clone(),
                     snapshot.usage_limit.clone(),
                 )
             };
@@ -1223,13 +1344,15 @@ impl Shell {
             let Some(watch) = self.mobile.watches.get_mut(&id) else {
                 continue;
             };
-            let (from, older, built, busy, question, usage_limit) = built;
+            let (from, older, built, busy, question, approvals, run_id, usage_limit) = built;
             watch.from = from;
             let Some((update, baseline)) = watch::update(
                 watch.baseline.as_ref(),
                 busy,
                 older,
                 &question,
+                &approvals,
+                &run_id,
                 &built,
                 incremental,
                 &usage_limit,
@@ -1350,12 +1473,71 @@ impl Shell {
         match request.method.as_str() {
             "session.start" => self.mobile_start(request, finish, cx),
             "conversation.send" => self.mobile_send(request, finish, cx),
+            "session.decideApproval" => {
+                let result = self.mobile_decide_approval(&request.params, &request.device, cx);
+                finish(self, request, result);
+            }
             _ => {
                 let result =
                     self.mobile_session_command(&request.method, &request.params, window, cx);
                 finish(self, request, result);
             }
         }
+    }
+
+    /// What became of a command whose answer the phone never got, from the
+    /// record that keeps a retry from running it twice. Kept in memory only:
+    /// after a restart, or once dropped as old, a command is unknown.
+    fn mobile_command_status(&self, request: &Request) -> Result<Value, String> {
+        let command = request.params["commandId"]
+            .as_str()
+            .ok_or("Missing command ID")?;
+        let id = request.scoped(command);
+        let running = json!({"state": "running"});
+        let finished = |result: &Result<Value, String>| match result {
+            Ok(result) => json!({"state": "done", "result": result}),
+            // A failed command may be sent again.
+            Err(_) => json!({"state": "unknown"}),
+        };
+        Ok(match self.mobile.receipts.get(&id) {
+            Some(Receipt::Pending(_)) => running,
+            Some(Receipt::Done(_, result)) => finished(result),
+            None => match self.mobile.git_jobs.get(&id) {
+                Some(job) => job
+                    .result
+                    .lock()
+                    .map_err(|_| "Command status is unavailable")?
+                    .as_ref()
+                    .map_or(running, finished),
+                None => json!({"state": "unknown"}),
+            },
+        })
+    }
+
+    /// Allows or denies the one request a phone was shown.
+    fn mobile_decide_approval(
+        &mut self,
+        params: &Value,
+        device: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<Value, String> {
+        let conversation = string(params, "conversationId").unwrap_or_default();
+        let target = self.mobile_target(&conversation, cx)?;
+        let allow = match params["decision"].as_str() {
+            Some("allow") => true,
+            Some("deny") => false,
+            _ => return Err("Choose whether to allow or deny this request".into()),
+        };
+        let instance = params["instance"].as_str().unwrap_or_default();
+        let view = match &target {
+            Target::Session(id) => self.sessions.get(id).cloned(),
+            Target::Mono(mono) => self.monos.as_ref().and_then(|m| m.read(cx).open_chat(mono)),
+        }
+        .ok_or("This request is no longer waiting for an answer")?;
+        view.update(cx, |v, cx| {
+            v.mobile_decide_approval(instance, allow, device, cx)
+        })?;
+        Ok(Value::Null)
     }
 
     fn mobile_session_command(
@@ -1371,13 +1553,13 @@ impl Shell {
         match (method, &target) {
             ("session.cancel", Target::Session(id)) => {
                 if let Some(view) = self.sessions.get(id) {
-                    view.update(cx, |v, cx| v.stop_if_busy(cx));
+                    view.update(cx, |v, cx| v.mobile_stop(params["runId"].as_str(), cx));
                 }
                 Ok(reply)
             }
             ("session.cancel", Target::Mono(mono)) => {
                 if let Some(chat) = self.monos.as_ref().and_then(|m| m.read(cx).open_chat(mono)) {
-                    chat.update(cx, |v, cx| v.stop_if_busy(cx));
+                    chat.update(cx, |v, cx| v.mobile_stop(params["runId"].as_str(), cx));
                 }
                 Ok(reply)
             }
@@ -1515,31 +1697,35 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let attachments = stage.await;
             let _ = this.update(cx, |this, cx| {
-                let result = attachments.and_then(|attachments| match &target {
-                    Target::Session(id) => {
-                        let view = this
-                            .ensure_session(*id, cx)
-                            .ok_or("Session is no longer available")?;
-                        view.update(cx, |v, cx| v.mobile_submit(text, attachments, cx));
-                        this.mobile.started.insert(*id);
-                        Ok(())
-                    }
-                    Target::Mono(mono) => this
-                        .monos
-                        .clone()
-                        .ok_or("Mono is no longer available")?
-                        .update(cx, |m, cx| {
-                            m.mobile_send(
-                                mono,
-                                text,
-                                attachments
-                                    .iter()
-                                    .map(|p| p.to_string_lossy().into_owned())
-                                    .collect(),
-                                cx,
-                            )
-                        }),
-                });
+                // The host may have taken its phones over in the meantime.
+                let exposed = this.mobile_target_exposed(&target, cx);
+                let result = exposed
+                    .and(attachments)
+                    .and_then(|attachments| match &target {
+                        Target::Session(id) => {
+                            let view = this
+                                .ensure_session(*id, cx)
+                                .ok_or("Session is no longer available")?;
+                            view.update(cx, |v, cx| v.mobile_submit(text, attachments, cx));
+                            this.mobile.started.insert(*id);
+                            Ok(())
+                        }
+                        Target::Mono(mono) => this
+                            .monos
+                            .clone()
+                            .ok_or("Mono is no longer available")?
+                            .update(cx, |m, cx| {
+                                m.mobile_send(
+                                    mono,
+                                    text,
+                                    attachments
+                                        .iter()
+                                        .map(|p| p.to_string_lossy().into_owned())
+                                        .collect(),
+                                    cx,
+                                )
+                            }),
+                    });
                 let result = result.map(|()| json!({"sessionId": conversation}));
                 this.schedule_mobile_push(cx);
                 finish(this, request, result);
@@ -1628,7 +1814,10 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                let result = result.map(|(summary, settings, attachments)| {
+                let result = result.and_then(|(summary, settings, attachments)| {
+                    if !this.mobile_exposed(&summary.cwd) {
+                        return Err(DIRECT_HOST.into());
+                    }
                     let id = summary.id;
                     this.mobile.started.insert(id);
                     this.add(summary, cx);
@@ -1643,7 +1832,7 @@ impl Shell {
                     this.invalidate_chrome(cx);
                     this.persist(cx);
                     cx.notify();
-                    json!({"sessionId": this.mobile_session_id(id)})
+                    Ok(json!({"sessionId": this.mobile_session_id(id)}))
                 });
                 this.publish_mobile_catalog(cx);
                 finish(this, request, result);
@@ -1676,6 +1865,7 @@ impl Shell {
             Some((mono.id.clone(), mono.label(), mono.session_id != Some(id)))
         });
         if self.mobile.host.is_none()
+            || !self.mobile_exposed(&summary.cwd)
             || (mono.is_none() && !from_phone)
             || (self.window_active && self.notice_session_visible(id, cx))
         {
@@ -1726,7 +1916,7 @@ impl Shell {
             .monos
             .as_ref()
             .is_some_and(|monos| monos.read(cx).notification_mono(id).is_some())
-            && category != "agentInput"
+            && !matches!(category, "agentApproval" | "agentQuestion")
         {
             "monoMessages"
         } else {
@@ -1769,13 +1959,17 @@ impl Shell {
         }
     }
 
-    fn send_mobile_notice(&self, category: &str, notice: notify::Notice, cx: &App) {
+    fn send_mobile_notice(&self, category: &str, mut notice: notify::Notice, cx: &App) {
         let Some(host) = self.mobile.host.clone() else {
             return;
         };
         let tokens = host.push_tokens(category);
         if tokens.is_empty() {
             return;
+        }
+        // A phone paired with several computers opens the notice on this one.
+        if let Some(fingerprint) = host.fingerprint() {
+            notice.data["node"] = json!(fingerprint);
         }
         cx.background_executor()
             .spawn(async move {
@@ -2147,7 +2341,7 @@ impl Shell {
                     .map(|mono| {
                         mono.projects
                             .iter()
-                            .filter(|p| project_id(p) == remove)
+                            .filter(|p| project_id(p) == remove && self.mobile_exposed(p))
                             .cloned()
                             .collect()
                     })
@@ -2161,7 +2355,8 @@ impl Shell {
             }
             result
         } else {
-            let views = self.mono_session_views(cx);
+            let mut views = self.mono_session_views(cx);
+            views.retain(|view| self.mobile_exposed(&view.cwd));
             monos.update(cx, |monos, cx| monos.mobile_profile(&id, &views, cx))
         };
         request.reply(result);
@@ -2332,6 +2527,8 @@ fn older_page(
                 pending: Vec::new(),
                 launches: &look.launches,
                 question: Value::Null,
+                approvals: json!([]),
+                run_id: Value::Null,
                 history: page.before,
                 usage_limit: Value::Null,
             };
@@ -2389,6 +2586,8 @@ fn saved_snapshot(saved: &Saved) -> Snapshot<'_> {
         pending: Vec::new(),
         launches: &saved.launches,
         question: Value::Null,
+        approvals: json!([]),
+        run_id: Value::Null,
         history: saved.history,
     }
 }
@@ -2565,6 +2764,263 @@ mod tests {
                     vec![blank],
                     "a real conversation with a default title is still history"
                 );
+            })
+            .unwrap();
+    }
+
+    const REMOTE: &str = "remote://env/work/app";
+
+    /// The saved session moved to a project on a remote host, and its phone ID.
+    fn on_a_host(shell: &mut Shell, id: i64, cx: &mut Context<Shell>) -> String {
+        shell.remote = Arc::new(natsu_core::remote::Connections::new(
+            std::env::temp_dir().join(format!("natsu-direct-{}", natsu_core::mono::new_id())),
+        ));
+        shell.workspace.add_project(REMOTE);
+        shell.sessions[&id].update(cx, |chat, _| chat.summary.cwd = REMOTE.into());
+        shell.session_summaries.get_mut(&id).unwrap().cwd = REMOTE.into();
+        shell.mobile_session_id(id)
+    }
+
+    fn watch_of(target: Target) -> Watch {
+        Watch {
+            target,
+            tail: 1,
+            from: None,
+            incremental: false,
+            baseline: None,
+            saved: None,
+            loading: false,
+            observed: None,
+            _observers: Vec::new(),
+        }
+    }
+
+    /// Every phone request there is, so that a new one is covered or has to
+    /// say here why it needs no check.
+    #[gpui::test]
+    fn no_request_reaches_a_host_that_phones_use_directly(cx: &mut gpui::TestAppContext) {
+        const EXEMPT: &[&str] = &[
+            // Accounts and Monos are this desktop's own.
+            "accounts.usage",
+            "mono.document",
+            "mono.profile",
+            "mono.reset",
+            "mono.delete",
+            "mono.create",
+            "mono.file",
+            "mono.saveFile",
+            // Only of what the phone itself asked for before.
+            "project.fileHighlight",
+            "command.status",
+        ];
+        let (window, id, _) = super::super::tests::window(cx);
+        let conversation = window
+            .update(cx, |shell, _, cx| on_a_host(shell, id, cx))
+            .unwrap();
+        for direct in [false, true] {
+            for method in natsu_core::mobile::APP_METHODS {
+                if EXEMPT.contains(method) || (!direct && *method != "conversation.read") {
+                    continue;
+                }
+                let params = match *method {
+                    // Takes nothing but these.
+                    "conversation.visualTab" => json!({
+                        "conversationId": conversation, "turnId": "t0", "itemId": "r0",
+                        "documentId": "d", "revision": "r", "index": 0,
+                    }),
+                    _ => json!({
+                        "conversationId": conversation,
+                        "projectId": project_id(REMOTE),
+                        "addProject": project_id(REMOTE),
+                        "text": "hello",
+                        "title": "New title",
+                        "decision": "allow",
+                    }),
+                };
+                let (request, mut reply) = Request::fake(method, params);
+                window
+                    .update(cx, |shell, window, cx| {
+                        shell.remote.set_direct_phone_access("env", direct);
+                        shell.handle_mobile_request(request, window, cx);
+                    })
+                    .unwrap();
+                cx.run_until_parked();
+                let reply = reply.try_recv().expect(method);
+                if direct {
+                    assert_eq!(reply, Err(DIRECT_HOST.into()), "{method}");
+                } else {
+                    assert!(reply.is_ok(), "{method}: {reply:?}");
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_host_phones_use_directly_leaves_the_catalog_and_open_watches(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (window, id, local) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                on_a_host(shell, id, cx);
+                let shown = |shell: &Shell, cx: &App| {
+                    let paths = shell.mobile_projects(cx);
+                    let sessions = shell.mobile_catalog_sessions(&paths, cx);
+                    (
+                        paths.iter().any(|path| path == REMOTE),
+                        sessions.iter().any(|entry| entry.id == id),
+                    )
+                };
+                assert_eq!(shown(shell, cx), (true, true));
+                for (watch, target) in [("host", id), ("here", local)] {
+                    let watch_state = watch_of(Target::Session(target));
+                    shell.mobile.watches.insert(watch.into(), watch_state);
+                }
+                shell.close_blocked_watches(cx);
+                assert_eq!(shell.mobile.watches.len(), 2);
+                shell.remote.set_direct_phone_access("env", true);
+                assert_eq!(shown(shell, cx), (false, false));
+                // A frame due next is not sent either.
+                shell.push_mobile_watches(cx);
+                assert!(!shell.mobile.watches.contains_key("host"));
+                assert!(shell.mobile.watches.contains_key("here"));
+                assert!(shell.mobile_exposed("/work/natsu"));
+                assert!(shell.mobile_exposed("remote://other/work/app"));
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_phone_decides_only_the_approval_it_was_shown(cx: &mut gpui::TestAppContext) {
+        let (window, id, _) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                let conversation = shell.mobile_session_id(id);
+                let view = shell.sessions[&id].clone();
+                let controls = view.update(cx, |v, cx| v.wait_on_test_approval("1", cx));
+                let waiting = |cx: &App| view.read(cx).mobile_approvals()[0].clone();
+                let decide = |shell: &mut Shell, instance: &Value, how: &str, cx: &mut Context<Shell>| {
+                    shell.mobile_decide_approval(
+                        &json!({"conversationId": conversation, "instance": instance, "decision": how}),
+                        "Pixel",
+                        cx,
+                    )
+                };
+                let first = waiting(cx);
+                assert_eq!(first["complete"], true);
+                assert!(decide(shell, &first["instance"], "always", cx).is_err());
+                assert_eq!(decide(shell, &first["instance"], "allow", cx), Ok(Value::Null));
+                use natsu_core::agent::Decision;
+                assert!(matches!(controls.recv().unwrap().decision, Decision::Allow));
+                match controls.recv().unwrap().decision {
+                    Decision::Note(note) => {
+                        assert_eq!(note, "Allowed once from Pixel · git status --short")
+                    }
+                    other => panic!("{other:?}"),
+                }
+                let again = decide(shell, &first["instance"], "deny", cx).unwrap_err();
+                assert_eq!(again, "This request was already allowed from Pixel");
+
+                // A later turn's request under the same provider ID is another.
+                let controls = view.update(cx, |v, cx| v.wait_on_test_approval("1", cx));
+                assert!(decide(shell, &first["instance"], "allow", cx).is_err());
+                assert!(controls.try_recv().is_err());
+                let second = waiting(cx)["instance"].clone();
+                assert_ne!(first["instance"], second);
+                view.update(cx, |v, cx| {
+                    assert!(v.decide_notification_request("1", Decision::Deny, cx))
+                });
+                assert_eq!(
+                    decide(shell, &second, "allow", cx).unwrap_err(),
+                    "This request was already denied on the desktop"
+                );
+
+                // One it cannot show in full can only be denied.
+                let controls = view.update(cx, |v, cx| {
+                    let controls = v.wait_on_test_approval("2", cx);
+                    v.cut_test_approval();
+                    controls
+                });
+                let cut = waiting(cx);
+                assert_eq!(cut["complete"], false);
+                assert!(cut["detail"].as_str().unwrap().len() <= 16 * 1024);
+                assert!(decide(shell, &cut["instance"], "allow", cx).is_err());
+                assert!(controls.try_recv().is_err());
+                assert_eq!(decide(shell, &cut["instance"], "deny", cx), Ok(Value::Null));
+                assert!(matches!(controls.recv().unwrap().decision, Decision::Deny));
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_stop_for_an_earlier_turn_leaves_the_running_one(cx: &mut gpui::TestAppContext) {
+        let (window, id, other) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, window, cx| {
+                let conversation = shell.mobile_session_id(id);
+                let old_phone = shell.mobile_session_id(other);
+                let view = shell.sessions[&id].clone();
+                let unnamed = shell.sessions[&other].clone();
+                let mut stop = |conversation: &str, run: Value, cx: &mut Context<Shell>| {
+                    let params = json!({"conversationId": conversation, "runId": run});
+                    shell
+                        .mobile_session_command("session.cancel", &params, window, cx)
+                        .unwrap();
+                };
+                assert_eq!(view.read(cx).mobile_run_id(), None);
+                view.update(cx, |v, _| v.busy = true);
+                let earlier = view.read(cx).mobile_run_id();
+                view.update(cx, |v, _| v.submission_generation += 1);
+                stop(&conversation, json!(earlier), cx);
+                assert!(view.read(cx).busy);
+                let running = view.read(cx).mobile_run_id();
+                assert_ne!(earlier, running);
+                stop(&conversation, json!(running), cx);
+                assert!(!view.read(cx).busy);
+                // An older phone does not say which turn it means.
+                unnamed.update(cx, |v, _| v.busy = true);
+                stop(&old_phone, Value::Null, cx);
+                assert!(!unnamed.read(cx).busy);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn command_status_tells_a_command_that_ran_from_one_that_did_not(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (window, _, _) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, _, _| {
+                let result = json!({"sessionId": "s"});
+                for (id, receipt) in [
+                    ("done", Receipt::Done(String::new(), Ok(result.clone()))),
+                    ("busy", Receipt::Pending(String::new())),
+                ] {
+                    shell.mobile.receipts.insert(format!("phone:{id}"), receipt);
+                }
+                for (id, result) in [
+                    ("pushing", None),
+                    ("pushed", Some(Ok(json!({"pushed": true})))),
+                    ("failed", Some(Err("rejected".into()))),
+                ] {
+                    let job = GitJob {
+                        signature: String::new(),
+                        result: Arc::new(Mutex::new(result)),
+                    };
+                    shell.mobile.git_jobs.insert(format!("phone:{id}"), job);
+                }
+                let status = |id: &str| {
+                    let (request, _reply) =
+                        Request::fake("command.status", json!({"commandId": id}));
+                    shell.mobile_command_status(&request).unwrap()
+                };
+                assert_eq!(status("done"), json!({"state": "done", "result": result}));
+                assert_eq!(status("busy"), json!({"state": "running"}));
+                assert_eq!(status("pushing"), json!({"state": "running"}));
+                assert_eq!(status("pushed")["result"]["pushed"], true);
+                assert_eq!(status("failed"), json!({"state": "unknown"}));
+                assert_eq!(status("never"), json!({"state": "unknown"}));
             })
             .unwrap();
     }

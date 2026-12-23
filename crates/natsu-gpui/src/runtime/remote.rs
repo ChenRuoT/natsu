@@ -34,6 +34,7 @@ fn update(status: impl Into<String>, finished: bool) -> Update {
         background: None,
         approvals: vec![],
         approvals_resolved: vec![],
+        approvals_decided: vec![],
         questions: vec![],
         questions_resolved: vec![],
         handoff: None,
@@ -446,13 +447,40 @@ pub(crate) fn approvals(snapshot: &Value) -> Vec<Approval> {
                     .or(block["text"].as_str())
                     .unwrap_or("Approval required")
                     .into(),
-                detail: block["tool"]["preview"]["title"]
+                // Hosts from before `request` send only a short preview,
+                // which does not say all that would be allowed.
+                detail: approval["request"]["detail"]
                     .as_str()
+                    .or(block["tool"]["preview"]["title"].as_str())
                     .or(block["tool"]["detail"].as_str())
                     .unwrap_or("")
                     .into(),
                 can_remember: false,
+                request: approval["request"]["detail"]
+                    .as_str()
+                    .filter(|_| approval["request"]["complete"] == true)
+                    .map(str::to_owned),
+                allow_once: approval["request"]["once"] != false,
             })
+        })
+        .collect()
+}
+/// Which of these requests another device decided, as the host recorded it.
+fn decided_approvals(snapshot: &Value, ids: &[String]) -> Vec<(String, bool, String)> {
+    snapshot["session"]["blocks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|block| {
+            let approval = &block["approval"];
+            let id = approval["requestId"].as_i64()?.to_string();
+            let allowed = match approval["decided"].as_str()? {
+                "allow" => true,
+                "deny" => false,
+                _ => return None,
+            };
+            let device = approval["by"]["device"].as_str()?.to_owned();
+            ids.contains(&id).then_some((id, allowed, device))
         })
         .collect()
 }
@@ -699,6 +727,7 @@ pub(crate) fn run_with_client(
             (next.context, next.metrics) = accounting(&snapshot);
             let current_ids: HashSet<_> = current_approvals.iter().map(|a| a.id.clone()).collect();
             next.approvals_resolved = seen_approvals.difference(&current_ids).cloned().collect();
+            next.approvals_decided = decided_approvals(&snapshot, &next.approvals_resolved);
             next.approvals = current_approvals
                 .into_iter()
                 .filter(|a| !seen_approvals.contains(&a.id))
@@ -746,6 +775,10 @@ pub(crate) fn run_with_client(
                 stopping_run = Some(run_id.into());
             }
             while let Ok(control) = controls.try_recv() {
+                // The host writes its own transcript.
+                if matches!(control.decision, Decision::Note(_)) {
+                    continue;
+                }
                 let mut next = command("approve", Some(&id));
                 next["runId"] = snapshot["runId"].clone();
                 next["requestId"] = json!(
@@ -773,7 +806,7 @@ pub(crate) fn run_with_client(
                         next["type"] = json!("answer");
                         next["reply"] = reply(question, answers);
                     }
-                    Decision::KeepOpen => continue,
+                    Decision::KeepOpen | Decision::Note(_) => continue,
                     Decision::Steer(_) => {
                         return Err(tr("Steering is not supported by this remote host").into());
                     }

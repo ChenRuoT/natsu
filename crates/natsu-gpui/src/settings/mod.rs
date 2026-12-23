@@ -136,6 +136,8 @@ pub(crate) enum SettingsEvent {
     MobilePair,
     MobileCancelInvite,
     MobileRevoke(String),
+    /// Phones began or stopped reaching a host directly.
+    DirectAccessChanged,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

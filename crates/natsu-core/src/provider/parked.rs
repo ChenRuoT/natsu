@@ -336,6 +336,7 @@ pub(super) fn put(wire: Wire, mut protocol: Protocol) {
     let key = key(&protocol.request);
     protocol.emitted.clear();
     protocol.tools.clear();
+    protocol.announced.clear();
     protocol.active_compaction = None;
     protocol.claude_tools.clear();
     protocol.request.prompt.clear();

@@ -316,6 +316,24 @@ fn question_labels_map_to_host_ids_and_resolved_approvals_disappear() {
     assert_eq!(approvals.len(), 1);
     assert_eq!(approvals[0].id, "2");
     assert_eq!(approvals[0].detail, "/repo/file");
+    assert_eq!(approvals[0].request, None, "a preview is not the request");
+    let request = |complete: bool| {
+        super::approvals(&json!({"session":{"blocks":[{"text":"Run","approval":{
+            "requestId":2,"request":{"detail":"npm test","complete":complete,"once":complete}}}]}}))
+        .remove(0)
+    };
+    assert_eq!(request(true).detail, "npm test");
+    assert_eq!(request(true).request.as_deref(), Some("npm test"));
+    assert!(request(true).allow_once && !request(false).allow_once);
+    assert_eq!(request(false).request, None);
+    let settled = json!({"session":{"blocks":[
+        {"approval":{"requestId":2,"decided":"deny","by":{"device":"Pixel","at":1}}},
+        {"approval":{"requestId":3,"decided":"allow"}},
+        {"approval":{"requestId":4,"decided":"allow","by":{"device":"Pixel","at":1}}}]}});
+    assert_eq!(
+        decided_approvals(&settled, &["2".into(), "3".into()]),
+        [("2".to_owned(), false, "Pixel".to_owned())]
+    );
 }
 
 #[test]
