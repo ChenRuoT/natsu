@@ -102,7 +102,12 @@ export function applyHarnessEvent(
         block.approval?.requestId === event.requestId
           ? {
               ...block,
-              approval: { ...block.approval, decided: event.decision },
+              // The full request is only needed to decide; the tool row keeps the record.
+              approval: {
+                ...block.approval,
+                request: undefined,
+                decided: event.decision,
+              },
             }
           : block,
       );
@@ -571,7 +576,11 @@ function settlePendingApprovals(session: Session): Session {
         ...(block.tool && !toolFinished
           ? { tool: { ...block.tool, status: "cancelled" } }
           : {}),
-        approval: { ...block.approval, decided: "cancelled" as const },
+        approval: {
+          ...block.approval,
+          request: undefined,
+          decided: "cancelled" as const,
+        },
       },
     ];
   });
@@ -610,7 +619,11 @@ function failStreaming(session: Session): Session {
           ? { tool: { ...block.tool, status: "failed" } }
           : {}),
         ...(block.approval && !block.approval.decided
-          ? { approval: { ...block.approval, decided: "cancelled" as const } }
+          ? { approval: {
+          ...block.approval,
+          request: undefined,
+          decided: "cancelled" as const,
+        } }
           : {}),
       };
     }),
@@ -903,7 +916,10 @@ function attachApproval(
               ...(preview ? { preview } : {}),
             }
           : prev.tool,
-      approval: { requestId: event.requestId },
+      approval: {
+        requestId: event.requestId,
+        ...(event.request ? { request: event.request } : {}),
+      },
     };
     return { ...session, blocks };
   }
@@ -921,7 +937,10 @@ function attachApproval(
       kind: event.kind,
       ...(preview ? { preview } : {}),
     },
-    approval: { requestId: event.requestId },
+    approval: {
+        requestId: event.requestId,
+        ...(event.request ? { request: event.request } : {}),
+      },
   });
 }
 

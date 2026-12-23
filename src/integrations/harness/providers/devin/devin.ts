@@ -1,3 +1,4 @@
+import { acpApprovalRequest, acpToolInput } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpSubagents } from "../../core/acpSubagents";
@@ -674,6 +675,7 @@ function handleUpdate(
       title: tool.info.title ?? previous.title,
       kind: tool.info.kind ?? previous.kind,
       preview: tool.info.preview ?? previous.preview,
+      input: { ...previous.input, ...acpToolInput(update) },
     });
   }
   if (muted || live.muteUpdates) return;
@@ -727,6 +729,10 @@ async function handlePermission(
       kind,
       callId: request.callId,
       preview,
+      request: acpApprovalRequest(
+        params,
+        command ? { command } : known?.input,
+      ),
     });
     const decision = await pending;
     live.approvals.delete(requestId);

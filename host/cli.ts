@@ -24,6 +24,8 @@ import { HostEngine } from "./engine";
 import { hostProviders } from "./providers";
 import { createHostServer } from "./server";
 import { HostMobile, fingerprint, type LinkAddress } from "./mobile";
+import { HostMobileAdmin } from "./mobile-admin";
+import { MobilePush } from "./mobile-push";
 import {
   MobileRelay,
   isWildcard,
@@ -269,6 +271,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     const secret = randomBytes(32).toString("base64url");
     const mobileSecret = randomBytes(32).toString("base64url");
     const mobileRelay = new MobileRelay(mobile, relay, port, mobileSecret);
+    const mobilePush = new MobilePush(mobile, engine);
     let stopping = false;
     let stop: () => Promise<void>;
     // A separate local administrative credential cannot be used as a paired
@@ -300,11 +303,16 @@ Connect another computer using an SSH forward to the loopback port.`);
           response.writeHead(400).end();
         }
       });
-    }, { host: mobile, secret: mobileSecret });
+    }, {
+      host: mobile,
+      secret: mobileSecret,
+      admin: new HostMobileAdmin(mobile, mobileRelay),
+    });
     stop = async () => {
       if (stopping) return;
       stopping = true;
       mobileRelay.stop();
+      mobilePush.stop();
       mobile.close();
       server.close();
       server.closeAllConnections();

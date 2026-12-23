@@ -1,4 +1,5 @@
 import { TurnNotReadyError } from "../../core/types";
+import { acpApprovalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import { AcpSubagents } from "../../core/acpSubagents";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
@@ -748,6 +749,7 @@ async function handlePermission(live: Live, id: number, params: unknown) {
     kind,
     callId,
     preview,
+    request: acpApprovalRequest(params),
   });
 
   const decision = await new Promise<ApprovalDecision>((resolve) => {

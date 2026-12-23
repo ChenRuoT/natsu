@@ -33,6 +33,17 @@ import type { HostProvider } from "./providers";
 import { HostStore } from "./store";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments";
 
+/** Why a decision came too late, naming who made the first one when known. */
+export function settledApproval(session: Session, requestId: number): string {
+  const approval = session.blocks.findLast(
+    (block) => block.approval?.requestId === requestId,
+  )?.approval;
+  if (approval?.decided !== "allow" && approval?.decided !== "deny")
+    return "This request is no longer waiting";
+  const decided = approval.decided === "allow" ? "allowed" : "denied";
+  return `This request was already ${decided}${approval.by ? ` by ${approval.by.device}` : ""}`;
+}
+
 // Streamed output is written in batches. Anything a user may need to act on
 // (approvals, questions, errors, completion) is written immediately.
 const FLUSH_MS = 120;
@@ -244,6 +255,10 @@ export function parseCommand(input: unknown): HostCommand {
 }
 
 export class HostEngine {
+  /** Told once a turn has ended and its session is saved. */
+  readonly settledTurns = new Set<
+    (sessionId: string, outcome: { error?: string; cancelled: boolean }) => void
+  >();
   private switchingProjects = new Set<string>();
   private running = new Map<
     string,
@@ -411,7 +426,8 @@ export class HostEngine {
     this.retryTimers.set(id, timer);
   }
 
-  command(raw: unknown): CommandReceipt {
+  /** `origin` is the device that sent it, recorded with an approval it decides. */
+  command(raw: unknown, origin?: { device: string }): CommandReceipt {
     if (this.closing) throw new Error("Host is stopping");
     const command = parseCommand(raw);
     const signature = createHash("sha256")
@@ -656,14 +672,27 @@ export class HostEngine {
                 block.approval?.requestId === command.requestId &&
                 !block.approval.decided,
             );
-            if (!pending) throw new Error("Approval is already resolved");
+            if (!pending)
+              throw new Error(settledApproval(value.session, command.requestId));
+            const session = applyHarnessEvent(value.session, {
+              type: "approval.resolved",
+              requestId: command.requestId,
+              decision: command.decision,
+            });
+            const by = origin && { device: origin.device, at: Date.now() };
             value = {
               ...value,
-              session: applyHarnessEvent(value.session, {
-                type: "approval.resolved",
-                requestId: command.requestId,
-                decision: command.decision,
-              }),
+              session: by
+                ? {
+                    ...session,
+                    blocks: session.blocks.map((block, index) =>
+                      block.approval &&
+                      block.approval !== value.session.blocks[index]?.approval
+                        ? { ...block, approval: { ...block.approval, by } }
+                        : block,
+                    ),
+                  }
+                : session,
             };
             effect = () =>
               provider.approve(
@@ -694,7 +723,11 @@ export class HostEngine {
           // Creation already initialized both timestamps from the same clock read.
           updatedAt: command.type === "create" ? value.updatedAt : Date.now(),
         },
-        { type: "command", command },
+        {
+          type: "command",
+          command,
+          ...(command.type === "approve" && origin ? { device: origin.device } : {}),
+        },
       );
       const result = {
         commandId: command.commandId,
@@ -842,6 +875,9 @@ export class HostEngine {
             ),
             { type: "settled", error, cancelled: active.cancelled },
           );
+          if (!this.closing)
+            for (const listener of this.settledTurns)
+              listener(session.id, { error: message, cancelled: active.cancelled });
         }
         this.running.delete(session.id);
         // stop/forget releases callbacks and native resources; bind only retained

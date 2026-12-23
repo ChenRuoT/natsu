@@ -746,6 +746,8 @@ export type DevinToolInfo = {
   title?: string;
   kind?: string;
   preview?: ToolPreview;
+  /** What the call was given, for an approval that only cites it. */
+  input?: Record<string, unknown>;
 };
 
 export function devinToolInfo(
