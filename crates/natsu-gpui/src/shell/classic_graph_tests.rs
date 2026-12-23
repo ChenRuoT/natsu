@@ -348,3 +348,29 @@ fn the_open_graph_follows_commits_projects_and_search(cx: &mut TestAppContext) {
         assert!(cx.debug_bounds("graph-header").is_some());
     }
 }
+
+#[gpui::test]
+fn a_failed_read_says_so_and_keeps_the_last_commits(cx: &mut TestAppContext) {
+    let repo = Repo::new("broken", &["first", "second"]);
+    let (window, cx) = changes_window(&repo, cx);
+    let refresh = |cx: &mut VisualTestContext| {
+        window
+            .update(cx, |shell, _, cx| {
+                shell.git.update(cx, |git, cx| git.changed(cx))
+            })
+            .unwrap();
+        cx.run_until_parked();
+    };
+    assert!(cx.debug_bounds("history-error").is_none());
+    let reference = repo.0.join(".git/refs/heads/main");
+    let head = std::fs::read(&reference).unwrap();
+    std::fs::write(&reference, "broken\n").unwrap();
+    refresh(cx);
+    assert!(cx.debug_bounds("history-error").is_some());
+    assert_eq!(subjects(window, cx), ["second", "first"]);
+
+    std::fs::write(&reference, head).unwrap();
+    refresh(cx);
+    assert!(cx.debug_bounds("history-error").is_none());
+    assert_eq!(subjects(window, cx), ["second", "first"]);
+}

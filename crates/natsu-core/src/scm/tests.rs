@@ -363,6 +363,38 @@ fn history_empty_outside_a_repo() {
 }
 
 #[test]
+fn history_is_empty_before_the_first_commit() {
+    let dir = tmp();
+    assert!(git(dir.path(), &["init", "-b", "main"]));
+    assert_eq!(history(dir.path(), None).unwrap(), History::default());
+}
+
+#[test]
+fn history_reports_git_failures() {
+    let dir = tmp();
+    let dir = dir.path();
+    let error = history(&dir.join("missing"), None).unwrap_err();
+    assert!(error.contains("cannot change to"), "{error}");
+
+    assert!(init_git_commit(dir, &[("a.txt", "alpha\n")]));
+    let head = history(dir, None).unwrap().head.unwrap();
+    let reference = dir.join(".git/refs/heads/main");
+    std::fs::write(&reference, "broken\n").unwrap();
+    let error = history(dir, None).unwrap_err();
+    assert!(error.contains("broken"), "{error}");
+
+    // The branch resolves, but its commit is gone.
+    std::fs::write(&reference, format!("{}\n", "1".repeat(head.len()))).unwrap();
+    let error = history(dir, None).unwrap_err();
+    assert!(error.starts_with("fatal: "), "{error}");
+
+    let linked = tmp();
+    std::fs::write(linked.path().join(".git"), "gitdir: /missing/gitdir\n").unwrap();
+    let error = history(linked.path(), None).unwrap_err();
+    assert!(error.contains("not a git repository"), "{error}");
+}
+
+#[test]
 fn history_records_merge_parents() {
     let dir = tmp();
     let dir = dir.path();

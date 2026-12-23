@@ -192,7 +192,6 @@ impl History {
         self.request += 1;
         let request = self.request;
         self.loading = true;
-        self.error = None;
         let cwd = self.cwd.clone();
         let path = PathBuf::from(&cwd);
         let work = cx
@@ -207,6 +206,7 @@ impl History {
                 this.loading = false;
                 match result {
                     Ok(history) => {
+                        this.error = None;
                         let same = this.items.len() == history.commits.len()
                             && this
                                 .items
@@ -403,7 +403,12 @@ impl History {
         Some(
             div()
                 .id("history-error")
+                .debug_selector(|| "history-error".into())
                 .role(Role::Alert)
+                // Git's advice can run long; the rows keep their room.
+                .min_h_0()
+                .max_h(px(120.))
+                .overflow_y_scroll()
                 .border_b_1()
                 .border_color(stroke())
                 .px_3()
