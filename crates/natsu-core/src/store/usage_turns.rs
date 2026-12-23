@@ -13,7 +13,8 @@ const QUERY: &str = "SELECT json_object(
     'id', b.value ->> '$.id', 'at', b.value ->> '$.startedAt',
     'duration', b.value ->> '$.durationMs',
     'provider', coalesce(b.value ->> '$.turnModel.harness', s.harness),
-    'model', b.value ->> '$.turnModel.id',
+    'model', coalesce(b.value ->> '$.turnModel.resolvedId', b.value ->> '$.turnModel.id'),
+    'alias', b.value ->> '$.turnModel.id',
     'project', s.cwd, 'harness', s.harness, 'account', {account},
     'metrics', json_extract(b.value, '$.turnMetrics'))
  FROM sessions s, json_each(s.blocks_json) b
@@ -105,7 +106,7 @@ mod tests {
                 5_000,
                 json!([
                     {"id":"u1","role":"user","text":"secret prompt","startedAt":2_000,"durationMs":4_000,
-                     "turnModel":{"harness":"claude","id":"claude:opus"},
+                     "turnModel":{"harness":"claude","id":"claude:opus","resolvedId":"claude:claude-opus-5-5"},
                      "turnMetrics":{"inputTokens":10,"outputTokens":20,"cacheReadTokens":5,"costUsd":0.5}},
                     {"id":"a1","role":"assistant","text":"answer","turnMetrics":{"inputTokens":1}},
                     {"id":"u0","role":"user","startedAt":500,"turnMetrics":{"inputTokens":1}},
@@ -126,7 +127,9 @@ mod tests {
         assert_eq!(turns[0].at, 2_000);
         assert_eq!(turns[0].duration, Some(4_000.));
         assert_eq!(turns[0].provider, "claude");
-        assert_eq!(turns[0].model.as_deref(), Some("claude:opus"));
+        // The concrete model wins; the picked alias stays for its rates.
+        assert_eq!(turns[0].model.as_deref(), Some("claude:claude-opus-5-5"));
+        assert_eq!(turns[0].alias.as_deref(), Some("claude:opus"));
         assert_eq!(turns[0].metrics.cache_read_tokens, Some(5.));
         assert_eq!(turns[0].metrics.cost_usd, Some(0.5));
         assert_eq!(turns[0].project, "/repo");

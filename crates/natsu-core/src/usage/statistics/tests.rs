@@ -77,7 +77,7 @@ fn uses_an_explicit_zero_cost_before_an_estimate_and_prices_only_complete_rates(
     assert_eq!(total.priced, 2);
     assert_eq!(total.priced_output, 20.);
     let mut partial = Rates::default();
-    partial.set(&key, false, "10".into());
+    partial.set(&key, RateField::Output, "10".into());
     assert_eq!(
         summarize(&Utc, &rows, 86_400_000, Range::Day, &partial)
             .total
@@ -86,8 +86,8 @@ fn uses_an_explicit_zero_cost_before_an_estimate_and_prices_only_complete_rates(
     );
     for bad in ["-1", "abc", " ", "NaN", "Infinity"] {
         let mut rates = Rates::default();
-        rates.set(&key, true, bad.into());
-        rates.set(&key, false, "10".into());
+        rates.set(&key, RateField::Input, bad.into());
+        rates.set(&key, RateField::Output, "10".into());
         assert_eq!(
             summarize(&Utc, &rows, 86_400_000, Range::Day, &rates)
                 .total
@@ -99,8 +99,8 @@ fn uses_an_explicit_zero_cost_before_an_estimate_and_prices_only_complete_rates(
     // A turn without a recorded model is never estimated.
     let unnamed = vec![with("u", |r| r.model = None)];
     let mut rates = Rates::default();
-    rates.set(&model_key("codex", None), true, "1".into());
-    rates.set(&model_key("codex", None), false, "1".into());
+    rates.set(&model_key("codex", None), RateField::Input, "1".into());
+    rates.set(&model_key("codex", None), RateField::Output, "1".into());
     assert_eq!(
         summarize(&Utc, &unnamed, 86_400_000, Range::Day, &rates)
             .total
@@ -390,23 +390,25 @@ fn computes_cache_adjusted_actual_cost_and_savings_with_provider_defaults_and_ov
     let claude_key = model_key("claude", Some("claude:opus"));
     let codex_key = model_key("codex", Some("codex:gpt"));
     let mut rates = Rates::default();
-    rates.set_field(&claude_key, RateField::Input, "10".into());
-    rates.set_field(&claude_key, RateField::Output, "50".into());
-    rates.set_field(&codex_key, RateField::Input, "2".into());
-    rates.set_field(&codex_key, RateField::Output, "8".into());
+    rates.set(&claude_key, RateField::Input, "10".into());
+    rates.set(&claude_key, RateField::Output, "50".into());
+    rates.set(&codex_key, RateField::Input, "2".into());
+    rates.set(&codex_key, RateField::Output, "8".into());
+    let blank = |provider, model, field| rates.effective(provider, model, None, field);
     assert_eq!(
-        rates.default_cache_rates(&claude_key, "claude", Some("claude:opus")),
-        Some((1.0, 12.5))
+        blank("claude", "claude:opus", RateField::CacheRead),
+        Some(0.5)
     );
     assert_eq!(
-        rates.default_cache_rates(&codex_key, "codex", Some("codex:gpt")),
-        Some((0.2, 2.0))
+        blank("claude", "claude:opus", RateField::CacheWrite),
+        Some(20.)
     );
+    assert_eq!(blank("codex", "codex:gpt", RateField::CacheRead), Some(0.1));
     let rows = vec![
         // Claude: fresh=1000, read=9000, write=2000, output=100 -> total input = 12000.
         // List = (12000 * 10 + 100 * 50) / 1e6 = 0.125
-        // Actual = (1000 * 10 + 9000 * 1 + 2000 * 12.5 + 100 * 50) / 1e6 = 0.049
-        // Savings = 0.125 - 0.049 = 0.076
+        // Actual = (1000 * 10 + 9000 * 0.5 + 2000 * 20 + 100 * 50) / 1e6 = 0.0595
+        // Savings = 0.125 - 0.0595 = 0.0655
         with("c1", |r| {
             r.provider = "claude".into();
             r.model = Some("claude:opus".into());
@@ -421,8 +423,8 @@ fn computes_cache_adjusted_actual_cost_and_savings_with_provider_defaults_and_ov
         }),
         // Codex: inputTokens (10000) ALREADY includes cacheReadTokens (8000) -> fresh=2000.
         // List = (10000 * 2 + 500 * 8) / 1e6 = 0.024
-        // Actual = (2000 * 2 + 8000 * 0.2 + 500 * 8) / 1e6 = 0.0096
-        // Savings = 0.024 - 0.0096 = 0.0144
+        // Actual = (2000 * 2 + 8000 * 0.1 + 500 * 8) / 1e6 = 0.0088
+        // Savings = 0.024 - 0.0088 = 0.0152
         with("x1", |r| {
             r.provider = "codex".into();
             r.model = Some("codex:gpt".into());
@@ -438,12 +440,12 @@ fn computes_cache_adjusted_actual_cost_and_savings_with_provider_defaults_and_ov
     let summary = summarize(&Utc, &rows, 86_400_000, Range::Day, &rates);
     let claude = summary.model(&claude_key).unwrap().totals;
     assert!((claude.cost().unwrap() - 0.125).abs() < 1e-12);
-    assert!((claude.actual_cost().unwrap() - 0.049).abs() < 1e-12);
-    assert!((claude.cache_savings().unwrap() - 0.076).abs() < 1e-12);
+    assert!((claude.actual_cost().unwrap() - 0.0595).abs() < 1e-12);
+    assert!((claude.cache_savings().unwrap() - 0.0655).abs() < 1e-12);
     let codex = summary.model(&codex_key).unwrap().totals;
     assert!((codex.cost().unwrap() - 0.024).abs() < 1e-12);
-    assert!((codex.actual_cost().unwrap() - 0.0096).abs() < 1e-12);
-    assert!((codex.cache_savings().unwrap() - 0.0144).abs() < 1e-12);
+    assert!((codex.actual_cost().unwrap() - 0.0088).abs() < 1e-12);
+    assert!((codex.cache_savings().unwrap() - 0.0152).abs() < 1e-12);
     assert!(
         (summary.total.cost().unwrap()
             - summary.total.actual_cost().unwrap()
@@ -452,20 +454,20 @@ fn computes_cache_adjusted_actual_cost_and_savings_with_provider_defaults_and_ov
             < 1e-12
     );
     let bucket = summary.activity.get(&0);
-    assert!((bucket_value(bucket, Metric::Savings).unwrap() - 0.0904).abs() < 1e-12);
-    assert!((bucket_value(bucket, Metric::ActualCost).unwrap() - 0.0586).abs() < 1e-12);
+    assert!((bucket_value(bucket, Metric::Savings).unwrap() - 0.0807).abs() < 1e-12);
+    assert!((bucket_value(bucket, Metric::ActualCost).unwrap() - 0.0683).abs() < 1e-12);
     assert_eq!(bucket_value(None, Metric::Savings), Some(0.));
     assert_eq!(bucket_value(None, Metric::ActualCost), Some(0.));
 
     // Overriding cache read/write rates replaces the provider default immediately.
-    rates.set_field(&claude_key, RateField::CacheRead, "0.5".into());
-    rates.set_field(&claude_key, RateField::CacheWrite, "20".into());
+    rates.set(&claude_key, RateField::CacheRead, "1".into());
+    rates.set(&claude_key, RateField::CacheWrite, "12.5".into());
     let overridden = summarize(&Utc, &rows, 86_400_000, Range::Day, &rates);
     let claude_over = overridden.model(&claude_key).unwrap().totals;
-    // Actual = (1000 * 10 + 9000 * 0.5 + 2000 * 20 + 100 * 50) / 1e6 = 0.0595
+    // Actual = (1000 * 10 + 9000 * 1 + 2000 * 12.5 + 100 * 50) / 1e6 = 0.049
     assert!((claude_over.cost().unwrap() - 0.125).abs() < 1e-12);
-    assert!((claude_over.actual_cost().unwrap() - 0.0595).abs() < 1e-12);
-    assert!((claude_over.cache_savings().unwrap() - 0.0655).abs() < 1e-12);
+    assert!((claude_over.actual_cost().unwrap() - 0.049).abs() < 1e-12);
+    assert!((claude_over.cache_savings().unwrap() - 0.076).abs() < 1e-12);
 
     // Efficiency frontier switches cost axis when actual_cost is enabled.
     let eff = model_efficiency(&summary);
@@ -480,7 +482,67 @@ fn computes_cache_adjusted_actual_cost_and_savings_with_provider_defaults_and_ov
         .find(|p| p.point.key == claude_key)
         .unwrap();
     assert!((claude_list.expense - 1.25).abs() < 1e-12);
-    assert!((claude_actual.expense - 0.49).abs() < 1e-12);
+    assert!((claude_actual.expense - 0.595).abs() < 1e-12);
+}
+
+fn claude_turn(id: &str, model: &str) -> UsageTurn {
+    with(id, |r| {
+        r.provider = "claude".into();
+        r.model = Some(model.into());
+        r.alias = Some("claude:opus".into());
+        r.metrics = Metrics {
+            input_tokens: Some(1e6),
+            output_tokens: Some(1e6),
+            cache_read_tokens: Some(1e6),
+            cache_write_tokens: Some(1e6),
+            ..Default::default()
+        };
+    })
+}
+
+#[test]
+fn versions_behind_one_alias_are_separate_rows_priced_by_its_saved_rates() {
+    let rows = vec![
+        claude_turn("1", "claude:claude-opus-5-5"),
+        claude_turn("2", "claude:claude-opus-5-6"),
+        claude_turn("3", "claude:opus"),
+    ];
+    let saved = r#"{"[\"claude\",\"claude:opus\"]":{"input":"4.00","output":"20.00"}}"#;
+    let mut rates = Rates::parse(saved);
+    // Actual cost by model; the list price of each is 3 * input + output.
+    let check = |rates: &Rates, wanted: [(&str, f64, f64); 3]| {
+        let models = summarize(&Utc, &rows, 86_400_000, Range::Day, rates).models;
+        assert_eq!(models.len(), 3);
+        for (found, (model, actual, list)) in models.iter().zip(wanted) {
+            assert_eq!(found.model.as_deref(), Some(model));
+            let totals = &found.totals;
+            assert!((totals.actual_estimated - actual).abs() < 1e-9, "{model}");
+            assert!((totals.estimated - list).abs() < 1e-9, "{model}");
+        }
+    };
+    // 4 input + 20 output + 0.2 cache read + 8 cache write.
+    check(
+        &rates,
+        [
+            ("claude:claude-opus-5-5", 32.2, 32.),
+            ("claude:claude-opus-5-6", 32.2, 32.),
+            ("claude:opus", 32.2, 32.),
+        ],
+    );
+    // A version's own rates win field by field; its cache follows its input,
+    // also while the typed cache rate cannot be read.
+    let key = model_key("claude", Some("claude:claude-opus-5-6"));
+    rates.set(&key, RateField::Input, "8".into());
+    rates.set(&key, RateField::CacheRead, "x".into());
+    rates.set(&key, RateField::CacheWrite, "10".into());
+    check(
+        &rates,
+        [
+            ("claude:claude-opus-5-5", 32.2, 32.),
+            ("claude:claude-opus-5-6", 38.4, 44.),
+            ("claude:opus", 32.2, 32.),
+        ],
+    );
 }
 
 #[test]

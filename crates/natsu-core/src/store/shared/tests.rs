@@ -1095,6 +1095,7 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
     );
     let receipt = settings.turns.get_mut(&turn).unwrap();
     receipt.model_id = Some("actual-model".into());
+    receipt.resolved_model = Some("actual-model-2".into());
     receipt.provider_turn_id = Some("provider-turn".into());
     receipt.duration_ms = 5000;
     receipt.duration_known = true;
@@ -1108,13 +1109,17 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
     let source = store.shared_blocks(session.id).unwrap();
     assert_eq!(
         source[0]["turnModel"],
-        json!({"harness":"codex","id":"codex:actual-model","name":"Chosen Model"})
+        json!({"harness":"codex","id":"codex:actual-model","name":"Chosen Model","resolvedId":"codex:actual-model-2"})
     );
     assert_eq!(source[0]["providerTurnId"], "provider-turn");
     assert_eq!(source[0]["durationMs"], 5000);
     assert_eq!(source[0]["turnMetrics"]["outputTokens"], 10);
     let restored = store.agent_settings(session.id).unwrap().unwrap();
     assert_eq!(restored.turns[&turn].completed_at, Some(5100));
+    assert_eq!(
+        restored.turns[&turn].resolved_model.as_deref(),
+        Some("codex:actual-model-2")
+    );
     assert_eq!(store.load(session.id).unwrap().rows, transcript.rows);
     settings.model = Some("new-picker-value".into());
     settings.turns.get_mut(&turn).unwrap().model = "Wrong later picker".into();

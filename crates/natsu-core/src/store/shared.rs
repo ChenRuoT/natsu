@@ -207,6 +207,7 @@ pub(super) fn project_turns(
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),
                         model_id: model["id"].as_str().map(str::to_owned),
+                        resolved_model: model["resolvedId"].as_str().map(str::to_owned),
                         duration_ms: duration.unwrap_or(0),
                         duration_known: duration.is_some(),
                         started_at,
@@ -907,6 +908,9 @@ impl Store {
             if source.model_id.is_some() {
                 info.model_id = source.model_id;
             }
+            if source.resolved_model.is_some() {
+                info.resolved_model = source.resolved_model;
+            }
             if source.provider_turn_id.is_some() {
                 info.provider_turn_id = source.provider_turn_id;
             }
@@ -1047,6 +1051,11 @@ impl Store {
                     } else {
                         format!("{}:{id}", info.provider)
                     });
+                }
+                if let Some(id) = &info.resolved_model {
+                    let prefix = format!("{}:", info.provider);
+                    let id = id.strip_prefix(&prefix).unwrap_or(id);
+                    model["resolvedId"] = json!(format!("{prefix}{id}"));
                 }
                 fields.push(("turnModel", model));
             }

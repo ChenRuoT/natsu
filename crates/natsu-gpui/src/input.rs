@@ -311,6 +311,9 @@ impl Input {
         input.label = tr("Search sessions").into();
         input
     }
+    pub(crate) fn placeholder(&self) -> &SharedString {
+        &self.placeholder
+    }
     /// A one-line field inside a popover, such as a picker's search box.
     /// Only `placeholder_color`'s alpha is kept; its ink follows the theme.
     pub fn field(
