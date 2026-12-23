@@ -391,7 +391,8 @@ fn history_reports_git_failures() {
     let linked = tmp();
     std::fs::write(linked.path().join(".git"), "gitdir: /missing/gitdir\n").unwrap();
     let error = history(linked.path(), None).unwrap_err();
-    assert!(error.contains("not a git repository"), "{error}");
+    // Its wording depends on the git version.
+    assert!(error.starts_with("fatal: "), "{error}");
 }
 
 #[test]
