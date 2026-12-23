@@ -19,10 +19,7 @@ test("docs-only push to main also skips all CI jobs including rpm", () => {
 });
 
 test("GPUI-only changes skip all ci.yml jobs on PR and push", () => {
-  const files = [
-    "crates/natsu-gpui/src/history.rs",
-    "crates/natsu-core/src/scm.rs",
-  ];
+  const files = ["crates/natsu-gpui/src/history.rs", "crates/natsu-core/src/scm.rs"];
   assert.equal(Object.values(classifyChanges("ci", files)).some(Boolean), false);
   assert.equal(Object.values(classifyChanges("ci", files, { event: "push" })).some(Boolean), false);
 });
@@ -66,9 +63,10 @@ test("src/features/mobile/ triggers web, typecheck, browser, host, and mobile", 
   assert.equal(out.rust, false);
 });
 
-test("host-only change runs only host checks", () => {
+test("host-only change runs host and lint checks", () => {
   const out = classifyChanges("ci", ["host/server.ts"]);
   assert.equal(out.host, true);
+  assert.equal(out.lint, true);
   assert.equal(out.web, false);
   assert.equal(out.typecheck, false);
   assert.equal(out.browser, false);
@@ -76,9 +74,22 @@ test("host-only change runs only host checks", () => {
   assert.equal(out.rust, false);
 });
 
+test("scripts and biome.json changes trigger lint check", () => {
+  const scriptOut = classifyChanges("ci", ["scripts/ci-changes.mjs"]);
+  assert.equal(scriptOut.lint, true);
+  assert.equal(scriptOut.web, false);
+  assert.equal(scriptOut.typecheck, false);
+
+  const biomeOut = classifyChanges("ci", ["biome.json"]);
+  assert.equal(biomeOut.lint, true);
+  assert.equal(biomeOut.web, false);
+  assert.equal(biomeOut.typecheck, false);
+});
+
 test("mobile-only change runs only mobile checks", () => {
   const out = classifyChanges("ci", ["mobile/src/app/index.tsx"]);
   assert.equal(out.mobile, true);
+  assert.equal(out.lint, false);
   assert.equal(out.web, false);
   assert.equal(out.browser, false);
   assert.equal(out.host, false);

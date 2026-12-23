@@ -261,6 +261,40 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx tsc --noEmit -p tsconfig.test.json
 
+  lint:
+    name: lint
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Restore npm cache
+        id: npm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - name: Save npm cache
+        if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
   check:
     name: check (${{ matrix.os }})
     needs: changes
@@ -335,6 +369,7 @@ jobs:
       release_channel: ${{ steps.diff.outputs.release_channel }}
       web: ${{ steps.diff.outputs.web }}
       typecheck: ${{ steps.diff.outputs.typecheck }}
+      lint: ${{ steps.diff.outputs.lint }}
       browser: ${{ steps.diff.outputs.browser }}
       host: ${{ steps.diff.outputs.host }}
       mobile: ${{ steps.diff.outputs.mobile }}

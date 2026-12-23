@@ -1,0 +1,12 @@
+pre-commit:
+  parallel: true
+  commands:
+    biome:
+      glob:
+        - "src/*.{ts,tsx,js,mjs,cjs}"
+        - "src/**/*.{ts,tsx,js,mjs,cjs}"
+        - "host/*.{ts,tsx,js,mjs,cjs}"
+        - "host/**/*.{ts,tsx,js,mjs,cjs}"
+        - "scripts/*.{ts,tsx,js,mjs,cjs}"
+        - "scripts/**/*.{ts,tsx,js,mjs,cjs}"
+      run: npx --no-install biome check --diagnostic-level=error --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}

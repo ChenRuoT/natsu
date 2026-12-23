@@ -108,10 +108,13 @@ This repository houses **four** cooperating surfaces across **two separate Cargo
 ### Core Commands (Run from Repository Root)
 ```powershell
 # Tauri + React Desktop (Production)
-npm install
+npm install                 # Installs dependencies and activates Lefthook Git hooks via `prepare`
 npm run tauri dev           # Start Vite + Tauri dev app
-npm run check               # Full CI check: vitest + tsc + cargo fmt/clippy/test
-npm run check:web           # vitest run && tsc --noEmit (app) && tsc -p tsconfig.test.json (tests)
+npm run lint                # Biome lint across src/, host/, and scripts/ (strict errors)
+npm run format              # Biome format --write across src/, host/, and scripts/
+npm run format:check        # Biome format check across src/, host/, and scripts/
+npm run check               # Full CI check: lint + format:check + vitest + tsc + cargo fmt/clippy/test
+npm run check:web           # lint && format:check && vitest run && tsc --noEmit (app) && tsc -p tsconfig.test.json (tests)
 npm run check:rust          # cargo fmt --check && clippy (-D warnings) && tests (nextest if installed, else cargo test)
 npm run test:browser        # Playwright browser geometry tests (port 1435)
 npm run build:windows       # Build Windows NSIS installer (stable-x86_64-pc-windows-msvc)
@@ -143,10 +146,15 @@ New-Item -ItemType Junction -Path "E:\natsu-worktrees\<slug>\node_modules" -Targ
 
 This is valid only while the worktree's `package.json` and `package-lock.json` match `E:\natsu`'s. If a branch changes dependencies, run `npm install` in `E:\natsu` on a matching lockfile first, or give that worktree its own install.
 
+### Pre-commit Hooks (Lefthook + Biome)
+- `npm install` runs `"prepare": "lefthook install"` automatically in local checkouts (Lefthook skips hook installation in CI). You can also run `npx lefthook install` manually at any time.
+- On `git commit`, Lefthook (`lefthook.yml`) runs Biome lint and format checks on staged `.ts`, `.tsx`, `.js`, `.mjs`, and `.cjs` files inside `src/`, `host/`, and `scripts/`.
+- In linked Git worktrees, Git shares the main repository's `.git/hooks/` configuration and resolves Biome through the junctioned `node_modules` directory without requiring a separate `npm install`.
+
 ---
 
 ## 6. Engineering Conventions for Agents
-1. **Verify before finishing**: Run the narrowest matching check suite (`npm run check:web`, `npm run check:rust`, `npm run test:host`, `npm run native:check`) after edits; `cargo clippy` runs with `-D warnings`.
+1. **Verify before finishing**: Run the narrowest matching check suite (`npm run check:web`, `npm run lint`, `npm run format:check`, `npm run check:rust`, `npm run test:host`, `npm run native:check`) after edits; `cargo clippy` runs with `-D warnings`, and Biome runs in strict mode on `src/`, `host/`, and `scripts/`. Never disable lint rules or skip pre-commit hooks (`--no-verify`) to make a build or commit pass.
 2. **Keep Cargo workspaces distinct**: Root `Cargo.toml` intentionally excludes `crates/natsu-core`, `crates/natsu-gpui`, and `vendor/*`. Never run root `cargo test` expecting GPUI tests to execute — use `npm run native:test`.
 3. **Windows-first diligence**: Always consider path separators, `PATHEXT` / `.cmd` / `.ps1` wrappers, `CREATE_NO_WINDOW`, Windows Job Object cleanup, and `%APPDATA%` vs `%LOCALAPPDATA%` isolation.
 4. **Protocol & UI tests**: Keep harness protocol parsing pure in `*Protocol.ts` with unit tests; run `npm run test:browser` for transcript layout/scroll changes.

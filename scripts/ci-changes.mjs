@@ -32,6 +32,14 @@ const CI_RULES = {
     /^package(-lock)?\.json$/,
     /^\.github\/workflows\/ci\.yml$/,
   ],
+  lint: [
+    /^src\//,
+    /^host\//,
+    /^scripts\//,
+    /^biome\.json$/,
+    /^package(-lock)?\.json$/,
+    /^\.github\/workflows\/ci\.yml$/,
+  ],
   browser: [
     /^tests\/browser\//,
     /^playwright\.config\.ts$/,
@@ -73,18 +81,12 @@ const CI_RULES = {
     /^scripts\/install-linux-deps-debian\.sh$/,
     /^\.github\/workflows\/ci\.yml$/,
   ],
-  macos_icon: [
-    /^src-tauri\/macos\/AppIcon\.icon\//,
-    /^scripts\/compile-macos-icon\.sh$/,
-  ],
+  macos_icon: [/^src-tauri\/macos\/AppIcon\.icon\//, /^scripts\/compile-macos-icon\.sh$/],
   appimage: [
     /^scripts\/(repack-appimage|assert-appimage-host-libs|install-linux-deps-debian)\.sh$/,
     PACKAGING_SHARED,
   ],
-  rpm: [
-    /^scripts\/install-linux-deps-fedora\.sh$/,
-    PACKAGING_SHARED,
-  ],
+  rpm: [/^scripts\/install-linux-deps-fedora\.sh$/, PACKAGING_SHARED],
 };
 
 // On push to main, build the RPM when Tauri app/packaging inputs change
