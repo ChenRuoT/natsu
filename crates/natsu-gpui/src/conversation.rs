@@ -216,6 +216,9 @@ pub(crate) struct Conversation {
     _usage_clock: gpui::Task<()>,
     _account_usage: Option<Subscription>,
     approvals: std::collections::VecDeque<Approval>,
+    approval_instances: mobile::ApprovalInstances,
+    /// Sets this view's turns apart from those of an earlier run of the app.
+    run_key: String,
     approval_ui: approvals::State,
     questions:
         std::collections::VecDeque<(Entity<crate::questions::QuestionCard>, Vec<Subscription>)>,
@@ -369,13 +372,33 @@ impl Conversation {
     }
     #[cfg(test)]
     pub(crate) fn push_test_approval(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
-        self.approvals.push_back(Approval {
+        self.approvals_arrived(vec![Approval {
             id: id.into(),
             title: title.into(),
             detail: "git status --short".into(),
             can_remember: false,
-        });
+            request: Some("git status --short".into()),
+            allow_once: true,
+        }]);
         cx.notify();
+    }
+    /// Starts a turn's wait on an approval; returns what the provider hears.
+    #[cfg(test)]
+    pub(crate) fn wait_on_test_approval(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> std::sync::mpsc::Receiver<Control> {
+        let (send, receive) = std::sync::mpsc::channel();
+        self.controls = Some(send);
+        self.approvals.clear();
+        self.push_test_approval(id, "Run a command?", cx);
+        receive
+    }
+    /// Makes the approval too long for a phone, cut inside a character.
+    #[cfg(test)]
+    pub(crate) fn cut_test_approval(&mut self) {
+        self.approvals[0].request = Some(format!("x{}", "批".repeat(8 * 1024)));
     }
     pub(crate) fn responding(&self) -> bool {
         self.busy && !self.stopping
@@ -705,6 +728,8 @@ impl Conversation {
             _usage_clock: usage_clock,
             _account_usage: account_usage,
             approvals: Default::default(),
+            approval_instances: Default::default(),
+            run_key: natsu_core::mono::new_id(),
             approval_ui: Default::default(),
             questions: Default::default(),
             question_overlay: Default::default(),
@@ -1463,7 +1488,7 @@ impl Conversation {
                             this.set_background(tasks, cx);
                         }
                         if !stopping {
-                            this.approvals.extend(update.approvals);
+                            this.approvals_arrived(update.approvals);
                         }
                         for id in update.approvals_resolved {
                             this.approvals.retain(|approval| approval.id != id);

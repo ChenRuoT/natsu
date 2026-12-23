@@ -446,12 +446,20 @@ pub(crate) fn approvals(snapshot: &Value) -> Vec<Approval> {
                     .or(block["text"].as_str())
                     .unwrap_or("Approval required")
                     .into(),
-                detail: block["tool"]["preview"]["title"]
+                // Hosts from before `request` send only a short preview,
+                // which does not say all that would be allowed.
+                detail: approval["request"]["detail"]
                     .as_str()
+                    .or(block["tool"]["preview"]["title"].as_str())
                     .or(block["tool"]["detail"].as_str())
                     .unwrap_or("")
                     .into(),
                 can_remember: false,
+                request: approval["request"]["detail"]
+                    .as_str()
+                    .filter(|_| approval["request"]["complete"] == true)
+                    .map(str::to_owned),
+                allow_once: approval["request"]["once"] != false,
             })
         })
         .collect()
@@ -746,6 +754,10 @@ pub(crate) fn run_with_client(
                 stopping_run = Some(run_id.into());
             }
             while let Ok(control) = controls.try_recv() {
+                // The host writes its own transcript.
+                if matches!(control.decision, Decision::Note(_)) {
+                    continue;
+                }
                 let mut next = command("approve", Some(&id));
                 next["runId"] = snapshot["runId"].clone();
                 next["requestId"] = json!(
@@ -773,7 +785,7 @@ pub(crate) fn run_with_client(
                         next["type"] = json!("answer");
                         next["reply"] = reply(question, answers);
                     }
-                    Decision::KeepOpen => continue,
+                    Decision::KeepOpen | Decision::Note(_) => continue,
                     Decision::Steer(_) => {
                         return Err(tr("Steering is not supported by this remote host").into());
                     }

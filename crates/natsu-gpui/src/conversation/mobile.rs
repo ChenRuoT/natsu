@@ -3,13 +3,80 @@
 use super::*;
 use crate::notifications::approvals::InputKind;
 use natsu_core::agent::{Question, QuestionItem, QuestionOption};
-use natsu_core::i18n::tr;
+use natsu_core::i18n::{tr, tr_fmt};
 use serde_json::{Value, json};
 
 /// The phone's own "Other" choice, as the desktop's question form names it.
 const CUSTOM_OPTION_ID: &str = "__custom__";
 /// The longest typed answer a phone may send.
 const MAX_CUSTOM_ANSWER: usize = 10_000;
+
+/// The longest approval detail a phone is sent. It can't allow a longer one.
+const MAX_APPROVAL_DETAIL: usize = 16 * 1024;
+/// Decided approvals remembered to tell a late phone what happened.
+const MAX_DECIDED: usize = 32;
+
+/// Names each approval for phones. Providers number requests anew in a later
+/// turn, so an ID of theirs could make an old card answer a new request.
+#[derive(Default)]
+pub(super) struct ApprovalInstances {
+    /// By the provider's ID, for the request that arrived last under it.
+    live: std::collections::HashMap<String, String>,
+    decided: std::collections::VecDeque<Decided>,
+}
+struct Decided {
+    instance: String,
+    allowed: bool,
+    /// The phone that decided, or none for the desktop.
+    device: Option<String>,
+}
+impl ApprovalInstances {
+    pub(super) fn decided(&mut self, id: &str, allowed: bool, device: Option<&str>) {
+        let Some(instance) = self.live.remove(id) else {
+            return;
+        };
+        if self.decided.len() >= MAX_DECIDED {
+            self.decided.pop_front();
+        }
+        self.decided.push_back(Decided {
+            instance,
+            allowed,
+            device: device.map(str::to_owned),
+        });
+    }
+
+    /// Why `instance` can no longer be decided.
+    fn settled(&self, instance: &str) -> String {
+        let Some(decided) = self.decided.iter().find(|d| d.instance == instance) else {
+            return tr("This request is no longer waiting for an answer").into();
+        };
+        match (&decided.device, decided.allowed) {
+            (Some(device), true) => tr_fmt(
+                "This request was already allowed from {device}",
+                &[("device", device)],
+            ),
+            (Some(device), false) => tr_fmt(
+                "This request was already denied from {device}",
+                &[("device", device)],
+            ),
+            (None, true) => tr("This request was already allowed on the desktop").into(),
+            (None, false) => tr("This request was already denied on the desktop").into(),
+        }
+    }
+}
+
+/// An approval's detail as a phone is sent it, and whether that is all of it.
+fn phone_detail(approval: &Approval) -> (&str, bool) {
+    let detail = approval.request.as_deref().unwrap_or(&approval.detail);
+    if detail.len() <= MAX_APPROVAL_DETAIL {
+        return (detail, approval.request.is_some());
+    }
+    let end = (0..=MAX_APPROVAL_DETAIL)
+        .rev()
+        .find(|&at| detail.is_char_boundary(at))
+        .unwrap_or(0);
+    (&detail[..end], false)
+}
 
 /// What a chat waits on the user for, so the phone can say so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,6 +317,106 @@ impl Conversation {
                 let answers = question_answers(card.read(cx).request(), reply)?;
                 card.update(cx, |card, cx| card.reply(answers, cx));
             }
+        }
+        Ok(())
+    }
+
+    /// Names the running turn, so a phone's Stop can't end the next one.
+    pub(crate) fn mobile_run_id(&self) -> Option<String> {
+        self.busy
+            .then(|| format!("{}:{}", self.run_key, self.submission_generation))
+    }
+
+    /// Stops the turn, or only the one `run_id` names when the phone says.
+    pub(crate) fn mobile_stop(&mut self, run_id: Option<&str>, cx: &mut Context<Self>) {
+        if run_id.is_none_or(|id| self.mobile_run_id().as_deref() == Some(id)) {
+            self.stop_if_busy(cx);
+        }
+    }
+
+    /// Requests that start waiting now, each under a name of its own.
+    pub(super) fn approvals_arrived(&mut self, arrived: Vec<Approval>) {
+        if arrived.is_empty() {
+            return;
+        }
+        let waiting = &self.approvals;
+        self.approval_instances
+            .live
+            .retain(|id, _| waiting.iter().any(|approval| approval.id == *id));
+        for approval in arrived {
+            self.approval_instances
+                .live
+                .insert(approval.id.clone(), natsu_core::mono::new_id());
+            self.approvals.push_back(approval);
+        }
+    }
+
+    /// The approvals the agent waits on, as the phone's `ApprovalPrompt`s.
+    pub(crate) fn mobile_approvals(&self) -> Value {
+        self.approvals
+            .iter()
+            .filter_map(|approval| {
+                let instance = self.approval_instances.live.get(&approval.id)?;
+                let (detail, complete) = phone_detail(approval);
+                Some(json!({
+                    "instance": instance,
+                    "title": approval.title,
+                    "detail": detail,
+                    "complete": complete,
+                    "allowOnce": approval.allow_once,
+                }))
+            })
+            .collect()
+    }
+
+    /// A phone's answer to the exact request it was shown, given as the
+    /// desktop's own buttons give it, and noted in the chat.
+    pub(crate) fn mobile_decide_approval(
+        &mut self,
+        instance: &str,
+        allow: bool,
+        device: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let live = &self.approval_instances.live;
+        let Some(approval) = self
+            .approvals
+            .iter()
+            .find(|approval| live.get(&approval.id).is_some_and(|i| i == instance))
+        else {
+            return Err(self.approval_instances.settled(instance));
+        };
+        let (detail, complete) = phone_detail(approval);
+        if allow && !(complete && approval.allow_once) {
+            return Err(
+                tr("Your phone can’t show all of this request. Allow it on the desktop.").into(),
+            );
+        }
+        let what = detail
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or(&approval.title);
+        let what: String = what.chars().take(200).collect();
+        // Saved with the chat, so in one language as its other notices are.
+        let note = format!(
+            "{} from {device} · {what}",
+            if allow { "Allowed once" } else { "Denied" }
+        );
+        let id = approval.id.clone();
+        let decision = if allow {
+            Decision::Allow
+        } else {
+            Decision::Deny
+        };
+        if !self.decide_request(&id, decision, Some(device), cx) {
+            return Err(self.approval_instances.settled(instance));
+        }
+        if let Some(controls) = &self.controls {
+            let _ = controls.send(Control {
+                id,
+                decision: Decision::Note(note),
+            });
         }
         Ok(())
     }
