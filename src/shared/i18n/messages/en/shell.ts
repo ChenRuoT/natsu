@@ -153,4 +153,9 @@ export const shell = {
   "shell.usageFooter.runningProcessesCount":
     "{count} terminals are running processes",
   "shell.usageFooter.runningTerminalsMenu": "Running terminals",
+  "shell.usageFooter.keepAwakeTitle": "Keep awake: {mode} ({status})",
+  "shell.usageFooter.keepAwakeActive": "Active",
+  "shell.usageFooter.keepAwakeIdle": "Idle",
+  "shell.usageFooter.keepAwakeUnavailable": "Unavailable",
+  "shell.usageFooter.keepAwakeAwake": "Awake",
 } as const;

@@ -251,7 +251,7 @@ export async function installService(
       await run("launchctl", ["print", domain]);
     } catch {
       throw new Error(
-        "Sign in at the Mac's desktop once, then reconnect. Natsu Host runs as a login service; keep the Mac signed in and awake.",
+        "Sign in at the Mac's desktop once, then reconnect. Natsu Host runs as a login service and prevents idle sleep automatically while turns run; keep the Mac signed in and powered on.",
       );
     }
     const folder = join(homedir(), "Library/LaunchAgents");

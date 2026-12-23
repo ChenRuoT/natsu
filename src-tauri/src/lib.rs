@@ -24,6 +24,7 @@ mod harness_updates;
 mod inbox_media;
 mod jira;
 mod jsonc;
+mod keep_awake;
 mod linear;
 mod link_preview;
 #[cfg(target_os = "macos")]
@@ -280,6 +281,7 @@ pub fn run() {
             artifacts::serve_html(ctx.app_handle(), &request)
         })
         .manage(harness::HarnessHost::new())
+        .manage(keep_awake::KeepAwakeGuard::new())
         .manage(pty::PtyHost::new())
         .manage(remote::RemoteConnections::default())
         .manage(window_transfer::WindowTransferState::new())
@@ -681,6 +683,7 @@ pub fn run() {
             project_logo::save_project_logo,
             project_logo::remove_project_logo,
             project_logo::forget_logo_file,
+            keep_awake::set_keep_awake,
         ])
         .build(context)
         .expect("error while building Natsu");
@@ -737,6 +740,7 @@ pub fn run() {
             window::request_quit(handle);
         }
         tauri::RunEvent::Exit => {
+            handle.state::<keep_awake::KeepAwakeGuard>().shutdown();
             handle.state::<remote::RemoteConnections>().shutdown();
             reap_harness_children(handle);
         }

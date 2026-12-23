@@ -817,7 +817,12 @@ import {
   peekAzureDevOpsWorkItemDetails,
 } from "../features/inbox/model/azureDevOps";
 import {
+  cycleKeepAwakeMode,
   loadCloseToTray,
+  loadKeepAwakeMode,
+  saveKeepAwakeMode,
+  subscribeKeepAwakeMode,
+  type KeepAwakeMode,
   loadAutosave,
   loadCollapsedProjectRailMode,
   loadFileTabMode,
@@ -2473,6 +2478,57 @@ function Workspace({
   // while the footer is hidden.
   const [pressureChipHost, setPressureChipHost] =
     useState<HTMLSpanElement | null>(null);
+  const keepAwakeMode = useSyncExternalStore(
+    subscribeKeepAwakeMode,
+    loadKeepAwakeMode,
+  );
+  const [keepAwakeStatus, setKeepAwakeStatus] = useState<{
+    active: boolean;
+    failed: boolean;
+  }>({ active: false, failed: false });
+  const localActiveRuns = useMemo(
+    () =>
+      sessions.reduce(
+        (count, session) =>
+          busySessionIds.has(session.id) && !isRemoteProjectPath(session.cwd)
+            ? count + 1
+            : count,
+        0,
+      ),
+    [sessions, busySessionIds],
+  );
+  const onCycleKeepAwake = useCallback(() => {
+    saveKeepAwakeMode(cycleKeepAwakeMode(loadKeepAwakeMode()));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void invoke<{
+      mode: KeepAwakeMode;
+      active: boolean;
+      activeRuns: number;
+      failed: boolean;
+    }>("set_keep_awake", {
+      mode: keepAwakeMode,
+      activeRuns: localActiveRuns,
+    })
+      .then((status) => {
+        if (!cancelled) {
+          setKeepAwakeStatus({
+            active: status.active,
+            failed: status.failed,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setKeepAwakeStatus({ active: false, failed: false });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [keepAwakeMode, localActiveRuns]);
 
   useEffect(() => {
     syncDockBadge(sessions);
@@ -14557,6 +14613,10 @@ function Workspace({
         }
         projectTerminalOpen={!monoCovers && !!currentProjectDock?.open}
         inset={insetLayout}
+        keepAwakeMode={keepAwakeMode}
+        keepAwakeActive={keepAwakeStatus.active}
+        keepAwakeFailed={keepAwakeStatus.failed}
+        onCycleKeepAwake={onCycleKeepAwake}
       />
     );
 

@@ -125,6 +125,10 @@ export const SETTINGS_TEXT_ZH: {
       label: "通知",
       keywords: "提醒 警报 权限 横幅 后台 推送",
     },
+    "keep-awake": {
+      label: "保持唤醒",
+      keywords: "睡眠 休眠 空闲 防休眠 电源 唤醒 Agent",
+    },
     notes: {
       label: "笔记",
       keywords: "便签 记事本 Markdown 草稿 图标栏",

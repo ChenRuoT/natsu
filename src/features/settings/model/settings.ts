@@ -273,6 +273,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "notify alert toast permission reminder background",
   },
   {
+    id: "keep-awake",
+    section: "general",
+    label: "Keep awake",
+    keywords: "sleep idle caffeinate power prevent awake agent",
+  },
+  {
     id: "notes",
     section: "general",
     label: "Notes",
@@ -1046,6 +1052,56 @@ export function loadCloseToTray(): boolean {
 
 export function saveCloseToTray(value: boolean) {
   writeFlag(CLOSE_TO_TRAY_KEY, value);
+}
+
+const KEEP_AWAKE_MODE_KEY = "natsu.keepAwakeMode";
+
+export type KeepAwakeMode = "agent" | "on" | "off";
+
+export const KEEP_AWAKE_MODE_DEFAULT: KeepAwakeMode = "agent";
+
+/** Fired on `window` when the keep-awake mode changes. */
+export const KEEP_AWAKE_MODE_CHANGE_EVENT = "natsu:keep-awake-mode-change";
+
+function isKeepAwakeMode(value: unknown): value is KeepAwakeMode {
+  return value === "agent" || value === "on" || value === "off";
+}
+
+export function loadKeepAwakeMode(): KeepAwakeMode {
+  try {
+    const raw = localStorage.getItem(KEEP_AWAKE_MODE_KEY);
+    return isKeepAwakeMode(raw) ? raw : KEEP_AWAKE_MODE_DEFAULT;
+  } catch {
+    return KEEP_AWAKE_MODE_DEFAULT;
+  }
+}
+
+export function saveKeepAwakeMode(value: KeepAwakeMode) {
+  const next = isKeepAwakeMode(value) ? value : KEEP_AWAKE_MODE_DEFAULT;
+  try {
+    localStorage.setItem(KEEP_AWAKE_MODE_KEY, next);
+  } catch {
+    // private mode / quota
+  }
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<KeepAwakeMode>(KEEP_AWAKE_MODE_CHANGE_EVENT, {
+      detail: next,
+    }),
+  );
+}
+
+export function subscribeKeepAwakeMode(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(KEEP_AWAKE_MODE_CHANGE_EVENT, onStoreChange);
+  return () =>
+    window.removeEventListener(KEEP_AWAKE_MODE_CHANGE_EVENT, onStoreChange);
+}
+
+export function cycleKeepAwakeMode(mode: KeepAwakeMode): KeepAwakeMode {
+  if (mode === "agent") return "on";
+  if (mode === "on") return "off";
+  return "agent";
 }
 
 const GRID_ARCADE_ENABLED_KEY = "natsu.gridArcadeEnabled";

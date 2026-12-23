@@ -383,6 +383,10 @@ import {
   loadClaudeHooks,
   loadIdleAgentLimit,
   loadCloseToTray,
+  loadKeepAwakeMode,
+  saveKeepAwakeMode,
+  subscribeKeepAwakeMode,
+  type KeepAwakeMode,
   loadCollapsedProjectRailMode,
   loadComposerRunner,
   loadDiffViewer,
@@ -909,6 +913,8 @@ function GeneralPage({
     loadTabAnimationsEnabled,
   );
   const [closeToTray, setCloseToTray] = useState(loadCloseToTray);
+  const [keepAwakeMode, setKeepAwakeMode] =
+    useState<KeepAwakeMode>(loadKeepAwakeMode);
   const [quickComposerEnabled, setQuickComposerEnabled] = useState(
     loadQuickComposerEnabled,
   );
@@ -974,6 +980,19 @@ function GeneralPage({
   const onCloseToTray = (next: boolean) => {
     saveCloseToTray(next);
     setCloseToTray(next);
+  };
+
+  useEffect(
+    () =>
+      subscribeKeepAwakeMode(() => {
+        setKeepAwakeMode(loadKeepAwakeMode());
+      }),
+    [],
+  );
+
+  const onKeepAwakeMode = (next: KeepAwakeMode) => {
+    saveKeepAwakeMode(next);
+    setKeepAwakeMode(next);
   };
 
   return (
@@ -1087,6 +1106,22 @@ function GeneralPage({
             label={t("settings.general.workingAgentsLabel")}
             on={liveAgentsEnabled}
             onChange={onLiveAgentsEnabled}
+          />
+        </Row>
+        <Row
+          id="keep-awake"
+          label={t("settings.general.keepAwakeLabel")}
+          description={t("settings.general.keepAwakeDescription")}
+        >
+          <Segmented
+            label={t("settings.general.keepAwakeLabel")}
+            value={keepAwakeMode}
+            options={[
+              { value: "agent", label: t("settings.general.keepAwakeAgent") },
+              { value: "on", label: t("settings.general.keepAwakeOn") },
+              { value: "off", label: t("settings.general.keepAwakeOff") },
+            ]}
+            onChange={onKeepAwakeMode}
           />
         </Row>
         {IS_WIN && (

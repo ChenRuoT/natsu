@@ -20,7 +20,11 @@ import {
   FOLLOW_UP_BEHAVIOR_DEFAULT,
   GRID_ARCADE_ENABLED_DEFAULT,
   KEYBINDINGS,
+  KEEP_AWAKE_MODE_DEFAULT,
   LIVE_AGENTS_ENABLED_DEFAULT,
+  cycleKeepAwakeMode,
+  loadKeepAwakeMode,
+  saveKeepAwakeMode,
   TAB_ANIMATIONS_ENABLED_DEFAULT,
   loadComposerRunner,
   loadAutosave,
@@ -746,5 +750,29 @@ describe("settings text in Chinese", () => {
     expect(searchSettings("accent color")[0]).toMatchObject({
       settingId: "accent-color",
     });
+  });
+});
+
+describe("keep-awake mode setting", () => {
+  beforeEach(mockLocalStorage);
+  afterEach(() => {
+    localStorage.removeItem("natsu.keepAwakeMode");
+  });
+
+  it("defaults to agent and persists valid modes", () => {
+    expect(KEEP_AWAKE_MODE_DEFAULT).toBe("agent");
+    expect(loadKeepAwakeMode()).toBe("agent");
+    saveKeepAwakeMode("on");
+    expect(loadKeepAwakeMode()).toBe("on");
+    saveKeepAwakeMode("off");
+    expect(loadKeepAwakeMode()).toBe("off");
+  });
+
+  it("falls back to agent on unknown values and cycles Agent -> On -> Off -> Agent", () => {
+    localStorage.setItem("natsu.keepAwakeMode", "invalid");
+    expect(loadKeepAwakeMode()).toBe("agent");
+    expect(cycleKeepAwakeMode("agent")).toBe("on");
+    expect(cycleKeepAwakeMode("on")).toBe("off");
+    expect(cycleKeepAwakeMode("off")).toBe("agent");
   });
 });

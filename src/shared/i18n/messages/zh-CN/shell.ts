@@ -146,4 +146,9 @@ export const shellZh: Record<keyof typeof shell, string> = {
   "shell.usageFooter.hideRunningTerminals": "隐藏运行中的终端",
   "shell.usageFooter.runningProcessesCount": "{count} 个终端正在运行进程",
   "shell.usageFooter.runningTerminalsMenu": "运行中的终端",
+  "shell.usageFooter.keepAwakeTitle": "保持唤醒：{mode}（{status}）",
+  "shell.usageFooter.keepAwakeActive": "已激活",
+  "shell.usageFooter.keepAwakeIdle": "空闲",
+  "shell.usageFooter.keepAwakeUnavailable": "不可用",
+  "shell.usageFooter.keepAwakeAwake": "唤醒",
 };

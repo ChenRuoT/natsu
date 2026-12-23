@@ -1,4 +1,5 @@
-import { RefreshCw, Terminal } from "../../shared/ui/icons";
+import { RefreshCw, Terminal, Zap } from "../../shared/ui/icons";
+import type { KeepAwakeMode } from "../../features/settings/model/settings";
 import {
   useCallback,
   useEffect,
@@ -96,6 +97,10 @@ export function UsageFooter({
   onManageAccounts,
   inset = false,
   pressureSlot,
+  keepAwakeMode,
+  keepAwakeActive = false,
+  keepAwakeFailed = false,
+  onCycleKeepAwake,
 }: {
   providers: RateLimitProvider[];
   session?: UsageFooterSession;
@@ -116,6 +121,10 @@ export function UsageFooter({
   inset?: boolean;
   /** Receives the slot beside the terminal button for the pressure chip. */
   pressureSlot?: (element: HTMLSpanElement | null) => void;
+  keepAwakeMode?: KeepAwakeMode;
+  keepAwakeActive?: boolean;
+  keepAwakeFailed?: boolean;
+  onCycleKeepAwake?: () => void;
 }) {
   const t = useT();
   const providers = localUsageProviders(allProviders, project);
@@ -170,8 +179,17 @@ export function UsageFooter({
           ) : null
         }
       />
-      {showTerminals || showTerminalButton || pressureSlot ? (
+      {showTerminals || showTerminalButton || pressureSlot || keepAwakeMode ? (
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          {keepAwakeMode ? (
+            <KeepAwakeChip
+              mode={keepAwakeMode}
+              active={keepAwakeActive}
+              failed={keepAwakeFailed}
+              inset={inset}
+              onCycle={onCycleKeepAwake}
+            />
+          ) : null}
           {pressureSlot ? (
             <span
               ref={pressureSlot}
@@ -207,6 +225,60 @@ export function UsageFooter({
         </div>
       ) : null}
     </footer>
+  );
+}
+
+function KeepAwakeChip({
+  mode,
+  active,
+  failed,
+  inset,
+  onCycle,
+}: {
+  mode: KeepAwakeMode;
+  active: boolean;
+  failed: boolean;
+  inset: boolean;
+  onCycle?: () => void;
+}) {
+  const t = useT();
+  const modeLabel =
+    mode === "on"
+      ? t("settings.general.keepAwakeOn")
+      : mode === "off"
+        ? t("settings.general.keepAwakeOff")
+        : t("settings.general.keepAwakeAgent");
+  const statusLabel = failed
+    ? t("shell.usageFooter.keepAwakeUnavailable")
+    : active
+      ? t("shell.usageFooter.keepAwakeActive")
+      : t("shell.usageFooter.keepAwakeIdle");
+  const isActive = active && !failed;
+  const label = t("shell.usageFooter.keepAwakeTitle", {
+    mode: modeLabel,
+    status: statusLabel,
+  });
+
+  return (
+    <button
+      type="button"
+      className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap hover:bg-content/10 ${
+        inset ? "rounded-full px-2" : "rounded-md px-1.5"
+      } ${
+        isActive
+          ? "text-accent"
+          : "text-content/40 hover:text-content"
+      }`}
+      aria-label={label}
+      aria-pressed={isActive}
+      title={label}
+      onClick={onCycle}
+    >
+      <Zap className="size-3" strokeWidth={1.75} aria-hidden />
+      <span>
+        {isActive ? t("shell.usageFooter.keepAwakeAwake") : modeLabel}
+      </span>
+    </button>
   );
 }
 

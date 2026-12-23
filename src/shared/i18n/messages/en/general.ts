@@ -130,6 +130,12 @@ export const general = {
   "settings.general.workingAgentsLabel": "Working agents",
   "settings.general.workingAgentsDescription":
     "When two or more chats are in flight, a card on the project rail lists them so you can jump across projects. Finished turns stay until you open that session.",
+  "settings.general.keepAwakeLabel": "Keep awake",
+  "settings.general.keepAwakeDescription":
+    "Prevent the computer from sleeping while agents work. Agent keeps awake during active turns; On stays awake while Natsu is open.",
+  "settings.general.keepAwakeAgent": "Agent",
+  "settings.general.keepAwakeOn": "On",
+  "settings.general.keepAwakeOff": "Off",
   "settings.general.closeToTrayLabel": "Close to tray",
   "settings.general.closeToTrayDescription":
     "Closing a window hides it to the system tray instead of quitting, so running agents keep going. Reopen from the tray icon, and quit for real from its menu. Turn this off to have close end the window.",

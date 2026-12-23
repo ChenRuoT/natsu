@@ -200,4 +200,29 @@ describe("UsageFooter terminal control", () => {
     expect(onNewTerminal).toHaveBeenCalledTimes(1);
     expect(onToggleProjectTerminal).not.toHaveBeenCalled();
   });
+
+  it("renders the keep-awake chip with active state and cycles mode on click", () => {
+    const onCycleKeepAwake = vi.fn();
+    root = createRoot(container);
+    act(() =>
+      root!.render(
+        createElement(UsageFooter, {
+          providers: [],
+          keepAwakeMode: "agent",
+          keepAwakeActive: true,
+          keepAwakeFailed: false,
+          onCycleKeepAwake,
+        }),
+      ),
+    );
+
+    const button = container.querySelector(
+      'button[aria-label="Keep awake: Agent (Active)"]',
+    ) as HTMLButtonElement | null;
+    expect(button).not.toBeNull();
+    expect(button!.getAttribute("aria-pressed")).toBe("true");
+    expect(button!.textContent).toContain("Awake");
+    act(() => button!.click());
+    expect(onCycleKeepAwake).toHaveBeenCalledTimes(1);
+  });
 });

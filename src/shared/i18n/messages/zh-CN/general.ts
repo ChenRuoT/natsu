@@ -123,6 +123,12 @@ export const generalZh: Record<keyof typeof general, string> = {
   "settings.general.workingAgentsLabel": "运行中的 Agent",
   "settings.general.workingAgentsDescription":
     "当两个或更多对话同时进行时，项目栏上的卡片会列出它们，方便你在项目之间切换。已完成的回合会一直保留，直到你打开该会话。",
+  "settings.general.keepAwakeLabel": "保持唤醒",
+  "settings.general.keepAwakeDescription":
+    "防止电脑在 Agent 工作时休眠。Agent 模式在活跃回合期间保持唤醒；开启模式在 Natsu 运行期间保持唤醒。",
+  "settings.general.keepAwakeAgent": "Agent",
+  "settings.general.keepAwakeOn": "开启",
+  "settings.general.keepAwakeOff": "关闭",
   "settings.general.closeToTrayLabel": "关闭时最小化到托盘",
   "settings.general.closeToTrayDescription":
     "关闭窗口时，它会隐藏到系统托盘而不是退出，运行中的 Agent 会继续工作。可从托盘图标重新打开，并通过其菜单真正退出。关闭此选项后，关闭操作将直接结束窗口。",
