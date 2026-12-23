@@ -3,6 +3,18 @@ name: Natsu GPUI
 on:
   push:
     branches: [main]
+    paths:
+      - 'crates/natsu-core/**'
+      - 'crates/natsu-gpui/**'
+      - 'crates/mobile-link/**'
+      - 'vendor/gpui-pre*/**'
+      - 'scripts/*native*'
+      - 'scripts/native-editor/**'
+      - 'scripts/native-settings/**'
+      - 'scripts/ci-changes.mjs'
+      - '.config/nextest.toml'
+      - '.github/workflows/native.yml'
+      - '.github/workflows/native-release.yml'
   workflow_dispatch:
   pull_request:
     paths:
@@ -13,7 +25,7 @@ on:
       - 'scripts/*native*'
       - 'scripts/native-editor/**'
       - 'scripts/native-settings/**'
-      - 'package.json'
+      - 'scripts/ci-changes.mjs'
       - '.config/nextest.toml'
       - '.github/workflows/native.yml'
       - '.github/workflows/native-release.yml'
@@ -43,8 +55,49 @@ env:
 # repository's .config/nextest.toml.
 
 jobs:
+  changes:
+    name: Detect native changes
+    runs-on: ubuntu-latest
+    outputs:
+      scripts: ${{ steps.diff.outputs.scripts }}
+      core: ${{ steps.diff.outputs.core }}
+      gpui: ${{ steps.diff.outputs.gpui }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Detect changed native surfaces
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: node scripts/ci-changes.mjs native
+
+  scripts:
+    name: Native scripts
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm run native:test:dev
+
   core:
     name: Core (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -52,12 +105,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: ${{ runner.os == 'Linux' && 'rustfmt, clippy' || 'clippy' }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui
@@ -81,7 +131,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libdbus-1-dev pkg-config
-      - run: npm run native:test:dev
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --manifest-path crates/natsu-gpui/Cargo.toml --all --check
       - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --all-targets --profile native-dev -- -D warnings
       # natsu-core has no runnable doctests (its only fenced blocks are
       # ```text), so nextest covers everything `cargo test` ran.
@@ -89,6 +141,8 @@ jobs:
 
   desktop:
     name: Natsu GPUI (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.gpui == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -100,12 +154,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: ${{ matrix.name == 'macOS' && needs.changes.outputs.core != 'true' && 'rustfmt, clippy' || 'clippy' }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui
@@ -121,9 +172,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: '"CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
-      - run: cargo fmt --manifest-path crates/natsu-gpui/Cargo.toml --all --check
+      # Run cargo fmt once: core (Linux) checks it when core runs; otherwise macOS checks it here.
+      - name: Check formatting
+        if: matrix.name == 'macOS' && needs.changes.outputs.core != 'true'
+        run: cargo fmt --manifest-path crates/natsu-gpui/Cargo.toml --all --check
       # --all-targets type-checks the natsu-gpui binary as well as its tests.
-      - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core -p natsu-gpui --all-targets --profile native-dev -- -D warnings
+      # natsu-core is clippied by the core job whenever it changes.
+      - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --all-targets --profile native-dev -- -D warnings
       # natsu-core's tests run in the core job on every OS. A separate
       # `cargo build -p natsu-gpui` is deliberately absent: without the
       # gpui/test-support dev-dependency it resolves different features and
@@ -142,16 +197,15 @@ jobs:
   # have never run on a Linux runner, so a failure here is information first.
   desktop-linux:
     name: Natsu GPUI (Linux, not required)
+    needs: changes
+    if: needs.changes.outputs.gpui == 'true'
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui
@@ -165,5 +219,5 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libdbus-1-dev pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libvulkan-dev libasound2-dev libfontconfig-dev libfreetype-dev libssl-dev xvfb
-      - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core -p natsu-gpui --all-targets --profile native-dev -- -D warnings
+      - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --all-targets --profile native-dev -- -D warnings
       - run: xvfb-run -a cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci

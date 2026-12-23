@@ -27,6 +27,8 @@ env:
 jobs:
   release-channel:
     name: Release channel isolation
+    needs: changes
+    if: needs.changes.outputs.release_channel == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -41,6 +43,8 @@ jobs:
 
   mobile:
     name: Mobile checks
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -75,6 +79,8 @@ jobs:
 
   browser:
     name: browser (${{ matrix.project }} ${{ matrix.shard }}/2)
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -101,10 +107,32 @@ jobs:
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: npm-${{ runner.os }}-
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.project }}
+      - name: Read Playwright version
+        id: playwright-version
+        run: |
+          VERSION=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Restore Playwright browser cache
+        id: playwright-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ matrix.project }}-${{ steps.playwright-version.outputs.version }}
+      - name: Install Playwright browser and system dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps ${{ matrix.project }}
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps ${{ matrix.project }}
       - run: npm run test:browser -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
+      - name: Save Playwright browser cache
+        if: github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ matrix.project }}-${{ steps.playwright-version.outputs.version }}
       - name: Save npm cache
-        if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.npm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
@@ -119,13 +147,19 @@ jobs:
           if-no-files-found: ignore
 
   host:
+    needs: changes
+    if: needs.changes.outputs.host == 'true'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -144,7 +178,9 @@ jobs:
         with:
           path: build/host-runtime-cache
           key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('host/package.mjs') }}
-      - run: npm run host:package
+      # `npm run test:host` already ran `pretest:host` (`npm run host:build`),
+      # so invoke `host/package.mjs` directly to avoid rebuilding twice.
+      - run: node host/package.mjs
       - name: Save npm cache
         if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -154,10 +190,14 @@ jobs:
 
   web:
     name: web (${{ matrix.os }} ${{ matrix.shard }}/2)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        # Pure Node/Vitest unit tests have no macOS-specific branches: Linux
+        # covers POSIX + case-sensitive paths, Windows covers CRLF/path quirks.
+        os: [ubuntu-latest, windows-latest]
         # Vitest isolates test files, so splitting the files across two
         # runners per OS keeps every file running on every OS.
         shard: [1, 2]
@@ -184,7 +224,7 @@ jobs:
       - run: npm ci
       - run: npx vitest run --shard=${{ matrix.shard }}/2
       - name: Save npm cache
-        if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.npm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
@@ -195,6 +235,8 @@ jobs:
   # sensitive, so a mis-cased import fails here first.
   typecheck:
     name: typecheck
+    needs: changes
+    if: needs.changes.outputs.typecheck == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -221,6 +263,8 @@ jobs:
 
   check:
     name: check (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -232,11 +276,11 @@ jobs:
       # Fails the check if AppIcon.icon stops compiling. The artifact is the
       # Assets.car to commit as the release fallback when the icon changes.
       - name: Compile the macOS 26 app icon
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && needs.changes.outputs.macos_icon == 'true'
         run: bash scripts/compile-macos-icon.sh --strict
 
       - name: Upload the compiled Assets.car
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && needs.changes.outputs.macos_icon == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: macos-assets-car
@@ -249,7 +293,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: ${{ runner.os == 'Linux' && 'rustfmt, clippy' || 'clippy' }}
 
       # Only main writes the cache. Pull requests restore it, which keeps
       # per-PR caches from crowding out main's inside the 10 GB repo limit.
@@ -272,7 +316,9 @@ jobs:
         shell: pwsh
         run: '"CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
 
-      - run: cargo fmt --check
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --check
       # --all-targets covers what `cargo check` would build.
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Runs each test in its own process, in parallel (.config/nextest.toml).
@@ -281,11 +327,19 @@ jobs:
       - run: cargo nextest run --workspace --profile ci
 
   changes:
-    name: Packaging changes
+    name: Detect changes
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
+      release_channel: ${{ steps.diff.outputs.release_channel }}
+      web: ${{ steps.diff.outputs.web }}
+      typecheck: ${{ steps.diff.outputs.typecheck }}
+      browser: ${{ steps.diff.outputs.browser }}
+      host: ${{ steps.diff.outputs.host }}
+      mobile: ${{ steps.diff.outputs.mobile }}
+      rust: ${{ steps.diff.outputs.rust }}
+      macos_icon: ${{ steps.diff.outputs.macos_icon }}
       appimage: ${{ steps.diff.outputs.appimage }}
       rpm: ${{ steps.diff.outputs.rpm }}
     steps:
@@ -294,49 +348,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Full tauri release builds are too expensive for every PR. Build the
-      # AppImage and rpm only when their packaging inputs change; the release
-      # workflow still builds and asserts both every time.
-      - name: Detect packaging changes
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Verify CI change classifier
+        run: node --test scripts/ci-changes.test.mjs
+
+      # Scope every surface to its actual inputs so docs-only, GPUI-only, or
+      # single-surface changes skip unrelated test suites and packaging builds.
+      - name: Detect changed surfaces
         id: diff
         env:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           HEAD: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          shared='package\.json|package-lock\.json|Cargo\.toml|Cargo\.lock|src-tauri/tauri\.conf\.json|src-tauri/tauri\.linux\.conf\.json|src-tauri/Cargo\.toml|\.github/workflows/(ci|release)\.yml'
-          appimage="^(scripts/repack-appimage\.sh|scripts/assert-appimage-host-libs\.sh|scripts/install-linux-deps-debian\.sh|${shared})$"
-          rpm="^(scripts/install-linux-deps-fedora\.sh|${shared})$"
-          all() { echo "appimage=true" >> "$GITHUB_OUTPUT"; echo "rpm=true" >> "$GITHUB_OUTPUT"; }
-          if [ "$EVENT" = "pull_request" ]; then
-            base="$PR_BASE"
-          else
-            # Every push to main still builds the rpm, so a break shows up
-            # one merge later at most.
-            echo "rpm=true" >> "$GITHUB_OUTPUT"
-            base="$PUSH_BEFORE"
-            if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]]; then
-              echo "appimage=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "Could not resolve $base; building all packages."
-            all
-            exit 0
-          fi
-          changed="$(git diff --name-only --no-renames "$base" "$HEAD")"
-          for kind in appimage rpm; do
-            if [ "$EVENT" != "pull_request" ] && [ "$kind" = rpm ]; then continue; fi
-            if grep -Eq "${!kind}" <<<"$changed"; then
-              echo "$kind=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "$kind=false" >> "$GITHUB_OUTPUT"
-              echo "No $kind packaging inputs changed; skipping its build."
-            fi
-          done
+        run: node scripts/ci-changes.mjs ci
 
   appimage:
     name: AppImage host libraries
